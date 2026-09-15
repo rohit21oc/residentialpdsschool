@@ -274,16 +274,18 @@ export const LoginView: React.FC<LoginViewProps> = ({
       <div className="relative z-10 w-full max-w-lg">
         {/* School Branding Card Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-700 to-blue-500 text-white shadow-xl shadow-blue-500/20 mb-3.5 border border-blue-400/30">
+          <div className="inline-flex items-center justify-center w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-white shadow-2xl shadow-blue-500/10 mb-3.5 border border-slate-200/60 p-0 overflow-hidden">
             {settings.schoolLogo ? (
               <img
                 src={fileUploadService.getFileUrl(settings.schoolLogo)}
-                alt="Logo"
-                className="w-11 h-11 object-contain rounded-xl"
+                alt={settings.schoolName}
+                className="w-full h-full object-contain p-0"
                 referrerPolicy="no-referrer"
               />
             ) : (
-              <School className="w-8 h-8" />
+              <div className="w-full h-full bg-gradient-to-tr from-blue-700 to-blue-500 text-white flex items-center justify-center">
+                <School className="w-12 h-12" />
+              </div>
             )}
           </div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">

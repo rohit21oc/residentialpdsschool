@@ -61,7 +61,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
                 <img
                   src={fileUploadService.getFileUrl(settings.schoolLogo)}
                   alt={settings.schoolName}
-                  className="w-16 h-16 rounded-xl object-contain border border-slate-300 p-0.5"
+                  className="w-18 h-18 sm:w-20 sm:h-20 rounded-xl object-contain border border-slate-300 p-0"
                   referrerPolicy="no-referrer"
                 />
               ) : (

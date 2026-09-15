@@ -97,18 +97,18 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
 
       {/* Main Header / Navigation */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-[5.5rem] py-2 flex items-center justify-between">
           {/* Logo & School Title */}
-          <div className="flex items-center gap-3.5">
+          <div className="flex items-center gap-4">
             {settings.schoolLogo ? (
               <img
                 src={fileUploadService.getFileUrl(settings.schoolLogo)}
                 alt={settings.schoolName}
-                className="w-12 h-12 rounded-xl object-contain bg-white p-1 shadow-md border border-slate-200"
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-contain bg-white shadow-md border border-slate-200 shrink-0"
                 referrerPolicy="no-referrer"
               />
             ) : (
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-blue-950 via-blue-900 to-indigo-800 text-white flex items-center justify-center font-black text-xl shadow-md border border-blue-700/40">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-gradient-to-tr from-blue-950 via-blue-900 to-indigo-800 text-white flex items-center justify-center font-black text-2xl shadow-md border border-blue-700/40 shrink-0">
                 PDS
               </div>
             )}
@@ -755,16 +755,16 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
       <footer className="bg-slate-950 text-slate-400 text-xs border-t border-slate-800 py-12 px-4">
         <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
           <div className="space-y-3">
-            <div className="flex items-center gap-2 text-white font-black text-sm">
+            <div className="flex items-center gap-3 text-white font-black text-base">
               {settings.schoolLogo ? (
                 <img
                   src={fileUploadService.getFileUrl(settings.schoolLogo)}
                   alt={settings.schoolName}
-                  className="w-8 h-8 rounded-lg object-contain bg-white p-0.5 border border-slate-700"
+                  className="w-12 h-12 rounded-xl object-contain bg-white border border-slate-700 shrink-0"
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <div className="w-7 h-7 rounded bg-blue-600 flex items-center justify-center text-xs">PDS</div>
+                <div className="w-12 h-12 rounded-xl bg-blue-600 flex items-center justify-center text-sm font-bold shrink-0">PDS</div>
               )}
               <span>{settings.schoolName}</span>
             </div>

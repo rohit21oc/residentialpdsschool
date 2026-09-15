@@ -64,7 +64,7 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
                 <img
                   src={fileUploadService.getFileUrl(settings.schoolLogo)}
                   alt={settings.schoolName}
-                  className="w-12 h-12 object-contain border border-slate-200 rounded-lg p-0.5"
+                  className="w-14 h-14 object-contain border border-slate-200 rounded-lg p-0"
                   referrerPolicy="no-referrer"
                 />
               ) : null}

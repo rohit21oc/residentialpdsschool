@@ -98,19 +98,21 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-xs print:hidden">
-      <div className="flex items-center justify-between px-4 lg:px-6 h-16">
+      <div className="flex items-center justify-between px-4 lg:px-6 min-h-[4.5rem] py-1.5">
         {/* Left: School Crest & Details */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-blue-900 text-white font-bold text-lg tracking-wider shadow-xs overflow-hidden">
+        <div className="flex items-center gap-3.5">
+          <div className="flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-white text-white font-bold text-lg tracking-wider shadow-xs border border-slate-200 overflow-hidden shrink-0">
             {settings.schoolLogo ? (
               <img
                 src={fileUploadService.getFileUrl(settings.schoolLogo)}
                 alt="Logo"
-                className="w-full h-full object-contain p-0.5 bg-white"
+                className="w-full h-full object-contain p-0 bg-white"
                 referrerPolicy="no-referrer"
               />
             ) : (
-              'PDS'
+              <div className="w-full h-full bg-blue-900 flex items-center justify-center font-black text-base text-white">
+                PDS
+              </div>
             )}
           </div>
           <div>

@@ -159,16 +159,16 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
             <span>Return to School Website</span>
           </button>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-3">
             {settings.schoolLogo ? (
               <img
                 src={fileUploadService.getFileUrl(settings.schoolLogo)}
                 alt={settings.schoolName}
-                className="w-9 h-9 rounded-lg object-contain bg-white p-0.5 border border-slate-200 shadow-2xs"
+                className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-contain bg-white border border-slate-200 shadow-xs shrink-0 p-0"
                 referrerPolicy="no-referrer"
               />
             ) : (
-              <div className="w-9 h-9 rounded-lg bg-blue-900 text-white flex items-center justify-center font-black text-sm">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-blue-900 text-white flex items-center justify-center font-black text-sm shrink-0">
                 PDS
               </div>
             )}
@@ -330,11 +330,11 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
                   <img
                     src={fileUploadService.getFileUrl(settings.schoolLogo)}
                     alt={settings.schoolName}
-                    className="w-16 h-16 rounded-xl object-contain bg-white p-1 shadow-sm border border-slate-200"
+                    className="w-20 h-20 rounded-xl object-contain bg-white p-0 shadow-sm border border-slate-200"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <div className="w-14 h-14 rounded-xl bg-blue-900 text-white font-black text-xl flex items-center justify-center">
+                  <div className="w-16 h-16 rounded-xl bg-blue-900 text-white font-black text-xl flex items-center justify-center">
                     PDS
                   </div>
                 )}

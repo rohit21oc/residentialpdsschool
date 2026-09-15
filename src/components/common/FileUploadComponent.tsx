@@ -246,7 +246,7 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
               <img
                 src={fileUploadService.getFileUrl(preview)}
                 alt="Upload Preview"
-                className="w-full h-full object-cover"
+                className={`w-full h-full ${uploadType === 'school-logo' ? 'object-contain p-0 bg-white' : 'object-cover'}`}
                 referrerPolicy="no-referrer"
               />
             ) : (
