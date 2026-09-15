@@ -1,0 +1,228 @@
+import React, { useState, useMemo } from 'react';
+import { ArrowLeft, LayoutDashboard } from 'lucide-react';
+import { Navbar } from './components/Navbar';
+import { Sidebar } from './components/Sidebar';
+import { DashboardView } from './components/views/DashboardView';
+import { StudentsView } from './components/views/StudentsView';
+import { TeachersView } from './components/views/TeachersView';
+import { AcademicsView } from './components/views/AcademicsView';
+import { TimetableView } from './components/views/TimetableView';
+import { AttendanceView } from './components/views/AttendanceView';
+import { FeesView } from './components/views/FeesView';
+import { ExamsView } from './components/views/ExamsView';
+import { DocumentsView } from './components/views/DocumentsView';
+import { HostelView } from './components/views/HostelView';
+import { TransportView } from './components/views/TransportView';
+import { CommunicationView } from './components/views/CommunicationView';
+import { ReportsView } from './components/views/ReportsView';
+import { AuditLogsView } from './components/views/AuditLogsView';
+import { SettingsView } from './components/views/SettingsView';
+import { ApiDocsView } from './components/views/ApiDocsView';
+import { LoginView } from './components/auth/LoginView';
+import { PublicLandingPage } from './components/public/PublicLandingPage';
+import { PublicResultCheckPage } from './components/public/PublicResultCheckPage';
+import { MyProfileModal } from './components/modals/MyProfileModal';
+import { api } from './services/api';
+import { authService } from './services/authService';
+import { SchoolSettings, User } from './types';
+
+export default function App() {
+  const [settings, setSettings] = useState<SchoolSettings>(() => api.getSettings());
+  const [currentUser, setCurrentUser] = useState<User | null>(() => authService.getStoredUser());
+  const [activeModule, setActiveModule] = useState<string>('dashboard');
+  const [publicView, setPublicView] = useState<'website' | 'login' | 'results' | 'portal'>(() =>
+    authService.getStoredUser() ? 'portal' : 'website'
+  );
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+
+  // Dynamically resolve effective user with latest student/staff photo
+  const effectiveUser = useMemo(() => {
+    if (!currentUser) return null;
+    if (currentUser.role === 'STUDENT' && currentUser.studentId) {
+      const student = api.getStudentById(currentUser.studentId);
+      if (student && (student.photo || student.photoFileKey)) {
+        return {
+          ...currentUser,
+          avatar: student.photo || student.photoFileKey,
+        };
+      }
+    } else if (currentUser.role === 'PARENT') {
+      const childId = currentUser.studentId || currentUser.activeStudentId;
+      if (childId) {
+        const child = api.getStudentById(childId);
+        if (child && (child.photo || child.photoFileKey)) {
+          return {
+            ...currentUser,
+            avatar: child.photo || child.photoFileKey,
+          };
+        }
+      }
+    } else if (currentUser.role === 'TEACHER' && currentUser.employeeId) {
+      const staff = api.getStaff().find((s) => s.employeeId === currentUser.employeeId);
+      if (staff && (staff.photo || staff.photoFileKey)) {
+        return {
+          ...currentUser,
+          avatar: staff.photo || staff.photoFileKey,
+        };
+      }
+    }
+    return currentUser;
+  }, [currentUser, activeModule, isProfileModalOpen]);
+
+  const handleUpdateSettings = (newSettings: SchoolSettings) => {
+    setSettings(newSettings);
+  };
+
+  const handleLogout = async () => {
+    await authService.logout();
+    setCurrentUser(null);
+    setPublicView('website');
+  };
+
+  // If user is not logged in, handle public views
+  if (!currentUser || publicView !== 'portal') {
+    if (publicView === 'results') {
+      return (
+        <PublicResultCheckPage
+          settings={settings}
+          onBackToHome={() => setPublicView(currentUser ? 'portal' : 'website')}
+          onGoToLogin={() => setPublicView(currentUser ? 'portal' : 'login')}
+        />
+      );
+    }
+
+    if (publicView === 'login') {
+      return (
+        <LoginView
+          settings={settings}
+          onLoginSuccess={(user) => {
+            setCurrentUser(user);
+            setPublicView('portal');
+            setActiveModule('dashboard');
+          }}
+          onBackToWebsite={() => setPublicView('website')}
+        />
+      );
+    }
+
+    // Default public view: Official School Landing Page
+    return (
+      <div className="relative">
+        {effectiveUser && (
+          <div className="sticky top-0 z-50 bg-blue-900 text-white px-4 py-2 text-xs flex items-center justify-between shadow-md">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span>Logged in as <strong>{effectiveUser.name}</strong> ({effectiveUser.role.replace('_', ' ')})</span>
+            </div>
+            <button
+              onClick={() => setPublicView('portal')}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-white text-blue-900 font-bold hover:bg-blue-50 transition-colors shadow-2xs"
+            >
+              <LayoutDashboard className="w-3.5 h-3.5" />
+              <span>Return to ERP Dashboard</span>
+            </button>
+          </div>
+        )}
+        <PublicLandingPage
+          settings={settings}
+          onGoToLogin={() => setPublicView(currentUser ? 'portal' : 'login')}
+          onGoToResults={() => setPublicView('results')}
+        />
+      </div>
+    );
+  }
+
+  if (!effectiveUser) return null;
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-100/70 text-slate-800 font-sans antialiased">
+      <Navbar
+        user={effectiveUser}
+        settings={settings}
+        onOpenApiDocs={() => setActiveModule('api-docs')}
+        onNavigate={(mod) => setActiveModule(mod)}
+        onOpenProfile={() => setIsProfileModalOpen(true)}
+        onOpenSettings={() => setActiveModule('settings')}
+        onGoToWebsite={() => setPublicView('website')}
+        onLogout={handleLogout}
+      />
+
+      {/* Main Workspace with Sidebar & View Area */}
+      <div className="flex-1 flex overflow-hidden">
+        {/* Sidebar */}
+        <Sidebar
+          activeModule={activeModule}
+          onSelectModule={(id) => setActiveModule(id)}
+          userRole={effectiveUser.role}
+        />
+
+        {/* Dynamic Content Panel */}
+        <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
+          <div className="max-w-7xl mx-auto">
+            {activeModule === 'dashboard' && (
+              <DashboardView
+                user={effectiveUser}
+                settings={settings}
+                onNavigate={(mod) => setActiveModule(mod)}
+              />
+            )}
+
+            {activeModule === 'students' && (
+              <StudentsView userRole={effectiveUser.role} settings={settings} />
+            )}
+
+            {activeModule === 'teachers' && (
+              <TeachersView userRole={effectiveUser.role} settings={settings} />
+            )}
+
+            {activeModule === 'academics' && <AcademicsView />}
+
+            {activeModule === 'timetable' && <TimetableView />}
+
+            {activeModule === 'attendance' && <AttendanceView />}
+
+            {activeModule === 'fees' && (
+              <FeesView userRole={effectiveUser.role} settings={settings} />
+            )}
+
+            {activeModule === 'exams' && (
+              <ExamsView userRole={effectiveUser.role} settings={settings} />
+            )}
+
+            {activeModule === 'documents' && <DocumentsView settings={settings} />}
+
+            {activeModule === 'hostel' && <HostelView />}
+
+            {activeModule === 'transport' && <TransportView />}
+
+            {activeModule === 'communication' && (
+              <CommunicationView userRole={effectiveUser.role} />
+            )}
+
+            {activeModule === 'reports' && <ReportsView />}
+
+            {activeModule === 'audit-logs' && <AuditLogsView />}
+
+            {activeModule === 'settings' && (
+              <SettingsView
+                settings={settings}
+                onUpdateSettings={handleUpdateSettings}
+              />
+            )}
+
+            {activeModule === 'api-docs' && <ApiDocsView />}
+          </div>
+        </main>
+      </div>
+
+      {/* Profile & Security Modal */}
+      <MyProfileModal
+        isOpen={isProfileModalOpen}
+        onClose={() => setIsProfileModalOpen(false)}
+        user={effectiveUser}
+        settings={settings}
+        onUpdateUser={(updated) => setCurrentUser(updated)}
+      />
+    </div>
+  );
+}

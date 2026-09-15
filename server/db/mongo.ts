@@ -1,0 +1,276 @@
+import { MongoClient, Db, Collection } from 'mongodb';
+import { Student, UserWithAuth } from '../../src/types/index.ts';
+
+export interface MongoConnectionStatus {
+  configured: boolean;
+  connected: boolean;
+  databaseName?: string;
+  error?: string;
+  lastAttemptAt: string;
+  activeStorage: 'MONGODB' | 'IN_MEMORY_FALLBACK';
+  architecture: 'SINGLE_SCHOOL_CENTRAL_DB';
+}
+
+/**
+ * Sanitizes and normalizes a MongoDB URI string.
+ * Trims extraneous outer quotes, whitespace, and decodes/trims accidental trailing
+ * or leading spaces in username or password (e.g. "user%20:pass@...").
+ */
+export function sanitizeMongoUri(rawUri?: string): string {
+  if (!rawUri || !rawUri.trim()) return '';
+  let uri = rawUri.trim();
+
+  // Strip surrounding quotes if present
+  if (
+    (uri.startsWith('"') && uri.endsWith('"')) ||
+    (uri.startsWith("'") && uri.endsWith("'"))
+  ) {
+    uri = uri.slice(1, -1).trim();
+  }
+
+  try {
+    const parsed = new URL(uri);
+    if (parsed.username) {
+      const decodedUser = decodeURIComponent(parsed.username).trim();
+      parsed.username = encodeURIComponent(decodedUser);
+    }
+    if (parsed.password) {
+      const decodedPass = decodeURIComponent(parsed.password).trim();
+      parsed.password = encodeURIComponent(decodedPass);
+    }
+    return parsed.toString();
+  } catch {
+    // Regex fallback if URL parsing fails on custom protocol
+    return uri.replace(
+      /^(mongodb(?:\+srv)?:\/\/)([^:]+):([^@]+)@/i,
+      (_, proto, user, pass) => {
+        const cleanUser = encodeURIComponent(decodeURIComponent(user).trim());
+        const cleanPass = encodeURIComponent(decodeURIComponent(pass).trim());
+        return `${proto}${cleanUser}:${cleanPass}@`;
+      }
+    );
+  }
+}
+
+class MongoService {
+  private client: MongoClient | null = null;
+  private db: Db | null = null;
+  private status: MongoConnectionStatus = {
+    configured: false,
+    connected: false,
+    lastAttemptAt: new Date().toISOString(),
+    activeStorage: 'IN_MEMORY_FALLBACK',
+    architecture: 'SINGLE_SCHOOL_CENTRAL_DB',
+  };
+
+  constructor() {
+    this.init();
+  }
+
+  public async init(): Promise<MongoConnectionStatus> {
+    const rawUri = process.env.MONGODB_URI;
+    this.status.lastAttemptAt = new Date().toISOString();
+
+    const sanitizedUri = sanitizeMongoUri(rawUri);
+
+    if (!sanitizedUri) {
+      this.status.configured = false;
+      this.status.connected = false;
+      this.status.error = 'MONGODB_URI environment variable is not defined';
+      this.status.activeStorage = 'IN_MEMORY_FALLBACK';
+      console.warn('[MongoDB] MONGODB_URI is not set. Operating in IN_MEMORY_FALLBACK mode for single school campus.');
+      return this.status;
+    }
+
+    this.status.configured = true;
+
+    try {
+      console.log('[MongoDB] Connecting to centralized school database...');
+      this.client = new MongoClient(sanitizedUri, {
+        serverSelectionTimeoutMS: 5000,
+        connectTimeoutMS: 5000,
+      });
+
+      await this.client.connect();
+      const parsedDbName =
+        this.client.options.dbName && this.client.options.dbName !== 'test'
+          ? this.client.options.dbName
+          : 'pds_school_erp';
+      this.db = this.client.db(parsedDbName);
+
+      this.status.connected = true;
+      this.status.databaseName = parsedDbName;
+      this.status.error = undefined;
+      this.status.activeStorage = 'MONGODB';
+
+      // Ensure single-school database indexes
+      try {
+        const collection = this.db.collection('students');
+        await collection.createIndex({ admissionNumber: 1 }, { unique: true, sparse: true });
+        await collection.createIndex({ classId: 1, section: 1, rollNumber: 1 });
+
+        // Ensure user directory & auth indexes
+        const usersCollection = this.db.collection('users');
+        await usersCollection.createIndex({ username: 1 }, { unique: true });
+        await usersCollection.createIndex({ email: 1 });
+        await usersCollection.createIndex({ role: 1 });
+        await usersCollection.createIndex({ status: 1 });
+      } catch (idxErr: any) {
+        console.warn('[MongoDB] Non-critical index setup note:', idxErr?.message);
+      }
+
+      console.log(`[MongoDB] Connected successfully to single-school database: ${parsedDbName}`);
+    } catch (err: any) {
+      this.status.connected = false;
+      this.status.error = err?.message || 'Failed to connect to MongoDB cluster';
+      this.status.activeStorage = 'IN_MEMORY_FALLBACK';
+      if (this.client) {
+        try {
+          await this.client.close();
+        } catch {
+          // ignore
+        }
+        this.client = null;
+      }
+      this.db = null;
+      console.warn(`[MongoDB] Connection notice: ${this.status.error}. Operating with high-performance in-memory fallback.`);
+    }
+
+    return this.status;
+  }
+
+  public getStatus(): MongoConnectionStatus {
+    return { ...this.status };
+  }
+
+  public isConnected(): boolean {
+    return this.status.connected && !!this.db;
+  }
+
+  public async getStudents(filter: Record<string, any> = {}): Promise<Student[] | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection: Collection<Student> = this.db.collection('students');
+      return await collection.find(filter).toArray();
+    } catch (err) {
+      console.warn('[MongoDB] Error querying students:', err);
+      return null;
+    }
+  }
+
+  public async insertStudent(student: Student): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('students');
+      await collection.insertOne(student);
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error inserting student:', err);
+      return false;
+    }
+  }
+
+  public async updateStudent(id: string, updates: Partial<Student>): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('students');
+      const res = await collection.updateOne({ id }, { $set: updates });
+      return res.matchedCount > 0;
+    } catch (err) {
+      console.warn('[MongoDB] Error updating student:', err);
+      return false;
+    }
+  }
+
+  public async deleteStudent(id: string): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('students');
+      const res = await collection.deleteOne({ id });
+      return res.deletedCount > 0;
+    } catch (err) {
+      console.warn('[MongoDB] Error deleting student:', err);
+      return false;
+    }
+  }
+
+  // User Directory & Auth methods for single school
+  public async getUsers(filter: Record<string, any> = {}): Promise<UserWithAuth[] | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection = this.db.collection<UserWithAuth>('users');
+      return await collection.find(filter).toArray();
+    } catch (err) {
+      console.warn('[MongoDB] Error querying users:', err);
+      return null;
+    }
+  }
+
+  public async getUserById(id: string): Promise<UserWithAuth | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection = this.db.collection<UserWithAuth>('users');
+      return await collection.findOne({ id });
+    } catch (err) {
+      console.warn('[MongoDB] Error querying user by id:', err);
+      return null;
+    }
+  }
+
+  public async getUserByUsernameOrEmail(identifier: string): Promise<UserWithAuth | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection = this.db.collection<UserWithAuth>('users');
+      const lower = identifier.toLowerCase().trim();
+      return await collection.findOne({
+        $or: [
+          { username: lower },
+          { email: lower },
+          { employeeId: identifier.trim() },
+          { studentId: identifier.trim() },
+        ],
+      });
+    } catch (err) {
+      console.warn('[MongoDB] Error querying user by identifier:', err);
+      return null;
+    }
+  }
+
+  public async insertUser(user: UserWithAuth): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection<UserWithAuth>('users');
+      await collection.insertOne(user);
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error inserting user:', err);
+      return false;
+    }
+  }
+
+  public async updateUser(id: string, updates: Partial<UserWithAuth>): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection<UserWithAuth>('users');
+      const res = await collection.updateOne({ id }, { $set: updates });
+      return res.matchedCount > 0;
+    } catch (err) {
+      console.warn('[MongoDB] Error updating user:', err);
+      return false;
+    }
+  }
+
+  public async deleteUser(id: string): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection<UserWithAuth>('users');
+      const res = await collection.deleteOne({ id });
+      return res.deletedCount > 0;
+    } catch (err) {
+      console.warn('[MongoDB] Error deleting user:', err);
+      return false;
+    }
+  }
+}
+
+export const mongoService = new MongoService();

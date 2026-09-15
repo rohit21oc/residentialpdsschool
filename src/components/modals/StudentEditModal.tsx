@@ -1,0 +1,595 @@
+import React, { useState, useEffect } from 'react';
+import { X, CheckCircle2, AlertCircle, ShieldAlert, FileText, Lock } from 'lucide-react';
+import { AcademicClass, Student, AttachedDocument, StudentStatus } from '../../types';
+import { api } from '../../services/api';
+import { FileUploadComponent } from '../common/FileUploadComponent';
+import { fileUploadService } from '../../services/fileUploadService';
+
+interface StudentEditModalProps {
+  isOpen: boolean;
+  student: Student | null;
+  classes: AcademicClass[];
+  onClose: () => void;
+  onStudentUpdated: (updated: Student) => void;
+}
+
+export const StudentEditModal: React.FC<StudentEditModalProps> = ({
+  isOpen,
+  student,
+  classes,
+  onClose,
+  onStudentUpdated,
+}) => {
+  const [formData, setFormData] = useState<Partial<Student>>({});
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [isSuccess, setIsSuccess] = useState(false);
+
+  useEffect(() => {
+    if (student) {
+      // Split name if first/last name not explicitly stored
+      const nameParts = (student.name || '').split(' ');
+      const firstName = student.firstName || nameParts[0] || '';
+      const lastName = student.lastName || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : '');
+
+      setFormData({
+        ...student,
+        firstName,
+        lastName,
+        fatherName: student.fatherName || student.parentName || '',
+        fatherMobile: student.fatherMobile || student.parentPhone || '',
+      });
+      setValidationError(null);
+      setIsSuccess(false);
+    }
+  }, [student, isOpen]);
+
+  if (!isOpen || !student) return null;
+
+  const handleNameChange = (field: 'firstName' | 'middleName' | 'lastName', value: string) => {
+    setFormData((prev) => {
+      const updated = { ...prev, [field]: value };
+      updated.name = [updated.firstName, updated.middleName, updated.lastName].filter(Boolean).join(' ');
+      return updated;
+    });
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+
+    const effectiveName = formData.name || [formData.firstName, formData.lastName].filter(Boolean).join(' ');
+    if (!effectiveName.trim()) {
+      setValidationError('Student name cannot be empty.');
+      return;
+    }
+
+    const effectiveParentName = formData.parentName || formData.fatherName || formData.motherName || formData.guardianName;
+    if (!effectiveParentName?.trim()) {
+      setValidationError('Parent name is required.');
+      return;
+    }
+
+    const effectiveParentPhone = formData.parentPhone || formData.fatherMobile || formData.mobile;
+    if (!effectiveParentPhone?.trim()) {
+      setValidationError('Parent mobile number is required.');
+      return;
+    }
+
+    // Roll number uniqueness check within the target class & section
+    const targetClassId = formData.classId || student.classId;
+    const targetSection = formData.section || student.section;
+    const targetRoll = formData.rollNumber || student.rollNumber;
+
+    const allStudents = api.getStudents();
+    const isDuplicateRoll = allStudents.some(
+      (s) =>
+        s.id !== student.id &&
+        s.classId === targetClassId &&
+        s.section === targetSection &&
+        s.rollNumber === targetRoll
+    );
+
+    if (isDuplicateRoll) {
+      setValidationError(
+        `Roll Number ${targetRoll} is already allocated to another student in ${formData.className || 'this class'} Section ${targetSection}. Please choose a unique Roll Number.`
+      );
+      return;
+    }
+
+    try {
+      const currentClass = classes.find((c) => c.id === targetClassId);
+      const updated = api.updateStudent(student.id, {
+        ...formData,
+        name: effectiveName,
+        parentName: effectiveParentName,
+        parentPhone: effectiveParentPhone,
+        className: currentClass ? currentClass.name : formData.className,
+      });
+
+      if (formData.photoFileKey && formData.photoFileKey !== student.photoFileKey) {
+        fileUploadService.confirmFileAssociation(formData.photoFileKey, {
+          type: 'STUDENT',
+          id: student.id,
+        });
+      }
+
+      setIsSuccess(true);
+      setTimeout(() => {
+        onStudentUpdated(updated);
+        onClose();
+      }, 500);
+    } catch (err: any) {
+      setValidationError(err.message || 'Failed to update student record.');
+    }
+  };
+
+  const selectedClass = classes.find((c) => c.id === (formData.classId || student.classId));
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl my-6 overflow-hidden flex flex-col max-h-[92vh]">
+        {/* Header */}
+        <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="bg-amber-600 text-white text-[11px] font-bold px-2 py-0.5 rounded tracking-wide uppercase">Edit Record</span>
+              <h3 className="text-base font-bold">Edit Student Profile: {student.name}</h3>
+            </div>
+            <p className="text-xs text-slate-300 mt-0.5">
+              Admission No: {student.admissionNumber} • Reg: {student.registrationNumber}
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="text-slate-400 hover:text-white p-1 rounded-md transition-colors"
+            title="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Official Number Lock Badge */}
+        <div className="bg-slate-100 border-b border-slate-200 px-6 py-2.5 flex items-center justify-between text-xs shrink-0">
+          <div className="flex items-center gap-2 text-slate-700 font-medium">
+            <Lock className="w-3.5 h-3.5 text-slate-500" />
+            <span>Admission Number is an official immutable identifier and cannot be modified.</span>
+          </div>
+          <span className="font-mono font-bold text-slate-800 bg-white px-2 py-1 rounded border border-slate-300">
+            Adm: {student.admissionNumber}
+          </span>
+        </div>
+
+        {/* Validation / Success Banner */}
+        {validationError && (
+          <div className="mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-xs text-red-800 shrink-0">
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{validationError}</span>
+          </div>
+        )}
+
+        {isSuccess && (
+          <div className="mx-6 mt-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center gap-2 text-xs text-emerald-800 shrink-0">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Student profile successfully updated!</span>
+          </div>
+        )}
+
+        {/* Form Body */}
+        <form onSubmit={handleSubmit} className="p-6 space-y-6 overflow-y-auto flex-1">
+          {/* Section 1: Personal Particulars & Photo */}
+          <div className="bg-slate-50/50 p-4 rounded-xl border border-slate-200">
+            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider pb-2 mb-3 border-b border-slate-200">
+              1. Personal Particulars & Photo
+            </h4>
+
+            {/* Cloudflare R2 Photo Upload */}
+            <div className="mb-4 bg-white p-3.5 rounded-lg border border-slate-200">
+              <FileUploadComponent
+                uploadType="student-photo"
+                label="Update Student Photo (Cloudflare R2)"
+                hint="Upload a new photo to replace current avatar. Direct to R2 bucket."
+                currentValue={formData.photo}
+                currentFileKey={formData.photoFileKey}
+                onUploadComplete={(res) => {
+                  setFormData((prev) => ({
+                    ...prev,
+                    photo: res.fileKey,
+                    photoFileKey: res.fileKey,
+                  }));
+                }}
+                onRemove={() => {
+                  setFormData((prev) => ({
+                    ...prev,
+                    photo: '',
+                    photoFileKey: '',
+                  }));
+                }}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">First Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={formData.firstName || ''}
+                  onChange={(e) => handleNameChange('firstName', e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Middle Name</label>
+                <input
+                  type="text"
+                  value={formData.middleName || ''}
+                  onChange={(e) => handleNameChange('middleName', e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Last Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={formData.lastName || ''}
+                  onChange={(e) => handleNameChange('lastName', e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Date of Birth *</label>
+                <input
+                  type="date"
+                  required
+                  value={formData.dob || ''}
+                  onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Gender *</label>
+                <select
+                  value={formData.gender || 'MALE'}
+                  onChange={(e) => setFormData({ ...formData, gender: e.target.value as any })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                >
+                  <option value="MALE">Male</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Blood Group</label>
+                <select
+                  value={formData.bloodGroup || 'B+'}
+                  onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                >
+                  <option value="A+">A+</option>
+                  <option value="A-">A-</option>
+                  <option value="B+">B+</option>
+                  <option value="B-">B-</option>
+                  <option value="O+">O+</option>
+                  <option value="O-">O-</option>
+                  <option value="AB+">AB+</option>
+                  <option value="AB-">AB-</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Aadhaar / National ID</label>
+                <input
+                  type="text"
+                  maxLength={14}
+                  value={formData.aadhaarNumber || ''}
+                  onChange={(e) => setFormData({ ...formData, aadhaarNumber: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Category</label>
+                <select
+                  value={formData.category || 'GENERAL'}
+                  onChange={(e) => setFormData({ ...formData, category: e.target.value as any })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                >
+                  <option value="GENERAL">General</option>
+                  <option value="OBC">OBC</option>
+                  <option value="SC">SC</option>
+                  <option value="ST">ST</option>
+                  <option value="EWS">EWS</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Religion</label>
+                <input
+                  type="text"
+                  value={formData.religion || ''}
+                  onChange={(e) => setFormData({ ...formData, religion: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 2: Academic Allocation & Status */}
+          <div className="bg-slate-50/50 p-4 rounded-xl border border-slate-200">
+            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider pb-2 mb-3 border-b border-slate-200">
+              2. Academic Allocation & Status
+            </h4>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Class</label>
+                <select
+                  value={formData.classId || ''}
+                  onChange={(e) => {
+                    const sel = classes.find((c) => c.id === e.target.value);
+                    setFormData({
+                      ...formData,
+                      classId: e.target.value,
+                      className: sel ? sel.name : formData.className,
+                      section: sel?.sections[0] || 'A',
+                    });
+                  }}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                >
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Section</label>
+                <select
+                  value={formData.section || 'A'}
+                  onChange={(e) => setFormData({ ...formData, section: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                >
+                  {(selectedClass?.sections || ['A', 'B', 'C']).map((sec) => (
+                    <option key={sec} value={sec}>
+                      Section {sec}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Roll Number</label>
+                <input
+                  type="text"
+                  required
+                  value={formData.rollNumber || ''}
+                  onChange={(e) => setFormData({ ...formData, rollNumber: e.target.value.replace(/\D/g, '') })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-mono font-bold text-blue-900"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Enrollment Status</label>
+                <select
+                  value={formData.status || 'ACTIVE'}
+                  onChange={(e) => setFormData({ ...formData, status: e.target.value as StudentStatus })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-semibold"
+                >
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="INACTIVE">INACTIVE</option>
+                  <option value="SUSPENDED">SUSPENDED</option>
+                  <option value="TRANSFERRED">TRANSFERRED</option>
+                  <option value="WITHDRAWN">LEFT SCHOOL / WITHDRAWN</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Section 3: Parent Information */}
+          <div className="bg-slate-50/50 p-4 rounded-xl border border-slate-200">
+            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider pb-2 mb-3 border-b border-slate-200">
+              3. Parent & Guardian Information
+            </h4>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Father's Name</label>
+                <input
+                  type="text"
+                  value={formData.fatherName || ''}
+                  onChange={(e) => setFormData({ ...formData, fatherName: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Father's Mobile</label>
+                <input
+                  type="tel"
+                  value={formData.fatherMobile || ''}
+                  onChange={(e) => setFormData({ ...formData, fatherMobile: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Parent Occupation</label>
+                <input
+                  type="text"
+                  value={formData.parentOccupation || ''}
+                  onChange={(e) => setFormData({ ...formData, parentOccupation: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Mother's Name</label>
+                <input
+                  type="text"
+                  value={formData.motherName || ''}
+                  onChange={(e) => setFormData({ ...formData, motherName: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Mother's Mobile</label>
+                <input
+                  type="tel"
+                  value={formData.motherMobile || ''}
+                  onChange={(e) => setFormData({ ...formData, motherMobile: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Parent Email</label>
+                <input
+                  type="email"
+                  value={formData.parentEmail || ''}
+                  onChange={(e) => setFormData({ ...formData, parentEmail: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-slate-700 mb-1">Address</label>
+                <input
+                  type="text"
+                  value={formData.address || ''}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">City</label>
+                <input
+                  type="text"
+                  value={formData.city || ''}
+                  onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">State</label>
+                <input
+                  type="text"
+                  value={formData.state || ''}
+                  onChange={(e) => setFormData({ ...formData, state: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">PIN Code</label>
+                <input
+                  type="text"
+                  maxLength={6}
+                  value={formData.pincode || ''}
+                  onChange={(e) => setFormData({ ...formData, pincode: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Emergency Phone</label>
+                <input
+                  type="tel"
+                  value={formData.emergencyContact || ''}
+                  onChange={(e) => setFormData({ ...formData, emergencyContact: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Section 4: Attached Verification Documents */}
+          <div className="bg-slate-50/50 p-4 rounded-xl border border-slate-200">
+            <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider pb-2 mb-3 border-b border-slate-200">
+              4. Attached Verification Documents (Cloudflare R2)
+            </h4>
+            <div className="bg-white p-3.5 rounded-lg border border-slate-200">
+              <FileUploadComponent
+                uploadType="student-document"
+                label="Upload Additional Document"
+                hint="Store birth certificates, transfer certificates, or medical documents in Cloudflare R2."
+                onUploadComplete={(res) => {
+                  const newDoc: AttachedDocument = {
+                    id: `doc-${Date.now()}`,
+                    title: res.originalFileName || 'Verification Document',
+                    fileKey: res.fileKey,
+                    originalFileName: res.originalFileName,
+                    contentType: res.contentType,
+                    fileSize: res.fileSize,
+                    uploadedAt: res.uploadedAt,
+                  };
+                  setFormData((prev) => ({
+                    ...prev,
+                    documents: [...(prev.documents || []), newDoc],
+                  }));
+                }}
+              />
+
+              {(formData.documents || []).length > 0 && (
+                <div className="mt-3 space-y-1.5">
+                  <span className="text-[11px] font-semibold text-slate-700">Existing Uploaded Files:</span>
+                  {formData.documents?.map((doc, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between px-3 py-2 bg-slate-50 rounded border border-slate-200 text-xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <FileText className="w-4 h-4 text-blue-600" />
+                        <span className="font-medium text-slate-800">{doc.originalFileName || doc.title}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormData((prev) => ({
+                            ...prev,
+                            documents: prev.documents?.filter((_, i) => i !== idx),
+                          }));
+                        }}
+                        className="text-red-600 hover:text-red-700 text-xs font-semibold px-2 py-0.5 rounded hover:bg-red-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Footer actions */}
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="px-6 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-colors"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              Save Student Changes
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

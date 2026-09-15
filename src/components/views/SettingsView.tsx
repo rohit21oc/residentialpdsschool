@@ -1,0 +1,287 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Building,
+  CheckCircle2,
+  Clock,
+  Cloud,
+  Database,
+  Globe,
+  HardDrive,
+  Mail,
+  Phone,
+  Save,
+  Server,
+  ShieldCheck,
+} from 'lucide-react';
+import { SchoolSettings } from '../../types';
+import { api } from '../../services/api';
+import { FileUploadComponent } from '../common/FileUploadComponent';
+import { fileUploadService, UploadResult } from '../../services/fileUploadService';
+
+interface SettingsViewProps {
+  settings: SchoolSettings;
+  onUpdateSettings: (newSettings: SchoolSettings) => void;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  settings,
+  onUpdateSettings,
+}) => {
+  const [formData, setFormData] = useState<SchoolSettings>({ ...settings });
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [storageStatus, setStorageStatus] = useState<any>(null);
+
+  useEffect(() => {
+    fileUploadService.getStorageStatus().then((status) => {
+      setStorageStatus(status);
+    });
+  }, []);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const updated = api.updateSettings(formData);
+    onUpdateSettings(updated);
+    setSuccessMsg('Central school profile settings updated successfully!');
+    setTimeout(() => setSuccessMsg(null), 3500);
+  };
+
+  const handleLogoUploaded = async (res: UploadResult) => {
+    const fileKey = res.fileKey || res.previewUrl;
+    const updatedData = {
+      ...formData,
+      schoolLogo: fileKey,
+      logoFileKey: res.fileKey,
+    };
+    setFormData(updatedData);
+    await fileUploadService.confirmFileAssociation(res.fileKey, {
+      type: 'SCHOOL_LOGO',
+      id: 'school-main',
+    });
+    const updated = api.updateSettings(updatedData);
+    onUpdateSettings(updated);
+    setSuccessMsg('School logo updated successfully!');
+    setTimeout(() => setSuccessMsg(null), 3500);
+  };
+
+  const handleLogoRemoved = async () => {
+    if (formData.logoFileKey) {
+      await fileUploadService.deleteFile(formData.logoFileKey);
+    }
+    const updatedData = {
+      ...formData,
+      schoolLogo: '',
+      logoFileKey: undefined,
+    };
+    setFormData(updatedData);
+    const updated = api.updateSettings(updatedData);
+    onUpdateSettings(updated);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-bold text-slate-900">Institutional School Configuration</h2>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+              Single-School Deployment
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Configure central school metadata, CBSE affiliation, principal credentials, and operating hours.
+          </p>
+        </div>
+
+        <button
+          onClick={handleSubmit}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-xs transition-colors"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>Save Changes</span>
+        </button>
+      </div>
+
+      {successMsg && (
+        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          <span>{successMsg}</span>
+        </div>
+      )}
+
+      {/* Settings Form */}
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-6 space-y-4">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 pb-2 border-b border-slate-100">
+            1. Institutional Profile & Board Affiliation
+          </h3>
+
+          {/* Official School Logo */}
+          <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+            <div>
+              <label className="block font-bold text-slate-800 text-xs">
+                Official School Emblem / Logo
+              </label>
+              <p className="text-[11px] text-slate-500">
+                Rendered on public website, printed ID cards, report cards, fee receipts, and official school certificates.
+              </p>
+            </div>
+
+            <FileUploadComponent
+              uploadType="school-logo"
+              currentValue={formData.schoolLogo}
+              currentFileKey={formData.logoFileKey}
+              onUploadComplete={handleLogoUploaded}
+              onRemove={handleLogoRemoved}
+              hint="PNG, JPG, or SVG up to 5MB."
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div className="sm:col-span-2">
+              <label className="block font-semibold text-slate-700 mb-1">School Full Name</label>
+              <input
+                type="text"
+                required
+                value={formData.schoolName}
+                onChange={(e) => setFormData({ ...formData, schoolName: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-bold text-slate-900"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">School Code</label>
+              <input
+                type="text"
+                required
+                value={formData.schoolCode}
+                onChange={(e) => setFormData({ ...formData, schoolCode: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono font-bold text-blue-900"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Affiliated Board</label>
+              <input
+                type="text"
+                value={formData.affiliatedBoard}
+                onChange={(e) => setFormData({ ...formData, affiliatedBoard: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Affiliation Number</label>
+              <input
+                type="text"
+                value={formData.affiliationNumber}
+                onChange={(e) => setFormData({ ...formData, affiliationNumber: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Active Academic Session</label>
+              <input
+                type="text"
+                value={formData.currentAcademicSession}
+                onChange={(e) =>
+                  setFormData({ ...formData, currentAcademicSession: e.target.value })
+                }
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-bold text-emerald-700"
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className="block font-semibold text-slate-700 mb-1">Official Address</label>
+              <input
+                type="text"
+                value={formData.schoolAddress}
+                onChange={(e) => setFormData({ ...formData, schoolAddress: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-6 space-y-4">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 pb-2 border-b border-slate-100">
+            2. Leadership, Contact & Operations
+          </h3>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Principal / Head of Institution</label>
+              <input
+                type="text"
+                value={formData.principalName}
+                onChange={(e) => setFormData({ ...formData, principalName: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Primary Telephone</label>
+              <input
+                type="text"
+                value={formData.contactNumber}
+                onChange={(e) => setFormData({ ...formData, contactNumber: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Administrative Email</label>
+              <input
+                type="email"
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Official Website</label>
+              <input
+                type="text"
+                value={formData.website}
+                onChange={(e) => setFormData({ ...formData, website: e.target.value })}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">School Assembly Start</label>
+              <input
+                type="text"
+                value={formData.schoolTiming.startTime}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    schoolTiming: { ...formData.schoolTiming, startTime: e.target.value },
+                  })
+                }
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Dispersal / End Time</label>
+              <input
+                type="text"
+                value={formData.schoolTiming.endTime}
+                onChange={(e) =>
+                  setFormData({
+                    ...formData,
+                    schoolTiming: { ...formData.schoolTiming, endTime: e.target.value },
+                  })
+                }
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono"
+              />
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+};

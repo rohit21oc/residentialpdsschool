@@ -1,0 +1,567 @@
+export type UserRole =
+  | 'SUPER_ADMIN'
+  | 'SCHOOL_ADMIN'
+  | 'PRINCIPAL'
+  | 'ACCOUNTANT'
+  | 'TEACHER'
+  | 'HOSTEL_WARDEN'
+  | 'TRANSPORT_MANAGER'
+  | 'HR_STAFF'
+  | 'PARENT'
+  | 'STUDENT';
+
+export interface User {
+  id: string;
+  username: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  employeeId?: string;
+  studentId?: string;
+  linkedStudentIds?: string[]; // For Parent role: array of children student IDs
+  activeStudentId?: string; // Currently active child viewed in parent session
+  avatar?: string;
+  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  createdAt?: string;
+  lastLoginAt?: string;
+  mustChangePassword?: boolean;
+}
+
+export interface AdminAccount {
+  id: string;
+  username: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: 'SUPER_ADMIN' | 'SCHOOL_ADMIN';
+  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  accountStatus?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  loginEnabled?: boolean;
+  passwordHash?: string;
+  lastLoginAt?: string;
+  createdAt: string;
+}
+
+export interface ParentAccount {
+  id: string;
+  name?: string;
+  parentName?: string;
+  mobile?: string;
+  phone?: string;
+  email?: string;
+  studentIds: string[];
+  loginEnabled: boolean;
+  status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  accountStatus?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  passwordHash?: string;
+  lastLoginAt?: string;
+}
+
+export interface UserWithAuth extends User {
+  passwordHash?: string;
+  failedLoginAttempts?: number;
+  lockoutUntil?: number;
+  passwordResetToken?: string;
+  passwordResetExpires?: number;
+}
+
+export interface AuthSession {
+  token: string;
+  user: User;
+  expiresAt: number;
+}
+
+export interface SchoolSettings {
+  schoolName: string;
+  schoolCode: string;
+  affiliationNumber: string;
+  affiliationCode?: string;
+  affiliatedBoard: 'CBSE' | 'ICSE' | 'STATE_BOARD' | 'IB';
+  schoolLogo: string;
+  logoFileKey?: string;
+  schoolAddress: string;
+  additionalAddress?: string;
+  principalName: string;
+  contactNumber: string;
+  email: string;
+  website: string;
+  registrationNumber: string;
+  currentAcademicSession: string;
+  schoolTiming: {
+    startTime: string;
+    endTime: string;
+  };
+  workingDays: string[];
+  gradingSystem: {
+    grade: string;
+    minPercentage: number;
+    maxPercentage: number;
+    description: string;
+  }[];
+}
+
+export interface AcademicClass {
+  id: string;
+  name: string; // e.g., "Class 1", "Class 10"
+  numericOrder: number;
+  sections: string[]; // ['A', 'B', 'C']
+  classTeacherId?: string;
+  classTeacherName?: string;
+  classTeacher?: string;
+  maxCapacity?: number;
+}
+
+export interface Subject {
+  id: string;
+  name: string;
+  code: string;
+  type: 'CORE' | 'ELECTIVE' | 'ACTIVITY';
+  classIds: string[];
+}
+
+export interface AttachedDocument {
+  id: string;
+  title: string;
+  fileKey: string;
+  originalFileName: string;
+  contentType: string;
+  fileSize: number;
+  uploadedAt: string;
+  documentType?: 'BIRTH_CERTIFICATE' | 'AADHAAR' | 'TRANSFER_CERTIFICATE' | 'CHARACTER_CERTIFICATE' | 'MIGRATION' | 'BONAFIDE' | 'PREVIOUS_MARKSHEET' | 'OTHER';
+  verificationStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED';
+  verifiedBy?: string;
+  verifiedAt?: string;
+  verificationRemark?: string;
+}
+
+export type StudentStatus =
+  | 'ACTIVE'
+  | 'INACTIVE'
+  | 'ON_LEAVE'
+  | 'SUSPENDED'
+  | 'TRANSFERRED'
+  | 'WITHDRAWN';
+
+export type CertificateType = 'TC' | 'BONAFIDE' | 'CHARACTER';
+
+export interface AcademicPromotionRecord {
+  session: string;
+  className: string;
+  section: string;
+  rollNumber: string;
+  result?: string;
+  percentage?: number;
+  promotionDate?: string;
+  status?: string;
+}
+
+export interface StudentActivityRecord {
+  id: string;
+  timestamp: string;
+  title: string;
+  description: string;
+  performedBy?: string;
+  category?: 'ADMISSION' | 'ACADEMIC' | 'STATUS' | 'DOCUMENT' | 'FEE' | 'EXAM' | 'PORTAL' | 'GENERAL';
+}
+
+export interface Student {
+  id: string;
+  schoolId?: string;
+  admissionNumber: string; // 8 digits (e.g. 20260401)
+  registrationNumber: string; // PDS2026040001
+  rollNumber: string; // digits only, unique class-wise
+  name: string;
+  firstName?: string;
+  middleName?: string;
+  lastName?: string;
+  photo?: string;
+  photoFileKey?: string;
+  documents?: AttachedDocument[];
+  dob: string;
+  gender: 'MALE' | 'FEMALE' | 'OTHER';
+  bloodGroup: string;
+  aadhaarNumber?: string;
+  category?: 'GENERAL' | 'OBC' | 'SC' | 'ST' | 'EWS';
+  religion?: string;
+  address: string;
+  city: string;
+  state: string;
+  pincode: string;
+  mobile: string;
+  email?: string;
+  admissionDate: string;
+  classId: string;
+  className: string;
+  section: string;
+  parentName: string;
+  fatherName?: string;
+  motherName?: string;
+  guardianName?: string;
+  parentPhone: string;
+  fatherMobile?: string;
+  motherMobile?: string;
+  guardianMobile?: string;
+  parentEmail?: string;
+  parentOccupation?: string;
+  fatherOccupation?: string;
+  fatherEmail?: string;
+  motherOccupation?: string;
+  motherEmail?: string;
+  guardianRelationship?: string;
+  emergencyContact: string;
+  emergencyContactName?: string;
+  emergencyRelationship?: string;
+  secondaryEmergencyContact?: string;
+  secondaryEmergencyName?: string;
+  previousSchool?: string;
+  previousClass?: string;
+  previousMarks?: string;
+  previousSession?: string;
+  academicSession: string;
+  status: StudentStatus;
+  hostelRoomId?: string;
+  hostelBedNumber?: string;
+  hostelName?: string;
+  hostelWarden?: string;
+  hostelRequired?: boolean;
+  transportRouteId?: string;
+  transportStopName?: string;
+  transportRequired?: boolean;
+  pickupPoint?: string;
+  vehicleNumber?: string;
+  driverName?: string;
+  driverContact?: string;
+  // Medical & Special Care
+  identificationMark?: string;
+  allergies?: string;
+  medicalConditions?: string;
+  medications?: string;
+  doctorName?: string;
+  doctorContact?: string;
+  specialMedicalInstructions?: string;
+  // Long-term history
+  academicHistory?: AcademicPromotionRecord[];
+  activityHistory?: StudentActivityRecord[];
+  // Portal login integration
+  loginEnabled?: boolean;
+  accountStatus?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  passwordHash?: string;
+  lastLoginAt?: string;
+  failedLoginAttempts?: number;
+  lockoutUntil?: number;
+}
+
+export interface TeacherStaff {
+  id: string;
+  employeeId: string; // PDS0001
+  name: string;
+  photo?: string;
+  photoFileKey?: string;
+  documents?: AttachedDocument[];
+  gender: 'MALE' | 'FEMALE' | 'OTHER';
+  dob: string;
+  phone: string;
+  email: string;
+  address: string;
+  qualification: string;
+  experienceYears: number;
+  joiningDate: string;
+  designation: string;
+  department: 'ACADEMICS' | 'ADMINISTRATION' | 'ACCOUNTS' | 'SPORTS' | 'HOSTEL' | 'TRANSPORT';
+  assignedClasses: string[]; // e.g. ["Class 10-A", "Class 9-B"]
+  assignedSubjects: string[]; // e.g. ["Mathematics", "Physics"]
+  classTeacherOf?: string;
+  salary: {
+    basic: number;
+    allowances: number;
+    deductions: number;
+    net: number;
+  };
+  bankAccountNo?: string;
+  ifscCode?: string;
+  status: 'ACTIVE' | 'ON_LEAVE' | 'RESIGNED';
+  // Portal login integration
+  loginEnabled?: boolean;
+  systemRole?: UserRole; // Role mapping for ERP authorization
+  role?: UserRole;
+  accountStatus?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  passwordHash?: string;
+  lastLoginAt?: string;
+  failedLoginAttempts?: number;
+  lockoutUntil?: number;
+}
+
+export interface TimetableSlot {
+  id: string;
+  classId: string;
+  className: string;
+  section: string;
+  dayOfWeek: 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY';
+  periodNumber: number;
+  startTime: string;
+  endTime: string;
+  subjectId: string;
+  subjectName: string;
+  teacherId: string;
+  teacherName: string;
+  roomNumber: string;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  classId: string;
+  section: string;
+  studentId: string;
+  studentName: string;
+  rollNumber: string;
+  status: 'PRESENT' | 'ABSENT' | 'LATE' | 'HOLIDAY';
+  remarks?: string;
+}
+
+export interface StaffAttendanceRecord {
+  id: string;
+  date: string;
+  staffId: string;
+  staffName: string;
+  employeeId: string;
+  status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'WEEK_OFF' | 'HOLIDAY';
+}
+
+export interface FeeStructure {
+  id: string;
+  name: string; // e.g. "Tuition Fee Q1", "Admission Fee"
+  type: 'ADMISSION' | 'TUITION' | 'TRANSPORT' | 'HOSTEL' | 'EXAM' | 'LIBRARY' | 'COMPUTER' | 'OTHER';
+  amount: number;
+  classIds: string[];
+  dueDate: string;
+  academicSession: string;
+}
+
+export interface FeePayment {
+  id: string;
+  receiptNumber: string; // REC-2026-001
+  studentId: string;
+  studentName: string;
+  admissionNumber: string;
+  className: string;
+  section: string;
+  amount: number;
+  feeType: string;
+  paymentMethod: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'ONLINE';
+  transactionReference: string;
+  paymentDate: string;
+  collectedBy: string;
+  discount: number;
+  remarks?: string;
+}
+
+export interface Exam {
+  id: string;
+  title: string; // e.g. "Mid-Term Examination 2026"
+  name?: string;
+  examType: 'UNIT_TEST' | 'MID_TERM' | 'FINAL_TERM' | 'PRE_BOARD';
+  type?: string;
+  classIds: string[];
+  startDate: string;
+  endDate: string;
+  academicSession: string;
+  isApprovedByPrincipal: boolean;
+}
+
+export interface ExamMark {
+  id: string;
+  examId: string;
+  studentId: string;
+  studentName: string;
+  admissionNumber: string;
+  rollNumber: string;
+  classId: string;
+  section: string;
+  subjectId: string;
+  subjectName: string;
+  maxMarks: number;
+  marksObtained: number;
+  grade: string;
+}
+
+export interface ExamResult {
+  studentId: string;
+  studentName: string;
+  admissionNumber: string;
+  rollNumber: string;
+  classId: string;
+  className: string;
+  section: string;
+  totalMaxMarks: number;
+  totalMarksObtained: number;
+  percentage: number;
+  grade: string;
+  resultStatus: 'PASS' | 'FAIL';
+  rank?: number;
+  remarks?: string;
+}
+
+export interface Homework {
+  id: string;
+  classId: string;
+  className: string;
+  section: string;
+  subjectName: string;
+  title: string;
+  instructions: string;
+  assignedDate: string;
+  dueDate: string;
+  teacherName: string;
+  attachmentName?: string;
+  attachmentFileKey?: string;
+  attachmentSize?: number;
+}
+
+export interface Hostel {
+  id: string;
+  name: string;
+  type: 'BOYS' | 'GIRLS';
+  wardenName: string;
+  wardenPhone: string;
+  totalRooms: number;
+}
+
+export interface HostelRoom {
+  id: string;
+  hostelId: string;
+  hostelName: string;
+  roomNumber: string;
+  floor: number;
+  capacityBeds: number;
+  capacity?: number;
+  occupiedBeds?: number;
+  roomType?: string;
+  monthlyFee?: number;
+  beds: {
+    bedNumber: string;
+    allocatedStudentId?: string;
+    allocatedStudentName?: string;
+    allocatedAdmissionNo?: string;
+  }[];
+}
+
+export interface TransportVehicle {
+  id: string;
+  registrationNumber: string;
+  vehicleType: 'BUS' | 'MINI_BUS' | 'VAN';
+  model?: string;
+  capacity: number;
+  driverName: string;
+  driverPhone: string;
+  conductorName: string;
+  insuranceExpiry: string;
+  fitnessExpiry: string;
+  status: 'ACTIVE' | 'MAINTENANCE';
+}
+
+export interface TransportRoute {
+  id: string;
+  routeName: string;
+  name?: string;
+  startPoint?: string;
+  endPoint?: string;
+  vehicleId: string;
+  vehicleRegNumber: string;
+  stops: {
+    id?: string;
+    stopName: string;
+    name?: string;
+    pickupTime: string;
+    dropTime: string;
+    fee: number;
+    fare?: number;
+  }[];
+  assignedStudentsCount: number;
+}
+
+export interface Notice {
+  id: string;
+  title: string;
+  content: string;
+  targetAudience: 'ALL' | 'TEACHERS' | 'PARENTS' | 'STUDENTS';
+  category: 'ATTENDANCE' | 'FEE_REMINDER' | 'EXAM' | 'RESULT' | 'HOMEWORK' | 'EVENT' | 'EMERGENCY' | 'GENERAL';
+  publishedDate: string;
+  publishedBy: string;
+  isUrgent: boolean;
+}
+
+export interface AuditLog {
+  id: string;
+  timestamp: string;
+  userName: string;
+  role: UserRole;
+  action: string;
+  entity: string;
+  entityId: string;
+  ipAddress: string;
+  details: string;
+}
+
+export type StorageFolder =
+  | 'students/photos'
+  | 'staff/photos'
+  | 'teachers/photos'
+  | 'school-logo'
+  | 'students/documents'
+  | 'staff/documents'
+  | 'certificates'
+  | 'study-materials'
+  | 'homework';
+
+export interface R2FileMetadata {
+  fileKey: string;
+  originalFileName: string;
+  contentType: string;
+  fileSize: number;
+  storageProvider: 'CLOUDFLARE_R2';
+  uploadedAt: string;
+  folder: string;
+  isTemporary?: boolean;
+  associatedEntity?: {
+    type: 'STUDENT' | 'STAFF' | 'SCHOOL_LOGO' | 'STUDENT_DOC' | 'STUDY_MATERIAL' | 'HOMEWORK';
+    id: string;
+  };
+}
+
+export interface PresignedUploadRequest {
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  folder: StorageFolder;
+}
+
+export interface PresignedUploadResponse {
+  uploadUrl: string;
+  fileKey: string;
+  expiresIn: number;
+  contentType: string;
+}
+
+export interface PresignedDownloadResponse {
+  downloadUrl: string;
+  expiresIn: number;
+  fileKey: string;
+}
+
+export interface StudyMaterial {
+  id: string;
+  title: string;
+  description?: string;
+  className: string;
+  subject: string;
+  fileKey: string;
+  originalFileName: string;
+  fileSize: number;
+  contentType: string;
+  uploadedBy: string;
+  uploadedAt: string;
+  category: 'STUDY_MATERIAL' | 'HOMEWORK' | 'SYLLABUS' | 'CIRCULAR';
+}
+
