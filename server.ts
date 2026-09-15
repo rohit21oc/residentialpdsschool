@@ -417,6 +417,22 @@ function logAudit(userName: string, role: string, action: string, entity: string
 }
 
 async function startServer() {
+  // Initialize persistent storage (local disk, MongoDB, Cloudflare R2)
+  try {
+    await persistentStorage.initialize();
+    const diskStudents = await persistentStorage.loadStudents();
+    if (Array.isArray(diskStudents) && diskStudents.length > 0) {
+      students = diskStudents;
+    }
+    const diskSettings = await persistentStorage.loadSchoolSettings();
+    if (diskSettings && diskSettings.schoolName) {
+      schoolSettings = diskSettings;
+    }
+    console.log(`[School ERP Server] Persistent storage ready. ${students.length} students loaded.`);
+  } catch (err) {
+    console.error('[School ERP Server] Persistent storage initialization warning:', err);
+  }
+
   const app = express();
   const PORT = 3000;
 
@@ -427,13 +443,20 @@ async function startServer() {
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-  // CORS headers
+  // CORS headers - supports cross-origin requests from deployed static frontends (Vercel, Netlify, etc.)
   app.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    const origin = req.headers.origin || '*';
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, x-file-name, x-client-session, x-requested-with, Accept, Origin, Range'
+    );
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, ETag');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Max-Age', '86400');
     if (req.method === 'OPTIONS') {
-      res.sendStatus(200);
+      res.status(200).end();
       return;
     }
     next();
@@ -1512,8 +1535,12 @@ async function startServer() {
     res.json(schoolSettings);
   });
 
-  app.put('/api/settings', (req: Request, res: Response) => {
+  app.put('/api/settings', async (req: Request, res: Response) => {
     schoolSettings = { ...schoolSettings, ...req.body };
+    persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+    if (mongoService.isConnected()) {
+      mongoService.saveSchoolSettings(schoolSettings).catch(() => {});
+    }
     logAudit('Administrator', 'SUPER_ADMIN', 'SETTINGS_UPDATED', 'SchoolSettings', 'config', 'Updated school profile and academic configurations');
     res.json(schoolSettings);
   });
@@ -1771,6 +1798,7 @@ async function startServer() {
     };
 
     students.unshift(newStudent);
+    persistentStorage.saveStudentsToDisk(students);
     mongoService.insertStudent(newStudent).catch(() => {});
 
     logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_ADMISSION', 'Student', newStudent.id, `Admitted ${newStudent.name} (Adm: ${admissionNumber})`);
@@ -1802,6 +1830,7 @@ async function startServer() {
       admissionNumber: immutableAdmissionNumber,
     };
 
+    persistentStorage.saveStudentsToDisk(students);
     mongoService.updateStudent(id, students[index]).catch(() => {});
 
     logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_UPDATE', 'Student', id, `Updated student record for ${students[index].name}`);
@@ -1820,6 +1849,7 @@ async function startServer() {
     }
 
     students[index].status = status as StudentStatus;
+    persistentStorage.saveStudentsToDisk(students);
     mongoService.updateStudent(id, { status: status as StudentStatus }).catch(() => {});
 
     logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_STATUS_CHANGE', 'Student', id, `Changed status of ${students[index].name} to ${status}`);
@@ -1833,6 +1863,7 @@ async function startServer() {
     students = students.filter((s) => s.id !== id);
 
     if (student) {
+      persistentStorage.saveStudentsToDisk(students);
       mongoService.deleteStudent(id).catch(() => {});
       logAudit('Administrator', 'SUPER_ADMIN', 'STUDENT_DELETE', 'Student', id, `Removed student ${student.name}`);
     }
@@ -1852,10 +1883,14 @@ async function startServer() {
           if (clientStu.photoFileKey !== undefined) {
             students[idx].photoFileKey = clientStu.photoFileKey;
           }
+          if (clientStu.documents !== undefined) {
+            students[idx].documents = clientStu.documents;
+          }
         } else if (clientStu.id && clientStu.admissionNumber) {
           students.push(clientStu);
         }
       });
+      persistentStorage.saveStudentsToDisk(students);
     }
     res.json({ success: true, total: students.length });
   });
@@ -2289,12 +2324,12 @@ async function startServer() {
         originalFileName: fileName,
         contentType,
         fileSize: Number(fileSize),
-        storageProvider: 'CLOUDFLARE_R2',
+        storageProvider: r2StorageService.isConfigured ? 'CLOUDFLARE_R2' : 'LOCAL_DISK',
         uploadedAt: new Date().toISOString(),
         folder,
         isTemporary: true,
       };
-      fileMetadataStore.push(metadataRecord);
+      await persistentStorage.saveFileMetadata(metadataRecord);
 
       logAudit(
         'Storage Gateway',
@@ -2330,7 +2365,7 @@ async function startServer() {
     }
   });
 
-  // 3. Delete file from Cloudflare R2
+  // 3. Delete file from storage (Cloudflare R2 and persistent local storage)
   app.delete('/api/files', async (req: Request, res: Response) => {
     try {
       const { fileKey } = req.body;
@@ -2339,35 +2374,77 @@ async function startServer() {
         return;
       }
 
-      await r2StorageService.deleteObject(fileKey);
-      fileMetadataStore = fileMetadataStore.filter((f) => f.fileKey !== fileKey);
-      mockR2StorageBucket.delete(fileKey);
+      const cleanKey = fileKey.replace(/^\/+/, '');
+      await persistentStorage.deleteFile(cleanKey);
+      mockR2StorageBucket.delete(cleanKey);
 
       logAudit(
         'Storage Gateway',
         'SCHOOL_ADMIN',
         'R2_OBJECT_DELETED',
         'FileStorage',
-        fileKey,
-        `Deleted object ${fileKey} from Cloudflare R2`
+        cleanKey,
+        `Deleted object ${cleanKey} from Cloudflare R2 & persistent storage`
       );
 
-      res.json({ success: true, message: 'File deleted from Cloudflare R2' });
+      res.json({ success: true, message: 'File deleted from storage' });
     } catch (err: any) {
       res.status(500).json({ error: err.message || 'Failed to delete file from storage' });
     }
   });
 
   // 4. Confirm file upload and link with entity
-  app.post('/api/files/confirm', (req: Request, res: Response) => {
+  app.post('/api/files/confirm', async (req: Request, res: Response) => {
     const { fileKey, associatedEntity } = req.body;
-    const record = fileMetadataStore.find((f) => f.fileKey === fileKey);
-    if (record) {
+    if (!fileKey || typeof fileKey !== 'string') {
+      return res.status(400).json({ error: 'fileKey is required' });
+    }
+    const cleanKey = fileKey.replace(/^\/+/, '');
+    let record = persistentStorage.getFileMetadata(cleanKey) || persistentStorage.getFileMetadata(fileKey);
+    if (!record) {
+      const parts = cleanKey.split('/');
+      record = {
+        fileKey: cleanKey,
+        originalFileName: parts[parts.length - 1] || 'uploaded-file',
+        contentType: 'application/octet-stream',
+        fileSize: 0,
+        storageProvider: r2StorageService.isConfigured ? 'CLOUDFLARE_R2' : 'LOCAL_DISK',
+        uploadedAt: new Date().toISOString(),
+        folder: parts.slice(1, -1).join('/') || 'documents',
+        isTemporary: false,
+        associatedEntity,
+      };
+    } else {
       record.isTemporary = false;
       if (associatedEntity) {
         record.associatedEntity = associatedEntity;
       }
     }
+    await persistentStorage.saveFileMetadata(record);
+
+    // If linked to student photo, update student record in memory, disk, and DB
+    if (associatedEntity?.type === 'STUDENT' && associatedEntity.id) {
+      const idx = students.findIndex((s) => s.id === associatedEntity.id);
+      if (idx !== -1) {
+        students[idx].photo = cleanKey;
+        students[idx].photoFileKey = cleanKey;
+        persistentStorage.saveStudentsToDisk(students);
+        if (mongoService.isConnected()) {
+          mongoService.updateStudent(associatedEntity.id, { photo: cleanKey, photoFileKey: cleanKey }).catch(() => {});
+        }
+      }
+    }
+
+    // If linked to school logo, update school settings in memory, disk, and DB
+    if (associatedEntity?.type === 'SCHOOL_LOGO') {
+      schoolSettings.schoolLogo = cleanKey;
+      schoolSettings.logoFileKey = cleanKey;
+      persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+      if (mongoService.isConnected()) {
+        mongoService.saveSchoolSettings(schoolSettings).catch(() => {});
+      }
+    }
+
     res.json({ success: true, record });
   });
 
@@ -2375,15 +2452,12 @@ async function startServer() {
   app.get('/api/files/metadata', (req: Request, res: Response) => {
     const { key, folder } = req.query;
     if (key) {
-      const found = fileMetadataStore.find((f) => f.fileKey === key);
+      const cleanKey = (key as string).replace(/^\/+/, '');
+      const found = persistentStorage.getFileMetadata(cleanKey) || persistentStorage.getFileMetadata(key as string);
       res.json(found || null);
       return;
     }
-    if (folder) {
-      res.json(fileMetadataStore.filter((f) => f.folder === folder));
-      return;
-    }
-    res.json(fileMetadataStore);
+    res.json(persistentStorage.getAllFileMetadata(folder as string | undefined));
   });
 
   // 6. Check Storage Configuration Status
@@ -2392,19 +2466,24 @@ async function startServer() {
     res.json({
       ...r2StorageService.getConfigurationStatus(),
       corsConfigured: corsOk,
-      storedCount: fileMetadataStore.length,
+      storedCount: persistentStorage.getAllFileMetadata().length,
       simulatedInMemoryCount: mockR2StorageBucket.size,
       directBrowserUploadSupported: corsOk,
       serverGatewaySupported: true,
     });
   });
 
-  // 7. Secure Server Stream Upload Gateway (Direct S3 write to Cloudflare R2 without browser CORS restrictions)
+  // 7. Secure Server Stream Upload Gateway (Direct write to Cloudflare R2 and persistent local storage)
   const handleStreamUpload = async (req: Request, res: Response) => {
     try {
-      const fileKey = req.params.fileKey;
-      if (!fileKey || !fileKey.startsWith('school/')) {
+      const rawKey = req.params.fileKey;
+      if (!rawKey) {
         res.status(400).json({ error: 'Invalid file key provided' });
+        return;
+      }
+      const cleanKey = rawKey.replace(/^\/+/, '');
+      if (cleanKey.includes('..') || cleanKey.includes('\\')) {
+        res.status(403).json({ error: 'Invalid file key structure' });
         return;
       }
 
@@ -2412,39 +2491,37 @@ async function startServer() {
         (req.query.contentType as string) || req.headers['content-type'] || 'application/octet-stream';
       const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
 
-      // Store in memory for instant local retrieval
-      mockR2StorageBucket.set(fileKey, { data: buffer, contentType });
+      // Store in persistent storage (disk, mongo, and R2)
+      await persistentStorage.saveFile(cleanKey, buffer, contentType);
+      mockR2StorageBucket.set(cleanKey, { data: buffer, contentType });
 
-      // Stream write directly into Cloudflare R2 bucket using S3Client PutObjectCommand
-      const uploadResult = await r2StorageService.uploadObjectBuffer(fileKey, buffer, contentType);
-
-      // Ensure file metadata record exists
-      let record = fileMetadataStore.find((f) => f.fileKey === fileKey);
+      // Ensure file metadata record exists and is persisted
+      let record = persistentStorage.getFileMetadata(cleanKey);
+      const parts = cleanKey.split('/');
+      const fileName = (req.headers['x-file-name'] as string) || parts[parts.length - 1] || 'uploaded-file';
       if (!record) {
-        const parts = fileKey.split('/');
-        const fileName = parts[parts.length - 1] || 'uploaded-file';
         record = {
-          fileKey,
+          fileKey: cleanKey,
           originalFileName: fileName,
           contentType,
           fileSize: buffer.length,
-          storageProvider: 'CLOUDFLARE_R2',
+          storageProvider: r2StorageService.isConfigured ? 'CLOUDFLARE_R2' : 'LOCAL_DISK',
           uploadedAt: new Date().toISOString(),
-          folder: parts.slice(1, -1).join('/'),
+          folder: parts.slice(1, -1).join('/') || 'documents',
           isTemporary: false,
         };
-        fileMetadataStore.push(record);
       } else {
         record.fileSize = buffer.length;
         record.contentType = contentType;
+        record.isTemporary = false;
       }
+      await persistentStorage.saveFileMetadata(record);
 
       res.status(200).json({
         success: true,
-        fileKey,
-        storageProvider: 'CLOUDFLARE_R2',
-        etag: uploadResult.etag,
-        contentUrl: `/api/files/content?key=${encodeURIComponent(fileKey)}`,
+        fileKey: cleanKey,
+        storageProvider: r2StorageService.isConfigured ? 'CLOUDFLARE_R2' : 'LOCAL_DISK',
+        contentUrl: `/api/files/content?key=${encodeURIComponent(cleanKey)}`,
       });
     } catch (err: any) {
       console.error('[Server Stream Upload Gateway Error]:', err);
@@ -2455,33 +2532,27 @@ async function startServer() {
   app.put('/api/files/stream-upload/:fileKey(*)', handleStreamUpload);
   app.post('/api/files/stream-upload/:fileKey(*)', handleStreamUpload);
 
-  // 8. Stream/Serve File Content directly from Cloudflare R2 with fast cache
+  // 8. Stream/Serve File Content directly from Cloudflare R2 or persistent storage
   app.get('/api/files/content', async (req: Request, res: Response) => {
     try {
-      const key = req.query.key as string;
-      if (!key || typeof key !== 'string' || !key.startsWith('school/')) {
+      const rawKey = req.query.key as string;
+      if (!rawKey || typeof rawKey !== 'string') {
         res.status(400).send('Valid key query parameter required');
         return;
       }
-
-      // 1. Fast cache check
-      const cached = mockR2StorageBucket.get(key);
-      if (cached) {
-        res.setHeader('Content-Type', cached.contentType);
-        res.setHeader('Cache-Control', 'public, max-age=86400');
-        res.setHeader('ETag', `"${Buffer.from(key).toString('hex').slice(0, 16)}"`);
-        res.send(cached.data);
+      const cleanKey = rawKey.replace(/^\/+/, '');
+      if (cleanKey.includes('..') || cleanKey.includes('\\')) {
+        res.status(403).send('Forbidden file path');
         return;
       }
 
-      // 2. Fetch directly from Cloudflare R2 bucket
-      const r2Object = await r2StorageService.getObjectBuffer(key);
-      if (r2Object) {
-        // Cache in memory for subsequent hits
-        mockR2StorageBucket.set(key, { data: r2Object.buffer, contentType: r2Object.contentType });
-        res.setHeader('Content-Type', r2Object.contentType);
+      // Query persistent storage (checks memory -> R2 -> local disk -> MongoDB -> default SVG fallback)
+      const file = await persistentStorage.getFile(cleanKey);
+      if (file && file.data) {
+        res.setHeader('Content-Type', file.contentType || 'application/octet-stream');
         res.setHeader('Cache-Control', 'public, max-age=86400');
-        res.send(r2Object.buffer);
+        res.setHeader('ETag', `"${Buffer.from(cleanKey).toString('hex').slice(0, 16)}"`);
+        res.send(file.data);
         return;
       }
 
@@ -2492,26 +2563,50 @@ async function startServer() {
     }
   });
 
-  // 9. Mock R2 Storage Bucket Endpoints (Direct PUT & GET fallback)
-  app.put('/api/mock-r2-storage/upload/:fileKey(*)', (req: Request, res: Response) => {
-    const fileKey = req.params.fileKey;
-    const contentType =
-      (req.query.contentType as string) || req.headers['content-type'] || 'application/octet-stream';
-    const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
-    mockR2StorageBucket.set(fileKey, { data: buffer, contentType });
-    res.status(200).send();
+  // 9. Mock R2 Storage Bucket Endpoints (Direct PUT & GET fallback with full persistence)
+  app.put('/api/mock-r2-storage/upload/:fileKey(*)', async (req: Request, res: Response) => {
+    try {
+      const rawKey = req.params.fileKey;
+      const cleanKey = rawKey.replace(/^\/+/, '');
+      const contentType =
+        (req.query.contentType as string) || req.headers['content-type'] || 'application/octet-stream';
+      const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
+
+      await persistentStorage.saveFile(cleanKey, buffer, contentType);
+      mockR2StorageBucket.set(cleanKey, { data: buffer, contentType });
+
+      const parts = cleanKey.split('/');
+      const fileName = parts[parts.length - 1] || 'uploaded-file';
+      const record: R2FileMetadata = {
+        fileKey: cleanKey,
+        originalFileName: fileName,
+        contentType,
+        fileSize: buffer.length,
+        storageProvider: r2StorageService.isConfigured ? 'CLOUDFLARE_R2' : 'LOCAL_DISK',
+        uploadedAt: new Date().toISOString(),
+        folder: parts.slice(1, -1).join('/') || 'documents',
+        isTemporary: false,
+      };
+      await persistentStorage.saveFileMetadata(record);
+
+      res.status(200).json({ success: true, fileKey: cleanKey });
+    } catch (err: any) {
+      console.error('[Mock Storage PUT Error]:', err);
+      res.status(500).json({ error: err.message || 'Storage PUT failed' });
+    }
   });
 
-  app.get('/api/mock-r2-storage/download/:fileKey(*)', (req: Request, res: Response) => {
-    const fileKey = req.params.fileKey;
-    const item = mockR2StorageBucket.get(fileKey);
-    if (!item) {
+  app.get('/api/mock-r2-storage/download/:fileKey(*)', async (req: Request, res: Response) => {
+    const rawKey = req.params.fileKey;
+    const cleanKey = rawKey.replace(/^\/+/, '');
+    const file = await persistentStorage.getFile(cleanKey);
+    if (!file) {
       res.status(404).send('File not found in storage bucket');
       return;
     }
-    res.setHeader('Content-Type', item.contentType);
+    res.setHeader('Content-Type', file.contentType || 'application/octet-stream');
     res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.send(item.data);
+    res.send(file.data);
   });
 
   // Database fallback error handler for MongoDB/network disruptions

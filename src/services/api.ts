@@ -48,6 +48,7 @@ import {
   UserRole,
   AdminAccount,
 } from '../types';
+import { getApiUrl } from './apiConfig';
 
 class SchoolApiService {
   private cache: {
@@ -169,21 +170,84 @@ class SchoolApiService {
         }
 
         // Seamless background synchronization with server so authentication & API layers reflect updated photos
-        if (typeof window !== 'undefined' && Array.isArray(this.cache.students) && this.cache.students.length > 0) {
+        if (typeof window !== 'undefined') {
           setTimeout(() => {
-            fetch('/api/students/sync-batch', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ students: this.cache.students }),
-            }).catch(() => {});
-          }, 300);
+            this.syncWithServer().catch(() => {});
+          }, 100);
         }
       } catch (e) {
         this.cache = this.getDefaults();
+        if (typeof window !== 'undefined') {
+          setTimeout(() => {
+            this.syncWithServer().catch(() => {});
+          }, 100);
+        }
       }
     } else {
       this.cache = this.getDefaults();
+      if (typeof window !== 'undefined') {
+        setTimeout(() => {
+          this.syncWithServer().catch(() => {});
+        }, 100);
+      }
     }
+  }
+
+  /**
+   * Synchronizes school settings and students with the persistent backend server and Cloudflare R2
+   */
+  public async syncWithServer(): Promise<{ settings: SchoolSettings; students: Student[] }> {
+    try {
+      // 1. Fetch persistent school settings from backend
+      const settingsRes = await fetch(getApiUrl('/api/settings'));
+      const settingsType = settingsRes.headers.get('content-type') || '';
+      if (settingsRes.ok && settingsType.includes('application/json')) {
+        const serverSettings: SchoolSettings = await settingsRes.json();
+        if (serverSettings && serverSettings.schoolName) {
+          this.cache.settings = {
+            ...this.cache.settings,
+            ...serverSettings,
+            schoolLogo: serverSettings.schoolLogo || serverSettings.logoFileKey || this.cache.settings.schoolLogo,
+            logoFileKey: serverSettings.logoFileKey || serverSettings.schoolLogo || this.cache.settings.logoFileKey,
+          };
+        }
+      }
+
+      // 2. Fetch persistent students from backend
+      const studentsRes = await fetch(getApiUrl('/api/students?limit=200'));
+      const stuType = studentsRes.headers.get('content-type') || '';
+      if (studentsRes.ok && stuType.includes('application/json')) {
+        const stuData = await studentsRes.json();
+        const serverStudents: Student[] = Array.isArray(stuData) ? stuData : (stuData.data || []);
+        if (Array.isArray(serverStudents) && serverStudents.length > 0) {
+          const studentMap = new Map<string, Student>();
+          this.cache.students.forEach((s) => studentMap.set(s.id, s));
+          serverStudents.forEach((srv) => {
+            const existing = studentMap.get(srv.id);
+            const photoFileKey = srv.photoFileKey || existing?.photoFileKey;
+            const photo = srv.photo || photoFileKey || existing?.photo;
+            const merged: Student = {
+              ...(existing || {}),
+              ...srv,
+              photo: photo && !photo.startsWith('blob:') ? photo : (photoFileKey || existing?.photo),
+              photoFileKey: photoFileKey,
+              documents: Array.isArray(srv.documents) && srv.documents.length > 0 ? srv.documents : (existing?.documents || []),
+            };
+            studentMap.set(srv.id, merged);
+          });
+          this.cache.students = Array.from(studentMap.values());
+        }
+      }
+
+      this.persist();
+    } catch (err) {
+      console.warn('[SchoolApiService] Background sync with server warning:', err);
+    }
+
+    return {
+      settings: this.cache.settings,
+      students: this.cache.students,
+    };
   }
 
   private getDefaults() {
@@ -407,9 +471,24 @@ class SchoolApiService {
   }
 
   updateSettings(settings: Partial<SchoolSettings>): SchoolSettings {
-    this.cache.settings = { ...this.cache.settings, ...settings };
+    const updated = { ...this.cache.settings, ...settings };
+    if (updated.logoFileKey && !updated.schoolLogo) {
+      updated.schoolLogo = updated.logoFileKey;
+    }
+    if (updated.schoolLogo && !updated.logoFileKey && !updated.schoolLogo.startsWith('http') && !updated.schoolLogo.startsWith('blob:')) {
+      updated.logoFileKey = updated.schoolLogo;
+    }
+    this.cache.settings = updated;
     this.addAudit('SETTINGS_UPDATED', 'SchoolSettings', 'config', 'Updated school configuration');
     this.persist();
+
+    // Async sync to server
+    fetch(getApiUrl('/api/settings'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this.cache.settings),
+    }).catch(() => {});
+
     return this.cache.settings;
   }
 
@@ -760,7 +839,7 @@ class SchoolApiService {
     this.persist();
 
     // Async sync with server
-    fetch('/api/students', {
+    fetch(getApiUrl('/api/students'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(newStudent),
@@ -790,7 +869,7 @@ class SchoolApiService {
       this.persist();
 
       // Async sync with server
-      fetch(`/api/students/${id}`, {
+      fetch(getApiUrl(`/api/students/${id}`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(merged),
@@ -835,7 +914,7 @@ class SchoolApiService {
       this.addAudit('STUDENT_DELETED', 'Student', id, `Deleted student ${target.name}`);
       this.persist();
 
-      fetch(`/api/students/${id}`, {
+      fetch(getApiUrl(`/api/students/${id}`), {
         method: 'DELETE',
       }).catch(() => {});
 
@@ -1548,7 +1627,7 @@ class SchoolApiService {
       this.persist();
     }
     try {
-      await fetch(`/api/admin/staff/${staffId}/portal-status`, {
+      await fetch(getApiUrl(`/api/admin/staff/${staffId}/portal-status`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates),
@@ -1566,7 +1645,7 @@ class SchoolApiService {
       this.persist();
     }
     try {
-      const res = await fetch(`/api/admin/staff/${staffId}/reset-password`, {
+      const res = await fetch(getApiUrl(`/api/admin/staff/${staffId}/reset-password`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ newPassword }),
@@ -1586,7 +1665,7 @@ class SchoolApiService {
       this.persist();
     }
     try {
-      await fetch(`/api/admin/students/${studentId}/portal-status`, {
+      await fetch(getApiUrl(`/api/admin/students/${studentId}/portal-status`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates),
@@ -1604,7 +1683,7 @@ class SchoolApiService {
       this.persist();
     }
     try {
-      const res = await fetch(`/api/admin/students/${studentId}/reset-password`, {
+      const res = await fetch(getApiUrl(`/api/admin/students/${studentId}/reset-password`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ newPassword }),
@@ -1617,7 +1696,7 @@ class SchoolApiService {
 
   async updateParentPortalStatus(phone: string, updates: { loginEnabled?: boolean; accountStatus?: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE' }) {
     try {
-      const res = await fetch(`/api/admin/parents/${phone}/portal-status`, {
+      const res = await fetch(getApiUrl(`/api/admin/parents/${phone}/portal-status`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates),
@@ -1638,7 +1717,7 @@ class SchoolApiService {
       this.persist();
     }
     try {
-      const res = await fetch(`/api/admin/parents/${phone}/reset-password`, {
+      const res = await fetch(getApiUrl(`/api/admin/parents/${phone}/reset-password`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ newPassword }),
@@ -1660,7 +1739,7 @@ class SchoolApiService {
       this.persist();
     }
     try {
-      await fetch(`/api/admin/admins/${id}`, {
+      await fetch(getApiUrl(`/api/admin/admins/${id}`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates),
@@ -1673,7 +1752,7 @@ class SchoolApiService {
 
   async resetAdminPassword(id: string, newPassword: string) {
     try {
-      const res = await fetch(`/api/admin/admins/${id}/reset-password`, {
+      const res = await fetch(getApiUrl(`/api/admin/admins/${id}/reset-password`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ newPassword }),

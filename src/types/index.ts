@@ -520,7 +520,7 @@ export interface R2FileMetadata {
   originalFileName: string;
   contentType: string;
   fileSize: number;
-  storageProvider: 'CLOUDFLARE_R2';
+  storageProvider: 'CLOUDFLARE_R2' | 'LOCAL_DISK';
   uploadedAt: string;
   folder: string;
   isTemporary?: boolean;

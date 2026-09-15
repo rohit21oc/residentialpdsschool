@@ -35,6 +35,13 @@ export default function App() {
   );
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
+  // Synchronize settings and student records with the persistent backend server
+  React.useEffect(() => {
+    api.syncWithServer().then(({ settings: syncedSettings }) => {
+      setSettings(syncedSettings);
+    }).catch(() => {});
+  }, []);
+
   // Dynamically resolve effective user with latest student/staff photo
   const effectiveUser = useMemo(() => {
     if (!currentUser) return null;
@@ -99,6 +106,9 @@ export default function App() {
             setCurrentUser(user);
             setPublicView('portal');
             setActiveModule('dashboard');
+            api.syncWithServer().then(({ settings: syncedSettings }) => {
+              setSettings(syncedSettings);
+            }).catch(() => {});
           }}
           onBackToWebsite={() => setPublicView('website')}
         />

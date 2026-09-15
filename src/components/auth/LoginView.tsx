@@ -16,10 +16,12 @@ import {
   ShieldCheck,
   User as UserIcon,
   Users,
+  Server,
 } from 'lucide-react';
 import { SchoolSettings, User } from '../../types';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
+import { BackendStatusModal } from '../common/BackendStatusModal';
 
 interface LoginViewProps {
   settings: SchoolSettings;
@@ -59,6 +61,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showBackendModal, setShowBackendModal] = useState(false);
 
   // Forgot password workflow state
   const [isForgotMode, setIsForgotMode] = useState(false);
@@ -851,10 +854,27 @@ export const LoginView: React.FC<LoginViewProps> = ({
         </div>
 
         {/* Security & Access Notice */}
-        <div className="text-center mt-6 text-xs text-slate-400 flex items-center justify-center gap-1.5">
-          <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          <span>Role-Based Authentication • Strict Data Isolation • BCrypt Protection</span>
+        <div className="text-center mt-6 text-xs text-slate-400 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <div className="flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+            <span>Role-Based Authentication • Strict Data Isolation • BCrypt Protection</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowBackendModal(true)}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] transition-colors"
+            title="Configure Backend API Server URL for Static Deployments"
+          >
+            <Server className="w-3 h-3 text-blue-400" />
+            <span>Server Connection</span>
+          </button>
         </div>
+
+        {/* Backend Configuration Modal */}
+        <BackendStatusModal
+          isOpen={showBackendModal}
+          onClose={() => setShowBackendModal(false)}
+        />
       </div>
     </div>
   );

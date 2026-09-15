@@ -1,6 +1,7 @@
 import { User, UserRole } from '../types';
 import { initialAdminAccounts, initialStaff, initialStudents } from '../data/mockDatabase';
 import { api } from './api';
+import { getApiUrl } from './apiConfig';
 
 const TOKEN_KEY = 'pradnya_auth_token';
 const USER_KEY = 'pradnya_auth_user';
@@ -116,7 +117,7 @@ class AuthService {
     }
 
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await fetch(getApiUrl('/api/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -127,6 +128,12 @@ class AuthService {
           rememberMe,
         }),
       });
+
+      const contentType = res.headers.get('content-type') || '';
+      // If server returned HTML (static file server fallback) or 404, backend API is not present on this host
+      if (!contentType.includes('application/json') || res.status === 404 || res.status === 502 || res.status === 503) {
+        throw new Error(`Server returned HTTP ${res.status} (${contentType || 'non-JSON'}). Using integrated offline auth.`);
+      }
 
       const data = await res.json();
 
@@ -508,7 +515,7 @@ class AuthService {
     const token = this.getToken();
     try {
       if (token) {
-        await fetch('/api/auth/logout', {
+        await fetch(getApiUrl('/api/auth/logout'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -532,7 +539,7 @@ class AuthService {
   ): Promise<{ success: boolean; user?: User; error?: string }> {
     try {
       const token = this.getToken();
-      const res = await fetch('/api/auth/switch-child', {
+      const res = await fetch(getApiUrl('/api/auth/switch-child'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -564,7 +571,7 @@ class AuthService {
     identifier: string
   ): Promise<{ success: boolean; message: string; debugResetCode?: string; error?: string }> {
     try {
-      const res = await fetch('/api/auth/forgot-password', {
+      const res = await fetch(getApiUrl('/api/auth/forgot-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier }),
@@ -586,7 +593,7 @@ class AuthService {
     newPassword: string
   ): Promise<{ success: boolean; message?: string; error?: string }> {
     try {
-      const res = await fetch('/api/auth/reset-password', {
+      const res = await fetch(getApiUrl('/api/auth/reset-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier, resetCode, newPassword }),
@@ -607,7 +614,7 @@ class AuthService {
   ): Promise<{ success: boolean; message?: string; error?: string }> {
     const token = this.getToken();
     try {
-      const res = await fetch('/api/auth/change-password', {
+      const res = await fetch(getApiUrl('/api/auth/change-password'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -638,7 +645,7 @@ class AuthService {
     if (params.limit) query.set('limit', String(params.limit));
 
     try {
-      const res = await fetch(`/api/users?${query.toString()}`, {
+      const res = await fetch(getApiUrl(`/api/users?${query.toString()}`), {
         headers: {
           Authorization: `Bearer ${token}`,
         },
@@ -723,7 +730,7 @@ class AuthService {
   }): Promise<{ success: boolean; user?: User; error?: string }> {
     const token = this.getToken();
     try {
-      const res = await fetch('/api/users', {
+      const res = await fetch(getApiUrl('/api/users'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -747,7 +754,7 @@ class AuthService {
   ): Promise<{ success: boolean; user?: User; error?: string }> {
     const token = this.getToken();
     try {
-      const res = await fetch(`/api/users/${id}`, {
+      const res = await fetch(getApiUrl(`/api/users/${id}`), {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -771,7 +778,7 @@ class AuthService {
   ): Promise<{ success: boolean; user?: User; error?: string }> {
     const token = this.getToken();
     try {
-      const res = await fetch(`/api/users/${id}/status`, {
+      const res = await fetch(getApiUrl(`/api/users/${id}/status`), {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -796,7 +803,7 @@ class AuthService {
   ): Promise<{ success: boolean; message?: string; error?: string }> {
     const token = this.getToken();
     try {
-      const res = await fetch(`/api/users/${id}/reset-password`, {
+      const res = await fetch(getApiUrl(`/api/users/${id}/reset-password`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -817,7 +824,7 @@ class AuthService {
   public async deleteUser(id: string): Promise<{ success: boolean; message?: string; error?: string }> {
     const token = this.getToken();
     try {
-      const res = await fetch(`/api/users/${id}`, {
+      const res = await fetch(getApiUrl(`/api/users/${id}`), {
         method: 'DELETE',
         headers: {
           Authorization: `Bearer ${token}`,

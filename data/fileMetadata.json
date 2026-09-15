@@ -1,0 +1,30 @@
+[
+  {
+    "fileKey": "school/school-logo/6d803721-266e-4895-907b-562d8586e5fd.png",
+    "originalFileName": "school-emblem.svg",
+    "contentType": "image/svg+xml",
+    "fileSize": 3266,
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-01-01T00:00:00.000Z",
+    "folder": "school-logo",
+    "isTemporary": false,
+    "associatedEntity": {
+      "type": "SCHOOL_LOGO",
+      "id": "settings"
+    }
+  },
+  {
+    "fileKey": "school/students/photos/2026/09/a0d4ed57-8f1e-41c1-b21d-b54710a3266f.jpg",
+    "originalFileName": "a0d4ed57-8f1e-41c1-b21d-b54710a3266f.jpg",
+    "contentType": "application/octet-stream",
+    "fileSize": 0,
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-15T08:46:12.142Z",
+    "folder": "students/photos/2026/09",
+    "isTemporary": false,
+    "associatedEntity": {
+      "type": "STUDENT",
+      "id": "st-1"
+    }
+  }
+]

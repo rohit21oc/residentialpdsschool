@@ -1504,7 +1504,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                           Verify / Review
                         </button>
                         <a
-                          href={doc.fileKey}
+                          href={fileUploadService.getFileUrl(doc.fileKey)}
                           target="_blank"
                           rel="noreferrer"
                           className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer"

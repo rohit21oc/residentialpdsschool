@@ -6,6 +6,7 @@ import {
   StorageFolder,
 } from '../types';
 import { ImageCompressionService } from './imageCompressionService';
+import { getApiUrl, getFileContentUrl } from './apiConfig';
 
 export interface UploadProgressEvent {
   loaded: number;
@@ -90,7 +91,7 @@ class FileUploadService {
   public async getPresignedUploadUrl(
     request: PresignedUploadRequest
   ): Promise<PresignedUploadResponse> {
-    const response = await fetch('/api/files/presign-upload', {
+    const response = await fetch(getApiUrl('/api/files/presign-upload'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -162,13 +163,13 @@ class FileUploadService {
       if (!uploadSucceeded) {
         const streamUrl =
           presign.uploadUrl && !presign.uploadUrl.startsWith('http')
-            ? presign.uploadUrl
-            : `/api/files/stream-upload/${encodeURIComponent(presign.fileKey)}?contentType=${encodeURIComponent(file.type || 'application/octet-stream')}`;
+            ? getApiUrl(presign.uploadUrl)
+            : getApiUrl(`/api/files/stream-upload/${encodeURIComponent(presign.fileKey)}?contentType=${encodeURIComponent(file.type || 'application/octet-stream')}`);
         await this.executeDirectPut(streamUrl, file, onProgress, signal);
       }
 
       // Notify backend of completion to confirm entity association
-      const permanentUrl = `/api/files/content?key=${encodeURIComponent(presign.fileKey)}`;
+      const permanentUrl = getFileContentUrl(presign.fileKey);
       const metadata: UploadResult = {
         fileKey: presign.fileKey,
         originalFileName: file.name,
@@ -194,17 +195,7 @@ class FileUploadService {
    * Helper to resolve any fileKey or stored URL to an immediately viewable URL
    */
   public getFileUrl(fileKeyOrUrl?: string): string {
-    if (!fileKeyOrUrl) return '';
-    if (
-      fileKeyOrUrl.startsWith('http://') ||
-      fileKeyOrUrl.startsWith('https://') ||
-      fileKeyOrUrl.startsWith('blob:') ||
-      fileKeyOrUrl.startsWith('data:') ||
-      fileKeyOrUrl.startsWith('/')
-    ) {
-      return fileKeyOrUrl;
-    }
-    return `/api/files/content?key=${encodeURIComponent(fileKeyOrUrl)}`;
+    return getFileContentUrl(fileKeyOrUrl);
   }
 
   /**
@@ -277,7 +268,7 @@ class FileUploadService {
     }
 
     try {
-      const res = await fetch(`/api/files/presign-download?key=${encodeURIComponent(fileKey)}`);
+      const res = await fetch(getApiUrl(`/api/files/presign-download?key=${encodeURIComponent(fileKey)}`));
       if (!res.ok) {
         throw new Error('Failed to retrieve file download URL');
       }
@@ -305,7 +296,7 @@ class FileUploadService {
    */
   public async deleteFile(fileKey: string): Promise<boolean> {
     try {
-      const res = await fetch('/api/files', {
+      const res = await fetch(getApiUrl('/api/files'), {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fileKey }),
@@ -329,7 +320,7 @@ class FileUploadService {
     entity: { type: 'STUDENT' | 'STAFF' | 'SCHOOL_LOGO' | 'STUDENT_DOC' | 'STUDY_MATERIAL' | 'HOMEWORK'; id: string }
   ): Promise<boolean> {
     try {
-      const res = await fetch('/api/files/confirm', {
+      const res = await fetch(getApiUrl('/api/files/confirm'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fileKey, associatedEntity: entity }),
@@ -352,7 +343,7 @@ class FileUploadService {
     mode: string;
   }> {
     try {
-      const res = await fetch('/api/files/storage-status');
+      const res = await fetch(getApiUrl('/api/files/storage-status'));
       if (res.ok) {
         return await res.json();
       }

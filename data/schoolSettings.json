@@ -1,0 +1,79 @@
+{
+  "schoolName": "RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR",
+  "schoolCode": "PDS-SHR-6405",
+  "affiliationNumber": "10030206405",
+  "affiliationCode": "10030206405",
+  "affiliatedBoard": "CBSE",
+  "schoolLogo": "school/students/photos/2026/09/a0d4ed57-8f1e-41c1-b21d-b54710a3266f.jpg",
+  "logoFileKey": "school/students/photos/2026/09/a0d4ed57-8f1e-41c1-b21d-b54710a3266f.jpg",
+  "schoolAddress": "BRC Near Shahpur Road, Sheohar, Bihar - 843329",
+  "additionalAddress": "BRC ROAD, SHEOHAR, WARD NO. 14",
+  "principalName": "Dr. Rajeshwar Sharma, Ph.D.",
+  "contactNumber": "95075 95491",
+  "email": "contact@residentialpdssheohar.edu.in",
+  "website": "https://residentialpdssheohar.edu.in",
+  "registrationNumber": "10030206405",
+  "currentAcademicSession": "2026-2027",
+  "schoolTiming": {
+    "startTime": "07:30 AM",
+    "endTime": "01:30 PM"
+  },
+  "workingDays": [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday"
+  ],
+  "gradingSystem": [
+    {
+      "grade": "A1",
+      "minPercentage": 91,
+      "maxPercentage": 100,
+      "description": "Outstanding"
+    },
+    {
+      "grade": "A2",
+      "minPercentage": 81,
+      "maxPercentage": 90,
+      "description": "Excellent"
+    },
+    {
+      "grade": "B1",
+      "minPercentage": 71,
+      "maxPercentage": 80,
+      "description": "Very Good"
+    },
+    {
+      "grade": "B2",
+      "minPercentage": 61,
+      "maxPercentage": 70,
+      "description": "Good"
+    },
+    {
+      "grade": "C1",
+      "minPercentage": 51,
+      "maxPercentage": 60,
+      "description": "Fair"
+    },
+    {
+      "grade": "C2",
+      "minPercentage": 41,
+      "maxPercentage": 50,
+      "description": "Average"
+    },
+    {
+      "grade": "D",
+      "minPercentage": 33,
+      "maxPercentage": 40,
+      "description": "Pass"
+    },
+    {
+      "grade": "E/F",
+      "minPercentage": 0,
+      "maxPercentage": 32,
+      "description": "Essential Repeat"
+    }
+  ]
+}

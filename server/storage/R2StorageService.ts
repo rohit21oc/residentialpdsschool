@@ -39,7 +39,7 @@ const DEFAULT_EXPIRY_SECONDS = 300; // 5 minutes
 export class R2StorageService implements StorageService {
   private s3Client: S3Client | null = null;
   private bucket: string;
-  private isConfigured: boolean = false;
+  public isConfigured: boolean = false;
   private endpoint: string;
   private corsConfigured: boolean | null = null;
   private lastCorsCheck: number = 0;
@@ -262,27 +262,34 @@ export class R2StorageService implements StorageService {
     };
   }
 
+  /**
+   * Sanitizes and validates a storage object key, preventing directory traversal
+   */
+  private sanitizeKey(fileKey: string): string {
+    if (!fileKey || typeof fileKey !== 'string') {
+      throw new Error('Invalid fileKey provided');
+    }
+    const clean = fileKey.replace(/^\/+/, '');
+    if (clean.includes('..') || clean.includes('\\')) {
+      throw new Error('Access denied: Unauthorized file key structure');
+    }
+    return clean;
+  }
+
   public async generatePresignedDownloadUrl(
     fileKey: string,
     expiresInSeconds: number = DEFAULT_EXPIRY_SECONDS
   ): Promise<PresignedDownloadResult> {
-    if (!fileKey || typeof fileKey !== 'string') {
-      throw new Error('Invalid fileKey provided');
-    }
-
-    // Security against path manipulation
-    if (fileKey.includes('..') || !fileKey.startsWith('school/')) {
-      throw new Error('Access denied: Unauthorized file key structure');
-    }
+    const cleanKey = this.sanitizeKey(fileKey);
 
     // Direct permanent gateway URL that streams from R2 with caching
-    const permanentContentUrl = `/api/files/content?key=${encodeURIComponent(fileKey)}`;
+    const permanentContentUrl = `/api/files/content?key=${encodeURIComponent(cleanKey)}`;
 
     if (this.isConfigured && this.s3Client) {
       try {
         const command = new GetObjectCommand({
           Bucket: this.bucket,
-          Key: fileKey,
+          Key: cleanKey,
         });
 
         const downloadUrl = await getSignedUrl(this.s3Client, command, {
@@ -292,14 +299,14 @@ export class R2StorageService implements StorageService {
         return {
           downloadUrl: permanentContentUrl,
           expiresIn: expiresInSeconds,
-          fileKey,
+          fileKey: cleanKey,
         };
       } catch (err) {
-        console.warn(`[R2StorageService] Could not generate presigned download URL for ${fileKey}, using gateway:`, err);
+        console.warn(`[R2StorageService] Could not generate presigned download URL for ${cleanKey}, using gateway:`, err);
         return {
           downloadUrl: permanentContentUrl,
           expiresIn: expiresInSeconds,
-          fileKey,
+          fileKey: cleanKey,
         };
       }
     }
@@ -308,7 +315,7 @@ export class R2StorageService implements StorageService {
     return {
       downloadUrl: permanentContentUrl,
       expiresIn: expiresInSeconds,
-      fileKey,
+      fileKey: cleanKey,
     };
   }
 
@@ -317,17 +324,12 @@ export class R2StorageService implements StorageService {
     buffer: Buffer,
     contentType: string
   ): Promise<{ success: boolean; fileKey: string; etag?: string }> {
-    if (!fileKey || typeof fileKey !== 'string') {
-      throw new Error('Invalid fileKey provided');
-    }
-    if (fileKey.includes('..') || !fileKey.startsWith('school/')) {
-      throw new Error('Access denied: Unauthorized file key structure');
-    }
+    const cleanKey = this.sanitizeKey(fileKey);
 
     if (this.isConfigured && this.s3Client) {
       const command = new PutObjectCommand({
         Bucket: this.bucket,
-        Key: fileKey,
+        Key: cleanKey,
         Body: buffer,
         ContentType: contentType,
       });
@@ -335,14 +337,14 @@ export class R2StorageService implements StorageService {
       const res = await this.s3Client.send(command);
       return {
         success: true,
-        fileKey,
+        fileKey: cleanKey,
         etag: res.ETag,
       };
     }
 
     return {
       success: true,
-      fileKey,
+      fileKey: cleanKey,
     };
   }
 
@@ -350,13 +352,18 @@ export class R2StorageService implements StorageService {
     fileKey: string
   ): Promise<{ buffer: Buffer; contentType: string } | null> {
     if (!fileKey || typeof fileKey !== 'string') return null;
-    if (fileKey.includes('..') || !fileKey.startsWith('school/')) return null;
+    let cleanKey = '';
+    try {
+      cleanKey = this.sanitizeKey(fileKey);
+    } catch {
+      return null;
+    }
 
     if (this.isConfigured && this.s3Client) {
       try {
         const command = new GetObjectCommand({
           Bucket: this.bucket,
-          Key: fileKey,
+          Key: cleanKey,
         });
         const res = await this.s3Client.send(command);
         const contentType = res.ContentType || 'application/octet-stream';
@@ -371,7 +378,7 @@ export class R2StorageService implements StorageService {
           contentType,
         };
       } catch (err) {
-        console.warn(`[R2StorageService] Failed to get object buffer for ${fileKey}:`, err);
+        console.warn(`[R2StorageService] Failed to get object buffer for ${cleanKey}:`, err);
         return null;
       }
     }
@@ -380,24 +387,18 @@ export class R2StorageService implements StorageService {
   }
 
   public async deleteObject(fileKey: string): Promise<boolean> {
-    if (!fileKey || typeof fileKey !== 'string') {
-      throw new Error('Invalid fileKey provided');
-    }
-
-    if (fileKey.includes('..') || !fileKey.startsWith('school/')) {
-      throw new Error('Access denied: Unauthorized file key structure');
-    }
+    const cleanKey = this.sanitizeKey(fileKey);
 
     if (this.isConfigured && this.s3Client) {
       try {
         const command = new DeleteObjectCommand({
           Bucket: this.bucket,
-          Key: fileKey,
+          Key: cleanKey,
         });
         await this.s3Client.send(command);
         return true;
       } catch (err) {
-        console.warn(`[R2StorageService] Failed to delete object ${fileKey} from R2:`, err);
+        console.warn(`[R2StorageService] Failed to delete object ${cleanKey} from R2:`, err);
         return false;
       }
     }
@@ -407,12 +408,18 @@ export class R2StorageService implements StorageService {
 
   public async objectExists(fileKey: string): Promise<boolean> {
     if (!fileKey || typeof fileKey !== 'string') return false;
+    let cleanKey = '';
+    try {
+      cleanKey = this.sanitizeKey(fileKey);
+    } catch {
+      return false;
+    }
 
     if (this.isConfigured && this.s3Client) {
       try {
         const command = new HeadObjectCommand({
           Bucket: this.bucket,
-          Key: fileKey,
+          Key: cleanKey,
         });
         await this.s3Client.send(command);
         return true;

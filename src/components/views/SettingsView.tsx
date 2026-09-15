@@ -17,6 +17,8 @@ import { SchoolSettings } from '../../types';
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService, UploadResult } from '../../services/fileUploadService';
+import { BackendStatusModal } from '../common/BackendStatusModal';
+import { getBackendBaseUrl } from '../../services/apiConfig';
 
 interface SettingsViewProps {
   settings: SchoolSettings;
@@ -30,6 +32,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [formData, setFormData] = useState<SchoolSettings>({ ...settings });
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [storageStatus, setStorageStatus] = useState<any>(null);
+  const [showBackendModal, setShowBackendModal] = useState(false);
 
   useEffect(() => {
     fileUploadService.getStorageStatus().then((status) => {
@@ -93,13 +96,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={handleSubmit}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-xs transition-colors"
-        >
-          <Save className="w-3.5 h-3.5" />
-          <span>Save Changes</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowBackendModal(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs transition-colors"
+          >
+            <Server className="w-3.5 h-3.5 text-blue-600" />
+            <span>Backend Connectivity</span>
+          </button>
+
+          <button
+            onClick={handleSubmit}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-xs transition-colors"
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Save Changes</span>
+          </button>
+        </div>
       </div>
 
       {successMsg && (
@@ -282,6 +296,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
       </form>
+
+      <BackendStatusModal
+        isOpen={showBackendModal}
+        onClose={() => setShowBackendModal(false)}
+      />
     </div>
   );
 };
