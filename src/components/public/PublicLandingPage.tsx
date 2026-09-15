@@ -18,6 +18,7 @@ import {
   LogIn,
   Mail,
   MapPin,
+  Menu,
   MessageSquare,
   Phone,
   Send,
@@ -26,6 +27,7 @@ import {
   Users,
   Utensils,
   Video,
+  X,
 } from 'lucide-react';
 import { SchoolSettings } from '../../types';
 import { api } from '../../services/api';
@@ -45,6 +47,9 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
 }) => {
   const notices = api.getNotices();
 
+  // Navigation & Mobile drawer state
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   // Inquiry form state
   const [inquiryName, setInquiryName] = useState('');
   const [inquiryPhone, setInquiryPhone] = useState('');
@@ -63,32 +68,65 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
     }, 1000);
   };
 
+  const navItems = [
+    { label: 'Home', href: '#' },
+    { label: 'About', href: '#about' },
+    { label: 'Academics', href: '#academics' },
+    { label: 'Admissions', href: '#admissions' },
+    { label: 'Hostel & Facilities', href: '#facilities' },
+    { label: 'Notices', href: '#notices' },
+    { label: 'Campus', href: '#gallery' },
+    { label: 'Contact', href: '#contact' },
+  ];
+
+  const handleNavClick = (href: string, e: React.MouseEvent) => {
+    setMobileMenuOpen(false);
+    if (href === '#') {
+      e.preventDefault();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (href === '#notices') {
+      e.preventDefault();
+      const el = document.getElementById('notices') || document.querySelector('.bg-amber-50');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth' });
+      }
+    } else if (href === '#gallery') {
+      e.preventDefault();
+      const el = document.getElementById('gallery') || document.getElementById('campus');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth' });
+      }
+    }
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-blue-600 selection:text-white">
       {/* Top Bar with Accreditation & Contact */}
-      <div className="bg-slate-900 text-slate-300 text-xs py-2 px-4 border-b border-slate-800">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 text-[11px] sm:text-xs">
-            <span className="flex items-center gap-1 text-emerald-400 font-semibold">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Affiliation Code: 10030206405
-            </span>
-            <span className="text-slate-400 hidden md:inline">|</span>
-            <span className="flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5 text-blue-400" />
-              BRC Near Shahpur Road, Sheohar, Bihar - 843329
+      <div className="bg-slate-900 text-slate-300 text-xs py-1.5 px-3 sm:px-6 border-b border-slate-800">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-y-1.5 gap-x-3 text-[11px] sm:text-xs">
+          {/* Left: Affiliation Code */}
+          <div className="flex items-center gap-1.5 text-slate-300">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>
+              Affiliation Code: <strong className="text-white font-semibold">10030206405</strong>
             </span>
           </div>
 
-          <div className="flex items-center gap-4 text-[11px] sm:text-xs">
-            <span className="flex items-center gap-1.5 font-bold text-white">
-              <Phone className="w-3.5 h-3.5 text-emerald-400" />
-              Mobile: 95075 95491
-            </span>
-            <span className="text-slate-400">|</span>
+          {/* Right: Mobile & Check Exam Results */}
+          <div className="flex items-center gap-3 sm:gap-4 ml-auto">
+            <a
+              href="tel:9507595491"
+              className="flex items-center gap-1.5 text-slate-300 hover:text-white transition-colors"
+            >
+              <Phone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>
+                Mobile: <strong className="text-white font-semibold">95075 95491</strong>
+              </span>
+            </a>
+            <span className="text-slate-600">|</span>
             <button
               onClick={onGoToResults}
-              className="text-amber-300 hover:text-amber-200 font-bold underline transition-colors"
+              className="text-amber-300 hover:text-amber-200 font-bold underline transition-colors cursor-pointer"
             >
               Check Exam Results
             </button>
@@ -98,62 +136,129 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
 
       {/* Main Header / Navigation */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-[6.5rem] py-2.5 flex items-center justify-between">
-          {/* Logo & School Title */}
-          <div className="flex items-center gap-4">
-            <img
-              src={getSchoolLogoSrc(settings.schoolLogo)}
-              alt={settings.schoolName}
-              className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-2xl object-contain bg-white shadow-md border border-slate-200 shrink-0 p-0"
-              referrerPolicy="no-referrer"
-              onError={handleLogoError}
-            />
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base sm:text-lg font-black tracking-tight text-slate-900 leading-tight">
-                  {settings.schoolName}
-                </h1>
-                <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
-                  CBSE PATTERN
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 font-medium">
-                Premier Residential Co-Educational Institution • Sheohar, Bihar
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-3">
+          {/* Logo & School Details (Sharp, Vertically Centered) */}
+          <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex items-center justify-center shrink-0 p-0.5 overflow-hidden">
+              {settings.schoolLogo ? (
+                <img
+                  src={getSchoolLogoSrc(settings.schoolLogo)}
+                  alt="RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR"
+                  className="w-full h-full object-contain select-none"
+                  referrerPolicy="no-referrer"
+                  onError={handleLogoError}
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center bg-blue-900 text-amber-300 font-bold text-[10px] text-center">
+                  <GraduationCap className="w-5 h-5 text-amber-400" />
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col justify-center min-w-0">
+              <h1 className="text-xs sm:text-sm md:text-base font-black tracking-tight text-slate-900 leading-tight uppercase truncate sm:whitespace-normal">
+                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+              </h1>
+              <p className="text-[9px] sm:text-[11px] text-slate-500 font-medium tracking-normal leading-tight mt-0.5 truncate sm:whitespace-normal">
+                BRC Near Shahpur Road, Sheohar, Bihar - 843329
               </p>
             </div>
           </div>
 
-          {/* Navigation Links */}
-          <nav className="hidden xl:flex items-center gap-6 text-xs font-semibold text-slate-700">
-            <a href="#about" className="hover:text-blue-600 transition-colors">About</a>
-            <a href="#academics" className="hover:text-blue-600 transition-colors">Academics</a>
-            <a href="#admissions" className="hover:text-blue-600 transition-colors">Admissions</a>
-            <a href="#facilities" className="hover:text-blue-600 transition-colors">Hostel & Facilities</a>
-            <a href="#notices" className="hover:text-blue-600 transition-colors">Notices</a>
-            <a href="#gallery" className="hover:text-blue-600 transition-colors">Campus</a>
-            <a href="#contact" className="hover:text-blue-600 transition-colors">Contact</a>
+          {/* Desktop Navigation Links (xl:flex) */}
+          <nav className="hidden xl:flex items-center gap-5 2xl:gap-6 text-xs font-semibold text-slate-700 shrink-0">
+            {navItems.map((item) => (
+              <a
+                key={item.label}
+                href={item.href}
+                onClick={(e) => handleNavClick(item.href, e)}
+                className="hover:text-blue-700 transition-colors py-1 whitespace-nowrap"
+              >
+                {item.label}
+              </a>
+            ))}
           </nav>
 
-          {/* Action CTAs */}
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={onGoToResults}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-all shadow-2xs"
-            >
-              <Award className="w-3.5 h-3.5 text-amber-600" />
-              <span>Check Result</span>
-            </button>
+          {/* Action CTAs & Mobile Hamburger Trigger */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {/* Prominent Action Buttons - Desktop and Tablet */}
+            <div className="hidden md:flex items-center gap-2">
+              <button
+                onClick={onGoToResults}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold transition-all shadow-2xs whitespace-nowrap cursor-pointer"
+              >
+                <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>Check Result</span>
+              </button>
 
+              <button
+                id="landing-portal-login-btn"
+                onClick={onGoToLogin}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-900 hover:bg-blue-800 text-white text-xs font-bold shadow-sm shadow-blue-900/20 transition-all whitespace-nowrap cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5 text-blue-200 shrink-0" />
+                <span>Portal Login</span>
+              </button>
+            </div>
+
+            {/* Hamburger Button (Mobile & Tablet < xl) */}
             <button
-              id="landing-portal-login-btn"
-              onClick={onGoToLogin}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-900 hover:bg-blue-800 text-white text-xs font-bold shadow-md shadow-blue-900/20 transition-all"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="xl:hidden inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors focus:outline-none cursor-pointer"
+              aria-label={mobileMenuOpen ? 'Close Navigation Menu' : 'Open Navigation Menu'}
+              aria-expanded={mobileMenuOpen}
             >
-              <LogIn className="w-3.5 h-3.5" />
-              <span>Portal Login</span>
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
+
+        {/* Responsive Mobile & Tablet Navigation Menu */}
+        {mobileMenuOpen && (
+          <div className="xl:hidden bg-white border-b border-slate-200 shadow-xl transition-all">
+            <div className="max-w-7xl mx-auto px-4 py-3.5 space-y-3">
+              {/* Prominent action buttons on mobile */}
+              <div className="grid grid-cols-2 gap-2 md:hidden">
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onGoToResults();
+                  }}
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold shadow-2xs transition-colors"
+                >
+                  <Award className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <span>Check Result</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onGoToLogin();
+                  }}
+                  className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-blue-900 hover:bg-blue-800 text-white text-xs font-bold shadow-sm transition-colors"
+                >
+                  <LogIn className="w-3.5 h-3.5 text-blue-200 shrink-0" />
+                  <span>Portal Login</span>
+                </button>
+              </div>
+
+              {/* Clean Navigation Links */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 pt-1 border-t border-slate-100 md:border-t-0">
+                {navItems.map((item) => (
+                  <a
+                    key={item.label}
+                    href={item.href}
+                    onClick={(e) => handleNavClick(item.href, e)}
+                    className="px-3 py-2.5 rounded-lg text-xs font-semibold text-slate-700 hover:text-blue-900 hover:bg-slate-50 transition-colors flex items-center justify-between"
+                  >
+                    <span>{item.label}</span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Hero Section */}

@@ -157,19 +157,14 @@ class SchoolApiService {
             };
           });
         }
-        // Migrate logo to valid Cloudflare R2 key if using old placeholder or invalid student photo key
+        // Clean up legacy static placeholder logo if present
         const currentLogo = this.cache.settings?.schoolLogo || '';
-        if (
-          !currentLogo ||
-          currentLogo.includes('unsplash.com') ||
-          currentLogo.includes('students/photos') ||
-          currentLogo.includes('a0d4ed57')
-        ) {
-          const validLogoKey = 'school/school-logo/6d803721-266e-4895-907b-562d8586e5fd.png';
+        if (currentLogo.includes('6d803721-266e-4895-907b-562d8586e5fd.png')) {
+          const r2UploadedLogoKey = 'school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png';
           this.cache.settings = {
             ...this.cache.settings,
-            schoolLogo: validLogoKey,
-            logoFileKey: validLogoKey,
+            schoolLogo: r2UploadedLogoKey,
+            logoFileKey: r2UploadedLogoKey,
           };
           this.persist();
         }
@@ -209,20 +204,16 @@ class SchoolApiService {
       if (settingsRes.ok && settingsType.includes('application/json')) {
         const serverSettings: SchoolSettings = await settingsRes.json();
         if (serverSettings && serverSettings.schoolName) {
-          let schoolLogo = serverSettings.schoolLogo || serverSettings.logoFileKey || this.cache.settings.schoolLogo;
-          if (
-            !schoolLogo ||
-            schoolLogo.includes('unsplash.com') ||
-            schoolLogo.includes('students/photos') ||
-            schoolLogo.includes('a0d4ed57')
-          ) {
-            schoolLogo = 'school/school-logo/6d803721-266e-4895-907b-562d8586e5fd.png';
-          }
+          const rawServerLogo = serverSettings.schoolLogo || serverSettings.logoFileKey || '';
+          const schoolLogo =
+            rawServerLogo && !rawServerLogo.includes('6d803721')
+              ? rawServerLogo
+              : this.cache.settings.schoolLogo || '';
           this.cache.settings = {
             ...this.cache.settings,
             ...serverSettings,
             schoolLogo,
-            logoFileKey: schoolLogo,
+            logoFileKey: serverSettings.logoFileKey || schoolLogo,
           };
           this.persist();
         }
@@ -503,6 +494,38 @@ class SchoolApiService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(this.cache.settings),
     }).catch(() => {});
+
+    return this.cache.settings;
+  }
+
+  async updateSettingsAsync(settings: Partial<SchoolSettings>): Promise<SchoolSettings> {
+    const updated = { ...this.cache.settings, ...settings };
+    if (updated.logoFileKey && !updated.schoolLogo) {
+      updated.schoolLogo = updated.logoFileKey;
+    }
+    if (updated.schoolLogo && !updated.logoFileKey && !updated.schoolLogo.startsWith('http') && !updated.schoolLogo.startsWith('blob:')) {
+      updated.logoFileKey = updated.schoolLogo;
+    }
+    this.cache.settings = updated;
+    this.addAudit('SETTINGS_UPDATED', 'SchoolSettings', 'config', 'Updated school configuration');
+    this.persist();
+
+    try {
+      const res = await fetch(getApiUrl('/api/settings'), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(this.cache.settings),
+      });
+      if (res.ok) {
+        const saved = await res.json();
+        if (saved && saved.schoolName) {
+          this.cache.settings = { ...this.cache.settings, ...saved };
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.warn('[api] Failed to sync settings to server:', err);
+    }
 
     return this.cache.settings;
   }

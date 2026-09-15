@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -23,6 +23,7 @@ import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { BackendStatusModal } from '../common/BackendStatusModal';
+import { api } from '../../services/api';
 
 interface LoginViewProps {
   settings: SchoolSettings;
@@ -75,6 +76,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [forgotError, setForgotError] = useState<string | null>(null);
   const [forgotSuccess, setForgotSuccess] = useState<string | null>(null);
   const [debugOtp, setDebugOtp] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Dynamically fetch latest school settings and Cloudflare R2 logo upon opening login
+    api.syncWithServer().catch(() => {});
+  }, []);
 
   const handleTabChange = (tab: LoginTab) => {
     setActiveTab(tab);
@@ -275,14 +281,22 @@ export const LoginView: React.FC<LoginViewProps> = ({
       <div className="relative z-10 w-full max-w-lg">
         {/* School Branding Card Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-36 h-36 sm:w-44 sm:h-44 md:w-48 md:h-48 rounded-2xl bg-white shadow-2xl shadow-blue-500/20 mb-4 border border-slate-200/80 p-0 overflow-hidden">
-            <img
-              src={getSchoolLogoSrc(settings.schoolLogo)}
-              alt={settings.schoolName}
-              className="w-full h-full object-contain p-0"
-              referrerPolicy="no-referrer"
-              onError={handleLogoError}
-            />
+          <div className="inline-flex items-center justify-center w-36 h-36 sm:w-44 sm:h-44 md:w-48 md:h-48 rounded-2xl bg-white shadow-2xl shadow-blue-500/20 mb-4 border border-slate-200/80 p-0 overflow-hidden relative">
+            {settings.schoolLogo ? (
+              <img
+                src={getSchoolLogoSrc(settings.schoolLogo)}
+                alt={settings.schoolName}
+                className="w-full h-full object-contain p-0 bg-white"
+                referrerPolicy="no-referrer"
+                onError={handleLogoError}
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-blue-950 to-indigo-950 text-white p-4 text-center">
+                <GraduationCap className="w-16 h-16 text-amber-400 mb-2" />
+                <span className="text-sm font-black tracking-wider text-amber-300 uppercase">PDS PUBLIC SCHOOL</span>
+                <span className="text-[10px] text-blue-200 mt-0.5">ESTD 2012 • SHEOHAR</span>
+              </div>
+            )}
           </div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
             {settings.schoolName}

@@ -60,9 +60,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       type: 'SCHOOL_LOGO',
       id: 'school-main',
     });
-    const updated = api.updateSettings(updatedData);
+    const updated = await api.updateSettingsAsync(updatedData);
     onUpdateSettings(updated);
-    setSuccessMsg('School logo updated successfully!');
+    setSuccessMsg('School logo uploaded to Cloudflare R2 and saved successfully!');
     setTimeout(() => setSuccessMsg(null), 3500);
   };
 
@@ -76,7 +76,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       logoFileKey: undefined,
     };
     setFormData(updatedData);
-    const updated = api.updateSettings(updatedData);
+    const updated = await api.updateSettingsAsync(updatedData);
     onUpdateSettings(updated);
   };
 

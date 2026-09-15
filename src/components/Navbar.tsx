@@ -103,13 +103,20 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Left: School Crest & Details */}
         <div className="flex items-center gap-3.5">
           <div className="flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white text-white font-bold text-lg tracking-wider shadow-sm border border-slate-200 overflow-hidden shrink-0 p-0">
-            <img
-              src={getSchoolLogoSrc(settings.schoolLogo)}
-              alt="Logo"
-              className="w-full h-full object-contain p-0 bg-white"
-              referrerPolicy="no-referrer"
-              onError={handleLogoError}
-            />
+            {settings.schoolLogo ? (
+              <img
+                src={getSchoolLogoSrc(settings.schoolLogo)}
+                alt="Logo"
+                className="w-full h-full object-contain p-0 bg-white"
+                referrerPolicy="no-referrer"
+                onError={handleLogoError}
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center bg-blue-900 text-amber-300 font-bold text-xs text-center p-1">
+                <GraduationCap className="w-6 h-6 text-amber-400 mb-0.5" />
+                <span>PDS</span>
+              </div>
+            )}
           </div>
           <div>
             <div className="flex items-center gap-2">
