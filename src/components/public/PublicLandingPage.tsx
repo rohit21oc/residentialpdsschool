@@ -318,16 +318,16 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
                 <div className="text-[11px] text-slate-400 font-medium">CBSE Pass Benchmark</div>
               </div>
               <div>
-                <div className="text-xl sm:text-2xl font-black text-amber-400">10030206405</div>
-                <div className="text-[11px] text-slate-400 font-medium">Affiliation Code</div>
+                <div className="text-xl sm:text-2xl font-black text-amber-400">50+</div>
+                <div className="text-[11px] text-slate-400 font-medium">Expert Faculty</div>
               </div>
               <div>
                 <div className="text-xl sm:text-2xl font-black text-white">24x7</div>
                 <div className="text-[11px] text-slate-400 font-medium">Secure Residential Care</div>
               </div>
               <div>
-                <div className="text-xl sm:text-2xl font-black text-emerald-400">12:1</div>
-                <div className="text-[11px] text-slate-400 font-medium">Student-Teacher Ratio</div>
+                <div className="text-xl sm:text-2xl font-black text-emerald-400">1000+</div>
+                <div className="text-[11px] text-slate-400 font-medium">Active Students</div>
               </div>
             </div>
           </div>
