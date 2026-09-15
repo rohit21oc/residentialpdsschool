@@ -12,9 +12,9 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'schoolSettings.json');
 const METADATA_FILE = path.join(DATA_DIR, 'fileMetadata.json');
 const STUDY_MATERIALS_FILE = path.join(DATA_DIR, 'studyMaterials.json');
 
-// Default School Logo Emblem SVG Buffer (High-resolution vector crest for Pradnya Public School)
+// Default School Logo Emblem SVG Buffer (High-resolution vector crest for Residential PDS Public School)
 const DEFAULT_LOGO_SVG = `<?xml version="1.0" encoding="UTF-8"?>
-<svg width="400" height="400" viewBox="0 0 400 400" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg width="400" height="400" viewBox="44 18 312 364" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="shieldGrad" x1="50" y1="20" x2="350" y2="380" gradientUnits="userSpaceOnUse">
       <stop stop-color="#0f172a"/>
@@ -56,9 +56,9 @@ const DEFAULT_LOGO_SVG = `<?xml version="1.0" encoding="UTF-8"?>
   <circle cx="250" cy="295" r="10" fill="url(#goldGrad)" opacity="0.85"/>
   <!-- Banner Ribbon Bottom -->
   <path d="M100 320L200 305L300 320L285 345L200 332L115 345L100 320Z" fill="url(#goldGrad)"/>
-  <text x="200" y="328" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="900" fill="#0f172a" letter-spacing="2">PDS • ESTD 2012</text>
+  <text x="200" y="328" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="900" fill="#0f172a" letter-spacing="2">SHEOHAR • ESTD 2012</text>
   <!-- Top School Title Arc -->
-  <text x="200" y="72" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="800" fill="url(#goldGrad)" letter-spacing="3">PRADNYA PUBLIC SCHOOL</text>
+  <text x="200" y="72" text-anchor="middle" font-family="sans-serif" font-size="12.5" font-weight="800" fill="url(#goldGrad)" letter-spacing="2">RESIDENTIAL PDS PUBLIC SCHOOL</text>
 </svg>`;
 
 class PersistentStorageManager {

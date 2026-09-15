@@ -2,6 +2,7 @@ import React from 'react';
 import { Download, Printer, X } from 'lucide-react';
 import { FeePayment, SchoolSettings, Student } from '../../types';
 import { fileUploadService } from '../../services/fileUploadService';
+import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 
 interface PrintableReceiptModalProps {
   payment: FeePayment | null;
@@ -60,14 +61,13 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
           {/* Header */}
           <div className="text-center border-b-2 border-slate-800 pb-3 mb-4">
             <div className="flex items-center justify-center gap-3 mb-2">
-              {settings.schoolLogo ? (
-                <img
-                  src={fileUploadService.getFileUrl(settings.schoolLogo)}
-                  alt={settings.schoolName}
-                  className="w-14 h-14 object-contain border border-slate-200 rounded-lg p-0"
-                  referrerPolicy="no-referrer"
-                />
-              ) : null}
+              <img
+                src={getSchoolLogoSrc(settings.schoolLogo)}
+                alt={settings.schoolName}
+                className="w-16 h-16 sm:w-20 sm:h-20 object-contain border border-slate-200 rounded-lg p-0"
+                referrerPolicy="no-referrer"
+                onError={handleLogoError}
+              />
               <div className="text-center">
                 <h3 className="text-lg font-bold uppercase tracking-wider text-slate-900">
                   {settings.schoolName}

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { SchoolSettings, User } from '../types';
 import { fileUploadService } from '../services/fileUploadService';
+import { getSchoolLogoSrc, handleLogoError } from '../constants/schoolLogo';
 import { api } from '../services/api';
 import { authService } from '../services/authService';
 
@@ -98,22 +99,17 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-xs print:hidden">
-      <div className="flex items-center justify-between px-4 lg:px-6 min-h-[4.5rem] py-1.5">
+      <div className="flex items-center justify-between px-4 lg:px-6 min-h-[5.25rem] py-2">
         {/* Left: School Crest & Details */}
         <div className="flex items-center gap-3.5">
-          <div className="flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-white text-white font-bold text-lg tracking-wider shadow-xs border border-slate-200 overflow-hidden shrink-0">
-            {settings.schoolLogo ? (
-              <img
-                src={fileUploadService.getFileUrl(settings.schoolLogo)}
-                alt="Logo"
-                className="w-full h-full object-contain p-0 bg-white"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="w-full h-full bg-blue-900 flex items-center justify-center font-black text-base text-white">
-                PDS
-              </div>
-            )}
+          <div className="flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white text-white font-bold text-lg tracking-wider shadow-sm border border-slate-200 overflow-hidden shrink-0 p-0">
+            <img
+              src={getSchoolLogoSrc(settings.schoolLogo)}
+              alt="Logo"
+              className="w-full h-full object-contain p-0 bg-white"
+              referrerPolicy="no-referrer"
+              onError={handleLogoError}
+            />
           </div>
           <div>
             <div className="flex items-center gap-2">

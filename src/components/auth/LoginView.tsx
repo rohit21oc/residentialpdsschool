@@ -21,6 +21,7 @@ import {
 import { SchoolSettings, User } from '../../types';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
+import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { BackendStatusModal } from '../common/BackendStatusModal';
 
 interface LoginViewProps {
@@ -274,19 +275,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
       <div className="relative z-10 w-full max-w-lg">
         {/* School Branding Card Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-white shadow-2xl shadow-blue-500/10 mb-3.5 border border-slate-200/60 p-0 overflow-hidden">
-            {settings.schoolLogo ? (
-              <img
-                src={fileUploadService.getFileUrl(settings.schoolLogo)}
-                alt={settings.schoolName}
-                className="w-full h-full object-contain p-0"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="w-full h-full bg-gradient-to-tr from-blue-700 to-blue-500 text-white flex items-center justify-center">
-                <School className="w-12 h-12" />
-              </div>
-            )}
+          <div className="inline-flex items-center justify-center w-36 h-36 sm:w-44 sm:h-44 md:w-48 md:h-48 rounded-2xl bg-white shadow-2xl shadow-blue-500/20 mb-4 border border-slate-200/80 p-0 overflow-hidden">
+            <img
+              src={getSchoolLogoSrc(settings.schoolLogo)}
+              alt={settings.schoolName}
+              className="w-full h-full object-contain p-0"
+              referrerPolicy="no-referrer"
+              onError={handleLogoError}
+            />
           </div>
           <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
             {settings.schoolName}

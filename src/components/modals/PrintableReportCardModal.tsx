@@ -3,6 +3,7 @@ import { Download, Printer, X } from 'lucide-react';
 import { SchoolSettings, Student } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
+import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 
 interface PrintableReportCardModalProps {
   student: Student | null;
@@ -57,18 +58,13 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
           {/* School Header */}
           <div className="text-center border-b-2 border-slate-900 pb-4 mb-4">
             <div className="flex items-center justify-center gap-4 mb-2">
-              {settings.schoolLogo ? (
-                <img
-                  src={fileUploadService.getFileUrl(settings.schoolLogo)}
-                  alt={settings.schoolName}
-                  className="w-18 h-18 sm:w-20 sm:h-20 rounded-xl object-contain border border-slate-300 p-0"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-full border-2 border-slate-900 flex items-center justify-center font-bold text-xl tracking-wider">
-                  PDS
-                </div>
-              )}
+              <img
+                src={getSchoolLogoSrc(settings.schoolLogo)}
+                alt={settings.schoolName}
+                className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-contain border border-slate-300 p-0"
+                referrerPolicy="no-referrer"
+                onError={handleLogoError}
+              />
               <div>
                 <h2 className="text-xl font-bold uppercase tracking-wide text-slate-900">
                   {settings.schoolName}

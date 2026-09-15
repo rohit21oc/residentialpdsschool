@@ -2,6 +2,7 @@ import React from 'react';
 import { Download, Printer, X, ShieldCheck, Award, FileText, UserCheck, Phone, Mail, MapPin, Calendar, HeartPulse } from 'lucide-react';
 import { SchoolSettings, Student } from '../../types';
 import { fileUploadService } from '../../services/fileUploadService';
+import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 
 interface PrintableStudentProfileModalProps {
   student: Student | null;
@@ -75,18 +76,13 @@ export const PrintableStudentProfileModal: React.FC<PrintableStudentProfileModal
             {/* School Header */}
             <div className="border-b-2 border-slate-900 pb-5 mb-6 text-center">
               <div className="flex items-center justify-center gap-4 mb-2">
-                {settings.schoolLogo ? (
-                  <img
-                    src={fileUploadService.getFileUrl(settings.schoolLogo)}
-                    alt={settings.schoolName}
-                    className="w-16 h-16 object-contain rounded-lg"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <div className="w-14 h-14 bg-slate-900 text-white font-bold flex items-center justify-center text-xl rounded-lg">
-                    PDS
-                  </div>
-                )}
+                <img
+                  src={getSchoolLogoSrc(settings.schoolLogo)}
+                  alt={settings.schoolName}
+                  className="w-16 h-16 object-contain rounded-lg"
+                  referrerPolicy="no-referrer"
+                  onError={handleLogoError}
+                />
                 <div>
                   <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 uppercase font-serif">
                     {settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}

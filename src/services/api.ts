@@ -157,16 +157,21 @@ class SchoolApiService {
             };
           });
         }
-        // Migrate logo to Cloudflare R2 key if using old placeholder
+        // Migrate logo to valid Cloudflare R2 key if using old placeholder or invalid student photo key
+        const currentLogo = this.cache.settings?.schoolLogo || '';
         if (
-          !this.cache.settings?.schoolLogo ||
-          this.cache.settings.schoolLogo.includes('unsplash.com')
+          !currentLogo ||
+          currentLogo.includes('unsplash.com') ||
+          currentLogo.includes('students/photos') ||
+          currentLogo.includes('a0d4ed57')
         ) {
+          const validLogoKey = 'school/school-logo/6d803721-266e-4895-907b-562d8586e5fd.png';
           this.cache.settings = {
             ...this.cache.settings,
-            schoolLogo: 'school/school-logo/6d803721-266e-4895-907b-562d8586e5fd.png',
-            logoFileKey: 'school/school-logo/6d803721-266e-4895-907b-562d8586e5fd.png',
+            schoolLogo: validLogoKey,
+            logoFileKey: validLogoKey,
           };
+          this.persist();
         }
 
         // Seamless background synchronization with server so authentication & API layers reflect updated photos
@@ -204,12 +209,22 @@ class SchoolApiService {
       if (settingsRes.ok && settingsType.includes('application/json')) {
         const serverSettings: SchoolSettings = await settingsRes.json();
         if (serverSettings && serverSettings.schoolName) {
+          let schoolLogo = serverSettings.schoolLogo || serverSettings.logoFileKey || this.cache.settings.schoolLogo;
+          if (
+            !schoolLogo ||
+            schoolLogo.includes('unsplash.com') ||
+            schoolLogo.includes('students/photos') ||
+            schoolLogo.includes('a0d4ed57')
+          ) {
+            schoolLogo = 'school/school-logo/6d803721-266e-4895-907b-562d8586e5fd.png';
+          }
           this.cache.settings = {
             ...this.cache.settings,
             ...serverSettings,
-            schoolLogo: serverSettings.schoolLogo || serverSettings.logoFileKey || this.cache.settings.schoolLogo,
-            logoFileKey: serverSettings.logoFileKey || serverSettings.schoolLogo || this.cache.settings.logoFileKey,
+            schoolLogo,
+            logoFileKey: schoolLogo,
           };
+          this.persist();
         }
       }
 

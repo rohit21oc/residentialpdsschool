@@ -3,6 +3,7 @@ import { Phone, MapPin, Globe, Shield, AlertTriangle } from 'lucide-react';
 import { SchoolSettings, Student, TeacherStaff } from '../../types';
 import { generateStudentQRCode } from '../../utils/qrcodeHelper';
 import { fileUploadService } from '../../services/fileUploadService';
+import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 
 interface StudentIdCardProps {
   student?: Student | null;
@@ -77,18 +78,13 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
       {/* Top School Header */}
       <div className="bg-gradient-to-b from-blue-950 via-blue-900 to-blue-950 text-white pt-3 pb-2.5 px-3 text-center relative border-b-2 border-amber-400">
         <div className="flex items-center justify-center gap-2 mb-1">
-          {settings.schoolLogo ? (
-            <img
-              src={fileUploadService.getFileUrl(settings.schoolLogo)}
-              alt="School Logo"
-              className="w-8 h-8 rounded-full border border-amber-300 object-contain p-0.5 shrink-0 bg-white"
-              referrerPolicy="no-referrer"
-            />
-          ) : (
-            <div className="w-8 h-8 rounded-full bg-amber-400 text-blue-950 flex items-center justify-center font-black text-xs shrink-0 shadow-xs">
-              PDS
-            </div>
-          )}
+          <img
+            src={getSchoolLogoSrc(settings.schoolLogo)}
+            alt="School Logo"
+            className="w-8 h-8 rounded-full border border-amber-300 object-contain p-0.5 shrink-0 bg-white"
+            referrerPolicy="no-referrer"
+            onError={handleLogoError}
+          />
           <div className="flex-1 min-w-0">
             <h2 className="text-[12.5px] font-black uppercase tracking-tight text-white leading-tight truncate">
               {settings.schoolName}
@@ -257,14 +253,13 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
       {/* Top Header Ribbon */}
       <div className="bg-gradient-to-b from-blue-950 to-blue-900 text-white p-2.5 text-center border-b-2 border-amber-400">
         <div className="flex items-center justify-center gap-2">
-          {settings.schoolLogo && (
-            <img
-              src={fileUploadService.getFileUrl(settings.schoolLogo)}
-              alt="School Logo"
-              className="w-5 h-5 rounded-full border border-amber-300 object-contain p-0.5 shrink-0 bg-white"
-              referrerPolicy="no-referrer"
-            />
-          )}
+          <img
+            src={getSchoolLogoSrc(settings.schoolLogo)}
+            alt="School Logo"
+            className="w-5 h-5 rounded-full border border-amber-300 object-contain p-0.5 shrink-0 bg-white"
+            referrerPolicy="no-referrer"
+            onError={handleLogoError}
+          />
           <h4 className="text-[11px] font-black uppercase tracking-tight text-white truncate">
             {settings.schoolName}
           </h4>

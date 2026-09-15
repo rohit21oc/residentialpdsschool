@@ -30,6 +30,7 @@ import {
 import { SchoolSettings } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
+import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 
 interface PublicLandingPageProps {
   settings: SchoolSettings;
@@ -97,21 +98,16 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
 
       {/* Main Header / Navigation */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-[5.5rem] py-2 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-[6.5rem] py-2.5 flex items-center justify-between">
           {/* Logo & School Title */}
           <div className="flex items-center gap-4">
-            {settings.schoolLogo ? (
-              <img
-                src={fileUploadService.getFileUrl(settings.schoolLogo)}
-                alt={settings.schoolName}
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-contain bg-white shadow-md border border-slate-200 shrink-0"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-gradient-to-tr from-blue-950 via-blue-900 to-indigo-800 text-white flex items-center justify-center font-black text-2xl shadow-md border border-blue-700/40 shrink-0">
-                PDS
-              </div>
-            )}
+            <img
+              src={getSchoolLogoSrc(settings.schoolLogo)}
+              alt={settings.schoolName}
+              className="w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 rounded-2xl object-contain bg-white shadow-md border border-slate-200 shrink-0 p-0"
+              referrerPolicy="no-referrer"
+              onError={handleLogoError}
+            />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base sm:text-lg font-black tracking-tight text-slate-900 leading-tight">
@@ -756,16 +752,13 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
           <div className="space-y-3">
             <div className="flex items-center gap-3 text-white font-black text-base">
-              {settings.schoolLogo ? (
-                <img
-                  src={fileUploadService.getFileUrl(settings.schoolLogo)}
-                  alt={settings.schoolName}
-                  className="w-12 h-12 rounded-xl object-contain bg-white border border-slate-700 shrink-0"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div className="w-12 h-12 rounded-xl bg-blue-600 flex items-center justify-center text-sm font-bold shrink-0">PDS</div>
-              )}
+              <img
+                src={getSchoolLogoSrc(settings.schoolLogo)}
+                alt={settings.schoolName}
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-contain bg-white border border-slate-700 shrink-0 p-0"
+                referrerPolicy="no-referrer"
+                onError={handleLogoError}
+              />
               <span>{settings.schoolName}</span>
             </div>
             <p className="text-[11px] text-slate-400 leading-relaxed">

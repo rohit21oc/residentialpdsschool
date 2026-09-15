@@ -17,6 +17,7 @@ import {
 import { Exam, ExamMark, SchoolSettings, Student, Subject } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
+import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 
 interface PublicResultCheckPageProps {
   settings: SchoolSettings;
@@ -150,7 +151,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
 
       {/* Main Header */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs print:hidden">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+        <div className="max-w-6xl mx-auto px-4 min-h-[5rem] py-2 flex items-center justify-between">
           <button
             onClick={onBackToHome}
             className="flex items-center gap-2 text-xs font-semibold text-slate-600 hover:text-slate-900 transition-colors"
@@ -160,18 +161,13 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
           </button>
 
           <div className="flex items-center gap-3">
-            {settings.schoolLogo ? (
-              <img
-                src={fileUploadService.getFileUrl(settings.schoolLogo)}
-                alt={settings.schoolName}
-                className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-contain bg-white border border-slate-200 shadow-xs shrink-0 p-0"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-blue-900 text-white flex items-center justify-center font-black text-sm shrink-0">
-                PDS
-              </div>
-            )}
+            <img
+              src={getSchoolLogoSrc(settings.schoolLogo)}
+              alt={settings.schoolName}
+              className="w-16 h-16 sm:w-18 sm:h-18 rounded-xl object-contain bg-white border border-slate-200 shadow-xs shrink-0 p-0"
+              referrerPolicy="no-referrer"
+              onError={handleLogoError}
+            />
             <div className="text-right sm:text-left">
               <h1 className="text-sm sm:text-base font-black text-slate-900 leading-tight">
                 {settings.schoolName}
@@ -326,18 +322,13 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
             {/* Official Institutional Marksheet Header */}
             <div className="text-center pb-4 border-b-2 border-slate-900">
               <div className="flex items-center justify-center mb-2">
-                {settings.schoolLogo ? (
-                  <img
-                    src={fileUploadService.getFileUrl(settings.schoolLogo)}
-                    alt={settings.schoolName}
-                    className="w-20 h-20 rounded-xl object-contain bg-white p-0 shadow-sm border border-slate-200"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <div className="w-16 h-16 rounded-xl bg-blue-900 text-white font-black text-xl flex items-center justify-center">
-                    PDS
-                  </div>
-                )}
+                <img
+                  src={getSchoolLogoSrc(settings.schoolLogo)}
+                  alt={settings.schoolName}
+                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl object-contain bg-white p-0 shadow-sm border border-slate-200"
+                  referrerPolicy="no-referrer"
+                  onError={handleLogoError}
+                />
               </div>
               <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 uppercase">
                 {settings.schoolName}

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Download, Printer, X, Award, FileCheck, CheckCircle2 } from 'lucide-react';
 import { SchoolSettings, Student, CertificateType } from '../../types';
 import { fileUploadService } from '../../services/fileUploadService';
+import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 
 interface PrintableCertificateModalProps {
   student: Student | null;
@@ -52,7 +53,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
         <body>
           <div class="border-box">
             <div class="header">
-              ${settings.schoolLogo ? `<img src="${fileUploadService.getFileUrl(settings.schoolLogo)}" style="max-height: 70px; margin-bottom: 8px; object-fit: contain;" />` : ''}
+              <img src="${getSchoolLogoSrc(settings.schoolLogo)}" style="max-height: 70px; margin-bottom: 8px; object-fit: contain;" />
               <h1>${settings.schoolName}</h1>
               <p>${settings.schoolAddress}</p>
               <p>Affiliated to ${settings.affiliatedBoard} • Affiliation No: ${settings.affiliationNumber} • School Code: ${settings.schoolCode}</p>
@@ -179,16 +180,15 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
         <div className="p-10 font-serif text-slate-900 bg-white border-8 border-double border-slate-800 m-4 print:m-0 shadow-xs">
           {/* School Header */}
           <div className="text-center border-b-2 border-slate-600 pb-5 mb-6">
-            {settings.schoolLogo && (
-              <div className="flex justify-center mb-2">
-                <img
-                  src={fileUploadService.getFileUrl(settings.schoolLogo)}
-                  alt={settings.schoolName}
-                  className="h-16 w-16 object-contain border border-slate-200 rounded-lg p-0.5"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-            )}
+            <div className="flex justify-center mb-2">
+              <img
+                src={getSchoolLogoSrc(settings.schoolLogo)}
+                alt={settings.schoolName}
+                className="h-16 w-16 object-contain border border-slate-200 rounded-lg p-0.5"
+                referrerPolicy="no-referrer"
+                onError={handleLogoError}
+              />
+            </div>
             <h2 className="text-2xl sm:text-3xl font-bold uppercase tracking-wider text-slate-900">
               {settings.schoolName}
             </h2>

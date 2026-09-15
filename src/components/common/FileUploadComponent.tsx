@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { StorageFolder } from '../../types';
 import { fileUploadService, UploadResult, UploadProgressEvent } from '../../services/fileUploadService';
+import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 
 export type UploadVariant =
   | 'student-photo'
@@ -244,10 +245,11 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
           >
             {preview ? (
               <img
-                src={fileUploadService.getFileUrl(preview)}
+                src={uploadType === 'school-logo' ? getSchoolLogoSrc(preview) : fileUploadService.getFileUrl(preview)}
                 alt="Upload Preview"
                 className={`w-full h-full ${uploadType === 'school-logo' ? 'object-contain p-0 bg-white' : 'object-cover'}`}
                 referrerPolicy="no-referrer"
+                onError={uploadType === 'school-logo' ? handleLogoError : undefined}
               />
             ) : (
               <div className="p-2 text-center text-slate-400 group-hover:text-blue-600">
