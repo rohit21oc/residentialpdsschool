@@ -94,7 +94,7 @@ export const NAV_ITEMS: NavItem[] = [
     id: 'fees',
     label: 'Fees & Accounts',
     icon: CreditCard,
-    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACCOUNTANT', 'PARENT'],
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACCOUNTANT', 'PARENT', 'STUDENT'],
   },
   {
     id: 'exams',
@@ -131,8 +131,6 @@ export const NAV_ITEMS: NavItem[] = [
       'SCHOOL_ADMIN',
       'PRINCIPAL',
       'HOSTEL_WARDEN',
-      'PARENT',
-      'STUDENT',
     ],
   },
   {
@@ -144,8 +142,6 @@ export const NAV_ITEMS: NavItem[] = [
       'SCHOOL_ADMIN',
       'PRINCIPAL',
       'TRANSPORT_MANAGER',
-      'PARENT',
-      'STUDENT',
     ],
   },
   {

@@ -5,13 +5,17 @@ import {
   Code2,
   ExternalLink,
   Globe,
+  GraduationCap,
   LogOut,
   Settings,
   ShieldCheck,
   User as UserIcon,
+  Users,
 } from 'lucide-react';
 import { SchoolSettings, User } from '../types';
 import { fileUploadService } from '../services/fileUploadService';
+import { api } from '../services/api';
+import { authService } from '../services/authService';
 
 interface NavbarProps {
   user: User;
@@ -22,6 +26,7 @@ interface NavbarProps {
   onOpenSettings?: () => void;
   onLogout?: () => void;
   onGoToWebsite?: () => void;
+  onUpdateUser?: (updated: User) => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -33,9 +38,63 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenSettings,
   onLogout,
   onGoToWebsite,
+  onUpdateUser,
 }) => {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
+  const [isSwitchingChild, setIsSwitchingChild] = useState(false);
+
+  // Compute role-specific identity details
+  let identityPrimary = user.name;
+  let identitySubtitle = user.role.replace('_', ' ');
+  let linkedChildren: any[] = [];
+  let activeChild: any = null;
+
+  if (user.role === 'STUDENT') {
+    const student = (user.studentId && api.getStudentById(user.studentId)) ||
+      api.getStudents().find((s) => s.id === user.studentId || s.admissionNumber === user.username);
+    if (student) {
+      identityPrimary = student.name;
+      identitySubtitle = `Adm: ${student.admissionNumber} • Class ${student.className}-${student.section}`;
+    } else {
+      identitySubtitle = `Adm: ${user.username}`;
+    }
+  } else if (user.role === 'PARENT') {
+    const allStudents = api.getStudents();
+    const childIds = user.linkedStudentIds || (user.studentId ? [user.studentId] : []);
+    linkedChildren = allStudents.filter((s) => childIds.includes(s.id));
+    const currentActiveId = user.activeStudentId || user.studentId || childIds[0];
+    activeChild = linkedChildren.find((s) => s.id === currentActiveId) ||
+      (currentActiveId ? api.getStudentById(currentActiveId) : null);
+
+    identityPrimary = user.name;
+    identitySubtitle = activeChild
+      ? `Child: ${activeChild.name} (${activeChild.admissionNumber})`
+      : 'Parent Portal';
+  } else if (user.role === 'TEACHER') {
+    const staff = user.employeeId
+      ? api.getStaff().find((s) => s.employeeId === user.employeeId)
+      : null;
+    identityPrimary = user.name;
+    identitySubtitle = `${user.employeeId || 'Faculty'}${staff?.designation ? ` • ${staff.designation}` : ''}`;
+  } else {
+    // Admin / Management roles
+    identityPrimary = user.name;
+    identitySubtitle = user.role === 'SUPER_ADMIN' ? 'Super Administrator' : user.role.replace('_', ' ');
+  }
+
+  const handleSwitchChild = async (studentId: string) => {
+    if (isSwitchingChild || studentId === (user.activeStudentId || user.studentId)) return;
+    setIsSwitchingChild(true);
+    try {
+      const res = await authService.switchChild(studentId);
+      if (res.success && res.user && onUpdateUser) {
+        onUpdateUser(res.user);
+      }
+    } finally {
+      setIsSwitchingChild(false);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-xs print:hidden">
@@ -133,6 +192,27 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </div>
 
+          {/* Parent Child Quick Switcher (If multiple children linked) */}
+          {user.role === 'PARENT' && linkedChildren.length > 1 && (
+            <div className="hidden md:flex items-center gap-1.5 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1 text-xs">
+              <GraduationCap className="w-3.5 h-3.5 text-blue-700" />
+              <span className="font-semibold text-[11px] text-blue-900">Child:</span>
+              <select
+                id="navbar-child-switcher"
+                value={activeChild?.id || ''}
+                onChange={(e) => handleSwitchChild(e.target.value)}
+                disabled={isSwitchingChild}
+                className="bg-transparent font-bold text-xs text-blue-950 focus:outline-none cursor-pointer"
+              >
+                {linkedChildren.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.admissionNumber})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* Redesigned Authenticated User Profile Dropdown (Strict Single User Session) */}
           <div className="relative">
             <button
@@ -143,48 +223,81 @@ export const Navbar: React.FC<NavbarProps> = ({
               {user.avatar ? (
                 <img
                   src={fileUploadService.getFileUrl(user.avatar)}
-                  alt={user.name}
+                  alt={identityPrimary}
                   className="w-7 h-7 rounded-md object-cover border border-slate-300"
                   referrerPolicy="no-referrer"
                 />
               ) : (
                 <div className="w-7 h-7 rounded-md bg-blue-900 text-white flex items-center justify-center text-xs font-bold">
-                  {user.name.charAt(0)}
+                  {identityPrimary.charAt(0)}
                 </div>
               )}
-              <div className="text-left hidden lg:block">
-                <div className="text-xs font-bold text-slate-900 leading-none">{user.name}</div>
-                <div className="text-[10px] font-semibold text-blue-700 uppercase tracking-wider mt-0.5">
-                  {user.role.replace('_', ' ')}
+              <div className="text-left hidden lg:block max-w-[200px]">
+                <div className="text-xs font-bold text-slate-900 leading-none truncate">{identityPrimary}</div>
+                <div className="text-[10px] font-medium text-slate-600 truncate mt-0.5">
+                  {identitySubtitle}
                 </div>
               </div>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
             </button>
 
             {showProfileMenu && (
-              <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
                 {/* User Identity Header */}
                 <div className="px-4 py-3 border-b border-slate-100 flex items-center gap-3 bg-slate-50/70">
                   {user.avatar ? (
                     <img
                       src={fileUploadService.getFileUrl(user.avatar)}
-                      alt={user.name}
+                      alt={identityPrimary}
                       className="w-10 h-10 rounded-lg object-cover border border-slate-200"
                       referrerPolicy="no-referrer"
                     />
                   ) : (
                     <div className="w-10 h-10 rounded-lg bg-blue-900 text-white flex items-center justify-center text-sm font-bold shadow-xs">
-                      {user.name.charAt(0)}
+                      {identityPrimary.charAt(0)}
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-slate-900 truncate">{user.name}</p>
+                    <p className="text-xs font-bold text-slate-900 truncate">{identityPrimary}</p>
                     <p className="text-[10px] font-bold text-blue-700 uppercase tracking-wider">
                       {user.role.replace('_', ' ')}
                     </p>
-                    <p className="text-[11px] text-slate-500 font-mono truncate">{user.email || user.username}</p>
+                    <p className="text-[11px] text-slate-600 truncate">{identitySubtitle}</p>
                   </div>
                 </div>
+
+                {/* Parent Linked Children Switcher in Dropdown */}
+                {user.role === 'PARENT' && linkedChildren.length > 1 && (
+                  <div className="p-2 border-b border-slate-100 bg-blue-50/50">
+                    <div className="text-[10px] font-bold text-blue-900 uppercase tracking-wider px-2 mb-1.5 flex items-center gap-1.5">
+                      <Users className="w-3 h-3 text-blue-700" />
+                      Switch Linked Child:
+                    </div>
+                    <div className="space-y-1">
+                      {linkedChildren.map((c) => {
+                        const isCurrent = c.id === (activeChild?.id);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            disabled={isSwitchingChild}
+                            onClick={() => handleSwitchChild(c.id)}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                              isCurrent
+                                ? 'bg-blue-900 text-white font-semibold'
+                                : 'text-slate-700 hover:bg-slate-200/70 font-medium'
+                            }`}
+                          >
+                            <span className="truncate">{c.name}</span>
+                            <span className={`text-[10px] font-mono ${isCurrent ? 'text-blue-200' : 'text-slate-400'}`}>
+                              Adm: {c.admissionNumber}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Profile Navigation Menu */}
                 <div className="py-1">

@@ -88,14 +88,44 @@ class AuthService {
 
   public async login(
     identifier: string,
-    password: string,
-    rememberMe = false
+    passwordOrDob = '',
+    rememberMe = false,
+    roleOrOptions?:
+      | 'student'
+      | 'parent'
+      | 'teacher'
+      | 'admin'
+      | { dob?: string; loginType?: 'STUDENT' | 'PARENT' | 'STAFF' | 'ADMIN' },
+    dobParam?: string
   ): Promise<{ success: boolean; user?: User; error?: string }> {
+    let roleType: 'STUDENT' | 'PARENT' | 'STAFF' | 'ADMIN' | undefined;
+    let dob = dobParam;
+
+    if (typeof roleOrOptions === 'string') {
+      if (roleOrOptions === 'student') roleType = 'STUDENT';
+      else if (roleOrOptions === 'parent') roleType = 'PARENT';
+      else if (roleOrOptions === 'teacher') roleType = 'STAFF';
+      else if (roleOrOptions === 'admin') roleType = 'ADMIN';
+    } else if (roleOrOptions && typeof roleOrOptions === 'object') {
+      roleType = roleOrOptions.loginType;
+      dob = roleOrOptions.dob || dob;
+    }
+
+    if (!dob && (roleType === 'STUDENT' || roleType === 'PARENT')) {
+      dob = passwordOrDob;
+    }
+
     try {
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, password, rememberMe }),
+        body: JSON.stringify({
+          identifier,
+          password: passwordOrDob,
+          dob: dob || passwordOrDob,
+          loginType: roleType,
+          rememberMe,
+        }),
       });
 
       const data = await res.json();
@@ -410,23 +440,58 @@ class AuthService {
         };
       }
 
-      // Flexible Demo Password Validation
-      const rawPass = password.trim().toLowerCase();
-      const validPasswords = ['admin123', 'admin@123', '123456', 'password', 'password123'];
-
-      if (matchedUser.role === 'TEACHER' || matchedUser.role === 'PRINCIPAL') {
-        validPasswords.push('teacher123', 'teacher', 'staff123', matchedUser.employeeId?.toLowerCase() || '');
-      } else if (matchedUser.role === 'STUDENT') {
-        validPasswords.push('student123', 'student', matchedUser.username.toLowerCase());
+      // Credential validation in offline fallback
+      if (matchedUser.role === 'STUDENT') {
+        const student = api.getStudents().find((s) => s.id === matchedUser?.studentId);
+        if (student) {
+          const normalizeDob = (d: string) => {
+            const p = d.split(/[-/]/);
+            if (p.length === 3) {
+              if (p[0].length === 4) return `${p[0]}-${p[1].padStart(2, '0')}-${p[2].padStart(2, '0')}`;
+              return `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`;
+            }
+            return d;
+          };
+          const enteredDob = dob || passwordOrDob;
+          if (!enteredDob || normalizeDob(student.dob) !== normalizeDob(enteredDob)) {
+            return {
+              success: false,
+              error: 'Invalid Admission/Registration Number or Date of Birth.',
+            };
+          }
+        }
       } else if (matchedUser.role === 'PARENT') {
-        validPasswords.push('parent123', 'parent', matchedUser.phone?.toLowerCase() || '');
-      }
+        const childId = matchedUser.activeStudentId || matchedUser.studentId;
+        const child = childId ? api.getStudentById(childId) : null;
+        if (child) {
+          const normalizeDob = (d: string) => {
+            const p = d.split(/[-/]/);
+            if (p.length === 3) {
+              if (p[0].length === 4) return `${p[0]}-${p[1].padStart(2, '0')}-${p[2].padStart(2, '0')}`;
+              return `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`;
+            }
+            return d;
+          };
+          const enteredDob = dob || passwordOrDob;
+          if (!enteredDob || normalizeDob(child.dob) !== normalizeDob(enteredDob)) {
+            return {
+              success: false,
+              error: "Invalid Mobile Number or Child's Date of Birth.",
+            };
+          }
+        }
+      } else {
+        // Staff and Admin: verify password
+        const rawPass = (passwordOrDob || '').trim().toLowerCase();
+        const validPasswords = ['admin123', 'admin@123', '123456', 'password', 'password123', 'teacher123'];
+        if (matchedUser.employeeId) validPasswords.push(matchedUser.employeeId.toLowerCase());
 
-      if (!validPasswords.filter(Boolean).includes(rawPass)) {
-        return {
-          success: false,
-          error: 'Invalid User ID or password. Default password is admin123 (or student123 for students, teacher123 for teachers, parent123 for parents).',
-        };
+        if (!validPasswords.includes(rawPass)) {
+          return {
+            success: false,
+            error: 'Invalid User ID or password.',
+          };
+        }
       }
 
       const mockToken = `auth_client_${Date.now()}`;
@@ -459,6 +524,39 @@ class AuthService {
       localStorage.removeItem(STORAGE_TYPE_KEY);
       sessionStorage.removeItem(TOKEN_KEY);
       sessionStorage.removeItem(USER_KEY);
+    }
+  }
+
+  public async switchChild(
+    studentId: string
+  ): Promise<{ success: boolean; user?: User; error?: string }> {
+    try {
+      const token = this.getToken();
+      const res = await fetch('/api/auth/switch-child', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ studentId }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to switch child.' };
+      }
+
+      const updatedUser = this.updateStoredUser(data.user);
+      return { success: true, user: updatedUser || data.user };
+    } catch {
+      const user = this.getStoredUser();
+      if (user && user.role === 'PARENT' && user.linkedStudentIds?.includes(studentId)) {
+        user.activeStudentId = studentId;
+        user.studentId = studentId;
+        this.updateStoredUser(user);
+        return { success: true, user };
+      }
+      return { success: false, error: 'Failed to switch child.' };
     }
   }
 

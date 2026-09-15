@@ -3,22 +3,17 @@ import {
   AlertCircle,
   ArrowLeft,
   BookOpen,
-  Check,
+  Calendar,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Copy,
   Eye,
   EyeOff,
   GraduationCap,
-  HelpCircle,
   KeyRound,
   Lock,
   LogIn,
+  Phone,
   School,
-  ShieldAlert,
   ShieldCheck,
-  Sparkles,
   User as UserIcon,
   Users,
 } from 'lucide-react';
@@ -32,135 +27,38 @@ interface LoginViewProps {
   onBackToWebsite?: () => void;
 }
 
-interface DemoAccount {
-  id: string;
-  roleName: string;
-  label: string;
-  identifier: string;
-  password: string;
-  icon: string;
-  badgeColor: string;
-  description: string;
-  subDetail: string;
-  features: string;
-}
+type LoginTab = 'student' | 'parent' | 'teacher' | 'admin';
 
-const DEMO_ACCOUNTS: DemoAccount[] = [
-  {
-    id: 'student',
-    roleName: 'Student',
-    label: 'Student',
-    icon: '👨‍🎓',
-    identifier: 'student',
-    password: 'student123',
-    badgeColor: 'border-emerald-500/50 bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/50',
-    description: 'Aarav Gupta (Class 10-A)',
-    subDetail: 'ID: student or 20260401 | Pass: student123 or admin123',
-    features: 'View timetable, attendance %, exam mark sheets, ID card & report cards',
-  },
-  {
-    id: 'parent',
-    roleName: 'Parent',
-    label: 'Parent',
-    icon: '👨‍👩‍👧',
-    identifier: 'parent',
-    password: 'parent123',
-    badgeColor: 'border-amber-500/50 bg-amber-950/40 text-amber-300 hover:bg-amber-900/50',
-    description: 'Mr. Alok Gupta (Father of Aarav)',
-    subDetail: 'ID: parent or 9876543210 | Pass: parent123 or admin123',
-    features: "Track child's daily attendance, pay fees online, check date sheet & report cards",
-  },
-  {
-    id: 'teacher',
-    roleName: 'Teacher',
-    label: 'Teacher',
-    icon: '👩‍🏫',
-    identifier: 'teacher',
-    password: 'teacher123',
-    badgeColor: 'border-purple-500/50 bg-purple-950/40 text-purple-300 hover:bg-purple-900/50',
-    description: 'Mrs. Sunita Verma (Faculty)',
-    subDetail: 'ID: teacher or PDS0002 | Pass: teacher123 or admin123',
-    features: 'Mark class attendance, enter exam marks, assign homework & study materials',
-  },
-  {
-    id: 'admin',
-    roleName: 'Admin',
-    label: 'Admin',
-    icon: '🛡️',
-    identifier: 'admin',
-    password: 'admin123',
-    badgeColor: 'border-blue-500/50 bg-blue-950/40 text-blue-300 hover:bg-blue-900/50',
-    description: 'Shri Ramakant Saxena (Super Admin)',
-    subDetail: 'ID: admin | Pass: admin123',
-    features: 'Full ERP administration, staff admissions, student database & financial controls',
-  },
-  {
-    id: 'principal',
-    roleName: 'Principal',
-    label: 'Principal',
-    icon: '🎓',
-    identifier: 'principal',
-    password: 'admin123',
-    badgeColor: 'border-indigo-500/50 bg-indigo-950/40 text-indigo-300 hover:bg-indigo-900/50',
-    description: 'Dr. Rajeshwar Sharma (Head of School)',
-    subDetail: 'ID: principal or PDS0001 | Pass: admin123',
-    features: 'Academic oversight, teacher reviews, performance analytics & school approvals',
-  },
-  {
-    id: 'accountant',
-    roleName: 'Accountant',
-    label: 'Accountant',
-    icon: '💰',
-    identifier: 'accountant',
-    password: 'admin123',
-    badgeColor: 'border-cyan-500/50 bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/50',
-    description: 'Vikram Sethi (Accounts Manager)',
-    subDetail: 'ID: accountant or PDS0004 | Pass: admin123',
-    features: 'Fee structure management, collection receipts, salary disbursements & financial audits',
-  },
-];
+export const LoginView: React.FC<LoginViewProps> = ({
+  settings,
+  onLoginSuccess,
+  onBackToWebsite,
+}) => {
+  const [activeTab, setActiveTab] = useState<LoginTab>('student');
 
-export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess, onBackToWebsite }) => {
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  // Form states
+  // 1. Student
+  const [studentId, setStudentId] = useState('');
+  const [studentDob, setStudentDob] = useState('');
+
+  // 2. Parent
+  const [parentMobile, setParentMobile] = useState('');
+  const [parentChildDob, setParentChildDob] = useState('');
+
+  // 3. Teacher / Staff
+  const [staffIdentifier, setStaffIdentifier] = useState('');
+  const [staffPassword, setStaffPassword] = useState('');
+  const [showStaffPassword, setShowStaffPassword] = useState(false);
+
+  // 4. Admin
+  const [adminIdentifier, setAdminIdentifier] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
+
+  // Common form states
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [selectedDemoRole, setSelectedDemoRole] = useState<string | null>(null);
-  const [showGuide, setShowGuide] = useState(false);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  // Quick fill handler
-  const handleSelectDemo = async (demo: DemoAccount, autoLogin = false) => {
-    setIdentifier(demo.identifier);
-    setPassword(demo.password);
-    setSelectedDemoRole(demo.id);
-    setErrorMessage(null);
-
-    if (autoLogin) {
-      setIsLoading(true);
-      try {
-        const result = await authService.login(demo.identifier, demo.password, rememberMe);
-        if (result.success && result.user) {
-          onLoginSuccess(result.user);
-          return;
-        } else {
-          setErrorMessage(result.error || 'Login failed.');
-        }
-      } catch {
-        setErrorMessage('Could not complete login. Please try again.');
-      } finally {
-        setIsLoading(false);
-      }
-    }
-  };
-
-  const handleCopyCredentials = (text: string, id: string) => {
-    navigator.clipboard?.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
-  };
 
   // Forgot password workflow state
   const [isForgotMode, setIsForgotMode] = useState(false);
@@ -174,25 +72,114 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess, 
   const [forgotSuccess, setForgotSuccess] = useState<string | null>(null);
   const [debugOtp, setDebugOtp] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleTabChange = (tab: LoginTab) => {
+    setActiveTab(tab);
+    setErrorMessage(null);
+  };
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!identifier.trim() || !password) {
-      setErrorMessage('Please enter both User ID and Password.');
-      return;
+    setErrorMessage(null);
+
+    let identifierParam = '';
+    let passwordParam = '';
+    let dobParam = '';
+    const roleParam = activeTab;
+
+    if (activeTab === 'student') {
+      const cleanStudentId = studentId.trim();
+      const cleanDob = studentDob.trim();
+
+      if (!cleanStudentId) {
+        setErrorMessage('Please enter your Admission Number or Registration Number.');
+        return;
+      }
+      if (!cleanDob) {
+        setErrorMessage('Please enter your Date of Birth in DD-MM-YYYY format (e.g. 20-04-2015).');
+        return;
+      }
+
+      // Basic format validation for DD-MM-YYYY or DD/MM/YYYY or YYYY-MM-DD
+      const dobRegex = /^(\d{1,2}[-/]\d{1,2}[-/]\d{4}|\d{4}[-/]\d{1,2}[-/]\d{1,2})$/;
+      if (!dobRegex.test(cleanDob)) {
+        setErrorMessage('Invalid Date of Birth format. Please enter as DD-MM-YYYY (e.g. 20-04-2015).');
+        return;
+      }
+
+      identifierParam = cleanStudentId;
+      dobParam = cleanDob;
+    } else if (activeTab === 'parent') {
+      const cleanMobile = parentMobile.trim();
+      const cleanDob = parentChildDob.trim();
+
+      if (!cleanMobile) {
+        setErrorMessage('Please enter your registered 10-digit mobile number.');
+        return;
+      }
+      const digitsOnly = cleanMobile.replace(/\D/g, '');
+      if (digitsOnly.length < 10) {
+        setErrorMessage('Please enter a valid 10-digit mobile number.');
+        return;
+      }
+      if (!cleanDob) {
+        setErrorMessage("Please enter your child's Date of Birth in DD-MM-YYYY format (e.g. 20-04-2015).");
+        return;
+      }
+
+      const dobRegex = /^(\d{1,2}[-/]\d{1,2}[-/]\d{4}|\d{4}[-/]\d{1,2}[-/]\d{1,2})$/;
+      if (!dobRegex.test(cleanDob)) {
+        setErrorMessage("Invalid child's Date of Birth format. Please enter as DD-MM-YYYY (e.g. 20-04-2015).");
+        return;
+      }
+
+      identifierParam = cleanMobile;
+      dobParam = cleanDob;
+    } else if (activeTab === 'teacher') {
+      const cleanId = staffIdentifier.trim();
+      if (!cleanId) {
+        setErrorMessage('Please enter your Teacher ID, mobile number, or email.');
+        return;
+      }
+      if (!staffPassword) {
+        setErrorMessage('Please enter your password.');
+        return;
+      }
+
+      identifierParam = cleanId;
+      passwordParam = staffPassword;
+    } else if (activeTab === 'admin') {
+      const cleanId = adminIdentifier.trim();
+      if (!cleanId) {
+        setErrorMessage('Please enter your Admin username or registered email.');
+        return;
+      }
+      if (!adminPassword) {
+        setErrorMessage('Please enter your password.');
+        return;
+      }
+
+      identifierParam = cleanId;
+      passwordParam = adminPassword;
     }
 
     setIsLoading(true);
-    setErrorMessage(null);
 
     try {
-      const result = await authService.login(identifier, password, rememberMe);
+      const result = await authService.login(
+        identifierParam,
+        passwordParam,
+        rememberMe,
+        roleParam,
+        dobParam
+      );
+
       if (result.success && result.user) {
         onLoginSuccess(result.user);
       } else {
-        setErrorMessage(result.error || 'Invalid User ID or password.');
+        setErrorMessage(result.error || 'Authentication failed. Please verify your credentials.');
       }
     } catch {
-      setErrorMessage('An unexpected error occurred. Please try again.');
+      setErrorMessage('Could not connect to authentication service. Please check your network and try again.');
     } finally {
       setIsLoading(false);
     }
@@ -253,8 +240,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess, 
       if (res.success) {
         setIsForgotMode(false);
         setForgotStep(1);
-        setIdentifier(forgotIdentifier);
-        setPassword(newPassword);
+        if (activeTab === 'teacher') {
+          setStaffIdentifier(forgotIdentifier);
+          setStaffPassword(newPassword);
+        } else {
+          setAdminIdentifier(forgotIdentifier);
+          setAdminPassword(newPassword);
+        }
         setErrorMessage(null);
         setForgotSuccess(null);
         setDebugOtp(null);
@@ -276,7 +268,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess, 
         <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-indigo-600/15 rounded-full blur-3xl"></div>
       </div>
 
-      <div className="relative z-10 w-full max-w-md">
+      <div className="relative z-10 w-full max-w-lg">
         {/* School Branding Card Header */}
         <div className="text-center mb-6">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-tr from-blue-700 to-blue-500 text-white shadow-xl shadow-blue-500/20 mb-3.5 border border-blue-400/30">
@@ -295,7 +287,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess, 
             {settings.schoolName}
           </h1>
           <p className="text-xs sm:text-sm text-slate-400 font-medium mt-1">
-            School Management & Administrative Portal
+            Official School ERP & Centralized Management Portal
           </p>
           <div className="flex items-center justify-center gap-2 mt-2">
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-950/70 text-blue-300 border border-blue-800/60">
@@ -303,330 +295,431 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess, 
               Session {settings.currentAcademicSession}
             </span>
             <span className="text-[11px] text-slate-400 font-medium">
-              Code: {settings.schoolCode}
+              School Code: {settings.schoolCode}
             </span>
           </div>
         </div>
 
         {/* Main Authentication Box */}
-        <div className="bg-slate-900/80 backdrop-blur-xl border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl shadow-black/40">
+        <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl shadow-black/50">
           {!isForgotMode ? (
-            /* --- LOGIN FORM --- */
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                <h2 className="text-base font-bold text-white flex items-center gap-2">
-                  <LogIn className="w-4 h-4 text-blue-400" />
-                  Sign In to ERP Portal
-                </h2>
-                <span className="text-[11px] font-medium text-slate-400">
-                  Select Role or Enter ID
-                </span>
+            /* --- ROLE SELECTION TABS & FORMS --- */
+            <div>
+              {/* 4 Distinct Role Tabs */}
+              <div className="grid grid-cols-4 gap-1.5 p-1.5 bg-slate-800/80 rounded-xl border border-slate-700 mb-6">
+                <button
+                  type="button"
+                  id="tab-student-login"
+                  onClick={() => handleTabChange('student')}
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-bold transition-all ${
+                    activeTab === 'student'
+                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
+                  }`}
+                >
+                  <GraduationCap className="w-4 h-4" />
+                  <span>Student</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="tab-parent-login"
+                  onClick={() => handleTabChange('parent')}
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-bold transition-all ${
+                    activeTab === 'parent'
+                      ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
+                  }`}
+                >
+                  <Users className="w-4 h-4" />
+                  <span>Parent</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="tab-teacher-login"
+                  onClick={() => handleTabChange('teacher')}
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-bold transition-all ${
+                    activeTab === 'teacher'
+                      ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
+                  }`}
+                >
+                  <BookOpen className="w-4 h-4" />
+                  <span>Teacher</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="tab-admin-login"
+                  onClick={() => handleTabChange('admin')}
+                  className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-bold transition-all ${
+                    activeTab === 'admin'
+                      ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Admin</span>
+                </button>
               </div>
 
-              {/* Quick 1-Click Role Login Selector */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-slate-300 font-semibold">
-                  <span className="flex items-center gap-1.5 text-blue-300">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    1-Click Fast Login / Demo Accounts:
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-normal">Tap to auto-fill</span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  {DEMO_ACCOUNTS.slice(0, 3).map((demo) => {
-                    const isSelected = selectedDemoRole === demo.id || identifier === demo.identifier;
-                    return (
-                      <button
-                        key={demo.id}
-                        type="button"
-                        onClick={() => handleSelectDemo(demo)}
-                        className={`flex flex-col items-center justify-center p-2 rounded-xl border text-center transition-all ${
-                          isSelected
-                            ? 'bg-blue-600/30 border-blue-400 text-white ring-2 ring-blue-500/50 shadow-md'
-                            : demo.badgeColor
-                        }`}
-                      >
-                        <span className="text-lg leading-none mb-1">{demo.icon}</span>
-                        <span className="text-xs font-bold leading-tight">{demo.label}</span>
-                        <span className="text-[10px] opacity-75 mt-0.5 font-mono">{demo.identifier}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Secondary Roles Row: Admin, Principal, Accountant */}
-                <div className="grid grid-cols-3 gap-2 pt-0.5">
-                  {DEMO_ACCOUNTS.slice(3, 6).map((demo) => {
-                    const isSelected = selectedDemoRole === demo.id || identifier === demo.identifier;
-                    return (
-                      <button
-                        key={demo.id}
-                        type="button"
-                        onClick={() => handleSelectDemo(demo)}
-                        className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg border text-center transition-all ${
-                          isSelected
-                            ? 'bg-blue-600/30 border-blue-400 text-white ring-1 ring-blue-500/50'
-                            : 'bg-slate-800/60 border-slate-700/60 text-slate-300 hover:bg-slate-800 hover:text-white'
-                        }`}
-                      >
-                        <span className="text-xs">{demo.icon}</span>
-                        <span className="text-[11px] font-medium">{demo.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Error Banner with helpful quick-fix action */}
+              {/* Error Banner */}
               {errorMessage && (
                 <div
                   id="auth-error-banner"
-                  className="p-3 rounded-xl bg-red-950/60 border border-red-800/80 text-red-200 text-xs leading-relaxed animate-in fade-in duration-200"
+                  className="mb-5 p-3.5 rounded-xl bg-red-950/70 border border-red-800/80 text-red-200 text-xs leading-relaxed animate-in fade-in duration-200 flex items-start gap-2.5"
                 >
-                  <div className="flex items-start gap-2.5">
-                    <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-                    <div className="flex-1">{errorMessage}</div>
-                  </div>
-                  <div className="mt-2 pt-2 border-t border-red-900/50 flex flex-wrap gap-2 items-center">
-                    <span className="text-[11px] text-red-300">Quick autofill:</span>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectDemo(DEMO_ACCOUNTS[0])}
-                      className="px-2 py-0.5 bg-emerald-800/60 hover:bg-emerald-700/80 rounded text-[11px] text-emerald-200"
-                    >
-                      Fill Student
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectDemo(DEMO_ACCOUNTS[1])}
-                      className="px-2 py-0.5 bg-amber-800/60 hover:bg-amber-700/80 rounded text-[11px] text-amber-200"
-                    >
-                      Fill Parent
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectDemo(DEMO_ACCOUNTS[2])}
-                      className="px-2 py-0.5 bg-purple-800/60 hover:bg-purple-700/80 rounded text-[11px] text-purple-200"
-                    >
-                      Fill Teacher
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectDemo(DEMO_ACCOUNTS[3])}
-                      className="px-2 py-0.5 bg-blue-800/60 hover:bg-blue-700/80 rounded text-[11px] text-blue-200"
-                    >
-                      Fill Admin
-                    </button>
-                  </div>
+                  <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                  <div className="flex-1 font-medium">{errorMessage}</div>
                 </div>
               )}
 
-              {/* User ID Field */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  User ID / Roll No / Phone / Keyword
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <UserIcon className="w-4 h-4" />
-                  </div>
-                  <input
-                    id="login-identifier-input"
-                    type="text"
-                    value={identifier}
-                    onChange={(e) => {
-                      setIdentifier(e.target.value);
-                      setSelectedDemoRole(null);
-                    }}
-                    placeholder="e.g. student, parent, teacher, admin, or 20260401"
-                    autoComplete="username"
-                    disabled={isLoading}
-                    className="w-full pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
-                  />
-                </div>
-              </div>
+              {/* Active Form */}
+              <form onSubmit={handleLoginSubmit} className="space-y-4">
+                {/* 1. STUDENT FORM */}
+                {activeTab === 'student' && (
+                  <>
+                    <div className="pb-1 border-b border-slate-800 text-xs text-slate-300">
+                      <span className="font-semibold text-white">Student Portal Sign In:</span>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Enter your 8-digit Admission Number or Registration Number and Date of Birth (DD-MM-YYYY).
+                      </p>
+                    </div>
 
-              {/* Password Field */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold text-slate-300">
-                    Password
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                        Admission No or Registration No <span className="text-red-400">*</span>
+                      </label>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <GraduationCap className="w-4 h-4" />
+                        </div>
+                        <input
+                          id="student-id-input"
+                          type="text"
+                          value={studentId}
+                          onChange={(e) => setStudentId(e.target.value)}
+                          placeholder="e.g. 20260401 or PDS2026040001"
+                          autoComplete="username"
+                          disabled={isLoading}
+                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+                        />
+                      </div>
+                      <p className="text-[10px] text-slate-400 mt-1">
+                        Case-insensitive. Both 8-digit admission number and registration number are accepted.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                        Date of Birth (DD-MM-YYYY) <span className="text-red-400">*</span>
+                      </label>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <Calendar className="w-4 h-4" />
+                        </div>
+                        <input
+                          id="student-dob-input"
+                          type="text"
+                          value={studentDob}
+                          onChange={(e) => setStudentDob(e.target.value)}
+                          placeholder="DD-MM-YYYY (e.g. 20-04-2015)"
+                          disabled={isLoading}
+                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all font-mono"
+                        />
+                      </div>
+                      <p className="text-[10px] text-slate-400 mt-1">
+                        No password required. Date of Birth is securely verified against your student record.
+                      </p>
+                    </div>
+                  </>
+                )}
+
+                {/* 2. PARENT FORM */}
+                {activeTab === 'parent' && (
+                  <>
+                    <div className="pb-1 border-b border-slate-800 text-xs text-slate-300">
+                      <span className="font-semibold text-white">Parent Portal Sign In:</span>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Enter your registered mobile number and your child's Date of Birth (DD-MM-YYYY).
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                        Registered Mobile Number <span className="text-red-400">*</span>
+                      </label>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <Phone className="w-4 h-4" />
+                        </div>
+                        <input
+                          id="parent-mobile-input"
+                          type="tel"
+                          value={parentMobile}
+                          onChange={(e) => setParentMobile(e.target.value)}
+                          placeholder="10-digit mobile number (e.g. 9876543210)"
+                          autoComplete="tel"
+                          disabled={isLoading}
+                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all"
+                        />
+                      </div>
+                      <p className="text-[10px] text-slate-400 mt-1">
+                        Must match Father, Mother, or Guardian contact registered with the school.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                        Child's Date of Birth (DD-MM-YYYY) <span className="text-red-400">*</span>
+                      </label>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <Calendar className="w-4 h-4" />
+                        </div>
+                        <input
+                          id="parent-dob-input"
+                          type="text"
+                          value={parentChildDob}
+                          onChange={(e) => setParentChildDob(e.target.value)}
+                          placeholder="DD-MM-YYYY (e.g. 20-04-2015)"
+                          disabled={isLoading}
+                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all font-mono"
+                        />
+                      </div>
+                      <p className="text-[10px] text-slate-400 mt-1">
+                        If you have multiple children, entering any child's DOB links all your children to your session.
+                      </p>
+                    </div>
+                  </>
+                )}
+
+                {/* 3. TEACHER / STAFF FORM */}
+                {activeTab === 'teacher' && (
+                  <>
+                    <div className="pb-1 border-b border-slate-800 text-xs text-slate-300">
+                      <span className="font-semibold text-white">Teacher & Staff Sign In:</span>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Enter your Teacher ID, registered mobile number, or email and password.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                        Teacher ID / Mobile / Email <span className="text-red-400">*</span>
+                      </label>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <UserIcon className="w-4 h-4" />
+                        </div>
+                        <input
+                          id="teacher-id-input"
+                          type="text"
+                          value={staffIdentifier}
+                          onChange={(e) => setStaffIdentifier(e.target.value)}
+                          placeholder="e.g. PDS0002 or faculty email"
+                          autoComplete="username"
+                          disabled={isLoading}
+                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-semibold text-slate-300">
+                          Password <span className="text-red-400">*</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsForgotMode(true);
+                            setForgotStep(1);
+                            setForgotIdentifier(staffIdentifier);
+                            setForgotError(null);
+                            setForgotSuccess(null);
+                          }}
+                          className="text-xs font-medium text-purple-400 hover:text-purple-300 transition-colors"
+                        >
+                          Forgot Password?
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <Lock className="w-4 h-4" />
+                        </div>
+                        <input
+                          id="teacher-password-input"
+                          type={showStaffPassword ? 'text' : 'password'}
+                          value={staffPassword}
+                          onChange={(e) => setStaffPassword(e.target.value)}
+                          placeholder="Enter your staff password"
+                          autoComplete="current-password"
+                          disabled={isLoading}
+                          className="w-full pl-9 pr-10 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowStaffPassword(!showStaffPassword)}
+                          tabIndex={-1}
+                          className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-200 transition-colors"
+                        >
+                          {showStaffPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {/* 4. ADMIN FORM */}
+                {activeTab === 'admin' && (
+                  <>
+                    <div className="pb-1 border-b border-slate-800 text-xs text-slate-300">
+                      <span className="font-semibold text-white">Administrator Portal Sign In:</span>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Enter your Admin username or registered email and secure password.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                        Admin Username / Email <span className="text-red-400">*</span>
+                      </label>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <UserIcon className="w-4 h-4" />
+                        </div>
+                        <input
+                          id="admin-id-input"
+                          type="text"
+                          value={adminIdentifier}
+                          onChange={(e) => setAdminIdentifier(e.target.value)}
+                          placeholder="e.g. admin or admin@pradnyaschool.edu.in"
+                          autoComplete="username"
+                          disabled={isLoading}
+                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-semibold text-slate-300">
+                          Password <span className="text-red-400">*</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsForgotMode(true);
+                            setForgotStep(1);
+                            setForgotIdentifier(adminIdentifier);
+                            setForgotError(null);
+                            setForgotSuccess(null);
+                          }}
+                          className="text-xs font-medium text-emerald-400 hover:text-emerald-300 transition-colors"
+                        >
+                          Forgot Password?
+                        </button>
+                      </div>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <Lock className="w-4 h-4" />
+                        </div>
+                        <input
+                          id="admin-password-input"
+                          type={showAdminPassword ? 'text' : 'password'}
+                          value={adminPassword}
+                          onChange={(e) => setAdminPassword(e.target.value)}
+                          placeholder="Enter admin password"
+                          autoComplete="current-password"
+                          disabled={isLoading}
+                          className="w-full pl-9 pr-10 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowAdminPassword(!showAdminPassword)}
+                          tabIndex={-1}
+                          className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-200 transition-colors"
+                        >
+                          {showAdminPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {/* Remember Me */}
+                <div className="flex items-center justify-between pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-300">
+                    <input
+                      id="remember-me-checkbox"
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-blue-600 focus:ring-blue-500 focus:ring-offset-0 transition-colors"
+                    />
+                    <span>Remember my session on this device</span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsForgotMode(true);
-                      setForgotStep(1);
-                      setForgotError(null);
-                      setForgotSuccess(null);
-                    }}
-                    className="text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors"
-                  >
-                    Forgot Password?
-                  </button>
                 </div>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <input
-                    id="login-password-input"
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter password (default: admin123)"
-                    autoComplete="current-password"
-                    disabled={isLoading}
-                    className="w-full pl-9 pr-10 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
-                  />
+
+                {/* Submit Button */}
+                <div className="pt-2">
                   <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    tabIndex={-1}
-                    className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-200 transition-colors"
+                    id="login-submit-btn"
+                    type="submit"
+                    disabled={isLoading}
+                    className={`w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-white font-semibold text-sm shadow-lg transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:opacity-60 disabled:cursor-not-allowed ${
+                      activeTab === 'student'
+                        ? 'bg-blue-600 hover:bg-blue-500 shadow-blue-600/25 focus:ring-blue-500'
+                        : activeTab === 'parent'
+                        ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/25 focus:ring-amber-500'
+                        : activeTab === 'teacher'
+                        ? 'bg-purple-600 hover:bg-purple-500 shadow-purple-600/25 focus:ring-purple-500'
+                        : 'bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/25 focus:ring-emerald-500'
+                    }`}
                   >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" />
+                    {isLoading ? (
+                      <>
+                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+                        <span>Verifying Credentials...</span>
+                      </>
                     ) : (
-                      <Eye className="w-4 h-4" />
+                      <>
+                        <LogIn className="w-4 h-4" />
+                        <span>
+                          {activeTab === 'student'
+                            ? 'Sign In to Student Portal'
+                            : activeTab === 'parent'
+                            ? 'Sign In to Parent Portal'
+                            : activeTab === 'teacher'
+                            ? 'Sign In to Staff Portal'
+                            : 'Sign In to Admin Portal'}
+                        </span>
+                      </>
                     )}
                   </button>
                 </div>
-              </div>
 
-              {/* Remember Me */}
-              <div className="flex items-center justify-between pt-0.5">
-                <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-blue-600 focus:ring-blue-500 focus:ring-offset-0 transition-colors"
-                  />
-                  <span>Remember my session on this device</span>
-                </label>
-              </div>
-
-              {/* Submit Buttons */}
-              <div className="pt-1 space-y-2">
-                <button
-                  id="login-submit-btn"
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold text-sm shadow-lg shadow-blue-600/25 transition-all focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:opacity-60 disabled:cursor-not-allowed"
-                >
-                  {isLoading ? (
-                    <>
-                      <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-                      <span>Authenticating...</span>
-                    </>
-                  ) : (
-                    <>
-                      <LogIn className="w-4 h-4" />
-                      <span>Sign In to Portal</span>
-                    </>
-                  )}
-                </button>
-
-                {/* Instant 1-Click login if role chosen */}
-                {selectedDemoRole && (
-                  <button
-                    type="button"
-                    disabled={isLoading}
-                    onClick={() => {
-                      const demo = DEMO_ACCOUNTS.find((d) => d.id === selectedDemoRole);
-                      if (demo) handleSelectDemo(demo, true);
-                    }}
-                    className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-blue-300 hover:text-white border border-slate-700 transition-colors"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Instant 1-Click Login as {DEMO_ACCOUNTS.find((d) => d.id === selectedDemoRole)?.roleName}</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Toggle Comprehensive How To Login Guide */}
-              <div className="pt-2 border-t border-slate-800/80">
-                <button
-                  type="button"
-                  onClick={() => setShowGuide(!showGuide)}
-                  className="w-full flex items-center justify-between p-2 rounded-lg bg-slate-800/40 hover:bg-slate-800/80 border border-slate-700/50 text-xs text-slate-300 transition-colors"
-                >
-                  <span className="flex items-center gap-2 font-medium">
-                    <BookOpen className="w-3.5 h-3.5 text-blue-400" />
-                    How to Login to Student, Parent, or Teacher Portal
-                  </span>
-                  {showGuide ? (
-                    <ChevronUp className="w-4 h-4 text-slate-400" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-slate-400" />
-                  )}
-                </button>
-
-                {showGuide && (
-                  <div className="mt-2.5 p-3 rounded-xl bg-slate-800/70 border border-slate-700/80 space-y-3 text-xs text-slate-300 animate-in fade-in duration-150">
-                    <div className="text-[11px] text-slate-400 pb-1 border-b border-slate-700/60">
-                      Use any of the following credentials to access your respective portal:
-                    </div>
-
-                    {DEMO_ACCOUNTS.map((acc) => (
-                      <div
-                        key={acc.id}
-                        className="p-2 rounded-lg bg-slate-900/60 border border-slate-700/50 space-y-1 hover:border-slate-600 transition-all"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-white flex items-center gap-1.5">
-                            <span>{acc.icon}</span> {acc.roleName} Portal
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectDemo(acc)}
-                            className="text-[11px] px-2 py-0.5 rounded bg-blue-600/30 hover:bg-blue-600/50 text-blue-300 border border-blue-500/40 font-medium"
-                          >
-                            Fill in Form
-                          </button>
-                        </div>
-                        <div className="text-[11px] text-slate-300">
-                          <strong>User ID:</strong>{' '}
-                          <code className="bg-slate-800 px-1.5 py-0.5 rounded text-blue-300 font-mono">
-                            {acc.identifier}
-                          </code>{' '}
-                          <span className="text-slate-400">({acc.description})</span>
-                        </div>
-                        <div className="text-[11px] text-slate-300">
-                          <strong>Password:</strong>{' '}
-                          <code className="bg-slate-800 px-1.5 py-0.5 rounded text-amber-300 font-mono">
-                            {acc.password}
-                          </code>{' '}
-                          <span className="text-slate-400">(or admin123)</span>
-                        </div>
-                        <div className="text-[10px] text-slate-400 pt-0.5">
-                          ✨ <em>{acc.features}</em>
-                        </div>
-                      </div>
-                    ))}
+                {/* Return to Website */}
+                {onBackToWebsite && (
+                  <div className="pt-3 text-center border-t border-slate-800/80">
+                    <button
+                      type="button"
+                      onClick={onBackToWebsite}
+                      className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Return to Public School Website</span>
+                    </button>
                   </div>
                 )}
-              </div>
-
-              {onBackToWebsite && (
-                <div className="pt-2 text-center">
-                  <button
-                    type="button"
-                    onClick={onBackToWebsite}
-                    className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Return to Public School Website</span>
-                  </button>
-                </div>
-              )}
-            </form>
+              </form>
+            </div>
           ) : (
-            /* --- FORGOT PASSWORD WORKFLOW --- */
+            /* --- FORGOT PASSWORD WORKFLOW (Staff & Admin) --- */
             <div className="space-y-4">
-              <div className="flex items-center justify-between pb-1 border-b border-slate-800">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                 <button
                   type="button"
                   onClick={() => {
@@ -640,19 +733,19 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess, 
                 </button>
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
                   <KeyRound className="w-3.5 h-3.5 text-blue-400" />
-                  Password Recovery
+                  Password Recovery ({activeTab === 'teacher' ? 'Staff' : 'Admin'})
                 </span>
               </div>
 
               {forgotError && (
-                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-red-950/50 border border-red-800/80 text-red-200 text-xs leading-relaxed">
+                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-red-950/70 border border-red-800/80 text-red-200 text-xs leading-relaxed">
                   <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
                   <div>{forgotError}</div>
                 </div>
               )}
 
               {forgotSuccess && (
-                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-950/50 border border-emerald-800/80 text-emerald-200 text-xs leading-relaxed">
+                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-950/70 border border-emerald-800/80 text-emerald-200 text-xs leading-relaxed">
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
                   <div>{forgotSuccess}</div>
                 </div>
@@ -661,8 +754,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess, 
               {forgotStep === 1 ? (
                 /* Step 1: Identifier Input */
                 <form onSubmit={handleRequestReset} className="space-y-3.5">
-                  <p className="text-xs text-slate-400">
-                    Enter your registered User ID or Email address. We will generate a secure 6-digit verification code.
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    Enter your registered User ID, Teacher ID, or Email address. We will generate a secure 6-digit verification code.
                   </p>
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1.5">
@@ -672,7 +765,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess, 
                       type="text"
                       value={forgotIdentifier}
                       onChange={(e) => setForgotIdentifier(e.target.value)}
-                      placeholder="e.g. admin or admin@pradnyaschool.edu.in"
+                      placeholder="e.g. admin or PDS0002"
                       disabled={forgotLoading}
                       className="w-full px-3 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
                     />
@@ -695,7 +788,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess, 
                 <form onSubmit={handleCompleteReset} className="space-y-3.5">
                   {debugOtp && (
                     <div className="p-2.5 rounded-lg bg-blue-950/60 border border-blue-800/70 text-blue-200 text-[11px] flex items-center justify-between">
-                      <span>Preview OTP: <strong>{debugOtp}</strong></span>
+                      <span>Verification Code: <strong>{debugOtp}</strong></span>
                       <span className="text-[10px] text-blue-400 font-mono">Expires in 15m</span>
                     </div>
                   )}
@@ -760,7 +853,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ settings, onLoginSuccess, 
         {/* Security & Access Notice */}
         <div className="text-center mt-6 text-xs text-slate-400 flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          <span>Single-School Architecture • Role-Based Access Control • BCrypt Hashing</span>
+          <span>Role-Based Authentication • Strict Data Isolation • BCrypt Protection</span>
         </div>
       </div>
     </div>

@@ -145,6 +145,7 @@ export default function App() {
         onOpenSettings={() => setActiveModule('settings')}
         onGoToWebsite={() => setPublicView('website')}
         onLogout={handleLogout}
+        onUpdateUser={(updated) => setCurrentUser(updated)}
       />
 
       {/* Main Workspace with Sidebar & View Area */}

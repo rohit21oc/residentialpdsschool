@@ -1,5 +1,5 @@
-import { MongoClient, Db, Collection } from 'mongodb';
-import { Student, UserWithAuth } from '../../src/types/index.ts';
+import { MongoClient, Db, Collection, Binary } from 'mongodb';
+import { Student, UserWithAuth, R2FileMetadata, SchoolSettings, StudyMaterial } from '../../src/types/index.ts';
 
 export interface MongoConnectionStatus {
   configured: boolean;
@@ -114,7 +114,20 @@ class MongoService {
         await usersCollection.createIndex({ username: 1 }, { unique: true });
         await usersCollection.createIndex({ email: 1 });
         await usersCollection.createIndex({ role: 1 });
-        await usersCollection.createIndex({ status: 1 });
+        // Ensure file metadata indexes
+        const filesCollection = this.db.collection('file_metadata');
+        await filesCollection.createIndex({ fileKey: 1 }, { unique: true });
+        await filesCollection.createIndex({ folder: 1 });
+        await filesCollection.createIndex({ 'associatedEntity.id': 1 });
+
+        // Ensure study materials indexes
+        const studyMaterialsCollection = this.db.collection('study_materials');
+        await studyMaterialsCollection.createIndex({ id: 1 }, { unique: true });
+        await studyMaterialsCollection.createIndex({ fileKey: 1 });
+
+        // Ensure binary cache indexes
+        const binariesCollection = this.db.collection('file_binaries');
+        await binariesCollection.createIndex({ fileKey: 1 }, { unique: true });
       } catch (idxErr: any) {
         console.warn('[MongoDB] Non-critical index setup note:', idxErr?.message);
       }
@@ -268,6 +281,179 @@ class MongoService {
       return res.deletedCount > 0;
     } catch (err) {
       console.warn('[MongoDB] Error deleting user:', err);
+      return false;
+    }
+  }
+
+  // --- File Metadata Operations ---
+  public async getAllFileMetadata(filter: Record<string, any> = {}): Promise<R2FileMetadata[] | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection = this.db.collection<R2FileMetadata>('file_metadata');
+      return await collection.find(filter).toArray();
+    } catch (err) {
+      console.warn('[MongoDB] Error querying file metadata:', err);
+      return null;
+    }
+  }
+
+  public async getFileMetadataByKey(fileKey: string): Promise<R2FileMetadata | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection = this.db.collection<R2FileMetadata>('file_metadata');
+      return await collection.findOne({ fileKey });
+    } catch (err) {
+      console.warn('[MongoDB] Error querying file metadata by key:', err);
+      return null;
+    }
+  }
+
+  public async saveFileMetadata(meta: R2FileMetadata): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection<R2FileMetadata>('file_metadata');
+      await collection.updateOne(
+        { fileKey: meta.fileKey },
+        { $set: meta },
+        { upsert: true }
+      );
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error saving file metadata:', err);
+      return false;
+    }
+  }
+
+  public async deleteFileMetadata(fileKey: string): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection<R2FileMetadata>('file_metadata');
+      const res = await collection.deleteOne({ fileKey });
+      return res.deletedCount > 0;
+    } catch (err) {
+      console.warn('[MongoDB] Error deleting file metadata:', err);
+      return false;
+    }
+  }
+
+  // --- School Settings Operations ---
+  public async getSchoolSettings(): Promise<SchoolSettings | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection = this.db.collection<SchoolSettings>('school_settings');
+      return await collection.findOne({ singleSchool: true });
+    } catch (err) {
+      console.warn('[MongoDB] Error querying school settings:', err);
+      return null;
+    }
+  }
+
+  public async saveSchoolSettings(settings: SchoolSettings): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('school_settings');
+      await collection.updateOne(
+        { singleSchool: true },
+        { $set: { ...settings, singleSchool: true } },
+        { upsert: true }
+      );
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error saving school settings:', err);
+      return false;
+    }
+  }
+
+  // --- Study Materials Operations ---
+  public async getStudyMaterials(filter: Record<string, any> = {}): Promise<StudyMaterial[] | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection = this.db.collection<StudyMaterial>('study_materials');
+      return await collection.find(filter).toArray();
+    } catch (err) {
+      console.warn('[MongoDB] Error querying study materials:', err);
+      return null;
+    }
+  }
+
+  public async saveStudyMaterial(material: StudyMaterial): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection<StudyMaterial>('study_materials');
+      await collection.updateOne(
+        { id: material.id },
+        { $set: material },
+        { upsert: true }
+      );
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error saving study material:', err);
+      return false;
+    }
+  }
+
+  public async deleteStudyMaterial(id: string): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('study_materials');
+      const res = await collection.deleteOne({ id });
+      return res.deletedCount > 0;
+    } catch (err) {
+      console.warn('[MongoDB] Error deleting study material:', err);
+      return false;
+    }
+  }
+
+  // --- File Binary Storage (Durable Backup in MongoDB) ---
+  public async saveFileBinary(fileKey: string, buffer: Buffer, contentType: string): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('file_binaries');
+      await collection.updateOne(
+        { fileKey },
+        {
+          $set: {
+            fileKey,
+            contentType,
+            size: buffer.length,
+            data: new Binary(buffer),
+            updatedAt: new Date(),
+          },
+        },
+        { upsert: true }
+      );
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error saving file binary:', err);
+      return false;
+    }
+  }
+
+  public async getFileBinary(fileKey: string): Promise<{ buffer: Buffer; contentType: string } | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection = this.db.collection('file_binaries');
+      const doc = await collection.findOne({ fileKey });
+      if (!doc || !doc.data) return null;
+      const buffer = doc.data.buffer ? doc.data.buffer : Buffer.from(doc.data);
+      return {
+        buffer,
+        contentType: doc.contentType || 'application/octet-stream',
+      };
+    } catch (err) {
+      console.warn('[MongoDB] Error getting file binary:', err);
+      return null;
+    }
+  }
+
+  public async deleteFileBinary(fileKey: string): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('file_binaries');
+      const res = await collection.deleteOne({ fileKey });
+      return res.deletedCount > 0;
+    } catch (err) {
+      console.warn('[MongoDB] Error deleting file binary:', err);
       return false;
     }
   }

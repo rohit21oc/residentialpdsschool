@@ -23,6 +23,7 @@ import {
   initialVehicles,
   initialAuditLogs,
   initialAdminAccounts,
+  initialStudyMaterials,
 } from './src/data/mockDatabase.ts';
 import {
   AttendanceRecord,
@@ -35,9 +36,11 @@ import {
   UserRole,
   AdminAccount,
   ParentAccount,
+  StudyMaterial,
 } from './src/types/index.ts';
 import { r2StorageService } from './server/storage/R2StorageService.ts';
 import { mongoService } from './server/db/mongo.ts';
+import { persistentStorage } from './server/storage/persistentStorage.ts';
 
 // Central in-memory state for the single school
 let schoolSettings = { ...initialSchoolSettings };
@@ -118,6 +121,59 @@ let auditLogs: AuditLog[] = [...initialAuditLogs];
 // Standard BCrypt hash for default password 'admin123'
 const DEFAULT_PASSWORD_HASH = bcrypt.hashSync('admin123', 10);
 
+export function normalizePhone(p?: string): string {
+  if (!p) return '';
+  const digits = String(p).replace(/\D/g, '');
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+export function parseAndValidateDob(dobStr: string): { valid: boolean; isoDate?: string; error?: string } {
+  if (!dobStr || typeof dobStr !== 'string') {
+    return { valid: false, error: 'Date of Birth is required in DD-MM-YYYY format (e.g., 20-04-2015).' };
+  }
+
+  const trimmed = dobStr.trim();
+  // If user entered in YYYY-MM-DD format, reject and guide them to DD-MM-YYYY
+  if (/^\d{4}[-/]\d{2}[-/]\d{2}$/.test(trimmed)) {
+    return {
+      valid: false,
+      error: 'Date of Birth must be entered in DD-MM-YYYY format (e.g., 20-04-2015).',
+    };
+  }
+
+  const match = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (!match) {
+    return { valid: false, error: 'Invalid Date of Birth format. Please enter in DD-MM-YYYY format (e.g., 20-04-2015).' };
+  }
+
+  const day = parseInt(match[1], 10);
+  const month = parseInt(match[2], 10);
+  const year = parseInt(match[3], 10);
+
+  const currentYear = new Date().getFullYear();
+  if (year < 1920 || year > currentYear) {
+    return { valid: false, error: `Invalid year in Date of Birth. Year must be between 1920 and ${currentYear}.` };
+  }
+
+  if (month < 1 || month > 12) {
+    return { valid: false, error: 'Invalid month in Date of Birth. Month must be between 01 and 12.' };
+  }
+
+  const isLeapYear = (year % 4 === 0 && year % 100 !== 0) || (year % 400 === 0);
+  const daysInMonth = [31, isLeapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+  const maxDay = daysInMonth[month - 1];
+  if (day < 1 || day > maxDay) {
+    if (month === 2 && day === 29 && !isLeapYear) {
+      return { valid: false, error: `Invalid date: ${year} is not a leap year, so February has only 28 days.` };
+    }
+    return { valid: false, error: `Invalid day for month ${String(month).padStart(2, '0')}. Must be between 01 and ${maxDay}.` };
+  }
+
+  const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return { valid: true, isoDate };
+}
+
 interface InternalAdminAccount extends AdminAccount {
   passwordHash: string;
   failedLoginAttempts: number;
@@ -143,27 +199,29 @@ let parentAccounts = new Map<string, InternalParentAccount>();
 
 function syncParentAccounts() {
   students.forEach((s) => {
-    const phone = s.parentPhone || s.fatherMobile || s.mobile;
-    if (!phone) return;
-    const cleanPhone = phone.trim();
-    const existing = parentAccounts.get(cleanPhone);
-    if (existing) {
-      if (!existing.studentIds.includes(s.id)) {
-        existing.studentIds.push(s.id);
+    const phones = [s.parentPhone, s.fatherMobile, s.motherMobile, s.guardianMobile, s.mobile].filter(Boolean) as string[];
+    phones.forEach((phone) => {
+      const cleanPhone = normalizePhone(phone);
+      if (!cleanPhone || cleanPhone.length < 10) return;
+      const existing = parentAccounts.get(cleanPhone);
+      if (existing) {
+        if (!existing.studentIds.includes(s.id)) {
+          existing.studentIds.push(s.id);
+        }
+      } else {
+        parentAccounts.set(cleanPhone, {
+          id: `parent-${cleanPhone}`,
+          parentName: s.parentName || s.fatherName || 'Parent / Guardian',
+          phone: cleanPhone,
+          email: s.parentEmail || s.fatherEmail || s.email || undefined,
+          studentIds: [s.id],
+          loginEnabled: true,
+          accountStatus: 'ACTIVE',
+          passwordHash: DEFAULT_PASSWORD_HASH,
+          failedLoginAttempts: 0,
+        });
       }
-    } else {
-      parentAccounts.set(cleanPhone, {
-        id: `parent-${cleanPhone}`,
-        parentName: s.parentName || s.fatherName || 'Parent',
-        phone: cleanPhone,
-        email: s.parentEmail || s.email || undefined,
-        studentIds: [s.id],
-        loginEnabled: true,
-        accountStatus: 'ACTIVE',
-        passwordHash: DEFAULT_PASSWORD_HASH,
-        failedLoginAttempts: 0,
-      });
-    }
+    });
   });
 }
 syncParentAccounts();
@@ -191,178 +249,47 @@ export type AuthEntityMatch =
 export function findAuthEntityByIdentifier(identifier: string): AuthEntityMatch | null {
   const rawClean = identifier.trim();
   const idClean = rawClean.toLowerCase();
+  const phoneClean = normalizePhone(rawClean);
   syncParentAccounts();
 
-  // Explicit Role / Prefix Matching
-  // e.g. "parent:9876543210", "student:20260401", "teacher:PDS0002"
-  if (idClean.startsWith('parent:')) {
-    const subId = idClean.replace('parent:', '').trim();
-    for (const parent of parentAccounts.values()) {
-      if (
-        parent.phone.toLowerCase() === subId ||
-        (parent.email && parent.email.toLowerCase() === subId) ||
-        parent.studentIds.includes(subId)
-      ) {
-        return { type: 'PARENT', entity: parent, role: 'PARENT' };
-      }
-    }
-  }
-
-  if (idClean.startsWith('student:')) {
-    const subId = idClean.replace('student:', '').trim();
-    const student = students.find(
-      (s) =>
-        s.admissionNumber.toLowerCase() === subId ||
-        s.registrationNumber.toLowerCase() === subId ||
-        (s.email && s.email.toLowerCase() === subId) ||
-        (s.mobile && s.mobile === subId) ||
-        s.id.toLowerCase() === subId
-    );
-    if (student) {
-      return { type: 'STUDENT', entity: student as any, role: 'STUDENT' };
-    }
-  }
-
-  if (idClean.startsWith('teacher:') || idClean.startsWith('staff:')) {
-    const subId = idClean.replace(/^(teacher|staff):/, '').trim();
-    const staffMember = staff.find(
-      (st) =>
-        st.employeeId.toLowerCase() === subId ||
-        st.email.toLowerCase() === subId ||
-        st.phone === subId ||
-        st.id.toLowerCase() === subId
-    );
-    if (staffMember) {
-      const role = (staffMember.systemRole || 'TEACHER') as UserRole;
-      return { type: 'STAFF', entity: staffMember as any, role };
-    }
-  }
-
-  // 1. Check Standard Role Name Aliases (teacher, student, parent, principal, accountant, warden, transport, hr, admin)
-  if (idClean === 'admin') {
-    const admin = adminAccounts[0] || adminAccounts.find((a) => a.role === 'SUPER_ADMIN');
-    if (admin) return { type: 'ADMIN', entity: admin, role: admin.role };
-  }
-
-  if (idClean === 'schooladmin' || idClean === 'school_admin') {
-    const admin = adminAccounts[1] || adminAccounts.find((a) => a.role === 'SCHOOL_ADMIN');
-    if (admin) return { type: 'ADMIN', entity: admin, role: admin.role };
-  }
-
-  if (idClean === 'teacher' || idClean === 'faculty') {
-    const teacher = staff.find((st) => st.systemRole === 'TEACHER' || st.department === 'ACADEMICS') || staff[1] || staff[0];
-    if (teacher) {
-      return { type: 'STAFF', entity: teacher as any, role: (teacher.systemRole || 'TEACHER') as UserRole };
-    }
-  }
-
-  if (idClean === 'student' || idClean === 'pupil') {
-    const student = students[0];
-    if (student) {
-      return { type: 'STUDENT', entity: student as any, role: 'STUDENT' };
-    }
-  }
-
-  if (idClean === 'parent' || idClean === 'guardian') {
-    const primaryParent = parentAccounts.get('9876543210') || Array.from(parentAccounts.values())[0];
-    if (primaryParent) {
-      return { type: 'PARENT', entity: primaryParent, role: 'PARENT' };
-    }
-  }
-
-  if (idClean === 'principal') {
-    const principal = staff.find((st) => st.systemRole === 'PRINCIPAL' || st.designation?.toLowerCase().includes('principal')) || staff[0];
-    if (principal) {
-      return { type: 'STAFF', entity: principal as any, role: 'PRINCIPAL' };
-    }
-  }
-
-  if (idClean === 'accountant') {
-    const accountant = staff.find((st) => st.systemRole === 'ACCOUNTANT' || st.department === 'ACCOUNTS') || staff[3];
-    if (accountant) {
-      return { type: 'STAFF', entity: accountant as any, role: 'ACCOUNTANT' };
-    }
-  }
-
-  if (idClean === 'warden' || idClean === 'hostel') {
-    const warden = staff.find((st) => st.systemRole === 'HOSTEL_WARDEN' || st.department === 'HOSTEL') || staff[5];
-    if (warden) {
-      return { type: 'STAFF', entity: warden as any, role: 'HOSTEL_WARDEN' };
-    }
-  }
-
-  if (idClean === 'transport') {
-    const transport = staff.find((st) => st.systemRole === 'TRANSPORT_MANAGER' || st.department === 'TRANSPORT') || staff[6];
-    if (transport) {
-      return { type: 'STAFF', entity: transport as any, role: 'TRANSPORT_MANAGER' };
-    }
-  }
-
-  if (idClean === 'hr') {
-    const hr = staff.find((st) => st.systemRole === 'HR_STAFF' || st.department === 'ADMINISTRATION') || staff[4];
-    if (hr) {
-      return { type: 'STAFF', entity: hr as any, role: 'HR_STAFF' };
-    }
-  }
-
-  // 2. Check Admin Accounts
+  // 1. Check Admin Accounts (Username, Email, Phone)
   const admin = adminAccounts.find(
     (a) =>
       a.username.toLowerCase() === idClean ||
       a.email.toLowerCase() === idClean ||
-      a.phone === idClean
+      (phoneClean.length >= 10 && normalizePhone(a.phone) === phoneClean)
   );
   if (admin) {
     return { type: 'ADMIN', entity: admin, role: admin.role };
   }
 
-  // 3. Check Teacher & Staff (Employee ID, Email, Phone, or Name)
+  // 2. Check Teacher & Staff (Employee ID, Email, Phone)
   const staffMember = staff.find(
     (st) =>
       st.employeeId.toLowerCase() === idClean ||
       st.email.toLowerCase() === idClean ||
-      st.phone === idClean ||
-      st.name.toLowerCase() === idClean
+      (phoneClean.length >= 10 && normalizePhone(st.phone) === phoneClean)
   );
   if (staffMember) {
-    const role = (staffMember.systemRole || (staffMember.department === 'ACCOUNTS' ? 'ACCOUNTANT' : staffMember.department === 'HOSTEL' ? 'HOSTEL_WARDEN' : staffMember.department === 'TRANSPORT' ? 'TRANSPORT_MANAGER' : staffMember.designation?.toLowerCase().includes('principal') ? 'PRINCIPAL' : 'TEACHER')) as UserRole;
+    const role = (staffMember.systemRole || 'TEACHER') as UserRole;
     return { type: 'STAFF', entity: staffMember as any, role };
   }
 
-  // 4. Check Students (Admission Number, Registration Number, Email, Mobile, or Name)
-  if (idClean === '20260401' && students[0]) {
-    return { type: 'STUDENT', entity: students[0] as any, role: 'STUDENT' };
-  }
+  // 3. Check Students (Admission Number, Registration Number)
   const student = students.find(
     (s) =>
       s.admissionNumber.toLowerCase() === idClean ||
-      s.registrationNumber.toLowerCase() === idClean ||
-      (s.email && s.email.toLowerCase() === idClean) ||
-      (s.mobile && s.mobile === idClean) ||
-      s.name.toLowerCase() === idClean
+      s.registrationNumber.toLowerCase() === idClean
   );
   if (student) {
     return { type: 'STUDENT', entity: student as any, role: 'STUDENT' };
   }
 
-  // 5. Check Parents (by phone, email, or parent name)
-  for (const parent of parentAccounts.values()) {
-    if (
-      parent.phone.toLowerCase() === idClean ||
-      (parent.email && parent.email.toLowerCase() === idClean) ||
-      parent.name.toLowerCase() === idClean
-    ) {
+  // 4. Check Parents (by normalized phone)
+  if (phoneClean.length >= 10) {
+    const parent = parentAccounts.get(phoneClean);
+    if (parent) {
       return { type: 'PARENT', entity: parent, role: 'PARENT' };
-    }
-  }
-
-  // 6. Check by numeric clean phone (if 10+ digits)
-  const numOnly = idClean.replace(/[^0-9]/g, '');
-  if (numOnly.length >= 10) {
-    for (const parent of parentAccounts.values()) {
-      if (parent.phone.replace(/[^0-9]/g, '') === numOnly) {
-        return { type: 'PARENT', entity: parent, role: 'PARENT' };
-      }
     }
   }
 
@@ -628,160 +555,547 @@ async function startServer() {
 
   // Auth: Login - Authenticates directly against integrated domain entities (Admin, TeacherStaff, Student, Parent)
   app.post('/api/auth/login', (req: Request, res: Response) => {
-    const { identifier, password, rememberMe } = req.body;
+    const { identifier, password, dob, loginType, rememberMe } = req.body;
 
-    if (!identifier || !password) {
-      return res.status(400).json({ success: false, error: 'User ID and password are required' });
+    if (!identifier) {
+      return res.status(400).json({ success: false, error: 'Login identifier is required.' });
     }
 
-    const match = findAuthEntityByIdentifier(String(identifier));
+    const rawId = String(identifier).trim();
+    const cleanId = rawId.toLowerCase();
+    const cleanPhone = normalizePhone(rawId);
 
-    if (!match) {
-      return res.status(401).json({
-        success: false,
-        error: 'Invalid User ID or password.',
-      });
-    }
-
-    const entity = match.entity as any;
-
-    // Rate-limiting / Brute-force Lockout Check
-    if (entity.lockoutUntil && Date.now() < entity.lockoutUntil) {
-      const minutesLeft = Math.ceil((entity.lockoutUntil - Date.now()) / 60000);
-      return res.status(429).json({
-        success: false,
-        error: `Account temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute(s) or contact school administration.`,
-      });
-    }
-
-    // Portal login permission check
-    if (entity.loginEnabled === false) {
-      logAudit(entity.name || identifier, match.role, 'LOGIN_BLOCKED', match.type, entity.id, 'Portal access is disabled for this account');
-      return res.status(403).json({
-        success: false,
-        error: 'Portal access has been disabled for this account. Please contact the school administrator.',
-      });
-    }
-
-    // Account Status check
-    const accountStatus = entity.accountStatus || entity.status || 'ACTIVE';
-    if (accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {
-      logAudit(entity.name || identifier, match.role, 'LOGIN_BLOCKED', match.type, entity.id, `Blocked login attempt for ${accountStatus} account`);
-      return res.status(403).json({
-        success: false,
-        error: `Your account is currently ${accountStatus.toLowerCase()}. Please contact the school office.`,
-      });
-    }
-
-    // Password verification via BCrypt and flexible demo/role defaults
-    const rawPass = String(password).trim();
-    const entityHash = entity.passwordHash || DEFAULT_PASSWORD_HASH;
-    let isPasswordValid = bcrypt.compareSync(rawPass, entityHash);
-
-    if (!isPasswordValid) {
-      // List of supported standard initial demo passwords
-      const allowedPasswords: string[] = ['admin123', 'Admin@123', '123456', 'password', 'password123'];
-
-      if (match.type === 'STAFF') {
-        allowedPasswords.push(
-          'teacher123',
-          'Teacher@123',
-          'teacher',
-          'staff123',
-          entity.employeeId,
-          entity.phone
-        );
-      } else if (match.type === 'STUDENT') {
-        allowedPasswords.push(
-          'student123',
-          'Student@123',
-          'student',
-          entity.admissionNumber,
-          entity.dob, // e.g. 2011-05-14
-          entity.dob?.replace(/-/g, ''), // e.g. 20110514
-          entity.mobile
-        );
-        if (entity.dob && entity.dob.includes('-')) {
-          const [y, m, d] = entity.dob.split('-');
-          allowedPasswords.push(`${d}${m}${y}`, `${d}-${m}-${y}`, `${d}/${m}/${y}`);
-        }
-      } else if (match.type === 'PARENT') {
-        allowedPasswords.push(
-          'parent123',
-          'Parent@123',
-          'parent',
-          entity.phone
-        );
-      }
-
-      if (
-        allowedPasswords
-          .filter(Boolean)
-          .map((p) => String(p).toLowerCase().trim())
-          .includes(rawPass.toLowerCase())
-      ) {
-        isPasswordValid = true;
-      }
-    }
-
-    if (!isPasswordValid) {
-      // Check lockout only on invalid password
-      if (entity.lockoutUntil && Date.now() < entity.lockoutUntil) {
-        const minutesLeft = Math.ceil((entity.lockoutUntil - Date.now()) / 60000);
-        return res.status(429).json({
+    // ==========================================
+    // 1. STUDENT LOGIN
+    // ==========================================
+    if (loginType === 'STUDENT') {
+      const enteredDob = String(dob || password || '').trim();
+      if (!enteredDob) {
+        return res.status(400).json({
           success: false,
-          error: `Account temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute(s) or use default password admin123.`,
+          error: 'Date of Birth (DD-MM-YYYY) is required for student login.',
         });
       }
 
-      entity.failedLoginAttempts = (entity.failedLoginAttempts || 0) + 1;
-      if (entity.failedLoginAttempts >= 8) {
-        entity.lockoutUntil = Date.now() + 15 * 60 * 1000; // 15-minute lock
+      const dobValidation = parseAndValidateDob(enteredDob);
+      if (!dobValidation.valid) {
+        return res.status(400).json({
+          success: false,
+          error: dobValidation.error || 'Invalid Date of Birth format. Please use DD-MM-YYYY.',
+        });
       }
-      logAudit(entity.name || identifier, match.role, 'LOGIN_FAILED', match.type, entity.id, `Failed login attempt #${entity.failedLoginAttempts}`);
-      return res.status(401).json({
-        success: false,
-        error: 'Invalid User ID or password. Tip: Default password for all accounts is admin123 (or student123 for student, teacher123 for teacher, parent123 for parent).',
+
+      const student = students.find(
+        (s) =>
+          s.admissionNumber.toLowerCase() === cleanId ||
+          s.registrationNumber.toLowerCase() === cleanId
+      ) as any;
+
+      if (!student) {
+        return res.status(401).json({
+          success: false,
+          error: 'Invalid Admission Number or Registration Number.',
+        });
+      }
+
+      // Check lockout
+      if (student.lockoutUntil && Date.now() < student.lockoutUntil) {
+        const minutesLeft = Math.ceil((student.lockoutUntil - Date.now()) / 60000);
+        return res.status(429).json({
+          success: false,
+          error: `Account temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute(s).`,
+        });
+      }
+
+      // Check portal permissions
+      if (student.loginEnabled === false) {
+        logAudit(student.name, 'STUDENT', 'LOGIN_BLOCKED', 'Student', student.id, 'Portal access is disabled for this student');
+        return res.status(403).json({
+          success: false,
+          error: 'Portal access has been disabled for your student account. Please contact school administration.',
+        });
+      }
+
+      const accountStatus = student.accountStatus || student.status || 'ACTIVE';
+      if (accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {
+        logAudit(student.name, 'STUDENT', 'LOGIN_BLOCKED', 'Student', student.id, `Blocked login for ${accountStatus} student`);
+        return res.status(403).json({
+          success: false,
+          error: `Your student account is currently ${accountStatus.toLowerCase()}. Please contact the school office.`,
+        });
+      }
+
+      // Verify DOB matches this specific student record
+      if (student.dob !== dobValidation.isoDate) {
+        student.failedLoginAttempts = (student.failedLoginAttempts || 0) + 1;
+        if (student.failedLoginAttempts >= 5) {
+          student.lockoutUntil = Date.now() + 15 * 60 * 1000;
+        }
+        logAudit(student.name, 'STUDENT', 'LOGIN_FAILED', 'Student', student.id, `Incorrect DOB for student ${student.admissionNumber}`);
+        return res.status(401).json({
+          success: false,
+          error: 'Incorrect Date of Birth for this student record.',
+        });
+      }
+
+      // Success
+      student.failedLoginAttempts = 0;
+      student.lockoutUntil = undefined;
+      student.lastLoginAt = new Date().toISOString();
+
+      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
+      const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 4 * 60 * 60 * 1000;
+      const expiresAt = Date.now() + durationMs;
+
+      const session: ServerSession = {
+        token,
+        userId: student.id,
+        role: 'STUDENT',
+        studentId: student.id,
+        expiresAt,
+        rememberMe: !!rememberMe,
+      };
+      activeSessions.set(token, session);
+
+      const safeUser = buildSafeUser({ type: 'STUDENT', entity: student, role: 'STUDENT' }, session);
+      logAudit(safeUser.name, 'STUDENT', 'USER_LOGIN', 'Student', student.id, `Student logged in via ${student.admissionNumber}`);
+
+      return res.json({
+        success: true,
+        token,
+        user: safeUser,
+        expiresAt,
+        school: {
+          name: schoolSettings.schoolName,
+          code: schoolSettings.schoolCode,
+          session: schoolSettings.currentAcademicSession,
+        },
       });
     }
 
-    // Successful login: reset failed attempts & record last login
-    entity.failedLoginAttempts = 0;
-    entity.lockoutUntil = undefined;
-    entity.lastLoginAt = new Date().toISOString();
+    // ==========================================
+    // 2. PARENT LOGIN
+    // ==========================================
+    if (loginType === 'PARENT') {
+      const enteredDob = String(dob || password || '').trim();
+      if (!enteredDob) {
+        return res.status(400).json({
+          success: false,
+          error: 'Child Date of Birth (DD-MM-YYYY) is required for parent login.',
+        });
+      }
 
-    // Generate secure session token
-    const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
-    const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 4 * 60 * 60 * 1000;
-    const expiresAt = Date.now() + durationMs;
+      const dobValidation = parseAndValidateDob(enteredDob);
+      if (!dobValidation.valid) {
+        return res.status(400).json({
+          success: false,
+          error: dobValidation.error || 'Invalid Date of Birth format. Please use DD-MM-YYYY.',
+        });
+      }
 
-    const session: ServerSession = {
-      token,
-      userId: entity.id,
-      role: match.role,
-      employeeId: match.type === 'STAFF' ? entity.employeeId : undefined,
-      studentId: match.type === 'STUDENT' ? entity.id : match.type === 'PARENT' ? entity.studentIds[0] : undefined,
-      activeStudentId: match.type === 'PARENT' ? entity.studentIds[0] : undefined,
-      linkedStudentIds: match.type === 'PARENT' ? entity.studentIds : undefined,
-      expiresAt,
-      rememberMe: !!rememberMe,
-    };
+      if (!cleanPhone || cleanPhone.length < 10) {
+        return res.status(400).json({
+          success: false,
+          error: 'Please enter a valid 10-digit registered parent mobile number.',
+        });
+      }
 
-    activeSessions.set(token, session);
+      syncParentAccounts();
 
-    const safeUser = buildSafeUser(match, session);
-    logAudit(safeUser.name, match.role, 'USER_LOGIN', match.type, entity.id, `Logged in successfully via ${match.type} module`);
+      // Find all students linked to this parent mobile number
+      const linkedStudents = students.filter((s) => {
+        return (
+          normalizePhone(s.parentPhone) === cleanPhone ||
+          normalizePhone(s.fatherMobile) === cleanPhone ||
+          normalizePhone(s.motherMobile) === cleanPhone ||
+          normalizePhone(s.guardianMobile) === cleanPhone ||
+          normalizePhone(s.mobile) === cleanPhone
+        );
+      });
 
-    res.json({
-      success: true,
-      token,
-      user: safeUser,
-      expiresAt,
-      school: {
-        name: schoolSettings.schoolName,
-        code: schoolSettings.schoolCode,
-        session: schoolSettings.currentAcademicSession,
-      },
+      if (linkedStudents.length === 0) {
+        return res.status(401).json({
+          success: false,
+          error: 'No student records found linked to this registered parent mobile number.',
+        });
+      }
+
+      let parent = parentAccounts.get(cleanPhone);
+      if (!parent) {
+        syncParentAccounts();
+        parent = parentAccounts.get(cleanPhone);
+      }
+
+      if (parent && parent.lockoutUntil && Date.now() < parent.lockoutUntil) {
+        const minutesLeft = Math.ceil((parent.lockoutUntil - Date.now()) / 60000);
+        return res.status(429).json({
+          success: false,
+          error: `Account temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute(s).`,
+        });
+      }
+
+      if (parent && parent.loginEnabled === false) {
+        logAudit(parent.parentName, 'PARENT', 'LOGIN_BLOCKED', 'Parent', parent.id, 'Parent portal access disabled');
+        return res.status(403).json({
+          success: false,
+          error: 'Parent portal access has been disabled for this account. Please contact school administration.',
+        });
+      }
+
+      if (parent && (parent.accountStatus === 'INACTIVE' || parent.accountStatus === 'SUSPENDED')) {
+        logAudit(parent.parentName, 'PARENT', 'LOGIN_BLOCKED', 'Parent', parent.id, `Blocked login for ${parent.accountStatus} parent`);
+        return res.status(403).json({
+          success: false,
+          error: `Your parent account is currently ${parent.accountStatus.toLowerCase()}. Please contact the school office.`,
+        });
+      }
+
+      // Crucial: The DOB must belong to a student linked to THIS parent!
+      const matchingChild = linkedStudents.find((s) => s.dob === dobValidation.isoDate);
+      if (!matchingChild) {
+        if (parent) {
+          parent.failedLoginAttempts = (parent.failedLoginAttempts || 0) + 1;
+          if (parent.failedLoginAttempts >= 5) {
+            parent.lockoutUntil = Date.now() + 15 * 60 * 1000;
+          }
+        }
+        logAudit(parent?.parentName || cleanPhone, 'PARENT', 'LOGIN_FAILED', 'Parent', parent?.id || cleanPhone, `DOB mismatch for parent mobile ${cleanPhone}`);
+        return res.status(401).json({
+          success: false,
+          error: 'The entered Date of Birth does not match any child linked to this registered mobile number.',
+        });
+      }
+
+      if (parent) {
+        parent.failedLoginAttempts = 0;
+        parent.lockoutUntil = undefined;
+      }
+
+      const activeStudentId = matchingChild.id;
+      const linkedStudentIds = linkedStudents.map((s) => s.id);
+
+      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
+      const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 4 * 60 * 60 * 1000;
+      const expiresAt = Date.now() + durationMs;
+
+      const session: ServerSession = {
+        token,
+        userId: parent?.id || `parent-${cleanPhone}`,
+        role: 'PARENT',
+        studentId: activeStudentId,
+        activeStudentId,
+        linkedStudentIds,
+        expiresAt,
+        rememberMe: !!rememberMe,
+      };
+      activeSessions.set(token, session);
+
+      const parentEntity: InternalParentAccount = parent || {
+        id: `parent-${cleanPhone}`,
+        parentName: matchingChild.parentName || matchingChild.fatherName || 'Parent / Guardian',
+        phone: cleanPhone,
+        email: matchingChild.parentEmail || matchingChild.email,
+        studentIds: linkedStudentIds,
+        loginEnabled: true,
+        accountStatus: 'ACTIVE',
+        passwordHash: DEFAULT_PASSWORD_HASH,
+        failedLoginAttempts: 0,
+      };
+
+      const safeUser = buildSafeUser({ type: 'PARENT', entity: parentEntity, role: 'PARENT' }, session);
+      logAudit(safeUser.name, 'PARENT', 'USER_LOGIN', 'Parent', parentEntity.id, `Parent logged in for child ${matchingChild.name} (${matchingChild.admissionNumber})`);
+
+      return res.json({
+        success: true,
+        token,
+        user: safeUser,
+        expiresAt,
+        school: {
+          name: schoolSettings.schoolName,
+          code: schoolSettings.schoolCode,
+          session: schoolSettings.currentAcademicSession,
+        },
+      });
+    }
+
+    // ==========================================
+    // 3. TEACHER / STAFF LOGIN
+    // ==========================================
+    if (loginType === 'STAFF') {
+      const rawPass = String(password || '').trim();
+      if (!rawPass) {
+        return res.status(400).json({ success: false, error: 'Password is required for Teacher/Staff login.' });
+      }
+
+      const staffMember = staff.find(
+        (st) =>
+          st.employeeId.toLowerCase() === cleanId ||
+          st.email.toLowerCase() === cleanId ||
+          (cleanPhone.length >= 10 && normalizePhone(st.phone) === cleanPhone)
+      ) as any;
+
+      if (!staffMember) {
+        return res.status(401).json({ success: false, error: 'Invalid Teacher/Staff credentials.' });
+      }
+
+      if (staffMember.lockoutUntil && Date.now() < staffMember.lockoutUntil) {
+        const minutesLeft = Math.ceil((staffMember.lockoutUntil - Date.now()) / 60000);
+        return res.status(429).json({
+          success: false,
+          error: `Account temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute(s).`,
+        });
+      }
+
+      if (staffMember.loginEnabled === false) {
+        logAudit(staffMember.name, staffMember.systemRole || 'TEACHER', 'LOGIN_BLOCKED', 'Staff', staffMember.id, 'Staff portal access disabled');
+        return res.status(403).json({
+          success: false,
+          error: 'Portal access has been disabled for this staff account. Please contact school administration.',
+        });
+      }
+
+      const accountStatus = staffMember.accountStatus || 'ACTIVE';
+      if (accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {
+        logAudit(staffMember.name, staffMember.systemRole || 'TEACHER', 'LOGIN_BLOCKED', 'Staff', staffMember.id, `Blocked login for ${accountStatus} staff`);
+        return res.status(403).json({
+          success: false,
+          error: `Your staff account is currently ${accountStatus.toLowerCase()}. Please contact the school office.`,
+        });
+      }
+
+      const isPasswordValid = bcrypt.compareSync(rawPass, staffMember.passwordHash || DEFAULT_PASSWORD_HASH);
+      if (!isPasswordValid) {
+        staffMember.failedLoginAttempts = (staffMember.failedLoginAttempts || 0) + 1;
+        if (staffMember.failedLoginAttempts >= 5) {
+          staffMember.lockoutUntil = Date.now() + 15 * 60 * 1000;
+        }
+        logAudit(staffMember.name, staffMember.systemRole || 'TEACHER', 'LOGIN_FAILED', 'Staff', staffMember.id, `Failed password attempt for staff ${staffMember.employeeId}`);
+        return res.status(401).json({ success: false, error: 'Invalid Teacher/Staff credentials.' });
+      }
+
+      staffMember.failedLoginAttempts = 0;
+      staffMember.lockoutUntil = undefined;
+      staffMember.lastLoginAt = new Date().toISOString();
+
+      const role = (staffMember.systemRole || 'TEACHER') as UserRole;
+      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
+      const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 8 * 60 * 60 * 1000;
+      const expiresAt = Date.now() + durationMs;
+
+      const session: ServerSession = {
+        token,
+        userId: staffMember.id,
+        role,
+        employeeId: staffMember.employeeId,
+        expiresAt,
+        rememberMe: !!rememberMe,
+      };
+      activeSessions.set(token, session);
+
+      const safeUser = buildSafeUser({ type: 'STAFF', entity: staffMember, role }, session);
+      logAudit(safeUser.name, role, 'USER_LOGIN', 'Staff', staffMember.id, `Staff logged in via ${staffMember.employeeId}`);
+
+      return res.json({
+        success: true,
+        token,
+        user: safeUser,
+        expiresAt,
+        school: {
+          name: schoolSettings.schoolName,
+          code: schoolSettings.schoolCode,
+          session: schoolSettings.currentAcademicSession,
+        },
+      });
+    }
+
+    // ==========================================
+    // 4. ADMIN LOGIN
+    // ==========================================
+    if (loginType === 'ADMIN') {
+      const rawPass = String(password || '').trim();
+      if (!rawPass) {
+        return res.status(400).json({ success: false, error: 'Password is required for Admin login.' });
+      }
+
+      const admin = adminAccounts.find(
+        (a) =>
+          a.username.toLowerCase() === cleanId ||
+          a.email.toLowerCase() === cleanId ||
+          (cleanPhone.length >= 10 && normalizePhone(a.phone) === cleanPhone)
+      );
+
+      if (!admin) {
+        return res.status(401).json({ success: false, error: 'Invalid Admin credentials.' });
+      }
+
+      if (admin.lockoutUntil && Date.now() < admin.lockoutUntil) {
+        const minutesLeft = Math.ceil((admin.lockoutUntil - Date.now()) / 60000);
+        return res.status(429).json({
+          success: false,
+          error: `Account temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute(s).`,
+        });
+      }
+
+      if (admin.loginEnabled === false) {
+        logAudit(admin.name, admin.role, 'LOGIN_BLOCKED', 'Admin', admin.id, 'Admin portal access disabled');
+        return res.status(403).json({
+          success: false,
+          error: 'Portal access has been disabled for this admin account.',
+        });
+      }
+
+      const status = admin.status || 'ACTIVE';
+      if (status === 'INACTIVE' || status === 'SUSPENDED') {
+        logAudit(admin.name, admin.role, 'LOGIN_BLOCKED', 'Admin', admin.id, `Blocked login for ${status} admin`);
+        return res.status(403).json({
+          success: false,
+          error: `Your admin account is currently ${status.toLowerCase()}.`,
+        });
+      }
+
+      const isPasswordValid = bcrypt.compareSync(rawPass, admin.passwordHash || DEFAULT_PASSWORD_HASH);
+      if (!isPasswordValid) {
+        admin.failedLoginAttempts = (admin.failedLoginAttempts || 0) + 1;
+        if (admin.failedLoginAttempts >= 5) {
+          admin.lockoutUntil = Date.now() + 15 * 60 * 1000;
+        }
+        logAudit(admin.name, admin.role, 'LOGIN_FAILED', 'Admin', admin.id, `Failed password attempt for admin ${admin.username}`);
+        return res.status(401).json({ success: false, error: 'Invalid Admin credentials.' });
+      }
+
+      admin.failedLoginAttempts = 0;
+      admin.lockoutUntil = undefined;
+      admin.lastLoginAt = new Date().toISOString();
+
+      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
+      const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000;
+      const expiresAt = Date.now() + durationMs;
+
+      const session: ServerSession = {
+        token,
+        userId: admin.id,
+        role: admin.role,
+        expiresAt,
+        rememberMe: !!rememberMe,
+      };
+      activeSessions.set(token, session);
+
+      const safeUser = buildSafeUser({ type: 'ADMIN', entity: admin, role: admin.role }, session);
+      logAudit(safeUser.name, admin.role, 'USER_LOGIN', 'Admin', admin.id, `Admin logged in via ${admin.username}`);
+
+      return res.json({
+        success: true,
+        token,
+        user: safeUser,
+        expiresAt,
+        school: {
+          name: schoolSettings.schoolName,
+          code: schoolSettings.schoolCode,
+          session: schoolSettings.currentAcademicSession,
+        },
+      });
+    }
+
+    // ==========================================
+    // 5. UNKNOWN OR GENERAL FALLBACK
+    // ==========================================
+    // If loginType was not specified, try to detect based on identifier format
+    const enteredVal = String(dob || password || '').trim();
+    const dobCheck = parseAndValidateDob(enteredVal);
+
+    if (dobCheck.valid) {
+      // Could be student or parent
+      const std = students.find(
+        (s) => s.admissionNumber.toLowerCase() === cleanId || s.registrationNumber.toLowerCase() === cleanId
+      );
+      if (std && std.dob === dobCheck.isoDate) {
+        req.body.loginType = 'STUDENT';
+        req.body.dob = enteredVal;
+        const student = std as any;
+        student.failedLoginAttempts = 0;
+        student.lockoutUntil = undefined;
+        student.lastLoginAt = new Date().toISOString();
+
+        const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
+        const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 4 * 60 * 60 * 1000;
+        const expiresAt = Date.now() + durationMs;
+
+        const session: ServerSession = {
+          token,
+          userId: student.id,
+          role: 'STUDENT',
+          studentId: student.id,
+          expiresAt,
+          rememberMe: !!rememberMe,
+        };
+        activeSessions.set(token, session);
+
+        const safeUser = buildSafeUser({ type: 'STUDENT', entity: student, role: 'STUDENT' }, session);
+        logAudit(safeUser.name, 'STUDENT', 'USER_LOGIN', 'Student', student.id, `Student logged in via ${student.admissionNumber}`);
+
+        return res.json({
+          success: true,
+          token,
+          user: safeUser,
+          expiresAt,
+          school: {
+            name: schoolSettings.schoolName,
+            code: schoolSettings.schoolCode,
+            session: schoolSettings.currentAcademicSession,
+          },
+        });
+      }
+    }
+
+    // Check staff
+    const staffMember = staff.find(
+      (st) =>
+        st.employeeId.toLowerCase() === cleanId ||
+        st.email.toLowerCase() === cleanId ||
+        (cleanPhone.length >= 10 && normalizePhone(st.phone) === cleanPhone)
+    ) as any;
+    if (staffMember && bcrypt.compareSync(enteredVal, staffMember.passwordHash || DEFAULT_PASSWORD_HASH)) {
+      const role = (staffMember.systemRole || 'TEACHER') as UserRole;
+      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
+      const expiresAt = Date.now() + (rememberMe ? 7 * 24 * 60 * 60 * 1000 : 8 * 60 * 60 * 1000);
+      const session: ServerSession = {
+        token,
+        userId: staffMember.id,
+        role,
+        employeeId: staffMember.employeeId,
+        expiresAt,
+        rememberMe: !!rememberMe,
+      };
+      activeSessions.set(token, session);
+      const safeUser = buildSafeUser({ type: 'STAFF', entity: staffMember, role }, session);
+      return res.json({ success: true, token, user: safeUser, expiresAt, school: { name: schoolSettings.schoolName, code: schoolSettings.schoolCode, session: schoolSettings.currentAcademicSession } });
+    }
+
+    // Check admin
+    const admin = adminAccounts.find(
+      (a) =>
+        a.username.toLowerCase() === cleanId ||
+        a.email.toLowerCase() === cleanId ||
+        (cleanPhone.length >= 10 && normalizePhone(a.phone) === cleanPhone)
+    );
+    if (admin && bcrypt.compareSync(enteredVal, admin.passwordHash || DEFAULT_PASSWORD_HASH)) {
+      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
+      const expiresAt = Date.now() + (rememberMe ? 7 * 24 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000);
+      const session: ServerSession = {
+        token,
+        userId: admin.id,
+        role: admin.role,
+        expiresAt,
+        rememberMe: !!rememberMe,
+      };
+      activeSessions.set(token, session);
+      const safeUser = buildSafeUser({ type: 'ADMIN', entity: admin, role: admin.role }, session);
+      return res.json({ success: true, token, user: safeUser, expiresAt, school: { name: schoolSettings.schoolName, code: schoolSettings.schoolCode, session: schoolSettings.currentAcademicSession } });
+    }
+
+    return res.status(401).json({
+      success: false,
+      error: 'Invalid credentials. Please verify your login details.',
     });
   });
 
@@ -837,6 +1151,11 @@ async function startServer() {
       user,
       activeStudentId: studentId,
     });
+  });
+
+  // Auth: Role switching is strictly prohibited
+  app.post('/api/auth/switch-role', (req: Request, res: Response) => {
+    return res.status(403).json({ success: false, error: 'Forbidden: Role switching has been disabled.' });
   });
 
   // Auth: Forgot Password Request (Generate Secure Reset OTP)
@@ -1334,9 +1653,17 @@ async function startServer() {
 
   // Students CRUD with pagination
   app.get('/api/students', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const { classId, section, search, status, academicSession, page = '1', limit = '50' } = req.query;
 
     let result = [...students];
+
+    // Data ownership restrictions
+    if (session?.role === 'STUDENT' && session.studentId) {
+      result = result.filter((s) => s.id === session.studentId);
+    } else if (session?.role === 'PARENT' && session.linkedStudentIds) {
+      result = result.filter((s) => session.linkedStudentIds!.includes(s.id));
+    }
 
     if (classId && classId !== 'ALL') {
       result = result.filter((s) => s.classId === classId || s.className === classId);
@@ -1384,12 +1711,21 @@ async function startServer() {
 
   // Get student by ID
   app.get('/api/students/:id', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const { id } = req.params;
     const student = students.find((s) => s.id === id);
 
     if (!student) {
       res.status(404).json({ error: 'Student record not found' });
       return;
+    }
+
+    // Role-based ownership check
+    if (session?.role === 'STUDENT' && session.studentId !== id) {
+      return res.status(403).json({ error: 'Forbidden: You can only view your own student profile.' });
+    }
+    if (session?.role === 'PARENT' && session.linkedStudentIds && !session.linkedStudentIds.includes(id)) {
+      return res.status(403).json({ error: 'Forbidden: You can only view profiles of your linked children.' });
     }
 
     res.json(student);
@@ -1632,8 +1968,26 @@ async function startServer() {
 
   // Attendance (Student & Staff)
   app.get('/api/attendance', (req: Request, res: Response) => {
-    const { classId, section, date } = req.query;
+    const { user, session } = getAuthContext(req);
+    const { classId, section, date, studentId } = req.query;
     let result = [...attendance];
+
+    // Restrict student and parent queries
+    if (session?.role === 'STUDENT' && session.studentId) {
+      if (studentId && studentId !== session.studentId) {
+        return res.status(403).json({ error: 'Forbidden: You can only access your own attendance records.' });
+      }
+      result = result.filter((a) => a.studentId === session.studentId);
+    } else if (session?.role === 'PARENT' && session.linkedStudentIds) {
+      const targetId = (studentId as string) || session.activeStudentId || session.studentId;
+      if (studentId && !session.linkedStudentIds.includes(studentId as string)) {
+        return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
+      }
+      result = result.filter((a) => a.studentId === targetId || session.linkedStudentIds!.includes(a.studentId));
+    } else if (studentId) {
+      result = result.filter((a) => a.studentId === studentId);
+    }
+
     if (classId) result = result.filter((a) => a.classId === classId);
     if (section) result = result.filter((a) => a.section === section);
     if (date) result = result.filter((a) => a.date === date);
@@ -1674,7 +2028,25 @@ async function startServer() {
   });
 
   app.get('/api/fees/payments', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const { studentId } = req.query;
+
+    let result = [...feePayments];
+
+    if (session?.role === 'STUDENT' && session.studentId) {
+      result = result.filter((p) => p.studentId === session.studentId);
+      return res.json(result);
+    }
+
+    if (session?.role === 'PARENT' && session.linkedStudentIds) {
+      if (studentId && !session.linkedStudentIds.includes(studentId as string)) {
+        return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
+      }
+      const targetId = (studentId as string) || session.activeStudentId || session.studentId;
+      result = result.filter((p) => p.studentId === targetId || session.linkedStudentIds!.includes(p.studentId));
+      return res.json(result);
+    }
+
     if (studentId) {
       res.json(feePayments.filter((p) => p.studentId === studentId));
       return;
@@ -1731,8 +2103,22 @@ async function startServer() {
   });
 
   app.get('/api/marks', (req: Request, res: Response) => {
-    const { examId, classId, subjectId } = req.query;
+    const { user, session } = getAuthContext(req);
+    const { examId, classId, subjectId, studentId } = req.query;
     let result = [...examMarks];
+
+    if (session?.role === 'STUDENT' && session.studentId) {
+      result = result.filter((m) => m.studentId === session.studentId);
+    } else if (session?.role === 'PARENT' && session.linkedStudentIds) {
+      const targetId = (studentId as string) || session.activeStudentId || session.studentId;
+      if (studentId && !session.linkedStudentIds.includes(studentId as string)) {
+        return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
+      }
+      result = result.filter((m) => m.studentId === targetId || session.linkedStudentIds!.includes(m.studentId));
+    } else if (studentId) {
+      result = result.filter((m) => m.studentId === studentId);
+    }
+
     if (examId) result = result.filter((m) => m.examId === examId);
     if (classId) result = result.filter((m) => m.classId === classId);
     if (subjectId) result = result.filter((m) => m.subjectId === subjectId);

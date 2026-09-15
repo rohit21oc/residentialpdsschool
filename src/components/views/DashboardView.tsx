@@ -41,7 +41,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const isTeacher = user.role === 'TEACHER';
   const isAccountant = user.role === 'ACCOUNTANT';
 
-  const defaultStudent = students[0]; // Aarav Gupta for Parent/Student demo
+  const activeChildId = isStudent
+    ? user.studentId
+    : isParent
+    ? user.activeStudentId || user.studentId
+    : undefined;
+
+  const resolvedStudent = activeChildId
+    ? api.getStudentById(activeChildId) || students.find((s) => s.id === activeChildId)
+    : null;
+
+  const defaultStudent = resolvedStudent || students[0];
 
   return (
     <div className="space-y-6">
