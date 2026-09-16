@@ -242,6 +242,18 @@ class SchoolApiService {
           this.persist();
         }
 
+        // Normalize timetable slots: Title Case dayOfWeek, populate teacherName from staff
+        if (Array.isArray(this.cache.timetable)) {
+          this.cache.timetable = this.cache.timetable.map((slot) => {
+            const staffMatch = this.cache.staff?.find((s) => s.id === slot.teacherId);
+            return {
+              ...slot,
+              dayOfWeek: this.normalizeDayOfWeek(slot.dayOfWeek),
+              teacherName: slot.teacherName || staffMatch?.name || 'Assigned Faculty',
+            };
+          });
+        }
+
         // Seamless background synchronization with server so authentication & API layers reflect updated photos
         if (typeof window !== 'undefined') {
           setTimeout(() => {
@@ -1843,14 +1855,41 @@ class SchoolApiService {
     this.persist();
   }
 
+  normalizeDayOfWeek(day: string): string {
+    if (!day) return 'Monday';
+    const clean = day.trim().toLowerCase();
+    const map: Record<string, string> = {
+      monday: 'Monday',
+      tuesday: 'Tuesday',
+      wednesday: 'Wednesday',
+      thursday: 'Thursday',
+      friday: 'Friday',
+      saturday: 'Saturday',
+      sunday: 'Sunday',
+    };
+    return map[clean] || (day.charAt(0).toUpperCase() + day.slice(1).toLowerCase());
+  }
+
   getTimetable(classId?: string, section?: string, teacherId?: string, dayOfWeek?: string, session?: string): TimetableSlot[] {
     let slots = [...this.cache.timetable];
     if (session) slots = slots.filter((t) => !t.academicSession || t.academicSession === session);
     if (classId) slots = slots.filter((t) => t.classId === classId);
     if (section) slots = slots.filter((t) => t.section.toUpperCase() === section.toUpperCase());
     if (teacherId) slots = slots.filter((t) => t.teacherId === teacherId);
-    if (dayOfWeek) slots = slots.filter((t) => t.dayOfWeek.toLowerCase() === dayOfWeek.toLowerCase());
-    return slots;
+    if (dayOfWeek) {
+      const targetDay = this.normalizeDayOfWeek(dayOfWeek).toLowerCase();
+      slots = slots.filter((t) => this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === targetDay);
+    }
+
+    // Always guarantee normalized day and resolved teacherName from staff
+    return slots.map((s) => {
+      const staffMember = this.cache.staff?.find((st) => st.id === s.teacherId);
+      return {
+        ...s,
+        dayOfWeek: this.normalizeDayOfWeek(s.dayOfWeek),
+        teacherName: s.teacherName || staffMember?.name || 'Assigned Faculty',
+      };
+    });
   }
 
   checkTimetableConflict(
@@ -1863,6 +1902,7 @@ class SchoolApiService {
           roomNumber?: string;
           classId?: string;
           section?: string;
+          academicSession?: string;
         }
       | string,
     dayOfWeekArg?: string,
@@ -1882,36 +1922,39 @@ class SchoolApiService {
     if (typeof slotOrTeacherId === 'object' && slotOrTeacherId !== null) {
       ignoreId = slotOrTeacherId.id;
       teacherId = slotOrTeacherId.teacherId;
-      dayOfWeek = slotOrTeacherId.dayOfWeek;
-      periodNumber = slotOrTeacherId.periodNumber;
+      dayOfWeek = this.normalizeDayOfWeek(slotOrTeacherId.dayOfWeek);
+      periodNumber = Number(slotOrTeacherId.periodNumber);
       roomNumber = slotOrTeacherId.roomNumber;
       classId = slotOrTeacherId.classId;
       section = slotOrTeacherId.section;
     } else {
       teacherId = slotOrTeacherId as string;
-      dayOfWeek = dayOfWeekArg || 'Monday';
-      periodNumber = periodNumberArg || 1;
+      dayOfWeek = this.normalizeDayOfWeek(dayOfWeekArg || 'Monday');
+      periodNumber = Number(periodNumberArg) || 1;
       classId = classIdArg;
       section = sectionArg;
       roomNumber = roomNumberArg;
     }
 
+    const normDay = dayOfWeek.toLowerCase();
     const activeSlots = this.cache.timetable.filter((t) => !ignoreId || t.id !== ignoreId);
 
     // 1. Teacher Conflict: Teacher cannot teach two classes during the same period and day
     if (teacherId) {
       const teacherClash = activeSlots.find(
         (t) =>
-          t.dayOfWeek.toLowerCase() === dayOfWeek.toLowerCase() &&
-          t.periodNumber === periodNumber &&
+          this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === normDay &&
+          Number(t.periodNumber) === periodNumber &&
           t.teacherId === teacherId
       );
       if (teacherClash) {
+        const staffObj = this.cache.staff?.find((s) => s.id === teacherId);
+        const tName = teacherClash.teacherName || staffObj?.name || 'This teacher';
         return {
           conflict: true,
           hasConflict: true,
           conflictType: 'TEACHER',
-          message: `Teacher Conflict: ${teacherClash.teacherName} is already assigned to ${teacherClash.className}-${teacherClash.section} (${teacherClash.subjectName}) during Period ${periodNumber} on ${dayOfWeek}.`,
+          message: `Teacher Conflict: ${tName} is already assigned to ${teacherClash.className}-${teacherClash.section} (${teacherClash.subjectName}) during Period ${periodNumber} on ${dayOfWeek}.`,
         };
       }
     }
@@ -1921,8 +1964,8 @@ class SchoolApiService {
       const cleanRoom = roomNumber.trim().toLowerCase();
       const roomClash = activeSlots.find(
         (t) =>
-          t.dayOfWeek.toLowerCase() === dayOfWeek.toLowerCase() &&
-          t.periodNumber === periodNumber &&
+          this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === normDay &&
+          Number(t.periodNumber) === periodNumber &&
           t.roomNumber &&
           t.roomNumber.trim().toLowerCase() === cleanRoom
       );
@@ -1940,8 +1983,8 @@ class SchoolApiService {
     if (classId && section) {
       const classClash = activeSlots.find(
         (t) =>
-          t.dayOfWeek.toLowerCase() === dayOfWeek.toLowerCase() &&
-          t.periodNumber === periodNumber &&
+          this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === normDay &&
+          Number(t.periodNumber) === periodNumber &&
           t.classId === classId &&
           t.section.toUpperCase() === section.toUpperCase()
       );
@@ -1959,9 +2002,10 @@ class SchoolApiService {
   }
 
   addTimetableSlot(slot: Omit<TimetableSlot, 'id'>): { success: boolean; error?: string; slot?: TimetableSlot } {
+    const normDay = this.normalizeDayOfWeek(slot.dayOfWeek);
     const conflictCheck = this.checkTimetableConflict({
-      dayOfWeek: slot.dayOfWeek,
-      periodNumber: slot.periodNumber,
+      dayOfWeek: normDay,
+      periodNumber: Number(slot.periodNumber),
       teacherId: slot.teacherId,
       roomNumber: slot.roomNumber,
       classId: slot.classId,
@@ -1972,13 +2016,17 @@ class SchoolApiService {
       return { success: false, error: conflictCheck.message };
     }
 
+    const staffMember = this.cache.staff?.find((s) => s.id === slot.teacherId);
     const newSlot: TimetableSlot = {
       ...slot,
       id: `tt-${Date.now()}`,
+      dayOfWeek: normDay,
+      periodNumber: Number(slot.periodNumber),
+      teacherName: slot.teacherName || staffMember?.name || 'Assigned Faculty',
       academicSession: slot.academicSession || this.cache.settings.currentAcademicSession || '2026-2027',
     };
     this.cache.timetable.push(newSlot);
-    this.addAudit('TIMETABLE_SLOT_ADDED', 'TimetableSlot', newSlot.id, `Scheduled ${slot.subjectName} for ${slot.className}-${slot.section} on ${slot.dayOfWeek} (P${slot.periodNumber})`);
+    this.addAudit('TIMETABLE_SLOT_ADDED', 'TimetableSlot', newSlot.id, `Scheduled ${slot.subjectName} for ${slot.className}-${slot.section} on ${normDay} (P${slot.periodNumber})`);
     this.persist();
     return { success: true, slot: newSlot };
   }
@@ -1987,7 +2035,18 @@ class SchoolApiService {
     const idx = this.cache.timetable.findIndex((t) => t.id === id);
     if (idx === -1) return { success: false, error: 'Timetable slot not found' };
 
-    const merged = { ...this.cache.timetable[idx], ...updates };
+    const normDay = updates.dayOfWeek ? this.normalizeDayOfWeek(updates.dayOfWeek) : this.cache.timetable[idx].dayOfWeek;
+    const merged = {
+      ...this.cache.timetable[idx],
+      ...updates,
+      dayOfWeek: normDay,
+      periodNumber: updates.periodNumber !== undefined ? Number(updates.periodNumber) : this.cache.timetable[idx].periodNumber,
+    };
+
+    if (updates.teacherId) {
+      const staffMember = this.cache.staff?.find((s) => s.id === updates.teacherId);
+      if (staffMember) merged.teacherName = staffMember.name;
+    }
 
     const conflictCheck = this.checkTimetableConflict({
       id,
@@ -2019,9 +2078,151 @@ class SchoolApiService {
     return true;
   }
 
+  saveClassTimetable(
+    classId: string,
+    section: string,
+    slots: TimetableSlot[],
+    session?: string
+  ): { success: boolean; error?: string; conflicts?: string[] } {
+    const activeSession = session || this.cache.settings.currentAcademicSession || '2026-2027';
+    const targetClass = this.cache.classes.find((c) => c.id === classId);
+    const className = targetClass?.name || 'Class';
+
+    // Slots from all other classes/sections
+    const externalSlots = this.cache.timetable.filter(
+      (t) =>
+        !(
+          t.classId === classId &&
+          t.section.toUpperCase() === section.toUpperCase() &&
+          (!t.academicSession || t.academicSession === activeSession)
+        )
+    );
+
+    const conflicts: string[] = [];
+
+    // Validate each slot against internal duplicates and external teacher/room clashes
+    slots.forEach((slot, idx) => {
+      const day = this.normalizeDayOfWeek(slot.dayOfWeek);
+      const period = Number(slot.periodNumber);
+
+      // Check intra-class conflict (2 subjects at same day & period)
+      const intraClash = slots.find(
+        (s, i) =>
+          i !== idx &&
+          this.normalizeDayOfWeek(s.dayOfWeek).toLowerCase() === day.toLowerCase() &&
+          Number(s.periodNumber) === period
+      );
+      if (intraClash) {
+        conflicts.push(`Intra-Class Conflict: Multiple subjects (${slot.subjectName} and ${intraClash.subjectName}) assigned to ${day} Period ${period}.`);
+      }
+
+      // Check external teacher clash
+      if (slot.teacherId) {
+        const teacherClash = externalSlots.find(
+          (t) =>
+            this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === day.toLowerCase() &&
+            Number(t.periodNumber) === period &&
+            t.teacherId === slot.teacherId
+        );
+        if (teacherClash) {
+          const tName = slot.teacherName || teacherClash.teacherName || 'Teacher';
+          conflicts.push(`Teacher Conflict: ${tName} is already assigned to ${teacherClash.className}-${teacherClash.section} on ${day} Period ${period}.`);
+        }
+      }
+
+      // Check external room clash
+      if (slot.roomNumber && slot.roomNumber.trim()) {
+        const cleanRoom = slot.roomNumber.trim().toLowerCase();
+        const roomClash = externalSlots.find(
+          (t) =>
+            this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === day.toLowerCase() &&
+            Number(t.periodNumber) === period &&
+            t.roomNumber &&
+            t.roomNumber.trim().toLowerCase() === cleanRoom
+        );
+        if (roomClash) {
+          conflicts.push(`Room Conflict: ${slot.roomNumber} is already occupied by ${roomClash.className}-${roomClash.section} on ${day} Period ${period}.`);
+        }
+      }
+    });
+
+    if (conflicts.length > 0) {
+      return {
+        success: false,
+        error: conflicts[0],
+        conflicts,
+      };
+    }
+
+    // Normalize and prepare slots
+    const preparedSlots: TimetableSlot[] = slots.map((s, idx) => {
+      const staffMember = this.cache.staff?.find((st) => st.id === s.teacherId);
+      return {
+        ...s,
+        id: s.id && !s.id.startsWith('temp-') ? s.id : `tt-${Date.now()}-${idx}`,
+        classId,
+        className,
+        section,
+        academicSession: activeSession,
+        dayOfWeek: this.normalizeDayOfWeek(s.dayOfWeek),
+        periodNumber: Number(s.periodNumber),
+        teacherName: s.teacherName || staffMember?.name || 'Assigned Faculty',
+      };
+    });
+
+    // Replace slots in master database
+    this.cache.timetable = [...externalSlots, ...preparedSlots];
+    this.clearTimetableDraft(classId, section, activeSession);
+    this.addAudit(
+      'TIMETABLE_SAVED',
+      'Timetable',
+      `${classId}_${section}`,
+      `Published weekly timetable for ${className}-${section} (${preparedSlots.length} periods)`
+    );
+    this.persist();
+
+    return { success: true };
+  }
+
+  saveTimetableDraft(classId: string, section: string, slots: TimetableSlot[], session?: string): void {
+    const activeSession = session || this.cache.settings.currentAcademicSession || '2026-2027';
+    const draftKey = `pradnya_timetable_draft_${activeSession}_${classId}_${section.toUpperCase()}`;
+    const payload = {
+      savedAt: new Date().toISOString(),
+      slots,
+    };
+    try {
+      localStorage.setItem(draftKey, JSON.stringify(payload));
+    } catch (e) {
+      console.error('Failed to save draft to localStorage', e);
+    }
+  }
+
+  getTimetableDraft(classId: string, section: string, session?: string): { slots: TimetableSlot[]; savedAt: string } | null {
+    const activeSession = session || this.cache.settings.currentAcademicSession || '2026-2027';
+    const draftKey = `pradnya_timetable_draft_${activeSession}_${classId}_${section.toUpperCase()}`;
+    try {
+      const raw = localStorage.getItem(draftKey);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  clearTimetableDraft(classId: string, section: string, session?: string): void {
+    const activeSession = session || this.cache.settings.currentAcademicSession || '2026-2027';
+    const draftKey = `pradnya_timetable_draft_${activeSession}_${classId}_${section.toUpperCase()}`;
+    try {
+      localStorage.removeItem(draftKey);
+    } catch (e) {
+      console.error('Failed to clear draft from localStorage', e);
+    }
+  }
+
   moveTimetableSlot(slotId: string, targetDay: string, targetPeriod: number): { success: boolean; error?: string; slot?: TimetableSlot } {
     return this.updateTimetableSlot(slotId, {
-      dayOfWeek: targetDay,
+      dayOfWeek: this.normalizeDayOfWeek(targetDay),
       periodNumber: targetPeriod,
     });
   }
@@ -2035,6 +2236,34 @@ class SchoolApiService {
     const periodA = slotA.periodNumber;
     const dayB = slotB.dayOfWeek;
     const periodB = slotB.periodNumber;
+
+    // Check if moving slot A to B causes external clash
+    const conflictA = this.checkTimetableConflict({
+      id: slotA.id,
+      dayOfWeek: dayB,
+      periodNumber: periodB,
+      teacherId: slotA.teacherId,
+      roomNumber: slotA.roomNumber,
+      classId: slotA.classId,
+      section: slotA.section,
+    });
+    if (conflictA.hasConflict && conflictA.conflictType === 'TEACHER') {
+      return { success: false, error: conflictA.message };
+    }
+
+    // Check if moving slot B to A causes external clash
+    const conflictB = this.checkTimetableConflict({
+      id: slotB.id,
+      dayOfWeek: dayA,
+      periodNumber: periodA,
+      teacherId: slotB.teacherId,
+      roomNumber: slotB.roomNumber,
+      classId: slotB.classId,
+      section: slotB.section,
+    });
+    if (conflictB.hasConflict && conflictB.conflictType === 'TEACHER') {
+      return { success: false, error: conflictB.message };
+    }
 
     slotA.dayOfWeek = dayB;
     slotA.periodNumber = periodB;

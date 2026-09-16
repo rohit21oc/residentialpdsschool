@@ -6,7 +6,6 @@ import {
   BookOpen,
   Calendar,
   CheckCircle2,
-  Clock,
   DoorOpen,
   Edit2,
   Eye,
@@ -16,29 +15,23 @@ import {
   MoreVertical,
   Plus,
   PlusCircle,
-  Printer,
   Search,
   Settings2,
   Trash2,
   UserCheck,
   Users,
-  Download,
 } from 'lucide-react';
 import {
   AcademicClass,
   AcademicSection,
   Subject,
   TeacherStaff,
-  TimetableSlot,
-  TimetablePeriodConfig,
 } from '../../types';
 import { api } from '../../services/api';
 import {
   ClassModal,
   SectionModal,
   SubjectModal,
-  TimetableSlotModal,
-  PeriodConfigModal,
   DeleteClassModal,
   DeleteSectionModal,
   DeleteSubjectModal,
@@ -53,7 +46,7 @@ export const AcademicsView: React.FC = () => {
   );
 
   // Active View Tab
-  const [activeTab, setActiveTab] = useState<'CLASSES' | 'SUBJECTS' | 'TIMETABLE' | 'GRADING'>(
+  const [activeTab, setActiveTab] = useState<'CLASSES' | 'SUBJECTS' | 'GRADING'>(
     'CLASSES'
   );
 
@@ -62,8 +55,6 @@ export const AcademicsView: React.FC = () => {
   const [subjects, setSubjects] = useState<Subject[]>(() => api.getSubjects());
   const [staff, setStaff] = useState<TeacherStaff[]>(() => api.getStaff());
   const [students, setStudents] = useState(() => api.getStudents());
-  const [timetableSlots, setTimetableSlots] = useState<TimetableSlot[]>(() => api.getTimetable());
-  const [timetableConfig, setTimetableConfig] = useState(() => api.getTimetableConfig());
 
   // Class Selection in Classes Tab
   const [selectedClassId, setSelectedClassId] = useState<string>(() => classes[0]?.id || '');
@@ -72,12 +63,6 @@ export const AcademicsView: React.FC = () => {
   // Subject Filtering & Search
   const [subjectSearch, setSubjectSearch] = useState('');
   const [subjectTypeFilter, setSubjectTypeFilter] = useState('ALL');
-
-  // Timetable View Mode & Filters
-  const [timetableMode, setTimetableMode] = useState<'CLASS' | 'TEACHER'>('CLASS');
-  const [ttClassId, setTtClassId] = useState<string>(() => classes[0]?.id || '');
-  const [ttSection, setTtSection] = useState<string>('A');
-  const [ttTeacherId, setTtTeacherId] = useState<string>(() => staff[0]?.id || '');
 
   // Modals Visibility & State
   const [isClassModalOpen, setIsClassModalOpen] = useState(false);
@@ -89,16 +74,6 @@ export const AcademicsView: React.FC = () => {
   const [isSubjectModalOpen, setIsSubjectModalOpen] = useState(false);
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
 
-  const [isSlotModalOpen, setIsSlotModalOpen] = useState(false);
-  const [editingSlot, setEditingSlot] = useState<TimetableSlot | null>(null);
-  const [slotInitials, setSlotInitials] = useState<{
-    day?: string;
-    period?: number;
-    classId?: string;
-    section?: string;
-  }>({});
-
-  const [isPeriodConfigOpen, setIsPeriodConfigOpen] = useState(false);
   const [isGradingModalOpen, setIsGradingModalOpen] = useState(false);
 
   // Safe In-App Delete Modals
@@ -111,19 +86,12 @@ export const AcademicsView: React.FC = () => {
   const [isDeleteSubjectModalOpen, setIsDeleteSubjectModalOpen] = useState(false);
   const [subjectToDelete, setSubjectToDelete] = useState<Subject | null>(null);
 
-  // Drag and Drop & Alerts for Timetable
-  const [draggedSlotId, setDraggedSlotId] = useState<string | null>(null);
-  const [dragOverCell, setDragOverCell] = useState<string | null>(null);
-  const [timetableFeedback, setTimetableFeedback] = useState<{ type: 'SUCCESS' | 'ERROR'; message: string } | null>(null);
-
   // Refresh all state from API
   const refreshData = () => {
     setClasses(api.getClasses());
     setSubjects(api.getSubjects());
     setStaff(api.getStaff());
     setStudents(api.getStudents());
-    setTimetableSlots(api.getTimetable());
-    setTimetableConfig(api.getTimetableConfig());
   };
 
   // ----------------------------------------------------
@@ -209,123 +177,6 @@ export const AcademicsView: React.FC = () => {
     setSubjectToDelete(null);
   };
 
-  // ----------------------------------------------------
-  // Timetable Slot Handlers
-  // ----------------------------------------------------
-  const handleAddSlotAt = (day: string, periodNumber: number) => {
-    setEditingSlot(null);
-    setSlotInitials({
-      day,
-      period: periodNumber,
-      classId: timetableMode === 'CLASS' ? ttClassId : classes[0]?.id,
-      section: timetableMode === 'CLASS' ? ttSection : 'A',
-    });
-    setIsSlotModalOpen(true);
-  };
-
-  const handleEditSlot = (slot: TimetableSlot) => {
-    setEditingSlot(slot);
-    setSlotInitials({});
-    setIsSlotModalOpen(true);
-  };
-
-  // Print Timetable Helper
-  const handlePrintTimetable = () => {
-    window.print();
-  };
-
-  // Export Timetable to CSV
-  const handleExportTimetableCSV = () => {
-    const slotsToExport = activeTimetableGrid;
-    if (slotsToExport.length === 0) {
-      alert('No timetable slots available to export for the selected filter.');
-      return;
-    }
-
-    const headers = ['Day', 'Period', 'Start Time', 'End Time', 'Subject', 'Teacher', 'Room', 'Class', 'Section', 'Session'];
-    const rows = slotsToExport.map((slot) => [
-      `"${slot.dayOfWeek}"`,
-      `"${slot.periodNumber}"`,
-      `"${slot.startTime}"`,
-      `"${slot.endTime}"`,
-      `"${slot.subjectName}"`,
-      `"${slot.teacherName}"`,
-      `"${slot.roomNumber || ''}"`,
-      `"${slot.className}"`,
-      `"${slot.section}"`,
-      `"${slot.academicSession || selectedSession}"`,
-    ]);
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    const filename =
-      timetableMode === 'CLASS'
-        ? `Timetable_Grade_${classes.find((c) => c.id === ttClassId)?.name || 'Class'}_Sec_${ttSection}_${selectedSession}.csv`
-        : `Timetable_Faculty_${staff.find((s) => s.id === ttTeacherId)?.name || 'Teacher'}_${selectedSession}.csv`;
-    link.setAttribute('download', filename.replace(/\s+/g, '_'));
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  // Drag and drop timetable slot swap/move
-  const handleSlotDrop = (targetDay: string, targetPeriod: number, existingSlotInCell?: TimetableSlot) => {
-    if (!draggedSlotId) return;
-
-    // Dropping on identical slot
-    if (existingSlotInCell && existingSlotInCell.id === draggedSlotId) {
-      setDraggedSlotId(null);
-      setDragOverCell(null);
-      return;
-    }
-
-    const draggedSlot = timetableSlots.find((s) => s.id === draggedSlotId);
-    if (!draggedSlot) {
-      setDraggedSlotId(null);
-      setDragOverCell(null);
-      return;
-    }
-
-    if (existingSlotInCell) {
-      // SWAP SLOTS
-      const res = api.swapTimetableSlots(draggedSlotId, existingSlotInCell.id);
-      if (res.success) {
-        refreshData();
-        setTimetableFeedback({
-          type: 'SUCCESS',
-          message: `Swapped "${draggedSlot.subjectName}" with "${existingSlotInCell.subjectName}" successfully.`,
-        });
-        setTimeout(() => setTimetableFeedback(null), 4000);
-      } else {
-        setTimetableFeedback({
-          type: 'ERROR',
-          message: res.error || 'Failed to swap timetable slots due to a clash.',
-        });
-      }
-    } else {
-      // MOVE TO EMPTY CELL
-      const res = api.moveTimetableSlot(draggedSlotId, targetDay, targetPeriod);
-      if (res.success) {
-        refreshData();
-        setTimetableFeedback({
-          type: 'SUCCESS',
-          message: `Moved "${draggedSlot.subjectName}" to ${targetDay} (Period ${targetPeriod}) successfully.`,
-        });
-        setTimeout(() => setTimetableFeedback(null), 4000);
-      } else {
-        setTimetableFeedback({
-          type: 'ERROR',
-          message: res.error || 'Cannot move slot: clash detected.',
-        });
-      }
-    }
-
-    setDraggedSlotId(null);
-    setDragOverCell(null);
-  };
-
   // Calculate enrolled metrics for current class
   const classStudents = useMemo(() => {
     if (!selectedClass) return [];
@@ -342,17 +193,6 @@ export const AcademicsView: React.FC = () => {
       return matchSearch && matchType;
     });
   }, [subjects, subjectSearch, subjectTypeFilter]);
-
-  // Timetable Slots Filtered
-  const activeTimetableGrid = useMemo(() => {
-    return timetableSlots.filter((slot) => {
-      if (timetableMode === 'CLASS') {
-        return slot.classId === ttClassId && slot.section === ttSection;
-      } else {
-        return slot.teacherId === ttTeacherId;
-      }
-    });
-  }, [timetableSlots, timetableMode, ttClassId, ttSection, ttTeacherId]);
 
   return (
     <div className="space-y-5 animate-fadeIn">
@@ -419,17 +259,6 @@ export const AcademicsView: React.FC = () => {
               <span>Subjects & Curriculum</span>
             </button>
             <button
-              onClick={() => setActiveTab('TIMETABLE')}
-              className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
-                activeTab === 'TIMETABLE'
-                  ? 'bg-white text-slate-900 shadow-xs font-bold'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-              <span>Weekly Timetable</span>
-            </button>
-            <button
               onClick={() => setActiveTab('GRADING')}
               className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
                 activeTab === 'GRADING'
@@ -438,7 +267,7 @@ export const AcademicsView: React.FC = () => {
               }`}
             >
               <Award className="w-3.5 h-3.5" />
-              <span>Grading Scheme</span>
+              <span>Grade System</span>
             </button>
           </div>
         </div>
@@ -941,310 +770,7 @@ export const AcademicsView: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 3: WEEKLY TIMETABLE */}
-      {/* ========================================================================= */}
-      {activeTab === 'TIMETABLE' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-5">
-          {/* Header & Controls */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-slate-900">Master Institutional Timetable</h3>
-                <span className="text-[11px] font-bold px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full border border-emerald-200">
-                  Active Conflict Prevention
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Class and faculty weekly schedules with real-time teacher clash & room clash prevention.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Mode switch */}
-              <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setTimetableMode('CLASS')}
-                  className={`px-3 py-1.5 rounded-lg transition-colors ${
-                    timetableMode === 'CLASS'
-                      ? 'bg-white text-blue-900 shadow-xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Class View
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTimetableMode('TEACHER')}
-                  className={`px-3 py-1.5 rounded-lg transition-colors ${
-                    timetableMode === 'TEACHER'
-                      ? 'bg-white text-blue-900 shadow-xs font-bold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Teacher View
-                </button>
-              </div>
-
-              {/* Period config button */}
-              <button
-                type="button"
-                onClick={() => setIsPeriodConfigOpen(true)}
-                className="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
-              >
-                <Settings2 className="w-3.5 h-3.5 text-slate-500" />
-                <span>Period Timings</span>
-              </button>
-
-              {/* Export CSV button */}
-              <button
-                type="button"
-                onClick={handleExportTimetableCSV}
-                className="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
-                title="Download Timetable CSV"
-              >
-                <Download className="w-3.5 h-3.5 text-slate-500" />
-                <span>Export CSV</span>
-              </button>
-
-              {/* Print timetable */}
-              <button
-                type="button"
-                onClick={handlePrintTimetable}
-                className="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
-              >
-                <Printer className="w-3.5 h-3.5 text-slate-500" />
-                <span>Print</span>
-              </button>
-
-              {/* Add slot */}
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingSlot(null);
-                  setSlotInitials({});
-                  setIsSlotModalOpen(true);
-                }}
-                className="px-3.5 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Assign Slot</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Conflict / Success Alert Banner */}
-          {timetableFeedback && (
-            <div
-              className={`p-3.5 rounded-xl text-xs flex items-center justify-between gap-2 transition-all ${
-                timetableFeedback.type === 'SUCCESS'
-                  ? 'bg-emerald-50 border border-emerald-300 text-emerald-900 font-semibold'
-                  : 'bg-red-50 border border-red-300 text-red-900 font-semibold'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                {timetableFeedback.type === 'SUCCESS' ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                ) : (
-                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-                )}
-                <span>{timetableFeedback.message}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setTimetableFeedback(null)}
-                className="text-slate-400 hover:text-slate-600 text-xs px-2 py-0.5 rounded"
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
-
-          {/* Filtering Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs">
-            {timetableMode === 'CLASS' ? (
-              <div className="flex flex-wrap items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-slate-700">Select Grade:</span>
-                  <select
-                    value={ttClassId}
-                    onChange={(e) => {
-                      setTtClassId(e.target.value);
-                      const cls = classes.find((c) => c.id === e.target.value);
-                      if (cls?.sections?.length) setTtSection(cls.sections[0]);
-                    }}
-                    className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-bold bg-white text-blue-900"
-                  >
-                    {classes.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-slate-700">Section:</span>
-                  <select
-                    value={ttSection}
-                    onChange={(e) => setTtSection(e.target.value)}
-                    className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-bold bg-white text-blue-900"
-                  >
-                    {((classes.find((c) => c.id === ttClassId)?.sections) || ['A', 'B']).map((sec) => (
-                      <option key={sec} value={sec}>
-                        Section {sec}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3">
-                <span className="font-bold text-slate-700">Select Faculty / Teacher:</span>
-                <select
-                  value={ttTeacherId}
-                  onChange={(e) => setTtTeacherId(e.target.value)}
-                  className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs font-bold bg-white text-blue-900"
-                >
-                  {staff.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.designation || 'Teacher'}) • {t.department}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="text-[11px] text-slate-500 font-medium">
-              Click on any cell to assign or edit period schedule
-            </div>
-          </div>
-
-          {/* Interactive Timetable Grid */}
-          <div className="border border-slate-200 rounded-2xl overflow-hidden overflow-x-auto shadow-2xs">
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-100/80 border-b border-slate-200 text-slate-700 font-bold">
-                  <th className="p-3 text-left w-28 uppercase tracking-wider text-[11px] border-r border-slate-200">
-                    Day / Period
-                  </th>
-                  {(timetableConfig.periods || []).map((p) => (
-                    <th
-                      key={p.periodNumber}
-                      className={`p-3 text-center border-r border-slate-200 last:border-r-0 min-w-[130px] ${
-                        p.isBreak ? 'bg-amber-50 text-amber-900' : ''
-                      }`}
-                    >
-                      <span className="font-bold text-slate-900 block">{p.name}</span>
-                      <span className="text-[10px] text-slate-400 font-normal block font-mono">
-                        {p.startTime} - {p.endTime}
-                      </span>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200 bg-white">
-                {(timetableConfig.workingDays || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']).map(
-                  (day) => (
-                    <tr key={day} className="hover:bg-slate-50/50">
-                      <td className="p-3 font-bold text-slate-900 border-r border-slate-200 bg-slate-50/60">
-                        {day}
-                      </td>
-
-                      {(timetableConfig.periods || []).map((p) => {
-                        if (p.isBreak) {
-                          return (
-                            <td
-                              key={p.periodNumber}
-                              className="p-2 text-center border-r border-slate-200 last:border-r-0 bg-amber-50/40"
-                            >
-                              <span className="text-[10px] font-bold text-amber-800 uppercase tracking-widest">
-                                {p.breakType || 'RECESS'}
-                              </span>
-                            </td>
-                          );
-                        }
-
-                        // Find slot
-                        const slot = activeTimetableGrid.find(
-                          (s) => s.dayOfWeek === day && s.periodNumber === p.periodNumber
-                        );
-                        const cellKey = `${day}-${p.periodNumber}`;
-                        const isCellDragOver = dragOverCell === cellKey;
-
-                        return (
-                          <td
-                            key={p.periodNumber}
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              e.dataTransfer.dropEffect = 'move';
-                              if (dragOverCell !== cellKey) setDragOverCell(cellKey);
-                            }}
-                            onDragLeave={() => {
-                              if (dragOverCell === cellKey) setDragOverCell(null);
-                            }}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              handleSlotDrop(day, p.periodNumber, slot);
-                            }}
-                            onClick={() => (slot ? handleEditSlot(slot) : handleAddSlotAt(day, p.periodNumber))}
-                            className={`p-2 border-r border-slate-200 last:border-r-0 cursor-pointer transition-all relative group ${
-                              isCellDragOver
-                                ? 'bg-blue-100/70 ring-2 ring-inset ring-blue-500'
-                                : 'hover:bg-blue-50/40'
-                            }`}
-                          >
-                            {slot ? (
-                              <div
-                                draggable={true}
-                                onDragStart={(e) => {
-                                  e.stopPropagation();
-                                  setDraggedSlotId(slot.id);
-                                  e.dataTransfer.setData('text/plain', slot.id);
-                                  e.dataTransfer.effectAllowed = 'move';
-                                }}
-                                onDragEnd={() => {
-                                  setDraggedSlotId(null);
-                                  setDragOverCell(null);
-                                }}
-                                className={`p-2.5 rounded-xl border text-left shadow-2xs space-y-1 transition-all select-none ${
-                                  draggedSlotId === slot.id
-                                    ? 'opacity-40 border-blue-400 bg-blue-100/50 scale-95 cursor-grabbing'
-                                    : 'bg-blue-50/80 border-blue-200/90 hover:border-blue-400 hover:shadow-xs cursor-grab'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span className="font-bold text-blue-950 text-xs truncate block">
-                                    {slot.subjectName}
-                                  </span>
-                                  <span className="text-[9px] font-mono font-semibold text-blue-700 bg-white px-1.5 py-0.5 rounded border border-blue-200">
-                                    {slot.roomNumber || 'R-101'}
-                                  </span>
-                                </div>
-                                <div className="text-[11px] text-slate-600 truncate flex items-center gap-1">
-                                  <UserCheck className="w-3 h-3 text-slate-400 shrink-0" />
-                                  <span>{timetableMode === 'CLASS' ? slot.teacherName : `${slot.className}-${slot.section}`}</span>
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="h-14 rounded-xl border border-dashed border-slate-200 flex items-center justify-center text-slate-300 group-hover:border-blue-400 group-hover:text-blue-500 transition-colors">
-                                <Plus className="w-4 h-4" />
-                              </div>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  )
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* TAB 4: GRADING SYSTEM */}
+      {/* TAB 3: GRADE SYSTEM */}
       {/* ========================================================================= */}
       {activeTab === 'GRADING' && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-6">
@@ -1340,31 +866,6 @@ export const AcademicsView: React.FC = () => {
         editingSubject={editingSubject}
         classes={classes}
         currentSession={selectedSession}
-      />
-
-      <TimetableSlotModal
-        isOpen={isSlotModalOpen}
-        onClose={() => setIsSlotModalOpen(false)}
-        onSaved={() => refreshData()}
-        editingSlot={editingSlot}
-        classes={classes}
-        staffList={staff}
-        subjects={subjects}
-        initialClassId={slotInitials.classId || (timetableMode === 'CLASS' ? ttClassId : undefined)}
-        initialSection={slotInitials.section || (timetableMode === 'CLASS' ? ttSection : undefined)}
-        initialDay={slotInitials.day}
-        initialPeriod={slotInitials.period}
-        periods={timetableConfig.periods || []}
-        currentSession={selectedSession}
-      />
-
-      <PeriodConfigModal
-        isOpen={isPeriodConfigOpen}
-        onClose={() => setIsPeriodConfigOpen(false)}
-        onSaved={() => refreshData()}
-        initialPeriods={timetableConfig.periods || []}
-        initialDays={timetableConfig.workingDays || []}
-        schoolTiming={timetableConfig.schoolTiming || { startTime: '08:00 AM', endTime: '02:00 PM' }}
       />
 
       <GradingSystemModal

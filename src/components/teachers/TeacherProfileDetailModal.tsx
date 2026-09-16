@@ -674,7 +674,9 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
                               );
                             }
                             const slot = teacherSlots.find(
-                              (s) => s.dayOfWeek === day && s.periodNumber === p.periodNumber
+                              (s) =>
+                                api.normalizeDayOfWeek(s.dayOfWeek).toLowerCase() === day.toLowerCase() &&
+                                Number(s.periodNumber) === Number(p.periodNumber)
                             );
                             return (
                               <td key={p.periodNumber} className="p-2 border-r border-slate-200 last:border-r-0">
