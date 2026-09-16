@@ -1,21 +1,31 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
-  Briefcase,
+  AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  BookOpen,
   Calendar,
-  Camera,
+  Check,
   CheckCircle2,
-  CreditCard,
-  Download,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Edit,
   Eye,
-  File,
+  FileCheck,
+  FileText,
+  Filter,
   GraduationCap,
-  Key,
   KeyRound,
-  Lock,
   Mail,
+  MoreVertical,
   Phone,
+  Plus,
   PlusCircle,
+  Printer,
   QrCode,
+  RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -24,738 +34,909 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AcademicClass, AttachedDocument, SchoolSettings, TeacherStaff, UserRole } from '../../types';
+import { SchoolSettings, TeacherStaff, UserRole } from '../../types';
 import { api } from '../../services/api';
 import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
-import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
-import { TeacherProfileDetailModal } from '../teachers/TeacherProfileDetailModal';
+import { StaffFullProfileView } from '../teachers/StaffFullProfileView';
+import { AddStaffPageView } from '../teachers/AddStaffPageView';
+import { EditStaffPageView } from '../teachers/EditStaffPageView';
 
 interface TeachersViewProps {
   userRole: UserRole;
   settings: SchoolSettings;
 }
 
+type SortField = 'name' | 'employeeId' | 'designation' | 'joiningDate' | 'status';
+type SortOrder = 'asc' | 'desc';
+
 export const TeachersView: React.FC<TeachersViewProps> = ({
   userRole,
   settings,
 }) => {
+  const isSuperAdmin = userRole === 'SUPER_ADMIN';
+
+  // Navigation View State
+  const [viewMode, setViewMode] = useState<'DIRECTORY' | 'PROFILE' | 'ADD_STAFF' | 'EDIT_STAFF'>('DIRECTORY');
+  const [activeStaff, setActiveStaff] = useState<TeacherStaff | null>(null);
+
+  // Staff List State
   const [staffList, setStaffList] = useState<TeacherStaff[]>(() => api.getStaff());
-  const classes = api.getClasses();
+
+  // Search & Filters State
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDept, setSelectedDept] = useState('ALL');
   const [selectedDesignation, setSelectedDesignation] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState('ALL');
-  const [selectedStaffForId, setSelectedStaffForId] = useState<TeacherStaff | null>(null);
-  const [selectedStaffDetail, setSelectedStaffDetail] = useState<TeacherStaff | null>(null);
-  const [isAddStaffOpen, setIsAddStaffOpen] = useState(false);
-  const [isUpdatingStaffPhoto, setIsUpdatingStaffPhoto] = useState(false);
 
-  // Password reset modal state
-  const [staffForPasswordReset, setStaffForPasswordReset] = useState<TeacherStaff | null>(null);
-  const [newStaffPasswordInput, setNewStaffPasswordInput] = useState('');
-  const [staffPasswordResetSuccess, setStaffPasswordResetSuccess] = useState<string | null>(null);
-  const [isResettingPassword, setIsResettingPassword] = useState(false);
+  // Sorting State
+  const [sortField, setSortField] = useState<SortField>('employeeId');
+  const [sortOrder, setSortOrder] = useState<SortOrder>('asc');
 
-  // New staff form state
-  const [newStaffForm, setNewStaffForm] = useState({
-    name: '',
-    designation: 'Senior PGT Teacher',
-    department: 'Science',
-    qualification: 'M.Sc., B.Ed.',
-    phone: '',
-    email: '',
-    joiningDate: new Date().toISOString().substring(0, 10),
-    salary: 62000,
-    bankAccountNo: '918237192837',
-    ifscCode: 'SBIN0001234',
-    photo: '',
-    photoFileKey: '',
-    loginEnabled: true,
-    systemRole: 'TEACHER' as UserRole,
-    initialPassword: 'admin123',
-  });
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
-  const handleStaffPhotoUpdated = async (res: { fileKey: string; previewUrl?: string }) => {
-    if (!selectedStaffDetail) return;
-    const updated = api.updateStaff(selectedStaffDetail.id, {
-      photo: res.fileKey,
-      photoFileKey: res.fileKey,
+  // ID Card Modal
+  const [staffForIdCard, setStaffForIdCard] = useState<TeacherStaff | null>(null);
+
+  // Quick Action Modals (Super Admin only)
+  const [staffToDelete, setStaffToDelete] = useState<TeacherStaff | null>(null);
+  const [staffForStatusChange, setStaffForStatusChange] = useState<TeacherStaff | null>(null);
+  const [targetStatus, setTargetStatus] = useState<'ACTIVE' | 'ON_LEAVE' | 'RESIGNED' | 'INACTIVE' | 'SUSPENDED' | 'LEFT_SCHOOL'>('ACTIVE');
+
+  // Toast / feedback message
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  // Departments & Designations from database
+  const departments = useMemo(() => {
+    const set = new Set<string>();
+    staffList.forEach((s) => {
+      if (s.department) set.add(s.department);
     });
-    await fileUploadService.confirmFileAssociation(res.fileKey, {
-      type: 'STAFF',
-      id: selectedStaffDetail.id,
+    return Array.from(set).sort();
+  }, [staffList]);
+
+  const designations = useMemo(() => {
+    const set = new Set<string>();
+    staffList.forEach((s) => {
+      if (s.designation) set.add(s.designation);
     });
-    setSelectedStaffDetail(updated);
-    setStaffList(api.getStaff());
-    setIsUpdatingStaffPhoto(false);
-  };
+    return Array.from(set).sort();
+  }, [staffList]);
 
-  const handleStaffDocumentUploaded = async (res: any) => {
-    if (!selectedStaffDetail) return;
-    const newDoc: AttachedDocument = {
-      id: `doc-${Date.now()}`,
-      title: res.originalFileName.replace(/\.[^/.]+$/, ''),
-      fileKey: res.fileKey,
-      originalFileName: res.originalFileName,
-      contentType: res.contentType,
-      fileSize: res.fileSize,
-      uploadedAt: res.uploadedAt,
-    };
-    const updated = api.addStaffDocument(selectedStaffDetail.id, newDoc);
-    await fileUploadService.confirmFileAssociation(res.fileKey, {
-      type: 'STAFF',
-      id: selectedStaffDetail.id,
-    });
-    setSelectedStaffDetail(updated);
-    setStaffList(api.getStaff());
-  };
+  // Overall metric counts
+  const activeCount = staffList.filter((s) => s.status === 'ACTIVE').length;
+  const onLeaveCount = staffList.filter((s) => s.status === 'ON_LEAVE').length;
+  const inactiveCount = staffList.filter((s) => s.status !== 'ACTIVE' && s.status !== 'ON_LEAVE').length;
 
-  const handleStaffDocumentRemove = async (doc: AttachedDocument) => {
-    if (!selectedStaffDetail) return;
-    if (window.confirm(`Delete document "${doc.title}" from Cloudflare R2?`)) {
-      if (doc.fileKey) {
-        await fileUploadService.deleteFile(doc.fileKey);
-      }
-      const updated = api.removeStaffDocument(selectedStaffDetail.id, doc.id);
-      setSelectedStaffDetail(updated);
-      setStaffList(api.getStaff());
-    }
-  };
-
-  const handleStaffDocumentDownload = async (doc: AttachedDocument) => {
-    try {
-      const url = await fileUploadService.getDownloadUrl(doc.fileKey);
-      window.open(url, '_blank');
-    } catch (err: any) {
-      alert(`Could not download file: ${err.message}`);
-    }
-  };
-
-  const handleTogglePortalStatus = async (staffId: string, currentEnabled: boolean) => {
-    const updated = await api.updateStaffPortalStatus(staffId, {
-      loginEnabled: !currentEnabled,
-    });
-    setStaffList(api.getStaff());
-    if (selectedStaffDetail && selectedStaffDetail.id === staffId && updated) {
-      setSelectedStaffDetail(updated);
-    }
-  };
-
-  const handleOpenResetPassword = (staff: TeacherStaff) => {
-    setStaffForPasswordReset(staff);
-    setNewStaffPasswordInput('');
-    setStaffPasswordResetSuccess(null);
-  };
-
-  const handleResetStaffPasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!staffForPasswordReset || !newStaffPasswordInput.trim()) return;
-
-    setIsResettingPassword(true);
-    setStaffPasswordResetSuccess(null);
-    try {
-      const res = await api.resetStaffPassword(staffForPasswordReset.id, newStaffPasswordInput.trim());
-      setStaffPasswordResetSuccess(res.message || 'Password reset successfully.');
-      setStaffList(api.getStaff());
-      setTimeout(() => {
-        setStaffForPasswordReset(null);
-        setStaffPasswordResetSuccess(null);
-        setNewStaffPasswordInput('');
-      }, 1500);
-    } catch {
-      alert('Failed to reset password.');
-    } finally {
-      setIsResettingPassword(false);
-    }
-  };
-
-  const handleAddStaffSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newStaffForm.name || !newStaffForm.phone) {
-      alert('Please fill in Staff Name and Phone Number.');
-      return;
-    }
-
-    const salaryAmount = Number(newStaffForm.salary) || 50000;
-    const created = api.addStaff({
-      name: newStaffForm.name,
-      designation: newStaffForm.designation,
-      department: newStaffForm.department as any,
-      qualification: newStaffForm.qualification,
-      phone: newStaffForm.phone,
-      email: newStaffForm.email || `${newStaffForm.name.toLowerCase().replace(/\s+/g, '.')}@pateldps.edu.in`,
-      gender: 'MALE',
-      dob: '1985-01-01',
-      address: 'Sheohar, Bihar, India',
-      experienceYears: 5,
-      joiningDate: newStaffForm.joiningDate,
-      assignedClasses: [],
-      assignedSubjects: [],
-      salary: {
-        basic: Math.round(salaryAmount * 0.7),
-        allowances: Math.round(salaryAmount * 0.3),
-        deductions: 0,
-        net: salaryAmount,
-      },
-      bankAccountNo: newStaffForm.bankAccountNo,
-      ifscCode: newStaffForm.ifscCode,
-      photo: newStaffForm.photo || undefined,
-      photoFileKey: newStaffForm.photoFileKey || undefined,
-      loginEnabled: newStaffForm.loginEnabled,
-      systemRole: newStaffForm.systemRole,
-      accountStatus: 'ACTIVE',
-    });
-
-    if (newStaffForm.initialPassword && newStaffForm.loginEnabled) {
-      await api.resetStaffPassword(created.id, newStaffForm.initialPassword);
-    }
-
-    if (created.photoFileKey) {
-      fileUploadService.confirmFileAssociation(created.photoFileKey, {
-        type: 'STAFF',
-        id: created.id,
-      });
-    }
-
-    setStaffList(api.getStaff());
-    setIsAddStaffOpen(false);
-    setNewStaffForm({
-      name: '',
-      designation: 'Senior PGT Teacher',
-      department: 'Science',
-      qualification: 'M.Sc., B.Ed.',
-      phone: '',
-      email: '',
-      joiningDate: new Date().toISOString().substring(0, 10),
-      salary: 62000,
-      bankAccountNo: '918237192837',
-      ifscCode: 'SBIN0001234',
-      photo: '',
-      photoFileKey: '',
-      loginEnabled: true,
-      systemRole: 'TEACHER',
-      initialPassword: 'admin123',
-    });
-  };
-
-  const departments = Array.from(new Set(staffList.map((s) => s.department)));
-  const designations = Array.from(new Set(staffList.map((s) => s.designation)));
-
-  const formatSalary = (salary: any): string => {
-    if (salary === null || salary === undefined) return '0';
-    if (typeof salary === 'number') return salary.toLocaleString('en-IN');
-    const val = salary.net ?? salary.basic ?? 0;
-    return Number(val).toLocaleString('en-IN');
-  };
-
-  const activeStaffCount = staffList.filter((s) => s.status === 'ACTIVE').length;
-  const onLeaveStaffCount = staffList.filter((s) => s.status === 'ON_LEAVE').length;
-  const inactiveStaffCount = staffList.filter((s) => s.status === 'INACTIVE').length;
-
-  const filteredStaff = staffList.filter((s) => {
+  // Filter & Search Logic
+  const filteredStaff = useMemo(() => {
     const q = searchTerm.toLowerCase().trim();
-    const matchesSearch =
-      !q ||
-      s.name.toLowerCase().includes(q) ||
-      s.employeeId.toLowerCase().includes(q) ||
-      s.designation.toLowerCase().includes(q) ||
-      s.department.toLowerCase().includes(q) ||
-      s.phone.includes(q) ||
-      (s.qualification && s.qualification.toLowerCase().includes(q)) ||
-      (s.assignedSubjects && s.assignedSubjects.some((sub) => sub.toLowerCase().includes(q))) ||
-      (s.specializationSubjects && s.specializationSubjects.some((sub) => sub.toLowerCase().includes(q)));
+    return staffList.filter((s) => {
+      const matchesSearch =
+        !q ||
+        s.name.toLowerCase().includes(q) ||
+        s.employeeId.toLowerCase().includes(q) ||
+        (s.designation && s.designation.toLowerCase().includes(q)) ||
+        (s.department && s.department.toLowerCase().includes(q)) ||
+        (s.phone && s.phone.includes(q)) ||
+        (s.email && s.email.toLowerCase().includes(q)) ||
+        (s.qualification && s.qualification.toLowerCase().includes(q)) ||
+        (s.subjectExpertise && s.subjectExpertise.some((sub) => sub.toLowerCase().includes(q))) ||
+        (s.assignedSubjects && s.assignedSubjects.some((sub) => sub.toLowerCase().includes(q))) ||
+        (s.specializationSubjects && s.specializationSubjects.some((sub) => sub.toLowerCase().includes(q)));
 
-    const matchesDept = selectedDept === 'ALL' || s.department === selectedDept;
-    const matchesDesig = selectedDesignation === 'ALL' || s.designation === selectedDesignation;
-    const matchesStatus = selectedStatus === 'ALL' || s.status === selectedStatus;
+      const matchesDept = selectedDept === 'ALL' || s.department === selectedDept;
+      const matchesDesig = selectedDesignation === 'ALL' || s.designation === selectedDesignation;
+      const matchesStatus = selectedStatus === 'ALL' || s.status === selectedStatus;
 
-    return matchesSearch && matchesDept && matchesDesig && matchesStatus;
-  });
+      return matchesSearch && matchesDept && matchesDesig && matchesStatus;
+    });
+  }, [staffList, searchTerm, selectedDept, selectedDesignation, selectedStatus]);
 
+  // Sorting Logic
+  const sortedStaff = useMemo(() => {
+    return [...filteredStaff].sort((a, b) => {
+      let valA: string = '';
+      let valB: string = '';
+
+      if (sortField === 'name') {
+        valA = a.name || '';
+        valB = b.name || '';
+      } else if (sortField === 'employeeId') {
+        valA = a.employeeId || '';
+        valB = b.employeeId || '';
+      } else if (sortField === 'designation') {
+        valA = a.designation || '';
+        valB = b.designation || '';
+      } else if (sortField === 'joiningDate') {
+        valA = a.joiningDate || '';
+        valB = b.joiningDate || '';
+      } else if (sortField === 'status') {
+        valA = a.status || '';
+        valB = b.status || '';
+      }
+
+      const cmp = valA.localeCompare(valB, undefined, { numeric: true, sensitivity: 'base' });
+      return sortOrder === 'asc' ? cmp : -cmp;
+    });
+  }, [filteredStaff, sortField, sortOrder]);
+
+  // Pagination Calculations
+  const totalItems = sortedStaff.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const startIndex = (safeCurrentPage - 1) * pageSize;
+  const endIndex = Math.min(startIndex + pageSize, totalItems);
+  const paginatedStaff = sortedStaff.slice(startIndex, endIndex);
+
+  const handleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortField(field);
+      setSortOrder('asc');
+    }
+    setCurrentPage(1);
+  };
+
+  const handleClearFilters = () => {
+    setSearchTerm('');
+    setSelectedDept('ALL');
+    setSelectedDesignation('ALL');
+    setSelectedStatus('ALL');
+    setCurrentPage(1);
+  };
+
+  // View Profile Action
+  const handleViewProfile = (staff: TeacherStaff) => {
+    setActiveStaff(staff);
+    setViewMode('PROFILE');
+  };
+
+  // Edit Profile Action (Super Admin)
+  const handleOpenEdit = (staff: TeacherStaff) => {
+    if (!isSuperAdmin) return;
+    setActiveStaff(staff);
+    setViewMode('EDIT_STAFF');
+  };
+
+  // Callback when a staff member is updated
+  const handleStaffUpdated = (updated: TeacherStaff) => {
+    setStaffList((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    setActiveStaff(updated);
+    setViewMode('PROFILE');
+    showToast(`Staff profile for ${updated.name} successfully updated.`);
+  };
+
+  // Callback when a new staff member is added
+  const handleStaffAdded = (newStaff: TeacherStaff) => {
+    setStaffList(api.getStaff());
+    setActiveStaff(newStaff);
+    setViewMode('PROFILE');
+    showToast(`Faculty member ${newStaff.name} (ID: ${newStaff.employeeId}) registered successfully.`);
+  };
+
+  // Callback when staff is deleted
+  const handleStaffDeleted = (staffId: string) => {
+    setStaffList(api.getStaff());
+    setActiveStaff(null);
+    setViewMode('DIRECTORY');
+    showToast('Faculty record successfully deleted.');
+  };
+
+  // Quick Status Change Confirm
+  const handleConfirmStatusChange = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin || !staffForStatusChange) return;
+
+    const updated = api.updateStaff(staffForStatusChange.id, {
+      status: targetStatus as any,
+      accountStatus: targetStatus === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
+    });
+
+    setStaffList((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    if (activeStaff && activeStaff.id === updated.id) {
+      setActiveStaff(updated);
+    }
+    setStaffForStatusChange(null);
+    showToast(`Status updated to ${targetStatus} for ${updated.name}.`);
+  };
+
+  // Quick Delete Confirm
+  const handleConfirmDelete = () => {
+    if (!isSuperAdmin || !staffToDelete) return;
+    const success = api.deleteStaff(staffToDelete.id);
+    if (success) {
+      setStaffList((prev) => prev.filter((s) => s.id !== staffToDelete.id));
+      if (activeStaff && activeStaff.id === staffToDelete.id) {
+        setActiveStaff(null);
+        setViewMode('DIRECTORY');
+      }
+      showToast(`Record for ${staffToDelete.name} was permanently removed.`);
+    }
+    setStaffToDelete(null);
+  };
+
+  // =========================================================================
+  // SUB-VIEW: FULL-PAGE PROFILE
+  // =========================================================================
+  if (viewMode === 'PROFILE' && activeStaff) {
+    return (
+      <StaffFullProfileView
+        staff={activeStaff}
+        currentUserRole={userRole}
+        settings={settings}
+        onBack={() => setViewMode('DIRECTORY')}
+        onEditProfile={() => handleOpenEdit(activeStaff)}
+        onOpenIdCard={(st) => setStaffForIdCard(st)}
+        onStaffUpdated={handleStaffUpdated}
+        onStaffDeleted={handleStaffDeleted}
+      />
+    );
+  }
+
+  // =========================================================================
+  // SUB-VIEW: FULL-PAGE ADD NEW FACULTY / STAFF
+  // =========================================================================
+  if (viewMode === 'ADD_STAFF') {
+    return (
+      <AddStaffPageView
+        onBack={() => setViewMode('DIRECTORY')}
+        onStaffAdded={handleStaffAdded}
+        currentUserRole={userRole}
+      />
+    );
+  }
+
+  // =========================================================================
+  // SUB-VIEW: FULL-PAGE EDIT FACULTY / STAFF (SUPER ADMIN ONLY)
+  // =========================================================================
+  if (viewMode === 'EDIT_STAFF' && activeStaff) {
+    return (
+      <EditStaffPageView
+        staff={activeStaff}
+        currentUserRole={userRole}
+        onBack={() => setViewMode('PROFILE')}
+        onStaffUpdated={handleStaffUpdated}
+      />
+    );
+  }
+
+  // =========================================================================
+  // MAIN VIEW: CLEAN HORIZONTAL ROW/TABLE DIRECTORY LAYOUT
+  // =========================================================================
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
+    <div className="space-y-6 pb-12">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 border border-slate-700 animate-in fade-in slide-in-from-bottom-3 duration-200">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Header & Metric Summary Bar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-lg font-bold text-slate-900">Faculty & Staff Directory</h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-xl font-black tracking-tight text-slate-900">Faculty & Staff Directory</h1>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
               {staffList.length} Total
             </span>
-            <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-              {activeStaffCount} Active
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+              {activeCount} Active
             </span>
-            {onLeaveStaffCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
-                {onLeaveStaffCount} On Leave
+            {onLeaveCount > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                {onLeaveCount} On Leave
               </span>
             )}
-            {inactiveStaffCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">
-                {inactiveStaffCount} Inactive
+            {inactiveCount > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600">
+                {inactiveCount} Other
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Single-school faculty database with PDS Employee IDs, credentials, class teacher allocations, timetable loads, leaves, and salary slips.
+          <p className="text-xs text-slate-500 mt-1">
+            Official faculty directory with PDS Employee IDs, timetable allocations, Cloudflare R2 document vault, and role permissions.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="text-xs text-slate-600 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 font-medium">
-            Format: <strong className="font-mono text-blue-900">PDS + 4 Digits</strong>
+        <div className="flex items-center gap-3">
+          <div className="hidden lg:flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 font-mono font-semibold">
+            ID: <span className="text-blue-900">PDS + 4 Digits</span>
           </div>
+
           <button
             type="button"
-            onClick={() => setIsAddStaffOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition-colors"
+            onClick={() => setViewMode('ADD_STAFF')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition-all active:scale-95 shrink-0"
           >
-            <PlusCircle className="w-4 h-4" />
-            <span>Add Staff / Faculty</span>
+            <Plus className="w-4 h-4" />
+            <span>Add Faculty / Staff</span>
           </button>
         </div>
       </div>
 
-      {/* Filter and Search */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col md:flex-row gap-3 text-xs">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-          <input
-            type="text"
-            placeholder="Search by name, employee ID, phone, subject, or qualification..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-          />
+      {/* Search, Filters, and Controls */}
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+        <div className="flex flex-col lg:flex-row gap-3">
+          {/* Search Box */}
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+            <input
+              type="text"
+              placeholder="Search by name, employee ID, mobile, email, subject expertise, designation..."
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl text-xs placeholder:text-slate-400 focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                className="absolute right-3 top-3 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Filter Dropdowns */}
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+            {/* Department */}
+            <select
+              value={selectedDept}
+              onChange={(e) => {
+                setSelectedDept(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="px-3 py-2.5 border border-slate-300 rounded-xl text-xs bg-white text-slate-700 focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-medium"
+            >
+              <option value="ALL">All Departments</option>
+              {departments.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
+
+            {/* Designation */}
+            <select
+              value={selectedDesignation}
+              onChange={(e) => {
+                setSelectedDesignation(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="px-3 py-2.5 border border-slate-300 rounded-xl text-xs bg-white text-slate-700 focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-medium"
+            >
+              <option value="ALL">All Designations</option>
+              {designations.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+
+            {/* Status */}
+            <select
+              value={selectedStatus}
+              onChange={(e) => {
+                setSelectedStatus(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="px-3 py-2.5 border border-slate-300 rounded-xl text-xs bg-white text-slate-700 focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-medium"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="ON_LEAVE">ON LEAVE</option>
+              <option value="INACTIVE">INACTIVE</option>
+              <option value="RESIGNED">RESIGNED</option>
+            </select>
+
+            {/* Clear Filters Button */}
+            {(searchTerm || selectedDept !== 'ALL' || selectedDesignation !== 'ALL' || selectedStatus !== 'ALL') && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="p-2.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl border border-slate-200 transition-colors"
+                title="Reset Search and Filters"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-          <select
-            value={selectedDept}
-            onChange={(e) => setSelectedDept(e.target.value)}
-            className="px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white text-xs"
-          >
-            <option value="ALL">All Departments</option>
-            {departments.map((dept) => (
-              <option key={dept} value={dept}>
-                {dept}
-              </option>
-            ))}
-          </select>
+        {/* Quick Filter Info & Active Results Summary */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
+          <div>
+            Showing <strong className="text-slate-800 font-bold">{totalItems}</strong> matching staff member{totalItems === 1 ? '' : 's'}
+            {totalItems < staffList.length && (
+              <span> (filtered from {staffList.length} total)</span>
+            )}
+          </div>
 
-          <select
-            value={selectedDesignation}
-            onChange={(e) => setSelectedDesignation(e.target.value)}
-            className="px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white text-xs"
-          >
-            <option value="ALL">All Designations</option>
-            {designations.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value)}
-            className="px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white text-xs"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="ACTIVE">ACTIVE</option>
-            <option value="ON_LEAVE">ON LEAVE</option>
-            <option value="INACTIVE">INACTIVE</option>
-          </select>
+          <div className="flex items-center gap-3">
+            <span className="text-slate-400">Sort By:</span>
+            <button
+              type="button"
+              onClick={() => handleSort('name')}
+              className={`font-semibold hover:text-blue-700 ${sortField === 'name' ? 'text-blue-700 font-bold' : ''}`}
+            >
+              Name {sortField === 'name' && (sortOrder === 'asc' ? '↑' : '↓')}
+            </button>
+            <span>•</span>
+            <button
+              type="button"
+              onClick={() => handleSort('employeeId')}
+              className={`font-semibold hover:text-blue-700 ${sortField === 'employeeId' ? 'text-blue-700 font-bold' : ''}`}
+            >
+              ID {sortField === 'employeeId' && (sortOrder === 'asc' ? '↑' : '↓')}
+            </button>
+            <span>•</span>
+            <button
+              type="button"
+              onClick={() => handleSort('designation')}
+              className={`font-semibold hover:text-blue-700 ${sortField === 'designation' ? 'text-blue-700 font-bold' : ''}`}
+            >
+              Designation {sortField === 'designation' && (sortOrder === 'asc' ? '↑' : '↓')}
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Staff Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredStaff.map((staff) => (
-          <div
-            key={staff.id}
-            className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs hover:border-slate-300 transition-all flex flex-col justify-between"
-          >
-            <div>
-              <div className="flex items-start justify-between gap-3 mb-3">
-                <div className="flex items-center gap-3">
-                  {staff.photo ? (
-                    <img
-                      src={fileUploadService.getFileUrl(staff.photo)}
-                      alt={staff.name}
-                      referrerPolicy="no-referrer"
-                      className="w-12 h-12 rounded-xl object-cover border border-slate-200 shadow-2xs"
-                    />
-                  ) : (
-                    <div className="w-12 h-12 rounded-xl bg-purple-900 text-white flex items-center justify-center font-bold text-lg">
-                      {staff.name.charAt(0)}
-                    </div>
-                  )}
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">{staff.name}</h3>
-                    <span className="text-[11px] font-medium text-slate-500 block">
-                      {staff.designation}
-                    </span>
-                    <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className="inline-block font-mono text-[11px] font-bold text-blue-900 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
-                        {staff.employeeId}
-                      </span>
-                      {staff.photoFileKey && (
-                        <span className="text-[9px] font-semibold bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded border border-emerald-200">
-                          R2 Photo
-                        </span>
-                      )}
-                    </div>
+      {/* Clean Horizontal Table Layout */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            {/* Table Header */}
+            <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-700 font-bold">
+              <tr>
+                <th className="py-3.5 px-4 w-14 text-center">Photo</th>
+                <th
+                  onClick={() => handleSort('name')}
+                  className="py-3.5 px-4 cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>Name</span>
+                    {sortField === 'name' ? (
+                      sortOrder === 'asc' ? (
+                        <ArrowUp className="w-3.5 h-3.5 text-blue-700" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 text-blue-700" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+                    )}
                   </div>
-                </div>
+                </th>
+                <th
+                  onClick={() => handleSort('employeeId')}
+                  className="py-3.5 px-4 cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>Employee ID</span>
+                    {sortField === 'employeeId' ? (
+                      sortOrder === 'asc' ? (
+                        <ArrowUp className="w-3.5 h-3.5 text-blue-700" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 text-blue-700" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                  </div>
+                </th>
+                <th
+                  onClick={() => handleSort('designation')}
+                  className="py-3.5 px-4 cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>Designation</span>
+                    {sortField === 'designation' ? (
+                      sortOrder === 'asc' ? (
+                        <ArrowUp className="w-3.5 h-3.5 text-blue-700" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 text-blue-700" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                  </div>
+                </th>
+                <th className="py-3.5 px-4">Mobile</th>
+                <th className="py-3.5 px-4">Email</th>
+                <th className="py-3.5 px-4">Subject Expertise</th>
+                <th
+                  onClick={() => handleSort('status')}
+                  className="py-3.5 px-4 cursor-pointer hover:bg-slate-100 transition-colors select-none"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>Status</span>
+                    {sortField === 'status' ? (
+                      sortOrder === 'asc' ? (
+                        <ArrowUp className="w-3.5 h-3.5 text-blue-700" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 text-blue-700" />
+                      )
+                    ) : (
+                      <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                  </div>
+                </th>
+                <th className="py-3.5 px-4 text-right pr-6">Actions</th>
+              </tr>
+            </thead>
 
-                <div className="flex flex-col items-end gap-1">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                    {staff.status}
-                  </span>
-                  <span
-                    className={`px-1.5 py-0.5 rounded text-[9px] font-semibold flex items-center gap-1 border ${
-                      staff.loginEnabled !== false
-                        ? 'bg-purple-50 text-purple-700 border-purple-200'
-                        : 'bg-red-50 text-red-700 border-red-200'
-                    }`}
-                  >
-                    <KeyRound className="w-2.5 h-2.5" />
-                    <span>{staff.loginEnabled !== false ? 'Portal Active' : 'Portal Off'}</span>
-                  </span>
-                </div>
-              </div>
+            {/* Table Body */}
+            <tbody className="divide-y divide-slate-100">
+              {paginatedStaff.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-slate-500 space-y-2">
+                    <Users className="w-8 h-8 text-slate-300 mx-auto" />
+                    <p className="font-bold text-slate-700 text-sm">No faculty or staff found</p>
+                    <p className="text-xs text-slate-400">Try changing your search terms or active filters.</p>
+                  </td>
+                </tr>
+              ) : (
+                paginatedStaff.map((staff) => {
+                  const expertiseList =
+                    staff.subjectExpertise ||
+                    staff.specializationSubjects ||
+                    staff.assignedSubjects ||
+                    [];
 
-              <div className="space-y-1.5 text-xs text-slate-600 border-t border-slate-100 pt-3">
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Department:</span>
-                  <span className="font-semibold text-slate-800">{staff.department}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Qualification:</span>
-                  <span className="font-semibold text-slate-800">{staff.qualification}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Class Teacher of:</span>
-                  <span className="font-semibold text-blue-900">
-                    {staff.classTeacherOf || 'Subject Faculty'}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Phone:</span>
-                  <span className="font-medium text-slate-800">{staff.phone}</span>
-                </div>
-              </div>
-
-              {staff.specializationSubjects && staff.specializationSubjects.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1">
-                  {staff.specializationSubjects.map((sub) => (
-                    <span
-                      key={sub}
-                      className="px-2 py-0.5 rounded text-[10px] bg-slate-100 text-slate-700 font-medium"
+                  return (
+                    <tr
+                      key={staff.id}
+                      className="hover:bg-blue-50/40 transition-colors group"
                     >
-                      {sub}
-                    </span>
-                  ))}
-                </div>
+                      {/* 1. Photo */}
+                      <td className="py-3 px-4 text-center">
+                        <div className="w-10 h-10 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shadow-2xs mx-auto flex items-center justify-center">
+                          {staff.photo ? (
+                            <img
+                              src={fileUploadService.getFileUrl(staff.photo)}
+                              alt={staff.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full bg-gradient-to-br from-blue-600 to-indigo-700 text-white font-bold text-sm flex items-center justify-center">
+                              {staff.name.charAt(0)}
+                            </div>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* 2. Name */}
+                      <td className="py-3 px-4 font-semibold text-slate-900">
+                        <button
+                          type="button"
+                          onClick={() => handleViewProfile(staff)}
+                          className="text-left font-bold text-slate-900 hover:text-blue-700 transition-colors block"
+                        >
+                          {staff.name}
+                        </button>
+                        {staff.classTeacherOf ? (
+                          <span className="inline-block text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 mt-0.5">
+                            Class Teacher: {staff.classTeacherOf}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-400 block mt-0.5">
+                            {staff.qualification || 'Faculty'}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* 3. Employee ID */}
+                      <td className="py-3 px-4">
+                        <span className="font-mono text-xs font-bold text-blue-900 bg-blue-50/80 px-2.5 py-1 rounded-lg border border-blue-200">
+                          {staff.employeeId}
+                        </span>
+                      </td>
+
+                      {/* 4. Designation */}
+                      <td className="py-3 px-4">
+                        <span className="font-bold text-slate-800 block text-xs">{staff.designation}</span>
+                        <span className="text-[10px] text-slate-500 font-medium">
+                          {staff.department || 'Academics'}
+                        </span>
+                      </td>
+
+                      {/* 5. Mobile */}
+                      <td className="py-3 px-4 font-mono text-slate-700 whitespace-nowrap">
+                        <a
+                          href={`tel:${staff.phone}`}
+                          className="inline-flex items-center gap-1.5 hover:text-blue-700 transition-colors"
+                        >
+                          <Phone className="w-3 h-3 text-slate-400" />
+                          <span>{staff.phone}</span>
+                        </a>
+                      </td>
+
+                      {/* 6. Email */}
+                      <td className="py-3 px-4 text-slate-600 max-w-[180px] truncate">
+                        {staff.email ? (
+                          <a
+                            href={`mailto:${staff.email}`}
+                            className="inline-flex items-center gap-1.5 hover:text-blue-700 transition-colors truncate"
+                            title={staff.email}
+                          >
+                            <Mail className="w-3 h-3 text-slate-400 shrink-0" />
+                            <span className="truncate">{staff.email}</span>
+                          </a>
+                        ) : (
+                          <span className="text-slate-400 italic">None</span>
+                        )}
+                      </td>
+
+                      {/* 7. Subject Expertise */}
+                      <td className="py-3 px-4">
+                        {expertiseList.length === 0 ? (
+                          <span className="text-slate-400 italic text-[11px]">General</span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1 max-w-xs">
+                            {expertiseList.slice(0, 2).map((sub) => (
+                              <span
+                                key={sub}
+                                className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[10px] font-semibold border border-slate-200 whitespace-nowrap"
+                              >
+                                {sub}
+                              </span>
+                            ))}
+                            {expertiseList.length > 2 && (
+                              <span
+                                className="px-1.5 py-0.5 rounded-md bg-purple-50 text-purple-700 text-[10px] font-bold border border-purple-200"
+                                title={expertiseList.slice(2).join(', ')}
+                              >
+                                +{expertiseList.length - 2}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* 8. Status */}
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                            staff.status === 'ACTIVE'
+                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                              : staff.status === 'ON_LEAVE'
+                              ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                              : 'bg-rose-100 text-rose-800 border border-rose-200'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              staff.status === 'ACTIVE'
+                                ? 'bg-emerald-600'
+                                : staff.status === 'ON_LEAVE'
+                                ? 'bg-amber-600'
+                                : 'bg-rose-600'
+                            }`}
+                          />
+                          <span>{staff.status}</span>
+                        </span>
+                      </td>
+
+                      {/* 9. Actions */}
+                      <td className="py-3 px-4 text-right pr-6 whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {/* View/Details Button (Opens Full Page Profile) */}
+                          <button
+                            type="button"
+                            onClick={() => handleViewProfile(staff)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 font-bold text-xs transition-colors"
+                            title="View Full Staff Profile"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
+
+                          {/* ID Card Button */}
+                          <button
+                            type="button"
+                            onClick={() => setStaffForIdCard(staff)}
+                            className="p-1.5 rounded-lg text-purple-700 hover:bg-purple-50 border border-transparent hover:border-purple-200 transition-colors"
+                            title="Print Staff ID Card"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Super Admin Privileged Actions */}
+                          {isSuperAdmin && (
+                            <>
+                              {/* Quick Change Status */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStaffForStatusChange(staff);
+                                  setTargetStatus(staff.status as any);
+                                }}
+                                className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-colors"
+                                title="Change Status (Super Admin)"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              </button>
+
+                              {/* Edit Profile */}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(staff)}
+                                className="p-1.5 rounded-lg text-slate-700 hover:bg-slate-100 border border-transparent hover:border-slate-300 transition-colors"
+                                title="Edit Staff Profile (Super Admin)"
+                              >
+                                <Edit className="w-3.5 h-3.5" />
+                              </button>
+
+                              {/* Delete Profile */}
+                              <button
+                                type="button"
+                                onClick={() => setStaffToDelete(staff)}
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors"
+                                title="Delete Staff Profile (Super Admin)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
-            </div>
+            </tbody>
+          </table>
+        </div>
 
-            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-1.5">
-              <button
-                onClick={() => setSelectedStaffForId(staff)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
-                title="Print Faculty ID Card"
-              >
-                <QrCode className="w-3.5 h-3.5 text-blue-700" />
-                <span className="hidden sm:inline">ID Card</span>
-              </button>
+        {/* Pagination & Footer */}
+        <div className="p-4 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600">
+          <div className="flex items-center gap-3">
+            <span>
+              Showing <strong className="text-slate-900 font-bold">{totalItems === 0 ? 0 : startIndex + 1}</strong> to{' '}
+              <strong className="text-slate-900 font-bold">{endIndex}</strong> of{' '}
+              <strong className="text-slate-900 font-bold">{totalItems}</strong> entries
+            </span>
 
-              <button
-                onClick={() => handleOpenResetPassword(staff)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-purple-200 hover:bg-purple-50 text-xs font-semibold text-purple-700 transition-colors"
-                title="Manage Portal Credentials & Reset Password"
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-400">Rows per page:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                className="px-2 py-1 border border-slate-300 rounded-lg text-xs bg-white text-slate-800"
               >
-                <KeyRound className="w-3.5 h-3.5 text-purple-600" />
-                <span>Credentials</span>
-              </button>
-
-              <button
-                onClick={() => setSelectedStaffDetail(staff)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-xs font-semibold text-white transition-colors"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                <span>Details</span>
-              </button>
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+              </select>
             </div>
           </div>
-        ))}
+
+          {/* Page Buttons */}
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={safeCurrentPage <= 1}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold transition-colors flex items-center gap-1"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+              <span>Prev</span>
+            </button>
+
+            {Array.from({ length: totalPages }, (_, i) => i + 1)
+              .filter((page) => {
+                if (totalPages <= 5) return true;
+                return Math.abs(page - safeCurrentPage) <= 1 || page === 1 || page === totalPages;
+              })
+              .map((page, idx, arr) => {
+                const prev = arr[idx - 1];
+                const showEllipsis = prev && page - prev > 1;
+                return (
+                  <React.Fragment key={page}>
+                    {showEllipsis && <span className="px-1 text-slate-400">...</span>}
+                    <button
+                      type="button"
+                      onClick={() => setCurrentPage(page)}
+                      className={`w-8 h-8 rounded-lg text-xs font-bold transition-colors ${
+                        safeCurrentPage === page
+                          ? 'bg-blue-700 text-white'
+                          : 'bg-white border border-slate-300 hover:bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {page}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+
+            <button
+              type="button"
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={safeCurrentPage >= totalPages}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold transition-colors flex items-center gap-1"
+            >
+              <span>Next</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
       </div>
 
-      {/* Full Faculty Profile Modal with 11 Tabs */}
-      {selectedStaffDetail && (
-        <TeacherProfileDetailModal
-          isOpen={!!selectedStaffDetail}
-          onClose={() => {
-            setSelectedStaffDetail(null);
-            setIsUpdatingStaffPhoto(false);
-          }}
-          staff={selectedStaffDetail}
-          onStaffUpdated={(updated) => {
-            setSelectedStaffDetail(updated);
-            setStaffList(api.getStaff());
-          }}
-          onOpenIdCard={(st) => {
-            setSelectedStaffDetail(null);
-            setSelectedStaffForId(st);
-          }}
+      {/* ID Card Modal */}
+      {staffForIdCard && (
+        <PrintableIdCardModal
+          staff={staffForIdCard}
+          isOpen={!!staffForIdCard}
+          onClose={() => setStaffForIdCard(null)}
           settings={settings}
         />
       )}
 
-      {/* Add Staff Modal */}
-      {isAddStaffOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-2xl my-6 p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+      {/* Super Admin Quick Status Change Modal */}
+      {staffForStatusChange && isSuperAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Add New Faculty / Staff Member</h3>
-                <p className="text-xs text-slate-500">
-                  Register staff record with direct Cloudflare R2 photo storage.
-                </p>
-              </div>
+              <h4 className="font-bold text-slate-900 text-sm">
+                Change Status: {staffForStatusChange.name}
+              </h4>
               <button
                 type="button"
-                onClick={() => setIsAddStaffOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-sm font-bold"
+                onClick={() => setStaffForStatusChange(null)}
+                className="text-slate-400 hover:text-slate-600"
               >
                 ✕
               </button>
             </div>
-
-            <form onSubmit={handleAddStaffSubmit} className="space-y-4 text-xs">
-              {/* Photo Upload to Cloudflare R2 */}
-              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-800">Faculty Photo (Cloudflare R2 Direct Upload)</span>
-                  <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                    S3 Presigned PUT
-                  </span>
-                </div>
-                <FileUploadComponent
-                  uploadType="teacher-photo"
-                  currentValue={newStaffForm.photo}
-                  currentFileKey={newStaffForm.photoFileKey}
-                  onUploadComplete={(res) => {
-                    setNewStaffForm({
-                      ...newStaffForm,
-                      photo: res.fileKey,
-                      photoFileKey: res.fileKey,
-                    });
-                  }}
-                  onRemove={() => {
-                    setNewStaffForm({
-                      ...newStaffForm,
-                      photo: '',
-                      photoFileKey: '',
-                    });
-                  }}
-                />
+            <form onSubmit={handleConfirmStatusChange} className="space-y-4">
+              <div>
+                <label className="block text-slate-700 font-medium text-xs mb-1.5">Select New Status</label>
+                <select
+                  value={targetStatus}
+                  onChange={(e) => setTargetStatus(e.target.value as any)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs bg-white font-bold"
+                >
+                  <option value="ACTIVE">ACTIVE (On Duty)</option>
+                  <option value="ON_LEAVE">ON_LEAVE (Approved Leave)</option>
+                  <option value="RESIGNED">RESIGNED (Left School)</option>
+                  <option value="INACTIVE">INACTIVE (Temporarily Disabled)</option>
+                  <option value="SUSPENDED">SUSPENDED (Disciplinary Hold)</option>
+                </select>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Full Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={newStaffForm.name}
-                    onChange={(e) => setNewStaffForm({ ...newStaffForm, name: e.target.value })}
-                    placeholder="e.g. Dr. Rajesh Sharma"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Designation</label>
-                  <select
-                    value={newStaffForm.designation}
-                    onChange={(e) => setNewStaffForm({ ...newStaffForm, designation: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                  >
-                    <option value="Senior PGT Teacher">Senior PGT Teacher</option>
-                    <option value="TGT Teacher">TGT Teacher</option>
-                    <option value="PRT Teacher">PRT Teacher</option>
-                    <option value="Head of Department">Head of Department</option>
-                    <option value="Administrative Officer">Administrative Officer</option>
-                    <option value="Librarian">Librarian</option>
-                    <option value="Lab Assistant">Lab Assistant</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Department</label>
-                  <select
-                    value={newStaffForm.department}
-                    onChange={(e) => setNewStaffForm({ ...newStaffForm, department: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                  >
-                    <option value="Science">Science</option>
-                    <option value="Mathematics">Mathematics</option>
-                    <option value="English">English</option>
-                    <option value="Social Studies">Social Studies</option>
-                    <option value="Computer Science">Computer Science</option>
-                    <option value="Physical Education">Physical Education</option>
-                    <option value="Administration">Administration</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Highest Qualification</label>
-                  <input
-                    type="text"
-                    value={newStaffForm.qualification}
-                    onChange={(e) => setNewStaffForm({ ...newStaffForm, qualification: e.target.value })}
-                    placeholder="e.g. M.Sc. Physics, B.Ed."
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Phone Number *</label>
-                  <input
-                    type="tel"
-                    required
-                    value={newStaffForm.phone}
-                    onChange={(e) => setNewStaffForm({ ...newStaffForm, phone: e.target.value })}
-                    placeholder="+91 98765 43210"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Email Address</label>
-                  <input
-                    type="email"
-                    value={newStaffForm.email}
-                    onChange={(e) => setNewStaffForm({ ...newStaffForm, email: e.target.value })}
-                    placeholder="teacher@pateldps.edu.in"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Joining Date</label>
-                  <input
-                    type="date"
-                    value={newStaffForm.joiningDate}
-                    onChange={(e) => setNewStaffForm({ ...newStaffForm, joiningDate: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Monthly Salary (INR)</label>
-                  <input
-                    type="number"
-                    value={newStaffForm.salary}
-                    onChange={(e) => setNewStaffForm({ ...newStaffForm, salary: Number(e.target.value) })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">Bank Account Number</label>
-                  <input
-                    type="text"
-                    value={newStaffForm.bankAccountNo}
-                    onChange={(e) => setNewStaffForm({ ...newStaffForm, bankAccountNo: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">IFSC Code</label>
-                  <input
-                    type="text"
-                    value={newStaffForm.ifscCode}
-                    onChange={(e) => setNewStaffForm({ ...newStaffForm, ifscCode: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono"
-                  />
-                </div>
-              </div>
-
-              {/* Portal Login Setup in Staff Creation */}
-              <div className="p-4 bg-purple-50/70 border border-purple-200 rounded-xl space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-purple-700" />
-                    <div>
-                      <span className="font-bold text-slate-900 block text-xs">Portal Access & Credentials</span>
-                      <span className="text-[11px] text-slate-500">Configure single-school portal login directly for this employee.</span>
-                    </div>
-                  </div>
-                  <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-800">
-                    <input
-                      type="checkbox"
-                      checked={newStaffForm.loginEnabled}
-                      onChange={(e) => setNewStaffForm({ ...newStaffForm, loginEnabled: e.target.checked })}
-                      className="w-4 h-4 text-purple-600 rounded border-slate-300"
-                    />
-                    <span>Enable Portal Login</span>
-                  </label>
-                </div>
-
-                {newStaffForm.loginEnabled && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-purple-200/60">
-                    <div>
-                      <label className="block text-slate-700 font-medium mb-1">Assigned Portal Role</label>
-                      <select
-                        value={newStaffForm.systemRole}
-                        onChange={(e) => setNewStaffForm({ ...newStaffForm, systemRole: e.target.value as UserRole })}
-                        className="w-full px-3 py-2 border border-purple-200 rounded-lg bg-white focus:ring-1 focus:ring-purple-600 focus:outline-hidden"
-                      >
-                        <option value="TEACHER">Teacher / Faculty</option>
-                        <option value="PRINCIPAL">Principal / Vice Principal</option>
-                        <option value="ACCOUNTANT">Accountant / Cashier</option>
-                        <option value="HOSTEL_WARDEN">Hostel Warden</option>
-                        <option value="TRANSPORT_MANAGER">Transport Manager</option>
-                        <option value="HR_STAFF">HR & Administrative Staff</option>
-                        <option value="ACADEMIC_COORDINATOR">Academic Coordinator</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-slate-700 font-medium mb-1">Initial Portal Password</label>
-                      <input
-                        type="text"
-                        value={newStaffForm.initialPassword}
-                        onChange={(e) => setNewStaffForm({ ...newStaffForm, initialPassword: e.target.value })}
-                        placeholder="e.g. admin123"
-                        className="w-full px-3 py-2 border border-purple-200 rounded-lg bg-white font-mono focus:ring-1 focus:ring-purple-600 focus:outline-hidden"
-                      />
-                      <span className="text-[10px] text-slate-500 mt-0.5 block">
-                        Login User ID will be auto-generated PDS ID (e.g. PDS0106) and registered Phone.
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <p className="text-[11px] text-slate-500">
+                This will immediately update their teaching directory badge and portal access status.
+              </p>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
                 <button
                   type="button"
-                  onClick={() => setIsAddStaffOpen(false)}
-                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 font-semibold"
+                  onClick={() => setStaffForStatusChange(null)}
+                  className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 text-xs font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-lg font-semibold shadow-xs"
+                  className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold"
                 >
-                  Create Staff Record
+                  Confirm Change
                 </button>
               </div>
             </form>
@@ -763,96 +944,44 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
         </div>
       )}
 
-      {/* Staff Password Reset Modal */}
-      {staffForPasswordReset && (
+      {/* Super Admin Delete Staff Confirmation Modal */}
+      {staffToDelete && isSuperAdmin && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-purple-100 text-purple-700">
-                  <KeyRound className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Reset Portal Password</h3>
-                  <p className="text-xs text-slate-500 font-mono">
-                    {staffForPasswordReset.name} ({staffForPasswordReset.employeeId})
-                  </p>
-                </div>
+          <div className="bg-white rounded-2xl shadow-xl border border-rose-200 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center gap-3 text-rose-700">
+              <div className="p-2.5 rounded-xl bg-rose-100">
+                <AlertCircle className="w-6 h-6" />
               </div>
-              <button
-                type="button"
-                onClick={() => setStaffForPasswordReset(null)}
-                className="text-slate-400 hover:text-slate-600 text-sm font-bold"
-              >
-                ✕
-              </button>
+              <div>
+                <h4 className="font-bold text-slate-900 text-sm">Delete Staff Profile?</h4>
+                <p className="text-xs text-rose-600">Super Administrator Privileged Action</p>
+              </div>
             </div>
 
-            {staffPasswordResetSuccess ? (
-              <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-                <span>{staffPasswordResetSuccess}</span>
-              </div>
-            ) : (
-              <form onSubmit={handleResetStaffPasswordSubmit} className="space-y-4 text-xs">
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-[11px] text-slate-600 space-y-1">
-                  <div><strong>Login User ID:</strong> <span className="font-mono text-blue-900">{staffForPasswordReset.employeeId}</span></div>
-                  <div><strong>Registered Phone:</strong> {staffForPasswordReset.phone}</div>
-                  <div><strong>Role:</strong> {staffForPasswordReset.systemRole || 'TEACHER'}</div>
-                </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Are you sure you want to permanently delete <strong>{staffToDelete.name}</strong> (Employee ID:{' '}
+              <span className="font-mono font-bold text-slate-900">{staffToDelete.employeeId}</span>)?
+              This action cannot be undone and will remove all their records.
+            </p>
 
-                <div>
-                  <label className="block text-slate-700 font-medium mb-1">New Portal Password *</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={newStaffPasswordInput}
-                    onChange={(e) => setNewStaffPasswordInput(e.target.value)}
-                    placeholder="Enter at least 6 characters"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-purple-600 focus:outline-hidden"
-                  />
-                  <div className="flex items-center justify-between mt-1 text-[11px] text-slate-500">
-                    <span>Must be at least 6 characters</span>
-                    <button
-                      type="button"
-                      onClick={() => setNewStaffPasswordInput('admin123')}
-                      className="text-purple-600 hover:text-purple-800 font-semibold"
-                    >
-                      Use "admin123"
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => setStaffForPasswordReset(null)}
-                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 font-semibold"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isResettingPassword || !newStaffPasswordInput.trim()}
-                    className="px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-lg font-semibold shadow-xs disabled:opacity-50"
-                  >
-                    {isResettingPassword ? 'Updating Password...' : 'Save New Password'}
-                  </button>
-                </div>
-              </form>
-            )}
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setStaffToDelete(null)}
+                className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-xs"
+              >
+                Yes, Delete Record
+              </button>
+            </div>
           </div>
         </div>
-      )}
-
-      {selectedStaffForId && (
-        <PrintableIdCardModal
-          staff={selectedStaffForId}
-          isOpen={true}
-          onClose={() => setSelectedStaffForId(null)}
-          settings={settings}
-        />
       )}
     </div>
   );

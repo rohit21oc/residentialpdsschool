@@ -346,21 +346,29 @@ export interface TeacherStaff {
   dob: string;
   phone: string;
   email: string;
+  alternatePhone?: string;
   address: string;
   fatherName?: string;
   motherName?: string;
+  fatherOrMotherName?: string;
   bloodGroup?: string;
   emergencyContact?: string;
   city?: string;
   state?: string;
   pincode?: string;
   previousSchool?: string;
-  employmentType?: 'PERMANENT' | 'PROBATION' | 'CONTRACT' | 'VISITING';
+  employmentType?: 'Full Time' | 'Part Time' | 'Contract' | 'Temporary' | 'PERMANENT' | 'PROBATION' | 'VISITING' | string;
   qualification: string;
-  experienceYears: number;
+  experienceYears?: number;
+  totalExperience?: string;
   joiningDate: string;
   designation: string;
-  department: 'ACADEMICS' | 'ADMINISTRATION' | 'ACCOUNTS' | 'SPORTS' | 'HOSTEL' | 'TRANSPORT';
+  department?: 'ACADEMICS' | 'ADMINISTRATION' | 'ACCOUNTS' | 'SPORTS' | 'HOSTEL' | 'TRANSPORT' | string;
+  subjectExpertise?: string[]; // Dynamic from Academic Structure subjects
+  specializationSubjects?: string[]; // Kept for backward compatibility
+  classesQualifiedToTeach?: string;
+  qualifiedClasses?: string[];
+  certifications?: string;
   assignedClasses: string[]; // e.g. ["Class 10-A", "Class 9-B"]
   assignedSubjects: string[]; // e.g. ["Mathematics", "Physics"]
   classTeacherOf?: string;
@@ -370,8 +378,13 @@ export interface TeacherStaff {
     deductions: number;
     net: number;
   };
+  monthlySalary?: number;
   bankAccountNo?: string;
   ifscCode?: string;
+  bankName?: string;
+  bankBranch?: string;
+  panNumber?: string;
+  uanNumber?: string;
   status: 'ACTIVE' | 'ON_LEAVE' | 'RESIGNED';
   leaves?: StaffLeave[];
   payrollHistory?: StaffPayrollRecord[];
@@ -379,7 +392,7 @@ export interface TeacherStaff {
   loginEnabled?: boolean;
   systemRole?: UserRole; // Role mapping for ERP authorization
   role?: UserRole;
-  accountStatus?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  accountStatus?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'RESIGNED' | 'LEFT_SCHOOL' | string;
   passwordHash?: string;
   lastLoginAt?: string;
   failedLoginAttempts?: number;

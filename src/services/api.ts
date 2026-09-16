@@ -1211,23 +1211,134 @@ class SchoolApiService {
     return this.cache.staff;
   }
 
-  addStaff(data: Omit<TeacherStaff, 'id' | 'employeeId' | 'status'>): TeacherStaff {
-    const serial = String(this.cache.staff.length + 1).padStart(4, '0');
-    const employeeId = `PDS${serial}`;
+  getNextStaffEmployeeId(): string {
+    let maxNum = 0;
+    this.cache.staff.forEach((s) => {
+      const match = s.employeeId?.match(/\d+/);
+      if (match) {
+        const num = parseInt(match[0], 10);
+        if (num > maxNum) maxNum = num;
+      }
+    });
+    return `PDS${String(maxNum + 1).padStart(4, '0')}`;
+  }
+
+  addStaff(data: Partial<TeacherStaff> & { name: string; phone: string }): TeacherStaff {
+    const employeeId = data.employeeId || this.getNextStaffEmployeeId();
+    
+    // Resolve department fallback from designation if department is removed from form
+    let dept = data.department;
+    if (!dept) {
+      const des = (data.designation || '').toLowerCase();
+      if (des.includes('accountant') || des.includes('cashier')) dept = 'ACCOUNTS';
+      else if (des.includes('hostel') || des.includes('warden')) dept = 'HOSTEL';
+      else if (des.includes('transport')) dept = 'TRANSPORT';
+      else if (des.includes('admin') || des.includes('hr') || des.includes('principal')) dept = 'ADMINISTRATION';
+      else dept = 'ACADEMICS';
+    }
+
+    const totalExp = data.totalExperience || (data.experienceYears ? `${data.experienceYears} Years` : '0 Years');
+    const expNum = data.experienceYears ?? (parseInt(totalExp, 10) || 0);
+
+    const monthlySal = Number(data.monthlySalary) || (typeof data.salary === 'number' ? data.salary : (data.salary as any)?.net) || 45000;
+    const salaryObj = (data.salary && typeof data.salary === 'object' && 'net' in data.salary)
+      ? data.salary
+      : {
+          basic: Math.round(monthlySal * 0.7),
+          allowances: Math.round(monthlySal * 0.3),
+          deductions: 0,
+          net: monthlySal,
+        };
+
+    const subjects = data.subjectExpertise || data.specializationSubjects || [];
 
     const newStaff: TeacherStaff = {
-      ...data,
       id: `t-${Date.now()}`,
       employeeId,
-      status: 'ACTIVE',
+      name: data.name.trim(),
+      photo: data.photo,
+      photoFileKey: data.photoFileKey || data.photo,
+      documents: data.documents || [],
+      gender: data.gender || 'MALE',
+      dob: data.dob || '1990-01-01',
+      phone: data.phone.trim(),
+      email: data.email?.trim() || `${data.name.toLowerCase().replace(/[^a-z0-9]/g, '.')}@pds.school.edu`,
+      alternatePhone: data.alternatePhone,
+      address: data.address || 'Sheohar, Bihar, India',
+      fatherName: data.fatherName,
+      motherName: data.motherName,
+      fatherOrMotherName: data.fatherOrMotherName || data.fatherName || data.motherName,
+      bloodGroup: data.bloodGroup || 'B+',
+      emergencyContact: data.emergencyContact,
+      city: data.city || 'Sheohar',
+      state: data.state || 'Bihar',
+      pincode: data.pincode || '843329',
+      previousSchool: data.previousSchool,
+      employmentType: data.employmentType || 'Full Time',
+      qualification: data.qualification || 'Graduate',
+      experienceYears: expNum,
+      totalExperience: totalExp,
+      joiningDate: data.joiningDate || new Date().toISOString().substring(0, 10),
+      designation: data.designation || 'TGT Teacher',
+      department: dept as any,
+      subjectExpertise: subjects,
+      specializationSubjects: subjects,
+      classesQualifiedToTeach: data.classesQualifiedToTeach,
+      qualifiedClasses: data.qualifiedClasses,
+      certifications: data.certifications,
+      assignedClasses: data.assignedClasses || [],
+      assignedSubjects: data.assignedSubjects || [],
+      classTeacherOf: data.classTeacherOf,
+      salary: salaryObj,
+      monthlySalary: monthlySal,
+      bankAccountNo: data.bankAccountNo,
+      ifscCode: data.ifscCode,
+      bankName: data.bankName,
+      bankBranch: data.bankBranch,
+      panNumber: data.panNumber,
+      uanNumber: data.uanNumber,
+      status: (data.accountStatus === 'RESIGNED' || data.accountStatus === 'LEFT_SCHOOL') ? 'RESIGNED' : 'ACTIVE',
       loginEnabled: data.loginEnabled !== false,
-      systemRole: data.systemRole || (data.department === 'ACCOUNTS' ? 'ACCOUNTANT' : data.department === 'HOSTEL' ? 'HOSTEL_WARDEN' : data.department === 'TRANSPORT' ? 'TRANSPORT_MANAGER' : data.designation?.toLowerCase().includes('principal') ? 'PRINCIPAL' : 'TEACHER'),
+      systemRole: data.systemRole || (dept === 'ACCOUNTS' ? 'ACCOUNTANT' : dept === 'HOSTEL' ? 'HOSTEL_WARDEN' : dept === 'TRANSPORT' ? 'TRANSPORT_MANAGER' : (data.designation || '').toLowerCase().includes('principal') ? 'PRINCIPAL' : 'TEACHER'),
       accountStatus: data.accountStatus || 'ACTIVE',
+      leaves: [],
+      payrollHistory: [],
     };
+
+    // If assigned as Class Teacher of a class & section, update the academic class/section record
+    if (newStaff.classTeacherOf) {
+      const match = newStaff.classTeacherOf.match(/^(.*?)(?:-([A-Za-z0-9]+))?$/);
+      if (match) {
+        const targetClassName = match[1]?.trim();
+        const targetSecName = match[2]?.trim().toUpperCase() || 'A';
+        const targetClass = this.cache.classes.find(
+          (c) => c.name.toLowerCase() === targetClassName.toLowerCase() || c.id === targetClassName
+        );
+        if (targetClass) {
+          const sec = (targetClass.detailedSections || []).find((s) => s.name.toUpperCase() === targetSecName);
+          if (sec) {
+            sec.classTeacherId = newStaff.id;
+            sec.classTeacherName = newStaff.name;
+          }
+          if (targetSecName === 'A' || !targetClass.classTeacherId) {
+            targetClass.classTeacherId = newStaff.id;
+            targetClass.classTeacherName = newStaff.name;
+          }
+        }
+      }
+    }
 
     this.cache.staff.push(newStaff);
     this.addAudit('STAFF_ADDED', 'TeacherStaff', newStaff.id, `Created staff profile for ${newStaff.name} (ID: ${employeeId})`);
     this.persist();
+
+    // Async sync with server
+    fetch(getApiUrl('/api/teachers'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newStaff),
+    }).catch(() => {});
+
     return newStaff;
   }
 
