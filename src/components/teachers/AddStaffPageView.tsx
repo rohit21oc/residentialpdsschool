@@ -443,7 +443,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
           <span className="text-xs font-bold tracking-wider uppercase text-blue-400">Institutional Faculty Registry</span>
           <h1 className="text-2xl sm:text-3xl font-black mt-1">Register Faculty & Staff Member</h1>
           <p className="text-xs text-slate-300 mt-1 max-w-2xl">
-            Register new teaching and administrative staff into Patel Memorial Inter College, Sheohar. Complete with PDS Employee ID assignment, Cloudflare R2 photo & documents vault, and ERP portal credentials.
+            Register new teaching and administrative staff into Patel Memorial Inter College, Sheohar. Complete with employee ID assignment, official photo, documents, and portal login credentials.
           </p>
         </div>
         <div className="p-4 rounded-2xl bg-white/10 border border-white/20 backdrop-blur-md text-right shrink-0">
@@ -480,14 +480,14 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Photo Upload with Cloudflare R2 */}
+            {/* Photo Upload */}
             <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
               <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                 <User className="w-4 h-4 text-blue-600" />
-                <span>Staff Photo *</span>
+                <span>Faculty Photo *</span>
               </span>
               <p className="text-[11px] text-slate-500">
-                Official high-resolution passport photo uploaded to Cloudflare R2.
+                Upload official passport-size photograph for identity card and records.
               </p>
               <FileUploadComponent
                 uploadType="teacher-photo"
@@ -1017,7 +1017,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         )}
 
         {/* ======================================================== */}
-        {/* SECTION 5: CLOUDFLARE R2 DOCUMENT VAULT */}
+        {/* SECTION 5: DOCUMENTS */}
         {/* ======================================================== */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
           <div className="border-b border-slate-100 pb-3 flex items-center gap-3">
@@ -1025,8 +1025,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               5
             </div>
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Cloudflare R2 Document Vault</h2>
-              <p className="text-[11px] text-slate-500">Encrypted institutional certificate repository</p>
+              <h2 className="text-sm font-bold text-slate-900">Documents & Certificates</h2>
+              <p className="text-[11px] text-slate-500">Official educational certificates, identification proofs, and joining letters</p>
             </div>
           </div>
 

@@ -345,7 +345,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             )}
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Official faculty directory with PDS Employee IDs, timetable allocations, Cloudflare R2 document vault, and role permissions.
+            Official faculty and staff directory with employee IDs, timetable allocations, documents, and portal access.
           </p>
         </div>
 

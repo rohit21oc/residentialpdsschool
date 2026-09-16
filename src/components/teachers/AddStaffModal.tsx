@@ -283,7 +283,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
       return false;
     }
     if (!photo) {
-      setErrorMessage('Staff Photo is required. Please upload a profile photo to Cloudflare R2.');
+      setErrorMessage('Staff Photo is required. Please upload a profile photo.');
       return false;
     }
     const cleanMobile = mobileNumber.replace(/\D/g, '');
@@ -471,14 +471,14 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
               <span className="text-[11px] font-medium text-slate-400">* Required fields</span>
             </div>
 
-            {/* Photo Upload to Cloudflare R2 */}
+            {/* Photo Upload */}
             <div className="p-4 bg-slate-50/70 rounded-xl border border-slate-200">
               <div className="flex items-center justify-between mb-2">
                 <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                   <Camera className="w-3.5 h-3.5 text-blue-600" />
                   <span>Profile Photo *</span>
                   <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                    Cloudflare R2 Direct Upload
+                    Faculty Photo Upload
                   </span>
                 </label>
                 {photo ? (
@@ -1098,7 +1098,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
                 <h3 className="text-sm font-bold text-slate-900">Documents</h3>
               </div>
               <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                Cloudflare R2 Bucket
+                Official Records
               </span>
             </div>
 
@@ -1133,7 +1133,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
 
               <FileUploadComponent
                 uploadType="staff-document"
-                label="Upload File to Cloudflare R2"
+                label="Upload Document"
                 onUploadComplete={handleDocumentUploaded}
                 acceptedTypes=".pdf,.png,.jpg,.jpeg,.doc,.docx"
                 limitMB={15}

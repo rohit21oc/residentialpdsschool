@@ -286,9 +286,9 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   {staff.status}
                 </span>
-                {staff.photoFileKey && (
+                {staff.photo && (
                   <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
-                    R2 Synced
+                    Photo Verified
                   </span>
                 )}
               </div>
@@ -323,7 +323,7 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
           <div className="p-4 bg-slate-50 border-b border-slate-200">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-bold text-slate-800">
-                Update Faculty Photograph (Cloudflare R2 Direct Upload)
+                Faculty Photo Upload
               </span>
               <button
                 type="button"
@@ -1075,21 +1075,21 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
               <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                 <div>
                   <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                    Cloudflare R2 Digital Faculty Vault
+                    Staff Documents & Certificates
                   </h4>
                   <p className="text-[11px] text-slate-500">
-                    Store appointment letters, police verification, degree certificates, and PAN/Aadhaar scans.
+                    Appointment letters, verification records, educational certificates, and ID proofs.
                   </p>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
-                  R2 Cloud Storage
+                  Official Records
                 </span>
               </div>
 
               <FileUploadComponent
                 uploadType="teacher-document"
-                label="Upload Certified Faculty Document"
-                hint="PDF or Image up to 25MB. Uploads directly to Cloudflare R2 bucket."
+                label="Upload Staff Document"
+                hint="PDF or Image up to 25MB."
                 onUploadComplete={handleDocumentUploaded}
               />
 
@@ -1110,7 +1110,7 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
                           <span>•</span>
                           <span>{(doc.fileSize / 1024).toFixed(1)} KB</span>
                           <span>•</span>
-                          <span className="text-emerald-700 font-semibold">R2 Verified</span>
+                          <span className="text-emerald-700 font-semibold">Verified</span>
                         </div>
                       </div>
                     </div>
@@ -1265,8 +1265,8 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
                     color: 'text-purple-600',
                   },
                   {
-                    action: 'Cloudflare R2 Document Vault Verified',
-                    actor: 'Cloudflare Worker Storage Engine',
+                    action: 'Staff Documents Verified',
+                    actor: 'Administrative Office',
                     time: 'Last week',
                     icon: FileCheck,
                     color: 'text-emerald-600',

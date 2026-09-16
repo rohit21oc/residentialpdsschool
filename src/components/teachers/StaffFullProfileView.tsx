@@ -461,9 +461,9 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                 >
                   {staff.status}
                 </span>
-                {staff.photoFileKey && (
+                {staff.photo && (
                   <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
-                    Cloudflare R2
+                    Photo Verified
                   </span>
                 )}
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">
@@ -497,7 +497,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
 
           <div className="flex flex-row md:flex-col items-center md:items-end justify-between gap-3 border-t md:border-t-0 border-white/10 pt-4 md:pt-0">
             <div className="text-left md:text-right">
-              <span className="text-[11px] text-slate-400 block font-medium">Single School Instance</span>
+              <span className="text-[11px] text-slate-400 block font-medium">School Campus</span>
               <span className="text-xs font-bold text-white tracking-wide">PDS Residential Sheohar</span>
             </div>
             {staff.classTeacherOf && (
@@ -513,7 +513,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
           <div className="mt-6 p-4 rounded-2xl bg-white/10 border border-white/20 backdrop-blur-md">
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-bold text-white">
-                Update Faculty Photograph (Cloudflare R2 Direct Upload)
+                Faculty Photo Upload
               </span>
               <button
                 type="button"
@@ -1433,7 +1433,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
         )}
 
         {/* ======================================= */}
-        {/* 9. DOCUMENTS (Cloudflare R2 Vault) */}
+        {/* 9. DOCUMENTS */}
         {/* ======================================= */}
         {activeTab === 'DOCUMENTS' && (
           <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-6">
@@ -1441,10 +1441,10 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <FileText className="w-4 h-4 text-blue-600" />
-                  <span>Cloudflare R2 Direct Document Storage</span>
+                  <span>Staff Documents</span>
                 </h3>
                 <p className="text-slate-500 text-[11px] mt-0.5">
-                  Encrypted institutional document repository: Aadhaar, Degree Certificates, Experience Letters, and Joining Orders.
+                  Official certificates and verification documents: Aadhaar, Degrees, Experience Letters, and Appointment Orders.
                 </p>
               </div>
 
@@ -1500,11 +1500,11 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
             {(!staff.documents || staff.documents.length === 0) ? (
               <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
                 <FileText className="w-8 h-8 text-slate-400 mx-auto" />
-                <p className="font-bold text-slate-700">No documents in staff vault</p>
+                <p className="font-bold text-slate-700">No documents uploaded</p>
                 <p className="text-[11px] text-slate-500">
                   {isSuperAdmin
-                    ? 'Use the "Upload Document" button to securely attach digital certificates.'
-                    : 'Documents uploaded by the Super Admin will appear here.'}
+                    ? 'Use the "Upload Document" button to attach official records.'
+                    : 'Documents uploaded by the Administrator will appear here.'}
                 </p>
               </div>
             ) : (
@@ -1521,7 +1521,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                       <div className="min-w-0">
                         <h4 className="font-bold text-slate-900 text-xs truncate">{doc.title}</h4>
                         <span className="text-[11px] text-slate-500 block truncate">
-                          {doc.originalFileName} • {doc.fileSize ? `${Math.round(doc.fileSize / 1024)} KB` : 'Cloudflare R2'}
+                          {doc.originalFileName} • {doc.fileSize ? `${Math.round(doc.fileSize / 1024)} KB` : 'Verified Record'}
                         </span>
                       </div>
                     </div>
@@ -1567,10 +1567,10 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <KeyRound className="w-4 h-4 text-purple-600" />
-                  <span>ERP Portal Access & Credentials</span>
+                  <span>Portal Login & Account</span>
                 </h3>
                 <p className="text-slate-500 text-[11px] mt-0.5">
-                  Single-school role-based security credentials and authentication status.
+                  Staff member login account details and access status.
                 </p>
               </div>
 
@@ -1594,11 +1594,11 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                   <strong className="font-mono text-sm text-purple-950 font-bold">{staff.employeeId}</strong>
                 </div>
                 <div>
-                  <span className="text-slate-500 block mb-0.5">Assigned Portal Role:</span>
+                  <span className="text-slate-500 block mb-0.5">Assigned Role:</span>
                   <span className="font-bold text-slate-900">{staff.systemRole || staff.role || 'TEACHER'}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block mb-0.5">Registered Contact Phone:</span>
+                  <span className="text-slate-500 block mb-0.5">Contact Phone:</span>
                   <span className="font-semibold text-slate-900">{staff.phone}</span>
                 </div>
               </div>
@@ -1607,9 +1607,9 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
               {isSuperAdmin ? (
                 <div className="pt-3 border-t border-purple-200/80 flex items-center justify-between">
                   <div>
-                    <span className="font-bold text-slate-900 block text-xs">Portal Access Switch</span>
+                    <span className="font-bold text-slate-900 block text-xs">Portal Access Status</span>
                     <span className="text-[11px] text-slate-500">
-                      Instantly grant or revoke {staff.name}'s login access to this single school ERP instance.
+                      Grant or revoke {staff.name}'s login access to the school portal.
                     </span>
                   </div>
                   <button
@@ -1626,7 +1626,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                 </div>
               ) : (
                 <div className="pt-2 text-[11px] text-slate-500 italic">
-                  Note: Only Super Administrators can alter portal access or change master credentials.
+                  Note: Only Administrators can modify portal access or update login credentials.
                 </div>
               )}
             </div>
@@ -1635,10 +1635,10 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
             {isSuperAdmin && (
               <div className="p-5 rounded-2xl bg-white border border-slate-200 space-y-3">
                 <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
-                  Admin Master Password Reset
+                  Reset Password
                 </h4>
                 <p className="text-slate-500 text-[11px]">
-                  Directly reset portal credentials for {staff.name}. No email confirmation required.
+                  Directly set a new password for {staff.name}.
                 </p>
 
                 {passwordResetMsg && (
@@ -1653,7 +1653,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                     type="text"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Enter new master password (e.g. Teacher@2026)"
+                    placeholder="Enter new password (e.g. Teacher@2026)"
                     className="flex-1 px-3.5 py-2 border border-slate-300 rounded-xl font-mono text-xs focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
                   />
                   <button
@@ -1675,14 +1675,14 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
           <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <History className="w-4 h-4 text-indigo-600" />
-              <span>Faculty Activity Log & Institutional Audit Trail</span>
+              <span>Activity History</span>
             </h3>
 
             <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl bg-white p-4">
               {[
                 {
                   action: 'Faculty Profile Viewed & Verified',
-                  actor: 'Institutional Audit',
+                  actor: 'School Administration',
                   time: 'Just now',
                   icon: ShieldCheck,
                   color: 'text-blue-600',
@@ -1695,15 +1695,15 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                   color: 'text-purple-600',
                 },
                 {
-                  action: 'Master Timetable Slots Synchronized',
-                  actor: 'Timetable Scheduling Engine',
+                  action: 'Timetable Slots Updated',
+                  actor: 'Academic Incharge',
                   time: '1 day ago',
                   icon: Clock,
                   color: 'text-emerald-600',
                 },
                 {
-                  action: 'Cloudflare R2 Direct Vault Verified',
-                  actor: 'Cloudflare S3 Engine',
+                  action: 'Staff Documents Verified',
+                  actor: 'Administrative Office',
                   time: 'Active',
                   icon: FileCheck,
                   color: 'text-indigo-600',
@@ -1714,7 +1714,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                   <div className="flex-1">
                     <div className="font-bold text-slate-900 text-xs">{item.action}</div>
                     <div className="text-[11px] text-slate-400 mt-0.5">
-                      Logged by {item.actor} • {item.time}
+                      Updated by {item.actor} • {item.time}
                     </div>
                   </div>
                 </div>
