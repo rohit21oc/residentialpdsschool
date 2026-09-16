@@ -13,6 +13,8 @@ import {
   initialStaff,
   initialAttendance,
   initialStaffAttendance,
+  initialStaffLeaves,
+  initialStaffPayroll,
   initialStudents,
   initialStudyMaterials,
   initialSubjects,
@@ -23,6 +25,7 @@ import {
 } from '../data/mockDatabase';
 import {
   AcademicClass,
+  AcademicSection,
   AttachedDocument,
   AttendanceRecord,
   AuditLog,
@@ -30,17 +33,21 @@ import {
   ExamMark,
   FeePayment,
   FeeStructure,
+  GradeDefinition,
   Homework,
   Hostel,
   HostelRoom,
   Notice,
   SchoolSettings,
   StaffAttendanceRecord,
+  StaffLeave,
+  StaffPayrollRecord,
   Student,
   StudentStatus,
   StudyMaterial,
   Subject,
   TeacherStaff,
+  TimetablePeriodConfig,
   TimetableSlot,
   TransportRoute,
   TransportVehicle,
@@ -58,8 +65,11 @@ class SchoolApiService {
     staff: TeacherStaff[];
     students: Student[];
     timetable: TimetableSlot[];
+    timetablePeriods: TimetablePeriodConfig[];
     attendance: AttendanceRecord[];
     staffAttendance: StaffAttendanceRecord[];
+    staffLeaves: StaffLeave[];
+    staffPayroll: StaffPayrollRecord[];
     feeStructures: FeeStructure[];
     feePayments: FeePayment[];
     exams: Exam[];
@@ -86,6 +96,69 @@ class SchoolApiService {
         this.cache = { ...defaults, ...parsed };
         if (!this.cache.adminAccounts || !Array.isArray(this.cache.adminAccounts)) {
           this.cache.adminAccounts = [...initialAdminAccounts];
+        }
+        if (!this.cache.staffLeaves || !Array.isArray(this.cache.staffLeaves)) {
+          this.cache.staffLeaves = [...initialStaffLeaves];
+        }
+        if (!this.cache.staffPayroll || !Array.isArray(this.cache.staffPayroll)) {
+          this.cache.staffPayroll = [...initialStaffPayroll];
+        }
+        if (!this.cache.timetablePeriods || !Array.isArray(this.cache.timetablePeriods) || this.cache.timetablePeriods.length === 0) {
+          this.cache.timetablePeriods = [
+            { periodNumber: 1, name: 'Period 1', startTime: '08:00 AM', endTime: '08:45 AM' },
+            { periodNumber: 2, name: 'Period 2', startTime: '08:45 AM', endTime: '09:30 AM' },
+            { periodNumber: 3, name: 'Period 3', startTime: '09:30 AM', endTime: '10:15 AM' },
+            { periodNumber: 4, name: 'Period 4', startTime: '10:15 AM', endTime: '11:00 AM' },
+            { periodNumber: 5, name: 'Recess / Break', startTime: '11:00 AM', endTime: '11:30 AM', isBreak: true, breakType: 'RECESS' as const },
+            { periodNumber: 6, name: 'Period 5', startTime: '11:30 AM', endTime: '12:15 PM' },
+            { periodNumber: 7, name: 'Period 6', startTime: '12:15 PM', endTime: '01:00 PM' },
+            { periodNumber: 8, name: 'Period 7', startTime: '01:00 PM', endTime: '01:45 PM' },
+          ];
+        }
+
+        // Normalize classes: ensure detailedSections, maxCapacity, status
+        if (Array.isArray(this.cache.classes)) {
+          this.cache.classes = this.cache.classes.map((cls) => {
+            const maxCap = Number(cls.maxCapacity) || 40;
+            const detailedSections = (cls.detailedSections && cls.detailedSections.length > 0)
+              ? cls.detailedSections
+              : (cls.sections || ['A', 'B']).map((sec) => ({
+                  id: `sec-${cls.id}-${sec.replace(/\s+/g, '-').toLowerCase()}`,
+                  name: sec,
+                  maxCapacity: maxCap,
+                  status: 'ACTIVE' as const,
+                  classTeacherId: cls.classTeacherId,
+                  classTeacherName: cls.classTeacherName,
+                }));
+
+            return {
+              ...cls,
+              maxCapacity: maxCap,
+              status: cls.status || 'ACTIVE',
+              academicSession: cls.academicSession || '2026-2027',
+              detailedSections,
+              sections: detailedSections.map((s) => s.name),
+            };
+          });
+        }
+
+        // Normalize subjects
+        if (Array.isArray(this.cache.subjects)) {
+          this.cache.subjects = this.cache.subjects.map((sub) => ({
+            ...sub,
+            maxMarks: sub.maxMarks ?? 100,
+            passMarks: sub.passMarks ?? 33,
+            theoryMarks: sub.theoryMarks ?? 80,
+            practicalMarks: sub.practicalMarks ?? 20,
+            credits: sub.credits ?? 4,
+            status: sub.status ?? 'ACTIVE',
+            academicSession: sub.academicSession ?? '2026-2027',
+          }));
+        }
+
+        // Normalize grading system
+        if (this.cache.settings && (!this.cache.settings.gradingSystem || this.cache.settings.gradingSystem.length < 5 || !(this.cache.settings.gradingSystem[0] as any).gradePoint)) {
+          this.cache.settings.gradingSystem = [...initialSchoolSettings.gradingSystem];
         }
 
         // Normalize staff salary if it was previously stored as a number or missing net
@@ -264,8 +337,20 @@ class SchoolApiService {
       staff: initialStaff,
       students: initialStudents,
       timetable: initialTimetable,
+      timetablePeriods: [
+        { periodNumber: 1, name: 'Period 1', startTime: '08:00 AM', endTime: '08:45 AM' },
+        { periodNumber: 2, name: 'Period 2', startTime: '08:45 AM', endTime: '09:30 AM' },
+        { periodNumber: 3, name: 'Period 3', startTime: '09:30 AM', endTime: '10:15 AM' },
+        { periodNumber: 4, name: 'Period 4', startTime: '10:15 AM', endTime: '11:00 AM' },
+        { periodNumber: 5, name: 'Recess / Break', startTime: '11:00 AM', endTime: '11:30 AM', isBreak: true, breakType: 'RECESS' as const },
+        { periodNumber: 6, name: 'Period 5', startTime: '11:30 AM', endTime: '12:15 PM' },
+        { periodNumber: 7, name: 'Period 6', startTime: '12:15 PM', endTime: '01:00 PM' },
+        { periodNumber: 8, name: 'Period 7', startTime: '01:00 PM', endTime: '01:45 PM' },
+      ],
       attendance: initialAttendance,
       staffAttendance: initialStaffAttendance,
+      staffLeaves: initialStaffLeaves,
+      staffPayroll: initialStaffPayroll,
       feeStructures: initialFeeStructures,
       feePayments: initialFeePayments,
       exams: initialExams,
@@ -1175,109 +1260,640 @@ class SchoolApiService {
     return staffMember;
   }
 
-  // Academics (Classes & Subjects)
-  getClasses(): AcademicClass[] {
-    return this.cache.classes;
+  getStaffById(id: string): TeacherStaff | undefined {
+    return this.cache.staff.find((s) => s.id === id);
   }
 
-  addClass(name: string, sections: string[]): AcademicClass {
+  toggleStaffStatus(id: string, status: 'ACTIVE' | 'ON_LEAVE' | 'RESIGNED'): TeacherStaff {
+    const staff = this.cache.staff.find((s) => s.id === id);
+    if (!staff) throw new Error('Staff not found');
+    staff.status = status;
+    this.addAudit('STAFF_STATUS_UPDATED', 'TeacherStaff', id, `Updated status of ${staff.name} to ${status}`);
+    this.persist();
+    return staff;
+  }
+
+  assignTeacherToClass(teacherId: string, classWithSection: string, subjectName?: string): TeacherStaff {
+    const teacher = this.cache.staff.find((s) => s.id === teacherId);
+    if (!teacher) throw new Error('Teacher not found');
+
+    if (!teacher.assignedClasses.includes(classWithSection)) {
+      teacher.assignedClasses = [...teacher.assignedClasses, classWithSection];
+    }
+    if (subjectName && !teacher.assignedSubjects.includes(subjectName)) {
+      teacher.assignedSubjects = [...teacher.assignedSubjects, subjectName];
+    }
+    this.addAudit('TEACHER_CLASS_ASSIGNED', 'TeacherStaff', teacherId, `Assigned ${teacher.name} to ${classWithSection} ${subjectName ? `(${subjectName})` : ''}`);
+    this.persist();
+    return teacher;
+  }
+
+  removeTeacherFromClass(teacherId: string, classWithSection: string, subjectName?: string): TeacherStaff {
+    const teacher = this.cache.staff.find((s) => s.id === teacherId);
+    if (!teacher) throw new Error('Teacher not found');
+
+    teacher.assignedClasses = teacher.assignedClasses.filter((c) => c !== classWithSection);
+    if (subjectName) {
+      const hasOther = this.cache.timetable.some(
+        (t) => t.teacherId === teacherId && t.subjectName === subjectName && `${t.className}-${t.section}` !== classWithSection
+      );
+      if (!hasOther) {
+        teacher.assignedSubjects = teacher.assignedSubjects.filter((s) => s !== subjectName);
+      }
+    }
+    this.addAudit('TEACHER_CLASS_REMOVED', 'TeacherStaff', teacherId, `Removed ${teacher.name} from ${classWithSection}`);
+    this.persist();
+    return teacher;
+  }
+
+  // Staff Leaves
+  getStaffLeaves(staffId?: string): StaffLeave[] {
+    let leaves = this.cache.staffLeaves || [];
+    if (staffId) {
+      leaves = leaves.filter((l) => l.staffId === staffId);
+    }
+    return [...leaves].sort((a, b) => new Date(b.appliedAt).getTime() - new Date(a.appliedAt).getTime());
+  }
+
+  applyStaffLeave(leave: Omit<StaffLeave, 'id' | 'appliedAt'>): StaffLeave {
+    const newLeave: StaffLeave = {
+      ...leave,
+      id: `sl-${Date.now()}`,
+      appliedAt: new Date().toISOString().split('T')[0],
+      status: leave.status || 'PENDING',
+    };
+    this.cache.staffLeaves = [newLeave, ...(this.cache.staffLeaves || [])];
+    this.addAudit('STAFF_LEAVE_APPLIED', 'StaffLeave', newLeave.id, `${newLeave.staffName} applied for ${newLeave.leaveType} leave (${newLeave.daysCount} days)`);
+    this.persist();
+    return newLeave;
+  }
+
+  updateStaffLeaveStatus(leaveId: string, status: 'APPROVED' | 'REJECTED', approvedBy: string, remarks?: string): StaffLeave {
+    const leave = (this.cache.staffLeaves || []).find((l) => l.id === leaveId);
+    if (!leave) throw new Error('Leave application not found');
+
+    leave.status = status;
+    leave.approvedBy = approvedBy;
+    leave.approvedAt = new Date().toISOString().split('T')[0];
+    if (remarks) leave.remarks = remarks;
+
+    this.addAudit('STAFF_LEAVE_STATUS', 'StaffLeave', leaveId, `Marked leave for ${leave.staffName} as ${status}`);
+    this.persist();
+    return leave;
+  }
+
+  // Staff Payroll
+  getStaffPayroll(staffId?: string, year?: number): StaffPayrollRecord[] {
+    let records = this.cache.staffPayroll || [];
+    if (staffId) records = records.filter((p) => p.staffId === staffId);
+    if (year) records = records.filter((p) => p.year === year);
+    return [...records].sort((a, b) => (b.paymentDate || '').localeCompare(a.paymentDate || ''));
+  }
+
+  recordStaffSalaryPayment(payment: Omit<StaffPayrollRecord, 'id' | 'salarySlipNumber'>): StaffPayrollRecord {
+    const slipNumber = `SLIP-${payment.year}-${String(Date.now()).slice(-4)}`;
+    const newRecord: StaffPayrollRecord = {
+      ...payment,
+      id: `pay-${Date.now()}`,
+      salarySlipNumber: slipNumber,
+    };
+    this.cache.staffPayroll = [newRecord, ...(this.cache.staffPayroll || [])];
+    this.addAudit('STAFF_SALARY_PAID', 'StaffPayrollRecord', newRecord.id, `Processed salary of ₹${newRecord.netSalary.toLocaleString('en-IN')} for ${newRecord.staffName} (${newRecord.month})`);
+    this.persist();
+    return newRecord;
+  }
+
+  // Academics (Classes & Sections)
+  getClasses(session?: string): AcademicClass[] {
+    let list = this.cache.classes;
+    if (session) {
+      list = list.filter((c) => !c.academicSession || c.academicSession === session);
+    }
+    return [...list].sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
+  }
+
+  getClassById(id: string): AcademicClass | undefined {
+    return this.cache.classes.find((c) => c.id === id);
+  }
+
+  addClass(data: { name: string; sections?: string[]; maxCapacity?: number; numericOrder?: number; academicSession?: string; description?: string }): AcademicClass {
+    const defaultCapacity = Number(data.maxCapacity) || 40;
+    const session = data.academicSession || this.cache.settings.currentAcademicSession || '2026-2027';
+    const sectionNames = data.sections && data.sections.length > 0 ? data.sections : ['A'];
+
+    const detailedSections: AcademicSection[] = sectionNames.map((secName, idx) => ({
+      id: `sec-${Date.now()}-${idx}`,
+      name: secName.trim().toUpperCase(),
+      maxCapacity: defaultCapacity,
+      roomNumber: `Room ${100 + this.cache.classes.length * 10 + idx + 1}`,
+      status: 'ACTIVE' as const,
+    }));
+
     const newClass: AcademicClass = {
       id: `c-${Date.now()}`,
-      name,
-      numericOrder: this.cache.classes.length + 1,
-      sections,
+      name: data.name.trim(),
+      numericOrder: data.numericOrder ?? (this.cache.classes.length + 1),
+      sections: detailedSections.map((s) => s.name),
+      detailedSections,
+      maxCapacity: defaultCapacity,
+      status: 'ACTIVE',
+      academicSession: session,
+      description: data.description,
     };
+
     this.cache.classes.push(newClass);
-    this.addAudit('CLASS_CREATED', 'AcademicClass', newClass.id, `Created ${name} with sections ${sections.join(', ')}`);
+    this.addAudit('CLASS_CREATED', 'AcademicClass', newClass.id, `Created ${newClass.name} with ${detailedSections.length} sections (${newClass.academicSession})`);
     this.persist();
     return newClass;
   }
 
-  getSubjects(): Subject[] {
-    return this.cache.subjects;
+  updateClass(id: string, updates: Partial<AcademicClass>): AcademicClass {
+    const idx = this.cache.classes.findIndex((c) => c.id === id);
+    if (idx === -1) throw new Error('Class not found');
+
+    const prev = this.cache.classes[idx];
+    const updated = { ...prev, ...updates };
+
+    if (updates.sections && Array.isArray(updates.sections)) {
+      const existingMap = new Map((prev.detailedSections || []).map((s) => [s.name, s]));
+      updated.detailedSections = updates.sections.map((secName, i) => {
+        const existing = existingMap.get(secName);
+        if (existing) return existing;
+        return {
+          id: `sec-${id}-${secName.toLowerCase()}-${Date.now()}-${i}`,
+          name: secName.trim().toUpperCase(),
+          maxCapacity: updated.maxCapacity || 40,
+          status: 'ACTIVE' as const,
+        };
+      });
+    }
+
+    this.cache.classes[idx] = updated;
+    this.addAudit('CLASS_UPDATED', 'AcademicClass', id, `Updated class ${updated.name}`);
+    this.persist();
+    return updated;
   }
 
-  addSubject(name: string, code: string, type: 'CORE' | 'ELECTIVE' | 'ACTIVITY', classIds: string[]): Subject {
-    const sub: Subject = {
-      id: `s-${Date.now()}`,
-      name,
-      code,
-      type,
-      classIds,
+  deleteClass(id: string): boolean {
+    const target = this.cache.classes.find((c) => c.id === id);
+    if (!target) return false;
+
+    const studentCount = this.cache.students.filter((s) => s.classId === id || s.className === target.name).length;
+    if (studentCount > 0) {
+      throw new Error(`Cannot delete ${target.name} because ${studentCount} students are currently enrolled.`);
+    }
+
+    this.cache.classes = this.cache.classes.filter((c) => c.id !== id);
+    this.cache.timetable = this.cache.timetable.filter((t) => t.classId !== id);
+    this.addAudit('CLASS_DELETED', 'AcademicClass', id, `Deleted class ${target.name}`);
+    this.persist();
+    return true;
+  }
+
+  toggleClassStatus(id: string): AcademicClass {
+    const cls = this.cache.classes.find((c) => c.id === id);
+    if (!cls) throw new Error('Class not found');
+    cls.status = cls.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE';
+    this.addAudit('CLASS_STATUS_CHANGED', 'AcademicClass', id, `Set status of ${cls.name} to ${cls.status}`);
+    this.persist();
+    return cls;
+  }
+
+  addSection(classId: string, sectionData: { name: string; maxCapacity?: number; roomNumber?: string; classTeacherId?: string; classTeacherName?: string }): AcademicClass {
+    const cls = this.cache.classes.find((c) => c.id === classId);
+    if (!cls) throw new Error('Class not found');
+
+    const cleanName = sectionData.name.trim().toUpperCase();
+    if (cls.detailedSections?.some((s) => s.name.toUpperCase() === cleanName) || cls.sections?.includes(cleanName)) {
+      throw new Error(`Section ${cleanName} already exists in ${cls.name}`);
+    }
+
+    let classTeacherName = sectionData.classTeacherName;
+    if (sectionData.classTeacherId && !classTeacherName) {
+      const teacher = this.cache.staff.find((s) => s.id === sectionData.classTeacherId);
+      classTeacherName = teacher?.name;
+    }
+
+    const newSec: AcademicSection = {
+      id: `sec-${classId}-${cleanName.toLowerCase()}-${Date.now()}`,
+      name: cleanName,
+      maxCapacity: Number(sectionData.maxCapacity) || cls.maxCapacity || 40,
+      roomNumber: sectionData.roomNumber,
+      classTeacherId: sectionData.classTeacherId,
+      classTeacherName,
+      status: 'ACTIVE',
     };
+
+    cls.detailedSections = [...(cls.detailedSections || []), newSec];
+    cls.sections = cls.detailedSections.map((s) => s.name);
+
+    if (sectionData.classTeacherId) {
+      this.assignClassTeacher(classId, cleanName, sectionData.classTeacherId);
+    }
+
+    this.addAudit('SECTION_CREATED', 'AcademicClass', classId, `Added section ${cleanName} to ${cls.name}`);
+    this.persist();
+    return cls;
+  }
+
+  updateSection(classId: string, sectionIdentifier: string, updates: Partial<AcademicSection>): AcademicClass {
+    const cls = this.cache.classes.find((c) => c.id === classId);
+    if (!cls) throw new Error('Class not found');
+
+    const secIdx = (cls.detailedSections || []).findIndex(
+      (s) => s.id === sectionIdentifier || s.name.toUpperCase() === sectionIdentifier.toUpperCase()
+    );
+    if (secIdx === -1) throw new Error('Section not found');
+
+    const oldSec = cls.detailedSections![secIdx];
+    const newName = updates.name ? updates.name.trim().toUpperCase() : oldSec.name;
+
+    if (newName !== oldSec.name && cls.detailedSections!.some((s, idx) => idx !== secIdx && s.name.toUpperCase() === newName)) {
+      throw new Error(`Section ${newName} already exists in ${cls.name}`);
+    }
+
+    let classTeacherName = updates.classTeacherName !== undefined ? updates.classTeacherName : oldSec.classTeacherName;
+    if (updates.classTeacherId && updates.classTeacherId !== oldSec.classTeacherId) {
+      const teacher = this.cache.staff.find((s) => s.id === updates.classTeacherId);
+      classTeacherName = teacher?.name;
+    } else if (updates.classTeacherId === '') {
+      classTeacherName = undefined;
+    }
+
+    const updatedSec: AcademicSection = {
+      ...oldSec,
+      ...updates,
+      name: newName,
+      classTeacherName,
+    };
+
+    cls.detailedSections![secIdx] = updatedSec;
+    cls.sections = cls.detailedSections!.map((s) => s.name);
+
+    if (updates.classTeacherId !== undefined && updates.classTeacherId !== oldSec.classTeacherId) {
+      if (updates.classTeacherId) {
+        this.assignClassTeacher(classId, newName, updates.classTeacherId);
+      }
+    }
+
+    this.addAudit('SECTION_UPDATED', 'AcademicClass', classId, `Updated section ${newName} in ${cls.name}`);
+    this.persist();
+    return cls;
+  }
+
+  deleteSection(classId: string, sectionIdentifier: string): AcademicClass {
+    const cls = this.cache.classes.find((c) => c.id === classId);
+    if (!cls) throw new Error('Class not found');
+
+    const targetSec = (cls.detailedSections || []).find(
+      (s) => s.id === sectionIdentifier || s.name.toUpperCase() === sectionIdentifier.toUpperCase()
+    );
+    if (!targetSec) throw new Error('Section not found');
+
+    const enrolled = this.cache.students.filter(
+      (s) => (s.classId === classId || s.className === cls.name) && s.section.toUpperCase() === targetSec.name.toUpperCase()
+    ).length;
+
+    if (enrolled > 0) {
+      throw new Error(`Cannot delete Section ${targetSec.name} because ${enrolled} students are enrolled.`);
+    }
+
+    cls.detailedSections = (cls.detailedSections || []).filter((s) => s.id !== targetSec.id && s.name !== targetSec.name);
+    cls.sections = cls.detailedSections.map((s) => s.name);
+
+    this.addAudit('SECTION_DELETED', 'AcademicClass', classId, `Deleted section ${targetSec.name} from ${cls.name}`);
+    this.persist();
+    return cls;
+  }
+
+  assignClassTeacher(classId: string, sectionName: string, teacherId: string): { success: boolean; message: string; reassignedPrevious?: string } {
+    const cls = this.cache.classes.find((c) => c.id === classId);
+    if (!cls) throw new Error('Class not found');
+
+    const teacher = this.cache.staff.find((s) => s.id === teacherId);
+    if (!teacher) throw new Error('Teacher not found');
+
+    const secNameUpper = sectionName.trim().toUpperCase();
+    const classSectionLabel = `${cls.name}-${secNameUpper}`;
+
+    let reassignedPrevious: string | undefined;
+    this.cache.classes.forEach((otherCls) => {
+      (otherCls.detailedSections || []).forEach((sec) => {
+        if (sec.classTeacherId === teacherId && (otherCls.id !== classId || sec.name.toUpperCase() !== secNameUpper)) {
+          reassignedPrevious = `${otherCls.name}-${sec.name}`;
+          sec.classTeacherId = undefined;
+          sec.classTeacherName = undefined;
+        }
+      });
+    });
+
+    const targetSec = (cls.detailedSections || []).find((s) => s.name.toUpperCase() === secNameUpper);
+    if (targetSec) {
+      targetSec.classTeacherId = teacher.id;
+      targetSec.classTeacherName = teacher.name;
+    }
+    if (secNameUpper === 'A' || !cls.classTeacherId) {
+      cls.classTeacherId = teacher.id;
+      cls.classTeacherName = teacher.name;
+    }
+
+    teacher.classTeacherOf = classSectionLabel;
+    if (!teacher.assignedClasses.includes(classSectionLabel)) {
+      teacher.assignedClasses = [...teacher.assignedClasses, classSectionLabel];
+    }
+
+    const msg = reassignedPrevious
+      ? `Assigned ${teacher.name} as Class Teacher of ${classSectionLabel} (Reassigned from ${reassignedPrevious}).`
+      : `Assigned ${teacher.name} as Class Teacher of ${classSectionLabel}.`;
+
+    this.addAudit('CLASS_TEACHER_ASSIGNED', 'AcademicClass', classId, msg);
+    this.persist();
+    return { success: true, message: msg, reassignedPrevious };
+  }
+
+  // Academics (Subjects & Curriculum)
+  getSubjects(classId?: string, session?: string): Subject[] {
+    let list = this.cache.subjects;
+    if (session) {
+      list = list.filter((s) => !s.academicSession || s.academicSession === session);
+    }
+    if (classId) {
+      list = list.filter((s) => !s.classIds || s.classIds.length === 0 || s.classIds.includes(classId));
+    }
+    return [...list];
+  }
+
+  getSubjectById(id: string): Subject | undefined {
+    return this.cache.subjects.find((s) => s.id === id);
+  }
+
+  addSubject(data: Omit<Subject, 'id'>): Subject {
+    const session = data.academicSession || this.cache.settings.currentAcademicSession || '2026-2027';
+    const maxMarks = Number(data.maxMarks) || 100;
+    const passMarks = Number(data.passMarks) || 33;
+    const theoryMarks = Number(data.theoryMarks) || Math.round(maxMarks * 0.8);
+    const practicalMarks = Number(data.practicalMarks) || (maxMarks - theoryMarks);
+
+    const sub: Subject = {
+      ...data,
+      id: `s-${Date.now()}`,
+      maxMarks,
+      passMarks,
+      theoryMarks,
+      practicalMarks,
+      credits: Number(data.credits) || 4,
+      status: data.status || 'ACTIVE',
+      academicSession: session,
+    };
+
     this.cache.subjects.push(sub);
-    this.addAudit('SUBJECT_CREATED', 'Subject', sub.id, `Added subject ${name} (${code})`);
+    this.addAudit('SUBJECT_CREATED', 'Subject', sub.id, `Created subject ${sub.name} (${sub.code})`);
     this.persist();
     return sub;
   }
 
+  updateSubject(id: string, updates: Partial<Subject>): Subject {
+    const idx = this.cache.subjects.findIndex((s) => s.id === id);
+    if (idx === -1) throw new Error('Subject not found');
+
+    const updated = { ...this.cache.subjects[idx], ...updates };
+    this.cache.subjects[idx] = updated;
+    this.addAudit('SUBJECT_UPDATED', 'Subject', id, `Updated subject ${updated.name} (${updated.code})`);
+    this.persist();
+    return updated;
+  }
+
+  deleteSubject(id: string): boolean {
+    const target = this.cache.subjects.find((s) => s.id === id);
+    if (!target) return false;
+
+    this.cache.subjects = this.cache.subjects.filter((s) => s.id !== id);
+    this.cache.timetable = this.cache.timetable.filter((t) => t.subjectId !== id && t.subjectName !== target.name);
+    this.addAudit('SUBJECT_DELETED', 'Subject', id, `Deleted subject ${target.name} (${target.code})`);
+    this.persist();
+    return true;
+  }
+
+  assignSubjectToClass(subjectId: string, classId: string): Subject {
+    const sub = this.cache.subjects.find((s) => s.id === subjectId);
+    if (!sub) throw new Error('Subject not found');
+
+    const cls = this.cache.classes.find((c) => c.id === classId);
+    if (!cls) throw new Error('Class not found');
+
+    if (!sub.classIds.includes(classId)) {
+      sub.classIds = [...sub.classIds, classId];
+      this.addAudit('SUBJECT_ASSIGNED_CLASS', 'Subject', subjectId, `Assigned ${sub.name} to ${cls.name}`);
+      this.persist();
+    }
+    return sub;
+  }
+
+  removeSubjectFromClass(subjectId: string, classId: string): Subject {
+    const sub = this.cache.subjects.find((s) => s.id === subjectId);
+    if (!sub) throw new Error('Subject not found');
+
+    sub.classIds = sub.classIds.filter((cid) => cid !== classId);
+    this.addAudit('SUBJECT_REMOVED_CLASS', 'Subject', subjectId, `Removed ${sub.name} from class ${classId}`);
+    this.persist();
+    return sub;
+  }
+
+  // Grading System
+  getGradingSystem(session?: string): GradeDefinition[] {
+    const system = this.cache.settings.gradingSystem || [];
+    return [...system];
+  }
+
+  saveGradingSystem(grades: GradeDefinition[]): GradeDefinition[] {
+    this.cache.settings.gradingSystem = grades;
+    this.addAudit('GRADING_SYSTEM_UPDATED', 'SchoolSettings', 'settings', `Updated grading system scale (${grades.length} grades)`);
+    this.persist();
+    return grades;
+  }
+
+  addGrade(grade: Omit<GradeDefinition, 'id'>): GradeDefinition {
+    const newGrade: GradeDefinition = {
+      ...grade,
+      id: `gr-${Date.now()}`,
+    };
+    const current = this.cache.settings.gradingSystem || [];
+    this.cache.settings.gradingSystem = [...current, newGrade];
+    this.addAudit('GRADE_RULE_ADDED', 'SchoolSettings', newGrade.id, `Added grade ${newGrade.grade} (${newGrade.minPercentage}% - ${newGrade.maxPercentage}%)`);
+    this.persist();
+    return newGrade;
+  }
+
+  updateGrade(idOrGrade: string, updates: Partial<GradeDefinition>): GradeDefinition {
+    const current = this.cache.settings.gradingSystem || [];
+    const idx = current.findIndex((g) => g.id === idOrGrade || g.grade === idOrGrade);
+    if (idx === -1) throw new Error('Grade not found');
+
+    const updated = { ...current[idx], ...updates };
+    current[idx] = updated;
+    this.cache.settings.gradingSystem = current;
+    this.addAudit('GRADE_RULE_UPDATED', 'SchoolSettings', updated.id || idOrGrade, `Updated grade ${updated.grade}`);
+    this.persist();
+    return updated;
+  }
+
+  deleteGrade(idOrGrade: string): boolean {
+    const current = this.cache.settings.gradingSystem || [];
+    const filtered = current.filter((g) => g.id !== idOrGrade && g.grade !== idOrGrade);
+    if (filtered.length === current.length) return false;
+
+    this.cache.settings.gradingSystem = filtered;
+    this.addAudit('GRADE_RULE_DELETED', 'SchoolSettings', idOrGrade, `Deleted grade rule ${idOrGrade}`);
+    this.persist();
+    return true;
+  }
+
   // Timetable
-  getTimetable(classId?: string, section?: string, teacherId?: string): TimetableSlot[] {
+  getTimetableConfig(): { workingDays: string[]; periods: TimetablePeriodConfig[]; schoolTiming: { startTime: string; endTime: string } } {
+    return {
+      workingDays: this.cache.settings.workingDays || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+      periods: this.cache.timetablePeriods || [
+        { periodNumber: 1, name: 'Period 1', startTime: '08:00 AM', endTime: '08:45 AM' },
+        { periodNumber: 2, name: 'Period 2', startTime: '08:45 AM', endTime: '09:30 AM' },
+        { periodNumber: 3, name: 'Period 3', startTime: '09:30 AM', endTime: '10:15 AM' },
+        { periodNumber: 4, name: 'Period 4', startTime: '10:15 AM', endTime: '11:00 AM' },
+        { periodNumber: 5, name: 'Recess / Break', startTime: '11:00 AM', endTime: '11:30 AM', isBreak: true, breakType: 'RECESS' as const },
+        { periodNumber: 6, name: 'Period 5', startTime: '11:30 AM', endTime: '12:15 PM' },
+        { periodNumber: 7, name: 'Period 6', startTime: '12:15 PM', endTime: '01:00 PM' },
+        { periodNumber: 8, name: 'Period 7', startTime: '01:00 PM', endTime: '01:45 PM' },
+      ],
+      schoolTiming: {
+        startTime: this.cache.settings.schoolTiming?.startTime || '08:00 AM',
+        endTime: this.cache.settings.schoolTiming?.endTime || '02:00 PM',
+      },
+    };
+  }
+
+  updateTimetableConfig(updates: { workingDays?: string[]; periods?: TimetablePeriodConfig[]; schoolTiming?: { startTime: string; endTime: string } }) {
+    if (updates.workingDays) {
+      this.cache.settings.workingDays = updates.workingDays;
+    }
+    if (updates.periods) {
+      this.cache.timetablePeriods = updates.periods;
+    }
+    if (updates.schoolTiming) {
+      this.cache.settings.schoolTiming = {
+        startTime: updates.schoolTiming.startTime,
+        endTime: updates.schoolTiming.endTime,
+      };
+    }
+    this.addAudit('TIMETABLE_CONFIG_UPDATED', 'SchoolSettings', 'timetable', 'Updated timetable working days and period timing configuration');
+    this.persist();
+  }
+
+  getTimetable(classId?: string, section?: string, teacherId?: string, dayOfWeek?: string, session?: string): TimetableSlot[] {
     let slots = [...this.cache.timetable];
+    if (session) slots = slots.filter((t) => !t.academicSession || t.academicSession === session);
     if (classId) slots = slots.filter((t) => t.classId === classId);
-    if (section) slots = slots.filter((t) => t.section === section);
+    if (section) slots = slots.filter((t) => t.section.toUpperCase() === section.toUpperCase());
     if (teacherId) slots = slots.filter((t) => t.teacherId === teacherId);
+    if (dayOfWeek) slots = slots.filter((t) => t.dayOfWeek.toLowerCase() === dayOfWeek.toLowerCase());
     return slots;
   }
 
   checkTimetableConflict(
     slotOrTeacherId:
       | {
+          id?: string;
           dayOfWeek: string;
           periodNumber: number;
           teacherId: string;
           roomNumber?: string;
+          classId?: string;
+          section?: string;
         }
       | string,
     dayOfWeekArg?: string,
     periodNumberArg?: number,
     classIdArg?: string,
-    sectionArg?: string
-  ): { conflict: boolean; hasConflict: boolean; message?: string } {
+    sectionArg?: string,
+    roomNumberArg?: string
+  ): { conflict: boolean; hasConflict: boolean; message?: string; conflictType?: 'TEACHER' | 'ROOM' | 'CLASS' } {
+    let ignoreId: string | undefined;
     let teacherId = '';
     let dayOfWeek = '';
     let periodNumber = 1;
     let roomNumber: string | undefined;
+    let classId: string | undefined;
+    let section: string | undefined;
 
     if (typeof slotOrTeacherId === 'object' && slotOrTeacherId !== null) {
+      ignoreId = slotOrTeacherId.id;
       teacherId = slotOrTeacherId.teacherId;
       dayOfWeek = slotOrTeacherId.dayOfWeek;
       periodNumber = slotOrTeacherId.periodNumber;
       roomNumber = slotOrTeacherId.roomNumber;
+      classId = slotOrTeacherId.classId;
+      section = slotOrTeacherId.section;
     } else {
       teacherId = slotOrTeacherId as string;
       dayOfWeek = dayOfWeekArg || 'Monday';
       periodNumber = periodNumberArg || 1;
+      classId = classIdArg;
+      section = sectionArg;
+      roomNumber = roomNumberArg;
     }
 
-    const teacherConflict = this.cache.timetable.find(
-      (t) =>
-        t.dayOfWeek === dayOfWeek &&
-        t.periodNumber === periodNumber &&
-        t.teacherId === teacherId
-    );
-    if (teacherConflict) {
-      const msg = `Teacher ${teacherConflict.teacherName} is already assigned to ${teacherConflict.className}-${teacherConflict.section} during Period ${periodNumber}.`;
-      return {
-        conflict: true,
-        hasConflict: true,
-        message: msg,
-      };
-    }
+    const activeSlots = this.cache.timetable.filter((t) => !ignoreId || t.id !== ignoreId);
 
-    if (roomNumber) {
-      const roomConflict = this.cache.timetable.find(
+    // 1. Teacher Conflict: Teacher cannot teach two classes during the same period and day
+    if (teacherId) {
+      const teacherClash = activeSlots.find(
         (t) =>
-          t.dayOfWeek === dayOfWeek &&
+          t.dayOfWeek.toLowerCase() === dayOfWeek.toLowerCase() &&
           t.periodNumber === periodNumber &&
-          t.roomNumber === roomNumber
+          t.teacherId === teacherId
       );
-      if (roomConflict) {
-        const msg = `Room ${roomNumber} is already occupied by ${roomConflict.className}-${roomConflict.section} for ${roomConflict.subjectName}.`;
+      if (teacherClash) {
         return {
           conflict: true,
           hasConflict: true,
-          message: msg,
+          conflictType: 'TEACHER',
+          message: `Teacher Conflict: ${teacherClash.teacherName} is already assigned to ${teacherClash.className}-${teacherClash.section} (${teacherClash.subjectName}) during Period ${periodNumber} on ${dayOfWeek}.`,
+        };
+      }
+    }
+
+    // 2. Room Conflict: Room cannot be occupied by two classes during the same period and day
+    if (roomNumber && roomNumber.trim()) {
+      const cleanRoom = roomNumber.trim().toLowerCase();
+      const roomClash = activeSlots.find(
+        (t) =>
+          t.dayOfWeek.toLowerCase() === dayOfWeek.toLowerCase() &&
+          t.periodNumber === periodNumber &&
+          t.roomNumber &&
+          t.roomNumber.trim().toLowerCase() === cleanRoom
+      );
+      if (roomClash) {
+        return {
+          conflict: true,
+          hasConflict: true,
+          conflictType: 'ROOM',
+          message: `Room Conflict: ${roomClash.roomNumber} is already occupied by ${roomClash.className}-${roomClash.section} for ${roomClash.subjectName} during Period ${periodNumber} on ${dayOfWeek}.`,
+        };
+      }
+    }
+
+    // 3. Class Conflict: A class section cannot have two subjects during the same period and day
+    if (classId && section) {
+      const classClash = activeSlots.find(
+        (t) =>
+          t.dayOfWeek.toLowerCase() === dayOfWeek.toLowerCase() &&
+          t.periodNumber === periodNumber &&
+          t.classId === classId &&
+          t.section.toUpperCase() === section.toUpperCase()
+      );
+      if (classClash) {
+        return {
+          conflict: true,
+          hasConflict: true,
+          conflictType: 'CLASS',
+          message: `Class Conflict: ${classClash.className}-${classClash.section} already has ${classClash.subjectName} scheduled during Period ${periodNumber} on ${dayOfWeek}.`,
         };
       }
     }
@@ -1286,29 +1902,91 @@ class SchoolApiService {
   }
 
   addTimetableSlot(slot: Omit<TimetableSlot, 'id'>): { success: boolean; error?: string; slot?: TimetableSlot } {
-    // Conflict Prevention: Teacher cannot teach two classes during the same period and day
-    const clash = this.cache.timetable.find(
-      (t) =>
-        t.dayOfWeek === slot.dayOfWeek &&
-        t.periodNumber === slot.periodNumber &&
-        t.teacherId === slot.teacherId
-    );
+    const conflictCheck = this.checkTimetableConflict({
+      dayOfWeek: slot.dayOfWeek,
+      periodNumber: slot.periodNumber,
+      teacherId: slot.teacherId,
+      roomNumber: slot.roomNumber,
+      classId: slot.classId,
+      section: slot.section,
+    });
 
-    if (clash) {
-      return {
-        success: false,
-        error: `Teacher conflict: ${clash.teacherName} is already assigned to ${clash.className}-${clash.section} on ${clash.dayOfWeek} (Period ${clash.periodNumber}).`,
-      };
+    if (conflictCheck.hasConflict) {
+      return { success: false, error: conflictCheck.message };
     }
 
     const newSlot: TimetableSlot = {
       ...slot,
       id: `tt-${Date.now()}`,
+      academicSession: slot.academicSession || this.cache.settings.currentAcademicSession || '2026-2027',
     };
     this.cache.timetable.push(newSlot);
-    this.addAudit('TIMETABLE_SLOT_ADDED', 'TimetableSlot', newSlot.id, `Assigned ${slot.subjectName} to ${slot.className}-${slot.section}`);
+    this.addAudit('TIMETABLE_SLOT_ADDED', 'TimetableSlot', newSlot.id, `Scheduled ${slot.subjectName} for ${slot.className}-${slot.section} on ${slot.dayOfWeek} (P${slot.periodNumber})`);
     this.persist();
     return { success: true, slot: newSlot };
+  }
+
+  updateTimetableSlot(id: string, updates: Partial<TimetableSlot>): { success: boolean; error?: string; slot?: TimetableSlot } {
+    const idx = this.cache.timetable.findIndex((t) => t.id === id);
+    if (idx === -1) return { success: false, error: 'Timetable slot not found' };
+
+    const merged = { ...this.cache.timetable[idx], ...updates };
+
+    const conflictCheck = this.checkTimetableConflict({
+      id,
+      dayOfWeek: merged.dayOfWeek,
+      periodNumber: merged.periodNumber,
+      teacherId: merged.teacherId,
+      roomNumber: merged.roomNumber,
+      classId: merged.classId,
+      section: merged.section,
+    });
+
+    if (conflictCheck.hasConflict) {
+      return { success: false, error: conflictCheck.message };
+    }
+
+    this.cache.timetable[idx] = merged;
+    this.addAudit('TIMETABLE_SLOT_UPDATED', 'TimetableSlot', id, `Updated slot for ${merged.subjectName} (${merged.className}-${merged.section})`);
+    this.persist();
+    return { success: true, slot: merged };
+  }
+
+  deleteTimetableSlot(id: string): boolean {
+    const slot = this.cache.timetable.find((t) => t.id === id);
+    if (!slot) return false;
+
+    this.cache.timetable = this.cache.timetable.filter((t) => t.id !== id);
+    this.addAudit('TIMETABLE_SLOT_DELETED', 'TimetableSlot', id, `Removed slot for ${slot.subjectName} on ${slot.dayOfWeek}`);
+    this.persist();
+    return true;
+  }
+
+  moveTimetableSlot(slotId: string, targetDay: string, targetPeriod: number): { success: boolean; error?: string; slot?: TimetableSlot } {
+    return this.updateTimetableSlot(slotId, {
+      dayOfWeek: targetDay,
+      periodNumber: targetPeriod,
+    });
+  }
+
+  swapTimetableSlots(slotIdA: string, slotIdB: string): { success: boolean; error?: string } {
+    const slotA = this.cache.timetable.find((t) => t.id === slotIdA);
+    const slotB = this.cache.timetable.find((t) => t.id === slotIdB);
+    if (!slotA || !slotB) return { success: false, error: 'One or both slots not found' };
+
+    const dayA = slotA.dayOfWeek;
+    const periodA = slotA.periodNumber;
+    const dayB = slotB.dayOfWeek;
+    const periodB = slotB.periodNumber;
+
+    slotA.dayOfWeek = dayB;
+    slotA.periodNumber = periodB;
+    slotB.dayOfWeek = dayA;
+    slotB.periodNumber = periodA;
+
+    this.addAudit('TIMETABLE_SLOTS_SWAPPED', 'TimetableSlot', `${slotIdA}_${slotIdB}`, `Swapped slots between ${slotA.subjectName} and ${slotB.subjectName}`);
+    this.persist();
+    return { success: true };
   }
 
   // Attendance

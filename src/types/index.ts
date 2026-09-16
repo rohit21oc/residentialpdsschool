@@ -88,36 +88,68 @@ export interface SchoolSettings {
   website: string;
   registrationNumber: string;
   currentAcademicSession: string;
+  currentSession?: string;
+  schoolStartTime?: string;
+  schoolEndTime?: string;
+  timetableDays?: string[];
   schoolTiming: {
     startTime: string;
     endTime: string;
   };
   workingDays: string[];
-  gradingSystem: {
-    grade: string;
-    minPercentage: number;
-    maxPercentage: number;
-    description: string;
-  }[];
+  gradingSystem: GradeDefinition[];
+}
+
+export interface GradeDefinition {
+  id?: string;
+  grade: string;
+  minPercentage: number;
+  maxPercentage: number;
+  gradePoint: number;
+  status: 'PASS' | 'FAIL';
+  description: string;
+  academicSession?: string;
+}
+
+export interface AcademicSection {
+  id: string;
+  name: string; // e.g., "A", "B", "C"
+  maxCapacity: number; // default e.g. 40
+  classTeacherId?: string;
+  classTeacherName?: string;
+  roomNumber?: string;
+  status?: 'ACTIVE' | 'INACTIVE';
 }
 
 export interface AcademicClass {
   id: string;
   name: string; // e.g., "Class 1", "Class 10"
   numericOrder: number;
-  sections: string[]; // ['A', 'B', 'C']
+  sections: string[]; // ['A', 'B', 'C'] for backward compatibility
+  detailedSections?: AcademicSection[];
   classTeacherId?: string;
   classTeacherName?: string;
   classTeacher?: string;
   maxCapacity?: number;
+  status?: 'ACTIVE' | 'INACTIVE';
+  academicSession?: string;
+  description?: string;
 }
 
 export interface Subject {
   id: string;
   name: string;
   code: string;
-  type: 'CORE' | 'ELECTIVE' | 'ACTIVITY';
+  type: 'CORE' | 'ELECTIVE' | 'OPTIONAL' | 'ACTIVITY';
   classIds: string[];
+  maxMarks?: number;
+  passMarks?: number;
+  theoryMarks?: number;
+  practicalMarks?: number;
+  credits?: number;
+  status?: 'ACTIVE' | 'INACTIVE';
+  department?: string;
+  academicSession?: string;
 }
 
 export interface AttachedDocument {
@@ -253,6 +285,56 @@ export interface Student {
   lockoutUntil?: number;
 }
 
+export interface StaffLeave {
+  id: string;
+  staffId: string;
+  staffName: string;
+  employeeId: string;
+  leaveType: 'CASUAL' | 'SICK' | 'MATERNITY' | 'EARNED' | 'DUTY' | 'OTHER';
+  startDate: string;
+  endDate: string;
+  daysCount: number;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  appliedAt: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  remarks?: string;
+}
+
+export interface StaffPayrollRecord {
+  id: string;
+  staffId: string;
+  staffName: string;
+  employeeId: string;
+  month: string; // e.g. "August 2026", "2026-08"
+  year: number;
+  basicSalary: number;
+  allowances: {
+    hra?: number;
+    da?: number;
+    ta?: number;
+    special?: number;
+    other?: number;
+  };
+  deductions: {
+    pf?: number;
+    tds?: number;
+    insurance?: number;
+    leaveDeduction?: number;
+    other?: number;
+  };
+  totalAllowances: number;
+  totalDeductions: number;
+  netSalary: number;
+  paymentStatus: 'PAID' | 'PENDING' | 'PROCESSING';
+  paymentDate?: string;
+  paymentMethod?: 'BANK_TRANSFER' | 'CHEQUE' | 'UPI' | 'CASH';
+  transactionReference?: string;
+  salarySlipNumber?: string;
+  remarks?: string;
+}
+
 export interface TeacherStaff {
   id: string;
   employeeId: string; // PDS0001
@@ -265,6 +347,15 @@ export interface TeacherStaff {
   phone: string;
   email: string;
   address: string;
+  fatherName?: string;
+  motherName?: string;
+  bloodGroup?: string;
+  emergencyContact?: string;
+  city?: string;
+  state?: string;
+  pincode?: string;
+  previousSchool?: string;
+  employmentType?: 'PERMANENT' | 'PROBATION' | 'CONTRACT' | 'VISITING';
   qualification: string;
   experienceYears: number;
   joiningDate: string;
@@ -282,6 +373,8 @@ export interface TeacherStaff {
   bankAccountNo?: string;
   ifscCode?: string;
   status: 'ACTIVE' | 'ON_LEAVE' | 'RESIGNED';
+  leaves?: StaffLeave[];
+  payrollHistory?: StaffPayrollRecord[];
   // Portal login integration
   loginEnabled?: boolean;
   systemRole?: UserRole; // Role mapping for ERP authorization
@@ -293,12 +386,21 @@ export interface TeacherStaff {
   lockoutUntil?: number;
 }
 
+export interface TimetablePeriodConfig {
+  periodNumber: number;
+  name?: string;
+  startTime: string; // e.g. "08:00 AM"
+  endTime: string;   // e.g. "08:45 AM"
+  isBreak?: boolean;
+  breakType?: 'RECESS' | 'LUNCH' | 'ASSEMBLY';
+}
+
 export interface TimetableSlot {
   id: string;
   classId: string;
   className: string;
   section: string;
-  dayOfWeek: 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY';
+  dayOfWeek: 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY' | 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | string;
   periodNumber: number;
   startTime: string;
   endTime: string;
@@ -307,6 +409,7 @@ export interface TimetableSlot {
   teacherId: string;
   teacherName: string;
   roomNumber: string;
+  academicSession?: string;
 }
 
 export interface AttendanceRecord {
