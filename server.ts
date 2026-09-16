@@ -1960,6 +1960,23 @@ async function startServer() {
     res.status(201).json(newClass);
   });
 
+  app.put('/api/classes/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = classes.findIndex((c) => c.id === id);
+    if (idx !== -1) {
+      classes[idx] = { ...classes[idx], ...req.body };
+      return res.json(classes[idx]);
+    }
+    res.status(404).json({ error: 'Class not found' });
+  });
+
+  app.delete('/api/classes/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    classes = classes.filter((c) => c.id !== id);
+    timetable = timetable.filter((t) => t.classId !== id);
+    res.json({ success: true, message: `Class ${id} deleted` });
+  });
+
   app.get('/api/subjects', (req: Request, res: Response) => {
     res.json(subjects);
   });
@@ -1971,6 +1988,19 @@ async function startServer() {
     };
     subjects.push(newSub);
     res.status(201).json(newSub);
+  });
+
+  app.delete('/api/subjects/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    subjects = subjects.filter((s) => s.id !== id);
+    timetable = timetable.filter((t) => t.subjectId !== id);
+    res.json({ success: true, message: `Subject ${id} deleted` });
+  });
+
+  app.delete('/api/timetables/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    timetable = timetable.filter((t) => t.id !== id);
+    res.json({ success: true, message: `Timetable slot ${id} deleted` });
   });
 
   // Timetable with Conflict Prevention

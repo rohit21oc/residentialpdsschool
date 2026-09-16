@@ -1434,19 +1434,61 @@ class SchoolApiService {
     return updated;
   }
 
-  deleteClass(id: string): boolean {
+  deleteClass(id: string, options?: { reassignToClassId?: string; force?: boolean }): boolean {
     const target = this.cache.classes.find((c) => c.id === id);
     if (!target) return false;
 
-    const studentCount = this.cache.students.filter((s) => s.classId === id || s.className === target.name).length;
-    if (studentCount > 0) {
-      throw new Error(`Cannot delete ${target.name} because ${studentCount} students are currently enrolled.`);
+    const enrolledStudents = this.cache.students.filter((s) => s.classId === id || s.className === target.name);
+    if (enrolledStudents.length > 0) {
+      if (options?.reassignToClassId) {
+        const destClass = this.cache.classes.find((c) => c.id === options.reassignToClassId);
+        if (!destClass) {
+          throw new Error('Destination class for student reassignment not found.');
+        }
+        const defaultSec = (destClass.detailedSections && destClass.detailedSections[0]?.name) || destClass.sections[0] || 'A';
+        enrolledStudents.forEach((s) => {
+          s.classId = destClass.id;
+          s.className = destClass.name;
+          s.section = defaultSec;
+        });
+        this.addAudit('STUDENTS_REASSIGNED', 'AcademicClass', id, `Reassigned ${enrolledStudents.length} students from ${target.name} to ${destClass.name}`);
+      } else if (options?.force) {
+        enrolledStudents.forEach((s) => {
+          s.classId = '';
+          s.className = 'Unassigned';
+          s.section = '';
+        });
+        this.addAudit('STUDENTS_UNASSIGNED', 'AcademicClass', id, `Unassigned ${enrolledStudents.length} students from deleted class ${target.name}`);
+      } else {
+        throw new Error(`Cannot delete ${target.name} because ${enrolledStudents.length} students are currently enrolled. Please choose to reassign or unassign students.`);
+      }
     }
 
     this.cache.classes = this.cache.classes.filter((c) => c.id !== id);
     this.cache.timetable = this.cache.timetable.filter((t) => t.classId !== id);
+
+    // Clean up subject classIds
+    this.cache.subjects.forEach((sub) => {
+      if (sub.classIds && sub.classIds.includes(id)) {
+        sub.classIds = sub.classIds.filter((cid) => cid !== id);
+      }
+    });
+
+    // Clean up teacher assignedClasses
+    this.cache.staff.forEach((st) => {
+      if (st.assignedClasses && Array.isArray(st.assignedClasses)) {
+        st.assignedClasses = st.assignedClasses.filter((ac) => !ac.startsWith(target.name));
+      }
+    });
+
     this.addAudit('CLASS_DELETED', 'AcademicClass', id, `Deleted class ${target.name}`);
     this.persist();
+
+    // Async sync with server
+    try {
+      fetch(getApiUrl(`/api/classes/${id}`), { method: 'DELETE' }).catch(() => {});
+    } catch {}
+
     return true;
   }
 
@@ -1541,7 +1583,7 @@ class SchoolApiService {
     return cls;
   }
 
-  deleteSection(classId: string, sectionIdentifier: string): AcademicClass {
+  deleteSection(classId: string, sectionIdentifier: string, options?: { reassignToSection?: string; force?: boolean }): AcademicClass {
     const cls = this.cache.classes.find((c) => c.id === classId);
     if (!cls) throw new Error('Class not found');
 
@@ -1550,16 +1592,31 @@ class SchoolApiService {
     );
     if (!targetSec) throw new Error('Section not found');
 
-    const enrolled = this.cache.students.filter(
+    const enrolledStudents = this.cache.students.filter(
       (s) => (s.classId === classId || s.className === cls.name) && s.section.toUpperCase() === targetSec.name.toUpperCase()
-    ).length;
+    );
 
-    if (enrolled > 0) {
-      throw new Error(`Cannot delete Section ${targetSec.name} because ${enrolled} students are enrolled.`);
+    if (enrolledStudents.length > 0) {
+      if (options?.reassignToSection) {
+        enrolledStudents.forEach((s) => {
+          s.section = options.reassignToSection!;
+        });
+        this.addAudit('STUDENTS_REASSIGNED_SECTION', 'AcademicClass', classId, `Reassigned ${enrolledStudents.length} students from Section ${targetSec.name} to Section ${options.reassignToSection}`);
+      } else if (options?.force) {
+        enrolledStudents.forEach((s) => {
+          s.section = '';
+        });
+        this.addAudit('STUDENTS_UNASSIGNED_SECTION', 'AcademicClass', classId, `Unassigned section for ${enrolledStudents.length} students from Section ${targetSec.name}`);
+      } else {
+        throw new Error(`Cannot delete Section ${targetSec.name} because ${enrolledStudents.length} students are enrolled.`);
+      }
     }
 
     cls.detailedSections = (cls.detailedSections || []).filter((s) => s.id !== targetSec.id && s.name !== targetSec.name);
     cls.sections = cls.detailedSections.map((s) => s.name);
+
+    // Clean up timetable slots for this class and section
+    this.cache.timetable = this.cache.timetable.filter((t) => !(t.classId === classId && t.section === targetSec.name));
 
     this.addAudit('SECTION_DELETED', 'AcademicClass', classId, `Deleted section ${targetSec.name} from ${cls.name}`);
     this.persist();

@@ -13,6 +13,9 @@ import {
   UserCheck,
   DoorOpen,
   ShieldAlert,
+  Users,
+  ArrowRight,
+  AlertCircle,
 } from 'lucide-react';
 import {
   AcademicClass,
@@ -31,6 +34,7 @@ interface ClassModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSaved: (cls: AcademicClass) => void;
+  onDelete?: (cls: AcademicClass) => void;
   editingClass?: AcademicClass | null;
   currentSession: string;
 }
@@ -39,6 +43,7 @@ export const ClassModal: React.FC<ClassModalProps> = ({
   isOpen,
   onClose,
   onSaved,
+  onDelete,
   editingClass,
   currentSession,
 }) => {
@@ -244,20 +249,37 @@ export const ClassModal: React.FC<ClassModalProps> = ({
             />
           </div>
 
-          <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
-            >
-              {editingClass ? 'Update Class' : 'Create Class'}
-            </button>
+          <div className="pt-2 flex items-center justify-between gap-2.5 border-t border-slate-100">
+            {editingClass && onDelete ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onDelete(editingClass);
+                }}
+                className="px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 rounded-xl transition-colors flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Class</span>
+              </button>
+            ) : (
+              <div />
+            )}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
+              >
+                {editingClass ? 'Update Class' : 'Create Class'}
+              </button>
+            </div>
           </div>
         </form>
       </div>
@@ -884,6 +906,7 @@ export const TimetableSlotModal: React.FC<TimetableSlotModalProps> = ({
   const [conflictWarning, setConflictWarning] = useState<string | null>(null);
   const [conflictType, setConflictType] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
   const selectedClass = classes.find((c) => c.id === classId);
   const selectedPeriod = periods.find((p) => p.periodNumber === periodNumber) || periods[0];
@@ -1149,20 +1172,38 @@ export const TimetableSlotModal: React.FC<TimetableSlotModalProps> = ({
 
           <div className="pt-2 flex items-center justify-between border-t border-slate-100">
             {editingSlot && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm('Are you sure you want to remove this timetable slot?')) {
-                    api.deleteTimetableSlot(editingSlot.id);
-                    onSaved();
-                    onClose();
-                  }
-                }}
-                className="px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 rounded-xl transition-colors flex items-center gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete Slot</span>
-              </button>
+              isConfirmingDelete ? (
+                <div className="flex items-center gap-1.5 p-1 bg-red-50 border border-red-200 rounded-xl">
+                  <span className="text-[11px] font-bold text-red-700 pl-2">Remove slot?</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      api.deleteTimetableSlot(editingSlot.id);
+                      onSaved();
+                      onClose();
+                    }}
+                    className="px-2.5 py-1 text-xs font-bold bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
+                  >
+                    Yes, Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsConfirmingDelete(false)}
+                    className="px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200/60 rounded-lg transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsConfirmingDelete(true)}
+                  className="px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 rounded-xl transition-colors flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Slot</span>
+                </button>
+              )
             )}
             <div className="flex items-center gap-2.5 ml-auto">
               <button
@@ -1414,6 +1455,576 @@ export const PeriodConfigModal: React.FC<PeriodConfigModalProps> = ({
               className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
             >
               Save Schedule Configuration
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ==========================================
+// 6. DELETE CLASS MODAL (Safe In-App Confirmation)
+// ==========================================
+export interface DeleteClassModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onDeleted: () => void;
+  classToDelete: AcademicClass | null;
+  classes: AcademicClass[];
+  enrolledStudentsCount: number;
+}
+
+export const DeleteClassModal: React.FC<DeleteClassModalProps> = ({
+  isOpen,
+  onClose,
+  onDeleted,
+  classToDelete,
+  classes,
+  enrolledStudentsCount,
+}) => {
+  const [reassignAction, setReassignAction] = useState<'REASSIGN' | 'UNASSIGN'>('REASSIGN');
+  const otherClasses = classes.filter((c) => c.id !== classToDelete?.id);
+  const [targetClassId, setTargetClassId] = useState<string>('');
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (otherClasses.length > 0) {
+      setTargetClassId(otherClasses[0].id);
+      setReassignAction('REASSIGN');
+    } else {
+      setReassignAction('UNASSIGN');
+    }
+    setError(null);
+    setIsDeleting(false);
+  }, [classToDelete, isOpen, classes.length]);
+
+  if (!isOpen || !classToDelete) return null;
+
+  const handleConfirmDelete = async () => {
+    try {
+      setIsDeleting(true);
+      setError(null);
+
+      if (enrolledStudentsCount > 0) {
+        if (reassignAction === 'REASSIGN' && targetClassId) {
+          api.deleteClass(classToDelete.id, { reassignToClassId: targetClassId });
+        } else {
+          api.deleteClass(classToDelete.id, { force: true });
+        }
+      } else {
+        api.deleteClass(classToDelete.id);
+      }
+
+      setIsDeleting(false);
+      onDeleted();
+      onClose();
+    } catch (err: any) {
+      setIsDeleting(false);
+      setError(err?.message || 'Failed to delete class.');
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-fadeIn">
+        {/* Header */}
+        <div className="px-6 py-4 bg-red-50/80 border-b border-red-100 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-red-600 text-white rounded-xl shadow-xs">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Delete Academic Class</h3>
+              <p className="text-xs text-red-700 font-medium">Permanently remove {classToDelete.name}</p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            disabled={isDeleting}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Content */}
+        <div className="p-6 space-y-4">
+          {error && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {/* Class Summary Pill */}
+          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-slate-500 font-semibold">Target Class:</span>
+              <span className="text-xs font-bold text-slate-900 px-2 py-0.5 bg-white border border-slate-200 rounded-md">
+                {classToDelete.name}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-500">Configured Sections:</span>
+              <span className="font-semibold text-slate-800">
+                {classToDelete.sections?.join(', ') || 'None'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-500">Academic Session:</span>
+              <span className="font-mono text-slate-700">{classToDelete.academicSession || '2026-2027'}</span>
+            </div>
+            <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60">
+              <span className="text-slate-500 font-medium">Currently Enrolled:</span>
+              <span
+                className={`font-bold px-2 py-0.5 rounded-full text-[11px] ${
+                  enrolledStudentsCount > 0
+                    ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                    : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                }`}
+              >
+                {enrolledStudentsCount} Student{enrolledStudentsCount === 1 ? '' : 's'}
+              </span>
+            </div>
+          </div>
+
+          {/* Conditional Guidance */}
+          {enrolledStudentsCount === 0 ? (
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-800 text-xs leading-relaxed flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div>
+                <strong>Safe to delete:</strong> No students are currently enrolled in {classToDelete.name}. Deleting will remove this class, its sections, and associated timetable configurations cleanly.
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-bold">Active Students Enrolled ({enrolledStudentsCount})</p>
+                  <p className="text-[11px] leading-relaxed text-amber-800">
+                    To safeguard student registration and records, choose how these students should be handled:
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {otherClasses.length > 0 && (
+                  <label
+                    className={`block p-3 rounded-xl border transition-all cursor-pointer ${
+                      reassignAction === 'REASSIGN'
+                        ? 'border-blue-500 bg-blue-50/50 shadow-xs'
+                        : 'border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        name="reassignChoice"
+                        checked={reassignAction === 'REASSIGN'}
+                        onChange={() => setReassignAction('REASSIGN')}
+                        className="text-blue-600 focus:ring-blue-500"
+                      />
+                      <span className="text-xs font-bold text-slate-800">
+                        Transfer students to another class
+                      </span>
+                    </div>
+
+                    {reassignAction === 'REASSIGN' && (
+                      <div className="mt-2.5 pl-6 space-y-1.5">
+                        <label className="text-[11px] font-semibold text-slate-600 block">
+                          Destination Class:
+                        </label>
+                        <select
+                          value={targetClassId}
+                          onChange={(e) => setTargetClassId(e.target.value)}
+                          className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        >
+                          {otherClasses.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name} ({c.sections?.join(', ') || 'Default'})
+                            </option>
+                          ))}
+                        </select>
+                        <p className="text-[10px] text-slate-500">
+                          Students will be transferred to Section A of the selected class.
+                        </p>
+                      </div>
+                    )}
+                  </label>
+                )}
+
+                <label
+                  className={`block p-3 rounded-xl border transition-all cursor-pointer ${
+                    reassignAction === 'UNASSIGN'
+                      ? 'border-red-500 bg-red-50/40 shadow-xs'
+                      : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="reassignChoice"
+                      checked={reassignAction === 'UNASSIGN'}
+                      onChange={() => setReassignAction('UNASSIGN')}
+                      className="text-red-600 focus:ring-red-500"
+                    />
+                    <span className="text-xs font-bold text-slate-800">
+                      Unassign students (Leave in School Registry)
+                    </span>
+                  </div>
+                  <p className="mt-1 pl-6 text-[11px] text-slate-500">
+                    Students will not be removed from the school, but their class will be marked as "Unassigned" until you place them in a new class.
+                  </p>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Action buttons */}
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isDeleting}
+              className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>{isDeleting ? 'Deleting...' : 'Permanently Delete Class'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ==========================================
+// 7. DELETE SECTION MODAL (Safe In-App Confirmation)
+// ==========================================
+export interface DeleteSectionModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onDeleted: () => void;
+  parentClass: AcademicClass | null;
+  sectionToDelete: AcademicSection | null;
+  enrolledStudentsCount: number;
+}
+
+export const DeleteSectionModal: React.FC<DeleteSectionModalProps> = ({
+  isOpen,
+  onClose,
+  onDeleted,
+  parentClass,
+  sectionToDelete,
+  enrolledStudentsCount,
+}) => {
+  const [reassignChoice, setReassignChoice] = useState<'REASSIGN' | 'UNASSIGN'>('REASSIGN');
+  const otherSections = (parentClass?.detailedSections || []).filter((s) => s.id !== sectionToDelete?.id && s.name !== sectionToDelete?.name);
+  const [targetSectionName, setTargetSectionName] = useState<string>('');
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (otherSections.length > 0) {
+      setTargetSectionName(otherSections[0].name);
+      setReassignChoice('REASSIGN');
+    } else {
+      setReassignChoice('UNASSIGN');
+    }
+    setError(null);
+    setIsDeleting(false);
+  }, [sectionToDelete, parentClass, isOpen]);
+
+  if (!isOpen || !parentClass || !sectionToDelete) return null;
+
+  const handleConfirmDelete = () => {
+    try {
+      setIsDeleting(true);
+      setError(null);
+
+      if (enrolledStudentsCount > 0) {
+        if (reassignChoice === 'REASSIGN' && targetSectionName) {
+          api.deleteSection(parentClass.id, sectionToDelete.id, { reassignToSection: targetSectionName });
+        } else {
+          api.deleteSection(parentClass.id, sectionToDelete.id, { force: true });
+        }
+      } else {
+        api.deleteSection(parentClass.id, sectionToDelete.id);
+      }
+
+      setIsDeleting(false);
+      onDeleted();
+      onClose();
+    } catch (err: any) {
+      setIsDeleting(false);
+      setError(err?.message || 'Failed to delete section.');
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-fadeIn">
+        <div className="px-6 py-4 bg-red-50/80 border-b border-red-100 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-red-600 text-white rounded-xl shadow-xs">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Delete Section</h3>
+              <p className="text-xs text-red-700 font-medium">
+                Remove Section {sectionToDelete.name} from {parentClass.name}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            disabled={isDeleting}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {error && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">Target Section:</span>
+              <span className="font-bold text-blue-900 px-2.5 py-0.5 bg-blue-100 rounded-md">
+                Section {sectionToDelete.name}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">Parent Class:</span>
+              <span className="font-semibold text-slate-800">{parentClass.name}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">Enrolled Students:</span>
+              <span className={`font-bold px-2 py-0.5 rounded-md ${enrolledStudentsCount > 0 ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800'}`}>
+                {enrolledStudentsCount} Student{enrolledStudentsCount === 1 ? '' : 's'}
+              </span>
+            </div>
+          </div>
+
+          {enrolledStudentsCount === 0 ? (
+            <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div>
+                No active students are assigned to Section {sectionToDelete.name}. This section and its timetable schedule will be cleanly removed.
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong>{enrolledStudentsCount} students are currently assigned to Section {sectionToDelete.name}.</strong>
+                  <p className="mt-1 text-[11px]">Select how to handle these students:</p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {otherSections.length > 0 && (
+                  <label
+                    className={`block p-3 rounded-xl border cursor-pointer ${
+                      reassignChoice === 'REASSIGN' ? 'border-blue-500 bg-blue-50/50' : 'border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="radio"
+                        name="secChoice"
+                        checked={reassignChoice === 'REASSIGN'}
+                        onChange={() => setReassignChoice('REASSIGN')}
+                        className="text-blue-600"
+                      />
+                      <span className="text-xs font-bold text-slate-800">
+                        Transfer students to another section
+                      </span>
+                    </div>
+                    {reassignChoice === 'REASSIGN' && (
+                      <div className="mt-2 pl-6">
+                        <select
+                          value={targetSectionName}
+                          onChange={(e) => setTargetSectionName(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-semibold"
+                        >
+                          {otherSections.map((s) => (
+                            <option key={s.id} value={s.name}>
+                              Section {s.name} (Room: {s.roomNumber || 'N/A'})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </label>
+                )}
+
+                <label
+                  className={`block p-3 rounded-xl border cursor-pointer ${
+                    reassignChoice === 'UNASSIGN' ? 'border-red-500 bg-red-50/40' : 'border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="secChoice"
+                      checked={reassignChoice === 'UNASSIGN'}
+                      onChange={() => setReassignChoice('UNASSIGN')}
+                      className="text-red-600"
+                    />
+                    <span className="text-xs font-bold text-slate-800">
+                      Unassign section for these students
+                    </span>
+                  </div>
+                </label>
+              </div>
+            </div>
+          )}
+
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isDeleting}
+              className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>{isDeleting ? 'Deleting...' : 'Delete Section'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ==========================================
+// 8. DELETE SUBJECT MODAL (Safe In-App Confirmation)
+// ==========================================
+export interface DeleteSubjectModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onDeleted: () => void;
+  subjectToDelete: Subject | null;
+}
+
+export const DeleteSubjectModal: React.FC<DeleteSubjectModalProps> = ({
+  isOpen,
+  onClose,
+  onDeleted,
+  subjectToDelete,
+}) => {
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!isOpen || !subjectToDelete) return null;
+
+  const handleConfirmDelete = () => {
+    try {
+      setIsDeleting(true);
+      setError(null);
+      api.deleteSubject(subjectToDelete.id);
+      setIsDeleting(false);
+      onDeleted();
+      onClose();
+    } catch (err: any) {
+      setIsDeleting(false);
+      setError(err?.message || 'Failed to delete subject.');
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-fadeIn">
+        <div className="px-6 py-4 bg-red-50/80 border-b border-red-100 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-red-600 text-white rounded-xl shadow-xs">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Delete Subject</h3>
+              <p className="text-xs text-red-700 font-medium">Remove from curriculum and schedule</p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            disabled={isDeleting}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          {error && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">Subject Name:</span>
+              <span className="font-bold text-slate-900">{subjectToDelete.name}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">Subject Code:</span>
+              <span className="font-mono font-bold text-blue-900">{subjectToDelete.code}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-slate-500">Type / Credits:</span>
+              <span className="font-semibold text-slate-700">{subjectToDelete.type} • {subjectToDelete.credits || 4} Credits</span>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Are you sure you want to delete <strong>{subjectToDelete.name} ({subjectToDelete.code})</strong>? Any timetable slots and syllabus entries associated with this subject will also be cleaned up.
+          </p>
+
+          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isDeleting}
+              className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>{isDeleting ? 'Deleting...' : 'Delete Subject'}</span>
             </button>
           </div>
         </div>

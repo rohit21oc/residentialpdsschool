@@ -22,6 +22,7 @@ import {
   Trash2,
   UserCheck,
   Users,
+  Download,
 } from 'lucide-react';
 import {
   AcademicClass,
@@ -38,6 +39,9 @@ import {
   SubjectModal,
   TimetableSlotModal,
   PeriodConfigModal,
+  DeleteClassModal,
+  DeleteSectionModal,
+  DeleteSubjectModal,
 } from '../academics/ClassSectionModals';
 import { GradingSystemModal } from '../academics/GradingSystemModal';
 
@@ -97,6 +101,21 @@ export const AcademicsView: React.FC = () => {
   const [isPeriodConfigOpen, setIsPeriodConfigOpen] = useState(false);
   const [isGradingModalOpen, setIsGradingModalOpen] = useState(false);
 
+  // Safe In-App Delete Modals
+  const [isDeleteClassModalOpen, setIsDeleteClassModalOpen] = useState(false);
+  const [classToDelete, setClassToDelete] = useState<AcademicClass | null>(null);
+
+  const [isDeleteSectionModalOpen, setIsDeleteSectionModalOpen] = useState(false);
+  const [sectionToDelete, setSectionToDelete] = useState<AcademicSection | null>(null);
+
+  const [isDeleteSubjectModalOpen, setIsDeleteSubjectModalOpen] = useState(false);
+  const [subjectToDelete, setSubjectToDelete] = useState<Subject | null>(null);
+
+  // Drag and Drop & Alerts for Timetable
+  const [draggedSlotId, setDraggedSlotId] = useState<string | null>(null);
+  const [dragOverCell, setDragOverCell] = useState<string | null>(null);
+  const [timetableFeedback, setTimetableFeedback] = useState<{ type: 'SUCCESS' | 'ERROR'; message: string } | null>(null);
+
   // Refresh all state from API
   const refreshData = () => {
     setClasses(api.getClasses());
@@ -120,22 +139,22 @@ export const AcademicsView: React.FC = () => {
     setIsClassModalOpen(true);
   };
 
-  const handleDeleteClass = (cls: AcademicClass) => {
-    const studentCount = students.filter((s) => s.classId === cls.id).length;
-    if (studentCount > 0) {
-      alert(`Cannot delete ${cls.name}: There are ${studentCount} students currently enrolled. Please reassign or transfer students first.`);
-      return;
-    }
-    if (window.confirm(`Are you sure you want to permanently delete ${cls.name} and all its sections?`)) {
-      api.deleteClass(cls.id);
-      refreshData();
-      if (selectedClassId === cls.id) {
-        const remaining = classes.filter((c) => c.id !== cls.id);
-        if (remaining.length > 0) {
-          setSelectedClassId(remaining[0].id);
-        }
+  const handleInitiateDeleteClass = (cls: AcademicClass) => {
+    setClassToDelete(cls);
+    setIsDeleteClassModalOpen(true);
+  };
+
+  const handleClassDeleted = () => {
+    refreshData();
+    const updated = api.getClasses();
+    if (selectedClassId === classToDelete?.id) {
+      if (updated.length > 0) {
+        setSelectedClassId(updated[0].id);
+      } else {
+        setSelectedClassId('');
       }
     }
+    setClassToDelete(null);
   };
 
   const handleToggleClassStatus = (cls: AcademicClass) => {
@@ -157,19 +176,14 @@ export const AcademicsView: React.FC = () => {
     setIsSectionModalOpen(true);
   };
 
-  const handleDeleteSection = (sec: AcademicSection) => {
-    if (!selectedClass) return;
-    const enrolledInSec = students.filter(
-      (s) => s.classId === selectedClass.id && s.section === sec.name
-    ).length;
-    if (enrolledInSec > 0) {
-      alert(`Cannot delete Section ${sec.name}: ${enrolledInSec} active students are assigned to this section.`);
-      return;
-    }
-    if (window.confirm(`Delete Section ${sec.name} from ${selectedClass.name}?`)) {
-      api.deleteSection(selectedClass.id, sec.id);
-      refreshData();
-    }
+  const handleInitiateDeleteSection = (sec: AcademicSection) => {
+    setSectionToDelete(sec);
+    setIsDeleteSectionModalOpen(true);
+  };
+
+  const handleSectionDeleted = () => {
+    refreshData();
+    setSectionToDelete(null);
   };
 
   // ----------------------------------------------------
@@ -185,11 +199,14 @@ export const AcademicsView: React.FC = () => {
     setIsSubjectModalOpen(true);
   };
 
-  const handleDeleteSubject = (sub: Subject) => {
-    if (window.confirm(`Delete subject "${sub.name}" (${sub.code}) from curriculum?`)) {
-      api.deleteSubject(sub.id);
-      refreshData();
-    }
+  const handleInitiateDeleteSubject = (sub: Subject) => {
+    setSubjectToDelete(sub);
+    setIsDeleteSubjectModalOpen(true);
+  };
+
+  const handleSubjectDeleted = () => {
+    refreshData();
+    setSubjectToDelete(null);
   };
 
   // ----------------------------------------------------
@@ -215,6 +232,98 @@ export const AcademicsView: React.FC = () => {
   // Print Timetable Helper
   const handlePrintTimetable = () => {
     window.print();
+  };
+
+  // Export Timetable to CSV
+  const handleExportTimetableCSV = () => {
+    const slotsToExport = activeTimetableGrid;
+    if (slotsToExport.length === 0) {
+      alert('No timetable slots available to export for the selected filter.');
+      return;
+    }
+
+    const headers = ['Day', 'Period', 'Start Time', 'End Time', 'Subject', 'Teacher', 'Room', 'Class', 'Section', 'Session'];
+    const rows = slotsToExport.map((slot) => [
+      `"${slot.dayOfWeek}"`,
+      `"${slot.periodNumber}"`,
+      `"${slot.startTime}"`,
+      `"${slot.endTime}"`,
+      `"${slot.subjectName}"`,
+      `"${slot.teacherName}"`,
+      `"${slot.roomNumber || ''}"`,
+      `"${slot.className}"`,
+      `"${slot.section}"`,
+      `"${slot.academicSession || selectedSession}"`,
+    ]);
+
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    const filename =
+      timetableMode === 'CLASS'
+        ? `Timetable_Grade_${classes.find((c) => c.id === ttClassId)?.name || 'Class'}_Sec_${ttSection}_${selectedSession}.csv`
+        : `Timetable_Faculty_${staff.find((s) => s.id === ttTeacherId)?.name || 'Teacher'}_${selectedSession}.csv`;
+    link.setAttribute('download', filename.replace(/\s+/g, '_'));
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  // Drag and drop timetable slot swap/move
+  const handleSlotDrop = (targetDay: string, targetPeriod: number, existingSlotInCell?: TimetableSlot) => {
+    if (!draggedSlotId) return;
+
+    // Dropping on identical slot
+    if (existingSlotInCell && existingSlotInCell.id === draggedSlotId) {
+      setDraggedSlotId(null);
+      setDragOverCell(null);
+      return;
+    }
+
+    const draggedSlot = timetableSlots.find((s) => s.id === draggedSlotId);
+    if (!draggedSlot) {
+      setDraggedSlotId(null);
+      setDragOverCell(null);
+      return;
+    }
+
+    if (existingSlotInCell) {
+      // SWAP SLOTS
+      const res = api.swapTimetableSlots(draggedSlotId, existingSlotInCell.id);
+      if (res.success) {
+        refreshData();
+        setTimetableFeedback({
+          type: 'SUCCESS',
+          message: `Swapped "${draggedSlot.subjectName}" with "${existingSlotInCell.subjectName}" successfully.`,
+        });
+        setTimeout(() => setTimetableFeedback(null), 4000);
+      } else {
+        setTimetableFeedback({
+          type: 'ERROR',
+          message: res.error || 'Failed to swap timetable slots due to a clash.',
+        });
+      }
+    } else {
+      // MOVE TO EMPTY CELL
+      const res = api.moveTimetableSlot(draggedSlotId, targetDay, targetPeriod);
+      if (res.success) {
+        refreshData();
+        setTimetableFeedback({
+          type: 'SUCCESS',
+          message: `Moved "${draggedSlot.subjectName}" to ${targetDay} (Period ${targetPeriod}) successfully.`,
+        });
+        setTimeout(() => setTimetableFeedback(null), 4000);
+      } else {
+        setTimetableFeedback({
+          type: 'ERROR',
+          message: res.error || 'Cannot move slot: clash detected.',
+        });
+      }
+    }
+
+    setDraggedSlotId(null);
+    setDragOverCell(null);
   };
 
   // Calculate enrolled metrics for current class
@@ -399,14 +508,27 @@ export const AcademicsView: React.FC = () => {
                       </p>
                     </div>
 
-                    <div className="text-right">
-                      <div className="text-xs font-bold text-slate-900">
-                        {count}{' '}
-                        <span className="text-[10px] text-slate-400 font-normal">
-                          / {totalCap || cls.maxCapacity * cls.sections.length}
-                        </span>
+                    <div className="flex items-center gap-2">
+                      <div className="text-right">
+                        <div className="text-xs font-bold text-slate-900">
+                          {count}{' '}
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            / {totalCap || cls.maxCapacity * cls.sections.length}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-blue-700 font-semibold">Enrolled</span>
                       </div>
-                      <span className="text-[10px] text-blue-700 font-semibold">Enrolled</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleInitiateDeleteClass(cls);
+                        }}
+                        className="p-1.5 text-slate-300 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        title={`Delete ${cls.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 );
@@ -462,11 +584,11 @@ export const AcademicsView: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDeleteClass(selectedClass)}
+                      onClick={() => handleInitiateDeleteClass(selectedClass)}
                       className="px-2.5 py-1.5 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete</span>
+                      <span>Delete Class</span>
                     </button>
                   </div>
                 </div>
@@ -552,7 +674,7 @@ export const AcademicsView: React.FC = () => {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleDeleteSection(sec)}
+                                onClick={() => handleInitiateDeleteSection(sec)}
                                 className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors"
                                 title="Delete Section"
                               >
@@ -801,7 +923,7 @@ export const AcademicsView: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteSubject(sub)}
+                            onClick={() => handleInitiateDeleteSubject(sub)}
                             className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                             title="Delete Subject"
                           >
@@ -874,6 +996,17 @@ export const AcademicsView: React.FC = () => {
                 <span>Period Timings</span>
               </button>
 
+              {/* Export CSV button */}
+              <button
+                type="button"
+                onClick={handleExportTimetableCSV}
+                className="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                title="Download Timetable CSV"
+              >
+                <Download className="w-3.5 h-3.5 text-slate-500" />
+                <span>Export CSV</span>
+              </button>
+
               {/* Print timetable */}
               <button
                 type="button"
@@ -899,6 +1032,33 @@ export const AcademicsView: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {/* Conflict / Success Alert Banner */}
+          {timetableFeedback && (
+            <div
+              className={`p-3.5 rounded-xl text-xs flex items-center justify-between gap-2 transition-all ${
+                timetableFeedback.type === 'SUCCESS'
+                  ? 'bg-emerald-50 border border-emerald-300 text-emerald-900 font-semibold'
+                  : 'bg-red-50 border border-red-300 text-red-900 font-semibold'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {timetableFeedback.type === 'SUCCESS' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                )}
+                <span>{timetableFeedback.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTimetableFeedback(null)}
+                className="text-slate-400 hover:text-slate-600 text-xs px-2 py-0.5 rounded"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
           {/* Filtering Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs">
@@ -1009,15 +1169,50 @@ export const AcademicsView: React.FC = () => {
                         const slot = activeTimetableGrid.find(
                           (s) => s.dayOfWeek === day && s.periodNumber === p.periodNumber
                         );
+                        const cellKey = `${day}-${p.periodNumber}`;
+                        const isCellDragOver = dragOverCell === cellKey;
 
                         return (
                           <td
                             key={p.periodNumber}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              e.dataTransfer.dropEffect = 'move';
+                              if (dragOverCell !== cellKey) setDragOverCell(cellKey);
+                            }}
+                            onDragLeave={() => {
+                              if (dragOverCell === cellKey) setDragOverCell(null);
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              handleSlotDrop(day, p.periodNumber, slot);
+                            }}
                             onClick={() => (slot ? handleEditSlot(slot) : handleAddSlotAt(day, p.periodNumber))}
-                            className="p-2 border-r border-slate-200 last:border-r-0 cursor-pointer transition-colors hover:bg-blue-50/40 relative group"
+                            className={`p-2 border-r border-slate-200 last:border-r-0 cursor-pointer transition-all relative group ${
+                              isCellDragOver
+                                ? 'bg-blue-100/70 ring-2 ring-inset ring-blue-500'
+                                : 'hover:bg-blue-50/40'
+                            }`}
                           >
                             {slot ? (
-                              <div className="p-2.5 rounded-xl bg-blue-50/80 border border-blue-200/90 text-left shadow-2xs space-y-1">
+                              <div
+                                draggable={true}
+                                onDragStart={(e) => {
+                                  e.stopPropagation();
+                                  setDraggedSlotId(slot.id);
+                                  e.dataTransfer.setData('text/plain', slot.id);
+                                  e.dataTransfer.effectAllowed = 'move';
+                                }}
+                                onDragEnd={() => {
+                                  setDraggedSlotId(null);
+                                  setDragOverCell(null);
+                                }}
+                                className={`p-2.5 rounded-xl border text-left shadow-2xs space-y-1 transition-all select-none ${
+                                  draggedSlotId === slot.id
+                                    ? 'opacity-40 border-blue-400 bg-blue-100/50 scale-95 cursor-grabbing'
+                                    : 'bg-blue-50/80 border-blue-200/90 hover:border-blue-400 hover:shadow-xs cursor-grab'
+                                }`}
+                              >
                                 <div className="flex items-center justify-between">
                                   <span className="font-bold text-blue-950 text-xs truncate block">
                                     {slot.subjectName}
@@ -1122,6 +1317,7 @@ export const AcademicsView: React.FC = () => {
         isOpen={isClassModalOpen}
         onClose={() => setIsClassModalOpen(false)}
         onSaved={() => refreshData()}
+        onDelete={handleInitiateDeleteClass}
         editingClass={editingClass}
         currentSession={selectedSession}
       />
@@ -1175,6 +1371,53 @@ export const AcademicsView: React.FC = () => {
         isOpen={isGradingModalOpen}
         onClose={() => setIsGradingModalOpen(false)}
         onSaved={() => refreshData()}
+      />
+
+      {/* Safe In-App Deletion Modals */}
+      <DeleteClassModal
+        isOpen={isDeleteClassModalOpen}
+        onClose={() => {
+          setIsDeleteClassModalOpen(false);
+          setClassToDelete(null);
+        }}
+        onDeleted={handleClassDeleted}
+        classToDelete={classToDelete}
+        classes={classes}
+        enrolledStudentsCount={
+          classToDelete
+            ? students.filter((s) => s.classId === classToDelete.id).length
+            : 0
+        }
+      />
+
+      <DeleteSectionModal
+        isOpen={isDeleteSectionModalOpen}
+        onClose={() => {
+          setIsDeleteSectionModalOpen(false);
+          setSectionToDelete(null);
+        }}
+        onDeleted={handleSectionDeleted}
+        parentClass={selectedClass}
+        sectionToDelete={sectionToDelete}
+        enrolledStudentsCount={
+          selectedClass && sectionToDelete
+            ? students.filter(
+                (s) =>
+                  s.classId === selectedClass.id &&
+                  s.section === sectionToDelete.name
+              ).length
+            : 0
+        }
+      />
+
+      <DeleteSubjectModal
+        isOpen={isDeleteSubjectModalOpen}
+        onClose={() => {
+          setIsDeleteSubjectModalOpen(false);
+          setSubjectToDelete(null);
+        }}
+        onDeleted={handleSubjectDeleted}
+        subjectToDelete={subjectToDelete}
       />
     </div>
   );

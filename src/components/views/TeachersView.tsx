@@ -44,6 +44,8 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   const classes = api.getClasses();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDept, setSelectedDept] = useState('ALL');
+  const [selectedDesignation, setSelectedDesignation] = useState('ALL');
+  const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [selectedStaffForId, setSelectedStaffForId] = useState<TeacherStaff | null>(null);
   const [selectedStaffDetail, setSelectedStaffDetail] = useState<TeacherStaff | null>(null);
   const [isAddStaffOpen, setIsAddStaffOpen] = useState(false);
@@ -238,6 +240,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   };
 
   const departments = Array.from(new Set(staffList.map((s) => s.department)));
+  const designations = Array.from(new Set(staffList.map((s) => s.designation)));
 
   const formatSalary = (salary: any): string => {
     if (salary === null || salary === undefined) return '0';
@@ -246,17 +249,28 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     return Number(val).toLocaleString('en-IN');
   };
 
+  const activeStaffCount = staffList.filter((s) => s.status === 'ACTIVE').length;
+  const onLeaveStaffCount = staffList.filter((s) => s.status === 'ON_LEAVE').length;
+  const inactiveStaffCount = staffList.filter((s) => s.status === 'INACTIVE').length;
+
   const filteredStaff = staffList.filter((s) => {
+    const q = searchTerm.toLowerCase().trim();
     const matchesSearch =
-      s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.employeeId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.designation.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.department.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      s.phone.includes(searchTerm);
+      !q ||
+      s.name.toLowerCase().includes(q) ||
+      s.employeeId.toLowerCase().includes(q) ||
+      s.designation.toLowerCase().includes(q) ||
+      s.department.toLowerCase().includes(q) ||
+      s.phone.includes(q) ||
+      (s.qualification && s.qualification.toLowerCase().includes(q)) ||
+      (s.assignedSubjects && s.assignedSubjects.some((sub) => sub.toLowerCase().includes(q))) ||
+      (s.specializationSubjects && s.specializationSubjects.some((sub) => sub.toLowerCase().includes(q)));
 
     const matchesDept = selectedDept === 'ALL' || s.department === selectedDept;
+    const matchesDesig = selectedDesignation === 'ALL' || s.designation === selectedDesignation;
+    const matchesStatus = selectedStatus === 'ALL' || s.status === selectedStatus;
 
-    return matchesSearch && matchesDept;
+    return matchesSearch && matchesDept && matchesDesig && matchesStatus;
   });
 
   return (
@@ -264,14 +278,27 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <h2 className="text-lg font-bold text-slate-900">Faculty & Staff Directory</h2>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800">
-              {staffList.length} Employees
+              {staffList.length} Total
             </span>
+            <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+              {activeStaffCount} Active
+            </span>
+            {onLeaveStaffCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">
+                {onLeaveStaffCount} On Leave
+              </span>
+            )}
+            {inactiveStaffCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">
+                {inactiveStaffCount} Inactive
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Centralized staff database with PDS Employee IDs, qualification records, class teacher allocations, and biometric attendance.
+            Single-school faculty database with PDS Employee IDs, credentials, class teacher allocations, timetable loads, leaves, and salary slips.
           </p>
         </div>
 
@@ -282,7 +309,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
           <button
             type="button"
             onClick={() => setIsAddStaffOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition-colors"
           >
             <PlusCircle className="w-4 h-4" />
             <span>Add Staff / Faculty</span>
@@ -291,23 +318,23 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       </div>
 
       {/* Filter and Search */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row gap-3 text-xs">
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col md:flex-row gap-3 text-xs">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="Search by name, employee ID, designation..."
+            placeholder="Search by name, employee ID, phone, subject, or qualification..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
           />
         </div>
 
-        <div className="w-full sm:w-64">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
           <select
             value={selectedDept}
             onChange={(e) => setSelectedDept(e.target.value)}
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
+            className="px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white text-xs"
           >
             <option value="ALL">All Departments</option>
             {departments.map((dept) => (
@@ -315,6 +342,30 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 {dept}
               </option>
             ))}
+          </select>
+
+          <select
+            value={selectedDesignation}
+            onChange={(e) => setSelectedDesignation(e.target.value)}
+            className="px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white text-xs"
+          >
+            <option value="ALL">All Designations</option>
+            {designations.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedStatus}
+            onChange={(e) => setSelectedStatus(e.target.value)}
+            className="px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white text-xs"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="ACTIVE">ACTIVE</option>
+            <option value="ON_LEAVE">ON LEAVE</option>
+            <option value="INACTIVE">INACTIVE</option>
           </select>
         </div>
       </div>
