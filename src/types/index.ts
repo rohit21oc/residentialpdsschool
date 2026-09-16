@@ -215,6 +215,7 @@ export interface Student {
   secondaryEmergencyContact?: string;
   secondaryEmergencyName?: string;
   previousSchool?: string;
+  previousClassPassed?: 'Yes' | 'No' | string;
   previousClass?: string;
   previousMarks?: string;
   previousSession?: string;

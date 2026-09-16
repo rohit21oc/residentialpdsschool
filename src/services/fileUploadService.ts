@@ -44,17 +44,27 @@ class FileUploadService {
     const isPhotoOrLogo = folder.includes('photos') || folder.includes('logo');
 
     if (isPhotoOrLogo) {
-      const allowed = ['image/jpeg', 'image/png', 'image/webp'];
-      if (!allowed.includes(file.type.toLowerCase())) {
+      const allowedMimes = [
+        'image/jpeg',
+        'image/png',
+        'image/webp',
+        'image/jpg',
+        'image/pjpeg',
+        'image/x-png',
+      ];
+      const isAllowedMime = allowedMimes.includes(file.type.toLowerCase()) || file.type.startsWith('image/');
+      const isAllowedExt = !!file.name.match(/\.(jpe?g|png|webp|jfif|bmp)$/i);
+
+      if (!isAllowedMime && !isAllowedExt) {
         return {
           valid: false,
-          error: 'Please select a valid image file (JPG, PNG, or WEBP).',
+          error: 'Please select a valid image file (PNG, JPG, or WEBP).',
         };
       }
-      if (file.size > 5 * 1024 * 1024) {
+      if (file.size > 10 * 1024 * 1024) {
         return {
           valid: false,
-          error: 'Image file size exceeds the 5 MB limit. Please choose a smaller photo.',
+          error: 'Image file size exceeds the 10 MB limit. Please choose a smaller photo.',
         };
       }
     } else {

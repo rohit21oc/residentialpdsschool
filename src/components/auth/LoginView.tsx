@@ -132,13 +132,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
         return;
       }
       if (!cleanDob) {
-        setErrorMessage("Please enter your child's Date of Birth in DD-MM-YYYY format (e.g. 20-04-2015).");
+        setErrorMessage("Please enter your initial password (PDS123) or your child's Date of Birth (DD-MM-YYYY).");
         return;
       }
 
+      const isPdsPassword = cleanDob.toUpperCase() === 'PDS123';
       const dobRegex = /^(\d{1,2}[-/]\d{1,2}[-/]\d{4}|\d{4}[-/]\d{1,2}[-/]\d{1,2})$/;
-      if (!dobRegex.test(cleanDob)) {
-        setErrorMessage("Invalid child's Date of Birth format. Please enter as DD-MM-YYYY (e.g. 20-04-2015).");
+      if (!dobRegex.test(cleanDob) && !isPdsPassword) {
+        setErrorMessage("Invalid format. Please enter password PDS123 or child's Date of Birth as DD-MM-YYYY (e.g. 20-04-2015).");
         return;
       }
 

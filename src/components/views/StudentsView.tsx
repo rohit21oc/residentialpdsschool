@@ -335,9 +335,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                   {students.length} Total Enrolled
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Centralized registry with auto-generated 8-digit admission numbers, R2 cloud documents, and instant certificate issuance.
-              </p>
             </div>
           </div>
         </div>

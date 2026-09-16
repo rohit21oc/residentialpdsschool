@@ -56,9 +56,11 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
     uploadType === 'teacher-photo' ||
     uploadType === 'school-logo';
 
-  const defaultAccept = isPhotoOrLogo ? 'image/jpeg,image/png,image/webp' : '.pdf,.docx,.xlsx,.jpg,.png';
+  const defaultAccept = isPhotoOrLogo
+    ? 'image/jpeg,image/png,image/webp,image/jpg,.jpg,.jpeg,.png,.webp,image/*'
+    : '.pdf,.docx,.xlsx,.jpg,.png,application/pdf';
   const acceptedTypes = accept || defaultAccept;
-  const limitMB = maxSizeMB || (isPhotoOrLogo ? 5 : 25);
+  const limitMB = maxSizeMB || (isPhotoOrLogo ? 10 : 25);
 
   const mapFolder = (): StorageFolder => {
     switch (uploadType) {

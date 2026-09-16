@@ -766,13 +766,13 @@ class SchoolApiService {
         maxAdm = num;
       }
     });
-    const admissionNumber = String(maxAdm + 1);
+    const admissionNumber = data.admissionNumber || String(maxAdm + 1);
 
     // Generate registration number: PDS2026100001
     const currentClass = this.cache.classes.find((c) => c.id === data.classId || c.name === data.className);
     const classNum = currentClass ? String(currentClass.numericOrder).padStart(2, '0') : '10';
     const seq = String(this.cache.students.length + 1).padStart(4, '0');
-    const registrationNumber = `PDS2026${classNum}${seq}`;
+    const registrationNumber = data.registrationNumber || `PDS2026${classNum}${seq}`;
 
     // Unique class-wise roll number
     const enrolledInClass = this.cache.students.filter(
