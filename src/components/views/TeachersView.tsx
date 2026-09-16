@@ -313,7 +313,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   // MAIN VIEW: CLEAN HORIZONTAL ROW/TABLE DIRECTORY LAYOUT
   // =========================================================================
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-6 pb-12 w-full min-w-0">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 border border-slate-700 animate-in fade-in slide-in-from-bottom-3 duration-200">
@@ -497,9 +497,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       </div>
 
       {/* Clean Horizontal Table Layout */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden w-full min-w-0">
+        <div className="overflow-x-auto w-full min-w-0">
+          <table className="w-full min-w-[820px] text-left text-xs border-collapse">
             {/* Table Header */}
             <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-700 font-bold">
               <tr>

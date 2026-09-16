@@ -22,6 +22,7 @@ import { LoginView } from './components/auth/LoginView';
 import { PublicLandingPage } from './components/public/PublicLandingPage';
 import { PublicResultCheckPage } from './components/public/PublicResultCheckPage';
 import { MyProfileModal } from './components/modals/MyProfileModal';
+import { MyProfilePageView } from './components/views/MyProfilePageView';
 import { api } from './services/api';
 import { authService } from './services/authService';
 import { SchoolSettings, User } from './types';
@@ -34,6 +35,31 @@ export default function App() {
     authService.getStoredUser() ? 'portal' : 'website'
   );
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+
+  // Sidebar responsive state
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('portal_sidebar_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  const handleToggleSidebarCollapse = () => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('portal_sidebar_collapsed', String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleOpenProfile = () => {
+    setActiveModule('profile');
+    setIsMobileSidebarOpen(false);
+  };
 
   // Synchronize settings and student records with the persistent backend server
   React.useEffect(() => {
@@ -145,31 +171,40 @@ export default function App() {
   if (!effectiveUser) return null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100/70 text-slate-800 font-sans antialiased">
+    <div className="h-screen max-h-screen flex flex-col bg-slate-100/70 text-slate-800 font-sans antialiased overflow-hidden w-full">
       <Navbar
         user={effectiveUser}
         settings={settings}
         onOpenApiDocs={() => setActiveModule('api-docs')}
         onNavigate={(mod) => setActiveModule(mod)}
-        onOpenProfile={() => setIsProfileModalOpen(true)}
+        onOpenProfile={handleOpenProfile}
         onOpenSettings={() => setActiveModule('settings')}
         onGoToWebsite={() => setPublicView('website')}
         onLogout={handleLogout}
         onUpdateUser={(updated) => setCurrentUser(updated)}
+        onToggleMobileSidebar={() => setIsMobileSidebarOpen(true)}
+        isSidebarCollapsed={isSidebarCollapsed}
+        onToggleDesktopSidebar={handleToggleSidebarCollapse}
       />
 
       {/* Main Workspace with Sidebar & View Area */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden relative w-full">
         {/* Sidebar */}
         <Sidebar
           activeModule={activeModule}
           onSelectModule={(id) => setActiveModule(id)}
           userRole={effectiveUser.role}
+          user={effectiveUser}
+          onOpenProfile={handleOpenProfile}
+          isCollapsed={isSidebarCollapsed}
+          onToggleCollapse={handleToggleSidebarCollapse}
+          isMobileOpen={isMobileSidebarOpen}
+          onCloseMobile={() => setIsMobileSidebarOpen(false)}
         />
 
         {/* Dynamic Content Panel */}
-        <main className="flex-1 overflow-y-auto p-4 md:p-6 lg:p-8">
-          <div className="max-w-7xl mx-auto">
+        <main className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden p-3 sm:p-4 md:p-6 lg:p-8">
+          <div className="max-w-7xl mx-auto w-full min-w-0">
             {activeModule === 'dashboard' && (
               <DashboardView
                 user={effectiveUser}
@@ -222,6 +257,15 @@ export default function App() {
             )}
 
             {activeModule === 'api-docs' && <ApiDocsView />}
+
+            {activeModule === 'profile' && (
+              <MyProfilePageView
+                user={effectiveUser}
+                settings={settings}
+                onUpdateUser={(updated) => setCurrentUser(updated)}
+                onBackToDashboard={() => setActiveModule('dashboard')}
+              />
+            )}
           </div>
         </main>
       </div>

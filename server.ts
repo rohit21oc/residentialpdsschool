@@ -28,9 +28,24 @@ import {
 } from './src/data/mockDatabase.ts';
 import {
   AttendanceRecord,
+  StaffAttendanceRecord,
   AuditLog,
   Student,
   TeacherStaff,
+  AcademicClass,
+  Subject,
+  TimetableSlot,
+  TimetablePeriodConfig,
+  FeeStructure,
+  FeePayment,
+  Exam,
+  ExamMark,
+  Notice,
+  Homework,
+  Hostel,
+  HostelRoom,
+  TransportVehicle,
+  TransportRoute,
   R2FileMetadata,
   StudentStatus,
   User,
@@ -53,6 +68,7 @@ let fileMetadataStore: R2FileMetadata[] = [];
 const mockR2StorageBucket = new Map<string, { data: Buffer; contentType: string }>();
 
 let timetable = [...initialTimetable];
+let timetablePeriods: TimetablePeriodConfig[] = [];
 let attendance: AttendanceRecord[] = [
   {
     id: 'att-1',
@@ -421,15 +437,29 @@ async function startServer() {
   // Initialize persistent storage (local disk, MongoDB, Cloudflare R2)
   try {
     await persistentStorage.initialize();
-    const diskStudents = await persistentStorage.loadStudents();
-    if (Array.isArray(diskStudents) && diskStudents.length > 0) {
-      students = diskStudents;
-    }
-    const diskSettings = await persistentStorage.loadSchoolSettings();
-    if (diskSettings && diskSettings.schoolName) {
-      schoolSettings = diskSettings;
-    }
-    console.log(`[School ERP Server] Persistent storage ready. ${students.length} students loaded.`);
+    students = await persistentStorage.loadStudents();
+    schoolSettings = await persistentStorage.loadSchoolSettings();
+    staff = await persistentStorage.loadStaff();
+    classes = await persistentStorage.loadClasses();
+    subjects = await persistentStorage.loadSubjects();
+    timetable = await persistentStorage.loadTimetable();
+    timetablePeriods = await persistentStorage.loadTimetablePeriods();
+    attendance = await persistentStorage.loadAttendance();
+    staffAttendance = await persistentStorage.loadStaffAttendance();
+    feeStructures = await persistentStorage.loadFeeStructures();
+    feePayments = await persistentStorage.loadFeePayments();
+    exams = await persistentStorage.loadExams();
+    examMarks = await persistentStorage.loadExamMarks();
+    homework = await persistentStorage.loadHomework();
+    hostels = await persistentStorage.loadHostels();
+    hostelRooms = await persistentStorage.loadHostelRooms();
+    transportVehicles = await persistentStorage.loadVehicles();
+    transportRoutes = await persistentStorage.loadRoutes();
+    notices = await persistentStorage.loadNotices();
+    auditLogs = await persistentStorage.loadAuditLogs();
+    console.log(
+      `[School ERP Server] Persistent storage ready. Loaded ${students.length} students, ${staff.length} staff, ${classes.length} classes, ${subjects.length} subjects, ${timetable.length} timetable slots.`
+    );
   } catch (err) {
     console.error('[School ERP Server] Persistent storage initialization warning:', err);
   }
