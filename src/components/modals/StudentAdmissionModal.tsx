@@ -116,7 +116,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
     classId: classes[0]?.id || 'c-10',
     className: classes[0]?.name || 'Class 10',
     section: 'A',
-    academicSession: '2026-2027',
+    academicSession: api.getActiveAcademicSession()?.name || api.getSettings().currentAcademicSession || '2026-2027',
     admissionDate: new Date().toISOString().substring(0, 10),
     previousClassPassed: 'Yes',
     previousSchool: '',
@@ -1438,15 +1438,17 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="block font-bold text-slate-700 mb-1">Academic Session</label>
+                      <label className="block font-bold text-slate-700 mb-1">Academic Session *</label>
                       <select
                         value={formData.academicSession}
                         onChange={(e) => setFormData({ ...formData, academicSession: e.target.value })}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium text-slate-800"
                       >
-                        <option value="2026-2027">2026-2027 (Current)</option>
-                        <option value="2025-2026">2025-2026</option>
-                        <option value="2027-2028">2027-2028</option>
+                        {api.getAcademicSessions().map((s) => (
+                          <option key={s.id} value={s.name}>
+                            {s.name} {s.status === 'ACTIVE' ? '(Current Active)' : ''}
+                          </option>
+                        ))}
                       </select>
                     </div>
 

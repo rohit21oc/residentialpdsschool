@@ -53,6 +53,9 @@ import {
   AdminAccount,
   ParentAccount,
   StudyMaterial,
+  RealtimeEvent,
+  RealtimeEntityType,
+  RealtimeAction,
 } from './src/types/index.ts';
 import { r2StorageService } from './server/storage/R2StorageService.ts';
 import { mongoService } from './server/db/mongo.ts';
@@ -135,6 +138,75 @@ let transportRoutes = [...initialRoutes];
 let notices = [...initialNotices];
 let studyMaterials: StudyMaterial[] = [...initialStudyMaterials];
 let auditLogs: AuditLog[] = [...initialAuditLogs];
+
+// ==========================================
+// Central Live Data Synchronization (SSE + Polling Buffer)
+// ==========================================
+interface SseClient {
+  id: string;
+  res: Response;
+  userId?: string;
+  role?: string;
+  connectedAt: number;
+}
+
+const sseClients = new Map<string, SseClient>();
+const recentEventsBuffer: RealtimeEvent[] = [];
+
+export function broadcastRealtimeEvent(
+  entity: RealtimeEntityType,
+  action: RealtimeAction,
+  data?: any,
+  meta?: {
+    studentId?: string;
+    classId?: string;
+    section?: string;
+    targetRole?: string;
+    academicSession?: string;
+    description?: string;
+  }
+): RealtimeEvent {
+  const event: RealtimeEvent = {
+    id: `evt_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+    entity,
+    action,
+    data,
+    studentId: meta?.studentId,
+    classId: meta?.classId,
+    section: meta?.section,
+    targetRole: meta?.targetRole || 'ALL',
+    academicSession: meta?.academicSession || schoolSettings.currentAcademicSession,
+    timestamp: new Date().toISOString(),
+    description: meta?.description,
+  };
+
+  recentEventsBuffer.push(event);
+  if (recentEventsBuffer.length > 250) {
+    recentEventsBuffer.shift();
+  }
+
+  const payload = `data: ${JSON.stringify(event)}\n\n`;
+  for (const [clientId, client] of sseClients.entries()) {
+    try {
+      client.res.write(payload);
+    } catch {
+      sseClients.delete(clientId);
+    }
+  }
+
+  return event;
+}
+
+// Heartbeat interval to keep SSE connections alive across reverse proxies
+setInterval(() => {
+  for (const [clientId, client] of sseClients.entries()) {
+    try {
+      client.res.write(': heartbeat\n\n');
+    } catch {
+      sseClients.delete(clientId);
+    }
+  }
+}, 15000);
 
 // Standard BCrypt hash for default password 'admin123'
 const DEFAULT_PASSWORD_HASH = bcrypt.hashSync('admin123', 10);
@@ -504,6 +576,72 @@ async function startServer() {
       code: schoolSettings.schoolCode,
       academicSession: schoolSettings.currentAcademicSession,
       timestamp: new Date().toISOString(),
+    });
+  });
+
+  // ==========================================
+  // REAL-TIME SERVER-SENT EVENTS & POLLING API
+  // ==========================================
+  app.get('/api/realtime/events', (req: Request, res: Response) => {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      'Connection': 'keep-alive',
+      'X-Accel-Buffering': 'no',
+      'Access-Control-Allow-Origin': '*',
+    });
+
+    const clientId = `client_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const client: SseClient = {
+      id: clientId,
+      res,
+      userId: req.query.userId as string,
+      role: req.query.role as string,
+      connectedAt: Date.now(),
+    };
+
+    sseClients.set(clientId, client);
+
+    // Send initial handshake with server state and current academic session
+    const initEvent: RealtimeEvent = {
+      id: `init_${clientId}`,
+      entity: 'SETTINGS',
+      action: 'ACTIVATE',
+      data: {
+        connected: true,
+        clientId,
+        schoolName: schoolSettings.schoolName,
+        currentAcademicSession: schoolSettings.currentAcademicSession,
+        activeClients: sseClients.size,
+      },
+      academicSession: schoolSettings.currentAcademicSession,
+      timestamp: new Date().toISOString(),
+      description: 'Connected to School ERP Live Data Stream',
+    };
+    res.write(`data: ${JSON.stringify(initEvent)}\n\n`);
+
+    req.on('close', () => {
+      sseClients.delete(clientId);
+    });
+  });
+
+  // Fallback Polling & Missed Events Reconnect Endpoint
+  app.get('/api/realtime/poll', (req: Request, res: Response) => {
+    const since = req.query.since as string;
+    let events = recentEventsBuffer;
+    if (since) {
+      const sinceTime = new Date(since).getTime();
+      if (!isNaN(sinceTime)) {
+        events = recentEventsBuffer.filter((e) => new Date(e.timestamp).getTime() > sinceTime);
+      }
+    }
+
+    res.json({
+      success: true,
+      events,
+      currentTimestamp: new Date().toISOString(),
+      activeSession: schoolSettings.currentAcademicSession,
+      activeClients: sseClients.size,
     });
   });
 
@@ -1584,6 +1722,7 @@ async function startServer() {
       mongoService.saveSchoolSettings(schoolSettings).catch(() => {});
     }
     logAudit('Administrator', 'SUPER_ADMIN', 'SETTINGS_UPDATED', 'SchoolSettings', 'config', 'Updated school profile and academic configurations');
+    broadcastRealtimeEvent('SETTINGS', 'UPDATE', schoolSettings, { description: 'Updated school configurations' });
     res.json(schoolSettings);
   });
 
@@ -1652,6 +1791,7 @@ async function startServer() {
     schoolSettings.academicSessions.push(newSession as any);
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_CREATED', 'AcademicSession', newSession.id, `Created academic session ${newSession.name}`);
+    broadcastRealtimeEvent('SESSION', 'CREATE', newSession, { academicSession: newSession.name, description: `Created academic session ${newSession.name}` });
     res.json(newSession);
   });
 
@@ -1685,6 +1825,7 @@ async function startServer() {
     }
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_UPDATED', 'AcademicSession', id, `Updated academic session ${ses.name}`);
+    broadcastRealtimeEvent('SESSION', 'UPDATE', ses, { academicSession: ses.name, description: `Updated academic session ${ses.name}` });
     res.json(ses);
   });
 
@@ -1703,6 +1844,7 @@ async function startServer() {
     ses.updatedAt = new Date().toISOString();
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_ACTIVATED', 'AcademicSession', id, `Activated academic session ${ses.name}`);
+    broadcastRealtimeEvent('SESSION', 'ACTIVATE', ses, { academicSession: ses.name, description: `Activated academic session ${ses.name}` });
     res.json({ success: true, activeSession: ses });
   });
 
@@ -1722,6 +1864,7 @@ async function startServer() {
     schoolSettings.academicSessions = schoolSettings.academicSessions.filter((s: any) => s.id !== id);
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_DELETED', 'AcademicSession', id, `Deleted academic session ${ses.name}`);
+    broadcastRealtimeEvent('SESSION', 'DELETE', { id }, { description: `Deleted academic session ${ses.name}` });
     res.json({ success: true });
   });
 
@@ -1976,6 +2119,12 @@ async function startServer() {
       if (mongoService.isConnected()) {
         mongoService.updateStudent(students[existingIndex].id, students[existingIndex]).catch(() => {});
       }
+      broadcastRealtimeEvent('STUDENT', 'UPDATE', students[existingIndex], {
+        studentId: students[existingIndex].id,
+        classId: students[existingIndex].classId,
+        section: students[existingIndex].section,
+        description: `Updated student ${students[existingIndex].name}`,
+      });
       return res.status(200).json(students[existingIndex]);
     }
 
@@ -1999,6 +2148,12 @@ async function startServer() {
     mongoService.insertStudent(newStudent).catch(() => {});
 
     logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_ADMISSION', 'Student', newStudent.id, `Admitted ${newStudent.name} (Adm: ${newStudent.admissionNumber})`);
+    broadcastRealtimeEvent('STUDENT', 'CREATE', newStudent, {
+      studentId: newStudent.id,
+      classId: newStudent.classId,
+      section: newStudent.section,
+      description: `Admitted student ${newStudent.name} (Adm: ${newStudent.admissionNumber})`,
+    });
 
     res.status(201).json(newStudent);
   });
@@ -2031,6 +2186,12 @@ async function startServer() {
     mongoService.updateStudent(id, students[index]).catch(() => {});
 
     logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_UPDATE', 'Student', id, `Updated student record for ${students[index].name}`);
+    broadcastRealtimeEvent('STUDENT', 'UPDATE', students[index], {
+      studentId: id,
+      classId: students[index].classId,
+      section: students[index].section,
+      description: `Updated student record for ${students[index].name}`,
+    });
     res.json(students[index]);
   });
 
@@ -2050,6 +2211,12 @@ async function startServer() {
     mongoService.updateStudent(id, { status: status as StudentStatus }).catch(() => {});
 
     logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_STATUS_CHANGE', 'Student', id, `Changed status of ${students[index].name} to ${status}`);
+    broadcastRealtimeEvent('STUDENT', 'UPDATE', students[index], {
+      studentId: id,
+      classId: students[index].classId,
+      section: students[index].section,
+      description: `Changed status of ${students[index].name} to ${status}`,
+    });
     res.json(students[index]);
   });
 
@@ -2063,6 +2230,12 @@ async function startServer() {
       persistentStorage.saveStudentsToDisk(students);
       mongoService.deleteStudent(id).catch(() => {});
       logAudit('Administrator', 'SUPER_ADMIN', 'STUDENT_DELETE', 'Student', id, `Removed student ${student.name}`);
+      broadcastRealtimeEvent('STUDENT', 'DELETE', { id, studentName: student.name }, {
+        studentId: id,
+        classId: student.classId,
+        section: student.section,
+        description: `Removed student ${student.name}`,
+      });
     }
     res.json({ success: true, message: 'Student record deleted' });
   });
@@ -2088,6 +2261,7 @@ async function startServer() {
         }
       });
       persistentStorage.saveStudentsToDisk(students);
+      broadcastRealtimeEvent('STUDENT', 'UPDATE', { count: students.length }, { description: 'Batch students synchronized' });
     }
     res.json({ success: true, total: students.length });
   });
@@ -2116,6 +2290,7 @@ async function startServer() {
     staff.unshift(newStaff);
     persistentStorage.saveStaffToDisk(staff);
     logAudit('HR Officer', 'HR_STAFF', 'STAFF_ADDED', 'TeacherStaff', newStaff.id, `Added employee ${newStaff.name} with ID ${employeeId}`);
+    broadcastRealtimeEvent('TEACHER', 'CREATE', newStaff, { description: `Added employee ${newStaff.name}` });
     res.status(201).json(newStaff);
   });
 
@@ -2129,6 +2304,7 @@ async function startServer() {
     staff[index] = { ...staff[index], ...req.body };
     persistentStorage.saveStaffToDisk(staff);
     logAudit('HR Officer', 'HR_STAFF', 'STAFF_UPDATE', 'TeacherStaff', id, `Updated staff profile for ${staff[index].name}`);
+    broadcastRealtimeEvent('TEACHER', 'UPDATE', staff[index], { description: `Updated staff profile for ${staff[index].name}` });
     res.json(staff[index]);
   });
 
@@ -2139,6 +2315,7 @@ async function startServer() {
     persistentStorage.saveStaffToDisk(staff);
     if (target) {
       logAudit('HR Officer', 'HR_STAFF', 'STAFF_DELETE', 'TeacherStaff', id, `Removed staff member ${target.name}`);
+      broadcastRealtimeEvent('TEACHER', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
     }
     res.json({ success: true, message: 'Staff member removed' });
   });
@@ -2157,6 +2334,7 @@ async function startServer() {
     };
     classes.push(newClass);
     persistentStorage.saveClassesToDisk(classes);
+    broadcastRealtimeEvent('CLASS', 'CREATE', newClass, { classId: newClass.id, description: `Created class ${newClass.name}` });
     res.status(201).json(newClass);
   });
 
@@ -2166,6 +2344,7 @@ async function startServer() {
     if (idx !== -1) {
       classes[idx] = { ...classes[idx], ...req.body };
       persistentStorage.saveClassesToDisk(classes);
+      broadcastRealtimeEvent('CLASS', 'UPDATE', classes[idx], { classId: id, description: `Updated class ${classes[idx].name}` });
       return res.json(classes[idx]);
     }
     res.status(404).json({ error: 'Class not found' });
@@ -2173,10 +2352,13 @@ async function startServer() {
 
   app.delete('/api/classes/:id', (req: Request, res: Response) => {
     const { id } = req.params;
+    const targetClass = classes.find((c) => c.id === id);
     classes = classes.filter((c) => c.id !== id);
     timetable = timetable.filter((t) => t.classId !== id);
     persistentStorage.saveClassesToDisk(classes);
     persistentStorage.saveTimetableToDisk(timetable);
+    broadcastRealtimeEvent('CLASS', 'DELETE', { id }, { classId: id, description: `Deleted class ${targetClass?.name || id}` });
+    broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { classId: id });
     res.json({ success: true, message: `Class ${id} deleted` });
   });
 
@@ -2191,6 +2373,7 @@ async function startServer() {
     };
     subjects.push(newSub);
     persistentStorage.saveSubjectsToDisk(subjects);
+    broadcastRealtimeEvent('SUBJECT', 'CREATE', newSub, { description: `Added subject ${newSub.name}` });
     res.status(201).json(newSub);
   });
 
@@ -2200,6 +2383,7 @@ async function startServer() {
     if (idx !== -1) {
       subjects[idx] = { ...subjects[idx], ...req.body };
       persistentStorage.saveSubjectsToDisk(subjects);
+      broadcastRealtimeEvent('SUBJECT', 'UPDATE', subjects[idx], { description: `Updated subject ${subjects[idx].name}` });
       return res.json(subjects[idx]);
     }
     res.status(404).json({ error: 'Subject not found' });
@@ -2207,10 +2391,13 @@ async function startServer() {
 
   app.delete('/api/subjects/:id', (req: Request, res: Response) => {
     const { id } = req.params;
+    const targetSubject = subjects.find((s) => s.id === id);
     subjects = subjects.filter((s) => s.id !== id);
     timetable = timetable.filter((t) => t.subjectId !== id);
     persistentStorage.saveSubjectsToDisk(subjects);
     persistentStorage.saveTimetableToDisk(timetable);
+    broadcastRealtimeEvent('SUBJECT', 'DELETE', { id }, { description: `Deleted subject ${targetSubject?.name || id}` });
+    broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { subjectId: id });
     res.json({ success: true, message: `Subject ${id} deleted` });
   });
 
@@ -2224,6 +2411,7 @@ async function startServer() {
     if (Array.isArray(periods)) {
       timetablePeriods = periods;
       persistentStorage.saveTimetablePeriodsToDisk(timetablePeriods);
+      broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { periods: timetablePeriods }, { description: 'Updated timetable period settings' });
     }
     res.json({ success: true, periods: timetablePeriods });
   });
@@ -2264,6 +2452,11 @@ async function startServer() {
     };
     timetable.push(slot);
     persistentStorage.saveTimetableToDisk(timetable);
+    broadcastRealtimeEvent('TIMETABLE', 'CREATE', slot, {
+      classId: slot.classId,
+      section: slot.section,
+      description: `Scheduled ${slot.subjectName} for ${slot.className} (${slot.section}) on ${slot.dayOfWeek}`,
+    });
     res.status(201).json(slot);
   });
 
@@ -2273,6 +2466,11 @@ async function startServer() {
     if (idx !== -1) {
       timetable[idx] = { ...timetable[idx], ...req.body };
       persistentStorage.saveTimetableToDisk(timetable);
+      broadcastRealtimeEvent('TIMETABLE', 'UPDATE', timetable[idx], {
+        classId: timetable[idx].classId,
+        section: timetable[idx].section,
+        description: `Updated timetable slot for ${timetable[idx].subjectName}`,
+      });
       return res.json(timetable[idx]);
     }
     res.status(404).json({ error: 'Timetable slot not found' });
@@ -2280,8 +2478,14 @@ async function startServer() {
 
   app.delete('/api/timetables/:id', (req: Request, res: Response) => {
     const { id } = req.params;
+    const targetSlot = timetable.find((t) => t.id === id);
     timetable = timetable.filter((t) => t.id !== id);
     persistentStorage.saveTimetableToDisk(timetable);
+    broadcastRealtimeEvent('TIMETABLE', 'DELETE', { id }, {
+      classId: targetSlot?.classId,
+      section: targetSlot?.section,
+      description: `Deleted timetable slot`,
+    });
     res.json({ success: true, message: `Timetable slot ${id} deleted` });
   });
 
@@ -2297,6 +2501,11 @@ async function startServer() {
         timetable = slots;
       }
       persistentStorage.saveTimetableToDisk(timetable);
+      broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { classId, section, count: slots.length }, {
+        classId,
+        section,
+        description: `Updated timetable schedule for ${classId} (${section})`,
+      });
     }
     res.json({ success: true, count: timetable.length });
   });
@@ -2355,6 +2564,11 @@ async function startServer() {
     attendance.push(...newlyAdded);
     persistentStorage.saveAttendanceToDisk(attendance);
     logAudit('Class Teacher', 'TEACHER', 'ATTENDANCE_SAVED', 'Attendance', `${classId}-${section}-${date}`, `Recorded attendance for ${newlyAdded.length} students`);
+    broadcastRealtimeEvent('ATTENDANCE', 'CREATE', newlyAdded, {
+      classId,
+      section,
+      description: `Recorded attendance for ${newlyAdded.length} students on ${date}`,
+    });
     res.json({ success: true, count: newlyAdded.length, records: newlyAdded });
   });
 
@@ -2386,6 +2600,9 @@ async function startServer() {
     });
     staffAttendance.push(...newlyAdded);
     persistentStorage.saveStaffAttendanceToDisk(staffAttendance);
+    broadcastRealtimeEvent('STAFF_ATTENDANCE', 'CREATE', newlyAdded, {
+      description: `Recorded staff attendance for ${newlyAdded.length} staff on ${date}`,
+    });
     res.json({ success: true, count: newlyAdded.length, records: newlyAdded });
   });
 
@@ -2401,6 +2618,7 @@ async function startServer() {
     };
     feeStructures.push(newFee);
     persistentStorage.saveFeeStructuresToDisk(feeStructures);
+    broadcastRealtimeEvent('FEE_STRUCTURE', 'CREATE', newFee, { description: `Created fee structure ${newFee.name || newFee.id}` });
     res.status(201).json(newFee);
   });
 
@@ -2410,6 +2628,7 @@ async function startServer() {
     if (idx !== -1) {
       feeStructures[idx] = { ...feeStructures[idx], ...req.body };
       persistentStorage.saveFeeStructuresToDisk(feeStructures);
+      broadcastRealtimeEvent('FEE_STRUCTURE', 'UPDATE', feeStructures[idx], { description: `Updated fee structure ${feeStructures[idx].name || id}` });
       return res.json(feeStructures[idx]);
     }
     res.status(404).json({ error: 'Fee structure not found' });
@@ -2419,6 +2638,7 @@ async function startServer() {
     const { id } = req.params;
     feeStructures = feeStructures.filter((f) => f.id !== id);
     persistentStorage.saveFeeStructuresToDisk(feeStructures);
+    broadcastRealtimeEvent('FEE_STRUCTURE', 'DELETE', { id }, { description: `Deleted fee structure ${id}` });
     res.json({ success: true, message: `Fee structure ${id} deleted` });
   });
 
@@ -2469,6 +2689,12 @@ async function startServer() {
     feePayments.unshift(newPayment);
     persistentStorage.saveFeePaymentsToDisk(feePayments);
     logAudit('Vikram Sethi', 'ACCOUNTANT', 'FEE_PAYMENT_COLLECTED', 'FeePayment', receiptNumber, `Collected ₹${newPayment.amount} (${receiptNumber})`);
+    broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', newPayment, {
+      studentId: newPayment.studentId,
+      classId: newPayment.classId,
+      section: newPayment.section,
+      description: `Collected fee payment ₹${newPayment.amount} for ${newPayment.studentName}`,
+    });
     res.status(201).json(newPayment);
   });
 
@@ -2486,6 +2712,10 @@ async function startServer() {
     };
     exams.push(newExam);
     persistentStorage.saveExamsToDisk(exams);
+    broadcastRealtimeEvent('EXAM', 'CREATE', newExam, {
+      academicSession: newExam.academicSession,
+      description: `Scheduled exam ${newExam.title}`,
+    });
     res.status(201).json(newExam);
   });
 
@@ -2495,6 +2725,10 @@ async function startServer() {
     if (idx !== -1) {
       exams[idx] = { ...exams[idx], ...req.body };
       persistentStorage.saveExamsToDisk(exams);
+      broadcastRealtimeEvent('EXAM', 'UPDATE', exams[idx], {
+        academicSession: exams[idx].academicSession,
+        description: `Updated exam ${exams[idx].title}`,
+      });
       return res.json(exams[idx]);
     }
     res.status(404).json({ error: 'Exam not found' });
@@ -2502,10 +2736,13 @@ async function startServer() {
 
   app.delete('/api/exams/:id', (req: Request, res: Response) => {
     const { id } = req.params;
+    const targetExam = exams.find((e) => e.id === id);
     exams = exams.filter((e) => e.id !== id);
     examMarks = examMarks.filter((m) => m.examId !== id);
     persistentStorage.saveExamsToDisk(exams);
     persistentStorage.saveExamMarksToDisk(examMarks);
+    broadcastRealtimeEvent('EXAM', 'DELETE', { id }, { description: `Deleted exam ${targetExam?.title || id}` });
+    broadcastRealtimeEvent('EXAM_MARK', 'DELETE', { examId: id });
     res.json({ success: true, message: `Exam ${id} deleted` });
   });
 
@@ -2516,6 +2753,7 @@ async function startServer() {
       exam.isApprovedByPrincipal = true;
       persistentStorage.saveExamsToDisk(exams);
       logAudit('Dr. Rajeshwar Sharma', 'PRINCIPAL', 'EXAM_RESULTS_APPROVED', 'Exam', id, `Approved official results for ${exam.title}`);
+      broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Principal approved results for ${exam.title}` });
     }
     res.json(exam);
   });
@@ -2581,6 +2819,7 @@ async function startServer() {
 
     persistentStorage.saveExamMarksToDisk(examMarks);
     logAudit('Subject Teacher', 'TEACHER', 'MARKS_SUBMITTED', 'ExamMark', 'batch', `Recorded marks for ${(marksList || []).length} students`);
+    broadcastRealtimeEvent('EXAM_MARK', 'UPDATE', { count: (marksList || []).length }, { description: `Submitted marks for ${(marksList || []).length} students` });
     res.json({ success: true, count: (marksList || []).length });
   });
 
@@ -2602,6 +2841,11 @@ async function startServer() {
     };
     homework.unshift(hw);
     persistentStorage.saveHomeworkToDisk(homework);
+    broadcastRealtimeEvent('HOMEWORK', 'CREATE', hw, {
+      classId: hw.classId,
+      section: hw.section,
+      description: `Assigned homework for ${hw.className || hw.classId}: ${hw.title}`,
+    });
     res.status(201).json(hw);
   });
 
@@ -2611,6 +2855,11 @@ async function startServer() {
     if (idx !== -1) {
       homework[idx] = { ...homework[idx], ...req.body };
       persistentStorage.saveHomeworkToDisk(homework);
+      broadcastRealtimeEvent('HOMEWORK', 'UPDATE', homework[idx], {
+        classId: homework[idx].classId,
+        section: homework[idx].section,
+        description: `Updated homework: ${homework[idx].title}`,
+      });
       return res.json(homework[idx]);
     }
     res.status(404).json({ error: 'Homework not found' });
@@ -2618,8 +2867,14 @@ async function startServer() {
 
   app.delete('/api/homework/:id', (req: Request, res: Response) => {
     const { id } = req.params;
+    const targetHw = homework.find((h) => h.id === id);
     homework = homework.filter((h) => h.id !== id);
     persistentStorage.saveHomeworkToDisk(homework);
+    broadcastRealtimeEvent('HOMEWORK', 'DELETE', { id }, {
+      classId: targetHw?.classId,
+      section: targetHw?.section,
+      description: `Deleted homework ${targetHw?.title || id}`,
+    });
     res.json({ success: true, message: `Homework ${id} deleted` });
   });
 
@@ -2645,13 +2900,16 @@ async function startServer() {
     studyMaterials.unshift(material);
     persistentStorage.saveStudyMaterialsToDisk(studyMaterials);
     logAudit('Academics', 'TEACHER', 'STUDY_MATERIAL_ADDED', 'StudyMaterial', material.id, `Uploaded ${material.title}`);
+    broadcastRealtimeEvent('STUDY_MATERIAL', 'CREATE', material, { description: `Uploaded study material: ${material.title}` });
     res.status(201).json(material);
   });
 
   app.delete('/api/study-materials/:id', (req: Request, res: Response) => {
     const { id } = req.params;
+    const targetMat = studyMaterials.find((m) => m.id === id);
     studyMaterials = studyMaterials.filter((m) => m.id !== id);
     persistentStorage.saveStudyMaterialsToDisk(studyMaterials);
+    broadcastRealtimeEvent('STUDY_MATERIAL', 'DELETE', { id }, { description: `Deleted study material ${targetMat?.title || id}` });
     res.json({ success: true, message: `Study material ${id} deleted` });
   });
 
@@ -2689,6 +2947,16 @@ async function startServer() {
       persistentStorage.saveHostelRoomsToDisk(hostelRooms);
       persistentStorage.saveStudentsToDisk(students);
       logAudit('Col. Jagdish Narain', 'HOSTEL_WARDEN', 'HOSTEL_BED_ALLOCATED', 'HostelRoom', `${room.roomNumber}-${bedNumber}`, `Allocated to ${student.name}`);
+      broadcastRealtimeEvent('HOSTEL', 'UPDATE', { roomId, bedNumber, studentId }, {
+        studentId,
+        description: `Allocated bed ${bedNumber} in Room ${room.roomNumber} to ${student.name}`,
+      });
+      broadcastRealtimeEvent('STUDENT', 'UPDATE', student, {
+        studentId: student.id,
+        classId: student.classId,
+        section: student.section,
+        description: `Hostel room updated for ${student.name}`,
+      });
     }
 
     res.json({ success: true, room });
@@ -2707,6 +2975,16 @@ async function startServer() {
       student.transportStopName = stopName;
       persistentStorage.saveStudentsToDisk(students);
       logAudit('Harpreet Singh', 'TRANSPORT_MANAGER', 'TRANSPORT_ALLOCATED', 'TransportRoute', routeId, `Allocated ${student.name} to ${stopName}`);
+      broadcastRealtimeEvent('TRANSPORT', 'UPDATE', { studentId, routeId, stopName }, {
+        studentId,
+        description: `Allocated transport stop ${stopName} to ${student.name}`,
+      });
+      broadcastRealtimeEvent('STUDENT', 'UPDATE', student, {
+        studentId: student.id,
+        classId: student.classId,
+        section: student.section,
+        description: `Transport route updated for ${student.name}`,
+      });
     }
     res.json({ success: true, student });
   });
@@ -2726,6 +3004,7 @@ async function startServer() {
     notices.unshift(newNotice);
     persistentStorage.saveNoticesToDisk(notices);
     logAudit('Principal Secretariat', 'PRINCIPAL', 'NOTICE_PUBLISHED', 'Notice', newNotice.id, `Published notice: ${newNotice.title}`);
+    broadcastRealtimeEvent('NOTICE', 'CREATE', newNotice, { description: `Published notice: ${newNotice.title}` });
     res.status(201).json(newNotice);
   });
 
@@ -2735,6 +3014,7 @@ async function startServer() {
     if (idx !== -1) {
       notices[idx] = { ...notices[idx], ...req.body };
       persistentStorage.saveNoticesToDisk(notices);
+      broadcastRealtimeEvent('NOTICE', 'UPDATE', notices[idx], { description: `Updated notice: ${notices[idx].title}` });
       return res.json(notices[idx]);
     }
     res.status(404).json({ error: 'Notice not found' });
@@ -2742,8 +3022,10 @@ async function startServer() {
 
   app.delete('/api/notices/:id', (req: Request, res: Response) => {
     const { id } = req.params;
+    const targetNotice = notices.find((n) => n.id === id);
     notices = notices.filter((n) => n.id !== id);
     persistentStorage.saveNoticesToDisk(notices);
+    broadcastRealtimeEvent('NOTICE', 'DELETE', { id }, { description: `Deleted notice: ${targetNotice?.title || id}` });
     res.json({ success: true, message: `Notice ${id} deleted` });
   });
 
@@ -2844,6 +3126,7 @@ async function startServer() {
         `Deleted object ${cleanKey} from Cloudflare R2 & persistent storage`
       );
 
+      broadcastRealtimeEvent('DOCUMENT', 'DELETE', { fileKey: cleanKey }, { description: `Deleted file ${cleanKey}` });
       res.json({ success: true, message: 'File deleted from storage' });
     } catch (err: any) {
       res.status(500).json({ error: err.message || 'Failed to delete file from storage' });
@@ -2889,6 +3172,12 @@ async function startServer() {
         if (mongoService.isConnected()) {
           mongoService.updateStudent(associatedEntity.id, { photo: cleanKey, photoFileKey: cleanKey }).catch(() => {});
         }
+        broadcastRealtimeEvent('STUDENT', 'UPDATE', students[idx], {
+          studentId: students[idx].id,
+          classId: students[idx].classId,
+          section: students[idx].section,
+          description: `Updated photo for ${students[idx].name}`,
+        });
       }
     }
 
@@ -2899,6 +3188,7 @@ async function startServer() {
         staff[idx].photo = cleanKey;
         staff[idx].photoFileKey = cleanKey;
         persistentStorage.saveStaffToDisk(staff);
+        broadcastRealtimeEvent('TEACHER', 'UPDATE', staff[idx], { description: `Updated photo for ${staff[idx].name}` });
       }
     }
 
@@ -2917,6 +3207,12 @@ async function startServer() {
           fileKey: cleanKey,
         });
         persistentStorage.saveStudentsToDisk(students);
+        broadcastRealtimeEvent('STUDENT', 'UPDATE', students[idx], {
+          studentId: students[idx].id,
+          classId: students[idx].classId,
+          section: students[idx].section,
+          description: `Uploaded document for ${students[idx].name}`,
+        });
       }
     }
 
@@ -2935,6 +3231,7 @@ async function startServer() {
           fileKey: cleanKey,
         });
         persistentStorage.saveStaffToDisk(staff);
+        broadcastRealtimeEvent('TEACHER', 'UPDATE', staff[idx], { description: `Uploaded document for ${staff[idx].name}` });
       }
     }
 
@@ -2946,8 +3243,10 @@ async function startServer() {
       if (mongoService.isConnected()) {
         mongoService.saveSchoolSettings(schoolSettings).catch(() => {});
       }
+      broadcastRealtimeEvent('SETTINGS', 'UPDATE', schoolSettings, { description: 'Updated school logo' });
     }
 
+    broadcastRealtimeEvent('DOCUMENT', 'CREATE', record, { description: `Uploaded file ${record.originalFileName}` });
     res.json({ success: true, record });
   });
 

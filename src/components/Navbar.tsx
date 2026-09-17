@@ -18,6 +18,7 @@ import { SchoolSettings, User } from '../types';
 import { fileUploadService } from '../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../constants/schoolLogo';
 import { api } from '../services/api';
+import { useRealtimeStatus } from '../hooks/useRealtime';
 
 interface NavbarProps {
   user: User;
@@ -49,6 +50,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
+  const { isConnected, isPollingFallback, activeClients } = useRealtimeStatus();
 
   // Compute clean role-specific subtitle strictly for the logged-in user
   let identitySubtitle = user.role.replace(/_/g, ' ');
@@ -169,6 +171,37 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold border border-slate-200 shrink-0">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0"></span>
             <span className="whitespace-nowrap">Session {settings.currentAcademicSession}</span>
+          </div>
+
+          {/* Live Data Real-Time Sync Indicator */}
+          <div
+            id="navbar-live-sync-indicator"
+            className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border shrink-0 transition-colors"
+            style={{
+              backgroundColor: isConnected ? '#f0fdf4' : isPollingFallback ? '#fffbeb' : '#f8fafc',
+              borderColor: isConnected ? '#bbf7d0' : isPollingFallback ? '#fde68a' : '#e2e8f0',
+              color: isConnected ? '#15803d' : isPollingFallback ? '#b45309' : '#64748b',
+            }}
+            title={
+              isConnected
+                ? `Real-time Live Sync Active (${activeClients} connected client${activeClients > 1 ? 's' : ''})`
+                : isPollingFallback
+                ? 'Real-time fallback polling active'
+                : 'Connecting to live data stream...'
+            }
+          >
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                isConnected
+                  ? 'bg-emerald-500 animate-pulse'
+                  : isPollingFallback
+                  ? 'bg-amber-500 animate-pulse'
+                  : 'bg-slate-400'
+              }`}
+            />
+            <span className="whitespace-nowrap">
+              {isConnected ? 'Live Sync' : isPollingFallback ? 'Live (Poll)' : 'Connecting'}
+            </span>
           </div>
 
           {/* Quick Notifications */}

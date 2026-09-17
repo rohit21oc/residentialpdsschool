@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Notice, UserRole } from '../../types';
 import { api } from '../../services/api';
+import { useRealtimeListener } from '../../hooks/useRealtime';
 
 interface CommunicationViewProps {
   userRole: UserRole;
@@ -18,6 +19,11 @@ interface CommunicationViewProps {
 
 export const CommunicationView: React.FC<CommunicationViewProps> = ({ userRole }) => {
   const [notices, setNotices] = useState<Notice[]>(() => api.getNotices());
+
+  // Live real-time sync for notices & communications
+  useRealtimeListener(['NOTICE', 'SESSION'], () => {
+    setNotices([...api.getNotices()]);
+  });
 
   // Modal / composer state
   const [isComposerOpen, setIsComposerOpen] = useState(false);

@@ -42,6 +42,7 @@ import {
   User,
 } from '../../types';
 import { api } from '../../services/api';
+import { useRealtimeListener } from '../../hooks/useRealtime';
 
 interface DashboardViewProps {
   user: User;
@@ -74,6 +75,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   }, []);
 
+  const [realtimeRevision, setRealtimeRevision] = useState(0);
+
+  // Live real-time sync across the entire Dashboard
+  useRealtimeListener('ALL', () => {
+    setRealtimeRevision((prev) => prev + 1);
+    setLastSyncTime(
+      new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    );
+  });
+
   const handleManualSync = async () => {
     setSyncing(true);
     try {
@@ -89,16 +100,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   // Dynamic metrics & cached data from database
-  const metrics = useMemo(() => api.getDashboardMetrics(), [syncing]);
-  const students = useMemo(() => api.getStudents(), [syncing]);
-  const classes = useMemo(() => api.getClasses(), [syncing]);
-  const subjects = useMemo(() => api.getSubjects(), [syncing]);
-  const notices = useMemo(() => api.getNotices(), [syncing]);
-  const timetable = useMemo(() => api.getTimetable(), [syncing]);
-  const exams = useMemo(() => api.getExams(), [syncing]);
-  const feePayments = useMemo(() => api.getFeePayments(), [syncing]);
-  const staffList = useMemo(() => api.getStaff(), [syncing]);
-  const homeworkList = useMemo(() => api.getHomework(), [syncing]);
+  const metrics = useMemo(() => api.getDashboardMetrics(), [syncing, realtimeRevision]);
+  const students = useMemo(() => api.getStudents(), [syncing, realtimeRevision]);
+  const classes = useMemo(() => api.getClasses(), [syncing, realtimeRevision]);
+  const subjects = useMemo(() => api.getSubjects(), [syncing, realtimeRevision]);
+  const notices = useMemo(() => api.getNotices(), [syncing, realtimeRevision]);
+  const timetable = useMemo(() => api.getTimetable(), [syncing, realtimeRevision]);
+  const exams = useMemo(() => api.getExams(), [syncing, realtimeRevision]);
+  const feePayments = useMemo(() => api.getFeePayments(), [syncing, realtimeRevision]);
+  const staffList = useMemo(() => api.getStaff(), [syncing, realtimeRevision]);
+  const homeworkList = useMemo(() => api.getHomework(), [syncing, realtimeRevision]);
 
   const isParent = user.role === 'PARENT';
   const isStudent = user.role === 'STUDENT';

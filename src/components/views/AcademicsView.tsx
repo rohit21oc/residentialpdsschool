@@ -39,6 +39,7 @@ import {
 } from '../academics/ClassSectionModals';
 import { GradingSystemModal } from '../academics/GradingSystemModal';
 import { AcademicSessionsManager } from '../academics/AcademicSessionsManager';
+import { useRealtimeListener } from '../../hooks/useRealtime';
 
 export const AcademicsView: React.FC = () => {
   // Session State
@@ -115,7 +116,13 @@ export const AcademicsView: React.FC = () => {
     setSubjects(api.getSubjects());
     setStaff(api.getStaff());
     setStudents(api.getStudents());
+    setSessions(api.getAcademicSessions());
   };
+
+  // Real-time synchronization for Academics, Classes, Subjects, Sessions
+  useRealtimeListener(['CLASS', 'SUBJECT', 'TEACHER', 'STUDENT', 'SESSION', 'SETTINGS'], () => {
+    refreshData();
+  });
 
   // ----------------------------------------------------
   // Class CRUD Handlers

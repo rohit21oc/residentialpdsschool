@@ -41,6 +41,7 @@ import { fileUploadService } from '../../services/fileUploadService';
 import { StaffFullProfileView } from '../teachers/StaffFullProfileView';
 import { AddStaffPageView } from '../teachers/AddStaffPageView';
 import { EditStaffPageView } from '../teachers/EditStaffPageView';
+import { useRealtimeListener } from '../../hooks/useRealtime';
 
 interface TeachersViewProps {
   userRole: UserRole;
@@ -62,6 +63,16 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
   // Staff List State
   const [staffList, setStaffList] = useState<TeacherStaff[]>(() => api.getStaff());
+
+  // Real-time synchronization listener for Staff/Teachers
+  useRealtimeListener(['TEACHER', 'SESSION'], () => {
+    const updated = api.getStaff();
+    setStaffList([...updated]);
+    if (activeStaff) {
+      const fresh = updated.find((s) => s.id === activeStaff.id);
+      if (fresh) setActiveStaff(fresh);
+    }
+  });
 
   // Search & Filters State
   const [searchTerm, setSearchTerm] = useState('');
@@ -343,6 +354,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                 {inactiveCount} Other
               </span>
             )}
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-100 text-purple-800 border border-purple-200">
+              Session: {api.getActiveAcademicSession()?.name || settings.currentAcademicSession || 'Active'}
+            </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Official faculty and staff directory with employee IDs, timetable allocations, documents, and portal access.

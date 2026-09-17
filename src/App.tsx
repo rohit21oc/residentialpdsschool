@@ -25,6 +25,7 @@ import { MyProfileModal } from './components/modals/MyProfileModal';
 import { MyProfilePageView } from './components/views/MyProfilePageView';
 import { api } from './services/api';
 import { authService } from './services/authService';
+import { realtimeService } from './services/realtimeService';
 import { SchoolSettings, User } from './types';
 
 export default function App() {
@@ -61,11 +62,29 @@ export default function App() {
     setIsMobileSidebarOpen(false);
   };
 
-  // Synchronize settings and student records with the persistent backend server
+  // Synchronize settings and student records with backend server & start live real-time stream
   React.useEffect(() => {
     api.syncWithServer().then(({ settings: syncedSettings }) => {
       setSettings(syncedSettings);
     }).catch(() => {});
+
+    // Launch SSE real-time sync with automatic polling fallback
+    realtimeService.start();
+
+    const handleSessionOrSettingsChange = () => {
+      setSettings(api.getSettings());
+    };
+
+    window.addEventListener('academic-session-changed', handleSessionOrSettingsChange);
+    window.addEventListener('pradnya_entity_settings', handleSessionOrSettingsChange);
+    window.addEventListener('pradnya_entity_session', handleSessionOrSettingsChange);
+
+    return () => {
+      window.removeEventListener('academic-session-changed', handleSessionOrSettingsChange);
+      window.removeEventListener('pradnya_entity_settings', handleSessionOrSettingsChange);
+      window.removeEventListener('pradnya_entity_session', handleSessionOrSettingsChange);
+      realtimeService.stop();
+    };
   }, []);
 
   // Dynamically resolve effective user with latest student/staff photo

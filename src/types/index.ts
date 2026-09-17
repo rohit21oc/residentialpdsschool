@@ -479,6 +479,7 @@ export interface FeePayment {
   section: string;
   amount: number;
   feeType: string;
+  academicSession?: string;
   paymentMethod: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'ONLINE';
   transactionReference: string;
   paymentDate: string;
@@ -694,4 +695,6 @@ export interface StudyMaterial {
   uploadedAt: string;
   category: 'STUDY_MATERIAL' | 'HOMEWORK' | 'SYLLABUS' | 'CIRCULAR';
 }
+
+export * from './realtime';
 

@@ -5,7 +5,6 @@ import {
   initialFeePayments,
   initialFeeStructures,
   initialHomework,
-  Hostel,
   initialHostelRooms,
   initialHostels,
   initialNotices,
@@ -57,6 +56,9 @@ import {
   User,
   UserRole,
   AdminAccount,
+  RealtimeEvent,
+  RealtimeEntityType,
+  RealtimeAction,
 } from '../types';
 import { getApiUrl } from './apiConfig';
 
@@ -394,72 +396,49 @@ class SchoolApiService {
         };
       }
 
-      // 2. Students
+      // 2. Students (Server is source of truth - remove deleted, preserve uploaded photos)
       if (studentsRes.status === 'fulfilled' && studentsRes.value) {
         const stuData = studentsRes.value;
         const serverStudents: Student[] = Array.isArray(stuData) ? stuData : (stuData.data || []);
-        if (Array.isArray(serverStudents) && serverStudents.length > 0) {
-          const studentMap = new Map<string, Student>();
-          this.cache.students.forEach((s) => studentMap.set(s.id, s));
-          serverStudents.forEach((srv) => {
-            const existing = studentMap.get(srv.id);
+        if (Array.isArray(serverStudents)) {
+          const existingMap = new Map<string, Student>(this.cache.students.map((s) => [s.id, s]));
+          this.cache.students = serverStudents.map((srv) => {
+            const existing = existingMap.get(srv.id);
             const photoFileKey = srv.photoFileKey || existing?.photoFileKey;
             const photo = srv.photo || photoFileKey || existing?.photo;
-            const merged: Student = {
+            return {
               ...(existing || {}),
               ...srv,
               photo: photo && !photo.startsWith('blob:') ? photo : (photoFileKey || existing?.photo),
               photoFileKey: photoFileKey,
               documents: Array.isArray(srv.documents) && srv.documents.length > 0 ? srv.documents : (existing?.documents || []),
             };
-            studentMap.set(srv.id, merged);
           });
-          this.cache.students = Array.from(studentMap.values());
         }
       }
 
       // 3. Teachers / Staff
-      if (teachersRes.status === 'fulfilled' && Array.isArray(teachersRes.value) && teachersRes.value.length > 0) {
-        const staffMap = new Map<string, TeacherStaff>();
-        this.cache.staff.forEach((s) => staffMap.set(s.id, s));
-        teachersRes.value.forEach((srv: TeacherStaff) => {
-          const existing = staffMap.get(srv.id);
-          staffMap.set(srv.id, { ...(existing || {}), ...srv });
+      if (teachersRes.status === 'fulfilled' && Array.isArray(teachersRes.value)) {
+        const existingStaffMap = new Map<string, TeacherStaff>(this.cache.staff.map((s) => [s.id, s]));
+        this.cache.staff = teachersRes.value.map((srv: TeacherStaff) => {
+          const existing = existingStaffMap.get(srv.id);
+          return { ...(existing || {}), ...srv };
         });
-        this.cache.staff = Array.from(staffMap.values());
       }
 
       // 4. Classes
-      if (classesRes.status === 'fulfilled' && Array.isArray(classesRes.value) && classesRes.value.length > 0) {
-        const classMap = new Map<string, AcademicClass>();
-        this.cache.classes.forEach((c) => classMap.set(c.id, c));
-        classesRes.value.forEach((srv: AcademicClass) => {
-          const existing = classMap.get(srv.id);
-          classMap.set(srv.id, { ...(existing || {}), ...srv });
-        });
-        this.cache.classes = Array.from(classMap.values());
+      if (classesRes.status === 'fulfilled' && Array.isArray(classesRes.value)) {
+        this.cache.classes = classesRes.value;
       }
 
       // 5. Subjects
-      if (subjectsRes.status === 'fulfilled' && Array.isArray(subjectsRes.value) && subjectsRes.value.length > 0) {
-        const subMap = new Map<string, Subject>();
-        this.cache.subjects.forEach((s) => subMap.set(s.id, s));
-        subjectsRes.value.forEach((srv: Subject) => {
-          const existing = subMap.get(srv.id);
-          subMap.set(srv.id, { ...(existing || {}), ...srv });
-        });
-        this.cache.subjects = Array.from(subMap.values());
+      if (subjectsRes.status === 'fulfilled' && Array.isArray(subjectsRes.value)) {
+        this.cache.subjects = subjectsRes.value;
       }
 
       // 6. Timetable
-      if (timetableRes.status === 'fulfilled' && Array.isArray(timetableRes.value) && timetableRes.value.length > 0) {
-        const ttMap = new Map<string, TimetableSlot>();
-        this.cache.timetable.forEach((t) => ttMap.set(t.id, t));
-        timetableRes.value.forEach((srv: TimetableSlot) => {
-          const existing = ttMap.get(srv.id);
-          ttMap.set(srv.id, { ...(existing || {}), ...srv });
-        });
-        this.cache.timetable = Array.from(ttMap.values());
+      if (timetableRes.status === 'fulfilled' && Array.isArray(timetableRes.value)) {
+        this.cache.timetable = timetableRes.value;
       }
 
       // 7. Timetable periods
@@ -468,111 +447,66 @@ class SchoolApiService {
       }
 
       // 8. Attendance
-      if (attendanceRes.status === 'fulfilled' && Array.isArray(attendanceRes.value) && attendanceRes.value.length > 0) {
-        const attMap = new Map<string, AttendanceRecord>();
-        this.cache.attendance.forEach((a) => attMap.set(a.id, a));
-        attendanceRes.value.forEach((srv: AttendanceRecord) => {
-          attMap.set(srv.id, srv);
-        });
-        this.cache.attendance = Array.from(attMap.values());
+      if (attendanceRes.status === 'fulfilled' && Array.isArray(attendanceRes.value)) {
+        this.cache.attendance = attendanceRes.value;
       }
 
       // 9. Staff attendance
-      if (staffAttRes.status === 'fulfilled' && Array.isArray(staffAttRes.value) && staffAttRes.value.length > 0) {
-        const saMap = new Map<string, StaffAttendanceRecord>();
-        (this.cache.staffAttendance || []).forEach((sa) => saMap.set(sa.id, sa));
-        staffAttRes.value.forEach((srv: StaffAttendanceRecord) => {
-          saMap.set(srv.id, srv);
-        });
-        this.cache.staffAttendance = Array.from(saMap.values());
+      if (staffAttRes.status === 'fulfilled' && Array.isArray(staffAttRes.value)) {
+        this.cache.staffAttendance = staffAttRes.value;
       }
 
       // 10. Fee structures
-      if (feeStructRes.status === 'fulfilled' && Array.isArray(feeStructRes.value) && feeStructRes.value.length > 0) {
-        const fsMap = new Map<string, FeeStructure>();
-        this.cache.feeStructures.forEach((f) => fsMap.set(f.id, f));
-        feeStructRes.value.forEach((srv: FeeStructure) => {
-          fsMap.set(srv.id, { ...(fsMap.get(srv.id) || {}), ...srv });
-        });
-        this.cache.feeStructures = Array.from(fsMap.values());
+      if (feeStructRes.status === 'fulfilled' && Array.isArray(feeStructRes.value)) {
+        this.cache.feeStructures = feeStructRes.value;
       }
 
       // 11. Fee payments
-      if (feePayRes.status === 'fulfilled' && Array.isArray(feePayRes.value) && feePayRes.value.length > 0) {
-        const fpMap = new Map<string, FeePayment>();
-        this.cache.feePayments.forEach((f) => fpMap.set(f.id, f));
-        feePayRes.value.forEach((srv: FeePayment) => {
-          fpMap.set(srv.id, { ...(fpMap.get(srv.id) || {}), ...srv });
-        });
-        this.cache.feePayments = Array.from(fpMap.values());
+      if (feePayRes.status === 'fulfilled' && Array.isArray(feePayRes.value)) {
+        this.cache.feePayments = feePayRes.value;
       }
 
       // 12. Exams
-      if (examsRes.status === 'fulfilled' && Array.isArray(examsRes.value) && examsRes.value.length > 0) {
-        const exMap = new Map<string, Exam>();
-        this.cache.exams.forEach((e) => exMap.set(e.id, e));
-        examsRes.value.forEach((srv: Exam) => {
-          exMap.set(srv.id, { ...(exMap.get(srv.id) || {}), ...srv });
-        });
-        this.cache.exams = Array.from(exMap.values());
+      if (examsRes.status === 'fulfilled' && Array.isArray(examsRes.value)) {
+        this.cache.exams = examsRes.value;
       }
 
       // 13. Exam Marks
-      if (marksRes.status === 'fulfilled' && Array.isArray(marksRes.value) && marksRes.value.length > 0) {
-        const emMap = new Map<string, ExamMark>();
-        this.cache.examMarks.forEach((m) => emMap.set(m.id, m));
-        marksRes.value.forEach((srv: ExamMark) => {
-          emMap.set(srv.id, srv);
-        });
-        this.cache.examMarks = Array.from(emMap.values());
+      if (marksRes.status === 'fulfilled' && Array.isArray(marksRes.value)) {
+        this.cache.examMarks = marksRes.value;
       }
 
       // 14. Homework
-      if (hwRes.status === 'fulfilled' && Array.isArray(hwRes.value) && hwRes.value.length > 0) {
-        const hwMap = new Map<string, Homework>();
-        this.cache.homework.forEach((h) => hwMap.set(h.id, h));
-        hwRes.value.forEach((srv: Homework) => {
-          hwMap.set(srv.id, srv);
-        });
-        this.cache.homework = Array.from(hwMap.values());
+      if (hwRes.status === 'fulfilled' && Array.isArray(hwRes.value)) {
+        this.cache.homework = hwRes.value;
       }
 
       // 15. Notices
-      if (noticesRes.status === 'fulfilled' && Array.isArray(noticesRes.value) && noticesRes.value.length > 0) {
-        const ntMap = new Map<string, Notice>();
-        this.cache.notices.forEach((n) => ntMap.set(n.id, n));
-        noticesRes.value.forEach((srv: Notice) => {
-          ntMap.set(srv.id, srv);
-        });
-        this.cache.notices = Array.from(ntMap.values());
+      if (noticesRes.status === 'fulfilled' && Array.isArray(noticesRes.value)) {
+        this.cache.notices = noticesRes.value;
       }
 
       // 16. Study Materials
-      if (studyMatRes.status === 'fulfilled' && Array.isArray(studyMatRes.value) && studyMatRes.value.length > 0) {
-        const smMap = new Map<string, StudyMaterial>();
-        (this.cache.studyMaterials || []).forEach((m) => smMap.set(m.id, m));
-        studyMatRes.value.forEach((srv: StudyMaterial) => {
-          smMap.set(srv.id, srv);
-        });
-        this.cache.studyMaterials = Array.from(smMap.values());
+      if (studyMatRes.status === 'fulfilled' && Array.isArray(studyMatRes.value)) {
+        this.cache.studyMaterials = studyMatRes.value;
       }
 
       // 17. Hostels
       if (hostelsRes.status === 'fulfilled' && hostelsRes.value) {
-        if (Array.isArray(hostelsRes.value.hostels) && hostelsRes.value.hostels.length > 0) {
+        if (Array.isArray(hostelsRes.value.hostels)) {
           this.cache.hostels = hostelsRes.value.hostels;
         }
-        if (Array.isArray(hostelsRes.value.rooms) && hostelsRes.value.rooms.length > 0) {
+        if (Array.isArray(hostelsRes.value.rooms)) {
           this.cache.hostelRooms = hostelsRes.value.rooms;
         }
       }
 
       // 18. Transport
       if (transportRes.status === 'fulfilled' && transportRes.value) {
-        if (Array.isArray(transportRes.value.vehicles) && transportRes.value.vehicles.length > 0) {
+        if (Array.isArray(transportRes.value.vehicles)) {
           this.cache.vehicles = transportRes.value.vehicles;
         }
-        if (Array.isArray(transportRes.value.routes) && transportRes.value.routes.length > 0) {
+        if (Array.isArray(transportRes.value.routes)) {
           this.cache.routes = transportRes.value.routes;
         }
       }
@@ -595,6 +529,463 @@ class SchoolApiService {
       notices: this.cache.notices,
       studyMaterials: this.cache.studyMaterials,
     };
+  }
+
+  /**
+   * Granular Real-time Invalidation & Authoritative Fetch Methods
+   */
+  public async syncStudents(): Promise<Student[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/students?limit=2000'));
+      if (res.ok) {
+        const data = await res.json();
+        const serverStudents: Student[] = Array.isArray(data) ? data : (data.data || []);
+        if (Array.isArray(serverStudents)) {
+          const existingMap = new Map<string, Student>(this.cache.students.map((s) => [s.id, s]));
+          this.cache.students = serverStudents.map((srv) => {
+            const existing = existingMap.get(srv.id);
+            const photoFileKey = srv.photoFileKey || existing?.photoFileKey;
+            const photo = srv.photo || photoFileKey || existing?.photo;
+            return {
+              ...(existing || {}),
+              ...srv,
+              photo: photo && !photo.startsWith('blob:') ? photo : (photoFileKey || existing?.photo),
+              photoFileKey,
+              documents: Array.isArray(srv.documents) && srv.documents.length > 0 ? srv.documents : (existing?.documents || []),
+            };
+          });
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncStudents error:', err);
+    }
+    return this.cache.students;
+  }
+
+  public async syncStaff(): Promise<TeacherStaff[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/teachers'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          const existingMap = new Map<string, TeacherStaff>(this.cache.staff.map((s) => [s.id, s]));
+          this.cache.staff = data.map((srv) => ({ ...(existingMap.get(srv.id) || {}), ...srv }));
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncStaff error:', err);
+    }
+    return this.cache.staff;
+  }
+
+  public async syncClasses(): Promise<AcademicClass[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/classes'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          this.cache.classes = data;
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncClasses error:', err);
+    }
+    return this.cache.classes;
+  }
+
+  public async syncSubjects(): Promise<Subject[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/subjects'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          this.cache.subjects = data;
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncSubjects error:', err);
+    }
+    return this.cache.subjects;
+  }
+
+  public async syncTimetable(): Promise<TimetableSlot[]> {
+    try {
+      const [ttRes, periodsRes] = await Promise.allSettled([
+        fetch(getApiUrl('/api/timetables')).then((r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/timetables/periods')).then((r) => (r.ok ? r.json() : null)),
+      ]);
+      if (ttRes.status === 'fulfilled' && Array.isArray(ttRes.value)) {
+        this.cache.timetable = ttRes.value;
+      }
+      if (periodsRes.status === 'fulfilled' && Array.isArray(periodsRes.value)) {
+        this.cache.timetablePeriods = periodsRes.value;
+      }
+      this.persist();
+    } catch (err) {
+      console.warn('[RealtimeSync] syncTimetable error:', err);
+    }
+    return this.cache.timetable;
+  }
+
+  public async syncAttendance(): Promise<AttendanceRecord[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/attendance'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          this.cache.attendance = data;
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncAttendance error:', err);
+    }
+    return this.cache.attendance;
+  }
+
+  public async syncStaffAttendance(): Promise<StaffAttendanceRecord[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/staff-attendance'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          this.cache.staffAttendance = data;
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncStaffAttendance error:', err);
+    }
+    return this.cache.staffAttendance;
+  }
+
+  public async syncFees(): Promise<{ structures: FeeStructure[]; payments: FeePayment[] }> {
+    try {
+      const [structRes, payRes] = await Promise.allSettled([
+        fetch(getApiUrl('/api/fees/structures')).then((r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/fees/payments')).then((r) => (r.ok ? r.json() : null)),
+      ]);
+      if (structRes.status === 'fulfilled' && Array.isArray(structRes.value)) {
+        this.cache.feeStructures = structRes.value;
+      }
+      if (payRes.status === 'fulfilled' && Array.isArray(payRes.value)) {
+        this.cache.feePayments = payRes.value;
+      }
+      this.persist();
+    } catch (err) {
+      console.warn('[RealtimeSync] syncFees error:', err);
+    }
+    return { structures: this.cache.feeStructures, payments: this.cache.feePayments };
+  }
+
+  public async syncExams(): Promise<{ exams: Exam[]; marks: ExamMark[] }> {
+    try {
+      const [exRes, marksRes] = await Promise.allSettled([
+        fetch(getApiUrl('/api/exams')).then((r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/marks')).then((r) => (r.ok ? r.json() : null)),
+      ]);
+      if (exRes.status === 'fulfilled' && Array.isArray(exRes.value)) {
+        this.cache.exams = exRes.value;
+      }
+      if (marksRes.status === 'fulfilled' && Array.isArray(marksRes.value)) {
+        this.cache.examMarks = marksRes.value;
+      }
+      this.persist();
+    } catch (err) {
+      console.warn('[RealtimeSync] syncExams error:', err);
+    }
+    return { exams: this.cache.exams, marks: this.cache.examMarks };
+  }
+
+  public async syncHomework(): Promise<Homework[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/homework'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          this.cache.homework = data;
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncHomework error:', err);
+    }
+    return this.cache.homework;
+  }
+
+  public async syncNotices(): Promise<Notice[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/notices'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          this.cache.notices = data;
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncNotices error:', err);
+    }
+    return this.cache.notices;
+  }
+
+  public async syncStudyMaterials(): Promise<StudyMaterial[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/study-materials'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          this.cache.studyMaterials = data;
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncStudyMaterials error:', err);
+    }
+    return this.cache.studyMaterials;
+  }
+
+  public async syncHostel(): Promise<void> {
+    try {
+      const res = await fetch(getApiUrl('/api/hostels'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.hostels)) this.cache.hostels = data.hostels;
+        if (Array.isArray(data.rooms)) this.cache.hostelRooms = data.rooms;
+        this.persist();
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncHostel error:', err);
+    }
+  }
+
+  public async syncTransport(): Promise<void> {
+    try {
+      const res = await fetch(getApiUrl('/api/transport'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.vehicles)) this.cache.vehicles = data.vehicles;
+        if (Array.isArray(data.routes)) this.cache.routes = data.routes;
+        this.persist();
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncTransport error:', err);
+    }
+  }
+
+  public async syncSettings(): Promise<SchoolSettings> {
+    try {
+      const res = await fetch(getApiUrl('/api/settings'));
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.schoolName) {
+          const rawServerLogo = data.schoolLogo || data.logoFileKey || '';
+          const schoolLogo =
+            rawServerLogo && !rawServerLogo.includes('6d803721')
+              ? rawServerLogo
+              : this.cache.settings.schoolLogo || '';
+          this.cache.settings = {
+            ...this.cache.settings,
+            ...data,
+            schoolLogo,
+            logoFileKey: data.logoFileKey || schoolLogo,
+          };
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncSettings error:', err);
+    }
+    return this.cache.settings;
+  }
+
+  /**
+   * Application-wide Live Real-time Event Handler
+   * Applies immediate state updates to memory cache, triggers authoritative backend slice fetch,
+   * and dispatches reactive window events to open views.
+   */
+  public async handleRealtimeEvent(event: RealtimeEvent): Promise<void> {
+    const { entity, action, data } = event;
+
+    // 1. Immediate optimistic in-memory reconciliation
+    switch (entity) {
+      case 'STUDENT':
+        if (action === 'DELETE' && (data?.id || event.studentId)) {
+          const targetId = data?.id || event.studentId;
+          this.cache.students = this.cache.students.filter((s) => s.id !== targetId);
+        } else if (data && (action === 'CREATE' || action === 'UPDATE')) {
+          const idx = this.cache.students.findIndex((s) => s.id === data.id);
+          if (idx !== -1) {
+            this.cache.students[idx] = { ...this.cache.students[idx], ...data };
+          } else if (action === 'CREATE') {
+            this.cache.students.unshift(data);
+          }
+        }
+        break;
+
+      case 'TEACHER':
+        if (action === 'DELETE' && data?.id) {
+          this.cache.staff = this.cache.staff.filter((s) => s.id !== data.id);
+        } else if (data && (action === 'CREATE' || action === 'UPDATE')) {
+          const idx = this.cache.staff.findIndex((s) => s.id === data.id);
+          if (idx !== -1) {
+            this.cache.staff[idx] = { ...this.cache.staff[idx], ...data };
+          } else if (action === 'CREATE') {
+            this.cache.staff.unshift(data);
+          }
+        }
+        break;
+
+      case 'CLASS':
+        if (action === 'DELETE' && data?.id) {
+          this.cache.classes = this.cache.classes.filter((c) => c.id !== data.id);
+        } else if (data) {
+          const idx = this.cache.classes.findIndex((c) => c.id === data.id);
+          if (idx !== -1) {
+            this.cache.classes[idx] = { ...this.cache.classes[idx], ...data };
+          } else {
+            this.cache.classes.push(data);
+          }
+        }
+        break;
+
+      case 'SUBJECT':
+        if (action === 'DELETE' && data?.id) {
+          this.cache.subjects = this.cache.subjects.filter((s) => s.id !== data.id);
+        } else if (data) {
+          const idx = this.cache.subjects.findIndex((s) => s.id === data.id);
+          if (idx !== -1) {
+            this.cache.subjects[idx] = { ...this.cache.subjects[idx], ...data };
+          } else {
+            this.cache.subjects.push(data);
+          }
+        }
+        break;
+
+      case 'FEE_PAYMENT':
+        if (data) {
+          const idx = this.cache.feePayments.findIndex((f) => f.id === data.id);
+          if (idx !== -1) {
+            this.cache.feePayments[idx] = { ...this.cache.feePayments[idx], ...data };
+          } else {
+            this.cache.feePayments.unshift(data);
+          }
+        }
+        break;
+
+      case 'FEE_STRUCTURE':
+        if (action === 'DELETE' && data?.id) {
+          this.cache.feeStructures = this.cache.feeStructures.filter((f) => f.id !== data.id);
+        } else if (data) {
+          const idx = this.cache.feeStructures.findIndex((f) => f.id === data.id);
+          if (idx !== -1) {
+            this.cache.feeStructures[idx] = { ...this.cache.feeStructures[idx], ...data };
+          } else {
+            this.cache.feeStructures.push(data);
+          }
+        }
+        break;
+
+      case 'NOTICE':
+        if (action === 'DELETE' && data?.id) {
+          this.cache.notices = this.cache.notices.filter((n) => n.id !== data.id);
+        } else if (data) {
+          const idx = this.cache.notices.findIndex((n) => n.id === data.id);
+          if (idx !== -1) {
+            this.cache.notices[idx] = { ...this.cache.notices[idx], ...data };
+          } else {
+            this.cache.notices.unshift(data);
+          }
+        }
+        break;
+
+      case 'SETTINGS':
+      case 'SESSION':
+        if (data?.currentAcademicSession) {
+          this.cache.settings.currentAcademicSession = data.currentAcademicSession;
+        }
+        if (data?.academicSessions) {
+          this.cache.settings.academicSessions = data.academicSessions;
+        }
+        break;
+    }
+
+    this.persist();
+
+    // 2. Fetch authoritative slice from MongoDB/backend to guarantee 100% consistency
+    try {
+      switch (entity) {
+        case 'STUDENT':
+          await this.syncStudents();
+          break;
+        case 'TEACHER':
+          await this.syncStaff();
+          break;
+        case 'CLASS':
+          await this.syncClasses();
+          break;
+        case 'SUBJECT':
+          await this.syncSubjects();
+          break;
+        case 'TIMETABLE':
+          await this.syncTimetable();
+          break;
+        case 'ATTENDANCE':
+          await this.syncAttendance();
+          break;
+        case 'STAFF_ATTENDANCE':
+          await this.syncStaffAttendance();
+          break;
+        case 'FEE_PAYMENT':
+        case 'FEE_STRUCTURE':
+          await this.syncFees();
+          break;
+        case 'EXAM':
+        case 'EXAM_MARK':
+          await this.syncExams();
+          break;
+        case 'HOMEWORK':
+          await this.syncHomework();
+          break;
+        case 'NOTICE':
+          await this.syncNotices();
+          break;
+        case 'STUDY_MATERIAL':
+          await this.syncStudyMaterials();
+          break;
+        case 'HOSTEL':
+          await this.syncHostel();
+          break;
+        case 'TRANSPORT':
+          await this.syncTransport();
+          break;
+        case 'SETTINGS':
+        case 'SESSION':
+          await this.syncSettings();
+          break;
+      }
+    } catch (syncErr) {
+      console.warn('[RealtimeSync] Authoritative slice sync warning:', syncErr);
+    }
+
+    // 3. Dispatch global browser events for active React components
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('pradnya_realtime_event', { detail: event }));
+      window.dispatchEvent(new CustomEvent(`pradnya_entity_${entity.toLowerCase()}`, { detail: event }));
+      window.dispatchEvent(new CustomEvent('pradnya_data_updated', { detail: { entity, action } }));
+
+      if (entity === 'SETTINGS' || entity === 'SESSION') {
+        window.dispatchEvent(
+          new CustomEvent('academic-session-changed', {
+            detail: { session: this.cache.settings.currentAcademicSession },
+          })
+        );
+      }
+    }
   }
 
   private getDefaults() {
@@ -3285,7 +3676,9 @@ class SchoolApiService {
     const student = this.cache.students.find((s) => s.id === data.studentId);
     if (!student) throw new Error('Student not found');
 
-    const receiptNumber = `REC-2026-${String(this.cache.feePayments.length + 44).padStart(4, '0')}`;
+    const activeSession = this.getActiveAcademicSession()?.name || this.cache.settings.currentAcademicSession || '2026-2027';
+    const yearPrefix = activeSession.split('-')[0] || String(new Date().getFullYear());
+    const receiptNumber = `REC-${yearPrefix}-${String(this.cache.feePayments.length + 44).padStart(4, '0')}`;
     const payment: FeePayment = {
       id: `fp-${Date.now()}`,
       receiptNumber,
@@ -3296,6 +3689,7 @@ class SchoolApiService {
       section: student.section,
       amount: data.amount,
       feeType: data.feeType,
+      academicSession: activeSession,
       paymentMethod: data.paymentMethod,
       transactionReference: data.transactionReference || 'REF-' + Date.now(),
       paymentDate: new Date().toISOString().substring(0, 10),

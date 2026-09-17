@@ -33,6 +33,7 @@ import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
 import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
 import { PrintableCertificateModal } from '../modals/PrintableCertificateModal';
 import { fileUploadService } from '../../services/fileUploadService';
+import { useRealtimeListener } from '../../hooks/useRealtime';
 
 interface StudentsViewProps {
   userRole: UserRole;
@@ -45,6 +46,12 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 }) => {
   const [students, setStudents] = useState<Student[]>(() => api.getStudents());
   const classes = api.getClasses();
+
+  // Real-time synchronization listener for Students & Academic Sessions
+  useRealtimeListener(['STUDENT', 'SESSION'], () => {
+    const updated = api.getStudents();
+    setStudents([...updated]);
+  });
 
   // Search & Filters
   const [searchTerm, setSearchTerm] = useState('');

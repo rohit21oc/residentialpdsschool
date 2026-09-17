@@ -1,0 +1,48 @@
+export type RealtimeEntityType =
+  | 'STUDENT'
+  | 'PARENT'
+  | 'TEACHER'
+  | 'CLASS'
+  | 'SUBJECT'
+  | 'TIMETABLE'
+  | 'ATTENDANCE'
+  | 'STAFF_ATTENDANCE'
+  | 'FEE_PAYMENT'
+  | 'FEE_STRUCTURE'
+  | 'EXAM'
+  | 'EXAM_MARK'
+  | 'NOTICE'
+  | 'HOMEWORK'
+  | 'STUDY_MATERIAL'
+  | 'DOCUMENT'
+  | 'HOSTEL'
+  | 'TRANSPORT'
+  | 'SETTINGS'
+  | 'SESSION'
+  | 'AUDIT_LOG';
+
+export type RealtimeAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'ACTIVATE';
+
+export type RealtimeConnectionStatus = 'CONNECTED' | 'CONNECTING' | 'DISCONNECTED' | 'FALLBACK_POLLING';
+
+export interface RealtimeEvent {
+  id: string;
+  entity: RealtimeEntityType;
+  action: RealtimeAction;
+  data?: any;
+  targetRole?: string;
+  studentId?: string;
+  classId?: string;
+  section?: string;
+  academicSession?: string;
+  timestamp: string;
+  senderId?: string;
+  description?: string;
+}
+
+export interface RealtimePollResponse {
+  success: boolean;
+  events: RealtimeEvent[];
+  currentTimestamp: string;
+  activeSession?: string;
+}

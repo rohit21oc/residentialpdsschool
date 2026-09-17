@@ -47,7 +47,12 @@ export const ReportsView: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">Institutional Analytics & Official Reports</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-bold text-slate-900">Institutional Analytics & Official Reports</h2>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
+              Session: {api.getActiveAcademicSession()?.name || api.getSettings().currentAcademicSession || 'Active'}
+            </span>
+          </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Class-wise student strength, fee audits, attendance thresholds (&lt;75% warnings), and faculty payroll summary.
           </p>

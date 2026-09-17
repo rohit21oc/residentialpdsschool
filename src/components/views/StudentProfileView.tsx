@@ -102,7 +102,9 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   const classes = api.getClasses();
   const [promoteTargetClassId, setPromoteTargetClassId] = useState('');
   const [promoteTargetSection, setPromoteTargetSection] = useState('A');
-  const [promoteTargetSession, setPromoteTargetSession] = useState(settings.currentAcademicSession || '2026-2027');
+  const [promoteTargetSession, setPromoteTargetSession] = useState(
+    () => api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '2026-2027'
+  );
   const [promoteCustomRoll, setPromoteCustomRoll] = useState('');
   const [promoteRemark, setPromoteRemark] = useState('');
 
@@ -1875,13 +1877,17 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
                 <div>
                   <label className="block text-slate-600 font-bold mb-1">Target Academic Session</label>
-                  <input
-                    type="text"
+                  <select
                     value={promoteTargetSession}
                     onChange={(e) => setPromoteTargetSession(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                    placeholder="e.g. 2026-2027"
-                  />
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
+                  >
+                    {api.getAcademicSessions().map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name} {s.status === 'ACTIVE' ? '(Active)' : ''}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 

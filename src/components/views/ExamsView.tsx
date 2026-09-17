@@ -14,6 +14,7 @@ import {
 import { Exam, ExamMark, SchoolSettings, Student, Subject, UserRole } from '../../types';
 import { api } from '../../services/api';
 import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
+import { useRealtimeListener } from '../../hooks/useRealtime';
 
 interface ExamsViewProps {
   userRole: UserRole;
@@ -34,6 +35,11 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
   const [marksList, setMarksList] = useState<ExamMark[]>(() =>
     api.getExamMarks(selectedExamId)
   );
+
+  // Live real-time sync for exams & marks
+  useRealtimeListener(['EXAM', 'EXAM_MARK', 'STUDENT', 'SESSION'], () => {
+    setMarksList([...api.getExamMarks(selectedExamId)]);
+  });
 
   const [reportStudent, setReportStudent] = useState<Student | null>(null);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -109,6 +115,9 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
               {activeExam.examType}
             </span>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+              Session: {activeExam.academicSession || settings.currentAcademicSession || api.getActiveAcademicSession()?.name}
+            </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Record subject evaluations, auto-compute 9-point CBSE grades, and issue verified report cards.
@@ -147,7 +156,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
           >
             {exams.map((ex) => (
               <option key={ex.id} value={ex.id}>
-                {ex.title} ({ex.examType})
+                {ex.title} • {ex.academicSession || 'Active'}
               </option>
             ))}
           </select>

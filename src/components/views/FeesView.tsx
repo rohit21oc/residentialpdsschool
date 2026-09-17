@@ -15,6 +15,7 @@ import {
 import { FeePayment, FeeStructure, SchoolSettings, Student, UserRole } from '../../types';
 import { api } from '../../services/api';
 import { PrintableReceiptModal } from '../modals/PrintableReceiptModal';
+import { useRealtimeListener } from '../../hooks/useRealtime';
 
 interface FeesViewProps {
   userRole: UserRole;
@@ -27,6 +28,12 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
     api.getFeeStructures()
   );
   const students = api.getStudents();
+
+  // Live real-time sync for fee payments & structures
+  useRealtimeListener(['FEE_PAYMENT', 'FEE_STRUCTURE', 'STUDENT', 'SESSION'], () => {
+    setPayments([...api.getFeePayments()]);
+    setFeeStructures([...api.getFeeStructures()]);
+  });
 
   const [activeTab, setActiveTab] = useState<'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS'>(
     'TRANSACTIONS'

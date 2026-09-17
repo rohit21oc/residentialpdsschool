@@ -326,7 +326,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
               2. Academic Allocation & Status
             </h4>
 
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-3.5 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Class</label>
                 <select
@@ -360,6 +360,21 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
                   {(selectedClass?.sections || ['A', 'B', 'C']).map((sec) => (
                     <option key={sec} value={sec}>
                       Section {sec}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Session</label>
+                <select
+                  value={formData.academicSession || api.getActiveAcademicSession()?.name || '2026-2027'}
+                  onChange={(e) => setFormData({ ...formData, academicSession: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                >
+                  {api.getAcademicSessions().map((s) => (
+                    <option key={s.id} value={s.name}>
+                      {s.name} {s.status === 'ACTIVE' ? '(Active)' : ''}
                     </option>
                   ))}
                 </select>

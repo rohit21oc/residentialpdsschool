@@ -28,6 +28,7 @@ import { AcademicClass, TeacherStaff, TimetableSlot } from '../../types';
 import { api } from '../../services/api';
 import { downloadTimetablePDF } from '../../utils/timetablePdf';
 import { PeriodConfigModal } from '../academics/ClassSectionModals';
+import { useRealtimeListener } from '../../hooks/useRealtime';
 
 const DEFAULT_DAYS = [
   'Monday',
@@ -68,9 +69,9 @@ export const TimetableView: React.FC = () => {
   }, [timetableConfig.periods]);
 
   // Filters State
-  const sessions = ['2026-2027', '2025-2026', '2027-2028'];
+  const academicSessions = api.getAcademicSessions();
   const [academicSession, setAcademicSession] = useState<string>(
-    schoolSettings.currentAcademicSession || '2026-2027'
+    () => api.getActiveAcademicSession()?.name || schoolSettings.currentAcademicSession || '2026-2027'
   );
   const [selectedClassId, setSelectedClassId] = useState<string>(() => {
     const class10 = classes.find((c) => c.name.toLowerCase().includes('10'));
@@ -159,6 +160,12 @@ export const TimetableView: React.FC = () => {
   useEffect(() => {
     loadDatabaseData();
   }, [selectedClassId, selectedSection, academicSession]);
+
+  // Live real-time sync for Timetable modifications
+  useRealtimeListener(['TIMETABLE', 'CLASS', 'TEACHER', 'SESSION'], () => {
+    setTimetableConfig(api.getTimetableConfig());
+    loadDatabaseData();
+  });
 
   // Handle Class Switch with unsaved changes guard
   const handleSelectClass = (newClassId: string) => {
@@ -906,9 +913,9 @@ export const TimetableView: React.FC = () => {
               onChange={(e) => handleSelectSession(e.target.value)}
               className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-bold text-slate-800"
             >
-              {sessions.map((s) => (
-                <option key={s} value={s}>
-                  {s}
+              {academicSessions.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name} {s.status === 'ACTIVE' ? '(Active)' : ''}
                 </option>
               ))}
             </select>
