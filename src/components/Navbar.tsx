@@ -176,12 +176,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Live Data Real-Time Sync Indicator */}
           <div
             id="navbar-live-sync-indicator"
-            className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border shrink-0 transition-colors"
-            style={{
-              backgroundColor: isConnected ? '#f0fdf4' : isPollingFallback ? '#fffbeb' : '#f8fafc',
-              borderColor: isConnected ? '#bbf7d0' : isPollingFallback ? '#fde68a' : '#e2e8f0',
-              color: isConnected ? '#15803d' : isPollingFallback ? '#b45309' : '#64748b',
-            }}
+            className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border shrink-0 transition-colors ${
+              isConnected
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                : isPollingFallback
+                ? 'bg-amber-50 border-amber-200 text-amber-700'
+                : 'bg-slate-50 border-slate-200 text-slate-500'
+            }`}
             title={
               isConnected
                 ? `Real-time Live Sync Active (${activeClients} connected client${activeClients > 1 ? 's' : ''})`

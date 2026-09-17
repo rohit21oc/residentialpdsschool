@@ -61,6 +61,7 @@ import {
   RealtimeAction,
 } from '../types';
 import { getApiUrl } from './apiConfig';
+import { saveCustomPassword } from './authService';
 
 class SchoolApiService {
   private cache: {
@@ -4004,13 +4005,21 @@ class SchoolApiService {
   }
 
   async resetStaffPassword(staffId: string, newPassword: string) {
-    const staffMember = this.cache.staff.find((s) => s.id === staffId);
+    const cleanId = String(staffId).trim();
+    const staffMember = this.cache.staff.find(
+      (s) => s.id === cleanId || s.employeeId.toLowerCase() === cleanId.toLowerCase()
+    );
     if (staffMember) {
-      this.addAudit('STAFF_PASSWORD_RESET', 'TeacherStaff', staffId, `Password reset by admin for ${staffMember.name}`);
+      staffMember.loginEnabled = true;
+      if (staffMember.accountStatus === 'INACTIVE') staffMember.accountStatus = 'ACTIVE';
+      this.addAudit('STAFF_PASSWORD_RESET', 'TeacherStaff', staffMember.id, `Password reset by admin for ${staffMember.name}`);
       this.persist();
+      saveCustomPassword(staffMember.id, newPassword);
+      saveCustomPassword(staffMember.employeeId, newPassword);
+      if (staffMember.email) saveCustomPassword(staffMember.email, newPassword);
     }
     try {
-      const res = await fetch(getApiUrl(`/api/admin/staff/${staffId}/reset-password`), {
+      const res = await fetch(getApiUrl(`/api/admin/staff/${cleanId}/reset-password`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ newPassword }),
@@ -4125,6 +4134,92 @@ class SchoolApiService {
       return await res.json();
     } catch {
       return { success: true, message: 'Admin password reset successfully.' };
+    }
+  }
+
+  async adminDirectResetPassword(params: {
+    targetType: 'STAFF' | 'STUDENT' | 'PARENT' | 'ADMIN';
+    targetId: string;
+    newPassword: string;
+    sendEmail?: boolean;
+    temporaryPassword?: boolean;
+  }): Promise<{ success: boolean; message?: string; error?: string; emailDispatched?: boolean; recipientEmail?: string }> {
+    try {
+      const res = await fetch(getApiUrl('/api/admin/reset-password-direct'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to reset password' };
+      }
+      saveCustomPassword(params.targetId, params.newPassword);
+      if (params.targetType === 'STAFF') {
+        const member = this.cache.staff.find((s) => s.id === params.targetId || s.employeeId.toLowerCase() === params.targetId.toLowerCase());
+        if (member) {
+          member.loginEnabled = true;
+          if (member.accountStatus === 'INACTIVE') member.accountStatus = 'ACTIVE';
+          saveCustomPassword(member.id, params.newPassword);
+          saveCustomPassword(member.employeeId, params.newPassword);
+          if (member.email) saveCustomPassword(member.email, params.newPassword);
+          this.persist();
+        }
+      } else if (params.targetType === 'STUDENT') {
+        const st = this.cache.students.find((s) => s.id === params.targetId || s.admissionNumber.toLowerCase() === params.targetId.toLowerCase());
+        if (st) {
+          st.loginEnabled = true;
+          if (st.accountStatus === 'INACTIVE') st.accountStatus = 'ACTIVE';
+          saveCustomPassword(st.id, params.newPassword);
+          saveCustomPassword(st.admissionNumber, params.newPassword);
+          this.persist();
+        }
+      }
+      return data;
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Server connection error' };
+    }
+  }
+
+  async adminSendLoginDetails(params: {
+    targetType: 'STAFF' | 'STUDENT' | 'PARENT' | 'ADMIN';
+    targetId: string;
+    temporaryPassword?: string;
+    customNote?: string;
+  }): Promise<{ success: boolean; message?: string; error?: string; email?: string }> {
+    try {
+      const res = await fetch(getApiUrl('/api/admin/send-login-details'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to send login details' };
+      }
+      return data;
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Server connection error' };
+    }
+  }
+
+  async adminSendResetLink(params: {
+    targetType: 'STAFF' | 'STUDENT' | 'PARENT' | 'ADMIN';
+    targetId: string;
+  }): Promise<{ success: boolean; message?: string; error?: string; email?: string; resetCode?: string }> {
+    try {
+      const res = await fetch(getApiUrl('/api/admin/send-reset-link'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to send reset link' };
+      }
+      return data;
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Server connection error' };
     }
   }
 }

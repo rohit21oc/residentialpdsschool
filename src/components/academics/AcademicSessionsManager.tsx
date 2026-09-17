@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { AcademicSession } from '../../types';
 import { api } from '../../services/api';
+import { useRealtimeListener } from '../../hooks/useRealtime';
 
 interface AcademicSessionsManagerProps {
   onSessionActivated?: (sessionName: string) => void;
@@ -49,17 +50,30 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
   });
   const [formError, setFormError] = useState<string | null>(null);
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
+  const [actionErrorMsg, setActionErrorMsg] = useState<string | null>(null);
 
   const reloadSessions = () => {
     const updated = api.getAcademicSessions();
     setSessions(updated);
   };
 
+  // Real-time synchronization for academic sessions across browser tabs/clients
+  useRealtimeListener(['SESSION', 'SETTINGS'], () => {
+    reloadSessions();
+  });
+
   const showNotification = (msg: string) => {
     setActionSuccessMsg(msg);
     setTimeout(() => {
       setActionSuccessMsg(null);
     }, 4000);
+  };
+
+  const showErrorNotification = (msg: string) => {
+    setActionErrorMsg(msg);
+    setTimeout(() => {
+      setActionErrorMsg(null);
+    }, 5000);
   };
 
   const activeSession = sessions.find((s) => s.status === 'ACTIVE') || sessions[0];
@@ -172,7 +186,7 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
       showNotification(`Academic session "${activated.name}" is now the ACTIVE session across the entire portal.`);
       setSessionToActivate(null);
     } catch (err: any) {
-      alert(err.message || 'Failed to activate session.');
+      showErrorNotification(err.message || 'Failed to activate session.');
     }
   };
 
@@ -187,7 +201,7 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
       }
       showNotification(res.message || `Session ${ses.name} deactivated.`);
     } catch (err: any) {
-      alert(err.message || 'Failed to deactivate session.');
+      showErrorNotification(err.message || 'Failed to deactivate session.');
     }
   };
 
@@ -199,7 +213,7 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
       showNotification(res.message || `Session ${sessionToDelete.name} deleted.`);
       setSessionToDelete(null);
     } catch (err: any) {
-      alert(err.message || 'Failed to delete session.');
+      showErrorNotification(err.message || 'Failed to delete session.');
     }
   };
 
@@ -219,7 +233,7 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
 
   return (
     <div className="space-y-6">
-      {/* Toast notification */}
+      {/* Success notification */}
       {actionSuccessMsg && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs font-semibold text-emerald-900 shadow-xs animate-in fade-in">
           <div className="flex items-center gap-2">
@@ -229,6 +243,22 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
           <button
             onClick={() => setActionSuccessMsg(null)}
             className="text-emerald-700 hover:text-emerald-900 ml-4"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Error notification */}
+      {actionErrorMsg && (
+        <div className="p-4 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between text-xs font-semibold text-red-900 shadow-xs animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{actionErrorMsg}</span>
+          </div>
+          <button
+            onClick={() => setActionErrorMsg(null)}
+            className="text-red-700 hover:text-red-900 ml-4"
           >
             <X className="w-4 h-4" />
           </button>

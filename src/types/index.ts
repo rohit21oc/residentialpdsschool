@@ -296,6 +296,8 @@ export interface Student {
   lastLoginAt?: string;
   failedLoginAttempts?: number;
   lockoutUntil?: number;
+  passwordResetToken?: string;
+  passwordResetExpires?: number;
 }
 
 export interface StaffLeave {
@@ -410,6 +412,8 @@ export interface TeacherStaff {
   lastLoginAt?: string;
   failedLoginAttempts?: number;
   lockoutUntil?: number;
+  passwordResetToken?: string;
+  passwordResetExpires?: number;
 }
 
 export interface TimetablePeriodConfig {

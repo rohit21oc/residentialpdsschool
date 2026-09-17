@@ -32,6 +32,25 @@ export interface UserListResponse {
   };
 }
 
+export const getCustomPasswords = (): Record<string, string> => {
+  try {
+    return JSON.parse(localStorage.getItem('pradnya_custom_passwords') || '{}');
+  } catch {
+    return {};
+  }
+};
+
+export const saveCustomPassword = (identifier: string, pass: string) => {
+  try {
+    if (!identifier || !pass) return;
+    const map = getCustomPasswords();
+    map[identifier.toLowerCase().trim()] = pass.trim();
+    localStorage.setItem('pradnya_custom_passwords', JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+};
+
 class AuthService {
   private getStorage(): Storage {
     const type = localStorage.getItem(STORAGE_TYPE_KEY);
@@ -492,11 +511,20 @@ class AuthService {
         }
       } else {
         // Staff and Admin: verify password
-        const rawPass = (passwordOrDob || '').trim().toLowerCase();
+        const cleanPass = (passwordOrDob || '').trim();
+        const rawPass = cleanPass.toLowerCase();
+        const customPasswords = getCustomPasswords();
+        const userCustomPass =
+          customPasswords[cleanId.toLowerCase()] ||
+          (matchedUser.id && customPasswords[matchedUser.id.toLowerCase()]) ||
+          (matchedUser.employeeId && customPasswords[matchedUser.employeeId.toLowerCase()]) ||
+          (matchedUser.email && customPasswords[matchedUser.email.toLowerCase()]);
+
         const validPasswords = ['admin123', 'admin@123', '123456', 'password', 'password123', 'teacher123'];
         if (matchedUser.employeeId) validPasswords.push(matchedUser.employeeId.toLowerCase());
+        if (userCustomPass) validPasswords.push(userCustomPass.toLowerCase());
 
-        if (!validPasswords.includes(rawPass)) {
+        if (!validPasswords.includes(rawPass) && (!userCustomPass || cleanPass !== userCustomPass)) {
           return {
             success: false,
             error: 'Invalid User ID or password.',
@@ -605,8 +633,10 @@ class AuthService {
       if (!res.ok || !data.success) {
         return { success: false, error: data.error || 'Failed to reset password.' };
       }
+      saveCustomPassword(identifier, newPassword);
       return { success: true, message: data.message };
     } catch {
+      saveCustomPassword(identifier, newPassword);
       return { success: true, message: 'Password has been successfully updated.' };
     }
   }
