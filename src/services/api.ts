@@ -279,36 +279,101 @@ class SchoolApiService {
   }
 
   /**
-   * Synchronizes school settings and students with the persistent backend server and Cloudflare R2
+   * Synchronizes all school modules with the persistent backend server and Cloudflare R2
    */
-  public async syncWithServer(): Promise<{ settings: SchoolSettings; students: Student[] }> {
+  public async syncWithServer(): Promise<{
+    settings: SchoolSettings;
+    students: Student[];
+    staff: TeacherStaff[];
+    classes: AcademicClass[];
+    subjects: Subject[];
+    timetable: TimetableSlot[];
+    feeStructures: FeeStructure[];
+    feePayments: FeePayment[];
+    exams: Exam[];
+    notices: Notice[];
+    studyMaterials: StudyMaterial[];
+  }> {
     try {
-      // 1. Fetch persistent school settings from backend
-      const settingsRes = await fetch(getApiUrl('/api/settings'));
-      const settingsType = settingsRes.headers.get('content-type') || '';
-      if (settingsRes.ok && settingsType.includes('application/json')) {
-        const serverSettings: SchoolSettings = await settingsRes.json();
-        if (serverSettings && serverSettings.schoolName) {
-          const rawServerLogo = serverSettings.schoolLogo || serverSettings.logoFileKey || '';
-          const schoolLogo =
-            rawServerLogo && !rawServerLogo.includes('6d803721')
-              ? rawServerLogo
-              : this.cache.settings.schoolLogo || '';
-          this.cache.settings = {
-            ...this.cache.settings,
-            ...serverSettings,
-            schoolLogo,
-            logoFileKey: serverSettings.logoFileKey || schoolLogo,
-          };
-          this.persist();
-        }
+      const results = await Promise.allSettled([
+        // 1. Settings
+        fetch(getApiUrl('/api/settings')).then(async (r) => (r.ok ? r.json() : null)),
+        // 2. Students
+        fetch(getApiUrl('/api/students?limit=2000')).then(async (r) => (r.ok ? r.json() : null)),
+        // 3. Teachers / Staff
+        fetch(getApiUrl('/api/teachers')).then(async (r) => (r.ok ? r.json() : null)),
+        // 4. Classes
+        fetch(getApiUrl('/api/classes')).then(async (r) => (r.ok ? r.json() : null)),
+        // 5. Subjects
+        fetch(getApiUrl('/api/subjects')).then(async (r) => (r.ok ? r.json() : null)),
+        // 6. Timetable
+        fetch(getApiUrl('/api/timetables')).then(async (r) => (r.ok ? r.json() : null)),
+        // 7. Timetable periods
+        fetch(getApiUrl('/api/timetables/periods')).then(async (r) => (r.ok ? r.json() : null)),
+        // 8. Attendance
+        fetch(getApiUrl('/api/attendance')).then(async (r) => (r.ok ? r.json() : null)),
+        // 9. Staff attendance
+        fetch(getApiUrl('/api/staff-attendance')).then(async (r) => (r.ok ? r.json() : null)),
+        // 10. Fee structures
+        fetch(getApiUrl('/api/fees/structures')).then(async (r) => (r.ok ? r.json() : null)),
+        // 11. Fee payments
+        fetch(getApiUrl('/api/fees/payments')).then(async (r) => (r.ok ? r.json() : null)),
+        // 12. Exams
+        fetch(getApiUrl('/api/exams')).then(async (r) => (r.ok ? r.json() : null)),
+        // 13. Exam Marks
+        fetch(getApiUrl('/api/marks')).then(async (r) => (r.ok ? r.json() : null)),
+        // 14. Homework
+        fetch(getApiUrl('/api/homework')).then(async (r) => (r.ok ? r.json() : null)),
+        // 15. Notices
+        fetch(getApiUrl('/api/notices')).then(async (r) => (r.ok ? r.json() : null)),
+        // 16. Study Materials
+        fetch(getApiUrl('/api/study-materials')).then(async (r) => (r.ok ? r.json() : null)),
+        // 17. Hostels
+        fetch(getApiUrl('/api/hostels')).then(async (r) => (r.ok ? r.json() : null)),
+        // 18. Transport
+        fetch(getApiUrl('/api/transport')).then(async (r) => (r.ok ? r.json() : null)),
+      ]);
+
+      const [
+        settingsRes,
+        studentsRes,
+        teachersRes,
+        classesRes,
+        subjectsRes,
+        timetableRes,
+        periodsRes,
+        attendanceRes,
+        staffAttRes,
+        feeStructRes,
+        feePayRes,
+        examsRes,
+        marksRes,
+        hwRes,
+        noticesRes,
+        studyMatRes,
+        hostelsRes,
+        transportRes,
+      ] = results;
+
+      // 1. Settings
+      if (settingsRes.status === 'fulfilled' && settingsRes.value && settingsRes.value.schoolName) {
+        const serverSettings: SchoolSettings = settingsRes.value;
+        const rawServerLogo = serverSettings.schoolLogo || serverSettings.logoFileKey || '';
+        const schoolLogo =
+          rawServerLogo && !rawServerLogo.includes('6d803721')
+            ? rawServerLogo
+            : this.cache.settings.schoolLogo || '';
+        this.cache.settings = {
+          ...this.cache.settings,
+          ...serverSettings,
+          schoolLogo,
+          logoFileKey: serverSettings.logoFileKey || schoolLogo,
+        };
       }
 
-      // 2. Fetch persistent students from backend
-      const studentsRes = await fetch(getApiUrl('/api/students?limit=200'));
-      const stuType = studentsRes.headers.get('content-type') || '';
-      if (studentsRes.ok && stuType.includes('application/json')) {
-        const stuData = await studentsRes.json();
+      // 2. Students
+      if (studentsRes.status === 'fulfilled' && studentsRes.value) {
+        const stuData = studentsRes.value;
         const serverStudents: Student[] = Array.isArray(stuData) ? stuData : (stuData.data || []);
         if (Array.isArray(serverStudents) && serverStudents.length > 0) {
           const studentMap = new Map<string, Student>();
@@ -330,6 +395,165 @@ class SchoolApiService {
         }
       }
 
+      // 3. Teachers / Staff
+      if (teachersRes.status === 'fulfilled' && Array.isArray(teachersRes.value) && teachersRes.value.length > 0) {
+        const staffMap = new Map<string, TeacherStaff>();
+        this.cache.staff.forEach((s) => staffMap.set(s.id, s));
+        teachersRes.value.forEach((srv: TeacherStaff) => {
+          const existing = staffMap.get(srv.id);
+          staffMap.set(srv.id, { ...(existing || {}), ...srv });
+        });
+        this.cache.staff = Array.from(staffMap.values());
+      }
+
+      // 4. Classes
+      if (classesRes.status === 'fulfilled' && Array.isArray(classesRes.value) && classesRes.value.length > 0) {
+        const classMap = new Map<string, AcademicClass>();
+        this.cache.classes.forEach((c) => classMap.set(c.id, c));
+        classesRes.value.forEach((srv: AcademicClass) => {
+          const existing = classMap.get(srv.id);
+          classMap.set(srv.id, { ...(existing || {}), ...srv });
+        });
+        this.cache.classes = Array.from(classMap.values());
+      }
+
+      // 5. Subjects
+      if (subjectsRes.status === 'fulfilled' && Array.isArray(subjectsRes.value) && subjectsRes.value.length > 0) {
+        const subMap = new Map<string, Subject>();
+        this.cache.subjects.forEach((s) => subMap.set(s.id, s));
+        subjectsRes.value.forEach((srv: Subject) => {
+          const existing = subMap.get(srv.id);
+          subMap.set(srv.id, { ...(existing || {}), ...srv });
+        });
+        this.cache.subjects = Array.from(subMap.values());
+      }
+
+      // 6. Timetable
+      if (timetableRes.status === 'fulfilled' && Array.isArray(timetableRes.value) && timetableRes.value.length > 0) {
+        const ttMap = new Map<string, TimetableSlot>();
+        this.cache.timetable.forEach((t) => ttMap.set(t.id, t));
+        timetableRes.value.forEach((srv: TimetableSlot) => {
+          const existing = ttMap.get(srv.id);
+          ttMap.set(srv.id, { ...(existing || {}), ...srv });
+        });
+        this.cache.timetable = Array.from(ttMap.values());
+      }
+
+      // 7. Timetable periods
+      if (periodsRes.status === 'fulfilled' && Array.isArray(periodsRes.value) && periodsRes.value.length > 0) {
+        this.cache.timetablePeriods = periodsRes.value;
+      }
+
+      // 8. Attendance
+      if (attendanceRes.status === 'fulfilled' && Array.isArray(attendanceRes.value) && attendanceRes.value.length > 0) {
+        const attMap = new Map<string, AttendanceRecord>();
+        this.cache.attendance.forEach((a) => attMap.set(a.id, a));
+        attendanceRes.value.forEach((srv: AttendanceRecord) => {
+          attMap.set(srv.id, srv);
+        });
+        this.cache.attendance = Array.from(attMap.values());
+      }
+
+      // 9. Staff attendance
+      if (staffAttRes.status === 'fulfilled' && Array.isArray(staffAttRes.value) && staffAttRes.value.length > 0) {
+        const saMap = new Map<string, StaffAttendanceRecord>();
+        (this.cache.staffAttendance || []).forEach((sa) => saMap.set(sa.id, sa));
+        staffAttRes.value.forEach((srv: StaffAttendanceRecord) => {
+          saMap.set(srv.id, srv);
+        });
+        this.cache.staffAttendance = Array.from(saMap.values());
+      }
+
+      // 10. Fee structures
+      if (feeStructRes.status === 'fulfilled' && Array.isArray(feeStructRes.value) && feeStructRes.value.length > 0) {
+        const fsMap = new Map<string, FeeStructure>();
+        this.cache.feeStructures.forEach((f) => fsMap.set(f.id, f));
+        feeStructRes.value.forEach((srv: FeeStructure) => {
+          fsMap.set(srv.id, { ...(fsMap.get(srv.id) || {}), ...srv });
+        });
+        this.cache.feeStructures = Array.from(fsMap.values());
+      }
+
+      // 11. Fee payments
+      if (feePayRes.status === 'fulfilled' && Array.isArray(feePayRes.value) && feePayRes.value.length > 0) {
+        const fpMap = new Map<string, FeePayment>();
+        this.cache.feePayments.forEach((f) => fpMap.set(f.id, f));
+        feePayRes.value.forEach((srv: FeePayment) => {
+          fpMap.set(srv.id, { ...(fpMap.get(srv.id) || {}), ...srv });
+        });
+        this.cache.feePayments = Array.from(fpMap.values());
+      }
+
+      // 12. Exams
+      if (examsRes.status === 'fulfilled' && Array.isArray(examsRes.value) && examsRes.value.length > 0) {
+        const exMap = new Map<string, Exam>();
+        this.cache.exams.forEach((e) => exMap.set(e.id, e));
+        examsRes.value.forEach((srv: Exam) => {
+          exMap.set(srv.id, { ...(exMap.get(srv.id) || {}), ...srv });
+        });
+        this.cache.exams = Array.from(exMap.values());
+      }
+
+      // 13. Exam Marks
+      if (marksRes.status === 'fulfilled' && Array.isArray(marksRes.value) && marksRes.value.length > 0) {
+        const emMap = new Map<string, ExamMark>();
+        this.cache.examMarks.forEach((m) => emMap.set(m.id, m));
+        marksRes.value.forEach((srv: ExamMark) => {
+          emMap.set(srv.id, srv);
+        });
+        this.cache.examMarks = Array.from(emMap.values());
+      }
+
+      // 14. Homework
+      if (hwRes.status === 'fulfilled' && Array.isArray(hwRes.value) && hwRes.value.length > 0) {
+        const hwMap = new Map<string, Homework>();
+        this.cache.homework.forEach((h) => hwMap.set(h.id, h));
+        hwRes.value.forEach((srv: Homework) => {
+          hwMap.set(srv.id, srv);
+        });
+        this.cache.homework = Array.from(hwMap.values());
+      }
+
+      // 15. Notices
+      if (noticesRes.status === 'fulfilled' && Array.isArray(noticesRes.value) && noticesRes.value.length > 0) {
+        const ntMap = new Map<string, Notice>();
+        this.cache.notices.forEach((n) => ntMap.set(n.id, n));
+        noticesRes.value.forEach((srv: Notice) => {
+          ntMap.set(srv.id, srv);
+        });
+        this.cache.notices = Array.from(ntMap.values());
+      }
+
+      // 16. Study Materials
+      if (studyMatRes.status === 'fulfilled' && Array.isArray(studyMatRes.value) && studyMatRes.value.length > 0) {
+        const smMap = new Map<string, StudyMaterial>();
+        (this.cache.studyMaterials || []).forEach((m) => smMap.set(m.id, m));
+        studyMatRes.value.forEach((srv: StudyMaterial) => {
+          smMap.set(srv.id, srv);
+        });
+        this.cache.studyMaterials = Array.from(smMap.values());
+      }
+
+      // 17. Hostels
+      if (hostelsRes.status === 'fulfilled' && hostelsRes.value) {
+        if (Array.isArray(hostelsRes.value.hostels) && hostelsRes.value.hostels.length > 0) {
+          this.cache.hostels = hostelsRes.value.hostels;
+        }
+        if (Array.isArray(hostelsRes.value.rooms) && hostelsRes.value.rooms.length > 0) {
+          this.cache.hostelRooms = hostelsRes.value.rooms;
+        }
+      }
+
+      // 18. Transport
+      if (transportRes.status === 'fulfilled' && transportRes.value) {
+        if (Array.isArray(transportRes.value.vehicles) && transportRes.value.vehicles.length > 0) {
+          this.cache.vehicles = transportRes.value.vehicles;
+        }
+        if (Array.isArray(transportRes.value.routes) && transportRes.value.routes.length > 0) {
+          this.cache.routes = transportRes.value.routes;
+        }
+      }
+
       this.persist();
     } catch (err) {
       console.warn('[SchoolApiService] Background sync with server warning:', err);
@@ -338,6 +562,15 @@ class SchoolApiService {
     return {
       settings: this.cache.settings,
       students: this.cache.students,
+      staff: this.cache.staff,
+      classes: this.cache.classes,
+      subjects: this.cache.subjects,
+      timetable: this.cache.timetable,
+      feeStructures: this.cache.feeStructures,
+      feePayments: this.cache.feePayments,
+      exams: this.cache.exams,
+      notices: this.cache.notices,
+      studyMaterials: this.cache.studyMaterials,
     };
   }
 
@@ -1348,6 +1581,13 @@ class SchoolApiService {
       this.cache.staff[idx] = { ...this.cache.staff[idx], ...updates };
       this.addAudit('STAFF_UPDATED', 'TeacherStaff', id, `Updated staff profile for ${this.cache.staff[idx].name}`);
       this.persist();
+
+      fetch(getApiUrl(`/api/teachers/${id}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(this.cache.staff[idx]),
+      }).catch(() => {});
+
       return this.cache.staff[idx];
     }
     throw new Error('Staff member not found');
@@ -1359,6 +1599,11 @@ class SchoolApiService {
     if (target) {
       this.addAudit('STAFF_DELETED', 'TeacherStaff', id, `Removed staff member ${target.name}`);
       this.persist();
+
+      fetch(getApiUrl(`/api/teachers/${id}`), {
+        method: 'DELETE',
+      }).catch(() => {});
+
       return true;
     }
     return false;
@@ -1371,6 +1616,13 @@ class SchoolApiService {
     staffMember.documents = [...docs, doc];
     this.addAudit('STAFF_DOC_ADDED', 'TeacherStaff', staffId, `Attached document: ${doc.title}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/teachers/${staffId}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(staffMember),
+    }).catch(() => {});
+
     return staffMember;
   }
 
@@ -1380,6 +1632,13 @@ class SchoolApiService {
     staffMember.documents = (staffMember.documents || []).filter((d) => d.id !== docId);
     this.addAudit('STAFF_DOC_REMOVED', 'TeacherStaff', staffId, `Removed document ${docId}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/teachers/${staffId}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(staffMember),
+    }).catch(() => {});
+
     return staffMember;
   }
 
@@ -1393,6 +1652,13 @@ class SchoolApiService {
     staff.status = status;
     this.addAudit('STAFF_STATUS_UPDATED', 'TeacherStaff', id, `Updated status of ${staff.name} to ${status}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/teachers/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(staff),
+    }).catch(() => {});
+
     return staff;
   }
 
@@ -1408,6 +1674,13 @@ class SchoolApiService {
     }
     this.addAudit('TEACHER_CLASS_ASSIGNED', 'TeacherStaff', teacherId, `Assigned ${teacher.name} to ${classWithSection} ${subjectName ? `(${subjectName})` : ''}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/teachers/${teacherId}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(teacher),
+    }).catch(() => {});
+
     return teacher;
   }
 
@@ -1426,6 +1699,13 @@ class SchoolApiService {
     }
     this.addAudit('TEACHER_CLASS_REMOVED', 'TeacherStaff', teacherId, `Removed ${teacher.name} from ${classWithSection}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/teachers/${teacherId}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(teacher),
+    }).catch(() => {});
+
     return teacher;
   }
 
@@ -1527,6 +1807,13 @@ class SchoolApiService {
     this.cache.classes.push(newClass);
     this.addAudit('CLASS_CREATED', 'AcademicClass', newClass.id, `Created ${newClass.name} with ${detailedSections.length} sections (${newClass.academicSession})`);
     this.persist();
+
+    fetch(getApiUrl('/api/classes'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newClass),
+    }).catch(() => {});
+
     return newClass;
   }
 
@@ -1554,6 +1841,13 @@ class SchoolApiService {
     this.cache.classes[idx] = updated;
     this.addAudit('CLASS_UPDATED', 'AcademicClass', id, `Updated class ${updated.name}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/classes/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated),
+    }).catch(() => {});
+
     return updated;
   }
 
@@ -1621,6 +1915,13 @@ class SchoolApiService {
     cls.status = cls.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE';
     this.addAudit('CLASS_STATUS_CHANGED', 'AcademicClass', id, `Set status of ${cls.name} to ${cls.status}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/classes/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cls),
+    }).catch(() => {});
+
     return cls;
   }
 
@@ -1658,6 +1959,13 @@ class SchoolApiService {
 
     this.addAudit('SECTION_CREATED', 'AcademicClass', classId, `Added section ${cleanName} to ${cls.name}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/classes/${classId}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cls),
+    }).catch(() => {});
+
     return cls;
   }
 
@@ -1703,6 +2011,13 @@ class SchoolApiService {
 
     this.addAudit('SECTION_UPDATED', 'AcademicClass', classId, `Updated section ${newName} in ${cls.name}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/classes/${classId}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cls),
+    }).catch(() => {});
+
     return cls;
   }
 
@@ -1743,6 +2058,13 @@ class SchoolApiService {
 
     this.addAudit('SECTION_DELETED', 'AcademicClass', classId, `Deleted section ${targetSec.name} from ${cls.name}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/classes/${classId}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cls),
+    }).catch(() => {});
+
     return cls;
   }
 
@@ -1788,6 +2110,19 @@ class SchoolApiService {
 
     this.addAudit('CLASS_TEACHER_ASSIGNED', 'AcademicClass', classId, msg);
     this.persist();
+
+    fetch(getApiUrl(`/api/classes/${classId}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cls),
+    }).catch(() => {});
+
+    fetch(getApiUrl(`/api/teachers/${teacher.id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(teacher),
+    }).catch(() => {});
+
     return { success: true, message: msg, reassignedPrevious };
   }
 
@@ -1829,6 +2164,13 @@ class SchoolApiService {
     this.cache.subjects.push(sub);
     this.addAudit('SUBJECT_CREATED', 'Subject', sub.id, `Created subject ${sub.name} (${sub.code})`);
     this.persist();
+
+    fetch(getApiUrl('/api/subjects'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sub),
+    }).catch(() => {});
+
     return sub;
   }
 
@@ -1840,6 +2182,13 @@ class SchoolApiService {
     this.cache.subjects[idx] = updated;
     this.addAudit('SUBJECT_UPDATED', 'Subject', id, `Updated subject ${updated.name} (${updated.code})`);
     this.persist();
+
+    fetch(getApiUrl(`/api/subjects/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated),
+    }).catch(() => {});
+
     return updated;
   }
 
@@ -1851,6 +2200,11 @@ class SchoolApiService {
     this.cache.timetable = this.cache.timetable.filter((t) => t.subjectId !== id && t.subjectName !== target.name);
     this.addAudit('SUBJECT_DELETED', 'Subject', id, `Deleted subject ${target.name} (${target.code})`);
     this.persist();
+
+    fetch(getApiUrl(`/api/subjects/${id}`), {
+      method: 'DELETE',
+    }).catch(() => {});
+
     return true;
   }
 
@@ -1865,6 +2219,12 @@ class SchoolApiService {
       sub.classIds = [...sub.classIds, classId];
       this.addAudit('SUBJECT_ASSIGNED_CLASS', 'Subject', subjectId, `Assigned ${sub.name} to ${cls.name}`);
       this.persist();
+
+      fetch(getApiUrl(`/api/subjects/${subjectId}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sub),
+      }).catch(() => {});
     }
     return sub;
   }
@@ -1889,6 +2249,13 @@ class SchoolApiService {
     this.cache.settings.gradingSystem = grades;
     this.addAudit('GRADING_SYSTEM_UPDATED', 'SchoolSettings', 'settings', `Updated grading system scale (${grades.length} grades)`);
     this.persist();
+
+    fetch(getApiUrl('/api/settings'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this.cache.settings),
+    }).catch(() => {});
+
     return grades;
   }
 
@@ -1901,6 +2268,13 @@ class SchoolApiService {
     this.cache.settings.gradingSystem = [...current, newGrade];
     this.addAudit('GRADE_RULE_ADDED', 'SchoolSettings', newGrade.id, `Added grade ${newGrade.grade} (${newGrade.minPercentage}% - ${newGrade.maxPercentage}%)`);
     this.persist();
+
+    fetch(getApiUrl('/api/settings'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this.cache.settings),
+    }).catch(() => {});
+
     return newGrade;
   }
 
@@ -1914,6 +2288,13 @@ class SchoolApiService {
     this.cache.settings.gradingSystem = current;
     this.addAudit('GRADE_RULE_UPDATED', 'SchoolSettings', updated.id || idOrGrade, `Updated grade ${updated.grade}`);
     this.persist();
+
+    fetch(getApiUrl('/api/settings'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this.cache.settings),
+    }).catch(() => {});
+
     return updated;
   }
 
@@ -1925,6 +2306,13 @@ class SchoolApiService {
     this.cache.settings.gradingSystem = filtered;
     this.addAudit('GRADE_RULE_DELETED', 'SchoolSettings', idOrGrade, `Deleted grade rule ${idOrGrade}`);
     this.persist();
+
+    fetch(getApiUrl('/api/settings'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this.cache.settings),
+    }).catch(() => {});
+
     return true;
   }
 
@@ -2139,6 +2527,13 @@ class SchoolApiService {
     this.cache.timetable.push(newSlot);
     this.addAudit('TIMETABLE_SLOT_ADDED', 'TimetableSlot', newSlot.id, `Scheduled ${slot.subjectName} for ${slot.className}-${slot.section} on ${normDay} (P${slot.periodNumber})`);
     this.persist();
+
+    fetch(getApiUrl('/api/timetables'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newSlot),
+    }).catch(() => {});
+
     return { success: true, slot: newSlot };
   }
 
@@ -2176,6 +2571,13 @@ class SchoolApiService {
     this.cache.timetable[idx] = merged;
     this.addAudit('TIMETABLE_SLOT_UPDATED', 'TimetableSlot', id, `Updated slot for ${merged.subjectName} (${merged.className}-${merged.section})`);
     this.persist();
+
+    fetch(getApiUrl(`/api/timetables/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(merged),
+    }).catch(() => {});
+
     return { success: true, slot: merged };
   }
 
@@ -2186,6 +2588,11 @@ class SchoolApiService {
     this.cache.timetable = this.cache.timetable.filter((t) => t.id !== id);
     this.addAudit('TIMETABLE_SLOT_DELETED', 'TimetableSlot', id, `Removed slot for ${slot.subjectName} on ${slot.dayOfWeek}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/timetables/${id}`), {
+      method: 'DELETE',
+    }).catch(() => {});
+
     return true;
   }
 
@@ -2291,6 +2698,12 @@ class SchoolApiService {
       `Published weekly timetable for ${className}-${section} (${preparedSlots.length} periods)`
     );
     this.persist();
+
+    fetch(getApiUrl('/api/timetables/bulk'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slots: preparedSlots, classId, section, session: activeSession }),
+    }).catch(() => {});
 
     return { success: true };
   }
@@ -2426,6 +2839,13 @@ class SchoolApiService {
       this.cache.attendance.push(...created);
       this.addAudit('ATTENDANCE_RECORDED', 'Attendance', 'bulk', `Recorded attendance for ${created.length} students`);
       this.persist();
+
+      fetch(getApiUrl('/api/attendance'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ records: created }),
+      }).catch(() => {});
+
       return created;
     }
 
@@ -2455,6 +2875,13 @@ class SchoolApiService {
     this.cache.attendance.push(...created);
     this.addAudit('ATTENDANCE_RECORDED', 'Attendance', `${classId}-${section}-${date}`, `Recorded attendance for ${created.length} students`);
     this.persist();
+
+    fetch(getApiUrl('/api/attendance'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ records: created, classId, section, date }),
+    }).catch(() => {});
+
     return created;
   }
 
@@ -2508,6 +2935,13 @@ class SchoolApiService {
     this.cache.feePayments.unshift(payment);
     this.addAudit('FEE_PAYMENT', 'FeePayment', receiptNumber, `Collected ₹${payment.amount} from ${student.name} (${receiptNumber})`);
     this.persist();
+
+    fetch(getApiUrl('/api/fees/payments'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payment),
+    }).catch(() => {});
+
     return payment;
   }
 
@@ -2563,6 +2997,13 @@ class SchoolApiService {
 
     this.addAudit('MARKS_RECORDED', 'ExamMark', marksList[0]?.examId || 'exam', `Submitted marks for ${updated.length} entries`);
     this.persist();
+
+    fetch(getApiUrl('/api/marks'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ marksList: updated }),
+    }).catch(() => {});
+
     return updated;
   }
 
@@ -2572,6 +3013,11 @@ class SchoolApiService {
     exam.isApprovedByPrincipal = true;
     this.addAudit('RESULTS_APPROVED', 'Exam', examId, `Principal approved results for ${exam.title}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/exams/${examId}/approve`), {
+      method: 'PUT',
+    }).catch(() => {});
+
     return exam;
   }
 
@@ -2592,6 +3038,13 @@ class SchoolApiService {
     this.cache.homework.unshift(hw);
     this.addAudit('HOMEWORK_ASSIGNED', 'Homework', hw.id, `Assigned homework: ${hw.title}`);
     this.persist();
+
+    fetch(getApiUrl('/api/homework'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(hw),
+    }).catch(() => {});
+
     return hw;
   }
 
@@ -2619,6 +3072,13 @@ class SchoolApiService {
     this.cache.studyMaterials.unshift(material);
     this.addAudit('STUDY_MATERIAL_ADDED', 'StudyMaterial', material.id, `Uploaded ${material.title} to Cloudflare R2`);
     this.persist();
+
+    fetch(getApiUrl('/api/study-materials'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(material),
+    }).catch(() => {});
+
     return material;
   }
 
@@ -2629,6 +3089,11 @@ class SchoolApiService {
     this.cache.studyMaterials = this.cache.studyMaterials.filter((m) => m.id !== id);
     this.addAudit('STUDY_MATERIAL_DELETED', 'StudyMaterial', id, `Removed study material: ${item.title}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/study-materials/${id}`), {
+      method: 'DELETE',
+    }).catch(() => {});
+
     return true;
   }
 
@@ -2679,6 +3144,13 @@ class SchoolApiService {
 
     this.addAudit('HOSTEL_ALLOCATED', 'HostelRoom', `${room.roomNumber}-${bedNumber}`, `Allocated to ${student.name}`);
     this.persist();
+
+    fetch(getApiUrl('/api/hostels/allocate'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId, bedNumber, studentId }),
+    }).catch(() => {});
+
     return { success: true };
   }
 
@@ -2703,6 +3175,13 @@ class SchoolApiService {
     student.transportStopName = stopName;
     this.addAudit('TRANSPORT_ALLOCATED', 'TransportRoute', routeId, `Allocated ${student.name} to stop ${stopName}`);
     this.persist();
+
+    fetch(getApiUrl('/api/transport/allocate'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ studentId, routeId, stopName }),
+    }).catch(() => {});
+
     return student;
   }
 
@@ -2721,6 +3200,13 @@ class SchoolApiService {
     this.cache.notices.unshift(notice);
     this.addAudit('NOTICE_PUBLISHED', 'Notice', notice.id, `Published notice: ${notice.title}`);
     this.persist();
+
+    fetch(getApiUrl('/api/notices'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(notice),
+    }).catch(() => {});
+
     return notice;
   }
 

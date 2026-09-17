@@ -428,6 +428,21 @@ class MongoService {
     }
   }
 
+  public async saveAllStudyMaterials(materials: StudyMaterial[]): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('study_materials');
+      await collection.deleteMany({});
+      if (materials.length > 0) {
+        await collection.insertMany(materials as any);
+      }
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error saving all study materials:', err);
+      return false;
+    }
+  }
+
   // --- File Binary Storage (Durable Backup in MongoDB) ---
   public async saveFileBinary(fileKey: string, buffer: Buffer, contentType: string): Promise<boolean> {
     if (!this.isConnected() || !this.db) return false;

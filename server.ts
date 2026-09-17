@@ -133,6 +133,7 @@ let hostelRooms = [...initialHostelRooms];
 let transportVehicles = [...initialVehicles];
 let transportRoutes = [...initialRoutes];
 let notices = [...initialNotices];
+let studyMaterials: StudyMaterial[] = [...initialStudyMaterials];
 let auditLogs: AuditLog[] = [...initialAuditLogs];
 
 // Standard BCrypt hash for default password 'admin123'
@@ -456,6 +457,7 @@ async function startServer() {
     transportVehicles = await persistentStorage.loadVehicles();
     transportRoutes = await persistentStorage.loadRoutes();
     notices = await persistentStorage.loadNotices();
+    studyMaterials = await persistentStorage.loadStudyMaterials();
     auditLogs = await persistentStorage.loadAuditLogs();
     console.log(
       `[School ERP Server] Persistent storage ready. Loaded ${students.length} students, ${staff.length} staff, ${classes.length} classes, ${subjects.length} subjects, ${timetable.length} timetable slots.`
@@ -1822,13 +1824,30 @@ async function startServer() {
       [studentData.firstName, studentData.middleName, studentData.lastName].filter(Boolean).join(' ') ||
       'Unnamed Student';
 
+    // Check if student with same ID or admissionNumber already exists to prevent duplicates
+    const existingIndex = students.findIndex(
+      (s) => (studentData.id && s.id === studentData.id) || (studentData.admissionNumber && s.admissionNumber === studentData.admissionNumber)
+    );
+    if (existingIndex !== -1) {
+      students[existingIndex] = {
+        ...students[existingIndex],
+        ...studentData,
+        name: fullName,
+      };
+      persistentStorage.saveStudentsToDisk(students);
+      if (mongoService.isConnected()) {
+        mongoService.updateStudent(students[existingIndex].id, students[existingIndex]).catch(() => {});
+      }
+      return res.status(200).json(students[existingIndex]);
+    }
+
     const newStudent: Student = {
       ...studentData,
-      id: `st-${Date.now()}`,
+      id: studentData.id || `st-${Date.now()}`,
       name: fullName,
-      admissionNumber,
-      registrationNumber,
-      rollNumber: rollNumber, // backend auto-generated, guarantees uniqueness
+      admissionNumber: studentData.admissionNumber || admissionNumber,
+      registrationNumber: studentData.registrationNumber || registrationNumber,
+      rollNumber: studentData.rollNumber || rollNumber, // backend auto-generated, guarantees uniqueness
       className: currentClass ? currentClass.name : studentData.className || 'Class 10',
       classId: currentClass ? currentClass.id : studentData.classId || 'c-10',
       academicSession: studentData.academicSession || schoolSettings.currentAcademicSession,
@@ -1841,7 +1860,7 @@ async function startServer() {
     persistentStorage.saveStudentsToDisk(students);
     mongoService.insertStudent(newStudent).catch(() => {});
 
-    logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_ADMISSION', 'Student', newStudent.id, `Admitted ${newStudent.name} (Adm: ${admissionNumber})`);
+    logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_ADMISSION', 'Student', newStudent.id, `Admitted ${newStudent.name} (Adm: ${newStudent.admissionNumber})`);
 
     res.status(201).json(newStudent);
   });
@@ -1935,20 +1954,29 @@ async function startServer() {
     res.json({ success: true, total: students.length });
   });
 
-  // Teachers / Staff CRUD
+  // Parents query endpoint
+  app.get('/api/parents', (req: Request, res: Response) => {
+    syncParentAccounts();
+    res.json(Array.from(parentAccounts.values()));
+  });
+
+  // Teachers / Staff CRUD with Disk and MongoDB persistence
   app.get('/api/teachers', (req: Request, res: Response) => {
     res.json(staff);
   });
 
   app.post('/api/teachers', (req: Request, res: Response) => {
-    const employeeId = `PDS${String(nextStaffCounter++).padStart(4, '0')}`;
+    const employeeId = req.body.employeeId || `PDS${String(nextStaffCounter++).padStart(4, '0')}`;
     const newStaff: TeacherStaff = {
       ...req.body,
-      id: `t-${Date.now()}`,
+      id: req.body.id || `t-${Date.now()}`,
       employeeId,
-      status: 'ACTIVE',
+      status: req.body.status || 'ACTIVE',
+      accountStatus: req.body.accountStatus || 'ACTIVE',
+      loginEnabled: req.body.loginEnabled !== undefined ? req.body.loginEnabled : true,
     };
-    staff.push(newStaff);
+    staff.unshift(newStaff);
+    persistentStorage.saveStaffToDisk(staff);
     logAudit('HR Officer', 'HR_STAFF', 'STAFF_ADDED', 'TeacherStaff', newStaff.id, `Added employee ${newStaff.name} with ID ${employeeId}`);
     res.status(201).json(newStaff);
   });
@@ -1961,6 +1989,7 @@ async function startServer() {
       return;
     }
     staff[index] = { ...staff[index], ...req.body };
+    persistentStorage.saveStaffToDisk(staff);
     logAudit('HR Officer', 'HR_STAFF', 'STAFF_UPDATE', 'TeacherStaff', id, `Updated staff profile for ${staff[index].name}`);
     res.json(staff[index]);
   });
@@ -1969,6 +1998,7 @@ async function startServer() {
     const { id } = req.params;
     const target = staff.find((s) => s.id === id);
     staff = staff.filter((s) => s.id !== id);
+    persistentStorage.saveStaffToDisk(staff);
     if (target) {
       logAudit('HR Officer', 'HR_STAFF', 'STAFF_DELETE', 'TeacherStaff', id, `Removed staff member ${target.name}`);
     }
@@ -1983,11 +2013,12 @@ async function startServer() {
   app.post('/api/classes', (req: Request, res: Response) => {
     const newClass = {
       ...req.body,
-      id: `c-${Date.now()}`,
+      id: req.body.id || `c-${Date.now()}`,
       sections: req.body.sections || ['A', 'B'],
-      numericOrder: classes.length + 1,
+      numericOrder: req.body.numericOrder || classes.length + 1,
     };
     classes.push(newClass);
+    persistentStorage.saveClassesToDisk(classes);
     res.status(201).json(newClass);
   });
 
@@ -1996,6 +2027,7 @@ async function startServer() {
     const idx = classes.findIndex((c) => c.id === id);
     if (idx !== -1) {
       classes[idx] = { ...classes[idx], ...req.body };
+      persistentStorage.saveClassesToDisk(classes);
       return res.json(classes[idx]);
     }
     res.status(404).json({ error: 'Class not found' });
@@ -2005,6 +2037,8 @@ async function startServer() {
     const { id } = req.params;
     classes = classes.filter((c) => c.id !== id);
     timetable = timetable.filter((t) => t.classId !== id);
+    persistentStorage.saveClassesToDisk(classes);
+    persistentStorage.saveTimetableToDisk(timetable);
     res.json({ success: true, message: `Class ${id} deleted` });
   });
 
@@ -2015,26 +2049,48 @@ async function startServer() {
   app.post('/api/subjects', (req: Request, res: Response) => {
     const newSub = {
       ...req.body,
-      id: `s-${Date.now()}`,
+      id: req.body.id || `s-${Date.now()}`,
     };
     subjects.push(newSub);
+    persistentStorage.saveSubjectsToDisk(subjects);
     res.status(201).json(newSub);
+  });
+
+  app.put('/api/subjects/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = subjects.findIndex((s) => s.id === id);
+    if (idx !== -1) {
+      subjects[idx] = { ...subjects[idx], ...req.body };
+      persistentStorage.saveSubjectsToDisk(subjects);
+      return res.json(subjects[idx]);
+    }
+    res.status(404).json({ error: 'Subject not found' });
   });
 
   app.delete('/api/subjects/:id', (req: Request, res: Response) => {
     const { id } = req.params;
     subjects = subjects.filter((s) => s.id !== id);
     timetable = timetable.filter((t) => t.subjectId !== id);
+    persistentStorage.saveSubjectsToDisk(subjects);
+    persistentStorage.saveTimetableToDisk(timetable);
     res.json({ success: true, message: `Subject ${id} deleted` });
   });
 
-  app.delete('/api/timetables/:id', (req: Request, res: Response) => {
-    const { id } = req.params;
-    timetable = timetable.filter((t) => t.id !== id);
-    res.json({ success: true, message: `Timetable slot ${id} deleted` });
+  // Timetable Periods
+  app.get('/api/timetables/periods', (req: Request, res: Response) => {
+    res.json(timetablePeriods);
   });
 
-  // Timetable with Conflict Prevention
+  app.post('/api/timetables/periods', (req: Request, res: Response) => {
+    const { periods } = req.body;
+    if (Array.isArray(periods)) {
+      timetablePeriods = periods;
+      persistentStorage.saveTimetablePeriodsToDisk(timetablePeriods);
+    }
+    res.json({ success: true, periods: timetablePeriods });
+  });
+
+  // Timetable with Conflict Prevention & Full Persistence
   app.get('/api/timetables', (req: Request, res: Response) => {
     const { classId, section, teacherId } = req.query;
     let result = [...timetable];
@@ -2051,8 +2107,9 @@ async function startServer() {
     const teacherConflict = timetable.find(
       (t) =>
         t.dayOfWeek === newSlot.dayOfWeek &&
-        t.periodNumber === Number(newSlot.periodNumber) &&
-        t.teacherId === newSlot.teacherId
+        Number(t.periodNumber) === Number(newSlot.periodNumber) &&
+        t.teacherId === newSlot.teacherId &&
+        (!newSlot.id || t.id !== newSlot.id)
     );
 
     if (teacherConflict) {
@@ -2065,10 +2122,45 @@ async function startServer() {
 
     const slot = {
       ...newSlot,
-      id: `tt-${Date.now()}`,
+      id: newSlot.id || `tt-${Date.now()}`,
     };
     timetable.push(slot);
+    persistentStorage.saveTimetableToDisk(timetable);
     res.status(201).json(slot);
+  });
+
+  app.put('/api/timetables/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = timetable.findIndex((t) => t.id === id);
+    if (idx !== -1) {
+      timetable[idx] = { ...timetable[idx], ...req.body };
+      persistentStorage.saveTimetableToDisk(timetable);
+      return res.json(timetable[idx]);
+    }
+    res.status(404).json({ error: 'Timetable slot not found' });
+  });
+
+  app.delete('/api/timetables/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    timetable = timetable.filter((t) => t.id !== id);
+    persistentStorage.saveTimetableToDisk(timetable);
+    res.json({ success: true, message: `Timetable slot ${id} deleted` });
+  });
+
+  app.post('/api/timetables/bulk', (req: Request, res: Response) => {
+    const { slots, classId, section, session } = req.body;
+    if (Array.isArray(slots)) {
+      if (classId && section) {
+        timetable = timetable.filter(
+          (t) => !(t.classId === classId && t.section === section && (!session || t.academicSession === session))
+        );
+        timetable.push(...slots);
+      } else {
+        timetable = slots;
+      }
+      persistentStorage.saveTimetableToDisk(timetable);
+    }
+    res.json({ success: true, count: timetable.length });
   });
 
   // Attendance (Student & Staff)
@@ -2110,7 +2202,7 @@ async function startServer() {
     const newlyAdded = (records || []).map((r: any) => {
       const stu = students.find((s) => s.id === r.studentId);
       return {
-        id: `att-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+        id: r.id || `att-${Date.now()}-${Math.random().toString(36).substring(7)}`,
         date,
         classId,
         section,
@@ -2123,13 +2215,73 @@ async function startServer() {
     });
 
     attendance.push(...newlyAdded);
+    persistentStorage.saveAttendanceToDisk(attendance);
     logAudit('Class Teacher', 'TEACHER', 'ATTENDANCE_SAVED', 'Attendance', `${classId}-${section}-${date}`, `Recorded attendance for ${newlyAdded.length} students`);
+    res.json({ success: true, count: newlyAdded.length, records: newlyAdded });
+  });
+
+  // Staff Attendance
+  app.get('/api/staff-attendance', (req: Request, res: Response) => {
+    const { date, staffId } = req.query;
+    let result = [...staffAttendance];
+    if (date) result = result.filter((a) => a.date === date);
+    if (staffId) result = result.filter((a) => a.staffId === staffId);
+    res.json(result);
+  });
+
+  app.post('/api/staff-attendance', (req: Request, res: Response) => {
+    const { records, date } = req.body;
+    staffAttendance = staffAttendance.filter((a) => a.date !== date);
+    const newlyAdded = (records || []).map((r: any) => {
+      const st = staff.find((s) => s.id === r.staffId);
+      return {
+        id: r.id || `sa-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+        date,
+        staffId: r.staffId,
+        staffName: st ? st.name : r.staffName,
+        employeeId: st ? st.employeeId : r.employeeId,
+        status: r.status,
+        remarks: r.remarks,
+        checkInTime: r.checkInTime,
+        checkOutTime: r.checkOutTime,
+      };
+    });
+    staffAttendance.push(...newlyAdded);
+    persistentStorage.saveStaffAttendanceToDisk(staffAttendance);
     res.json({ success: true, count: newlyAdded.length, records: newlyAdded });
   });
 
   // Fees Management
   app.get('/api/fees/structures', (req: Request, res: Response) => {
     res.json(feeStructures);
+  });
+
+  app.post('/api/fees/structures', (req: Request, res: Response) => {
+    const newFee = {
+      ...req.body,
+      id: req.body.id || `fs-${Date.now()}`,
+    };
+    feeStructures.push(newFee);
+    persistentStorage.saveFeeStructuresToDisk(feeStructures);
+    res.status(201).json(newFee);
+  });
+
+  app.put('/api/fees/structures/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = feeStructures.findIndex((f) => f.id === id);
+    if (idx !== -1) {
+      feeStructures[idx] = { ...feeStructures[idx], ...req.body };
+      persistentStorage.saveFeeStructuresToDisk(feeStructures);
+      return res.json(feeStructures[idx]);
+    }
+    res.status(404).json({ error: 'Fee structure not found' });
+  });
+
+  app.delete('/api/fees/structures/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    feeStructures = feeStructures.filter((f) => f.id !== id);
+    persistentStorage.saveFeeStructuresToDisk(feeStructures);
+    res.json({ success: true, message: `Fee structure ${id} deleted` });
   });
 
   app.get('/api/fees/payments', (req: Request, res: Response) => {
@@ -2163,20 +2315,21 @@ async function startServer() {
     const paymentData = req.body;
     const student = students.find((s) => s.id === paymentData.studentId);
 
-    const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
+    const receiptNumber = paymentData.receiptNumber || `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
     const newPayment = {
       ...paymentData,
-      id: `fp-${Date.now()}`,
+      id: paymentData.id || `fp-${Date.now()}`,
       receiptNumber,
       admissionNumber: student ? student.admissionNumber : paymentData.admissionNumber,
       studentName: student ? student.name : paymentData.studentName,
       className: student ? student.className : paymentData.className,
       section: student ? student.section : paymentData.section,
-      paymentDate: new Date().toISOString().substring(0, 10),
-      collectedBy: 'Vikram Sethi (Accounts)',
+      paymentDate: paymentData.paymentDate || new Date().toISOString().substring(0, 10),
+      collectedBy: paymentData.collectedBy || 'Vikram Sethi (Accounts)',
     };
 
     feePayments.unshift(newPayment);
+    persistentStorage.saveFeePaymentsToDisk(feePayments);
     logAudit('Vikram Sethi', 'ACCOUNTANT', 'FEE_PAYMENT_COLLECTED', 'FeePayment', receiptNumber, `Collected ₹${newPayment.amount} (${receiptNumber})`);
     res.status(201).json(newPayment);
   });
@@ -2189,12 +2342,33 @@ async function startServer() {
   app.post('/api/exams', (req: Request, res: Response) => {
     const newExam = {
       ...req.body,
-      id: `ex-${Date.now()}`,
-      academicSession: schoolSettings.currentAcademicSession,
-      isApprovedByPrincipal: false,
+      id: req.body.id || `ex-${Date.now()}`,
+      academicSession: req.body.academicSession || schoolSettings.currentAcademicSession,
+      isApprovedByPrincipal: req.body.isApprovedByPrincipal || false,
     };
     exams.push(newExam);
+    persistentStorage.saveExamsToDisk(exams);
     res.status(201).json(newExam);
+  });
+
+  app.put('/api/exams/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = exams.findIndex((e) => e.id === id);
+    if (idx !== -1) {
+      exams[idx] = { ...exams[idx], ...req.body };
+      persistentStorage.saveExamsToDisk(exams);
+      return res.json(exams[idx]);
+    }
+    res.status(404).json({ error: 'Exam not found' });
+  });
+
+  app.delete('/api/exams/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    exams = exams.filter((e) => e.id !== id);
+    examMarks = examMarks.filter((m) => m.examId !== id);
+    persistentStorage.saveExamsToDisk(exams);
+    persistentStorage.saveExamMarksToDisk(examMarks);
+    res.json({ success: true, message: `Exam ${id} deleted` });
   });
 
   app.put('/api/exams/:id/approve', (req: Request, res: Response) => {
@@ -2202,6 +2376,7 @@ async function startServer() {
     const exam = exams.find((e) => e.id === id);
     if (exam) {
       exam.isApprovedByPrincipal = true;
+      persistentStorage.saveExamsToDisk(exams);
       logAudit('Dr. Rajeshwar Sharma', 'PRINCIPAL', 'EXAM_RESULTS_APPROVED', 'Exam', id, `Approved official results for ${exam.title}`);
     }
     res.json(exam);
@@ -2261,13 +2436,14 @@ async function startServer() {
       } else {
         examMarks.push({
           ...item,
-          id: `em-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+          id: item.id || `em-${Date.now()}-${Math.random().toString(36).substring(7)}`,
         });
       }
     });
 
-    logAudit('Subject Teacher', 'TEACHER', 'MARKS_SUBMITTED', 'ExamMark', 'batch', `Recorded marks for ${marksList.length} students`);
-    res.json({ success: true, count: marksList.length });
+    persistentStorage.saveExamMarksToDisk(examMarks);
+    logAudit('Subject Teacher', 'TEACHER', 'MARKS_SUBMITTED', 'ExamMark', 'batch', `Recorded marks for ${(marksList || []).length} students`);
+    res.json({ success: true, count: (marksList || []).length });
   });
 
   // Homework
@@ -2283,11 +2459,62 @@ async function startServer() {
   app.post('/api/homework', (req: Request, res: Response) => {
     const hw = {
       ...req.body,
-      id: `hw-${Date.now()}`,
-      assignedDate: new Date().toISOString().substring(0, 10),
+      id: req.body.id || `hw-${Date.now()}`,
+      assignedDate: req.body.assignedDate || new Date().toISOString().substring(0, 10),
     };
     homework.unshift(hw);
+    persistentStorage.saveHomeworkToDisk(homework);
     res.status(201).json(hw);
+  });
+
+  app.put('/api/homework/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = homework.findIndex((h) => h.id === id);
+    if (idx !== -1) {
+      homework[idx] = { ...homework[idx], ...req.body };
+      persistentStorage.saveHomeworkToDisk(homework);
+      return res.json(homework[idx]);
+    }
+    res.status(404).json({ error: 'Homework not found' });
+  });
+
+  app.delete('/api/homework/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    homework = homework.filter((h) => h.id !== id);
+    persistentStorage.saveHomeworkToDisk(homework);
+    res.json({ success: true, message: `Homework ${id} deleted` });
+  });
+
+  // Study Materials / Curriculum & School Documents
+  app.get('/api/study-materials', (req: Request, res: Response) => {
+    const { category, className } = req.query;
+    let result = [...studyMaterials];
+    if (category && category !== 'ALL') {
+      result = result.filter((m) => m.category === category);
+    }
+    if (className && className !== 'ALL') {
+      result = result.filter((m) => m.className === className);
+    }
+    res.json(result);
+  });
+
+  app.post('/api/study-materials', (req: Request, res: Response) => {
+    const material: StudyMaterial = {
+      ...req.body,
+      id: req.body.id || `sm-${Date.now()}`,
+      uploadedAt: req.body.uploadedAt || new Date().toISOString().substring(0, 10),
+    };
+    studyMaterials.unshift(material);
+    persistentStorage.saveStudyMaterialsToDisk(studyMaterials);
+    logAudit('Academics', 'TEACHER', 'STUDY_MATERIAL_ADDED', 'StudyMaterial', material.id, `Uploaded ${material.title}`);
+    res.status(201).json(material);
+  });
+
+  app.delete('/api/study-materials/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    studyMaterials = studyMaterials.filter((m) => m.id !== id);
+    persistentStorage.saveStudyMaterialsToDisk(studyMaterials);
+    res.json({ success: true, message: `Study material ${id} deleted` });
   });
 
   // Hostel Management
@@ -2321,6 +2548,8 @@ async function startServer() {
       bed.allocatedAdmissionNo = student.admissionNumber;
       student.hostelRoomId = roomId;
       student.hostelBedNumber = bedNumber;
+      persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+      persistentStorage.saveStudentsToDisk(students);
       logAudit('Col. Jagdish Narain', 'HOSTEL_WARDEN', 'HOSTEL_BED_ALLOCATED', 'HostelRoom', `${room.roomNumber}-${bedNumber}`, `Allocated to ${student.name}`);
     }
 
@@ -2338,6 +2567,7 @@ async function startServer() {
     if (student) {
       student.transportRouteId = routeId;
       student.transportStopName = stopName;
+      persistentStorage.saveStudentsToDisk(students);
       logAudit('Harpreet Singh', 'TRANSPORT_MANAGER', 'TRANSPORT_ALLOCATED', 'TransportRoute', routeId, `Allocated ${student.name} to ${stopName}`);
     }
     res.json({ success: true, student });
@@ -2351,13 +2581,32 @@ async function startServer() {
   app.post('/api/notices', (req: Request, res: Response) => {
     const newNotice = {
       ...req.body,
-      id: `nt-${Date.now()}`,
-      publishedDate: new Date().toISOString().substring(0, 10),
+      id: req.body.id || `nt-${Date.now()}`,
+      publishedDate: req.body.publishedDate || new Date().toISOString().substring(0, 10),
       publishedBy: req.body.publishedBy || 'Principal Secretariat',
     };
     notices.unshift(newNotice);
+    persistentStorage.saveNoticesToDisk(notices);
     logAudit('Principal Secretariat', 'PRINCIPAL', 'NOTICE_PUBLISHED', 'Notice', newNotice.id, `Published notice: ${newNotice.title}`);
     res.status(201).json(newNotice);
+  });
+
+  app.put('/api/notices/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = notices.findIndex((n) => n.id === id);
+    if (idx !== -1) {
+      notices[idx] = { ...notices[idx], ...req.body };
+      persistentStorage.saveNoticesToDisk(notices);
+      return res.json(notices[idx]);
+    }
+    res.status(404).json({ error: 'Notice not found' });
+  });
+
+  app.delete('/api/notices/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    notices = notices.filter((n) => n.id !== id);
+    persistentStorage.saveNoticesToDisk(notices);
+    res.json({ success: true, message: `Notice ${id} deleted` });
   });
 
   // Audit Logs
@@ -2502,6 +2751,52 @@ async function startServer() {
         if (mongoService.isConnected()) {
           mongoService.updateStudent(associatedEntity.id, { photo: cleanKey, photoFileKey: cleanKey }).catch(() => {});
         }
+      }
+    }
+
+    // If linked to staff photo, update staff record in memory, disk, and DB
+    if ((associatedEntity?.type === 'STAFF' || associatedEntity?.type === 'TEACHER') && associatedEntity.id) {
+      const idx = staff.findIndex((s) => s.id === associatedEntity.id);
+      if (idx !== -1) {
+        staff[idx].photo = cleanKey;
+        staff[idx].photoFileKey = cleanKey;
+        persistentStorage.saveStaffToDisk(staff);
+      }
+    }
+
+    // If linked to student document
+    if (associatedEntity?.type === 'STUDENT_DOCUMENT' && associatedEntity.id) {
+      const idx = students.findIndex((s) => s.id === associatedEntity.id);
+      if (idx !== -1) {
+        if (!students[idx].documents) students[idx].documents = [];
+        students[idx].documents.push({
+          id: `doc-${Date.now()}`,
+          title: record.originalFileName,
+          originalFileName: record.originalFileName,
+          contentType: record.contentType,
+          fileSize: record.fileSize,
+          uploadedAt: new Date().toISOString(),
+          fileKey: cleanKey,
+        });
+        persistentStorage.saveStudentsToDisk(students);
+      }
+    }
+
+    // If linked to staff document
+    if (associatedEntity?.type === 'STAFF_DOCUMENT' && associatedEntity.id) {
+      const idx = staff.findIndex((s) => s.id === associatedEntity.id);
+      if (idx !== -1) {
+        if (!staff[idx].documents) staff[idx].documents = [];
+        staff[idx].documents.push({
+          id: `doc-${Date.now()}`,
+          title: record.originalFileName,
+          originalFileName: record.originalFileName,
+          contentType: record.contentType,
+          fileSize: record.fileSize,
+          uploadedAt: new Date().toISOString(),
+          fileKey: cleanKey,
+        });
+        persistentStorage.saveStaffToDisk(staff);
       }
     }
 

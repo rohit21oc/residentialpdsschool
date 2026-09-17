@@ -37,6 +37,7 @@ import {
   initialRoutes,
   initialSchoolSettings,
   initialStaff,
+  initialAttendance,
   initialStaffAttendance,
   initialStudents,
   initialStudyMaterials,
@@ -467,7 +468,7 @@ class PersistentStorageManager {
       this.ensureDirectories();
       fs.writeFileSync(STUDY_MATERIALS_FILE, JSON.stringify(materials, null, 2), 'utf-8');
       if (mongoService.isConnected()) {
-        mongoService.saveStudyMaterials(materials).catch(() => {});
+        mongoService.saveAllStudyMaterials(materials).catch(() => {});
       }
     } catch (err) {
       console.error('[PersistentStorage] Error writing studyMaterials.json:', err);
@@ -664,14 +665,14 @@ class PersistentStorageManager {
       console.warn('[PersistentStorage] Notice reading timetablePeriods.json:', err);
     }
     const defaultPeriods: TimetablePeriodConfig[] = [
-      { id: 'p1', periodNumber: 1, name: 'Period 1', startTime: '08:30', endTime: '09:15', isBreak: false },
-      { id: 'p2', periodNumber: 2, name: 'Period 2', startTime: '09:15', endTime: '10:00', isBreak: false },
-      { id: 'p3', periodNumber: 3, name: 'Period 3', startTime: '10:00', endTime: '10:45', isBreak: false },
-      { id: 'p_break', periodNumber: 4, name: 'Recess', startTime: '10:45', endTime: '11:15', isBreak: true },
-      { id: 'p4', periodNumber: 5, name: 'Period 4', startTime: '11:15', endTime: '12:00', isBreak: false },
-      { id: 'p5', periodNumber: 6, name: 'Period 5', startTime: '12:00', endTime: '12:45', isBreak: false },
-      { id: 'p6', periodNumber: 7, name: 'Period 6', startTime: '12:45', endTime: '13:30', isBreak: false },
-      { id: 'p7', periodNumber: 8, name: 'Period 7', startTime: '13:30', endTime: '14:15', isBreak: false },
+      { periodNumber: 1, name: 'Period 1', startTime: '08:30', endTime: '09:15', isBreak: false },
+      { periodNumber: 2, name: 'Period 2', startTime: '09:15', endTime: '10:00', isBreak: false },
+      { periodNumber: 3, name: 'Period 3', startTime: '10:00', endTime: '10:45', isBreak: false },
+      { periodNumber: 4, name: 'Recess', startTime: '10:45', endTime: '11:15', isBreak: true, breakType: 'RECESS' },
+      { periodNumber: 5, name: 'Period 4', startTime: '11:15', endTime: '12:00', isBreak: false },
+      { periodNumber: 6, name: 'Period 5', startTime: '12:00', endTime: '12:45', isBreak: false },
+      { periodNumber: 7, name: 'Period 6', startTime: '12:45', endTime: '13:30', isBreak: false },
+      { periodNumber: 8, name: 'Period 7', startTime: '13:30', endTime: '14:15', isBreak: false },
     ];
     this.saveTimetablePeriodsToDisk(defaultPeriods);
     return defaultPeriods;
