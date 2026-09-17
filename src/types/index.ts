@@ -89,6 +89,7 @@ export interface SchoolSettings {
   registrationNumber: string;
   currentAcademicSession: string;
   currentSession?: string;
+  academicSessions?: AcademicSession[];
   schoolStartTime?: string;
   schoolEndTime?: string;
   timetableDays?: string[];
@@ -98,6 +99,18 @@ export interface SchoolSettings {
   };
   workingDays: string[];
   gradingSystem: GradeDefinition[];
+}
+
+export interface AcademicSession {
+  id: string;
+  name: string; // e.g., "2026-2027"
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  status: 'ACTIVE' | 'INACTIVE';
+  description?: string;
+  isDefault?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface GradeDefinition {

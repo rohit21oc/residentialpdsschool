@@ -5,6 +5,7 @@ import {
   initialFeePayments,
   initialFeeStructures,
   initialHomework,
+  Hostel,
   initialHostelRooms,
   initialHostels,
   initialNotices,
@@ -22,10 +23,12 @@ import {
   initialVehicles,
   initialAuditLogs,
   initialAdminAccounts,
+  initialAcademicSessions,
 } from '../data/mockDatabase';
 import {
   AcademicClass,
   AcademicSection,
+  AcademicSession,
   AttachedDocument,
   AttendanceRecord,
   AuditLog,
@@ -96,6 +99,26 @@ class SchoolApiService {
         this.cache = { ...defaults, ...parsed };
         if (!this.cache.adminAccounts || !Array.isArray(this.cache.adminAccounts)) {
           this.cache.adminAccounts = [...initialAdminAccounts];
+        }
+        if (!this.cache.settings.academicSessions || !Array.isArray(this.cache.settings.academicSessions) || this.cache.settings.academicSessions.length === 0) {
+          this.cache.settings.academicSessions = [...initialAcademicSessions];
+        }
+        // Ensure only ONE session is ACTIVE, aligned with currentAcademicSession
+        const currentActiveName = this.cache.settings.currentAcademicSession || '2026-2027';
+        let foundActive = false;
+        this.cache.settings.academicSessions = this.cache.settings.academicSessions.map((ses) => {
+          if (!foundActive && (ses.name === currentActiveName || ses.status === 'ACTIVE')) {
+            foundActive = true;
+            return { ...ses, status: 'ACTIVE' as const };
+          }
+          return { ...ses, status: 'INACTIVE' as const };
+        });
+        if (!foundActive && this.cache.settings.academicSessions.length > 0) {
+          this.cache.settings.academicSessions[0].status = 'ACTIVE';
+        }
+        const finalActive = this.cache.settings.academicSessions.find((s) => s.status === 'ACTIVE');
+        if (finalActive) {
+          this.cache.settings.currentAcademicSession = finalActive.name;
         }
         if (!this.cache.staffLeaves || !Array.isArray(this.cache.staffLeaves)) {
           this.cache.staffLeaves = [...initialStaffLeaves];
@@ -860,55 +883,401 @@ class SchoolApiService {
     return this.cache.settings;
   }
 
+  // ==========================================
+  // Academic Sessions Management
+  // ==========================================
+  getAcademicSessions(): AcademicSession[] {
+    if (!this.cache.settings.academicSessions || !Array.isArray(this.cache.settings.academicSessions) || this.cache.settings.academicSessions.length === 0) {
+      this.cache.settings.academicSessions = [...initialAcademicSessions];
+      this.persist();
+    }
+    // Return sorted chronologically by startDate or name descending
+    return [...this.cache.settings.academicSessions].sort((a, b) => {
+      if (a.startDate && b.startDate) {
+        return b.startDate.localeCompare(a.startDate);
+      }
+      return b.name.localeCompare(a.name);
+    });
+  }
+
+  getActiveAcademicSession(): AcademicSession {
+    const sessions = this.getAcademicSessions();
+    const active =
+      sessions.find((s) => s.status === 'ACTIVE') ||
+      sessions.find((s) => s.name === this.cache.settings.currentAcademicSession) ||
+      sessions[0];
+
+    if (active && (active.status !== 'ACTIVE' || this.cache.settings.currentAcademicSession !== active.name)) {
+      this.cache.settings.academicSessions = sessions.map((s) => ({
+        ...s,
+        status: s.id === active.id ? ('ACTIVE' as const) : ('INACTIVE' as const),
+      }));
+      this.cache.settings.currentAcademicSession = active.name;
+      this.persist();
+    }
+    return active;
+  }
+
+  createAcademicSession(sessionData: {
+    name: string;
+    startDate: string;
+    endDate: string;
+    status: 'ACTIVE' | 'INACTIVE';
+    description?: string;
+  }): AcademicSession {
+    const trimmedName = sessionData.name.trim();
+    if (!trimmedName) {
+      throw new Error('Session name is required (e.g. 2026-2027)');
+    }
+
+    const sessions = this.getAcademicSessions();
+    if (sessions.some((s) => s.name.toLowerCase() === trimmedName.toLowerCase())) {
+      throw new Error(`Academic session "${trimmedName}" already exists.`);
+    }
+
+    const newSession: AcademicSession = {
+      id: `ses-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      name: trimmedName,
+      startDate: sessionData.startDate,
+      endDate: sessionData.endDate,
+      status: sessionData.status,
+      description: sessionData.description?.trim(),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    let updatedSessions = [...sessions];
+
+    if (newSession.status === 'ACTIVE') {
+      // Deactivate all others
+      updatedSessions = updatedSessions.map((s) => ({ ...s, status: 'INACTIVE' as const }));
+      this.cache.settings.currentAcademicSession = newSession.name;
+    }
+
+    updatedSessions.push(newSession);
+    this.cache.settings.academicSessions = updatedSessions;
+    this.addAudit(
+      'SESSION_CREATED',
+      'AcademicSession',
+      newSession.id,
+      `Created academic session ${newSession.name} (${newSession.status})`
+    );
+    this.persist();
+
+    // Async sync to backend
+    fetch(getApiUrl('/api/settings'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this.cache.settings),
+    }).catch(() => {});
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('academic-session-changed', {
+          detail: { session: this.cache.settings.currentAcademicSession },
+        })
+      );
+    }
+
+    return newSession;
+  }
+
+  updateAcademicSession(id: string, updateData: Partial<AcademicSession>): AcademicSession {
+    const sessions = this.getAcademicSessions();
+    const idx = sessions.findIndex((s) => s.id === id);
+    if (idx === -1) {
+      throw new Error('Academic session not found.');
+    }
+
+    const current = { ...sessions[idx] };
+    const willBeActive = updateData.status === 'ACTIVE';
+
+    if (updateData.name && updateData.name.trim() !== current.name) {
+      const trimmed = updateData.name.trim();
+      if (sessions.some((s) => s.id !== id && s.name.toLowerCase() === trimmed.toLowerCase())) {
+        throw new Error(`Academic session "${trimmed}" already exists.`);
+      }
+      current.name = trimmed;
+    }
+
+    if (updateData.startDate) current.startDate = updateData.startDate;
+    if (updateData.endDate) current.endDate = updateData.endDate;
+    if (updateData.description !== undefined) current.description = updateData.description.trim();
+    current.updatedAt = new Date().toISOString();
+
+    let updatedSessions = [...sessions];
+
+    if (willBeActive) {
+      current.status = 'ACTIVE';
+      updatedSessions = updatedSessions.map((s) =>
+        s.id === id ? current : { ...s, status: 'INACTIVE' as const }
+      );
+      this.cache.settings.currentAcademicSession = current.name;
+    } else if (updateData.status === 'INACTIVE') {
+      current.status = 'INACTIVE';
+      // If deactivating active session, pick another to be active if available
+      const other = updatedSessions.find((s) => s.id !== id);
+      if (other) {
+        other.status = 'ACTIVE';
+        this.cache.settings.currentAcademicSession = other.name;
+      }
+      updatedSessions = updatedSessions.map((s) => {
+        if (s.id === id) return current;
+        if (other && s.id === other.id) return { ...s, status: 'ACTIVE' as const };
+        return s;
+      });
+    } else {
+      updatedSessions = updatedSessions.map((s) => (s.id === id ? current : s));
+    }
+
+    if (current.status === 'ACTIVE') {
+      this.cache.settings.currentAcademicSession = current.name;
+    }
+
+    this.cache.settings.academicSessions = updatedSessions;
+    this.addAudit(
+      'SESSION_UPDATED',
+      'AcademicSession',
+      id,
+      `Updated academic session ${current.name} (Status: ${current.status})`
+    );
+    this.persist();
+
+    fetch(getApiUrl('/api/settings'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this.cache.settings),
+    }).catch(() => {});
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('academic-session-changed', {
+          detail: { session: this.cache.settings.currentAcademicSession },
+        })
+      );
+    }
+
+    return current;
+  }
+
+  setActiveAcademicSession(id: string): AcademicSession {
+    const sessions = this.getAcademicSessions();
+    const target = sessions.find((s) => s.id === id);
+    if (!target) {
+      throw new Error('Academic session not found.');
+    }
+
+    const updatedSessions = sessions.map((s) => ({
+      ...s,
+      status: s.id === id ? ('ACTIVE' as const) : ('INACTIVE' as const),
+      updatedAt: s.id === id ? new Date().toISOString() : s.updatedAt,
+    }));
+
+    this.cache.settings.academicSessions = updatedSessions;
+    this.cache.settings.currentAcademicSession = target.name;
+
+    this.addAudit(
+      'SESSION_ACTIVATED',
+      'AcademicSession',
+      target.id,
+      `Switched active academic session to ${target.name}`
+    );
+    this.persist();
+
+    fetch(getApiUrl('/api/settings'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this.cache.settings),
+    }).catch(() => {});
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('academic-session-changed', {
+          detail: { session: target.name },
+        })
+      );
+    }
+
+    return target;
+  }
+
+  deactivateAcademicSession(id: string): { success: boolean; message?: string } {
+    const sessions = this.getAcademicSessions();
+    const target = sessions.find((s) => s.id === id);
+    if (!target) {
+      throw new Error('Academic session not found.');
+    }
+
+    if (target.status !== 'ACTIVE') {
+      return { success: true, message: 'Session is already inactive.' };
+    }
+
+    const other = sessions.find((s) => s.id !== id);
+    if (!other) {
+      throw new Error('Cannot deactivate the only academic session. You must create or activate another session first.');
+    }
+
+    this.setActiveAcademicSession(other.id);
+    return {
+      success: true,
+      message: `Deactivated ${target.name}. Active academic session switched to ${other.name}.`,
+    };
+  }
+
+  deleteAcademicSession(id: string): { success: boolean; message?: string } {
+    const sessions = this.getAcademicSessions();
+    const target = sessions.find((s) => s.id === id);
+    if (!target) {
+      throw new Error('Academic session not found.');
+    }
+
+    if (target.status === 'ACTIVE') {
+      throw new Error('Cannot delete the currently ACTIVE academic session. Set another session as active first.');
+    }
+
+    if (sessions.length <= 1) {
+      throw new Error('Cannot delete the only academic session.');
+    }
+
+    this.cache.settings.academicSessions = sessions.filter((s) => s.id !== id);
+    this.addAudit(
+      'SESSION_DELETED',
+      'AcademicSession',
+      id,
+      `Deleted inactive academic session ${target.name}`
+    );
+    this.persist();
+
+    fetch(getApiUrl('/api/settings'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(this.cache.settings),
+    }).catch(() => {});
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('academic-session-changed', {
+          detail: { session: this.cache.settings.currentAcademicSession },
+        })
+      );
+    }
+
+    return { success: true, message: `Academic session ${target.name} has been deleted.` };
+  }
+
   // Dashboard Metrics
   getDashboardMetrics() {
     const activeStudents = this.cache.students.filter((s) => s.status === 'ACTIVE');
-    const teachers = this.cache.staff.filter((s) => s.department === 'ACADEMICS');
+    const teachers = this.cache.staff.filter((s) => s.department === 'ACADEMICS' || s.role === 'TEACHER');
+    const nonTeaching = this.cache.staff.filter((s) => s.department !== 'ACADEMICS' && s.role !== 'TEACHER');
     const totalStaff = this.cache.staff.length;
 
-    const todayAtt = this.cache.attendance.filter((a) => a.date === '2026-09-12');
-    const presentCount = todayAtt.filter((a) => a.status === 'PRESENT').length;
-    const absentCount = todayAtt.filter((a) => a.status === 'ABSENT').length;
-    const attPercentage = todayAtt.length > 0 ? Math.round((presentCount / todayAtt.length) * 100) : 94;
+    const todayStr = new Date().toISOString().substring(0, 10);
+    const studentDates = Array.from(new Set(this.cache.attendance.map((a) => a.date))).sort().reverse();
+    const targetStudentDate = this.cache.attendance.some((a) => a.date === todayStr)
+      ? todayStr
+      : (studentDates[0] || todayStr);
+    const relevantAtt = this.cache.attendance.filter((a) => a.date === targetStudentDate);
+    const presentCount = relevantAtt.filter((a) => a.status === 'PRESENT').length;
+    const absentCount = relevantAtt.filter((a) => a.status === 'ABSENT').length;
+    const leaveCount = relevantAtt.filter((a) => a.status === 'LATE' || a.status === 'HOLIDAY').length;
+    const attPercentage = relevantAtt.length > 0 ? Math.round((presentCount / relevantAtt.length) * 100) : 0;
+
+    const staffDates = Array.from(new Set(this.cache.staffAttendance.map((a) => a.date))).sort().reverse();
+    const targetStaffDate = this.cache.staffAttendance.some((a) => a.date === todayStr)
+      ? todayStr
+      : (staffDates[0] || todayStr);
+    const relevantStaffAtt = this.cache.staffAttendance.filter((a) => a.date === targetStaffDate);
+    const staffPresent = relevantStaffAtt.filter((a) => a.status === 'PRESENT').length;
+    const staffAbsent = relevantStaffAtt.filter((a) => a.status === 'ABSENT').length;
+    const staffOnLeave = relevantStaffAtt.filter((a) => a.status === 'LEAVE').length;
 
     const todayFee = this.cache.feePayments
-      .filter((p) => p.paymentDate === '2026-09-10' || p.paymentDate === '2026-09-12')
+      .filter((p) => p.paymentDate === todayStr)
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
-    const monthlyFee = this.cache.feePayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const thisMonthPrefix = todayStr.substring(0, 7);
+    const monthlyFee = this.cache.feePayments
+      .filter((p) => p.paymentDate && p.paymentDate.startsWith(thisMonthPrefix))
+      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+    // Calculate real pending fees per student based on applicable FeeStructures
+    let totalPendingAmount = 0;
+    let studentsWithPendingCount = 0;
+    activeStudents.forEach((student) => {
+      const applicableStructures = this.cache.feeStructures.filter(
+        (fs) => !fs.classIds?.length || fs.classIds.includes(student.classId)
+      );
+      const totalApplicable = applicableStructures.reduce((sum, fs) => sum + (Number(fs.amount) || 0), 0);
+      const studentPaid = this.cache.feePayments
+        .filter((p) => p.studentId === student.id)
+        .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      const dues = Math.max(0, totalApplicable - studentPaid);
+      if (dues > 0) {
+        totalPendingAmount += dues;
+        studentsWithPendingCount++;
+      }
+    });
 
     let totalBeds = 0;
     let occupiedBeds = 0;
     this.cache.hostelRooms.forEach((r) => {
-      totalBeds += r.capacityBeds;
-      occupiedBeds += r.beds.filter((b) => b.allocatedStudentId).length;
+      totalBeds += Number(r.capacityBeds) || 0;
+      occupiedBeds += (r.beds || []).filter((b) => b.allocatedStudentId).length;
     });
 
     return {
       totalStudents: activeStudents.length,
+      enrolledStudents: this.cache.students.length,
       totalTeachers: teachers.length,
+      totalNonTeaching: nonTeaching.length,
       totalStaff,
       attendance: {
+        date: targetStudentDate,
+        isToday: targetStudentDate === todayStr,
         percentage: attPercentage,
         present: presentCount,
         absent: absentCount,
-        totalMarked: todayAtt.length,
+        leave: leaveCount,
+        totalMarked: relevantAtt.length,
+      },
+      staffAttendance: {
+        date: targetStaffDate,
+        isToday: targetStaffDate === todayStr,
+        present: staffPresent,
+        absent: staffAbsent,
+        onLeave: staffOnLeave,
+        totalMarked: relevantStaffAtt.length,
       },
       fees: {
-        todayCollection: todayFee || 10000,
-        monthlyCollection: monthlyFee,
-        pendingAmount: 185000,
+        todayCollection: todayFee,
+        monthlyCollection: monthlyFee > 0 ? monthlyFee : this.cache.feePayments.reduce((s, p) => s + (Number(p.amount) || 0), 0),
+        pendingAmount: totalPendingAmount,
+        studentsWithPendingCount,
+        recentPayments: this.cache.feePayments.slice(0, 5),
       },
       hostel: {
         totalRooms: this.cache.hostelRooms.length,
         totalBeds,
         occupiedBeds,
+        availableBeds: Math.max(0, totalBeds - occupiedBeds),
         occupancyRate: totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0,
       },
       transport: {
         totalVehicles: this.cache.vehicles.length,
         totalRoutes: this.cache.routes.length,
         activeBuses: this.cache.vehicles.filter((v) => v.status === 'ACTIVE').length,
+        maintenanceBuses: this.cache.vehicles.filter((v) => v.status === 'MAINTENANCE').length,
+      },
+      academics: {
+        totalClasses: this.cache.classes.length,
+        totalSections: this.cache.classes.reduce((sum, c) => sum + (c.detailedSections?.length || c.sections?.length || 0), 0),
+        totalSubjects: this.cache.subjects.length,
+        scheduledPeriodsToday: this.cache.timetable.filter((t) => {
+          const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+          const todayDay = days[new Date().getDay()];
+          return (t.dayOfWeek || '').toLowerCase() === todayDay.toLowerCase();
+        }).length,
       },
       upcomingExams: this.cache.exams,
       recentNotices: this.cache.notices.slice(0, 5),
@@ -2800,17 +3169,20 @@ class SchoolApiService {
   }
 
   // Attendance
-  getAttendance(classId: string, section: string, date: string): AttendanceRecord[] {
-    return this.cache.attendance.filter(
-      (a) => a.classId === classId && a.section === section && a.date === date
-    );
+  getAttendance(classId?: string, section?: string, date?: string): AttendanceRecord[] {
+    return this.cache.attendance.filter((a) => {
+      if (classId && a.classId !== classId) return false;
+      if (section && a.section !== section) return false;
+      if (date && a.date !== date) return false;
+      return true;
+    });
   }
 
   getStudentAttendanceSummary(studentId: string) {
     const records = this.cache.attendance.filter((a) => a.studentId === studentId);
     const total = records.length;
     const present = records.filter((r) => r.status === 'PRESENT').length;
-    const percentage = total > 0 ? Math.round((present / total) * 100) : 92;
+    const percentage = total > 0 ? Math.round((present / total) * 100) : 100;
     return { records, total, present, percentage };
   }
 

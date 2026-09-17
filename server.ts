@@ -1587,6 +1587,144 @@ async function startServer() {
     res.json(schoolSettings);
   });
 
+  // Academic Sessions
+  app.get('/api/academic-sessions', (req: Request, res: Response) => {
+    if (!schoolSettings.academicSessions || schoolSettings.academicSessions.length === 0) {
+      schoolSettings.academicSessions = [
+        {
+          id: 'ses-1',
+          name: '2026-2027',
+          startDate: '2026-04-01',
+          endDate: '2027-03-31',
+          status: 'ACTIVE',
+          description: 'Current regular academic session (Active)',
+          isDefault: true,
+          createdAt: new Date().toISOString(),
+        },
+        {
+          id: 'ses-2',
+          name: '2025-2026',
+          startDate: '2025-04-01',
+          endDate: '2026-03-31',
+          status: 'INACTIVE',
+          description: 'Preceding academic session (Archived)',
+          isDefault: false,
+          createdAt: new Date().toISOString(),
+        },
+        {
+          id: 'ses-3',
+          name: '2027-2028',
+          startDate: '2027-04-01',
+          endDate: '2028-03-31',
+          status: 'INACTIVE',
+          description: 'Upcoming academic session (Planned)',
+          isDefault: false,
+          createdAt: new Date().toISOString(),
+        },
+      ];
+    }
+    res.json(schoolSettings.academicSessions);
+  });
+
+  app.post('/api/academic-sessions', (req: Request, res: Response) => {
+    const { user } = getAuthContext(req);
+    const { name, startDate, endDate, status, description } = req.body;
+    if (!name || !startDate || !endDate) {
+      return res.status(400).json({ error: 'Name, start date, and end date are required.' });
+    }
+    if (!schoolSettings.academicSessions) {
+      schoolSettings.academicSessions = [];
+    }
+    const newSession = {
+      id: `ses-${Date.now()}`,
+      name: name.trim(),
+      startDate,
+      endDate,
+      status: status || 'INACTIVE',
+      description: description?.trim(),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    if (newSession.status === 'ACTIVE') {
+      schoolSettings.academicSessions.forEach((s: any) => (s.status = 'INACTIVE'));
+      schoolSettings.currentAcademicSession = newSession.name;
+    }
+    schoolSettings.academicSessions.push(newSession as any);
+    persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+    logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_CREATED', 'AcademicSession', newSession.id, `Created academic session ${newSession.name}`);
+    res.json(newSession);
+  });
+
+  app.put('/api/academic-sessions/:id', (req: Request, res: Response) => {
+    const { user } = getAuthContext(req);
+    const { id } = req.params;
+    if (!schoolSettings.academicSessions) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+    const ses = schoolSettings.academicSessions.find((s: any) => s.id === id);
+    if (!ses) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+    const { name, startDate, endDate, status, description } = req.body;
+    if (name) ses.name = name.trim();
+    if (startDate) ses.startDate = startDate;
+    if (endDate) ses.endDate = endDate;
+    if (description !== undefined) ses.description = description;
+    ses.updatedAt = new Date().toISOString();
+
+    if (status === 'ACTIVE') {
+      schoolSettings.academicSessions.forEach((s: any) => (s.status = s.id === id ? 'ACTIVE' : 'INACTIVE'));
+      schoolSettings.currentAcademicSession = ses.name;
+    } else if (status === 'INACTIVE' && ses.status === 'ACTIVE') {
+      ses.status = 'INACTIVE';
+      const other = schoolSettings.academicSessions.find((s: any) => s.id !== id);
+      if (other) {
+        other.status = 'ACTIVE';
+        schoolSettings.currentAcademicSession = other.name;
+      }
+    }
+    persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+    logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_UPDATED', 'AcademicSession', id, `Updated academic session ${ses.name}`);
+    res.json(ses);
+  });
+
+  app.post('/api/academic-sessions/:id/activate', (req: Request, res: Response) => {
+    const { user } = getAuthContext(req);
+    const { id } = req.params;
+    if (!schoolSettings.academicSessions) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+    const ses = schoolSettings.academicSessions.find((s: any) => s.id === id);
+    if (!ses) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+    schoolSettings.academicSessions.forEach((s: any) => (s.status = s.id === id ? 'ACTIVE' : 'INACTIVE'));
+    schoolSettings.currentAcademicSession = ses.name;
+    ses.updatedAt = new Date().toISOString();
+    persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+    logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_ACTIVATED', 'AcademicSession', id, `Activated academic session ${ses.name}`);
+    res.json({ success: true, activeSession: ses });
+  });
+
+  app.delete('/api/academic-sessions/:id', (req: Request, res: Response) => {
+    const { user } = getAuthContext(req);
+    const { id } = req.params;
+    if (!schoolSettings.academicSessions) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+    const ses = schoolSettings.academicSessions.find((s: any) => s.id === id);
+    if (!ses) {
+      return res.status(404).json({ error: 'Session not found' });
+    }
+    if (ses.status === 'ACTIVE') {
+      return res.status(400).json({ error: 'Cannot delete the currently ACTIVE academic session.' });
+    }
+    schoolSettings.academicSessions = schoolSettings.academicSessions.filter((s: any) => s.id !== id);
+    persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+    logAudit(user?.name || 'Administrator', user?.role || 'SUPER_ADMIN', 'SESSION_DELETED', 'AcademicSession', id, `Deleted academic session ${ses.name}`);
+    res.json({ success: true });
+  });
+
   // Dashboard metrics
   app.get('/api/dashboard', (req: Request, res: Response) => {
     const totalStudents = students.filter((s) => s.status === 'ACTIVE').length;

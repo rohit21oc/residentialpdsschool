@@ -196,13 +196,17 @@ export const ClassModal: React.FC<ClassModalProps> = ({
 
             <div>
               <label className="text-xs font-bold text-slate-700 block mb-1">Academic Session</label>
-              <input
-                type="text"
+              <select
                 value={session}
                 onChange={(e) => setSession(e.target.value)}
-                placeholder="2026-2027"
-                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+                className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+              >
+                {api.getAcademicSessions().map((s) => (
+                  <option key={s.id} value={s.name}>
+                    {s.name} {s.status === 'ACTIVE' ? '(Active)' : ''}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
@@ -1574,7 +1578,7 @@ export const DeleteClassModal: React.FC<DeleteClassModalProps> = ({
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-500">Academic Session:</span>
-              <span className="font-mono text-slate-700">{classToDelete.academicSession || '2026-2027'}</span>
+              <span className="font-mono text-slate-700">{classToDelete.academicSession || api.getActiveAcademicSession().name}</span>
             </div>
             <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60">
               <span className="text-slate-500 font-medium">Currently Enrolled:</span>

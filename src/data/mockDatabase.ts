@@ -1,5 +1,6 @@
 import {
   AcademicClass,
+  AcademicSession,
   AttendanceRecord,
   AuditLog,
   Exam,
@@ -24,6 +25,39 @@ import {
   User,
   AdminAccount,
 } from '../types';
+
+export const initialAcademicSessions: AcademicSession[] = [
+  {
+    id: 'ses-1',
+    name: '2026-2027',
+    startDate: '2026-04-01',
+    endDate: '2027-03-31',
+    status: 'ACTIVE',
+    description: 'Current regular academic session (Active)',
+    isDefault: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'ses-2',
+    name: '2025-2026',
+    startDate: '2025-04-01',
+    endDate: '2026-03-31',
+    status: 'INACTIVE',
+    description: 'Preceding academic session (Archived)',
+    isDefault: false,
+    createdAt: '2025-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'ses-3',
+    name: '2027-2028',
+    startDate: '2027-04-01',
+    endDate: '2028-03-31',
+    status: 'INACTIVE',
+    description: 'Upcoming academic session (Planned)',
+    isDefault: false,
+    createdAt: '2026-06-01T00:00:00.000Z',
+  },
+];
 
 export const initialAdminAccounts: AdminAccount[] = [
   {
@@ -66,6 +100,7 @@ export const initialSchoolSettings: SchoolSettings = {
   website: 'https://residentialpdssheohar.edu.in',
   registrationNumber: '10030206405',
   currentAcademicSession: '2026-2027',
+  academicSessions: initialAcademicSessions,
   schoolTiming: {
     startTime: '07:30 AM',
     endTime: '01:30 PM',

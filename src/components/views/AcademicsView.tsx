@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -24,6 +24,7 @@ import {
 import {
   AcademicClass,
   AcademicSection,
+  AcademicSession,
   Subject,
   TeacherStaff,
 } from '../../types';
@@ -37,18 +38,40 @@ import {
   DeleteSubjectModal,
 } from '../academics/ClassSectionModals';
 import { GradingSystemModal } from '../academics/GradingSystemModal';
+import { AcademicSessionsManager } from '../academics/AcademicSessionsManager';
 
 export const AcademicsView: React.FC = () => {
   // Session State
   const schoolSettings = api.getSettings();
+  const [sessions, setSessions] = useState<AcademicSession[]>(() => api.getAcademicSessions());
+  const activeSessionObj = sessions.find((s) => s.status === 'ACTIVE') || sessions[0];
   const [selectedSession, setSelectedSession] = useState<string>(
-    schoolSettings.currentAcademicSession || '2026-2027'
+    schoolSettings.currentAcademicSession || activeSessionObj?.name || '2026-2027'
   );
 
   // Active View Tab
-  const [activeTab, setActiveTab] = useState<'CLASSES' | 'SUBJECTS' | 'GRADING'>(
+  const [activeTab, setActiveTab] = useState<'CLASSES' | 'SUBJECTS' | 'GRADING' | 'SESSIONS'>(
     'CLASSES'
   );
+
+  // Listen to session changes
+  useEffect(() => {
+    const handleSessionChanged = (e: any) => {
+      const updatedSessions = api.getAcademicSessions();
+      setSessions(updatedSessions);
+      if (e?.detail?.session) {
+        setSelectedSession(e.detail.session);
+      } else {
+        const active = updatedSessions.find((s) => s.status === 'ACTIVE');
+        if (active) setSelectedSession(active.name);
+      }
+    };
+
+    window.addEventListener('academic-session-changed', handleSessionChanged);
+    return () => {
+      window.removeEventListener('academic-session-changed', handleSessionChanged);
+    };
+  }, []);
 
   // Live Collections
   const [classes, setClasses] = useState<AcademicClass[]>(() => api.getClasses());
@@ -225,17 +248,22 @@ export const AcademicsView: React.FC = () => {
             <span className="text-[11px] font-bold text-slate-600">Session:</span>
             <select
               value={selectedSession}
-              onChange={(e) => setSelectedSession(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedSession(val);
+              }}
               className="bg-transparent text-xs font-bold text-blue-900 focus:outline-none cursor-pointer"
             >
-              <option value="2026-2027">2026-2027 (Active)</option>
-              <option value="2025-2026">2025-2026 (Archived)</option>
-              <option value="2027-2028">2027-2028 (Upcoming)</option>
+              {sessions.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name} {s.status === 'ACTIVE' ? '(Active)' : '(Inactive)'}
+                </option>
+              ))}
             </select>
           </div>
 
           {/* Module Nav Pills */}
-          <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
+          <div className="flex flex-wrap items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold gap-1">
             <button
               onClick={() => setActiveTab('CLASSES')}
               className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
@@ -268,6 +296,17 @@ export const AcademicsView: React.FC = () => {
             >
               <Award className="w-3.5 h-3.5" />
               <span>Grade System</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('SESSIONS')}
+              className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
+                activeTab === 'SESSIONS'
+                  ? 'bg-white text-emerald-950 shadow-xs font-bold border border-emerald-200'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Academic Sessions</span>
             </button>
           </div>
         </div>
@@ -834,6 +873,21 @@ export const AcademicsView: React.FC = () => {
             </table>
           </div>
         </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* TAB 4: ACADEMIC SESSIONS */}
+      {/* ========================================================================= */}
+      {activeTab === 'SESSIONS' && (
+        <AcademicSessionsManager
+          selectedSession={selectedSession}
+          onSelectSession={(name) => setSelectedSession(name)}
+          onSessionActivated={(name) => {
+            setSelectedSession(name);
+            setSessions(api.getAcademicSessions());
+            refreshData();
+          }}
+        />
       )}
 
       {/* ========================================================================= */}
