@@ -439,26 +439,84 @@ export function findAuthEntityByIdentifier(identifier: string): AuthEntityMatch 
   return null;
 }
 
+export function findAuthEntityByEmail(email: string): AuthEntityMatch | null {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) return null;
+  syncParentAccounts();
+
+  // 1. Admin
+  const admin = adminAccounts.find((a) => a.email && a.email.toLowerCase() === cleanEmail);
+  if (admin) {
+    return { type: 'ADMIN', entity: admin, role: admin.role };
+  }
+
+  // 2. Staff / Teacher
+  const staffMember = staff.find((st) => st.email && st.email.toLowerCase() === cleanEmail);
+  if (staffMember) {
+    const role = (staffMember.systemRole || 'TEACHER') as UserRole;
+    return { type: 'STAFF', entity: staffMember as any, role };
+  }
+
+  // 3. Student
+  const student = students.find(
+    (s) =>
+      (s.email && s.email.toLowerCase() === cleanEmail) ||
+      (s.parentEmail && s.parentEmail.toLowerCase() === cleanEmail) ||
+      (s.fatherEmail && s.fatherEmail.toLowerCase() === cleanEmail)
+  );
+  if (student) {
+    return { type: 'STUDENT', entity: student as any, role: 'STUDENT' };
+  }
+
+  // 4. Parent
+  for (const p of parentAccounts.values()) {
+    if (p.email && p.email.toLowerCase() === cleanEmail) {
+      return { type: 'PARENT', entity: p, role: 'PARENT' };
+    }
+  }
+
+  // 5. Parent by student's parent/father email
+  const studentForParent = students.find(
+    (s) =>
+      (s.parentEmail && s.parentEmail.toLowerCase() === cleanEmail) ||
+      (s.fatherEmail && s.fatherEmail.toLowerCase() === cleanEmail)
+  );
+  if (studentForParent) {
+    const parentPhone = normalizePhone(studentForParent.parentPhone || studentForParent.fatherMobile || studentForParent.mobile);
+    if (parentPhone) {
+      const p = parentAccounts.get(parentPhone);
+      if (p) {
+        return { type: 'PARENT', entity: p, role: 'PARENT' };
+      }
+    }
+  }
+
+  return null;
+}
+
 export function findAuthEntityByResetToken(token: string): AuthEntityMatch | null {
   const cleanToken = token.trim();
   if (!cleanToken) return null;
+  const tokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
+
+  const matchesToken = (ent: any) => {
+    if (!ent) return false;
+    return (
+      (ent.passwordResetToken && (ent.passwordResetToken === tokenHash || ent.passwordResetToken === cleanToken)) ||
+      (ent.passwordResetTokenHash && ent.passwordResetTokenHash === tokenHash)
+    );
+  };
 
   // 1. Admin
   for (const a of adminAccounts) {
-    if (
-      (a.passwordResetLinkToken && a.passwordResetLinkToken === cleanToken) ||
-      (a.passwordResetToken && a.passwordResetToken === cleanToken)
-    ) {
+    if (matchesToken(a)) {
       return { type: 'ADMIN', entity: a, role: a.role };
     }
   }
 
   // 2. Staff
   for (const st of staff as any[]) {
-    if (
-      (st.passwordResetLinkToken && st.passwordResetLinkToken === cleanToken) ||
-      (st.passwordResetToken && st.passwordResetToken === cleanToken)
-    ) {
+    if (matchesToken(st)) {
       const role = (st.systemRole || 'TEACHER') as UserRole;
       return { type: 'STAFF', entity: st, role };
     }
@@ -466,21 +524,14 @@ export function findAuthEntityByResetToken(token: string): AuthEntityMatch | nul
 
   // 3. Student
   for (const s of students as any[]) {
-    if (
-      (s.passwordResetLinkToken && s.passwordResetLinkToken === cleanToken) ||
-      (s.passwordResetToken && s.passwordResetToken === cleanToken)
-    ) {
+    if (matchesToken(s)) {
       return { type: 'STUDENT', entity: s, role: 'STUDENT' };
     }
   }
 
   // 4. Parent
   for (const p of parentAccounts.values()) {
-    const parentAny = p as any;
-    if (
-      (parentAny.passwordResetLinkToken && parentAny.passwordResetLinkToken === cleanToken) ||
-      (parentAny.passwordResetToken && parentAny.passwordResetToken === cleanToken)
-    ) {
+    if (matchesToken(p)) {
       return { type: 'PARENT', entity: p, role: 'PARENT' };
     }
   }
@@ -1533,18 +1584,22 @@ async function startServer() {
     return res.status(403).json({ success: false, error: 'Forbidden: Role switching has been disabled.' });
   });
 
-  // Auth: Forgot Password Request (Generate Secure Reset OTP & Link)
+  // Auth: Forgot Password Request (Generate Secure Reset Link via Email - NO OTP)
   const forgotPasswordRateLimits = new Map<string, { count: number; firstAttempt: number }>();
 
   app.post('/api/auth/forgot-password', async (req: Request, res: Response) => {
-    const { identifier } = req.body;
-    if (!identifier) {
-      return res.status(400).json({ success: false, error: 'User ID, Email, Phone, or Admission Number is required' });
+    const emailInput = req.body.email || req.body.identifier;
+    if (!emailInput || typeof emailInput !== 'string' || !emailInput.trim()) {
+      return res.status(400).json({ success: false, error: 'Please enter your registered email address.' });
     }
 
-    const cleanIdentifier = String(identifier).trim();
+    const cleanEmail = emailInput.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, error: 'Please enter a valid email address.' });
+    }
+
     const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'ip';
-    const rateLimitKey = `${clientIp}_${cleanIdentifier.toLowerCase()}`;
+    const rateLimitKey = `${clientIp}_${cleanEmail}`;
     const now = Date.now();
     const existingLimit = forgotPasswordRateLimits.get(rateLimitKey);
 
@@ -1553,7 +1608,7 @@ async function startServer() {
         if (existingLimit.count >= 5) {
           return res.status(429).json({
             success: false,
-            error: 'Too many password reset attempts. Please wait 15 minutes before trying again.',
+            error: 'Too many password reset requests. Please wait 15 minutes before trying again.',
           });
         }
         existingLimit.count += 1;
@@ -1564,175 +1619,159 @@ async function startServer() {
       forgotPasswordRateLimits.set(rateLimitKey, { count: 1, firstAttempt: now });
     }
 
-    const match = findAuthEntityByIdentifier(cleanIdentifier);
-
-    // Prevent account enumeration: return uniform safe message
+    // Lookup user by email
+    const match = findAuthEntityByEmail(cleanEmail) || findAuthEntityByIdentifier(cleanEmail);
     if (!match) {
-      return res.json({
-        success: true,
-        message: 'If an active account exists with those credentials, password reset instructions and a verification code have been dispatched.',
+      console.warn(`[Server] Password reset requested for unregistered email: ${cleanEmail}`);
+      return res.status(404).json({
+        success: false,
+        error: 'No registered account found with this email address.',
       });
     }
 
     const entity = match.entity as any;
-    const resetCode = Math.floor(100000 + crypto.randomInt(900000)).toString();
-    const resetLinkToken = crypto.randomBytes(24).toString('hex');
 
-    entity.passwordResetToken = resetCode;
-    entity.passwordResetLinkToken = resetLinkToken;
-    entity.passwordResetExpires = Date.now() + 15 * 60 * 1000; // 15 mins
+    // Generate cryptographically secure, single-use, time-limited token
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
 
-    // Determine recipient email
-    let recipientEmail: string | undefined = undefined;
+    entity.passwordResetToken = tokenHash;
+    entity.passwordResetTokenHash = tokenHash;
+    entity.passwordResetExpires = Date.now() + 15 * 60 * 1000; // 15 mins expiry
+    delete entity.passwordResetLinkToken;
+    delete entity.passwordResetOtp;
+
+    // Persist token to disk immediately
     if (match.type === 'STAFF') {
-      recipientEmail = entity.email;
       persistentStorage.saveStaffToDisk(staff);
     } else if (match.type === 'STUDENT') {
-      recipientEmail = entity.email || entity.parentEmail || entity.fatherEmail;
       persistentStorage.saveStudentsToDisk(students);
     } else if (match.type === 'PARENT') {
-      recipientEmail = entity.email;
-      if (!recipientEmail && entity.studentIds && entity.studentIds.length > 0) {
-        const linkedStudent = students.find((s) => s.id === entity.studentIds[0]);
-        recipientEmail = linkedStudent?.parentEmail || linkedStudent?.email;
-      }
       persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
     } else if (match.type === 'ADMIN') {
-      recipientEmail = entity.email;
       persistentStorage.saveAdminAccountsToDisk(adminAccounts);
     }
 
-    const portalBaseUrl = process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000';
-    const resetUrl = `${portalBaseUrl}/?resetToken=${resetCode}&id=${encodeURIComponent(cleanIdentifier)}`;
+    const portalBaseUrl = (process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000').replace(/\/$/, '');
+    const resetUrl = `${portalBaseUrl}/reset-password?token=${resetToken}`;
+    const userName = entity.name || entity.parentName || entity.username || 'User';
 
-    let emailDispatched = false;
-    if (recipientEmail) {
-      try {
-        const emailRes = await emailService.sendPasswordResetEmail({
-          to: recipientEmail,
-          userName: entity.name || entity.parentName || cleanIdentifier,
-          identifier: cleanIdentifier,
-          otpCode: resetCode,
-          resetUrl,
-          schoolName: schoolSettings.schoolName || 'Pradnya Public School',
-          expiresInMinutes: 15,
+    console.log(`[Server] Dispatching password reset email to ${cleanEmail} (Reset URL: ${resetUrl})`);
+
+    try {
+      const emailRes = await emailService.sendPasswordResetEmail({
+        to: cleanEmail,
+        userName,
+        resetUrl,
+        schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+        expiresInMinutes: 15,
+      });
+
+      if (!emailRes.success) {
+        console.error(`[Server] Failed to deliver password reset email to ${cleanEmail}:`, emailRes.error);
+        return res.status(500).json({
+          success: false,
+          error: emailRes.error || 'Failed to send password reset email. Please contact school administration.',
         });
-        emailDispatched = emailRes.success;
-      } catch (e: any) {
-        console.warn('[Server] Error sending password reset email:', e?.message);
       }
+
+      logAudit(
+        userName,
+        match.role,
+        'PASSWORD_RESET_LINK_SENT',
+        match.type,
+        entity.id,
+        `Dispatched password reset link to ${cleanEmail}`
+      );
+
+      return res.json({
+        success: true,
+        message: 'Password reset link sent to your registered email address. Please check your inbox.',
+      });
+    } catch (err: any) {
+      console.error(`[Server] Exception sending reset email to ${cleanEmail}:`, err?.message || err);
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Failed to send password reset email.',
+      });
     }
-
-    logAudit(
-      entity.name || cleanIdentifier,
-      match.role,
-      'PASSWORD_RESET_REQUEST',
-      match.type,
-      entity.id,
-      `Requested password reset code (email dispatched: ${emailDispatched})`
-    );
-
-    res.json({
-      success: true,
-      message: 'If an active account exists with those credentials, a 6-digit verification code and password reset instructions have been dispatched.',
-      emailDispatched,
-      recipientEmail: recipientEmail ? recipientEmail.replace(/^(.{2})(.*)(@.*)$/, '$1***$3') : undefined,
-      debugResetCode: resetCode, // Provided for easy development and preview evaluation
-    });
   });
 
-  // Auth: Verify Reset Token or Code
+  // Auth: Verify Reset Token
   app.get('/api/auth/verify-reset-token', (req: Request, res: Response) => {
-    const { identifier, token, code } = req.query;
-    const cleanToken = String(token || code || '').trim();
-    const cleanIdentifier = identifier ? String(identifier).trim() : '';
+    const { token } = req.query;
+    const cleanToken = String(token || '').trim();
 
-    if (!cleanToken && !cleanIdentifier) {
-      return res.status(400).json({ valid: false, error: 'Identifier or token is required' });
+    if (!cleanToken) {
+      return res.status(400).json({ valid: false, error: 'Reset token is required.' });
     }
 
-    let match: AuthEntityMatch | null = null;
-    if (cleanIdentifier) {
-      match = findAuthEntityByIdentifier(cleanIdentifier);
-    }
-    if (!match && cleanToken) {
-      match = findAuthEntityByResetToken(cleanToken);
-    }
-
+    const match = findAuthEntityByResetToken(cleanToken);
     if (!match) {
-      return res.status(400).json({ valid: false, error: 'Invalid or expired reset token' });
+      return res.status(400).json({ valid: false, error: 'The password reset link is invalid or has already been used. Please request a new link.' });
     }
 
     const entity = match.entity as any;
-    if (cleanToken) {
-      if (
-        (!entity.passwordResetToken || entity.passwordResetToken !== cleanToken) &&
-        (!entity.passwordResetLinkToken || entity.passwordResetLinkToken !== cleanToken)
-      ) {
-        return res.status(400).json({ valid: false, error: 'Invalid or expired reset token' });
-      }
-    }
-
     if (!entity.passwordResetExpires || Date.now() > entity.passwordResetExpires) {
-      return res.status(400).json({ valid: false, error: 'Password reset code has expired. Please request a new one.' });
+      entity.passwordResetToken = undefined;
+      entity.passwordResetTokenHash = undefined;
+      entity.passwordResetExpires = undefined;
+      return res.status(400).json({ valid: false, error: 'The password reset link has expired. Please request a new link.' });
     }
 
     res.json({
       valid: true,
-      identifier: cleanIdentifier || entity.email || entity.admissionNumber || entity.employeeId || entity.username || entity.phone,
-      userName: entity.name || entity.parentName || cleanIdentifier,
+      userName: entity.name || entity.parentName || entity.username || 'User',
       role: match.role,
     });
   });
 
-  // Auth: Reset Password with OTP or Reset Token
+  // Auth: Reset Password with Token (NO OTP)
   app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
-    const { identifier, resetCode, token, newPassword } = req.body;
-    const cleanCode = String(resetCode || token || '').trim();
+    const { token, newPassword } = req.body;
+    const cleanToken = String(token || '').trim();
     const cleanPassword = String(newPassword || '').trim();
 
-    if (!cleanCode || !cleanPassword) {
-      return res.status(400).json({ success: false, error: 'Reset code/token and new password are required' });
+    if (!cleanToken || !cleanPassword) {
+      return res.status(400).json({ success: false, error: 'Reset token and new password are required.' });
     }
 
     if (cleanPassword.length < 6) {
-      return res.status(400).json({ success: false, error: 'Password must be at least 6 characters long' });
+      return res.status(400).json({ success: false, error: 'Password must be at least 6 characters long.' });
     }
 
-    const cleanIdentifier = identifier ? String(identifier).trim() : '';
-    let match: AuthEntityMatch | null = null;
-    if (cleanIdentifier) {
-      match = findAuthEntityByIdentifier(cleanIdentifier);
-    }
-    if (!match && cleanCode) {
-      match = findAuthEntityByResetToken(cleanCode);
+    const match = findAuthEntityByResetToken(cleanToken);
+    if (!match) {
+      return res.status(400).json({
+        success: false,
+        error: 'The password reset link is invalid or has already been used. Please request a new link.',
+      });
     }
 
-    const entity = match?.entity as any;
-
-    if (
-      !entity ||
-      ((!entity.passwordResetToken || entity.passwordResetToken !== cleanCode) &&
-      (!entity.passwordResetLinkToken || entity.passwordResetLinkToken !== cleanCode))
-    ) {
-      return res.status(400).json({ success: false, error: 'Invalid or expired password reset code.' });
-    }
+    const entity = match.entity as any;
 
     if (!entity.passwordResetExpires || Date.now() > entity.passwordResetExpires) {
       entity.passwordResetToken = undefined;
-      entity.passwordResetLinkToken = undefined;
+      entity.passwordResetTokenHash = undefined;
       entity.passwordResetExpires = undefined;
-      return res.status(400).json({ success: false, error: 'Password reset code has expired. Please request a new one.' });
+      return res.status(400).json({
+        success: false,
+        error: 'The password reset link has expired. Please request a new link.',
+      });
     }
 
+    // Set authoritative bcrypt hash
     entity.passwordHash = bcrypt.hashSync(cleanPassword, 10);
+    // Token must become invalid immediately after successful password reset
     entity.passwordResetToken = undefined;
-    entity.passwordResetLinkToken = undefined;
+    entity.passwordResetTokenHash = undefined;
     entity.passwordResetExpires = undefined;
+    delete entity.passwordResetLinkToken;
+    delete entity.passwordResetOtp;
     entity.failedLoginAttempts = 0;
     entity.lockoutUntil = undefined;
 
-    // Persist to permanent storage based on user type
+    // Persist to disk immediately
     let recipientEmail: string | undefined = undefined;
     if (match.type === 'STAFF') {
       persistentStorage.saveStaffToDisk(staff);
@@ -1750,21 +1789,31 @@ async function startServer() {
 
     // Send confirmation email
     if (recipientEmail) {
-      const portalBaseUrl = process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000';
+      const portalBaseUrl = (process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000').replace(/\/$/, '');
       emailService
         .sendPasswordChangedConfirmation({
           to: recipientEmail,
-          userName: entity.name || entity.parentName || cleanIdentifier,
-          identifier: cleanIdentifier || entity.email || entity.admissionNumber || entity.employeeId || entity.username || entity.phone,
-          schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+          userName: entity.name || entity.parentName || entity.username || 'User',
+          identifier: entity.username || entity.employeeId || entity.admissionNumber || entity.email || 'Account',
+          schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
           portalUrl: portalBaseUrl,
         })
         .catch(() => {});
     }
 
-    logAudit(entity.name || cleanIdentifier, match.role, 'PASSWORD_RESET_COMPLETED', match.type, entity.id, 'Successfully reset password via OTP/link');
+    logAudit(
+      entity.name || entity.username || 'User',
+      match.role,
+      'PASSWORD_RESET_COMPLETED',
+      match.type,
+      entity.id,
+      'Successfully reset password via secure token'
+    );
 
-    res.json({ success: true, message: 'Password has been updated successfully. You can now log in with your new password.' });
+    res.json({
+      success: true,
+      message: 'Password reset successfully. You can now login with your new password.',
+    });
   });
 
   // Auth: Change Password (for authenticated users)
@@ -2095,27 +2144,27 @@ async function startServer() {
       });
     }
 
-    const resetCode = Math.floor(100000 + crypto.randomInt(900000)).toString();
-    const resetLinkToken = crypto.randomBytes(24).toString('hex');
-    entity.passwordResetToken = resetCode;
-    entity.passwordResetLinkToken = resetLinkToken;
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
+    entity.passwordResetToken = tokenHash;
+    entity.passwordResetTokenHash = tokenHash;
     entity.passwordResetExpires = Date.now() + 15 * 60 * 1000;
+    delete entity.passwordResetLinkToken;
+    delete entity.passwordResetOtp;
 
     if (type === 'STAFF') persistentStorage.saveStaffToDisk(staff);
     else if (type === 'STUDENT') persistentStorage.saveStudentsToDisk(students);
     else if (type === 'PARENT') persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
     else if (type === 'ADMIN') persistentStorage.saveAdminAccountsToDisk(adminAccounts);
 
-    const portalBaseUrl = process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000';
-    const resetUrl = `${portalBaseUrl}/?resetToken=${resetCode}&id=${encodeURIComponent(identifier)}`;
+    const portalBaseUrl = (process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000').replace(/\/$/, '');
+    const resetUrl = `${portalBaseUrl}/reset-password?token=${resetToken}`;
 
     const emailRes = await emailService.sendPasswordResetEmail({
       to: email,
       userName: entity.name || entity.parentName || identifier,
-      identifier,
-      otpCode: resetCode,
       resetUrl,
-      schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+      schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
       expiresInMinutes: 15,
     });
 
@@ -2129,10 +2178,9 @@ async function startServer() {
     );
 
     res.json({
-      success: true,
-      message: `Password reset link and verification code sent to ${email}`,
+      success: emailRes.success,
+      message: emailRes.success ? `Password reset link sent to ${email}` : (emailRes.error || `Failed to deliver email to ${email}`),
       email,
-      resetCode,
       delivered: emailRes.success,
     });
   });

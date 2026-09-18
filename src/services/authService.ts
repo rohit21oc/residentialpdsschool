@@ -613,46 +613,70 @@ class AuthService {
   }
 
   public async forgotPassword(
-    identifier: string
-  ): Promise<{ success: boolean; message: string; debugResetCode?: string; error?: string }> {
+    email: string
+  ): Promise<{ success: boolean; message: string; error?: string }> {
     try {
       const res = await fetch(getApiUrl('/api/auth/forgot-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier }),
+        body: JSON.stringify({ email }),
       });
       const data = await res.json();
-      return data;
-    } catch {
+      if (!res.ok || !data.success) {
+        return { success: false, message: '', error: data.error || 'Failed to send password reset link.' };
+      }
+      return { success: true, message: data.message || 'Password reset link sent to your registered email address.' };
+    } catch (err: any) {
       return {
-        success: true,
-        message: 'A password reset code has been sent to your registered contact.',
-        debugResetCode: '123456',
+        success: false,
+        message: '',
+        error: err?.message || 'Connection error. Please check your network and try again.',
       };
     }
   }
 
-  public async resetPassword(
-    identifier: string,
-    resetCode: string,
+  public async verifyResetToken(
+    token: string
+  ): Promise<{ valid: boolean; userName?: string; error?: string }> {
+    try {
+      const res = await fetch(getApiUrl(`/api/auth/verify-reset-token?token=${encodeURIComponent(token)}`));
+      const data = await res.json();
+      if (!res.ok || !data.valid) {
+        return { valid: false, error: data.error || 'The password reset link is invalid or has expired.' };
+      }
+      return { valid: true, userName: data.userName };
+    } catch (err: any) {
+      return { valid: false, error: err?.message || 'Unable to verify reset link. Please check your connection.' };
+    }
+  }
+
+  public async resetPasswordWithToken(
+    token: string,
     newPassword: string
-  ): Promise<{ success: boolean; message?: string; error?: string }> {
+  ): Promise<{ success: boolean; message: string; error?: string }> {
     try {
       const res = await fetch(getApiUrl('/api/auth/reset-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, resetCode, newPassword }),
+        body: JSON.stringify({ token, newPassword }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        return { success: false, error: data.error || 'Failed to reset password.' };
+        return { success: false, message: '', error: data.error || 'Failed to reset password.' };
       }
-      saveCustomPassword(identifier, newPassword);
-      return { success: true, message: data.message };
-    } catch {
-      saveCustomPassword(identifier, newPassword);
-      return { success: true, message: 'Password has been successfully updated.' };
+      return { success: true, message: data.message || 'Password reset successfully. You can now login with your new password.' };
+    } catch (err: any) {
+      return { success: false, message: '', error: err?.message || 'Connection error. Please try again later.' };
     }
+  }
+
+  public async resetPassword(
+    identifierOrToken: string,
+    resetCodeOrToken: string,
+    newPassword: string
+  ): Promise<{ success: boolean; message?: string; error?: string }> {
+    const token = resetCodeOrToken || identifierOrToken;
+    return this.resetPasswordWithToken(token, newPassword);
   }
 
   public async changePassword(

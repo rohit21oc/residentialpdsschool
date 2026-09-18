@@ -101,31 +101,29 @@ class EmailService {
       }
     }
 
-    // Simulated fallback for preview / demo environments without SMTP credentials
-    console.log(`[EmailService] [Simulated Delivery] To: ${options.to} | Subject: "${options.subject}"`);
+    // SMTP credentials are not configured
+    const errorMsg = 'SMTP delivery failed: Email service is not configured. Please provide valid GMAIL_USER and GMAIL_APP_PASSWORD in environment.';
+    console.error(`[EmailService] ${errorMsg}`);
     return {
-      success: true,
-      mocked: true,
-      messageId: `sim_${Date.now()}`,
+      success: false,
+      error: errorMsg,
       timestamp,
     };
   }
 
   /**
-   * Template: Password Reset Link Email (Required Official Format)
+   * Template: Password Reset Link Email (Required Official Format - NO OTP)
    */
   public async sendPasswordResetEmail(params: {
     to: string;
     userName: string;
-    identifier: string;
     resetUrl: string;
-    otpCode?: string;
     schoolName?: string;
     expiresInMinutes?: number;
   }): Promise<EmailDispatchResult> {
-    const { to, userName, identifier, resetUrl, otpCode, schoolName = 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR', expiresInMinutes = 15 } = params;
+    const { to, userName, resetUrl, schoolName = 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR', expiresInMinutes = 15 } = params;
 
-    const subject = `Password Reset - ${schoolName}`;
+    const subject = `Password Reset Request - ${schoolName}`;
 
     const html = `
 <!DOCTYPE html>
@@ -137,19 +135,17 @@ class EmailService {
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b; }
     .container { max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
-    .header { background: #1e3a8a; padding: 32px 24px; text-align: center; color: #ffffff; }
-    .header h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; }
+    .header { background: #1e3a8a; padding: 28px 24px; text-align: center; color: #ffffff; }
+    .header h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; }
     .header p { margin: 6px 0 0 0; font-size: 13px; opacity: 0.92; font-weight: 500; }
     .content { padding: 32px 28px; line-height: 1.6; font-size: 14px; color: #334155; }
-    .greeting { font-size: 16px; font-weight: 600; color: #0f172a; margin-bottom: 16px; }
-    .cta-container { text-align: center; margin: 24px 0 16px 0; }
-    .cta-btn { display: inline-block; background-color: #2563eb; color: #ffffff !important; text-decoration: none; padding: 14px 32px; border-radius: 8px; font-weight: 600; font-size: 15px; box-shadow: 0 2px 4px rgba(37,99,235,0.25); }
-    .otp-box { background: #f0fdf4; border: 1px dashed #16a34a; border-radius: 8px; padding: 14px; text-align: center; margin: 20px 0; }
-    .otp-code { font-size: 24px; font-weight: 700; letter-spacing: 6px; color: #15803d; font-family: monospace; }
+    .title-banner { font-size: 17px; font-weight: 700; color: #0f172a; margin-bottom: 16px; text-align: center; }
+    .greeting { font-size: 15px; font-weight: 600; color: #0f172a; margin-bottom: 14px; }
+    .cta-container { text-align: center; margin: 28px 0 24px 0; }
+    .cta-btn { display: inline-block; background-color: #2563eb; color: #ffffff !important; text-decoration: none; padding: 14px 36px; border-radius: 8px; font-weight: 700; font-size: 15px; letter-spacing: 0.5px; box-shadow: 0 2px 6px rgba(37,99,235,0.3); }
     .link-fallback { background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; font-size: 12px; word-break: break-all; color: #475569; margin: 20px 0; }
     .link-fallback a { color: #2563eb; text-decoration: underline; }
-    .details-box { background: #f8fafc; border-left: 4px solid #3b82f6; padding: 14px 16px; border-radius: 0 8px 8px 0; font-size: 13px; margin: 20px 0; }
-    .security-notice { background: #fffbeb; border-left: 4px solid #f59e0b; padding: 14px 16px; border-radius: 0 8px 8px 0; font-size: 12px; color: #78350f; margin-top: 24px; line-height: 1.5; }
+    .notice-box { background: #f8fafc; border-left: 4px solid #3b82f6; padding: 14px 16px; border-radius: 0 8px 8px 0; font-size: 13px; margin: 20px 0; color: #334155; }
     .footer { background: #f8fafc; padding: 20px 28px; font-size: 12px; color: #64748b; text-align: center; border-top: 1px solid #e2e8f0; line-height: 1.5; }
   </style>
 </head>
@@ -160,44 +156,28 @@ class EmailService {
       <p>School Management Portal</p>
     </div>
     <div class="content">
-      <div class="greeting">Dear ${userName},</div>
-      <p>A password reset request was received for your school portal account (ID: <strong>${identifier}</strong>).</p>
+      <div class="title-banner">Password Reset Request</div>
+      <div class="greeting">Hello ${userName},</div>
+      <p>We received a request to reset your School Management Portal password.</p>
       
       <div class="cta-container">
-        <a href="${resetUrl}" class="cta-btn" target="_blank" rel="noopener noreferrer">Reset Password</a>
+        <a href="${resetUrl}" class="cta-btn" target="_blank" rel="noopener noreferrer">RESET PASSWORD</a>
       </div>
 
-      ${
-        otpCode
-          ? `
-      <div class="otp-box">
-        <div style="font-size: 12px; color: #166534; margin-bottom: 4px; font-weight: 600;">Verification Code (if prompted in the portal):</div>
-        <div class="otp-code">${otpCode}</div>
-      </div>`
-          : ''
-      }
-
-      <div class="details-box">
-        <strong>Important Details:</strong>
-        <ul style="margin: 6px 0 0 0; padding-left: 18px;">
-          <li>This link and code will expire in <strong>${expiresInMinutes} minutes</strong>.</li>
-          <li>This is a single-use secure reset request. Once used, it cannot be reused.</li>
-          <li>If you did not request this password reset, please ignore this email or contact the school administration immediately.</li>
-        </ul>
+      <div class="notice-box">
+        This link should expire after a limited time (<strong>${expiresInMinutes} minutes</strong>) and can be used only once.
       </div>
+
+      <p style="color: #64748b; font-size: 13px;">If you did not request this password reset, you can ignore this email.</p>
 
       <div class="link-fallback">
         If the button above does not work, copy and paste this link into your browser:<br>
         <a href="${resetUrl}" target="_blank" rel="noopener noreferrer">${resetUrl}</a>
       </div>
-
-      <div class="security-notice">
-        <strong>Security Notice:</strong> Never share this code or link with anyone. School staff will never ask for your password.
-      </div>
     </div>
     <div class="footer">
       &copy; ${new Date().getFullYear()} ${schoolName}. All rights reserved.<br>
-      Automated Institutional Security Notification &bull; Do not reply to this email.
+      Automated School Security Notification &bull; Do not reply to this email.
     </div>
   </div>
 </body>
@@ -208,19 +188,18 @@ class EmailService {
 ${schoolName}
 School Management Portal
 
-Dear ${userName},
+Password Reset Request
 
-A password reset request was received for your school portal account (ID: ${identifier}).
+Hello ${userName},
 
-To reset your password, please open the following link in your browser:
+We received a request to reset your School Management Portal password.
+
+Reset Password Link:
 ${resetUrl}
 
-This link will expire in ${expiresInMinutes} minutes.
-If you did not request this password reset, please ignore this email or contact the school administration immediately.
+This link should expire after a limited time (${expiresInMinutes} minutes) and can be used only once.
 
-Security note:
-Never share this link with anyone.
-School staff will never ask for your password.
+If you did not request this password reset, you can ignore this email.
     `.trim();
 
     return this.sendEmail({

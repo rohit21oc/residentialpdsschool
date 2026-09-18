@@ -19,6 +19,7 @@ import { AuditLogsView } from './components/views/AuditLogsView';
 import { SettingsView } from './components/views/SettingsView';
 import { ApiDocsView } from './components/views/ApiDocsView';
 import { LoginView } from './components/auth/LoginView';
+import { ResetPasswordPage } from './components/auth/ResetPasswordPage';
 import { PublicLandingPage } from './components/public/PublicLandingPage';
 import { PublicResultCheckPage } from './components/public/PublicResultCheckPage';
 import { MyProfileModal } from './components/modals/MyProfileModal';
@@ -35,6 +36,18 @@ export default function App() {
   const [publicView, setPublicView] = useState<'website' | 'login' | 'results' | 'portal'>(() =>
     authService.getStoredUser() ? 'portal' : 'website'
   );
+  const [resetPasswordToken, setResetPasswordToken] = useState<string | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qToken = params.get('token') || params.get('resetToken');
+      if (qToken) return qToken;
+      if (window.location.pathname.startsWith('/reset-password')) {
+        const parts = window.location.pathname.split('/').filter(Boolean);
+        if (parts[1]) return parts[1];
+      }
+    } catch {}
+    return null;
+  });
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   // Sidebar responsive state
@@ -130,6 +143,30 @@ export default function App() {
     setCurrentUser(null);
     setPublicView('website');
   };
+
+  // Intercept reset password link tokens before anything else
+  if (resetPasswordToken) {
+    return (
+      <ResetPasswordPage
+        token={resetPasswordToken}
+        settings={settings}
+        onGoToLogin={() => {
+          try {
+            window.history.replaceState({}, '', '/');
+          } catch {}
+          setResetPasswordToken(null);
+          setPublicView('login');
+        }}
+        onRequestNewLink={() => {
+          try {
+            window.history.replaceState({}, '', '/');
+          } catch {}
+          setResetPasswordToken(null);
+          setPublicView('login');
+        }}
+      />
+    );
+  }
 
   // If user is not logged in, handle public views
   if (!currentUser || publicView !== 'portal') {
