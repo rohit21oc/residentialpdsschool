@@ -1,0 +1,218 @@
+[
+  {
+    "id": "t-1",
+    "employeeId": "PDS0001",
+    "name": "Dr. Rajeshwar Sharma",
+    "gender": "MALE",
+    "dob": "1972-04-12",
+    "phone": "9810023456",
+    "email": "principal@pradnyaschool.edu.in",
+    "address": "B-4/120, Rohini Sector 7, New Delhi",
+    "qualification": "M.Sc., M.Ed., Ph.D. Physics",
+    "experienceYears": 24,
+    "joiningDate": "2012-04-01",
+    "designation": "Principal",
+    "department": "ADMINISTRATION",
+    "assignedClasses": [
+      "Class 12-A"
+    ],
+    "assignedSubjects": [
+      "Physics"
+    ],
+    "salary": {
+      "basic": 95000,
+      "allowances": 42000,
+      "deductions": 12000,
+      "net": 125000
+    },
+    "status": "ACTIVE",
+    "loginEnabled": true,
+    "systemRole": "PRINCIPAL",
+    "accountStatus": "ACTIVE",
+    "passwordHash": "$2b$10$pMD7DoxDKC1hZZiOAj0E5eruobE6q6swS.HAKzr7u6oMlPiJYo0o.",
+    "failedLoginAttempts": 0,
+    "_id": "6aad5c0e0dcd280c0a7f13ec"
+  },
+  {
+    "id": "t-2",
+    "employeeId": "PDS0002",
+    "name": "Mrs. Sunita Verma",
+    "gender": "FEMALE",
+    "dob": "1984-08-25",
+    "phone": "9810045678",
+    "email": "sunita.verma@pradnyaschool.edu.in",
+    "address": "Flat 302, Palm Heights, Pitampura, Delhi",
+    "qualification": "M.Sc. Mathematics, B.Ed.",
+    "experienceYears": 14,
+    "joiningDate": "2016-07-15",
+    "designation": "PGT Mathematics / Class 10 Teacher",
+    "department": "ACADEMICS",
+    "assignedClasses": [
+      "Class 10-A",
+      "Class 10-B",
+      "Class 9-A"
+    ],
+    "assignedSubjects": [
+      "Mathematics"
+    ],
+    "salary": {
+      "basic": 62000,
+      "allowances": 26000,
+      "deductions": 7500,
+      "net": 80500
+    },
+    "status": "ACTIVE",
+    "loginEnabled": true,
+    "systemRole": "TEACHER",
+    "accountStatus": "ACTIVE",
+    "failedLoginAttempts": 0,
+    "lastLoginAt": "2026-09-18T15:42:04.178Z",
+    "_id": "6aad5c0e0dcd280c0a7f13ed"
+  },
+  {
+    "id": "t-3",
+    "employeeId": "PDS0003",
+    "name": "Mr. Arvind Kulshrestha",
+    "gender": "MALE",
+    "dob": "1988-11-04",
+    "phone": "9810098712",
+    "email": "arvind.k@pradnyaschool.edu.in",
+    "address": "Pocket 5, Sector 24, Rohini, Delhi",
+    "qualification": "M.Sc. Chemistry, B.Ed.",
+    "experienceYears": 9,
+    "joiningDate": "2019-06-10",
+    "designation": "TGT Science",
+    "department": "ACADEMICS",
+    "assignedClasses": [
+      "Class 10-A",
+      "Class 9-B"
+    ],
+    "assignedSubjects": [
+      "Science",
+      "Chemistry"
+    ],
+    "salary": {
+      "basic": 52000,
+      "allowances": 21000,
+      "deductions": 6000,
+      "net": 67000
+    },
+    "status": "ACTIVE",
+    "loginEnabled": true,
+    "systemRole": "TEACHER",
+    "accountStatus": "ACTIVE",
+    "_id": "6aad5c0e0dcd280c0a7f13ee"
+  },
+  {
+    "id": "t-4",
+    "employeeId": "PDS0004",
+    "name": "Mr. Vikram Sethi",
+    "gender": "MALE",
+    "dob": "1980-03-18",
+    "phone": "9810034567",
+    "email": "accounts@pradnyaschool.edu.in",
+    "address": "C-21, Prashant Vihar, Outer Ring Road, Delhi",
+    "qualification": "M.Com, CA Inter",
+    "experienceYears": 16,
+    "joiningDate": "2015-02-01",
+    "designation": "Chief Accounts Officer",
+    "department": "ACCOUNTS",
+    "assignedClasses": [],
+    "assignedSubjects": [],
+    "salary": {
+      "basic": 70000,
+      "allowances": 25000,
+      "deductions": 8500,
+      "net": 86500
+    },
+    "status": "ACTIVE",
+    "loginEnabled": true,
+    "systemRole": "ACCOUNTANT",
+    "accountStatus": "ACTIVE",
+    "_id": "6aad5c0e0dcd280c0a7f13ef"
+  },
+  {
+    "id": "t-5",
+    "employeeId": "PDS0005",
+    "name": "Ms. Meenakshi Nambiar",
+    "gender": "FEMALE",
+    "dob": "1989-09-14",
+    "phone": "9810078901",
+    "email": "hr@pradnyaschool.edu.in",
+    "address": "D-90, Ashok Vihar Phase 1, Delhi",
+    "qualification": "MBA HR",
+    "experienceYears": 10,
+    "joiningDate": "2018-11-20",
+    "designation": "HR & Administrative Executive",
+    "department": "ADMINISTRATION",
+    "assignedClasses": [],
+    "assignedSubjects": [],
+    "salary": {
+      "basic": 50000,
+      "allowances": 18000,
+      "deductions": 5500,
+      "net": 62500
+    },
+    "status": "ACTIVE",
+    "loginEnabled": true,
+    "systemRole": "HR_STAFF",
+    "accountStatus": "ACTIVE",
+    "_id": "6aad5c0e0dcd280c0a7f13f0"
+  },
+  {
+    "id": "t-6",
+    "employeeId": "PDS0006",
+    "name": "Col. Jagdish Narain (Retd.)",
+    "gender": "MALE",
+    "dob": "1965-01-20",
+    "phone": "9810056789",
+    "email": "hostel@pradnyaschool.edu.in",
+    "address": "Hostel Campus Staff Quarters, Rohini, Delhi",
+    "qualification": "B.Sc., PGD in Campus Administration",
+    "experienceYears": 30,
+    "joiningDate": "2017-08-01",
+    "designation": "Chief Hostel Warden",
+    "department": "HOSTEL",
+    "assignedClasses": [],
+    "assignedSubjects": [],
+    "salary": {
+      "basic": 58000,
+      "allowances": 20000,
+      "deductions": 6000,
+      "net": 72000
+    },
+    "status": "ACTIVE",
+    "loginEnabled": true,
+    "systemRole": "HOSTEL_WARDEN",
+    "accountStatus": "ACTIVE",
+    "_id": "6aad5c0e0dcd280c0a7f13f1"
+  },
+  {
+    "id": "t-7",
+    "employeeId": "PDS0007",
+    "name": "Mr. Harpreet Singh",
+    "gender": "MALE",
+    "dob": "1982-06-30",
+    "phone": "9810067890",
+    "email": "transport@pradnyaschool.edu.in",
+    "address": "A-12, Shalimar Bagh, Delhi",
+    "qualification": "Diploma in Automobile Logistics",
+    "experienceYears": 15,
+    "joiningDate": "2016-04-10",
+    "designation": "Transport Operations Manager",
+    "department": "TRANSPORT",
+    "assignedClasses": [],
+    "assignedSubjects": [],
+    "salary": {
+      "basic": 48000,
+      "allowances": 16000,
+      "deductions": 5000,
+      "net": 59000
+    },
+    "status": "ACTIVE",
+    "loginEnabled": true,
+    "systemRole": "TRANSPORT_MANAGER",
+    "accountStatus": "ACTIVE",
+    "_id": "6aad5c0e0dcd280c0a7f13f2"
+  }
+]

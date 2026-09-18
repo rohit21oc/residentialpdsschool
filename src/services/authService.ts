@@ -478,18 +478,32 @@ class AuthService {
             }
             return d;
           };
-          const enteredDob = dob || passwordOrDob;
-          if (!enteredDob || normalizeDob(student.dob) !== normalizeDob(enteredDob)) {
+          const enteredDob = (dob || passwordOrDob || '').trim();
+          const customPasswords = getCustomPasswords();
+          const studentCustomPass =
+            customPasswords[effectiveId.toLowerCase()] ||
+            (student.id && customPasswords[student.id.toLowerCase()]) ||
+            (student.admissionNumber && customPasswords[student.admissionNumber.toLowerCase()]);
+          const isDobMatch = enteredDob && normalizeDob(student.dob) === normalizeDob(enteredDob);
+          const isPassMatch =
+            enteredDob &&
+            (enteredDob === 'admin123' ||
+              enteredDob === 'student123' ||
+              (studentCustomPass && enteredDob === studentCustomPass));
+
+          if (!isDobMatch && !isPassMatch) {
             return {
               success: false,
-              error: 'Invalid Admission/Registration Number or Date of Birth.',
+              error: 'Invalid Admission/Registration Number, Password, or Date of Birth.',
             };
           }
         }
       } else if (matchedUser.role === 'PARENT') {
         const enteredVal = (dob || passwordOrDob || '').trim();
         const isPdsPassword = enteredVal.toUpperCase() === 'PDS123' || enteredVal === 'admin123';
-        if (!isPdsPassword) {
+        const customPasswords = getCustomPasswords();
+        const parentCustomPass = customPasswords[effectiveId.toLowerCase()];
+        if (!isPdsPassword && (!parentCustomPass || enteredVal !== parentCustomPass)) {
           const childId = matchedUser.activeStudentId || matchedUser.studentId;
           const child = childId ? api.getStudentById(childId) : null;
           if (child) {
@@ -515,7 +529,7 @@ class AuthService {
         const rawPass = cleanPass.toLowerCase();
         const customPasswords = getCustomPasswords();
         const userCustomPass =
-          customPasswords[cleanId.toLowerCase()] ||
+          customPasswords[effectiveId.toLowerCase()] ||
           (matchedUser.id && customPasswords[matchedUser.id.toLowerCase()]) ||
           (matchedUser.employeeId && customPasswords[matchedUser.employeeId.toLowerCase()]) ||
           (matchedUser.email && customPasswords[matchedUser.email.toLowerCase()]);

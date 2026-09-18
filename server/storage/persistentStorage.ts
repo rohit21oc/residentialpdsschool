@@ -45,6 +45,7 @@ import {
   initialTimetable,
   initialVehicles,
   initialAuditLogs,
+  initialAdminAccounts,
 } from '../../src/data/mockDatabase.ts';
 import { mongoService } from '../db/mongo.ts';
 import { r2StorageService } from './R2StorageService.ts';
@@ -74,6 +75,8 @@ const HOSTEL_ROOMS_FILE = path.join(DATA_DIR, 'hostelRooms.json');
 const VEHICLES_FILE = path.join(DATA_DIR, 'vehicles.json');
 const ROUTES_FILE = path.join(DATA_DIR, 'routes.json');
 const AUDIT_LOGS_FILE = path.join(DATA_DIR, 'auditLogs.json');
+const ADMIN_ACCOUNTS_FILE = path.join(DATA_DIR, 'adminAccounts.json');
+const PARENT_ACCOUNTS_FILE = path.join(DATA_DIR, 'parentAccounts.json');
 
 class PersistentStorageManager {
   private inMemoryCache = new Map<string, { data: Buffer; contentType: string }>();
@@ -1218,6 +1221,59 @@ class PersistentStorageManager {
       }
     } catch (err) {
       console.error('[PersistentStorage] Error writing auditLogs.json:', err);
+    }
+  }
+
+  // --- Admin Accounts Persistence ---
+  public async loadAdminAccounts(): Promise<any[]> {
+    this.ensureDirectories();
+    try {
+      if (fs.existsSync(ADMIN_ACCOUNTS_FILE)) {
+        const raw = fs.readFileSync(ADMIN_ACCOUNTS_FILE, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.warn('[PersistentStorage] Notice reading adminAccounts.json:', err);
+    }
+    this.saveAdminAccountsToDisk(initialAdminAccounts || []);
+    return [...(initialAdminAccounts || [])];
+  }
+
+  public saveAdminAccountsToDisk(admins: any[]): void {
+    try {
+      this.ensureDirectories();
+      fs.writeFileSync(ADMIN_ACCOUNTS_FILE, JSON.stringify(admins, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('[PersistentStorage] Error writing adminAccounts.json:', err);
+    }
+  }
+
+  // --- Parent Accounts Persistence ---
+  public async loadParentAccounts(): Promise<any[]> {
+    this.ensureDirectories();
+    try {
+      if (fs.existsSync(PARENT_ACCOUNTS_FILE)) {
+        const raw = fs.readFileSync(PARENT_ACCOUNTS_FILE, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.warn('[PersistentStorage] Notice reading parentAccounts.json:', err);
+    }
+    return [];
+  }
+
+  public saveParentAccountsToDisk(parents: any[]): void {
+    try {
+      this.ensureDirectories();
+      fs.writeFileSync(PARENT_ACCOUNTS_FILE, JSON.stringify(parents, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('[PersistentStorage] Error writing parentAccounts.json:', err);
     }
   }
 }

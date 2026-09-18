@@ -109,10 +109,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
         return;
       }
 
-      // Basic format validation for DD-MM-YYYY or DD/MM/YYYY or YYYY-MM-DD
+      // Accept DOB (DD-MM-YYYY / YYYY-MM-DD) OR custom portal password
       const dobRegex = /^(\d{1,2}[-/]\d{1,2}[-/]\d{4}|\d{4}[-/]\d{1,2}[-/]\d{1,2})$/;
-      if (!dobRegex.test(cleanDob)) {
-        setErrorMessage('Invalid Date of Birth format. Please enter as DD-MM-YYYY (e.g. 20-04-2015).');
+      if (!dobRegex.test(cleanDob) && cleanDob.length < 3) {
+        setErrorMessage('Please enter your Date of Birth (DD-MM-YYYY) or your portal password.');
         return;
       }
 
@@ -132,14 +132,14 @@ export const LoginView: React.FC<LoginViewProps> = ({
         return;
       }
       if (!cleanDob) {
-        setErrorMessage("Please enter your initial password (PDS123) or your child's Date of Birth (DD-MM-YYYY).");
+        setErrorMessage("Please enter your password or your child's Date of Birth (DD-MM-YYYY).");
         return;
       }
 
       const isPdsPassword = cleanDob.toUpperCase() === 'PDS123';
       const dobRegex = /^(\d{1,2}[-/]\d{1,2}[-/]\d{4}|\d{4}[-/]\d{1,2}[-/]\d{1,2})$/;
-      if (!dobRegex.test(cleanDob) && !isPdsPassword) {
-        setErrorMessage("Invalid format. Please enter password PDS123 or child's Date of Birth as DD-MM-YYYY (e.g. 20-04-2015).");
+      if (!dobRegex.test(cleanDob) && !isPdsPassword && cleanDob.length < 3) {
+        setErrorMessage("Invalid format. Please enter password or child's Date of Birth as DD-MM-YYYY.");
         return;
       }
 

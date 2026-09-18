@@ -3,6 +3,7 @@ import http from 'http';
 import path from 'path';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { createServer as createViteServer } from 'vite';
 import {
   initialClasses,
@@ -270,6 +271,7 @@ interface InternalAdminAccount extends AdminAccount {
   failedLoginAttempts: number;
   lockoutUntil?: number;
   passwordResetToken?: string;
+  passwordResetLinkToken?: string;
   passwordResetExpires?: number;
 }
 
@@ -281,6 +283,7 @@ interface InternalParentAccount extends ParentAccount {
   failedLoginAttempts: number;
   lockoutUntil?: number;
   passwordResetToken?: string;
+  passwordResetLinkToken?: string;
   passwordResetExpires?: number;
 }
 
@@ -337,9 +340,35 @@ const activeSessions = new Map<string, ServerSession>();
 
 export type AuthEntityMatch =
   | { type: 'ADMIN'; entity: InternalAdminAccount; role: UserRole }
-  | { type: 'STAFF'; entity: TeacherStaff & { passwordHash?: string; failedLoginAttempts?: number; lockoutUntil?: number; passwordResetToken?: string; passwordResetExpires?: number }; role: UserRole }
-  | { type: 'STUDENT'; entity: Student & { passwordHash?: string; failedLoginAttempts?: number; lockoutUntil?: number; passwordResetToken?: string; passwordResetExpires?: number }; role: UserRole }
-  | { type: 'PARENT'; entity: InternalParentAccount & { passwordResetToken?: string; passwordResetExpires?: number }; role: UserRole };
+  | { type: 'STAFF'; entity: TeacherStaff & { passwordHash?: string; failedLoginAttempts?: number; lockoutUntil?: number; passwordResetToken?: string; passwordResetLinkToken?: string; passwordResetExpires?: number }; role: UserRole }
+  | { type: 'STUDENT'; entity: Student & { passwordHash?: string; failedLoginAttempts?: number; lockoutUntil?: number; passwordResetToken?: string; passwordResetLinkToken?: string; passwordResetExpires?: number }; role: UserRole }
+  | { type: 'PARENT'; entity: InternalParentAccount & { passwordResetToken?: string; passwordResetLinkToken?: string; passwordResetExpires?: number }; role: UserRole };
+
+const JWT_SECRET = process.env.JWT_SECRET || 'residential_pds_sheohar_jwt_production_secret_key_2026';
+
+export function createAuthToken(
+  payload: {
+    userId: string;
+    role: UserRole;
+    employeeId?: string;
+    studentId?: string;
+    activeStudentId?: string;
+    linkedStudentIds?: string[];
+  },
+  rememberMe: boolean
+): { token: string; expiresAt: number } {
+  const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000;
+  const expiresAt = Date.now() + durationMs;
+  const token = jwt.sign(
+    {
+      ...payload,
+      iat: Math.floor(Date.now() / 1000),
+      exp: Math.floor(expiresAt / 1000),
+    },
+    JWT_SECRET
+  );
+  return { token, expiresAt };
+}
 
 export function findAuthEntityByIdentifier(identifier: string): AuthEntityMatch | null {
   const rawClean = identifier.trim();
@@ -370,21 +399,89 @@ export function findAuthEntityByIdentifier(identifier: string): AuthEntityMatch 
     return { type: 'STAFF', entity: staffMember as any, role };
   }
 
-  // 3. Check Students (Admission Number, Registration Number)
+  // 3. Check Students (Admission Number, Registration Number, Email, Mobile/Parent Phone)
   const student = students.find(
     (s) =>
       s.admissionNumber.toLowerCase() === idClean ||
-      s.registrationNumber.toLowerCase() === idClean
+      s.registrationNumber.toLowerCase() === idClean ||
+      (s.email && s.email.toLowerCase() === idClean) ||
+      (s.parentEmail && s.parentEmail.toLowerCase() === idClean) ||
+      (phoneClean.length >= 10 && (normalizePhone(s.mobile) === phoneClean || normalizePhone(s.parentPhone) === phoneClean))
   );
   if (student) {
     return { type: 'STUDENT', entity: student as any, role: 'STUDENT' };
   }
 
-  // 4. Check Parents (by normalized phone)
-  if (phoneClean.length >= 10) {
-    const parent = parentAccounts.get(phoneClean);
-    if (parent) {
-      return { type: 'PARENT', entity: parent, role: 'PARENT' };
+  // 4. Check Parents (by normalized phone or email)
+  for (const p of parentAccounts.values()) {
+    if (
+      (phoneClean.length >= 10 && p.phone === phoneClean) ||
+      (p.email && p.email.toLowerCase() === idClean)
+    ) {
+      return { type: 'PARENT', entity: p, role: 'PARENT' };
+    }
+  }
+
+  // 5. Parent by student's admission number
+  const child = students.find(
+    (s) => s.admissionNumber.toLowerCase() === idClean || s.registrationNumber.toLowerCase() === idClean
+  );
+  if (child) {
+    const childParentPhone = normalizePhone(child.parentPhone || child.fatherMobile || child.mobile);
+    if (childParentPhone) {
+      const p = parentAccounts.get(childParentPhone);
+      if (p) {
+        return { type: 'PARENT', entity: p, role: 'PARENT' };
+      }
+    }
+  }
+
+  return null;
+}
+
+export function findAuthEntityByResetToken(token: string): AuthEntityMatch | null {
+  const cleanToken = token.trim();
+  if (!cleanToken) return null;
+
+  // 1. Admin
+  for (const a of adminAccounts) {
+    if (
+      (a.passwordResetLinkToken && a.passwordResetLinkToken === cleanToken) ||
+      (a.passwordResetToken && a.passwordResetToken === cleanToken)
+    ) {
+      return { type: 'ADMIN', entity: a, role: a.role };
+    }
+  }
+
+  // 2. Staff
+  for (const st of staff as any[]) {
+    if (
+      (st.passwordResetLinkToken && st.passwordResetLinkToken === cleanToken) ||
+      (st.passwordResetToken && st.passwordResetToken === cleanToken)
+    ) {
+      const role = (st.systemRole || 'TEACHER') as UserRole;
+      return { type: 'STAFF', entity: st, role };
+    }
+  }
+
+  // 3. Student
+  for (const s of students as any[]) {
+    if (
+      (s.passwordResetLinkToken && s.passwordResetLinkToken === cleanToken) ||
+      (s.passwordResetToken && s.passwordResetToken === cleanToken)
+    ) {
+      return { type: 'STUDENT', entity: s, role: 'STUDENT' };
+    }
+  }
+
+  // 4. Parent
+  for (const p of parentAccounts.values()) {
+    const parentAny = p as any;
+    if (
+      (parentAny.passwordResetLinkToken && parentAny.passwordResetLinkToken === cleanToken) ||
+      (parentAny.passwordResetToken && parentAny.passwordResetToken === cleanToken)
+    ) {
+      return { type: 'PARENT', entity: p, role: 'PARENT' };
     }
   }
 
@@ -412,8 +509,9 @@ export function findAuthEntityById(id: string, role: UserRole): AuthEntityMatch 
 
   if (role === 'PARENT') {
     syncParentAccounts();
+    const cleanId = normalizePhone(id);
     for (const p of parentAccounts.values()) {
-      if (p.id === id || p.phone === id) {
+      if (p.id === id || p.phone === id || (cleanId && normalizePhone(p.phone) === cleanId) || p.id === `parent-${cleanId}`) {
         return { type: 'PARENT', entity: p, role: 'PARENT' };
       }
     }
@@ -728,7 +826,29 @@ async function startServer() {
     const token = authHeader.startsWith('Bearer ') ? authHeader.substring(7) : (req.headers['x-auth-token'] as string);
     if (!token) return { user: null, session: null, match: null };
 
-    const session = activeSessions.get(token);
+    let session = activeSessions.get(token);
+    if (!session) {
+      try {
+        const decoded = jwt.verify(token, JWT_SECRET) as any;
+        if (decoded && decoded.userId && decoded.role) {
+          session = {
+            token,
+            userId: decoded.userId,
+            role: decoded.role,
+            employeeId: decoded.employeeId,
+            studentId: decoded.studentId,
+            activeStudentId: decoded.activeStudentId,
+            linkedStudentIds: decoded.linkedStudentIds,
+            expiresAt: decoded.exp ? decoded.exp * 1000 : Date.now() + 12 * 60 * 60 * 1000,
+            rememberMe: true,
+          };
+          activeSessions.set(token, session);
+        }
+      } catch {
+        return { user: null, session: null, match: null };
+      }
+    }
+
     if (!session) return { user: null, session: null, match: null };
 
     if (Date.now() > session.expiresAt) {
@@ -782,32 +902,25 @@ async function startServer() {
     // 1. STUDENT LOGIN
     // ==========================================
     if (loginType === 'STUDENT') {
-      const enteredDob = String(dob || password || '').trim();
-      if (!enteredDob) {
+      const enteredCred = String(dob || password || '').trim();
+      if (!enteredCred) {
         return res.status(400).json({
           success: false,
-          error: 'Date of Birth (DD-MM-YYYY) is required for student login.',
-        });
-      }
-
-      const dobValidation = parseAndValidateDob(enteredDob);
-      if (!dobValidation.valid) {
-        return res.status(400).json({
-          success: false,
-          error: dobValidation.error || 'Invalid Date of Birth format. Please use DD-MM-YYYY.',
+          error: 'Password or Date of Birth (DD-MM-YYYY) is required for student login.',
         });
       }
 
       const student = students.find(
         (s) =>
           s.admissionNumber.toLowerCase() === cleanId ||
-          s.registrationNumber.toLowerCase() === cleanId
+          s.registrationNumber.toLowerCase() === cleanId ||
+          (s.email && s.email.toLowerCase() === cleanId)
       ) as any;
 
       if (!student) {
         return res.status(401).json({
           success: false,
-          error: 'Invalid Admission Number or Registration Number.',
+          error: 'Invalid login ID or password',
         });
       }
 
@@ -820,12 +933,12 @@ async function startServer() {
         });
       }
 
-      // Check portal permissions
+      // Check portal permissions & active status
       if (student.loginEnabled === false) {
         logAudit(student.name, 'STUDENT', 'LOGIN_BLOCKED', 'Student', student.id, 'Portal access is disabled for this student');
         return res.status(403).json({
           success: false,
-          error: 'Portal access has been disabled for your student account. Please contact school administration.',
+          error: 'Account inactive',
         });
       }
 
@@ -834,20 +947,30 @@ async function startServer() {
         logAudit(student.name, 'STUDENT', 'LOGIN_BLOCKED', 'Student', student.id, `Blocked login for ${accountStatus} student`);
         return res.status(403).json({
           success: false,
-          error: `Your student account is currently ${accountStatus.toLowerCase()}. Please contact the school office.`,
+          error: 'Account inactive',
         });
       }
 
-      // Verify DOB matches this specific student record
-      if (student.dob !== dobValidation.isoDate) {
+      // Check credential: match custom password hash (if set/reset) OR match DOB
+      let isCredentialValid = false;
+      if (student.passwordHash && bcrypt.compareSync(enteredCred, student.passwordHash)) {
+        isCredentialValid = true;
+      } else {
+        const dobValidation = parseAndValidateDob(enteredCred);
+        if (dobValidation.valid && student.dob === dobValidation.isoDate) {
+          isCredentialValid = true;
+        }
+      }
+
+      if (!isCredentialValid) {
         student.failedLoginAttempts = (student.failedLoginAttempts || 0) + 1;
         if (student.failedLoginAttempts >= 5) {
           student.lockoutUntil = Date.now() + 15 * 60 * 1000;
         }
-        logAudit(student.name, 'STUDENT', 'LOGIN_FAILED', 'Student', student.id, `Incorrect DOB for student ${student.admissionNumber}`);
+        logAudit(student.name, 'STUDENT', 'LOGIN_FAILED', 'Student', student.id, `Failed credential attempt for student ${student.admissionNumber}`);
         return res.status(401).json({
           success: false,
-          error: 'Incorrect Date of Birth for this student record.',
+          error: 'Invalid login ID or password',
         });
       }
 
@@ -856,9 +979,14 @@ async function startServer() {
       student.lockoutUntil = undefined;
       student.lastLoginAt = new Date().toISOString();
 
-      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
-      const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 4 * 60 * 60 * 1000;
-      const expiresAt = Date.now() + durationMs;
+      const { token, expiresAt } = createAuthToken(
+        {
+          userId: student.id,
+          role: 'STUDENT',
+          studentId: student.id,
+        },
+        !!rememberMe
+      );
 
       const session: ServerSession = {
         token,
@@ -894,7 +1022,7 @@ async function startServer() {
       if (!enteredCredential) {
         return res.status(400).json({
           success: false,
-          error: 'Parent Password (e.g. PDS123) or Child Date of Birth (DD-MM-YYYY) is required for parent login.',
+          error: 'Parent password or Child Date of Birth (DD-MM-YYYY) is required.',
         });
       }
 
@@ -918,17 +1046,17 @@ async function startServer() {
         );
       });
 
-      if (linkedStudents.length === 0) {
-        return res.status(401).json({
-          success: false,
-          error: 'No student records found linked to this registered parent mobile number.',
-        });
-      }
-
       let parent = parentAccounts.get(cleanPhone);
-      if (!parent) {
+      if (!parent && linkedStudents.length > 0) {
         syncParentAccounts();
         parent = parentAccounts.get(cleanPhone);
+      }
+
+      if (!parent && linkedStudents.length === 0) {
+        return res.status(401).json({
+          success: false,
+          error: 'Account not found',
+        });
       }
 
       if (parent && parent.lockoutUntil && Date.now() < parent.lockoutUntil) {
@@ -943,7 +1071,7 @@ async function startServer() {
         logAudit(parent.parentName, 'PARENT', 'LOGIN_BLOCKED', 'Parent', parent.id, 'Parent portal access disabled');
         return res.status(403).json({
           success: false,
-          error: 'Parent portal access has been disabled for this account. Please contact school administration.',
+          error: 'Account inactive',
         });
       }
 
@@ -951,30 +1079,28 @@ async function startServer() {
         logAudit(parent.parentName, 'PARENT', 'LOGIN_BLOCKED', 'Parent', parent.id, `Blocked login for ${parent.accountStatus} parent`);
         return res.status(403).json({
           success: false,
-          error: `Your parent account is currently ${parent.accountStatus.toLowerCase()}. Please contact the school office.`,
+          error: 'Account inactive',
         });
       }
 
-      // Check if password match (PDS123 or bcrypt hash) or child DOB match
+      // Check if password match (custom password hash, default PDS123/admin123, or child DOB)
+      const isCustomPasswordMatch = !!(parent?.passwordHash && bcrypt.compareSync(enteredCredential, parent.passwordHash));
       const isInitialPdsPassword =
+        isCustomPasswordMatch ||
         enteredCredential.toUpperCase() === 'PDS123' ||
-        enteredCredential === 'admin123' ||
-        (parent?.passwordHash && bcrypt.compareSync(enteredCredential, parent.passwordHash));
+        enteredCredential === 'admin123';
 
       let matchingChild: any = null;
-
       if (isInitialPdsPassword) {
-        // Authenticated via password PDS123
-        matchingChild = linkedStudents[0];
+        matchingChild = linkedStudents[0] || (parent?.studentIds ? students.find((s) => parent?.studentIds?.includes(s.id)) : null);
       } else {
-        // Try DOB validation
         const dobValidation = parseAndValidateDob(enteredCredential);
         if (dobValidation.valid) {
           matchingChild = linkedStudents.find((s) => s.dob === dobValidation.isoDate);
         }
       }
 
-      if (!matchingChild) {
+      if (!matchingChild && !isCustomPasswordMatch) {
         if (parent) {
           parent.failedLoginAttempts = (parent.failedLoginAttempts || 0) + 1;
           if (parent.failedLoginAttempts >= 5) {
@@ -984,7 +1110,7 @@ async function startServer() {
         logAudit(parent?.parentName || cleanPhone, 'PARENT', 'LOGIN_FAILED', 'Parent', parent?.id || cleanPhone, `Credential mismatch for parent mobile ${cleanPhone}`);
         return res.status(401).json({
           success: false,
-          error: 'Invalid Parent Password (use initial password PDS123) or Child Date of Birth (DD-MM-YYYY).',
+          error: 'Invalid login ID or password',
         });
       }
 
@@ -993,12 +1119,19 @@ async function startServer() {
         parent.lockoutUntil = undefined;
       }
 
-      const activeStudentId = matchingChild.id;
+      const activeStudentId = matchingChild?.id || linkedStudents[0]?.id || parent?.studentIds?.[0];
       const linkedStudentIds = linkedStudents.map((s) => s.id);
 
-      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
-      const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 4 * 60 * 60 * 1000;
-      const expiresAt = Date.now() + durationMs;
+      const { token, expiresAt } = createAuthToken(
+        {
+          userId: parent?.id || `parent-${cleanPhone}`,
+          role: 'PARENT',
+          studentId: activeStudentId,
+          activeStudentId,
+          linkedStudentIds,
+        },
+        !!rememberMe
+      );
 
       const session: ServerSession = {
         token,
@@ -1014,9 +1147,9 @@ async function startServer() {
 
       const parentEntity: InternalParentAccount = parent || {
         id: `parent-${cleanPhone}`,
-        parentName: matchingChild.parentName || matchingChild.fatherName || 'Parent / Guardian',
+        parentName: matchingChild?.parentName || matchingChild?.fatherName || 'Parent / Guardian',
         phone: cleanPhone,
-        email: matchingChild.parentEmail || matchingChild.email,
+        email: matchingChild?.parentEmail || matchingChild?.email,
         studentIds: linkedStudentIds,
         loginEnabled: true,
         accountStatus: 'ACTIVE',
@@ -1025,7 +1158,7 @@ async function startServer() {
       };
 
       const safeUser = buildSafeUser({ type: 'PARENT', entity: parentEntity, role: 'PARENT' }, session);
-      logAudit(safeUser.name, 'PARENT', 'USER_LOGIN', 'Parent', parentEntity.id, `Parent logged in for child ${matchingChild.name} (${matchingChild.admissionNumber})`);
+      logAudit(safeUser.name, 'PARENT', 'USER_LOGIN', 'Parent', parentEntity.id, `Parent logged in for child ${matchingChild?.name || ''}`);
 
       return res.json({
         success: true,
@@ -1052,12 +1185,12 @@ async function startServer() {
       const staffMember = staff.find(
         (st) =>
           st.employeeId.toLowerCase() === cleanId ||
-          st.email.toLowerCase() === cleanId ||
+          (st.email && st.email.toLowerCase() === cleanId) ||
           (cleanPhone.length >= 10 && normalizePhone(st.phone) === cleanPhone)
       ) as any;
 
       if (!staffMember) {
-        return res.status(401).json({ success: false, error: 'Invalid Teacher/Staff credentials.' });
+        return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
       }
 
       if (staffMember.lockoutUntil && Date.now() < staffMember.lockoutUntil) {
@@ -1072,16 +1205,16 @@ async function startServer() {
         logAudit(staffMember.name, staffMember.systemRole || 'TEACHER', 'LOGIN_BLOCKED', 'Staff', staffMember.id, 'Staff portal access disabled');
         return res.status(403).json({
           success: false,
-          error: 'Portal access has been disabled for this staff account. Please contact school administration.',
+          error: 'Account inactive',
         });
       }
 
       const accountStatus = staffMember.accountStatus || 'ACTIVE';
-      if (accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {
+      if (accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED' || accountStatus === 'LEFT_SCHOOL') {
         logAudit(staffMember.name, staffMember.systemRole || 'TEACHER', 'LOGIN_BLOCKED', 'Staff', staffMember.id, `Blocked login for ${accountStatus} staff`);
         return res.status(403).json({
           success: false,
-          error: `Your staff account is currently ${accountStatus.toLowerCase()}. Please contact the school office.`,
+          error: 'Account inactive',
         });
       }
 
@@ -1092,7 +1225,7 @@ async function startServer() {
           staffMember.lockoutUntil = Date.now() + 15 * 60 * 1000;
         }
         logAudit(staffMember.name, staffMember.systemRole || 'TEACHER', 'LOGIN_FAILED', 'Staff', staffMember.id, `Failed password attempt for staff ${staffMember.employeeId}`);
-        return res.status(401).json({ success: false, error: 'Invalid Teacher/Staff credentials.' });
+        return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
       }
 
       staffMember.failedLoginAttempts = 0;
@@ -1100,9 +1233,14 @@ async function startServer() {
       staffMember.lastLoginAt = new Date().toISOString();
 
       const role = (staffMember.systemRole || 'TEACHER') as UserRole;
-      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
-      const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 8 * 60 * 60 * 1000;
-      const expiresAt = Date.now() + durationMs;
+      const { token, expiresAt } = createAuthToken(
+        {
+          userId: staffMember.id,
+          role,
+          employeeId: staffMember.employeeId,
+        },
+        !!rememberMe
+      );
 
       const session: ServerSession = {
         token,
@@ -1142,12 +1280,12 @@ async function startServer() {
       const admin = adminAccounts.find(
         (a) =>
           a.username.toLowerCase() === cleanId ||
-          a.email.toLowerCase() === cleanId ||
+          (a.email && a.email.toLowerCase() === cleanId) ||
           (cleanPhone.length >= 10 && normalizePhone(a.phone) === cleanPhone)
       );
 
       if (!admin) {
-        return res.status(401).json({ success: false, error: 'Invalid Admin credentials.' });
+        return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
       }
 
       if (admin.lockoutUntil && Date.now() < admin.lockoutUntil) {
@@ -1162,7 +1300,7 @@ async function startServer() {
         logAudit(admin.name, admin.role, 'LOGIN_BLOCKED', 'Admin', admin.id, 'Admin portal access disabled');
         return res.status(403).json({
           success: false,
-          error: 'Portal access has been disabled for this admin account.',
+          error: 'Account inactive',
         });
       }
 
@@ -1171,7 +1309,7 @@ async function startServer() {
         logAudit(admin.name, admin.role, 'LOGIN_BLOCKED', 'Admin', admin.id, `Blocked login for ${status} admin`);
         return res.status(403).json({
           success: false,
-          error: `Your admin account is currently ${status.toLowerCase()}.`,
+          error: 'Account inactive',
         });
       }
 
@@ -1182,16 +1320,20 @@ async function startServer() {
           admin.lockoutUntil = Date.now() + 15 * 60 * 1000;
         }
         logAudit(admin.name, admin.role, 'LOGIN_FAILED', 'Admin', admin.id, `Failed password attempt for admin ${admin.username}`);
-        return res.status(401).json({ success: false, error: 'Invalid Admin credentials.' });
+        return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
       }
 
       admin.failedLoginAttempts = 0;
       admin.lockoutUntil = undefined;
       admin.lastLoginAt = new Date().toISOString();
 
-      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
-      const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000;
-      const expiresAt = Date.now() + durationMs;
+      const { token, expiresAt } = createAuthToken(
+        {
+          userId: admin.id,
+          role: admin.role,
+        },
+        !!rememberMe
+      );
 
       const session: ServerSession = {
         token,
@@ -1221,103 +1363,114 @@ async function startServer() {
     // ==========================================
     // 5. UNKNOWN OR GENERAL FALLBACK
     // ==========================================
-    // If loginType was not specified, try to detect based on identifier format
     const enteredVal = String(dob || password || '').trim();
-    const dobCheck = parseAndValidateDob(enteredVal);
+    if (!enteredVal) {
+      return res.status(400).json({ success: false, error: 'Password or credential is required.' });
+    }
 
-    if (dobCheck.valid) {
-      // Could be student or parent
-      const std = students.find(
-        (s) => s.admissionNumber.toLowerCase() === cleanId || s.registrationNumber.toLowerCase() === cleanId
-      );
-      if (std && std.dob === dobCheck.isoDate) {
-        req.body.loginType = 'STUDENT';
-        req.body.dob = enteredVal;
-        const student = std as any;
-        student.failedLoginAttempts = 0;
-        student.lockoutUntil = undefined;
-        student.lastLoginAt = new Date().toISOString();
+    const match = findAuthEntityByIdentifier(rawId);
+    if (!match) {
+      return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
+    }
 
-        const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
-        const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 4 * 60 * 60 * 1000;
-        const expiresAt = Date.now() + durationMs;
+    const entity = match.entity as any;
 
-        const session: ServerSession = {
-          token,
-          userId: student.id,
-          role: 'STUDENT',
-          studentId: student.id,
-          expiresAt,
-          rememberMe: !!rememberMe,
-        };
-        activeSessions.set(token, session);
+    // Check lockout
+    if (entity.lockoutUntil && Date.now() < entity.lockoutUntil) {
+      const minutesLeft = Math.ceil((entity.lockoutUntil - Date.now()) / 60000);
+      return res.status(429).json({
+        success: false,
+        error: `Account temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute(s).`,
+      });
+    }
 
-        const safeUser = buildSafeUser({ type: 'STUDENT', entity: student, role: 'STUDENT' }, session);
-        logAudit(safeUser.name, 'STUDENT', 'USER_LOGIN', 'Student', student.id, `Student logged in via ${student.admissionNumber}`);
+    // Check account status
+    if (entity.loginEnabled === false) {
+      return res.status(403).json({ success: false, error: 'Account inactive' });
+    }
+    const curStatus = entity.status || entity.accountStatus || 'ACTIVE';
+    if (curStatus === 'INACTIVE' || curStatus === 'SUSPENDED' || curStatus === 'LEFT_SCHOOL') {
+      return res.status(403).json({ success: false, error: 'Account inactive' });
+    }
 
-        return res.json({
-          success: true,
-          token,
-          user: safeUser,
-          expiresAt,
-          school: {
-            name: schoolSettings.schoolName,
-            code: schoolSettings.schoolCode,
-            session: schoolSettings.currentAcademicSession,
-          },
-        });
+    // Verify credential based on entity type
+    let valid = false;
+    if (match.type === 'ADMIN' || match.type === 'STAFF') {
+      valid = bcrypt.compareSync(enteredVal, entity.passwordHash || DEFAULT_PASSWORD_HASH);
+    } else if (match.type === 'STUDENT') {
+      if (entity.passwordHash && bcrypt.compareSync(enteredVal, entity.passwordHash)) {
+        valid = true;
+      } else {
+        const dobValidation = parseAndValidateDob(enteredVal);
+        if (dobValidation.valid && entity.dob === dobValidation.isoDate) {
+          valid = true;
+        }
+      }
+    } else if (match.type === 'PARENT') {
+      if (entity.passwordHash && bcrypt.compareSync(enteredVal, entity.passwordHash)) {
+        valid = true;
+      } else if (enteredVal.toUpperCase() === 'PDS123' || enteredVal === 'admin123') {
+        valid = true;
+      } else {
+        const dobValidation = parseAndValidateDob(enteredVal);
+        if (dobValidation.valid && entity.studentIds && entity.studentIds.length > 0) {
+          const linkedStudents = students.filter((s) => entity.studentIds.includes(s.id));
+          valid = linkedStudents.some((s) => s.dob === dobValidation.isoDate);
+        }
       }
     }
 
-    // Check staff
-    const staffMember = staff.find(
-      (st) =>
-        st.employeeId.toLowerCase() === cleanId ||
-        st.email.toLowerCase() === cleanId ||
-        (cleanPhone.length >= 10 && normalizePhone(st.phone) === cleanPhone)
-    ) as any;
-    if (staffMember && bcrypt.compareSync(enteredVal, staffMember.passwordHash || DEFAULT_PASSWORD_HASH)) {
-      const role = (staffMember.systemRole || 'TEACHER') as UserRole;
-      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
-      const expiresAt = Date.now() + (rememberMe ? 7 * 24 * 60 * 60 * 1000 : 8 * 60 * 60 * 1000);
-      const session: ServerSession = {
-        token,
-        userId: staffMember.id,
+    if (!valid) {
+      entity.failedLoginAttempts = (entity.failedLoginAttempts || 0) + 1;
+      if (entity.failedLoginAttempts >= 5) {
+        entity.lockoutUntil = Date.now() + 15 * 60 * 1000;
+      }
+      return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
+    }
+
+    entity.failedLoginAttempts = 0;
+    entity.lockoutUntil = undefined;
+    entity.lastLoginAt = new Date().toISOString();
+
+    const role = match.role;
+    const { token, expiresAt } = createAuthToken(
+      {
+        userId: entity.id,
         role,
-        employeeId: staffMember.employeeId,
-        expiresAt,
-        rememberMe: !!rememberMe,
-      };
-      activeSessions.set(token, session);
-      const safeUser = buildSafeUser({ type: 'STAFF', entity: staffMember, role }, session);
-      return res.json({ success: true, token, user: safeUser, expiresAt, school: { name: schoolSettings.schoolName, code: schoolSettings.schoolCode, session: schoolSettings.currentAcademicSession } });
-    }
-
-    // Check admin
-    const admin = adminAccounts.find(
-      (a) =>
-        a.username.toLowerCase() === cleanId ||
-        a.email.toLowerCase() === cleanId ||
-        (cleanPhone.length >= 10 && normalizePhone(a.phone) === cleanPhone)
+        employeeId: entity.employeeId,
+        studentId: match.type === 'STUDENT' ? entity.id : undefined,
+        activeStudentId: match.type === 'PARENT' ? entity.studentIds?.[0] : undefined,
+        linkedStudentIds: match.type === 'PARENT' ? entity.studentIds : undefined,
+      },
+      !!rememberMe
     );
-    if (admin && bcrypt.compareSync(enteredVal, admin.passwordHash || DEFAULT_PASSWORD_HASH)) {
-      const token = `auth_${crypto.randomBytes(24).toString('hex')}_${Date.now()}`;
-      const expiresAt = Date.now() + (rememberMe ? 7 * 24 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000);
-      const session: ServerSession = {
-        token,
-        userId: admin.id,
-        role: admin.role,
-        expiresAt,
-        rememberMe: !!rememberMe,
-      };
-      activeSessions.set(token, session);
-      const safeUser = buildSafeUser({ type: 'ADMIN', entity: admin, role: admin.role }, session);
-      return res.json({ success: true, token, user: safeUser, expiresAt, school: { name: schoolSettings.schoolName, code: schoolSettings.schoolCode, session: schoolSettings.currentAcademicSession } });
-    }
 
-    return res.status(401).json({
-      success: false,
-      error: 'Invalid credentials. Please verify your login details.',
+    const session: ServerSession = {
+      token,
+      userId: entity.id,
+      role,
+      employeeId: entity.employeeId,
+      studentId: match.type === 'STUDENT' ? entity.id : undefined,
+      activeStudentId: match.type === 'PARENT' ? entity.studentIds?.[0] : undefined,
+      linkedStudentIds: match.type === 'PARENT' ? entity.studentIds : undefined,
+      expiresAt,
+      rememberMe: !!rememberMe,
+    };
+    activeSessions.set(token, session);
+
+    const safeUser = buildSafeUser(match, session);
+    logAudit(safeUser.name, role, 'USER_LOGIN', match.type, entity.id, `User logged in via fallback lookup`);
+
+    return res.json({
+      success: true,
+      token,
+      user: safeUser,
+      expiresAt,
+      school: {
+        name: schoolSettings.schoolName,
+        code: schoolSettings.schoolCode,
+        session: schoolSettings.currentAcademicSession,
+      },
     });
   });
 
@@ -1490,24 +1643,34 @@ async function startServer() {
 
   // Auth: Verify Reset Token or Code
   app.get('/api/auth/verify-reset-token', (req: Request, res: Response) => {
-    const { identifier, token } = req.query;
-    if (!identifier || !token) {
-      return res.status(400).json({ valid: false, error: 'Identifier and token are required' });
+    const { identifier, token, code } = req.query;
+    const cleanToken = String(token || code || '').trim();
+    const cleanIdentifier = identifier ? String(identifier).trim() : '';
+
+    if (!cleanToken && !cleanIdentifier) {
+      return res.status(400).json({ valid: false, error: 'Identifier or token is required' });
     }
 
-    const cleanIdentifier = String(identifier).trim();
-    const cleanToken = String(token).trim();
-    const match = findAuthEntityByIdentifier(cleanIdentifier);
+    let match: AuthEntityMatch | null = null;
+    if (cleanIdentifier) {
+      match = findAuthEntityByIdentifier(cleanIdentifier);
+    }
+    if (!match && cleanToken) {
+      match = findAuthEntityByResetToken(cleanToken);
+    }
+
     if (!match) {
       return res.status(400).json({ valid: false, error: 'Invalid or expired reset token' });
     }
 
     const entity = match.entity as any;
-    if (
-      (!entity.passwordResetToken || entity.passwordResetToken !== cleanToken) &&
-      (!entity.passwordResetLinkToken || entity.passwordResetLinkToken !== cleanToken)
-    ) {
-      return res.status(400).json({ valid: false, error: 'Invalid or expired reset token' });
+    if (cleanToken) {
+      if (
+        (!entity.passwordResetToken || entity.passwordResetToken !== cleanToken) &&
+        (!entity.passwordResetLinkToken || entity.passwordResetLinkToken !== cleanToken)
+      ) {
+        return res.status(400).json({ valid: false, error: 'Invalid or expired reset token' });
+      }
     }
 
     if (!entity.passwordResetExpires || Date.now() > entity.passwordResetExpires) {
@@ -1516,7 +1679,7 @@ async function startServer() {
 
     res.json({
       valid: true,
-      identifier: cleanIdentifier,
+      identifier: cleanIdentifier || entity.email || entity.admissionNumber || entity.employeeId || entity.username || entity.phone,
       userName: entity.name || entity.parentName || cleanIdentifier,
       role: match.role,
     });
@@ -1524,25 +1687,33 @@ async function startServer() {
 
   // Auth: Reset Password with OTP or Reset Token
   app.post('/api/auth/reset-password', async (req: Request, res: Response) => {
-    const { identifier, resetCode, newPassword } = req.body;
-    if (!identifier || !resetCode || !newPassword) {
-      return res.status(400).json({ success: false, error: 'Identifier, reset code, and new password are required' });
+    const { identifier, resetCode, token, newPassword } = req.body;
+    const cleanCode = String(resetCode || token || '').trim();
+    const cleanPassword = String(newPassword || '').trim();
+
+    if (!cleanCode || !cleanPassword) {
+      return res.status(400).json({ success: false, error: 'Reset code/token and new password are required' });
     }
 
-    const cleanPassword = String(newPassword).trim();
     if (cleanPassword.length < 6) {
       return res.status(400).json({ success: false, error: 'Password must be at least 6 characters long' });
     }
 
-    const cleanIdentifier = String(identifier).trim();
-    const cleanCode = String(resetCode).trim();
-    const match = findAuthEntityByIdentifier(cleanIdentifier);
+    const cleanIdentifier = identifier ? String(identifier).trim() : '';
+    let match: AuthEntityMatch | null = null;
+    if (cleanIdentifier) {
+      match = findAuthEntityByIdentifier(cleanIdentifier);
+    }
+    if (!match && cleanCode) {
+      match = findAuthEntityByResetToken(cleanCode);
+    }
+
     const entity = match?.entity as any;
 
     if (
       !entity ||
-      (!entity.passwordResetToken || entity.passwordResetToken !== cleanCode) &&
-      (!entity.passwordResetLinkToken || entity.passwordResetLinkToken !== cleanCode)
+      ((!entity.passwordResetToken || entity.passwordResetToken !== cleanCode) &&
+      (!entity.passwordResetLinkToken || entity.passwordResetLinkToken !== cleanCode))
     ) {
       return res.status(400).json({ success: false, error: 'Invalid or expired password reset code.' });
     }
@@ -1584,7 +1755,7 @@ async function startServer() {
         .sendPasswordChangedConfirmation({
           to: recipientEmail,
           userName: entity.name || entity.parentName || cleanIdentifier,
-          identifier: cleanIdentifier,
+          identifier: cleanIdentifier || entity.email || entity.admissionNumber || entity.employeeId || entity.username || entity.phone,
           schoolName: schoolSettings.schoolName || 'Pradnya Public School',
           portalUrl: portalBaseUrl,
         })
@@ -1594,6 +1765,92 @@ async function startServer() {
     logAudit(entity.name || cleanIdentifier, match.role, 'PASSWORD_RESET_COMPLETED', match.type, entity.id, 'Successfully reset password via OTP/link');
 
     res.json({ success: true, message: 'Password has been updated successfully. You can now log in with your new password.' });
+  });
+
+  // Auth: Change Password (for authenticated users)
+  app.post('/api/auth/change-password', requireAuth, async (req: Request, res: Response) => {
+    const user = (req as any).currentUser as User;
+    const match = (req as any).authMatch as AuthEntityMatch;
+    const { currentPassword, newPassword } = req.body;
+
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ success: false, error: 'Current password and new password are required' });
+    }
+
+    const cleanNewPass = String(newPassword).trim();
+    if (cleanNewPass.length < 6) {
+      return res.status(400).json({ success: false, error: 'New password must be at least 6 characters long' });
+    }
+
+    const entity = match.entity as any;
+    let isCurrentValid = false;
+
+    if (match.type === 'ADMIN' || match.type === 'STAFF') {
+      isCurrentValid = bcrypt.compareSync(currentPassword, entity.passwordHash || DEFAULT_PASSWORD_HASH);
+    } else if (match.type === 'STUDENT') {
+      if (entity.passwordHash && bcrypt.compareSync(currentPassword, entity.passwordHash)) {
+        isCurrentValid = true;
+      } else {
+        const dobValidation = parseAndValidateDob(currentPassword);
+        if (dobValidation.valid && entity.dob === dobValidation.isoDate) {
+          isCurrentValid = true;
+        }
+      }
+    } else if (match.type === 'PARENT') {
+      if (entity.passwordHash && bcrypt.compareSync(currentPassword, entity.passwordHash)) {
+        isCurrentValid = true;
+      } else if (currentPassword.toUpperCase() === 'PDS123' || currentPassword === 'admin123') {
+        isCurrentValid = true;
+      } else {
+        const dobValidation = parseAndValidateDob(currentPassword);
+        if (dobValidation.valid && entity.studentIds && entity.studentIds.length > 0) {
+          const linkedStudents = students.filter((s) => entity.studentIds.includes(s.id));
+          isCurrentValid = linkedStudents.some((s) => s.dob === dobValidation.isoDate);
+        }
+      }
+    }
+
+    if (!isCurrentValid) {
+      return res.status(400).json({ success: false, error: 'Current password is incorrect' });
+    }
+
+    entity.passwordHash = bcrypt.hashSync(cleanNewPass, 10);
+    entity.failedLoginAttempts = 0;
+    entity.lockoutUntil = undefined;
+    entity.passwordResetToken = undefined;
+    entity.passwordResetExpires = undefined;
+
+    let recipientEmail: string | undefined = undefined;
+    if (match.type === 'STAFF') {
+      persistentStorage.saveStaffToDisk(staff);
+      recipientEmail = entity.email;
+    } else if (match.type === 'STUDENT') {
+      persistentStorage.saveStudentsToDisk(students);
+      recipientEmail = entity.email || entity.parentEmail || entity.fatherEmail;
+    } else if (match.type === 'PARENT') {
+      persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
+      recipientEmail = entity.email;
+    } else if (match.type === 'ADMIN') {
+      persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+      recipientEmail = entity.email;
+    }
+
+    if (recipientEmail) {
+      const portalBaseUrl = process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000';
+      emailService
+        .sendPasswordChangedConfirmation({
+          to: recipientEmail,
+          userName: user.name,
+          identifier: user.username || user.email || user.phone || user.id,
+          schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+          portalUrl: portalBaseUrl,
+        })
+        .catch(() => {});
+    }
+
+    logAudit(user.name, match.role, 'PASSWORD_CHANGED', match.type, entity.id, 'User changed their own password');
+
+    res.json({ success: true, message: 'Password has been updated successfully.' });
   });
 
   // Helper to resolve entity anywhere across systems

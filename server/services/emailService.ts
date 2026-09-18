@@ -27,46 +27,32 @@ class EmailService {
   private initTransporter() {
     const gmailUser = process.env.GMAIL_USER || process.env.SMTP_USER;
     const gmailPass = process.env.GMAIL_APP_PASSWORD || process.env.SMTP_PASS;
-    const smtpHost = process.env.SMTP_HOST;
+    const smtpHost = process.env.SMTP_HOST || (gmailUser?.includes('@gmail.com') ? 'smtp.gmail.com' : undefined);
     const smtpPort = process.env.SMTP_PORT ? parseInt(process.env.SMTP_PORT, 10) : 587;
 
     if (gmailUser && gmailPass) {
       try {
-        if (smtpHost) {
-          this.transporter = nodemailer.createTransport({
-            host: smtpHost,
-            port: smtpPort,
-            secure: smtpPort === 465,
-            auth: {
-              user: gmailUser,
-              pass: gmailPass,
-            },
-            tls: {
-              rejectUnauthorized: false,
-            },
-          });
-        } else {
-          // Default to Gmail service
-          this.transporter = nodemailer.createTransport({
-            service: 'gmail',
-            auth: {
-              user: gmailUser,
-              pass: gmailPass,
-            },
-            tls: {
-              rejectUnauthorized: false,
-            },
-          });
-        }
+        this.transporter = nodemailer.createTransport({
+          host: smtpHost || 'smtp.gmail.com',
+          port: smtpPort,
+          secure: smtpPort === 465,
+          auth: {
+            user: gmailUser,
+            pass: gmailPass,
+          },
+          tls: {
+            rejectUnauthorized: false,
+          },
+        });
         this.isConfigured = true;
-        console.log(`[EmailService] SMTP Transporter configured for: ${gmailUser}`);
+        console.log(`[EmailService] SMTP Transporter initialized successfully (${smtpHost || 'smtp.gmail.com'}:${smtpPort}, user: ${gmailUser})`);
       } catch (err: any) {
-        console.warn('[EmailService] Failed to initialize transporter:', err?.message);
+        console.warn('[EmailService] Failed to initialize SMTP transporter:', err?.message);
         this.transporter = null;
         this.isConfigured = false;
       }
     } else {
-      console.log('[EmailService] GMAIL_USER/GMAIL_APP_PASSWORD not set in environment. Running in simulated fallback mode.');
+      console.log('[EmailService] GMAIL_USER / GMAIL_APP_PASSWORD not set in environment. Running in simulated fallback mode.');
       this.isConfigured = false;
     }
   }
@@ -75,7 +61,7 @@ class EmailService {
     return {
       configured: this.isConfigured,
       sender: process.env.EMAIL_FROM || process.env.GMAIL_USER || 'no-reply@pradnyaschool.edu.in',
-      service: process.env.SMTP_HOST ? 'Custom SMTP' : 'Gmail',
+      service: process.env.SMTP_HOST ? 'Custom SMTP' : 'Gmail SMTP',
     };
   }
 
@@ -83,7 +69,7 @@ class EmailService {
     const timestamp = new Date().toISOString();
     const fromAddress =
       process.env.EMAIL_FROM ||
-      (process.env.GMAIL_USER ? `"Pradnya Public School" <${process.env.GMAIL_USER}>` : '"Pradnya Public School ERP" <no-reply@pradnyaschool.edu.in>');
+      (process.env.GMAIL_USER ? `"RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR" <${process.env.GMAIL_USER}>` : '"RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR" <no-reply@pradnyaschool.edu.in>');
 
     if (!this.isConfigured || !this.transporter) {
       // Re-check in case env vars were updated at runtime
@@ -109,13 +95,13 @@ class EmailService {
         console.error(`[EmailService] Failed sending email to ${options.to}:`, error?.message || error);
         return {
           success: false,
-          error: error?.message || 'SMTP delivery failed. Please verify your Gmail App Password.',
+          error: error?.message || 'SMTP delivery failed. Please verify your Gmail App Password or SMTP settings.',
           timestamp,
         };
       }
     }
 
-    // Simulated graceful fallback for preview / demo environments
+    // Simulated fallback for preview / demo environments without SMTP credentials
     console.log(`[EmailService] [Simulated Delivery] To: ${options.to} | Subject: "${options.subject}"`);
     return {
       success: true,
@@ -126,85 +112,122 @@ class EmailService {
   }
 
   /**
-   * Template: Password Reset OTP & Link Email
+   * Template: Password Reset Link Email (Required Official Format)
    */
   public async sendPasswordResetEmail(params: {
     to: string;
     userName: string;
     identifier: string;
-    otpCode: string;
     resetUrl: string;
-    schoolName: string;
+    otpCode?: string;
+    schoolName?: string;
     expiresInMinutes?: number;
   }): Promise<EmailDispatchResult> {
-    const { to, userName, identifier, otpCode, resetUrl, schoolName, expiresInMinutes = 15 } = params;
+    const { to, userName, identifier, resetUrl, otpCode, schoolName = 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR', expiresInMinutes = 15 } = params;
+
+    const subject = `Password Reset - ${schoolName}`;
 
     const html = `
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${subject}</title>
   <style>
-    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f1f5f9; margin: 0; padding: 24px; color: #1e293b; }
-    .container { max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 16px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
-    .header { background: linear-gradient(135deg, #1e3a8a 0%, #312e81 100%); padding: 32px 24px; text-align: center; color: #ffffff; }
-    .header h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: 0.5px; }
-    .header p { margin: 6px 0 0 0; font-size: 13px; opacity: 0.9; }
-    .content { padding: 32px 28px; line-height: 1.6; font-size: 14px; }
-    .otp-box { background: #eff6ff; border: 2px dashed #3b82f6; border-radius: 12px; padding: 20px; text-align: center; margin: 24px 0; }
-    .otp-code { font-family: monospace; font-size: 32px; font-weight: 800; letter-spacing: 6px; color: #1d4ed8; }
-    .cta-btn { display: inline-block; background: #2563eb; color: #ffffff !important; text-decoration: none; padding: 12px 28px; border-radius: 10px; font-weight: 600; font-size: 14px; margin-top: 16px; }
-    .details-table { width: 100%; border-collapse: collapse; margin: 16px 0; background: #f8fafc; border-radius: 8px; overflow: hidden; }
-    .details-table td { padding: 10px 14px; border-bottom: 1px solid #e2e8f0; font-size: 13px; }
-    .details-table td:first-child { color: #64748b; width: 40%; font-weight: 600; }
-    .security-notice { background: #fef2f2; border-left: 4px solid #ef4444; padding: 14px; border-radius: 6px; font-size: 12px; color: #991b1b; margin-top: 24px; }
-    .footer { background: #f8fafc; padding: 20px 28px; font-size: 12px; color: #64748b; text-align: center; border-top: 1px solid #e2e8f0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b; }
+    .container { max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
+    .header { background: #1e3a8a; padding: 32px 24px; text-align: center; color: #ffffff; }
+    .header h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; }
+    .header p { margin: 6px 0 0 0; font-size: 13px; opacity: 0.92; font-weight: 500; }
+    .content { padding: 32px 28px; line-height: 1.6; font-size: 14px; color: #334155; }
+    .greeting { font-size: 16px; font-weight: 600; color: #0f172a; margin-bottom: 16px; }
+    .cta-container { text-align: center; margin: 24px 0 16px 0; }
+    .cta-btn { display: inline-block; background-color: #2563eb; color: #ffffff !important; text-decoration: none; padding: 14px 32px; border-radius: 8px; font-weight: 600; font-size: 15px; box-shadow: 0 2px 4px rgba(37,99,235,0.25); }
+    .otp-box { background: #f0fdf4; border: 1px dashed #16a34a; border-radius: 8px; padding: 14px; text-align: center; margin: 20px 0; }
+    .otp-code { font-size: 24px; font-weight: 700; letter-spacing: 6px; color: #15803d; font-family: monospace; }
+    .link-fallback { background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; font-size: 12px; word-break: break-all; color: #475569; margin: 20px 0; }
+    .link-fallback a { color: #2563eb; text-decoration: underline; }
+    .details-box { background: #f8fafc; border-left: 4px solid #3b82f6; padding: 14px 16px; border-radius: 0 8px 8px 0; font-size: 13px; margin: 20px 0; }
+    .security-notice { background: #fffbeb; border-left: 4px solid #f59e0b; padding: 14px 16px; border-radius: 0 8px 8px 0; font-size: 12px; color: #78350f; margin-top: 24px; line-height: 1.5; }
+    .footer { background: #f8fafc; padding: 20px 28px; font-size: 12px; color: #64748b; text-align: center; border-top: 1px solid #e2e8f0; line-height: 1.5; }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
       <h1>${schoolName}</h1>
-      <p>Institutional Portal & Authentication Security</p>
+      <p>School Management Portal</p>
     </div>
     <div class="content">
-      <p>Hello <strong>${userName}</strong>,</p>
-      <p>We received a request to reset the password for your account on the <strong>${schoolName}</strong> ERP Portal.</p>
+      <div class="greeting">Dear ${userName},</div>
+      <p>A password reset request was received for your school portal account (ID: <strong>${identifier}</strong>).</p>
       
-      <table class="details-table">
-        <tr><td>User Name</td><td><strong>${userName}</strong></td></tr>
-        <tr><td>User / Login ID</td><td><strong style="font-family: monospace;">${identifier}</strong></td></tr>
-        <tr><td>Requested Time</td><td>${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</td></tr>
-        <tr><td>Valid For</td><td>${expiresInMinutes} Minutes</td></tr>
-      </table>
-
-      <div class="otp-box">
-        <div style="font-size: 12px; font-weight: 600; text-transform: uppercase; color: #64748b; margin-bottom: 6px;">Your 6-Digit Verification Code</div>
-        <div class="otp-code">${otpCode}</div>
-        <p style="font-size: 12px; color: #64748b; margin: 8px 0 0 0;">This OTP is valid for ${expiresInMinutes} minutes and can only be used once.</p>
+      <div class="cta-container">
+        <a href="${resetUrl}" class="cta-btn" target="_blank" rel="noopener noreferrer">Reset Password</a>
       </div>
 
-      <p style="text-align: center; margin: 20px 0;">
-        <a href="${resetUrl}" class="cta-btn" target="_blank">Reset Password Directly &rarr;</a>
-      </p>
+      ${
+        otpCode
+          ? `
+      <div class="otp-box">
+        <div style="font-size: 12px; color: #166534; margin-bottom: 4px; font-weight: 600;">Verification Code (if prompted in the portal):</div>
+        <div class="otp-code">${otpCode}</div>
+      </div>`
+          : ''
+      }
+
+      <div class="details-box">
+        <strong>Important Details:</strong>
+        <ul style="margin: 6px 0 0 0; padding-left: 18px;">
+          <li>This link and code will expire in <strong>${expiresInMinutes} minutes</strong>.</li>
+          <li>This is a single-use secure reset request. Once used, it cannot be reused.</li>
+          <li>If you did not request this password reset, please ignore this email or contact the school administration immediately.</li>
+        </ul>
+      </div>
+
+      <div class="link-fallback">
+        If the button above does not work, copy and paste this link into your browser:<br>
+        <a href="${resetUrl}" target="_blank" rel="noopener noreferrer">${resetUrl}</a>
+      </div>
 
       <div class="security-notice">
-        <strong>Security Notice:</strong> Never share this OTP or reset link with anyone, including school staff. If you did not initiate this request, your account may still be safe, but we recommend alerting the school IT administration immediately.
+        <strong>Security Notice:</strong> Never share this code or link with anyone. School staff will never ask for your password.
       </div>
     </div>
     <div class="footer">
       &copy; ${new Date().getFullYear()} ${schoolName}. All rights reserved.<br>
-      This is an automated security communication. Please do not reply directly to this email.
+      Automated Institutional Security Notification &bull; Do not reply to this email.
     </div>
   </div>
 </body>
 </html>
     `;
 
+    const text = `
+${schoolName}
+School Management Portal
+
+Dear ${userName},
+
+A password reset request was received for your school portal account (ID: ${identifier}).
+
+To reset your password, please open the following link in your browser:
+${resetUrl}
+
+This link will expire in ${expiresInMinutes} minutes.
+If you did not request this password reset, please ignore this email or contact the school administration immediately.
+
+Security note:
+Never share this link with anyone.
+School staff will never ask for your password.
+    `.trim();
+
     return this.sendEmail({
       to,
-      subject: `[${schoolName}] Password Reset Verification Code: ${otpCode}`,
+      subject,
       html,
+      text,
     });
   }
 

@@ -95,6 +95,9 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   const [staffToDelete, setStaffToDelete] = useState<TeacherStaff | null>(null);
   const [staffForStatusChange, setStaffForStatusChange] = useState<TeacherStaff | null>(null);
   const [targetStatus, setTargetStatus] = useState<'ACTIVE' | 'ON_LEAVE' | 'RESIGNED' | 'INACTIVE' | 'SUSPENDED' | 'LEFT_SCHOOL'>('ACTIVE');
+  const [staffForResetPassword, setStaffForResetPassword] = useState<TeacherStaff | null>(null);
+  const [resetPasswordInput, setResetPasswordInput] = useState('');
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
 
   // Toast / feedback message
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -258,6 +261,23 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
     }
     setStaffForStatusChange(null);
     showToast(`Status updated to ${targetStatus} for ${updated.name}.`);
+  };
+
+  // Quick Reset Password Confirm
+  const handleConfirmResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin || !staffForResetPassword || !resetPasswordInput.trim()) return;
+    setIsResettingPassword(true);
+    try {
+      await api.resetStaffPassword(staffForResetPassword.id, resetPasswordInput.trim());
+      showToast(`Password successfully updated for ${staffForResetPassword.name} (${staffForResetPassword.employeeId})`);
+      setStaffForResetPassword(null);
+      setResetPasswordInput('');
+    } catch {
+      showToast('Failed to reset faculty password.');
+    } finally {
+      setIsResettingPassword(false);
+    }
   };
 
   // Quick Delete Confirm
@@ -773,6 +793,19 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                           {/* Super Admin Privileged Actions */}
                           {isSuperAdmin && (
                             <>
+                              {/* Quick Reset Password */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStaffForResetPassword(staff);
+                                  setResetPasswordInput('');
+                                }}
+                                className="p-1.5 rounded-lg text-amber-600 hover:text-amber-800 hover:bg-amber-50 border border-transparent hover:border-amber-200 transition-colors"
+                                title="Reset Staff Password (Super Admin)"
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                              </button>
+
                               {/* Quick Change Status */}
                               <button
                                 type="button"
@@ -951,6 +984,84 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                   className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold"
                 >
                   Confirm Change
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin Quick Reset Staff Password Modal */}
+      {staffForResetPassword && isSuperAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2.5 text-slate-900">
+                <div className="p-2 rounded-xl bg-amber-100 text-amber-700">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-sm">Reset Faculty Password</h4>
+                  <p className="text-xs text-slate-500">Super Administrator Privileged Action</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStaffForResetPassword(null)}
+                className="text-slate-400 hover:text-slate-600 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-700 space-y-1">
+              <div>Faculty: <strong className="text-slate-900">{staffForResetPassword.name}</strong></div>
+              <div>Employee ID / Login ID: <strong className="font-mono text-purple-700">{staffForResetPassword.employeeId}</strong></div>
+              {staffForResetPassword.email && (
+                <div>Email: <strong className="text-slate-800">{staffForResetPassword.email}</strong></div>
+              )}
+            </div>
+
+            <form onSubmit={handleConfirmResetPassword} className="space-y-4">
+              <div>
+                <label className="block text-slate-700 font-medium text-xs mb-1.5">New Password</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    required
+                    minLength={6}
+                    value={resetPasswordInput}
+                    onChange={(e) => setResetPasswordInput(e.target.value)}
+                    placeholder="Enter new password (min 6 chars)"
+                    className="flex-1 px-3.5 py-2 border border-slate-300 rounded-xl font-mono text-xs focus:ring-1 focus:ring-amber-500 focus:outline-hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setResetPasswordInput('teacher123')}
+                    className="px-2.5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl text-xs font-semibold shrink-0"
+                  >
+                    teacher123
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  Directly activates their portal credentials and unlocks account if previously disabled.
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setStaffForResetPassword(null)}
+                  className="px-4 py-2 border border-slate-300 rounded-xl text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isResettingPassword || !resetPasswordInput.trim()}
+                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shadow-xs disabled:opacity-50"
+                >
+                  {isResettingPassword ? 'Updating...' : 'Update Password'}
                 </button>
               </div>
             </form>
