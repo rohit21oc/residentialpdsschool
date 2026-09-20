@@ -87,12 +87,12 @@ export const AdmissionConfirmModal: React.FC<AdmissionConfirmModalProps> = ({
             {isSubmitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Submitting Admission...</span>
+                <span>Saving & Registering Student...</span>
               </>
             ) : (
               <>
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Confirm & Submit</span>
+                <span>Save & Submit</span>
               </>
             )}
           </button>

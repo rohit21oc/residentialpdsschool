@@ -737,7 +737,7 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
           className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-bold shadow-md shadow-emerald-600/20 flex items-center gap-2 transition-all cursor-pointer"
         >
           <CheckCircle2 className="w-4 h-4" />
-          <span>✓ Confirm & Submit Admission</span>
+          <span>✓ Save & Submit Admission</span>
         </button>
       </div>
     </div>

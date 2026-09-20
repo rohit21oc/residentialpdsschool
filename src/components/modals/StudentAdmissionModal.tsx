@@ -24,6 +24,8 @@ import {
   ShieldCheck,
   CreditCard,
   Receipt,
+  Save,
+  Check,
 } from 'lucide-react';
 import { AcademicClass, Student, AttachedDocument } from '../../types';
 import { api } from '../../services/api';
@@ -168,11 +170,69 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
   } | null>(null);
 
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState({
     admissionNumber: '64010009',
     registrationNumber: 'PDS2026100009',
     rollNumber: '1',
   });
+
+  const DRAFT_STORAGE_KEY = 'pds_student_admission_draft';
+
+  // Save current form draft state to localStorage
+  const saveDraftToStorage = (data: AdmissionFormData, step?: AdmissionStep) => {
+    try {
+      const draftPayload = {
+        formData: data,
+        currentStep: step || currentStep,
+        enableStudentPortal,
+        studentInitialPassword,
+        enableParentPortal,
+        parentInitialPassword,
+        savedAt: new Date().toISOString(),
+      };
+      localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draftPayload));
+      setSaveStatus('Draft Saved');
+      setTimeout(() => setSaveStatus(null), 2500);
+    } catch (e) {
+      console.warn('Failed to save admission draft to localStorage:', e);
+    }
+  };
+
+  // Clear draft storage
+  const clearDraftFromStorage = () => {
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+      setSaveStatus(null);
+    } catch (e) {
+      console.warn('Failed to clear admission draft:', e);
+    }
+  };
+
+  // Reset form completely for a new student
+  const resetForm = () => {
+    clearDraftFromStorage();
+    setFormData(initialFormData);
+    setCurrentStep(1);
+    setViewMode('form');
+    setShowConfirmModal(false);
+    setIsSubmitting(false);
+    setAdmittedStudent(null);
+    setValidationError(null);
+    setPhotoError(null);
+    setPhotoUploading(false);
+    setPhotoProgress(0);
+    setIsPhotoDragOver(false);
+    setExistingParentMatch(null);
+    setEnableStudentPortal(true);
+    setStudentInitialPassword('2012-05-15');
+    setEnableParentPortal(true);
+    setParentInitialPassword('PDS123');
+    setSaveStatus(null);
+    // Refresh preview identifiers
+    const numbers = api.getNextStudentNumbers(initialFormData.classId, initialFormData.section);
+    setPreviewData(numbers);
+  };
 
   // Dynamic preview of auto-generated identifiers
   useEffect(() => {
@@ -182,11 +242,10 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
     }
   }, [isOpen, formData.classId, formData.section]);
 
-  // Reset modal state when opened
+  // Handle modal state when opened: check for existing draft or restore
   useEffect(() => {
     if (isOpen) {
       setViewMode('form');
-      setCurrentStep(1);
       setShowConfirmModal(false);
       setIsSubmitting(false);
       setAdmittedStudent(null);
@@ -195,6 +254,32 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
       setPhotoUploading(false);
       setPhotoProgress(0);
       setIsPhotoDragOver(false);
+
+      // Check if a saved draft exists
+      try {
+        const savedDraftRaw = localStorage.getItem(DRAFT_STORAGE_KEY);
+        if (savedDraftRaw) {
+          const draft = JSON.parse(savedDraftRaw);
+          if (draft && draft.formData) {
+            setFormData(draft.formData);
+            if (draft.currentStep) {
+              setCurrentStep(draft.currentStep);
+            }
+            if (draft.enableStudentPortal !== undefined) setEnableStudentPortal(draft.enableStudentPortal);
+            if (draft.studentInitialPassword) setStudentInitialPassword(draft.studentInitialPassword);
+            if (draft.enableParentPortal !== undefined) setEnableParentPortal(draft.enableParentPortal);
+            if (draft.parentInitialPassword) setParentInitialPassword(draft.parentInitialPassword);
+            setSaveStatus('Draft Restored');
+            setTimeout(() => setSaveStatus(null), 3000);
+            return;
+          }
+        }
+      } catch (e) {
+        console.warn('Failed to load admission draft from localStorage:', e);
+      }
+
+      // If no draft, start on step 1
+      setCurrentStep(1);
     }
   }, [isOpen]);
 
@@ -512,19 +597,24 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
 
   const goToNextStep = () => {
     if (validateCurrentStep()) {
-      setCurrentStep((prev) => Math.min(6, prev + 1) as AdmissionStep);
+      const nextStep = Math.min(6, currentStep + 1) as AdmissionStep;
+      saveDraftToStorage(formData, nextStep);
+      setCurrentStep(nextStep);
     }
   };
 
   const goToPrevStep = () => {
     setValidationError(null);
-    setCurrentStep((prev) => Math.max(1, prev - 1) as AdmissionStep);
+    const prevStep = Math.max(1, currentStep - 1) as AdmissionStep;
+    saveDraftToStorage(formData, prevStep);
+    setCurrentStep(prevStep);
   };
 
-  // Open Preview Page (does NOT create any record)
+  // Open Preview Page (does NOT create any record, persists draft)
   const handleOpenPreview = () => {
     if (validateAllFormFields()) {
       setValidationError(null);
+      saveDraftToStorage(formData, currentStep);
       setViewMode('preview');
     }
   };
@@ -628,6 +718,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
 
       setAdmittedStudent(student);
       setShowConfirmModal(false);
+      clearDraftFromStorage();
       setViewMode('success');
     } catch (err) {
       console.error('Admission creation failed:', err);
@@ -650,6 +741,13 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
       onStudentAdmitted(admittedStudent);
     }
     onClose();
+  };
+
+  const handleAdmitAnother = () => {
+    if (admittedStudent) {
+      onStudentAdmitted(admittedStudent);
+    }
+    resetForm();
   };
 
   if (!isOpen) return null;
@@ -678,13 +776,21 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
               RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • Single-School Unified System
             </p>
           </div>
-          <button
-            onClick={onClose}
-            className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
-            title="Close modal"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-3">
+            {saveStatus && (
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs font-semibold animate-fadeIn">
+                <Check className="w-3.5 h-3.5" />
+                <span>{saveStatus}</span>
+              </div>
+            )}
+            <button
+              onClick={onClose}
+              className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+              title="Close modal"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* VIEW MODE: PREVIEW */}
@@ -710,6 +816,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
               student={admittedStudent}
               onViewProfile={handleFinishViewProfile}
               onGoToList={handleFinishGoToList}
+              onAdmitAnother={handleAdmitAnother}
             />
           </div>
         )}
@@ -2089,8 +2196,8 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                       onClick={handleOpenPreview}
                       className="px-5 py-2.5 bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer shrink-0"
                     >
-                      <Eye className="w-4 h-4" />
-                      <span>Preview Admission & Verify</span>
+                      <Save className="w-4 h-4" />
+                      <span>Save & Proceed to Submit</span>
                     </button>
                   </div>
                 </div>
@@ -2136,7 +2243,8 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                     onClick={goToNextStep}
                     className="px-5 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                   >
-                    <span>Continue to {STEP_LABELS[currentStep]?.title || 'Next Step'}</span>
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save & Continue to {STEP_LABELS[currentStep]?.title || 'Next Step'}</span>
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 ) : (
@@ -2145,8 +2253,8 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                     onClick={handleOpenPreview}
                     className="px-6 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white text-xs font-bold shadow-xs flex items-center gap-2 transition-colors cursor-pointer"
                   >
-                    <Eye className="w-4 h-4" />
-                    <span>Preview Admission</span>
+                    <Save className="w-4 h-4" />
+                    <span>Save & Review Submission</span>
                   </button>
                 )}
               </div>

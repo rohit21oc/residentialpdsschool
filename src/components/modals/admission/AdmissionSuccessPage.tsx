@@ -9,6 +9,7 @@ import {
   School,
   Calendar,
   ShieldCheck,
+  UserPlus,
 } from 'lucide-react';
 import { Student } from '../../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../../constants/schoolLogo';
@@ -18,12 +19,14 @@ interface AdmissionSuccessPageProps {
   student: Student;
   onViewProfile: () => void;
   onGoToList: () => void;
+  onAdmitAnother?: () => void;
 }
 
 export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
   student,
   onViewProfile,
   onGoToList,
+  onAdmitAnother,
 }) => {
   const settings = api.getSettings();
   const printAreaRef = useRef<HTMLDivElement>(null);
@@ -127,7 +130,18 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2 flex-wrap">
+          {onAdmitAnother && (
+            <button
+              type="button"
+              onClick={onAdmitAnother}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-bold shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2 transition-all cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Admit Another Student</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onViewProfile}
