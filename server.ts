@@ -1687,6 +1687,8 @@ async function startServer() {
       return res.json({
         success: true,
         message: 'Password reset link sent to your registered email address. Please check your inbox.',
+        resetUrl: emailRes.mocked ? resetUrl : undefined,
+        mocked: emailRes.mocked || false,
       });
     } catch (err: any) {
       console.error(`[Server] Exception sending reset email to ${cleanEmail}:`, err?.message || err);

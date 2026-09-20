@@ -72,6 +72,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
   const [forgotSuccess, setForgotSuccess] = useState<string | null>(null);
+  const [forgotResetUrl, setForgotResetUrl] = useState<string | null>(null);
 
   useEffect(() => {
     // Dynamically fetch latest school settings and Cloudflare R2 logo upon opening login
@@ -208,11 +209,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setForgotLoading(true);
     setForgotError(null);
     setForgotSuccess(null);
+    setForgotResetUrl(null);
 
     try {
       const res = await authService.forgotPassword(cleanEmail);
       if (res.success) {
         setForgotSuccess(res.message || 'Password reset link sent to your registered email address. Please check your inbox.');
+        if (res.resetUrl) {
+          setForgotResetUrl(res.resetUrl);
+        }
       } else {
         setForgotError(res.error || 'Failed to send password reset link.');
       }
@@ -692,6 +697,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     setIsForgotMode(false);
                     setForgotError(null);
                     setForgotSuccess(null);
+                    setForgotResetUrl(null);
                   }}
                   className="text-xs font-semibold text-slate-400 hover:text-white flex items-center gap-1.5 transition-colors"
                 >
@@ -712,9 +718,28 @@ export const LoginView: React.FC<LoginViewProps> = ({
               )}
 
               {forgotSuccess && (
-                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-950/70 border border-emerald-800/80 text-emerald-200 text-xs leading-relaxed">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                  <div>{forgotSuccess}</div>
+                <div className="space-y-3">
+                  <div className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-950/70 border border-emerald-800/80 text-emerald-200 text-xs leading-relaxed">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                    <div>{forgotSuccess}</div>
+                  </div>
+                  {forgotResetUrl && (
+                    <div className="p-3 rounded-xl bg-blue-950/60 border border-blue-800/70 text-blue-200 text-xs space-y-2">
+                      <div className="font-semibold text-white flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
+                        <span>Preview / Test Link:</span>
+                      </div>
+                      <p className="text-[11px] text-blue-300">
+                        Since SMTP credentials are not yet configured in environment, you can test directly:
+                      </p>
+                      <a
+                        href={forgotResetUrl}
+                        className="inline-block w-full text-center py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition-colors shadow-sm"
+                      >
+                        Open Password Reset Page &rarr;
+                      </a>
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -614,7 +614,7 @@ class AuthService {
 
   public async forgotPassword(
     email: string
-  ): Promise<{ success: boolean; message: string; error?: string }> {
+  ): Promise<{ success: boolean; message: string; resetUrl?: string; mocked?: boolean; error?: string }> {
     try {
       const res = await fetch(getApiUrl('/api/auth/forgot-password'), {
         method: 'POST',
@@ -625,7 +625,12 @@ class AuthService {
       if (!res.ok || !data.success) {
         return { success: false, message: '', error: data.error || 'Failed to send password reset link.' };
       }
-      return { success: true, message: data.message || 'Password reset link sent to your registered email address.' };
+      return {
+        success: true,
+        message: data.message || 'Password reset link sent to your registered email address.',
+        resetUrl: data.resetUrl,
+        mocked: data.mocked,
+      };
     } catch (err: any) {
       return {
         success: false,

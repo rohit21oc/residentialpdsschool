@@ -8,8 +8,8 @@
     "role": "SUPER_ADMIN",
     "status": "ACTIVE",
     "createdAt": "2026-01-05T08:00:00.000Z",
-    "lastLoginAt": "2026-09-18T15:42:50.894Z",
-    "passwordHash": "$2b$10$ILltRWGH7uzdmJ6SbWO6duFY3smaOX1W2U3VJRc5wjkCKJTRgcdEi",
+    "lastLoginAt": "2026-09-18T18:20:55.462Z",
+    "passwordHash": "$2b$10$7WRNxTSNZ3Yt2N1WL2L6vuNDtsa7iynkWP3bhT6dZP7SZIhdV/YWm",
     "failedLoginAttempts": 0
   },
   {
