@@ -18,6 +18,8 @@ import { PrintableReceiptModal } from '../modals/PrintableReceiptModal';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { ClassFeeConfigPanel } from '../fees/ClassFeeConfigPanel';
 import { MonthlyFeeLedgerPanel } from '../fees/MonthlyFeeLedgerPanel';
+import { StudentFeeProfile } from '../fees/StudentFeeProfile';
+import { StudentFeeSearchPanel } from '../fees/StudentFeeSearchPanel';
 
 interface FeesViewProps {
   userRole: UserRole;
@@ -33,14 +35,16 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
   const classes = api.getClasses();
 
   // Live real-time sync for fee payments & structures
-  useRealtimeListener(['FEE_PAYMENT', 'FEE_STRUCTURE', 'STUDENT', 'SESSION'], () => {
+  useRealtimeListener(['FEE_PAYMENT', 'FEE_STRUCTURE', 'STUDENT', 'SESSION', 'FEE_LEDGER'], () => {
     setPayments([...api.getFeePayments()]);
     setFeeStructures([...api.getFeeStructures()]);
   });
 
   const [activeTab, setActiveTab] = useState<
-    'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS'
-  >('LEDGER');
+    'STUDENT_LEDGER' | 'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS'
+  >('STUDENT_LEDGER');
+
+  const [selectedStudentForProfile, setSelectedStudentForProfile] = useState<string | null>(null);
 
   // Collect Fee Modal State
   const [isCollectModalOpen, setIsCollectModalOpen] = useState(false);
@@ -110,6 +114,17 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
       {/* Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 text-xs font-semibold text-slate-600 overflow-x-auto">
         <button
+          id="tab-student-fee-profile"
+          onClick={() => setActiveTab('STUDENT_LEDGER')}
+          className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
+            activeTab === 'STUDENT_LEDGER'
+              ? 'border-emerald-600 text-emerald-800 font-bold'
+              : 'border-transparent hover:text-slate-900'
+          }`}
+        >
+          Student Fee Profile & Ledger
+        </button>
+        <button
           id="tab-monthly-ledger"
           onClick={() => setActiveTab('LEDGER')}
           className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
@@ -118,7 +133,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
               : 'border-transparent hover:text-slate-900'
           }`}
         >
-          Monthly Invoices & Ledger
+          All Invoices & Monthly Ledger
         </button>
         <button
           id="tab-fee-configurations"
@@ -166,10 +181,30 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
         </button>
       </div>
 
+      {activeTab === 'STUDENT_LEDGER' && (
+        selectedStudentForProfile ? (
+          <StudentFeeProfile
+            studentId={selectedStudentForProfile}
+            onBack={() => setSelectedStudentForProfile(null)}
+            onSelectStudent={(newId) => setSelectedStudentForProfile(newId)}
+            settings={settings}
+          />
+        ) : (
+          <StudentFeeSearchPanel
+            onSelectStudent={(id) => setSelectedStudentForProfile(id)}
+            settings={settings}
+          />
+        )
+      )}
+
       {activeTab === 'LEDGER' && (
         <MonthlyFeeLedgerPanel
           onOpenReceipt={(payment) => setReceiptToPrint(payment)}
           classes={classes}
+          onSelectStudent={(sId) => {
+            setSelectedStudentForProfile(sId);
+            setActiveTab('STUDENT_LEDGER');
+          }}
         />
       )}
 
@@ -193,11 +228,24 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {payments.map((p) => {
-                  const student = students.find((s) => s.id === p.studentId);
                   return (
                     <tr key={p.id} className="hover:bg-slate-50">
                       <td className="p-3 font-mono font-bold text-blue-900">{p.receiptNumber}</td>
-                      <td className="p-3 font-bold text-slate-900">{p.studentName}</td>
+                      <td className="p-3">
+                        {p.studentId ? (
+                          <button
+                            onClick={() => {
+                              setSelectedStudentForProfile(p.studentId);
+                              setActiveTab('STUDENT_LEDGER');
+                            }}
+                            className="font-bold text-slate-900 hover:text-emerald-700 hover:underline text-left"
+                          >
+                            {p.studentName}
+                          </button>
+                        ) : (
+                          <span className="font-bold text-slate-900">{p.studentName}</span>
+                        )}
+                      </td>
                       <td className="p-3 text-slate-600">{p.paymentDate}</td>
                       <td className="p-3 text-slate-700">{p.feeType}</td>
                       <td className="p-3">
@@ -277,34 +325,120 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
       )}
 
       {activeTab === 'DEFAULTERS' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              <AlertTriangle className="w-4 h-4 text-rose-600" />
               <h3 className="text-sm font-bold text-slate-900">
-                Quarter 2 Fee Dues Tracking
+                Outstanding Fee Dues & Defaulter Tracking
               </h3>
             </div>
-            <span className="text-xs text-slate-500">Grace period ends Sept 30, 2026</span>
+            <span className="text-xs text-slate-500">Live database-backed ledger records</span>
           </div>
 
-          <div className="space-y-3 text-xs">
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg flex items-center justify-between">
-              <div>
-                <strong className="text-amber-900 block font-bold">Rohan Sharma (Class 10-A)</strong>
-                <span className="text-slate-600 text-[11px]">Due: Quarter 2 Tuition Fee • Overdue: 3 days</span>
+          {/* Group real ledgers with pending balance by student */}
+          {(() => {
+            const allLedgers = api.getFeeLedgersSync();
+            const defaulterMap: Record<
+              string,
+              { student: Student; pendingTotal: number; overdueTotal: number; unpaidBillsCount: number }
+            > = {};
+            const todayStr = new Date().toISOString().substring(0, 10);
+
+            allLedgers.forEach((l) => {
+              const pending = Number(
+                l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))
+              );
+              if (pending > 0) {
+                const st = students.find((s) => s.id === l.studentId);
+                if (st) {
+                  if (!defaulterMap[st.id]) {
+                    defaulterMap[st.id] = {
+                      student: st,
+                      pendingTotal: 0,
+                      overdueTotal: 0,
+                      unpaidBillsCount: 0,
+                    };
+                  }
+                  defaulterMap[st.id].pendingTotal += pending;
+                  defaulterMap[st.id].unpaidBillsCount += 1;
+                  if (l.dueDate && l.dueDate < todayStr) {
+                    defaulterMap[st.id].overdueTotal += pending;
+                  }
+                }
+              }
+            });
+
+            const defaulterList = Object.values(defaulterMap);
+
+            if (defaulterList.length === 0) {
+              return (
+                <div className="p-8 text-center text-slate-400">
+                  <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto mb-2" />
+                  <p className="font-bold text-slate-700">No outstanding fee defaulters!</p>
+                  <p className="text-xs text-slate-500 mt-0.5">All student accounts are fully paid.</p>
+                </div>
+              );
+            }
+
+            return (
+              <div className="space-y-3">
+                {defaulterList.map(({ student, pendingTotal, overdueTotal, unpaidBillsCount }) => (
+                  <div
+                    key={student.id}
+                    className="p-4 bg-rose-50/50 border border-rose-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => {
+                            setSelectedStudentForProfile(student.id);
+                            setActiveTab('STUDENT_LEDGER');
+                          }}
+                          className="font-bold text-slate-900 hover:text-emerald-700 hover:underline text-left text-sm"
+                        >
+                          {student.name}
+                        </button>
+                        <span className="font-mono text-[11px] font-bold text-rose-800 bg-rose-100 px-2 py-0.5 rounded">
+                          {student.admissionNumber}
+                        </span>
+                        <span className="text-xs text-slate-600">
+                          Class {student.className} ({student.section || 'A'})
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1">
+                        Parent: {student.fatherName || student.parentName || 'N/A'} • Mobile:{' '}
+                        {student.mobile || student.parentPhone || 'N/A'} • {unpaidBillsCount} unpaid bill{unpaidBillsCount === 1 ? '' : 's'}
+                      </p>
+                      {overdueTotal > 0 && (
+                        <span className="inline-block mt-1 text-[11px] text-rose-700 font-semibold">
+                          ⚠️ ₹{overdueTotal.toLocaleString('en-IN')} is strictly overdue past due date.
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3 self-end sm:self-center">
+                      <div className="text-right">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Due</span>
+                        <span className="text-base font-black font-mono text-rose-700">
+                          ₹{pendingTotal.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setSelectedStudentForProfile(student.id);
+                          setActiveTab('STUDENT_LEDGER');
+                        }}
+                        className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-2xs transition-colors"
+                      >
+                        Open Fee Profile
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div className="text-right">
-                <span className="text-sm font-bold text-red-700 block">₹18,500</span>
-                <button
-                  onClick={() => alert('SMS reminder sent to parent phone: 9811094811')}
-                  className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[10px] font-bold mt-1"
-                >
-                  Send Reminder SMS
-                </button>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
         </div>
       )}
 

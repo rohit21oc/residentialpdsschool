@@ -4043,9 +4043,9 @@ async function startServer() {
 
   // Monthly Fee Generation Engine: Generates recurring monthly fees for students
   app.post('/api/fee-ledgers/generate-monthly', (req: Request, res: Response) => {
-    const { academicSession, feeMonth, dueDate, classId } = req.body;
+    const { academicSession, feeMonth, monthYear, dueDate, classId } = req.body;
     const targetSession = academicSession || schoolSettings.currentAcademicSession;
-    const targetMonth = feeMonth || 'October 2026';
+    const targetMonth = feeMonth || monthYear || 'October 2026';
     const targetDueDate = dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10);
 
     let eligibleStudents = students.filter((s) => s.status === 'ACTIVE');
@@ -4058,7 +4058,9 @@ async function startServer() {
 
     for (const student of eligibleStudents) {
       // Check if bill for this student and feeMonth already exists to prevent duplicate generation
-      const exists = feeLedgers.some((l) => l.studentId === student.id && l.feeMonth === targetMonth);
+      const exists = feeLedgers.some(
+        (l) => l.studentId === student.id && (l.feeMonth === targetMonth || l.monthYear === targetMonth || l.billingPeriod === targetMonth)
+      );
       if (exists) {
         skippedCount++;
         continue;
@@ -4107,6 +4109,7 @@ async function startServer() {
 
       const newLedger: FeeLedgerEntry = {
         id: `fl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+        invoiceNumber: `INV-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`,
         studentId: student.id,
         admissionNumber: student.admissionNumber,
         studentName: student.name,
@@ -4114,6 +4117,8 @@ async function startServer() {
         section: student.section,
         academicSession: targetSession,
         feeMonth: targetMonth,
+        monthYear: targetMonth,
+        billingPeriod: targetMonth,
         feeType: `Monthly School Fee (${targetMonth})`,
         breakdown,
         amount: totalAmount,
@@ -4142,6 +4147,11 @@ async function startServer() {
         targetMonth,
         `Generated monthly fees for ${newlyGenerated.length} students (${targetMonth})`
       );
+
+      broadcastRealtimeEvent('FEE_LEDGER', 'CREATE', { count: newlyGenerated.length, month: targetMonth }, {
+        description: `Generated ${newlyGenerated.length} monthly fee bills for ${targetMonth}`,
+      });
+      broadcastRealtimeEvent('FEE_PAYMENT', 'UPDATE', { count: newlyGenerated.length });
     }
 
     res.json({
@@ -4179,14 +4189,17 @@ async function startServer() {
 
     const numPaid = Number(paidAmount ?? req.body.amountPaid ?? req.body.amount) || 0;
     const numDiscount = Number(discount) || 0;
-    const numFine = Number(fine) || 0;
+    // Late fee rule: never add late fee to already fully paid invoices
+    const isAlreadyPaid = ledger.status === 'PAID' || (ledger.pendingAmount !== undefined && ledger.pendingAmount <= 0);
+    const numFine = isAlreadyPaid ? 0 : (Number(fine) || 0);
 
     const baseAmount = Number(ledger.amount) || Number(ledger.total) || 0;
     const updatedTotal = Math.max(0, baseAmount - numDiscount + numFine);
     const updatedPaid = (Number(ledger.paidAmount) || 0) + numPaid;
     const updatedPending = Math.max(0, updatedTotal - updatedPaid);
-    const updatedStatus: 'PAID' | 'PARTIAL' | 'PENDING' =
-      updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : 'PENDING';
+    const isPastDue = ledger.dueDate ? new Date(ledger.dueDate) < new Date(new Date().toDateString()) : false;
+    const updatedStatus: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
+      updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : isPastDue ? 'OVERDUE' : 'PENDING';
 
     feeLedgers[ledgerIdx] = {
       ...ledger,
@@ -4224,7 +4237,7 @@ async function startServer() {
       paymentDate: pDate,
       collectedBy: collector,
       discount: numDiscount,
-      remarks: remarks || `Payment for ${ledger.feeMonth}`,
+      remarks: remarks || `Payment for ${ledger.feeMonth || ledger.feeType}`,
     };
     feePayments.unshift(paymentRecord);
     persistentStorage.saveFeePaymentsToDisk(feePayments);
@@ -4242,11 +4255,320 @@ async function startServer() {
       studentId: ledger.studentId,
       description: `Collected fee ₹${numPaid} from ${ledger.studentName} (${receiptNumber})`,
     });
+    broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', feeLedgers[ledgerIdx], {
+      studentId: ledger.studentId,
+    });
 
     res.json({
       success: true,
       ledger: feeLedgers[ledgerIdx],
       receipt: paymentRecord,
+    });
+  });
+
+  // Add New Custom Bill / Invoice for a Student (Exam, Uniform, Books, ID Card, etc.)
+  app.post('/api/fee-ledgers/bill', (req: Request, res: Response) => {
+    const {
+      studentId,
+      feeType,
+      description,
+      amount,
+      dueDate,
+      frequency = 'ONE_TIME',
+      applicableMonth,
+      remarks,
+      academicSession,
+    } = req.body;
+
+    if (!studentId || !feeType || amount === undefined) {
+      return res.status(400).json({ error: 'Missing required fields: studentId, feeType, amount' });
+    }
+
+    const student = students.find((s) => s.id === studentId);
+    if (!student) {
+      return res.status(404).json({ error: 'Student not found' });
+    }
+
+    const targetSession = academicSession || student.academicSession || schoolSettings.currentAcademicSession;
+    const numAmount = Math.max(0, Number(amount) || 0);
+    const invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+    const monthLabel =
+      applicableMonth ||
+      new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const targetDueDate =
+      dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10);
+
+    const newLedger: FeeLedgerEntry = {
+      id: `fl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      invoiceNumber,
+      studentId: student.id,
+      admissionNumber: student.admissionNumber,
+      studentName: student.name,
+      className: student.className,
+      section: student.section,
+      academicSession: targetSession,
+      feeMonth: monthLabel,
+      monthYear: monthLabel,
+      billingPeriod: frequency,
+      feeType,
+      breakdown: [
+        {
+          head: description || feeType,
+          amount: numAmount,
+          isOneTime: frequency === 'ONE_TIME',
+        },
+      ],
+      amount: numAmount,
+      discount: 0,
+      fine: 0,
+      total: numAmount,
+      paidAmount: 0,
+      pendingAmount: numAmount,
+      status: 'PENDING',
+      dueDate: targetDueDate,
+      remarks: remarks || description,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    feeLedgers.unshift(newLedger);
+    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+
+    logAudit(
+      'Accountant',
+      'ACCOUNTANT',
+      'FEE_BILL_CREATED',
+      'FeeLedgerEntry',
+      newLedger.id,
+      `Created new bill "${feeType}" of ₹${numAmount} for ${student.name} (${invoiceNumber})`
+    );
+
+    broadcastRealtimeEvent('FEE_LEDGER', 'CREATE', newLedger, {
+      studentId: student.id,
+      description: `New bill created: ${feeType} (₹${numAmount})`,
+    });
+
+    res.json({
+      success: true,
+      ledger: newLedger,
+    });
+  });
+
+  // Generate Monthly Invoice specifically for a single student on-demand
+  app.post('/api/fee-ledgers/student/:studentId/generate-monthly', (req: Request, res: Response) => {
+    const { studentId } = req.params;
+    const { monthYear, dueDate, academicSession } = req.body;
+
+    const student = students.find((s) => s.id === studentId);
+    if (!student) {
+      return res.status(404).json({ error: 'Student not found' });
+    }
+
+    const targetSession = academicSession || schoolSettings.currentAcademicSession;
+    const targetMonth = monthYear || 'October 2026';
+    const targetDueDate = dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10);
+
+    // Prevent duplicate billing for the same month
+    const exists = feeLedgers.some(
+      (l) =>
+        l.studentId === student.id &&
+        (l.feeMonth === targetMonth ||
+          l.monthYear === targetMonth ||
+          l.billingPeriod === targetMonth ||
+          (l.feeType && l.feeType.includes(targetMonth)))
+    );
+
+    if (exists) {
+      return res.status(409).json({
+        error: `Fee invoice for ${targetMonth} already exists for ${student.name}.`,
+      });
+    }
+
+    const config = feeConfigurations.find((c) => c.classId === student.classId || c.className === student.className);
+    const monthlySchoolFee = config ? config.monthlySchoolFee : 2200;
+    const monthlyTuitionFee = config?.monthlyTuitionFee || 0;
+    const computerFee = config?.computerFee || 0;
+
+    const breakdown: { head: string; amount: number; isOneTime?: boolean }[] = [
+      { head: 'Monthly School Fee', amount: monthlySchoolFee },
+    ];
+
+    if (monthlyTuitionFee > 0) {
+      breakdown.push({ head: 'Tuition Fee', amount: monthlyTuitionFee });
+    }
+    if (computerFee > 0) {
+      breakdown.push({ head: 'Computer / Smart Class Fee', amount: computerFee });
+    }
+
+    if (student.transportRequired) {
+      let transportAmt = student.transportMonthlyFee;
+      if (!transportAmt) {
+        const slab = transportSlabs.find((s) => s.id === student.transportSlabId);
+        transportAmt = slab ? slab.monthlyFee : 1800;
+      }
+      breakdown.push({
+        head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
+        amount: transportAmt,
+      });
+    }
+
+    if (student.hostelRequired) {
+      const hostelAmt = student.hostelMonthlyFee || config?.hostelFee || 6000;
+      const messAmt = student.messMonthlyFee || config?.messFee || 3200;
+      breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
+      breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
+    }
+
+    const totalAmount = breakdown.reduce((sum, item) => sum + item.amount, 0);
+    const invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+
+    const newLedger: FeeLedgerEntry = {
+      id: `fl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      invoiceNumber,
+      studentId: student.id,
+      admissionNumber: student.admissionNumber,
+      studentName: student.name,
+      className: student.className,
+      section: student.section,
+      academicSession: targetSession,
+      feeMonth: targetMonth,
+      monthYear: targetMonth,
+      billingPeriod: targetMonth,
+      feeType: `Monthly School Fee (${targetMonth})`,
+      breakdown,
+      amount: totalAmount,
+      discount: 0,
+      fine: 0,
+      total: totalAmount,
+      paidAmount: 0,
+      pendingAmount: totalAmount,
+      status: 'PENDING',
+      dueDate: targetDueDate,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    feeLedgers.unshift(newLedger);
+    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+
+    logAudit(
+      'Accountant',
+      'ACCOUNTANT',
+      'FEE_BILL_CREATED',
+      'FeeLedgerEntry',
+      newLedger.id,
+      `Generated monthly invoice (${targetMonth}) of ₹${totalAmount} for ${student.name} (${invoiceNumber})`
+    );
+
+    broadcastRealtimeEvent('FEE_LEDGER', 'CREATE', newLedger, {
+      studentId: student.id,
+      description: `Generated invoice for ${targetMonth}: ₹${totalAmount}`,
+    });
+
+    res.json({
+      success: true,
+      ledger: newLedger,
+    });
+  });
+
+  // Pay Full Due for a Student (settles all outstanding invoices)
+  app.post('/api/fee-ledgers/student/:studentId/pay-full', (req: Request, res: Response) => {
+    const { studentId } = req.params;
+    const {
+      paymentMethod = 'CASH',
+      transactionReference,
+      collectedBy = 'Vikram Sethi (Accounts)',
+      remarks,
+    } = req.body;
+
+    const student = students.find((s) => s.id === studentId);
+    if (!student) {
+      return res.status(404).json({ error: 'Student not found' });
+    }
+
+    const pendingLedgers = feeLedgers.filter(
+      (l) => l.studentId === studentId && (l.pendingAmount ?? ((l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))) > 0
+    );
+
+    if (pendingLedgers.length === 0) {
+      return res.status(400).json({ error: 'No pending dues found for this student.' });
+    }
+
+    const pDate = new Date().toISOString().substring(0, 10);
+    const updatedLedgers: FeeLedgerEntry[] = [];
+    const createdPayments: FeePayment[] = [];
+
+    for (const ledger of pendingLedgers) {
+      const idx = feeLedgers.findIndex((l) => l.id === ledger.id);
+      if (idx === -1) continue;
+
+      const due = Number(ledger.pendingAmount ?? Math.max(0, (ledger.total ?? ledger.amount ?? 0) - (ledger.paidAmount ?? 0)));
+      if (due <= 0) continue;
+
+      const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
+      const updatedPaid = (Number(ledger.paidAmount) || 0) + due;
+      const updatedPending = 0;
+
+      feeLedgers[idx] = {
+        ...ledger,
+        paidAmount: updatedPaid,
+        pendingAmount: updatedPending,
+        status: 'PAID',
+        paymentDate: pDate,
+        receiptNumber,
+        paymentMethod,
+        transactionReference: transactionReference || `TXN-FULL-${Date.now()}`,
+        collectedBy,
+        remarks: remarks || `Full settlement for ${ledger.feeMonth || ledger.feeType}`,
+        updatedAt: new Date().toISOString(),
+      };
+      updatedLedgers.push(feeLedgers[idx]);
+
+      const paymentRecord: FeePayment = {
+        id: `fp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+        receiptNumber,
+        studentId: ledger.studentId,
+        studentName: ledger.studentName,
+        admissionNumber: ledger.admissionNumber,
+        className: ledger.className,
+        section: ledger.section,
+        amount: due,
+        feeType: ledger.feeType,
+        academicSession: ledger.academicSession,
+        paymentMethod: paymentMethod === 'ONLINE_UPI' ? 'UPI' : (paymentMethod as any),
+        transactionReference: transactionReference || `TXN-FULL-${Date.now()}`,
+        paymentDate: pDate,
+        collectedBy,
+        discount: 0,
+        remarks: remarks || `Full settlement for ${ledger.feeMonth || ledger.feeType}`,
+      };
+      feePayments.unshift(paymentRecord);
+      createdPayments.push(paymentRecord);
+    }
+
+    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+    persistentStorage.saveFeePaymentsToDisk(feePayments);
+
+    logAudit(
+      collectedBy,
+      'ACCOUNTANT',
+      'FEE_PAYMENT_COLLECTED',
+      'FeePayment',
+      studentId,
+      `Full due cleared for ${student.name}: ${createdPayments.length} invoices settled.`
+    );
+
+    broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', createdPayments[0], {
+      studentId,
+      description: `Full dues cleared for ${student.name}`,
+    });
+    broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', { studentId, count: updatedLedgers.length });
+
+    res.json({
+      success: true,
+      settledCount: updatedLedgers.length,
+      ledgers: updatedLedgers,
+      receipts: createdPayments,
     });
   });
 

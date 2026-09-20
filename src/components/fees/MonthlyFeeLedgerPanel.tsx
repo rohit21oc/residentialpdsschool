@@ -22,11 +22,13 @@ import { api } from '../../services/api';
 interface MonthlyFeeLedgerPanelProps {
   onOpenReceipt: (payment: FeePayment) => void;
   classes: AcademicClass[];
+  onSelectStudent?: (studentId: string) => void;
 }
 
 export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({
   onOpenReceipt,
   classes,
+  onSelectStudent,
 }) => {
   const [ledgers, setLedgers] = useState<FeeLedgerEntry[]>(() => api.getFeeLedgersSync());
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -133,6 +135,38 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handlePrintLedgerReceipt = (ledger: FeeLedgerEntry) => {
+    // Find matching payment in api.getFeePayments() or construct from ledger
+    const existingPayment = api.getFeePayments().find(
+      (p) =>
+        (ledger.receiptNumber && p.receiptNumber === ledger.receiptNumber) ||
+        (p.studentId === ledger.studentId &&
+          (p.feeType === ledger.feeType ||
+            (ledger.feeMonth && p.feeType?.includes(ledger.feeMonth))))
+    );
+
+    const paymentToPrint: FeePayment = existingPayment || {
+      id: `fp-${Date.now()}`,
+      receiptNumber: ledger.receiptNumber || `REC-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+      studentId: ledger.studentId,
+      studentName: ledger.studentName,
+      admissionNumber: ledger.admissionNumber,
+      className: ledger.className,
+      section: ledger.section,
+      amount: ledger.paidAmount || ledger.total || ledger.amount,
+      feeType: ledger.feeType || `Monthly School Fee (${ledger.monthYear || ledger.feeMonth})`,
+      academicSession: ledger.academicSession,
+      paymentMethod: (ledger.paymentMethod as any) || 'CASH',
+      transactionReference: ledger.transactionReference || 'COUNTER-CASH',
+      paymentDate: ledger.paymentDate || new Date().toISOString().substring(0, 10),
+      collectedBy: ledger.collectedBy || 'Accounts Department',
+      discount: ledger.discount || 0,
+      remarks: ledger.remarks || `Settlement for ${ledger.feeMonth || ledger.monthYear}`,
+    };
+
+    onOpenReceipt(paymentToPrint);
   };
 
   // Distinct months available
@@ -327,7 +361,17 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({
                   <tr key={item.id} className="hover:bg-slate-50 transition-colors">
                     <td className="p-3 font-mono font-bold text-blue-900">{item.invoiceNumber || item.receiptNumber || item.id}</td>
                     <td className="p-3">
-                      <strong className="font-bold text-slate-900 block">{item.studentName}</strong>
+                      {onSelectStudent ? (
+                        <button
+                          type="button"
+                          onClick={() => onSelectStudent(item.studentId)}
+                          className="font-bold text-slate-900 hover:text-emerald-700 hover:underline text-left block"
+                        >
+                          {item.studentName}
+                        </button>
+                      ) : (
+                        <strong className="font-bold text-slate-900 block">{item.studentName}</strong>
+                      )}
                       <span className="text-[10px] text-slate-500 font-mono">Adm: {item.admissionNumber}</span>
                     </td>
                     <td className="p-3 text-slate-700">
@@ -390,18 +434,29 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({
                       </span>
                     </td>
                     <td className="p-3 text-center">
-                      {item.status !== 'PAID' ? (
-                        <button
-                          id={`btn-collect-ledger-${item.id}`}
-                          onClick={() => handleOpenCollectModal(item)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold shadow-xs transition-colors"
-                        >
-                          <CreditCard className="w-3 h-3" />
-                          <span>Collect</span>
-                        </button>
-                      ) : (
-                        <span className="text-[11px] font-bold text-emerald-700">Settled</span>
-                      )}
+                      <div className="flex items-center justify-center gap-1.5">
+                        {item.status !== 'PAID' && (
+                          <button
+                            id={`btn-collect-ledger-${item.id}`}
+                            onClick={() => handleOpenCollectModal(item)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold shadow-xs transition-colors"
+                          >
+                            <CreditCard className="w-3 h-3" />
+                            <span>Collect</span>
+                          </button>
+                        )}
+                        {((item.paidAmount ?? 0) > 0 || item.status === 'PAID') && (
+                          <button
+                            id={`btn-print-ledger-${item.id}`}
+                            onClick={() => handlePrintLedgerReceipt(item)}
+                            title="Print Two-Copy A4 Receipt"
+                            className="inline-flex items-center gap-1 px-2 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 rounded text-[11px] font-semibold transition-colors shadow-2xs"
+                          >
+                            <Printer className="w-3 h-3 text-slate-600" />
+                            <span>Receipt</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))

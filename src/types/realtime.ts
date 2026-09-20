@@ -9,6 +9,8 @@ export type RealtimeEntityType =
   | 'STAFF_ATTENDANCE'
   | 'FEE_PAYMENT'
   | 'FEE_STRUCTURE'
+  | 'FEE_LEDGER'
+  | 'FEE_CONFIG'
   | 'EXAM'
   | 'EXAM_MARK'
   | 'NOTICE'
