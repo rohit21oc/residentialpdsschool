@@ -1654,7 +1654,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {metrics.fees.recentPayments.map((p) => (
+                    {(metrics?.fees?.recentPayments || []).map((p) => (
                       <tr key={p.id} className="hover:bg-slate-50">
                         <td className="p-2 font-mono font-bold text-blue-900">{p.receiptNumber}</td>
                         <td className="p-2 font-semibold text-slate-900">{p.studentName}</td>

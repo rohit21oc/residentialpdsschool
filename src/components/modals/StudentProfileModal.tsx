@@ -544,7 +544,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {attendanceSummary.records.length > 0 ? (
+                      {Array.isArray(attendanceSummary?.records) && attendanceSummary.records.length > 0 ? (
                         attendanceSummary.records.map((rec) => (
                           <tr key={rec.id} className="hover:bg-slate-50">
                             <td className="p-2.5 font-medium text-slate-800">{rec.date}</td>

@@ -22,6 +22,8 @@ import {
   GraduationCap,
   Key,
   ShieldCheck,
+  CreditCard,
+  Receipt,
 } from 'lucide-react';
 import { AcademicClass, Student, AttachedDocument } from '../../types';
 import { api } from '../../services/api';
@@ -52,7 +54,7 @@ const STEP_LABELS: { step: AdmissionStep; title: string; subtitle: string }[] = 
   { step: 2, title: 'Parents', subtitle: 'Family & Address' },
   { step: 3, title: 'Academics', subtitle: 'Class & History' },
   { step: 4, title: 'Logistics', subtitle: 'Transport & Hostel' },
-  { step: 5, title: 'Documents', subtitle: 'R2 Vault Upload' },
+  { step: 5, title: 'Documents', subtitle: 'Certificates' },
   { step: 6, title: 'Portal & Access', subtitle: 'Logins & Preview' },
 ];
 
@@ -724,10 +726,10 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                   </div>
                   <div>
                     <span className="text-xs font-bold text-blue-300 uppercase tracking-wider block">
-                      Auto-Generated Institutional Identifiers (Immutable)
+                      Student Institutional Identifiers
                     </span>
                     <span className="text-[11px] text-slate-400">
-                      Fixed 6401 series format. Generated deterministically by backend system logic.
+                      Official school enrollment series assigned to this student profile.
                     </span>
                   </div>
                 </div>
@@ -1152,7 +1154,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                       </div>
                       <p className="text-[11px] text-emerald-800">
                         Parent phone <strong>{existingParentMatch.parentPhone}</strong> is already registered to:{' '}
-                        {existingParentMatch.children.map((c) => `${c.name} (${c.className}-${c.section})`).join(', ')}.
+                        {(existingParentMatch.children || []).map((c) => `${c.name} (${c.className}-${c.section})`).join(', ')}.
                         This new student will be automatically linked to the same parent account.
                       </p>
                       <button
@@ -1667,7 +1669,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                   <div className="border-b border-slate-200 pb-2 flex items-center justify-between">
                     <div>
                       <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                        Step 5: Cloudflare R2 Document Vault
+                        Step 5: Student Documents & Certificates
                       </h4>
                       <p className="text-slate-500 mt-0.5">
                         Attach Birth Certificate, Transfer Certificate (TC), Marksheets, or Aadhaar scans
@@ -1678,7 +1680,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                   <FileUploadComponent
                     uploadType="student-document"
                     label="Attach Verification Document (PDF, JPG, PNG)"
-                    hint="Direct Cloudflare R2 bucket upload up to 25MB."
+                    hint="Upload PDF or image files up to 25MB."
                     onUploadComplete={(res) => {
                       const newDoc: AttachedDocument = {
                         id: `doc-${Date.now()}`,
@@ -1983,6 +1985,85 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                       )}
                     </div>
                   </div>
+
+                  {/* Dynamic Admission Fee & Ledger Preview */}
+                  {(() => {
+                    const feeConfigs = api.getFeeConfigurationsSync();
+                    const transportSlabs = api.getTransportSlabsSync();
+                    const matchedConfig = feeConfigs.find(
+                      (c) => c.classId === formData.classId || c.className === formData.className
+                    );
+                    const admFee = Number(matchedConfig?.admissionFee) || 5000;
+                    const monthlySchool = Number(matchedConfig?.monthlyTuitionFee) || 1500;
+                    const dressKit = Number(matchedConfig?.dressCodeFee) || 1800;
+                    const booksKit = Number(matchedConfig?.booksStationeryFee) || 2200;
+                    const idCard = Number(matchedConfig?.idCardFee) || 250;
+                    let transport = 0;
+                    if (formData.transportRequired) {
+                      const matchedSlab = transportSlabs.find((s) => s.id === formData.transportRouteId);
+                      transport = matchedSlab ? (Number(matchedSlab.monthlyAmount) || Number((matchedSlab as any).monthlyFee) || 1200) : 1200;
+                    }
+                    let hostelAndMess = 0;
+                    if (formData.hostelRequired) {
+                      hostelAndMess = (Number(matchedConfig?.hostelFee) || 3500) + (Number(matchedConfig?.messFee) || 2500);
+                    }
+                    const totalPayable =
+                      admFee + monthlySchool + dressKit + booksKit + idCard + transport + hostelAndMess;
+
+                    return (
+                      <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4.5 space-y-3">
+                        <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+                          <div className="flex items-center gap-2">
+                            <Receipt className="w-4 h-4 text-emerald-600" />
+                            <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
+                              Initial Admission Fee & Invoicing Schedule
+                            </h5>
+                          </div>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                            Class: {formData.className}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                          <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                            <span className="text-[10px] text-slate-500 block uppercase font-bold">1-Time Admission</span>
+                            <span className="font-bold text-slate-900 text-sm mt-0.5 block">
+                              ₹{(admFee || 0).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                            <span className="text-[10px] text-blue-600 block uppercase font-bold">1st Month Tuition</span>
+                            <span className="font-bold text-blue-700 text-sm mt-0.5 block">
+                              ₹{(monthlySchool || 0).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                            <span className="text-[10px] text-slate-500 block uppercase font-bold">Uniform & Books</span>
+                            <span className="font-bold text-slate-900 text-sm mt-0.5 block">
+                              ₹{(dressKit + booksKit + idCard).toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                            <span className="text-[10px] text-slate-500 block uppercase font-bold">Transport & Hostel</span>
+                            <span className="font-bold text-slate-900 text-sm mt-0.5 block">
+                              {transport + hostelAndMess > 0
+                                ? `₹${(transport + hostelAndMess).toLocaleString('en-IN')}`
+                                : '—'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                          <span className="text-slate-600">
+                            Total Initial Dues (Generated in Student Ledger upon Admission):
+                          </span>
+                          <strong className="text-base font-black text-slate-900">
+                            ₹{(totalPayable || 0).toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Submission Safeguard Callout Banner */}
                   <div className="p-4 bg-amber-50/80 border border-amber-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">

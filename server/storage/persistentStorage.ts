@@ -14,6 +14,9 @@ import {
   StaffAttendanceRecord,
   FeeStructure,
   FeePayment,
+  ClassFeeConfiguration,
+  TransportSlab,
+  FeeLedgerEntry,
   Exam,
   ExamMark,
   Notice,
@@ -46,6 +49,9 @@ import {
   initialVehicles,
   initialAuditLogs,
   initialAdminAccounts,
+  initialFeeConfigurations,
+  initialTransportSlabs,
+  initialFeeLedgers,
 } from '../../src/data/mockDatabase.ts';
 import { mongoService } from '../db/mongo.ts';
 import { r2StorageService } from './R2StorageService.ts';
@@ -66,6 +72,9 @@ const ATTENDANCE_FILE = path.join(DATA_DIR, 'attendance.json');
 const STAFF_ATTENDANCE_FILE = path.join(DATA_DIR, 'staffAttendance.json');
 const FEE_STRUCTURES_FILE = path.join(DATA_DIR, 'feeStructures.json');
 const FEE_PAYMENTS_FILE = path.join(DATA_DIR, 'feePayments.json');
+const FEE_CONFIGURATIONS_FILE = path.join(DATA_DIR, 'feeConfigurations.json');
+const TRANSPORT_SLABS_FILE = path.join(DATA_DIR, 'transportSlabs.json');
+const FEE_LEDGERS_FILE = path.join(DATA_DIR, 'feeLedgers.json');
 const EXAMS_FILE = path.join(DATA_DIR, 'exams.json');
 const EXAM_MARKS_FILE = path.join(DATA_DIR, 'examMarks.json');
 const NOTICES_FILE = path.join(DATA_DIR, 'notices.json');
@@ -854,6 +863,129 @@ class PersistentStorageManager {
       }
     } catch (err) {
       console.error('[PersistentStorage] Error writing feePayments.json:', err);
+    }
+  }
+
+  // --- Class Fee Configurations Persistence ---
+  public async loadFeeConfigurations(): Promise<ClassFeeConfiguration[]> {
+    this.ensureDirectories();
+    if (mongoService.isConnected()) {
+      try {
+        const dbConfigs = await mongoService.getFeeConfigurations();
+        if (Array.isArray(dbConfigs) && dbConfigs.length > 0) {
+          this.saveFeeConfigurationsToDisk(dbConfigs, false);
+          return dbConfigs;
+        }
+      } catch (err) {
+        console.warn('[PersistentStorage] Notice querying fee configurations from MongoDB:', err);
+      }
+    }
+    try {
+      if (fs.existsSync(FEE_CONFIGURATIONS_FILE)) {
+        const raw = fs.readFileSync(FEE_CONFIGURATIONS_FILE, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.warn('[PersistentStorage] Notice reading feeConfigurations.json:', err);
+    }
+    this.saveFeeConfigurationsToDisk(initialFeeConfigurations);
+    return [...initialFeeConfigurations];
+  }
+
+  public saveFeeConfigurationsToDisk(configs: ClassFeeConfiguration[], syncToMongo = true): void {
+    try {
+      this.ensureDirectories();
+      fs.writeFileSync(FEE_CONFIGURATIONS_FILE, JSON.stringify(configs, null, 2), 'utf-8');
+      if (syncToMongo && mongoService.isConnected()) {
+        mongoService.saveAllFeeConfigurations(configs).catch(() => {});
+      }
+    } catch (err) {
+      console.error('[PersistentStorage] Error writing feeConfigurations.json:', err);
+    }
+  }
+
+  // --- Transport Slabs Persistence ---
+  public async loadTransportSlabs(): Promise<TransportSlab[]> {
+    this.ensureDirectories();
+    if (mongoService.isConnected()) {
+      try {
+        const dbSlabs = await mongoService.getTransportSlabs();
+        if (Array.isArray(dbSlabs) && dbSlabs.length > 0) {
+          this.saveTransportSlabsToDisk(dbSlabs, false);
+          return dbSlabs;
+        }
+      } catch (err) {
+        console.warn('[PersistentStorage] Notice querying transport slabs from MongoDB:', err);
+      }
+    }
+    try {
+      if (fs.existsSync(TRANSPORT_SLABS_FILE)) {
+        const raw = fs.readFileSync(TRANSPORT_SLABS_FILE, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.warn('[PersistentStorage] Notice reading transportSlabs.json:', err);
+    }
+    this.saveTransportSlabsToDisk(initialTransportSlabs);
+    return [...initialTransportSlabs];
+  }
+
+  public saveTransportSlabsToDisk(slabs: TransportSlab[], syncToMongo = true): void {
+    try {
+      this.ensureDirectories();
+      fs.writeFileSync(TRANSPORT_SLABS_FILE, JSON.stringify(slabs, null, 2), 'utf-8');
+      if (syncToMongo && mongoService.isConnected()) {
+        mongoService.saveAllTransportSlabs(slabs).catch(() => {});
+      }
+    } catch (err) {
+      console.error('[PersistentStorage] Error writing transportSlabs.json:', err);
+    }
+  }
+
+  // --- Fee Ledgers Persistence ---
+  public async loadFeeLedgers(): Promise<FeeLedgerEntry[]> {
+    this.ensureDirectories();
+    if (mongoService.isConnected()) {
+      try {
+        const dbLedgers = await mongoService.getFeeLedgers();
+        if (Array.isArray(dbLedgers) && dbLedgers.length > 0) {
+          this.saveFeeLedgersToDisk(dbLedgers, false);
+          return dbLedgers;
+        }
+      } catch (err) {
+        console.warn('[PersistentStorage] Notice querying fee ledgers from MongoDB:', err);
+      }
+    }
+    try {
+      if (fs.existsSync(FEE_LEDGERS_FILE)) {
+        const raw = fs.readFileSync(FEE_LEDGERS_FILE, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.warn('[PersistentStorage] Notice reading feeLedgers.json:', err);
+    }
+    this.saveFeeLedgersToDisk(initialFeeLedgers);
+    return [...initialFeeLedgers];
+  }
+
+  public saveFeeLedgersToDisk(ledgers: FeeLedgerEntry[], syncToMongo = true): void {
+    try {
+      this.ensureDirectories();
+      fs.writeFileSync(FEE_LEDGERS_FILE, JSON.stringify(ledgers, null, 2), 'utf-8');
+      if (syncToMongo && mongoService.isConnected()) {
+        mongoService.saveAllFeeLedgers(ledgers).catch(() => {});
+      }
+    } catch (err) {
+      console.error('[PersistentStorage] Error writing feeLedgers.json:', err);
     }
   }
 

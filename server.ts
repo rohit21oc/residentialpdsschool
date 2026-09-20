@@ -26,6 +26,9 @@ import {
   initialAuditLogs,
   initialAdminAccounts,
   initialStudyMaterials,
+  initialFeeConfigurations,
+  initialTransportSlabs,
+  initialFeeLedgers,
 } from './src/data/mockDatabase.ts';
 import {
   AttendanceRecord,
@@ -39,6 +42,9 @@ import {
   TimetablePeriodConfig,
   FeeStructure,
   FeePayment,
+  ClassFeeConfiguration,
+  TransportSlab,
+  FeeLedgerEntry,
   Exam,
   ExamMark,
   Notice,
@@ -130,6 +136,9 @@ let attendance: AttendanceRecord[] = [
 let staffAttendance = [...initialStaffAttendance];
 let feeStructures = [...initialFeeStructures];
 let feePayments = [...initialFeePayments];
+let feeConfigurations: ClassFeeConfiguration[] = [...initialFeeConfigurations];
+let transportSlabs: TransportSlab[] = [...initialTransportSlabs];
+let feeLedgers: FeeLedgerEntry[] = [...initialFeeLedgers];
 let exams = [...initialExams];
 let examMarks = [...initialExamMarks];
 let homework = [...initialHomework];
@@ -675,6 +684,9 @@ async function startServer() {
     staffAttendance = await persistentStorage.loadStaffAttendance();
     feeStructures = await persistentStorage.loadFeeStructures();
     feePayments = await persistentStorage.loadFeePayments();
+    feeConfigurations = await persistentStorage.loadFeeConfigurations();
+    transportSlabs = await persistentStorage.loadTransportSlabs();
+    feeLedgers = await persistentStorage.loadFeeLedgers();
     exams = await persistentStorage.loadExams();
     examMarks = await persistentStorage.loadExamMarks();
     homework = await persistentStorage.loadHomework();
@@ -699,8 +711,16 @@ async function startServer() {
         if (p.phone) parentAccounts.set(p.phone, p);
       });
     }
+    // Automatically calculate nextAdmissionCounter from existing students
+    let maxAdm = 64010008;
+    for (const s of students) {
+      const num = parseInt(s.admissionNumber, 10);
+      if (!isNaN(num) && num > maxAdm) maxAdm = num;
+    }
+    nextAdmissionCounter = maxAdm + 1;
+
     console.log(
-      `[School ERP Server] Persistent storage ready. Loaded ${students.length} students, ${staff.length} staff, ${classes.length} classes, ${subjects.length} subjects, ${timetable.length} timetable slots.`
+      `[School ERP Server] Persistent storage ready. Loaded ${students.length} students, ${staff.length} staff, ${classes.length} classes, ${subjects.length} subjects, ${timetable.length} timetable slots. Next admission counter: ${nextAdmissionCounter}`
     );
   } catch (err) {
     console.error('[School ERP Server] Persistent storage initialization warning:', err);
@@ -1687,7 +1707,7 @@ async function startServer() {
       return res.json({
         success: true,
         message: 'Password reset link sent to your registered email address. Please check your inbox.',
-        resetUrl: emailRes.mocked ? resetUrl : undefined,
+        resetUrl: (emailRes.mocked || process.env.NODE_ENV !== 'production') ? resetUrl : undefined,
         mocked: emailRes.mocked || false,
       });
     } catch (err: any) {
@@ -3239,6 +3259,105 @@ async function startServer() {
     persistentStorage.saveStudentsToDisk(students);
     mongoService.insertStudent(newStudent).catch(() => {});
 
+    // Automatically update hostel room bed allocation if student is a hosteller
+    if (newStudent.hostelRequired && newStudent.hostelRoomId && newStudent.hostelBedNumber) {
+      const roomIdx = hostelRooms.findIndex((r) => r.id === newStudent.hostelRoomId);
+      if (roomIdx !== -1) {
+        const targetBed = hostelRooms[roomIdx].beds?.find((b) => String(b.bedNumber) === String(newStudent.hostelBedNumber));
+        if (targetBed) {
+          targetBed.allocatedStudentId = newStudent.id;
+          targetBed.allocatedStudentName = newStudent.name;
+          targetBed.allocatedAdmissionNo = newStudent.admissionNumber;
+        }
+        hostelRooms[roomIdx].occupiedBeds = (hostelRooms[roomIdx].beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+        persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+      }
+    }
+
+    // Dynamic Admission Fee Calculation & Initial Fee Ledger Generation
+    const classCfg = feeConfigurations.find(
+      (c) => c.classId === newStudent.classId || c.className === newStudent.className
+    );
+    const admFee = classCfg ? classCfg.admissionFee : 6000;
+    const firstMonthSchoolFee = classCfg ? classCfg.monthlySchoolFee : 2200;
+    const dressFee = newStudent.dressCodeSelected !== false ? (classCfg ? classCfg.dressCodeFee : 2400) : 0;
+    const booksFee = newStudent.booksSelected ? (classCfg ? classCfg.booksFee : 1800) : 0;
+    const idCardFee = classCfg ? classCfg.idCardFee : 250;
+
+    const breakdownItems: { head: string; amount: number; isOneTime?: boolean }[] = [
+      { head: 'Admission Fee', amount: admFee, isOneTime: true },
+      { head: 'Monthly School Fee (Initial Month)', amount: firstMonthSchoolFee },
+    ];
+    if (dressFee > 0) {
+      breakdownItems.push({ head: 'Uniform / Dress Code', amount: dressFee, isOneTime: true });
+    }
+    if (booksFee > 0) {
+      breakdownItems.push({ head: 'Books & Stationery Kit', amount: booksFee, isOneTime: true });
+    }
+    if (idCardFee > 0) {
+      breakdownItems.push({ head: 'ID Card & Student Diary', amount: idCardFee, isOneTime: true });
+    }
+
+    // Transport fee if required
+    if (newStudent.transportRequired) {
+      let transportFee = newStudent.transportMonthlyFee;
+      if (!transportFee) {
+        const slab = transportSlabs.find((s) => s.id === newStudent.transportSlabId);
+        transportFee = slab ? slab.monthlyFee : 1800;
+      }
+      breakdownItems.push({
+        head: `Transport Fee (${newStudent.transportStopName || 'Bus Route'})`,
+        amount: transportFee,
+      });
+    }
+
+    // Hostel fee if required
+    if (newStudent.hostelRequired) {
+      const hostelRoomFee = newStudent.hostelMonthlyFee || classCfg?.hostelFee || 6000;
+      const messFee = newStudent.messMonthlyFee || classCfg?.messFee || 3200;
+      breakdownItems.push({
+        head: `Hostel Accommodation (${newStudent.hostelName || 'Hostel'})`,
+        amount: hostelRoomFee,
+      });
+      breakdownItems.push({ head: 'Mess & Dining Charges', amount: messFee });
+    }
+
+    const initialPayableTotal = breakdownItems.reduce((acc, item) => acc + item.amount, 0);
+
+    // Prevent duplicate initial fee ledger if already exists
+    const existingLedger = feeLedgers.find(
+      (l) => l.studentId === newStudent.id || l.admissionNumber === newStudent.admissionNumber
+    );
+    if (!existingLedger) {
+      const initialLedger: FeeLedgerEntry = {
+        id: `fl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+        studentId: newStudent.id,
+        admissionNumber: newStudent.admissionNumber,
+        studentName: newStudent.name,
+        className: newStudent.className,
+        section: newStudent.section,
+        academicSession: newStudent.academicSession,
+        feeMonth: `Admission ${newStudent.academicSession?.split('-')[0] || '2026'}`,
+        feeType: 'Admission & Initial Charges',
+        breakdown: breakdownItems,
+        amount: initialPayableTotal,
+        discount: 0,
+        fine: 0,
+        total: initialPayableTotal,
+        paidAmount: 0,
+        pendingAmount: initialPayableTotal,
+        status: 'PENDING',
+        dueDate: new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      feeLedgers.unshift(initialLedger);
+      persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+      if (mongoService.isConnected()) {
+        mongoService.insertFeeLedger(initialLedger).catch(() => {});
+      }
+    }
+
     logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_ADMISSION', 'Student', newStudent.id, `Admitted ${newStudent.name} (Adm: ${newStudent.admissionNumber})`);
     broadcastRealtimeEvent('STUDENT', 'CREATE', newStudent, {
       studentId: newStudent.id,
@@ -3788,6 +3907,347 @@ async function startServer() {
       description: `Collected fee payment ₹${newPayment.amount} for ${newPayment.studentName}`,
     });
     res.status(201).json(newPayment);
+  });
+
+  // --- Dynamic Class Fee Configurations ---
+  app.get('/api/fee-configurations', (req: Request, res: Response) => {
+    res.json(feeConfigurations);
+  });
+
+  app.get('/api/fee-configurations/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const config = feeConfigurations.find((c) => c.id === id || c.classId === id);
+    if (!config) {
+      return res.status(404).json({ error: 'Fee configuration not found' });
+    }
+    res.json(config);
+  });
+
+  app.put('/api/fee-configurations/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const updates = req.body;
+    const idx = feeConfigurations.findIndex((c) => c.id === id || c.classId === id);
+    if (idx !== -1) {
+      feeConfigurations[idx] = {
+        ...feeConfigurations[idx],
+        ...updates,
+        updatedAt: new Date().toISOString(),
+      };
+      persistentStorage.saveFeeConfigurationsToDisk(feeConfigurations);
+      if (mongoService.isConnected()) {
+        mongoService.saveFeeConfiguration(feeConfigurations[idx]).catch(() => {});
+      }
+      broadcastRealtimeEvent('FEE_STRUCTURE', 'UPDATE', feeConfigurations[idx], {
+        description: `Updated fee configuration for ${feeConfigurations[idx].className}`,
+      });
+      return res.json(feeConfigurations[idx]);
+    }
+
+    const newConfig: ClassFeeConfiguration = {
+      ...updates,
+      id: id || `fc-${Date.now()}`,
+      updatedAt: new Date().toISOString(),
+    };
+    feeConfigurations.push(newConfig);
+    persistentStorage.saveFeeConfigurationsToDisk(feeConfigurations);
+    if (mongoService.isConnected()) {
+      mongoService.saveFeeConfiguration(newConfig).catch(() => {});
+    }
+    res.status(201).json(newConfig);
+  });
+
+  app.post('/api/fee-configurations', (req: Request, res: Response) => {
+    const newConfig: ClassFeeConfiguration = {
+      ...req.body,
+      id: req.body.id || `fc-${req.body.classId || Date.now()}`,
+      updatedAt: new Date().toISOString(),
+    };
+    const existingIdx = feeConfigurations.findIndex((c) => c.classId === newConfig.classId);
+    if (existingIdx !== -1) {
+      feeConfigurations[existingIdx] = { ...feeConfigurations[existingIdx], ...newConfig };
+    } else {
+      feeConfigurations.push(newConfig);
+    }
+    persistentStorage.saveFeeConfigurationsToDisk(feeConfigurations);
+    if (mongoService.isConnected()) {
+      mongoService.saveFeeConfiguration(newConfig).catch(() => {});
+    }
+    res.status(201).json(newConfig);
+  });
+
+  // --- Transport Slabs Configuration ---
+  app.get('/api/transport-slabs', (req: Request, res: Response) => {
+    res.json(transportSlabs);
+  });
+
+  app.put('/api/transport-slabs', (req: Request, res: Response) => {
+    const updatedSlabs = req.body;
+    if (Array.isArray(updatedSlabs)) {
+      transportSlabs = updatedSlabs;
+      persistentStorage.saveTransportSlabsToDisk(transportSlabs);
+      res.json(transportSlabs);
+    } else {
+      res.status(400).json({ error: 'Expected array of transport slabs' });
+    }
+  });
+
+  // --- Fee Ledgers (Dynamic Student Bills & History) ---
+  app.get('/api/fee-ledgers', (req: Request, res: Response) => {
+    const { studentId, admissionNumber, feeMonth, status, classId } = req.query;
+    let filtered = [...feeLedgers];
+
+    if (studentId) {
+      filtered = filtered.filter((l) => l.studentId === studentId);
+    }
+    if (admissionNumber) {
+      filtered = filtered.filter((l) => l.admissionNumber === admissionNumber);
+    }
+    if (feeMonth) {
+      filtered = filtered.filter((l) => l.feeMonth === feeMonth);
+    }
+    if (status) {
+      filtered = filtered.filter((l) => l.status === status);
+    }
+    if (classId) {
+      const cls = classes.find((c) => c.id === classId);
+      if (cls) {
+        filtered = filtered.filter((l) => l.className === cls.name);
+      }
+    }
+
+    const normalized = filtered.map((l) => ({
+      ...l,
+      totalAmount: l.totalAmount ?? l.total ?? l.amount ?? 0,
+      paidAmount: l.paidAmount ?? 0,
+      pendingAmount: l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0)),
+      invoiceNumber: l.invoiceNumber ?? l.receiptNumber ?? l.id,
+      monthYear: l.monthYear ?? l.feeMonth ?? l.feeType,
+    }));
+
+    res.json(normalized);
+  });
+
+  app.get('/api/fee-ledgers/student/:studentId', (req: Request, res: Response) => {
+    const { studentId } = req.params;
+    const ledgers = feeLedgers.filter((l) => l.studentId === studentId);
+    const normalized = ledgers.map((l) => ({
+      ...l,
+      totalAmount: l.totalAmount ?? l.total ?? l.amount ?? 0,
+      paidAmount: l.paidAmount ?? 0,
+      pendingAmount: l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0)),
+      invoiceNumber: l.invoiceNumber ?? l.receiptNumber ?? l.id,
+      monthYear: l.monthYear ?? l.feeMonth ?? l.feeType,
+    }));
+    res.json(normalized);
+  });
+
+  // Monthly Fee Generation Engine: Generates recurring monthly fees for students
+  app.post('/api/fee-ledgers/generate-monthly', (req: Request, res: Response) => {
+    const { academicSession, feeMonth, dueDate, classId } = req.body;
+    const targetSession = academicSession || schoolSettings.currentAcademicSession;
+    const targetMonth = feeMonth || 'October 2026';
+    const targetDueDate = dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10);
+
+    let eligibleStudents = students.filter((s) => s.status === 'ACTIVE');
+    if (classId && classId !== 'ALL') {
+      eligibleStudents = eligibleStudents.filter((s) => s.classId === classId);
+    }
+
+    const newlyGenerated: FeeLedgerEntry[] = [];
+    let skippedCount = 0;
+
+    for (const student of eligibleStudents) {
+      // Check if bill for this student and feeMonth already exists to prevent duplicate generation
+      const exists = feeLedgers.some((l) => l.studentId === student.id && l.feeMonth === targetMonth);
+      if (exists) {
+        skippedCount++;
+        continue;
+      }
+
+      // Find class fee configuration
+      const config = feeConfigurations.find((c) => c.classId === student.classId || c.className === student.className);
+      const monthlySchoolFee = config ? config.monthlySchoolFee : 2200;
+      const monthlyTuitionFee = config?.monthlyTuitionFee || 0;
+      const computerFee = config?.computerFee || 0;
+
+      const breakdown: { head: string; amount: number; isOneTime?: boolean }[] = [
+        { head: 'Monthly School Fee', amount: monthlySchoolFee },
+      ];
+
+      if (monthlyTuitionFee > 0) {
+        breakdown.push({ head: 'Tuition Fee', amount: monthlyTuitionFee });
+      }
+      if (computerFee > 0) {
+        breakdown.push({ head: 'Computer / Smart Class Fee', amount: computerFee });
+      }
+
+      // Transport Fee (if student uses transport)
+      if (student.transportRequired) {
+        let transportAmt = student.transportMonthlyFee;
+        if (!transportAmt) {
+          const slab = transportSlabs.find((s) => s.id === student.transportSlabId);
+          transportAmt = slab ? slab.monthlyFee : 1800;
+        }
+        breakdown.push({
+          head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
+          amount: transportAmt,
+        });
+      }
+
+      // Hostel & Mess Fee (if student is a hosteller)
+      if (student.hostelRequired) {
+        const hostelAmt = student.hostelMonthlyFee || config?.hostelFee || 6000;
+        const messAmt = student.messMonthlyFee || config?.messFee || 3200;
+        breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
+        breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
+      }
+
+      // Notice: One-time admission fee & dress code are NEVER included in recurring monthly fees!
+      const totalAmount = breakdown.reduce((sum, item) => sum + item.amount, 0);
+
+      const newLedger: FeeLedgerEntry = {
+        id: `fl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+        studentId: student.id,
+        admissionNumber: student.admissionNumber,
+        studentName: student.name,
+        className: student.className,
+        section: student.section,
+        academicSession: targetSession,
+        feeMonth: targetMonth,
+        feeType: `Monthly School Fee (${targetMonth})`,
+        breakdown,
+        amount: totalAmount,
+        discount: 0,
+        fine: 0,
+        total: totalAmount,
+        paidAmount: 0,
+        pendingAmount: totalAmount,
+        status: 'PENDING',
+        dueDate: targetDueDate,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      newlyGenerated.push(newLedger);
+    }
+
+    if (newlyGenerated.length > 0) {
+      feeLedgers.unshift(...newlyGenerated);
+      persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+      logAudit(
+        'Vikram Sethi',
+        'ACCOUNTANT',
+        'FEE_GENERATED',
+        'FeeLedger',
+        targetMonth,
+        `Generated monthly fees for ${newlyGenerated.length} students (${targetMonth})`
+      );
+    }
+
+    res.json({
+      success: true,
+      generatedCount: newlyGenerated.length,
+      skippedCount,
+      month: targetMonth,
+      records: newlyGenerated,
+    });
+  });
+
+  // Collect Payment towards a Fee Ledger Bill
+  app.post('/api/fee-ledgers/:id/collect', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const {
+      paidAmount,
+      discount = 0,
+      fine = 0,
+      paymentMethod = 'CASH',
+      transactionReference,
+      collectedBy,
+      remarks,
+      paymentDate,
+    } = req.body;
+
+    const ledgerIdx = feeLedgers.findIndex((l) => l.id === id);
+    if (ledgerIdx === -1) {
+      return res.status(404).json({ error: 'Fee ledger bill not found' });
+    }
+
+    const ledger = feeLedgers[ledgerIdx];
+    const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
+    const pDate = paymentDate || new Date().toISOString().substring(0, 10);
+    const collector = collectedBy || 'Vikram Sethi (Accounts)';
+
+    const numPaid = Number(paidAmount ?? req.body.amountPaid ?? req.body.amount) || 0;
+    const numDiscount = Number(discount) || 0;
+    const numFine = Number(fine) || 0;
+
+    const baseAmount = Number(ledger.amount) || Number(ledger.total) || 0;
+    const updatedTotal = Math.max(0, baseAmount - numDiscount + numFine);
+    const updatedPaid = (Number(ledger.paidAmount) || 0) + numPaid;
+    const updatedPending = Math.max(0, updatedTotal - updatedPaid);
+    const updatedStatus: 'PAID' | 'PARTIAL' | 'PENDING' =
+      updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : 'PENDING';
+
+    feeLedgers[ledgerIdx] = {
+      ...ledger,
+      discount: numDiscount,
+      fine: numFine,
+      total: updatedTotal,
+      paidAmount: updatedPaid,
+      pendingAmount: updatedPending,
+      status: updatedStatus,
+      paymentDate: pDate,
+      receiptNumber,
+      paymentMethod,
+      transactionReference: transactionReference || `TXN-${Date.now()}`,
+      collectedBy: collector,
+      remarks: remarks || ledger.remarks,
+      updatedAt: new Date().toISOString(),
+    };
+
+    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+
+    // Also record in feePayments for unified history & receipts
+    const paymentRecord: FeePayment = {
+      id: `fp-${Date.now()}`,
+      receiptNumber,
+      studentId: ledger.studentId,
+      studentName: ledger.studentName,
+      admissionNumber: ledger.admissionNumber,
+      className: ledger.className,
+      section: ledger.section,
+      amount: numPaid,
+      feeType: ledger.feeType,
+      academicSession: ledger.academicSession,
+      paymentMethod: paymentMethod === 'ONLINE_UPI' ? 'UPI' : (paymentMethod as any),
+      transactionReference: transactionReference || `TXN-${Date.now()}`,
+      paymentDate: pDate,
+      collectedBy: collector,
+      discount: numDiscount,
+      remarks: remarks || `Payment for ${ledger.feeMonth}`,
+    };
+    feePayments.unshift(paymentRecord);
+    persistentStorage.saveFeePaymentsToDisk(feePayments);
+
+    logAudit(
+      collector,
+      'ACCOUNTANT',
+      'FEE_PAYMENT_COLLECTED',
+      'FeePayment',
+      receiptNumber,
+      `Collected ₹${numPaid} from ${ledger.studentName} (${receiptNumber})`
+    );
+
+    broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', paymentRecord, {
+      studentId: ledger.studentId,
+      description: `Collected fee ₹${numPaid} from ${ledger.studentName} (${receiptNumber})`,
+    });
+
+    res.json({
+      success: true,
+      ledger: feeLedgers[ledgerIdx],
+      receipt: paymentRecord,
+    });
   });
 
   // Exams & Marks

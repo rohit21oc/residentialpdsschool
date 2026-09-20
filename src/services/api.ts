@@ -23,6 +23,9 @@ import {
   initialAuditLogs,
   initialAdminAccounts,
   initialAcademicSessions,
+  initialFeeConfigurations,
+  initialTransportSlabs,
+  initialFeeLedgers,
 } from '../data/mockDatabase';
 import {
   AcademicClass,
@@ -35,6 +38,9 @@ import {
   ExamMark,
   FeePayment,
   FeeStructure,
+  ClassFeeConfiguration,
+  TransportSlab,
+  FeeLedgerEntry,
   GradeDefinition,
   Homework,
   Hostel,
@@ -78,6 +84,9 @@ class SchoolApiService {
     staffPayroll: StaffPayrollRecord[];
     feeStructures: FeeStructure[];
     feePayments: FeePayment[];
+    feeConfigurations: ClassFeeConfiguration[];
+    transportSlabs: TransportSlab[];
+    feeLedgers: FeeLedgerEntry[];
     exams: Exam[];
     examMarks: ExamMark[];
     homework: Homework[];
@@ -358,6 +367,12 @@ class SchoolApiService {
         fetch(getApiUrl('/api/hostels')).then(async (r) => (r.ok ? r.json() : null)),
         // 18. Transport
         fetch(getApiUrl('/api/transport')).then(async (r) => (r.ok ? r.json() : null)),
+        // 19. Class Fee Configurations
+        fetch(getApiUrl('/api/fee-configurations')).then(async (r) => (r.ok ? r.json() : null)),
+        // 20. Transport Slabs
+        fetch(getApiUrl('/api/transport-slabs')).then(async (r) => (r.ok ? r.json() : null)),
+        // 21. Fee Ledgers
+        fetch(getApiUrl('/api/fee-ledgers')).then(async (r) => (r.ok ? r.json() : null)),
       ]);
 
       const [
@@ -379,6 +394,9 @@ class SchoolApiService {
         studyMatRes,
         hostelsRes,
         transportRes,
+        feeConfigRes,
+        transportSlabsRes,
+        feeLedgersRes,
       ] = results;
 
       // 1. Settings
@@ -402,7 +420,7 @@ class SchoolApiService {
         const stuData = studentsRes.value;
         const serverStudents: Student[] = Array.isArray(stuData) ? stuData : (stuData.data || []);
         if (Array.isArray(serverStudents)) {
-          const existingMap = new Map<string, Student>(this.cache.students.map((s) => [s.id, s]));
+          const existingMap = new Map<string, Student>((this.cache.students || []).map((s) => [s.id, s]));
           this.cache.students = serverStudents.map((srv) => {
             const existing = existingMap.get(srv.id);
             const photoFileKey = srv.photoFileKey || existing?.photoFileKey;
@@ -420,7 +438,7 @@ class SchoolApiService {
 
       // 3. Teachers / Staff
       if (teachersRes.status === 'fulfilled' && Array.isArray(teachersRes.value)) {
-        const existingStaffMap = new Map<string, TeacherStaff>(this.cache.staff.map((s) => [s.id, s]));
+        const existingStaffMap = new Map<string, TeacherStaff>((this.cache.staff || []).map((s) => [s.id, s]));
         this.cache.staff = teachersRes.value.map((srv: TeacherStaff) => {
           const existing = existingStaffMap.get(srv.id);
           return { ...(existing || {}), ...srv };
@@ -512,6 +530,21 @@ class SchoolApiService {
         }
       }
 
+      // 19. Class Fee Configurations
+      if (feeConfigRes.status === 'fulfilled' && Array.isArray(feeConfigRes.value)) {
+        this.cache.feeConfigurations = feeConfigRes.value;
+      }
+
+      // 20. Transport Slabs
+      if (transportSlabsRes.status === 'fulfilled' && Array.isArray(transportSlabsRes.value)) {
+        this.cache.transportSlabs = transportSlabsRes.value;
+      }
+
+      // 21. Fee Ledgers
+      if (feeLedgersRes.status === 'fulfilled' && Array.isArray(feeLedgersRes.value)) {
+        this.cache.feeLedgers = feeLedgersRes.value;
+      }
+
       this.persist();
     } catch (err) {
       console.warn('[SchoolApiService] Background sync with server warning:', err);
@@ -542,7 +575,7 @@ class SchoolApiService {
         const data = await res.json();
         const serverStudents: Student[] = Array.isArray(data) ? data : (data.data || []);
         if (Array.isArray(serverStudents)) {
-          const existingMap = new Map<string, Student>(this.cache.students.map((s) => [s.id, s]));
+          const existingMap = new Map<string, Student>((this.cache.students || []).map((s) => [s.id, s]));
           this.cache.students = serverStudents.map((srv) => {
             const existing = existingMap.get(srv.id);
             const photoFileKey = srv.photoFileKey || existing?.photoFileKey;
@@ -570,7 +603,7 @@ class SchoolApiService {
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
-          const existingMap = new Map<string, TeacherStaff>(this.cache.staff.map((s) => [s.id, s]));
+          const existingMap = new Map<string, TeacherStaff>((this.cache.staff || []).map((s) => [s.id, s]));
           this.cache.staff = data.map((srv) => ({ ...(existingMap.get(srv.id) || {}), ...srv }));
           this.persist();
         }
@@ -1013,6 +1046,9 @@ class SchoolApiService {
       staffPayroll: initialStaffPayroll,
       feeStructures: initialFeeStructures,
       feePayments: initialFeePayments,
+      feeConfigurations: initialFeeConfigurations,
+      transportSlabs: initialTransportSlabs,
+      feeLedgers: initialFeeLedgers,
       exams: initialExams,
       examMarks: initialExamMarks,
       homework: initialHomework,
@@ -3710,6 +3746,344 @@ class SchoolApiService {
     }).catch(() => {});
 
     return payment;
+  }
+
+  // --- DYNAMIC CLASS FEE CONFIGURATIONS ---
+  public async getFeeConfigurations(): Promise<ClassFeeConfiguration[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/fee-configurations'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          this.cache.feeConfigurations = data;
+          this.persist();
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch fee configurations:', e);
+    }
+    return this.cache.feeConfigurations || [];
+  }
+
+  public getFeeConfigurationsSync(): ClassFeeConfiguration[] {
+    return this.cache.feeConfigurations || [];
+  }
+
+  public async updateFeeConfiguration(id: string, updates: Partial<ClassFeeConfiguration>): Promise<ClassFeeConfiguration> {
+    const idx = (this.cache.feeConfigurations || []).findIndex((c) => c.id === id);
+    const existing = idx >= 0 ? this.cache.feeConfigurations[idx] : null;
+    const merged: ClassFeeConfiguration = {
+      ...(existing || {
+        id,
+        classId: updates.classId || '',
+        className: updates.className || '',
+        academicSession: updates.academicSession || '2026-2027',
+        admissionFee: 0,
+        monthlyTuitionFee: 0,
+        dressCodeFee: 0,
+        booksStationeryFee: 0,
+        idCardFee: 0,
+        computerSmartClassFee: 0,
+        hostelFee: 0,
+        messFee: 0,
+      }),
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (idx >= 0) {
+      this.cache.feeConfigurations[idx] = merged;
+    } else {
+      this.cache.feeConfigurations.push(merged);
+    }
+    this.persist();
+
+    try {
+      await fetch(getApiUrl(`/api/fee-configurations/${encodeURIComponent(id)}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(merged),
+      });
+    } catch (e) {
+      console.warn('Failed to persist fee configuration to server:', e);
+    }
+
+    return merged;
+  }
+
+  // --- DYNAMIC TRANSPORT SLABS ---
+  public async getTransportSlabs(): Promise<TransportSlab[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/transport-slabs'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          this.cache.transportSlabs = data;
+          this.persist();
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch transport slabs:', e);
+    }
+    return this.cache.transportSlabs || [];
+  }
+
+  public getTransportSlabsSync(): TransportSlab[] {
+    return this.cache.transportSlabs || [];
+  }
+
+  public async updateTransportSlabs(slabs: TransportSlab[]): Promise<TransportSlab[]> {
+    this.cache.transportSlabs = slabs;
+    this.persist();
+
+    try {
+      await fetch(getApiUrl('/api/transport-slabs'), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slabs }),
+      });
+    } catch (e) {
+      console.warn('Failed to persist transport slabs to server:', e);
+    }
+
+    return this.cache.transportSlabs;
+  }
+
+  // --- DYNAMIC FEE LEDGERS & MONTHLY BILLING ---
+  public async getFeeLedgers(filters?: { studentId?: string; academicSession?: string; monthYear?: string; status?: string }): Promise<FeeLedgerEntry[]> {
+    try {
+      let query = '';
+      if (filters) {
+        const params = new URLSearchParams();
+        if (filters.studentId) params.append('studentId', filters.studentId);
+        if (filters.academicSession) params.append('academicSession', filters.academicSession);
+        if (filters.monthYear) params.append('monthYear', filters.monthYear);
+        if (filters.status) params.append('status', filters.status);
+        query = `?${params.toString()}`;
+      }
+
+      const res = await fetch(getApiUrl(`/api/fee-ledgers${query}`));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          this.cache.feeLedgers = data;
+          this.persist();
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch fee ledgers from server:', e);
+    }
+    return this.cache.feeLedgers || [];
+  }
+
+  public getFeeLedgersSync(studentId?: string): FeeLedgerEntry[] {
+    if (studentId) {
+      return (this.cache.feeLedgers || []).filter((l) => l.studentId === studentId);
+    }
+    return this.cache.feeLedgers || [];
+  }
+
+  public async generateMonthlyFees(payload: {
+    academicSession: string;
+    monthYear: string;
+    dueDate?: string;
+    classId?: string;
+  }): Promise<{ success: boolean; generatedCount: number; message: string; ledgers: FeeLedgerEntry[] }> {
+    try {
+      const res = await fetch(getApiUrl('/api/fee-ledgers/generate-monthly'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        await this.getFeeLedgers();
+        return data;
+      }
+    } catch (e) {
+      console.warn('Failed to generate monthly fees on server:', e);
+    }
+
+    // Local client-side fallback
+    const dueDate = payload.dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10);
+    const existingLedgers = this.cache.feeLedgers || [];
+    const classConfigs = this.cache.feeConfigurations || [];
+    const transportSlabs = this.cache.transportSlabs || [];
+    const targetStudents = this.cache.students.filter((s) => {
+      if (s.status === 'TRANSFERRED' || s.status === 'WITHDRAWN') return false;
+      if (payload.classId && s.classId !== payload.classId) return false;
+      return true;
+    });
+
+    let generatedCount = 0;
+    const newLedgers: FeeLedgerEntry[] = [];
+
+    for (const student of targetStudents) {
+      const alreadyBilled = existingLedgers.some(
+        (l) => l.studentId === student.id && (l.billingPeriod === 'MONTHLY' || l.feeType === 'MONTHLY') && (l.monthYear === payload.monthYear || l.feeMonth === payload.monthYear)
+      );
+      if (alreadyBilled) continue;
+
+      const config = classConfigs.find((c) => c.classId === student.classId || c.className === student.className);
+      const monthlySchoolFee = config?.monthlyTuitionFee || 1500;
+
+      let transportFee = 0;
+      if (student.transportRequired) {
+        const matchedSlab = transportSlabs.find((s) => s.id === student.transportRouteId);
+        transportFee = matchedSlab ? (matchedSlab.monthlyAmount ?? matchedSlab.monthlyFee) : 1200;
+      }
+
+      let hostelFee = 0;
+      let messFee = 0;
+      if (student.hostelRequired) {
+        hostelFee = config?.hostelFee || 3500;
+        messFee = config?.messFee || 2500;
+      }
+
+      const totalAmount = monthlySchoolFee + transportFee + hostelFee + messFee;
+      const breakdown = [
+        { head: 'Monthly Tuition Fee', amount: monthlySchoolFee },
+        ...(transportFee > 0 ? [{ head: 'Transport Fee', amount: transportFee }] : []),
+        ...(hostelFee > 0 ? [{ head: 'Hostel Fee', amount: hostelFee }] : []),
+        ...(messFee > 0 ? [{ head: 'Mess Fee', amount: messFee }] : []),
+      ];
+
+      const ledgerEntry: FeeLedgerEntry = {
+        id: `fl-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        invoiceNumber: `INV-${payload.academicSession.split('-')[0] || '2026'}-${String(existingLedgers.length + newLedgers.length + 1).padStart(5, '0')}`,
+        studentId: student.id,
+        admissionNumber: student.admissionNumber,
+        studentName: student.name,
+        className: student.className,
+        section: student.section,
+        academicSession: payload.academicSession,
+        feeMonth: payload.monthYear,
+        monthYear: payload.monthYear,
+        billingPeriod: 'MONTHLY',
+        feeType: 'MONTHLY',
+        breakdown,
+        dueDate,
+        schoolFee: monthlySchoolFee,
+        transportFee,
+        hostelFee,
+        messFee,
+        amount: totalAmount,
+        total: totalAmount,
+        totalAmount,
+        discount: 0,
+        fine: 0,
+        paidAmount: 0,
+        pendingAmount: totalAmount,
+        status: 'PENDING',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+
+      newLedgers.push(ledgerEntry);
+      generatedCount++;
+    }
+
+    this.cache.feeLedgers = [...newLedgers, ...existingLedgers];
+    this.persist();
+
+    return {
+      success: true,
+      generatedCount,
+      message: `Generated ${generatedCount} monthly fee invoices for ${payload.monthYear}`,
+      ledgers: this.cache.feeLedgers,
+    };
+  }
+
+  public async collectFeeLedgerPayment(
+    ledgerId: string,
+    payload: {
+      amountPaid: number;
+      paymentMethod: string;
+      transactionReference?: string;
+      discount?: number;
+      fine?: number;
+      remarks?: string;
+    }
+  ): Promise<{ success: boolean; ledger: FeeLedgerEntry; payment: FeePayment }> {
+    try {
+      const res = await fetch(getApiUrl(`/api/fee-ledgers/${encodeURIComponent(ledgerId)}/collect`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        // Update local cache
+        await this.getFeeLedgers();
+        await this.syncWithServer();
+        return data;
+      }
+    } catch (e) {
+      console.warn('Failed to collect fee ledger on server:', e);
+    }
+
+    // Local client fallback
+    const idx = (this.cache.feeLedgers || []).findIndex((l) => l.id === ledgerId);
+    if (idx < 0) throw new Error('Ledger entry not found');
+
+    const ledger = this.cache.feeLedgers[idx];
+    const amountPaid = Number(payload.amountPaid) || 0;
+    const discount = Number(payload.discount) || 0;
+    const fine = Number(payload.fine) || 0;
+
+    const newDiscount = (ledger.discount || 0) + discount;
+    const newFine = (ledger.fine || 0) + fine;
+    const currentTotal = ledger.totalAmount ?? ledger.total ?? ledger.amount ?? 0;
+    const updatedTotal = currentTotal + fine - discount;
+    const newPaidAmount = (ledger.paidAmount || 0) + amountPaid;
+    const pendingAmount = Math.max(0, updatedTotal - newPaidAmount);
+
+    let status: 'PAID' | 'PARTIAL' | 'PENDING' = 'PENDING';
+    if (pendingAmount <= 0) {
+      status = 'PAID';
+    } else if (newPaidAmount > 0) {
+      status = 'PARTIAL';
+    }
+
+    const receiptNumber = `REC-${ledger.academicSession.split('-')[0] || '2026'}-${String(this.cache.feePayments.length + 45).padStart(4, '0')}`;
+    const paymentRecord: FeePayment = {
+      id: `fp-${Date.now()}`,
+      receiptNumber,
+      studentId: ledger.studentId,
+      studentName: ledger.studentName,
+      admissionNumber: ledger.admissionNumber,
+      className: ledger.className,
+      section: ledger.section,
+      amount: amountPaid,
+      feeType: ledger.billingPeriod === 'ADMISSION' ? 'Admission Fee' : `Monthly Fee - ${ledger.monthYear || ledger.feeMonth || 'Fee'}`,
+      academicSession: ledger.academicSession,
+      paymentMethod: (payload.paymentMethod as any) || 'CASH',
+      transactionReference: payload.transactionReference || 'CASH-COUNTER',
+      paymentDate: new Date().toISOString().substring(0, 10),
+      collectedBy: this.cache.currentUser.name,
+      discount,
+      remarks: payload.remarks,
+    };
+
+    ledger.discount = newDiscount;
+    ledger.fine = newFine;
+    ledger.totalAmount = updatedTotal;
+    ledger.total = updatedTotal;
+    ledger.paidAmount = newPaidAmount;
+    ledger.pendingAmount = pendingAmount;
+    ledger.status = status;
+    ledger.receiptNumber = receiptNumber;
+    ledger.updatedAt = new Date().toISOString();
+
+    this.cache.feeLedgers[idx] = ledger;
+    this.cache.feePayments.unshift(paymentRecord);
+    this.persist();
+
+    return {
+      success: true,
+      ledger,
+      payment: paymentRecord,
+    };
   }
 
   // Exams & Marks

@@ -271,9 +271,16 @@ export interface Student {
   hostelName?: string;
   hostelWarden?: string;
   hostelRequired?: boolean;
+  hostelMonthlyFee?: number;
+  messMonthlyFee?: number;
   transportRouteId?: string;
   transportStopName?: string;
   transportRequired?: boolean;
+  transportSlabId?: string;
+  transportDistanceKm?: number;
+  transportMonthlyFee?: number;
+  dressCodeSelected?: boolean;
+  booksSelected?: boolean;
   pickupPoint?: string;
   vehicleNumber?: string;
   driverName?: string;
@@ -471,6 +478,82 @@ export interface FeeStructure {
   classIds: string[];
   dueDate: string;
   academicSession: string;
+}
+
+export interface ClassFeeConfiguration {
+  id: string;
+  classId: string;
+  className: string;
+  academicSession: string;
+  admissionFee: number; // 1-time
+  monthlySchoolFee?: number; // monthly
+  monthlyTuitionFee: number; // optional monthly
+  dressCodeFee: number; // 1-time
+  examFee?: number;
+  computerFee?: number;
+  computerSmartClassFee?: number;
+  sportsFee?: number;
+  booksFee?: number;
+  booksStationeryFee?: number;
+  idCardFee: number;
+  medicalFee?: number;
+  miscFee?: number;
+  hostelFee: number;
+  messFee: number;
+  updatedAt?: string;
+}
+
+export interface TransportSlab {
+  id: string;
+  slabName: string; // e.g. "0 - 5 km", "5 - 10 km"
+  name?: string;
+  minDistanceKm: number;
+  maxDistanceKm: number;
+  monthlyFee: number;
+  monthlyAmount?: number;
+}
+
+export interface FeeLedgerBreakdownItem {
+  head: string;
+  amount: number;
+  isOneTime?: boolean;
+}
+
+export interface FeeLedgerEntry {
+  id: string;
+  invoiceNumber?: string;
+  studentId: string;
+  admissionNumber: string;
+  studentName: string;
+  className: string;
+  section: string;
+  academicSession: string;
+  feeMonth: string; // e.g. "Admission 2026", "October 2026"
+  monthYear?: string;
+  billingPeriod?: string;
+  feeType: string;
+  breakdown: FeeLedgerBreakdownItem[];
+  schoolFee?: number;
+  transportFee?: number;
+  hostelFee?: number;
+  messFee?: number;
+  amount: number;
+  totalAmount?: number;
+  discount: number;
+  fine: number;
+  total: number;
+  paidAmount: number;
+  pendingAmount: number;
+  status: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' | 'WAIVED';
+  dueDate: string;
+  paymentDate?: string;
+  receiptNumber?: string;
+  paymentMethod?: 'CASH' | 'ONLINE_UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'UPI';
+  transactionReference?: string;
+  collectedBy?: string;
+  remarks?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface FeePayment {

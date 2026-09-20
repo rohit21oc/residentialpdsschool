@@ -943,7 +943,7 @@ export const TimetableView: React.FC = () => {
               <div className="flex items-center gap-2">
                 <span className="font-bold text-slate-700">Section:</span>
                 <div className="flex rounded-xl border border-slate-200 p-0.5 bg-slate-100">
-                  {selectedClass.sections.map((sec) => (
+                  {(selectedClass?.sections || []).map((sec) => (
                     <button
                       key={sec}
                       onClick={() => handleSelectSection(sec)}

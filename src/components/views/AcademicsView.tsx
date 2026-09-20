@@ -374,11 +374,11 @@ export const AcademicsView: React.FC = () => {
                       <p className="text-[11px] text-slate-500 mt-0.5">
                         {(cls.detailedSections && cls.detailedSections.length > 0)
                           ? cls.detailedSections.length
-                          : cls.sections.length}{' '}
+                          : (cls.sections || []).length}{' '}
                         Sections (
                         {(cls.detailedSections && cls.detailedSections.length > 0)
                           ? cls.detailedSections.map((s) => s.name).join(', ')
-                          : cls.sections.join(', ')}
+                          : (cls.sections || []).join(', ')}
                         )
                       </p>
                     </div>
@@ -388,7 +388,7 @@ export const AcademicsView: React.FC = () => {
                         <div className="text-xs font-bold text-slate-900">
                           {count}{' '}
                           <span className="text-[10px] text-slate-400 font-normal">
-                            / {totalCap || cls.maxCapacity * cls.sections.length}
+                            / {totalCap || cls.maxCapacity * ((cls.sections || []).length || 1)}
                           </span>
                         </div>
                         <span className="text-[10px] text-blue-700 font-semibold">Enrolled</span>

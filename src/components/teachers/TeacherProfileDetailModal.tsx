@@ -1040,11 +1040,11 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
                       <tr key={slip.id} className="hover:bg-slate-50">
                         <td className="p-3 font-bold text-slate-900">{slip.month}</td>
                         <td className="p-3 font-mono text-[11px]">{slip.paymentDate}</td>
-                        <td className="p-3 font-mono">₹{slip.basicSalary.toLocaleString('en-IN')}</td>
-                        <td className="p-3 font-mono text-emerald-700">+₹{slip.totalAllowances.toLocaleString('en-IN')}</td>
-                        <td className="p-3 font-mono text-red-600">-₹{slip.totalDeductions.toLocaleString('en-IN')}</td>
+                        <td className="p-3 font-mono">₹{(slip.basicSalary || 0).toLocaleString('en-IN')}</td>
+                        <td className="p-3 font-mono text-emerald-700">+₹{(slip.totalAllowances || 0).toLocaleString('en-IN')}</td>
+                        <td className="p-3 font-mono text-red-600">-₹{(slip.totalDeductions || 0).toLocaleString('en-IN')}</td>
                         <td className="p-3 font-mono font-black text-slate-900">
-                          ₹{slip.netSalary.toLocaleString('en-IN')}
+                          ₹{(slip.netSalary || 0).toLocaleString('en-IN')}
                         </td>
                         <td className="p-3 font-mono text-[10px] text-slate-500">{slip.transactionReference || slip.salarySlipNumber}</td>
                         <td className="p-3 text-right">

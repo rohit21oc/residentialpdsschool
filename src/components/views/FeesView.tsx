@@ -16,6 +16,8 @@ import { FeePayment, FeeStructure, SchoolSettings, Student, UserRole } from '../
 import { api } from '../../services/api';
 import { PrintableReceiptModal } from '../modals/PrintableReceiptModal';
 import { useRealtimeListener } from '../../hooks/useRealtime';
+import { ClassFeeConfigPanel } from '../fees/ClassFeeConfigPanel';
+import { MonthlyFeeLedgerPanel } from '../fees/MonthlyFeeLedgerPanel';
 
 interface FeesViewProps {
   userRole: UserRole;
@@ -28,6 +30,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
     api.getFeeStructures()
   );
   const students = api.getStudents();
+  const classes = api.getClasses();
 
   // Live real-time sync for fee payments & structures
   useRealtimeListener(['FEE_PAYMENT', 'FEE_STRUCTURE', 'STUDENT', 'SESSION'], () => {
@@ -35,9 +38,9 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
     setFeeStructures([...api.getFeeStructures()]);
   });
 
-  const [activeTab, setActiveTab] = useState<'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS'>(
-    'TRANSACTIONS'
-  );
+  const [activeTab, setActiveTab] = useState<
+    'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS'
+  >('LEDGER');
 
   // Collect Fee Modal State
   const [isCollectModalOpen, setIsCollectModalOpen] = useState(false);
@@ -105,10 +108,33 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 text-xs font-semibold text-slate-600">
+      <div className="flex items-center gap-2 border-b border-slate-200 text-xs font-semibold text-slate-600 overflow-x-auto">
         <button
+          id="tab-monthly-ledger"
+          onClick={() => setActiveTab('LEDGER')}
+          className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
+            activeTab === 'LEDGER'
+              ? 'border-emerald-600 text-emerald-800 font-bold'
+              : 'border-transparent hover:text-slate-900'
+          }`}
+        >
+          Monthly Invoices & Ledger
+        </button>
+        <button
+          id="tab-fee-configurations"
+          onClick={() => setActiveTab('CONFIG')}
+          className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
+            activeTab === 'CONFIG'
+              ? 'border-emerald-600 text-emerald-800 font-bold'
+              : 'border-transparent hover:text-slate-900'
+          }`}
+        >
+          Class & Transport Fee Config
+        </button>
+        <button
+          id="tab-payment-transactions"
           onClick={() => setActiveTab('TRANSACTIONS')}
-          className={`py-2.5 px-4 border-b-2 transition-colors ${
+          className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
             activeTab === 'TRANSACTIONS'
               ? 'border-emerald-600 text-emerald-800 font-bold'
               : 'border-transparent hover:text-slate-900'
@@ -117,26 +143,37 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
           Payment Transactions ({payments.length})
         </button>
         <button
+          id="tab-fee-structures"
           onClick={() => setActiveTab('STRUCTURES')}
-          className={`py-2.5 px-4 border-b-2 transition-colors ${
+          className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
             activeTab === 'STRUCTURES'
               ? 'border-emerald-600 text-emerald-800 font-bold'
               : 'border-transparent hover:text-slate-900'
           }`}
         >
-          Fee Structure & Schedules
+          Fee Schedules
         </button>
         <button
+          id="tab-fee-defaulters"
           onClick={() => setActiveTab('DEFAULTERS')}
-          className={`py-2.5 px-4 border-b-2 transition-colors ${
+          className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
             activeTab === 'DEFAULTERS'
               ? 'border-emerald-600 text-emerald-800 font-bold'
               : 'border-transparent hover:text-slate-900'
           }`}
         >
-          Outstanding Dues & Defaulters
+          Outstanding Dues
         </button>
       </div>
+
+      {activeTab === 'LEDGER' && (
+        <MonthlyFeeLedgerPanel
+          onOpenReceipt={(payment) => setReceiptToPrint(payment)}
+          classes={classes}
+        />
+      )}
+
+      {activeTab === 'CONFIG' && <ClassFeeConfigPanel />}
 
       {activeTab === 'TRANSACTIONS' && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
@@ -202,23 +239,32 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">{fs.name}</h3>
-                  <span className="text-xs text-slate-500">{fs.className}</span>
+                  <span className="text-xs text-slate-500">{fs.className || 'All Applicable Classes'}</span>
                 </div>
                 <span className="text-base font-bold text-emerald-700">
-                  ₹{(Number(fs.totalAnnualFee) || 0).toLocaleString('en-IN')}{' '}
+                  ₹{(Number(fs.totalAnnualFee) || Number(fs.amount) || 0).toLocaleString('en-IN')}{' '}
                   <span className="text-xs text-slate-400 font-normal">/ year</span>
                 </span>
               </div>
 
               <div className="border-t border-slate-100 pt-3 space-y-1.5 text-xs">
-                {fs.breakdown.map((item, idx) => (
-                  <div key={idx} className="flex justify-between text-slate-600">
-                    <span>{item.head}</span>
+                {Array.isArray(fs.breakdown) && fs.breakdown.length > 0 ? (
+                  fs.breakdown.map((item, idx) => (
+                    <div key={idx} className="flex justify-between text-slate-600">
+                      <span>{item.head}</span>
+                      <span className="font-semibold text-slate-800">
+                        ₹{(Number(item.amount) || 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Base Fee Amount</span>
                     <span className="font-semibold text-slate-800">
-                      ₹{(Number(item.amount) || 0).toLocaleString('en-IN')}
+                      ₹{(Number(fs.amount) || 0).toLocaleString('en-IN')}
                     </span>
                   </div>
-                ))}
+                )}
               </div>
 
               <div className="text-[11px] text-slate-400 pt-2 border-t border-slate-100 flex justify-between">

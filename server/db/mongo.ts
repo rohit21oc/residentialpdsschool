@@ -518,6 +518,60 @@ class MongoService {
   public async getAuditLogs(): Promise<any[] | null> { return this.getCollectionItems('audit_logs'); }
   public async saveAllAuditLogs(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('audit_logs', list); }
 
+  // Fee Configurations (Class-wise)
+  public async getFeeConfigurations(): Promise<any[] | null> { return this.getCollectionItems('fee_configurations'); }
+  public async saveAllFeeConfigurations(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('fee_configurations', list); }
+  public async saveFeeConfiguration(config: any): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('fee_configurations');
+      await collection.updateOne({ id: config.id }, { $set: config }, { upsert: true });
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error saving fee configuration:', err);
+      return false;
+    }
+  }
+
+  // Transport Slabs
+  public async getTransportSlabs(): Promise<any[] | null> { return this.getCollectionItems('transport_slabs'); }
+  public async saveAllTransportSlabs(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('transport_slabs', list); }
+
+  // Fee Ledgers
+  public async getFeeLedgers(filter: Record<string, any> = {}): Promise<any[] | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection = this.db.collection('fee_ledgers');
+      return await collection.find(filter).sort({ createdAt: -1 }).toArray();
+    } catch (err) {
+      console.warn('[MongoDB] Error querying fee ledgers:', err);
+      return null;
+    }
+  }
+  public async saveAllFeeLedgers(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('fee_ledgers', list); }
+  public async insertFeeLedger(entry: any): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('fee_ledgers');
+      await collection.updateOne({ id: entry.id }, { $set: entry }, { upsert: true });
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error inserting fee ledger entry:', err);
+      return false;
+    }
+  }
+  public async updateFeeLedger(id: string, updates: Record<string, any>): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('fee_ledgers');
+      const res = await collection.updateOne({ id }, { $set: updates });
+      return res.matchedCount > 0;
+    } catch (err) {
+      console.warn('[MongoDB] Error updating fee ledger entry:', err);
+      return false;
+    }
+  }
+
   // --- File Binary Storage (Durable Backup in MongoDB) ---
   public async saveFileBinary(fileKey: string, buffer: Buffer, contentType: string): Promise<boolean> {
     if (!this.isConnected() || !this.db) return false;

@@ -18,9 +18,11 @@ import {
   Users,
   GraduationCap,
   HeartPulse,
+  Receipt,
 } from 'lucide-react';
 import { AttachedDocument } from '../../../types';
 import { fileUploadService } from '../../../services/fileUploadService';
+import { api } from '../../../services/api';
 
 export interface AdmissionFormData {
   // Step 1: Personal
@@ -612,14 +614,83 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
         </div>
       </div>
 
+      {/* Dynamic Admission Fee & Ledger Schedule */}
+      {(() => {
+        const feeConfigs = api.getFeeConfigurationsSync();
+        const transportSlabs = api.getTransportSlabsSync();
+        const matchedConfig = feeConfigs.find(
+          (c) => c.classId === formData.classId || c.className === formData.className
+        );
+        const admFee = Number(matchedConfig?.admissionFee) || 5000;
+        const monthlySchool = Number(matchedConfig?.monthlyTuitionFee) || 1500;
+        const dressKit = Number(matchedConfig?.dressCodeFee) || 1800;
+        const booksKit = Number(matchedConfig?.booksStationeryFee) || 2200;
+        const idCard = Number(matchedConfig?.idCardFee) || 250;
+        let transport = 0;
+        if (formData.transportRequired) {
+          const matchedSlab = transportSlabs.find((s) => s.id === formData.transportRouteId);
+          transport = matchedSlab ? (Number(matchedSlab.monthlyAmount) || Number((matchedSlab as any).monthlyFee) || 1200) : 1200;
+        }
+        let hostelAndMess = 0;
+        if (formData.hostelRequired) {
+          hostelAndMess = (Number(matchedConfig?.hostelFee) || 3500) + (Number(matchedConfig?.messFee) || 2500);
+        }
+        const totalPayable =
+          admFee + monthlySchool + dressKit + booksKit + idCard + transport + hostelAndMess;
+
+        return (
+          <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-2xs space-y-3 text-xs">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2 text-slate-900 font-bold uppercase tracking-wide">
+                <Receipt className="w-4 h-4 text-emerald-600" />
+                <span>Initial Admission Billing Ledger & Fee Schedule</span>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                Class: {formData.className}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">1-Time Admission Fee</span>
+                <strong className="text-slate-900 text-sm">₹{(admFee || 0).toLocaleString('en-IN')}</strong>
+              </div>
+              <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-blue-600 block text-[10px] uppercase font-semibold">1st Month Tuition</span>
+                <strong className="text-blue-700 text-sm">₹{(monthlySchool || 0).toLocaleString('en-IN')}</strong>
+              </div>
+              <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Uniform & Books Kit</span>
+                <strong className="text-slate-900 text-sm">₹{(dressKit + booksKit + idCard).toLocaleString('en-IN')}</strong>
+              </div>
+              <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Transport & Hostel</span>
+                <strong className="text-slate-900 text-sm">
+                  {transport + hostelAndMess > 0 ? `₹${(transport + hostelAndMess).toLocaleString('en-IN')}` : '—'}
+                </strong>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="text-slate-600">
+                Initial Invoiced Total (Generated in Student Account upon Admission):
+              </span>
+              <strong className="text-base font-black text-slate-900">
+                ₹{(totalPayable || 0).toLocaleString('en-IN')}
+              </strong>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Uploaded Documents List */}
       <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-2xs space-y-3 text-xs">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100">
           <div className="flex items-center gap-2 text-slate-900 font-bold uppercase tracking-wide">
             <FileText className="w-4 h-4 text-blue-600" />
-            <span>Verification Documents Vault ({formData.documents.length})</span>
+            <span>Verification Documents ({formData.documents.length})</span>
           </div>
-          <span className="text-[11px] text-slate-500">Stored in Cloudflare R2</span>
+          <span className="text-[11px] text-slate-500">Verified Files</span>
         </div>
 
         {formData.documents.length > 0 ? (

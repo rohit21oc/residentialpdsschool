@@ -620,7 +620,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   </>
                 )}
 
-                {/* Remember Me */}
+                {/* Remember Me & Forgot Password */}
                 <div className="flex items-center justify-between pt-1">
                   <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-300">
                     <input
@@ -630,8 +630,22 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       onChange={(e) => setRememberMe(e.target.checked)}
                       className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-blue-600 focus:ring-blue-500 focus:ring-offset-0 transition-colors"
                     />
-                    <span>Remember my session on this device</span>
+                    <span>Remember my session</span>
                   </label>
+                  <button
+                    type="button"
+                    id="link-forgot-password"
+                    onClick={() => {
+                      setIsForgotMode(true);
+                      setForgotEmail('');
+                      setForgotError(null);
+                      setForgotSuccess(null);
+                      setForgotResetUrl(null);
+                    }}
+                    className="text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors"
+                  >
+                    Forgot Password?
+                  </button>
                 </div>
 
                 {/* Submit Button */}

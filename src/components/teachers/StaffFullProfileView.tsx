@@ -1365,7 +1365,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                       payrollHistory.map((pay) => (
                         <tr key={pay.id} className="hover:bg-slate-50">
                           <td className="py-2 px-3 font-bold text-slate-900">{pay.month}</td>
-                          <td className="py-2 px-3 font-mono font-bold text-emerald-700">₹{pay.netSalary.toLocaleString('en-IN')}</td>
+                          <td className="py-2 px-3 font-mono font-bold text-emerald-700">₹{(pay.netSalary || 0).toLocaleString('en-IN')}</td>
                           <td className="py-2 px-3">{pay.paymentMethod}</td>
                           <td className="py-2 px-3 font-mono text-[11px] text-slate-600">{pay.transactionReference}</td>
                           <td className="py-2 px-3">{pay.paymentDate}</td>

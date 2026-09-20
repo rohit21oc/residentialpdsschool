@@ -1,0 +1,490 @@
+[
+  {
+    "id": "fl-1789886803677-syk1ik",
+    "studentId": "st-1",
+    "admissionNumber": "64010001",
+    "studentName": "Aarav Gupta",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "October 2026",
+    "feeType": "Monthly School Fee (October 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3200
+      },
+      {
+        "head": "Tuition Fee",
+        "amount": 1200
+      },
+      {
+        "head": "Computer / Smart Class Fee",
+        "amount": 500
+      },
+      {
+        "head": "Transport Fee (Shahpur Road Crossing)",
+        "amount": 1800
+      }
+    ],
+    "amount": 6700,
+    "discount": 0,
+    "fine": 0,
+    "total": 6700,
+    "paidAmount": 0,
+    "pendingAmount": 6700,
+    "status": "PENDING",
+    "dueDate": "2026-10-15",
+    "createdAt": "2026-09-20T06:46:43.677Z",
+    "updatedAt": "2026-09-20T06:46:51.314Z",
+    "_id": "6aaf815384a0e41c5ac3b67f",
+    "paymentDate": "2026-09-20",
+    "receiptNumber": "REC-2026-0044",
+    "paymentMethod": "ONLINE_UPI",
+    "transactionReference": "UPI/PDS/8849102",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "remarks": "Paid online by parent"
+  },
+  {
+    "id": "fl-1789886803677-cbef4",
+    "studentId": "st-2",
+    "admissionNumber": "64010002",
+    "studentName": "Ananya Sharma",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "October 2026",
+    "feeType": "Monthly School Fee (October 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3200
+      },
+      {
+        "head": "Tuition Fee",
+        "amount": 1200
+      },
+      {
+        "head": "Computer / Smart Class Fee",
+        "amount": 500
+      },
+      {
+        "head": "Transport Fee (Hospital Chowk Sheohar)",
+        "amount": 1800
+      }
+    ],
+    "amount": 6700,
+    "discount": 0,
+    "fine": 0,
+    "total": 6700,
+    "paidAmount": 6700,
+    "pendingAmount": 0,
+    "status": "PAID",
+    "dueDate": "2026-10-15",
+    "createdAt": "2026-09-20T06:46:43.677Z",
+    "updatedAt": "2026-09-20T06:47:19.354Z",
+    "_id": "6aaf815384a0e41c5ac3b680",
+    "paymentDate": "2026-09-20",
+    "receiptNumber": "REC-2026-0044",
+    "paymentMethod": "ONLINE_UPI",
+    "transactionReference": "UPI/PDS/8849103",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "remarks": "Paid online by parent"
+  },
+  {
+    "id": "fl-1789886803677-s4tgh",
+    "studentId": "st-4",
+    "admissionNumber": "64010004",
+    "studentName": "Diya Patel",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "October 2026",
+    "feeType": "Monthly School Fee (October 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3200
+      },
+      {
+        "head": "Tuition Fee",
+        "amount": 1200
+      },
+      {
+        "head": "Computer / Smart Class Fee",
+        "amount": 500
+      },
+      {
+        "head": "Transport Fee (Collectorate Gate)",
+        "amount": 1800
+      }
+    ],
+    "amount": 6700,
+    "discount": 0,
+    "fine": 0,
+    "total": 6700,
+    "paidAmount": 0,
+    "pendingAmount": 6700,
+    "status": "PENDING",
+    "dueDate": "2026-10-15",
+    "createdAt": "2026-09-20T06:46:43.677Z",
+    "updatedAt": "2026-09-20T06:46:43.677Z",
+    "_id": "6aaf815384a0e41c5ac3b681"
+  },
+  {
+    "id": "fl-1789886803677-3j0idf",
+    "studentId": "st-5",
+    "admissionNumber": "64010005",
+    "studentName": "Kavya Nair",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "October 2026",
+    "feeType": "Monthly School Fee (October 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3200
+      },
+      {
+        "head": "Tuition Fee",
+        "amount": 1200
+      },
+      {
+        "head": "Computer / Smart Class Fee",
+        "amount": 500
+      },
+      {
+        "head": "Hostel Accommodation (Saraswati Girls Hostel)",
+        "amount": 6500
+      },
+      {
+        "head": "Mess & Dining Charges",
+        "amount": 3500
+      }
+    ],
+    "amount": 14900,
+    "discount": 0,
+    "fine": 0,
+    "total": 14900,
+    "paidAmount": 0,
+    "pendingAmount": 14900,
+    "status": "PENDING",
+    "dueDate": "2026-10-15",
+    "createdAt": "2026-09-20T06:46:43.677Z",
+    "updatedAt": "2026-09-20T06:46:43.677Z",
+    "_id": "6aaf815384a0e41c5ac3b682"
+  },
+  {
+    "id": "fl-1789886803677-geyiso",
+    "studentId": "st-6",
+    "admissionNumber": "64010006",
+    "studentName": "Rohan Mehra",
+    "className": "Class 10",
+    "section": "B",
+    "academicSession": "2026-2027",
+    "feeMonth": "October 2026",
+    "feeType": "Monthly School Fee (October 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3200
+      },
+      {
+        "head": "Tuition Fee",
+        "amount": 1200
+      },
+      {
+        "head": "Computer / Smart Class Fee",
+        "amount": 500
+      }
+    ],
+    "amount": 4900,
+    "discount": 0,
+    "fine": 0,
+    "total": 4900,
+    "paidAmount": 0,
+    "pendingAmount": 4900,
+    "status": "PENDING",
+    "dueDate": "2026-10-15",
+    "createdAt": "2026-09-20T06:46:43.677Z",
+    "updatedAt": "2026-09-20T06:46:43.677Z",
+    "_id": "6aaf815384a0e41c5ac3b683"
+  },
+  {
+    "id": "fl-1789886803677-seqsgr",
+    "studentId": "st-7",
+    "admissionNumber": "64010007",
+    "studentName": "Ishaan Deshmukh",
+    "className": "Class 9",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "October 2026",
+    "feeType": "Monthly School Fee (October 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3000
+      },
+      {
+        "head": "Tuition Fee",
+        "amount": 1000
+      },
+      {
+        "head": "Computer / Smart Class Fee",
+        "amount": 500
+      }
+    ],
+    "amount": 4500,
+    "discount": 0,
+    "fine": 0,
+    "total": 4500,
+    "paidAmount": 0,
+    "pendingAmount": 4500,
+    "status": "PENDING",
+    "dueDate": "2026-10-15",
+    "createdAt": "2026-09-20T06:46:43.677Z",
+    "updatedAt": "2026-09-20T06:46:43.677Z",
+    "_id": "6aaf815384a0e41c5ac3b684"
+  },
+  {
+    "id": "fl-1789886803677-6ob3xf",
+    "studentId": "st-8",
+    "admissionNumber": "64010008",
+    "studentName": "Riya Gupta",
+    "className": "Class 6",
+    "section": "B",
+    "academicSession": "2026-2027",
+    "feeMonth": "October 2026",
+    "feeType": "Monthly School Fee (October 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 2400
+      },
+      {
+        "head": "Computer / Smart Class Fee",
+        "amount": 400
+      },
+      {
+        "head": "Transport Fee (Shahpur Road Crossing)",
+        "amount": 1800
+      }
+    ],
+    "amount": 4600,
+    "discount": 0,
+    "fine": 0,
+    "total": 4600,
+    "paidAmount": 0,
+    "pendingAmount": 4600,
+    "status": "PENDING",
+    "dueDate": "2026-10-15",
+    "createdAt": "2026-09-20T06:46:43.677Z",
+    "updatedAt": "2026-09-20T06:46:43.677Z",
+    "_id": "6aaf815384a0e41c5ac3b685"
+  },
+  {
+    "id": "fl-101",
+    "studentId": "st-1",
+    "admissionNumber": "20260401",
+    "studentName": "Aarav Gupta",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "Admission 2026",
+    "feeType": "Admission & Initial Charges",
+    "breakdown": [
+      {
+        "head": "Admission Fee",
+        "amount": 8000,
+        "isOneTime": true
+      },
+      {
+        "head": "Uniform / Dress Code",
+        "amount": 2800,
+        "isOneTime": true
+      },
+      {
+        "head": "Monthly School Fee (April 2026)",
+        "amount": 3200
+      },
+      {
+        "head": "ID Card & Diary",
+        "amount": 250,
+        "isOneTime": true
+      }
+    ],
+    "amount": 14250,
+    "discount": 0,
+    "fine": 0,
+    "total": 14250,
+    "paidAmount": 14250,
+    "pendingAmount": 0,
+    "status": "PAID",
+    "dueDate": "2026-04-15",
+    "paymentDate": "2026-04-10",
+    "receiptNumber": "REC-2026-0001",
+    "paymentMethod": "ONLINE_UPI",
+    "transactionReference": "UPI/220410/8912",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-04-01T08:30:00.000Z",
+    "updatedAt": "2026-04-10T11:20:00.000Z",
+    "_id": "6aaf815384a0e41c5ac3b686"
+  },
+  {
+    "id": "fl-102",
+    "studentId": "st-1",
+    "admissionNumber": "20260401",
+    "studentName": "Aarav Gupta",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "September 2026",
+    "feeType": "Monthly School Fee (Sept 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3200
+      },
+      {
+        "head": "Computer & Smart Class Fee",
+        "amount": 500
+      }
+    ],
+    "amount": 3700,
+    "discount": 0,
+    "fine": 0,
+    "total": 3700,
+    "paidAmount": 3700,
+    "pendingAmount": 0,
+    "status": "PAID",
+    "dueDate": "2026-09-15",
+    "paymentDate": "2026-09-02",
+    "receiptNumber": "REC-2026-0041",
+    "paymentMethod": "ONLINE_UPI",
+    "transactionReference": "UPI/229048192014/HDFC",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-09-01T00:00:00.000Z",
+    "updatedAt": "2026-09-02T10:15:00.000Z",
+    "_id": "6aaf815384a0e41c5ac3b687"
+  },
+  {
+    "id": "fl-103",
+    "studentId": "st-2",
+    "admissionNumber": "20260402",
+    "studentName": "Ananya Sharma",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "September 2026",
+    "feeType": "Monthly School Fee (Sept 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3200
+      },
+      {
+        "head": "Transport Fee (5 - 10 km)",
+        "amount": 1800
+      },
+      {
+        "head": "Computer Fee",
+        "amount": 500
+      }
+    ],
+    "amount": 5500,
+    "discount": 0,
+    "fine": 0,
+    "total": 5500,
+    "paidAmount": 5500,
+    "pendingAmount": 0,
+    "status": "PAID",
+    "dueDate": "2026-09-15",
+    "paymentDate": "2026-09-04",
+    "receiptNumber": "REC-2026-0042",
+    "paymentMethod": "BANK_TRANSFER",
+    "transactionReference": "NEFT-SBIN20260904001",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-09-01T00:00:00.000Z",
+    "updatedAt": "2026-09-04T12:00:00.000Z",
+    "_id": "6aaf815384a0e41c5ac3b688"
+  },
+  {
+    "id": "fl-104",
+    "studentId": "st-4",
+    "admissionNumber": "20260404",
+    "studentName": "Diya Patel",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "September 2026",
+    "feeType": "Monthly School Fee (Sept 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3200
+      },
+      {
+        "head": "Transport Fee (0 - 5 km)",
+        "amount": 1200
+      },
+      {
+        "head": "Computer Fee",
+        "amount": 500
+      }
+    ],
+    "amount": 4900,
+    "discount": 0,
+    "fine": 0,
+    "total": 4900,
+    "paidAmount": 2500,
+    "pendingAmount": 2400,
+    "status": "PARTIAL",
+    "dueDate": "2026-09-15",
+    "paymentDate": "2026-09-10",
+    "receiptNumber": "REC-2026-0043",
+    "paymentMethod": "CASH",
+    "transactionReference": "CASH-REC-43",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "remarks": "First installment received",
+    "createdAt": "2026-09-01T00:00:00.000Z",
+    "updatedAt": "2026-09-10T14:20:00.000Z",
+    "_id": "6aaf815384a0e41c5ac3b689"
+  },
+  {
+    "id": "fl-105",
+    "studentId": "st-3",
+    "admissionNumber": "20260403",
+    "studentName": "Devansh Singhania",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "October 2026",
+    "feeType": "Monthly School Fee (Oct 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3200
+      },
+      {
+        "head": "Hostel Room Fee (Boys Hostel)",
+        "amount": 6500
+      },
+      {
+        "head": "Mess Dining Fee",
+        "amount": 3500
+      }
+    ],
+    "amount": 13200,
+    "discount": 0,
+    "fine": 0,
+    "total": 13200,
+    "paidAmount": 0,
+    "pendingAmount": 13200,
+    "status": "PENDING",
+    "dueDate": "2026-10-15",
+    "createdAt": "2026-10-01T00:00:00.000Z",
+    "updatedAt": "2026-10-01T00:00:00.000Z",
+    "_id": "6aaf815384a0e41c5ac3b68a"
+  }
+]

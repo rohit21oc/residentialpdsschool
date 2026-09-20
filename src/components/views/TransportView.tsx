@@ -122,7 +122,7 @@ export const TransportView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {selectedRoute?.stops.map((stop, idx) => (
+                  {((selectedRoute?.stops) || []).map((stop, idx) => (
                     <tr key={stop.id || idx} className="hover:bg-slate-50">
                       <td className="p-3 font-bold text-slate-700">Stop #{idx + 1}</td>
                       <td className="p-3 font-bold text-slate-900">
