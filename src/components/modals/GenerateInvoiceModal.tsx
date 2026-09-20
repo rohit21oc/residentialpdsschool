@@ -47,14 +47,16 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Pull class fee configuration and transport slab
-  const feeConfigs = api.getFeeConfigurationsSync();
+  // Pull effective class fee configuration (Section override > Class default) and transport slabs
   const transportSlabs = api.getTransportSlabsSync();
 
   const classConfig = useMemo(() => {
-    return feeConfigs.find(
-      (c) => c.classId === student.classId || c.className === student.className
+    return api.getEffectiveFeeConfig(
+      student.classId,
+      student.section,
+      student.academicSession
     );
-  }, [feeConfigs, student]);
+  }, [student]);
 
   // Compute breakdown preview
   const breakdown = useMemo(() => {
@@ -69,12 +71,24 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
     if (classConfig?.computerFee && classConfig.computerFee > 0) {
       items.push({ head: 'Computer / Smart Class Fee', amount: classConfig.computerFee });
     }
+    if (classConfig?.sportsFee && classConfig.sportsFee > 0) {
+      items.push({ head: 'Sports & Fitness Fee', amount: classConfig.sportsFee });
+    }
+
+    // Dynamic custom monthly heads configured for this class/section
+    (classConfig?.items || [])
+      .filter((it) => it.category === 'MONTHLY' && it.active)
+      .forEach((it) => {
+        items.push({ head: it.name, amount: Number(it.amount) || 0 });
+      });
 
     if (student.transportRequired) {
       let transportAmt = student.transportMonthlyFee;
       if (!transportAmt) {
-        const slab = transportSlabs.find((s) => s.id === student.transportSlabId);
-        transportAmt = slab ? slab.monthlyFee : 1800;
+        const slab = transportSlabs.find(
+          (s) => s.id === student.transportSlabId || s.id === student.transportRouteId
+        );
+        transportAmt = slab ? (Number(slab.monthlyFee || slab.monthlyAmount) || 500) : 500;
       }
       items.push({
         head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
@@ -83,8 +97,8 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
     }
 
     if (student.hostelRequired) {
-      const hostelAmt = student.hostelMonthlyFee || classConfig?.hostelFee || 6000;
-      const messAmt = student.messMonthlyFee || classConfig?.messFee || 3200;
+      const hostelAmt = student.hostelMonthlyFee || classConfig?.hostelFee || 5500;
+      const messAmt = student.messMonthlyFee || classConfig?.messFee || 3000;
       items.push({
         head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`,
         amount: hostelAmt,

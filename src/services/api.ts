@@ -3795,15 +3795,71 @@ class SchoolApiService {
     return this.cache.feeConfigurations || [];
   }
 
+  /**
+   * Resolves the effective fee configuration following priority:
+   * 1. Section-specific Override (e.g. Class 5, Section A)
+   * 2. Class-wide Default Configuration (Class 5, Section ALL)
+   * 3. Any available configuration for the class
+   */
+  public getEffectiveFeeConfig(
+    classIdOrName: string,
+    section?: string,
+    academicSession?: string
+  ): ClassFeeConfiguration | null {
+    const list = this.cache.feeConfigurations || [];
+    const targetSession = academicSession || this.cache.settings?.currentAcademicSession || '2026-2027';
+
+    // Filter by session if available, else all
+    let sessionList = list.filter((c) => c.academicSession === targetSession);
+    if (sessionList.length === 0) sessionList = list;
+
+    // Filter by class
+    const classConfigs = sessionList.filter(
+      (c) => c.classId === classIdOrName || c.className?.toLowerCase() === classIdOrName?.toLowerCase()
+    );
+
+    if (classConfigs.length === 0) {
+      // Fallback: try finding any class matching in all configs
+      const anyClassConfig = list.find(
+        (c) => c.classId === classIdOrName || c.className?.toLowerCase() === classIdOrName?.toLowerCase()
+      );
+      return anyClassConfig || null;
+    }
+
+    // 1. Priority: Specific section match
+    if (section && section !== 'ALL') {
+      const sectionMatch = classConfigs.find((c) => c.section === section);
+      if (sectionMatch) return sectionMatch;
+    }
+
+    // 2. Class-level default (ALL or no section)
+    const classDefault = classConfigs.find((c) => !c.section || c.section === 'ALL' || c.section === 'Default');
+    if (classDefault) return classDefault;
+
+    // 3. Any match for class
+    return classConfigs[0] || null;
+  }
+
+  public getClassesSync(session?: string): AcademicClass[] {
+    return this.getClasses(session);
+  }
+
+  public async saveFeeConfiguration(config: ClassFeeConfiguration): Promise<ClassFeeConfiguration> {
+    return this.updateFeeConfiguration(config.id, config);
+  }
+
   public async updateFeeConfiguration(id: string, updates: Partial<ClassFeeConfiguration>): Promise<ClassFeeConfiguration> {
-    const idx = (this.cache.feeConfigurations || []).findIndex((c) => c.id === id);
-    const existing = idx >= 0 ? this.cache.feeConfigurations[idx] : null;
+    const list = this.cache.feeConfigurations || [];
+    const idx = list.findIndex((c) => c.id === id);
+    const existing = idx >= 0 ? list[idx] : null;
+
     const merged: ClassFeeConfiguration = {
       ...(existing || {
         id,
         classId: updates.classId || '',
         className: updates.className || '',
         academicSession: updates.academicSession || '2026-2027',
+        section: updates.section || 'ALL',
         admissionFee: 0,
         monthlyTuitionFee: 0,
         dressCodeFee: 0,
@@ -3837,6 +3893,44 @@ class SchoolApiService {
     return merged;
   }
 
+  public async deleteFeeConfiguration(id: string): Promise<boolean> {
+    const list = this.cache.feeConfigurations || [];
+    const idx = list.findIndex((c) => c.id === id);
+    if (idx !== -1) {
+      list.splice(idx, 1);
+      this.persist();
+      try {
+        await fetch(getApiUrl(`/api/fee-configurations/${encodeURIComponent(id)}`), {
+          method: 'DELETE',
+        });
+      } catch (e) {
+        console.warn('Failed to delete fee configuration from server:', e);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  public async copyFeeConfiguration(
+    sourceConfig: ClassFeeConfiguration,
+    targetClassId: string,
+    targetClassName: string,
+    targetSection: string = 'ALL',
+    targetSession: string = '2026-2027'
+  ): Promise<ClassFeeConfiguration> {
+    const newId = `fc-${targetClassId}-${targetSection.toLowerCase()}-${Date.now()}`;
+    const newConfig: ClassFeeConfiguration = {
+      ...sourceConfig,
+      id: newId,
+      classId: targetClassId,
+      className: targetClassName,
+      section: targetSection,
+      academicSession: targetSession,
+      updatedAt: new Date().toISOString(),
+    };
+    return this.updateFeeConfiguration(newId, newConfig);
+  }
+
   // --- DYNAMIC TRANSPORT SLABS ---
   public async getTransportSlabs(): Promise<TransportSlab[]> {
     try {
@@ -3866,13 +3960,47 @@ class SchoolApiService {
       await fetch(getApiUrl('/api/transport-slabs'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slabs }),
+        body: JSON.stringify(slabs),
       });
     } catch (e) {
       console.warn('Failed to persist transport slabs to server:', e);
     }
 
     return this.cache.transportSlabs;
+  }
+
+  public async saveTransportSlab(slabData: Partial<TransportSlab>): Promise<TransportSlab> {
+    const slabs = this.cache.transportSlabs || [];
+    const id = slabData.id || `ts-${Date.now()}`;
+    const idx = slabs.findIndex((s) => s.id === id);
+    const updatedSlab: TransportSlab = {
+      id,
+      slabName: slabData.slabName || '0 - 1 KM',
+      minDistanceKm: Number(slabData.minDistanceKm) || 0,
+      maxDistanceKm: Number(slabData.maxDistanceKm) || 1,
+      monthlyFee: Number(slabData.monthlyFee) || 500,
+      active: slabData.active !== false,
+      description: slabData.description || '',
+      ...slabData,
+    };
+
+    if (idx !== -1) {
+      slabs[idx] = updatedSlab;
+    } else {
+      slabs.push(updatedSlab);
+    }
+    await this.updateTransportSlabs(slabs);
+    return updatedSlab;
+  }
+
+  public async deleteTransportSlab(id: string): Promise<boolean> {
+    const slabs = this.cache.transportSlabs || [];
+    const filtered = slabs.filter((s) => s.id !== id);
+    if (filtered.length !== slabs.length) {
+      await this.updateTransportSlabs(filtered);
+      return true;
+    }
+    return false;
   }
 
   // --- DYNAMIC FEE LEDGERS & MONTHLY BILLING ---

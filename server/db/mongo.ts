@@ -532,10 +532,43 @@ class MongoService {
       return false;
     }
   }
+  public async deleteFeeConfiguration(id: string): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('fee_configurations');
+      await collection.deleteOne({ id });
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error deleting fee configuration:', err);
+      return false;
+    }
+  }
 
   // Transport Slabs
   public async getTransportSlabs(): Promise<any[] | null> { return this.getCollectionItems('transport_slabs'); }
   public async saveAllTransportSlabs(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('transport_slabs', list); }
+  public async saveTransportSlab(slab: any): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('transport_slabs');
+      await collection.updateOne({ id: slab.id }, { $set: slab }, { upsert: true });
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error saving transport slab:', err);
+      return false;
+    }
+  }
+  public async deleteTransportSlab(id: string): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('transport_slabs');
+      await collection.deleteOne({ id });
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error deleting transport slab:', err);
+      return false;
+    }
+  }
 
   // Fee Ledgers
   public async getFeeLedgers(filter: Record<string, any> = {}): Promise<any[] | null> {

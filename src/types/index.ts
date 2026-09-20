@@ -480,11 +480,62 @@ export interface FeeStructure {
   academicSession: string;
 }
 
+export interface FeeItemConfig {
+  id: string;
+  name: string;
+  category: 'ONE_TIME' | 'MONTHLY' | 'YEARLY' | 'EXAMINATION';
+  frequency: 'One Time' | 'Monthly' | 'Quarterly' | 'Half-Yearly' | 'Yearly' | 'Event/Exam Based';
+  amount: number;
+  mandatory: boolean;
+  active: boolean;
+  effectiveFrom?: string;
+  dueDate?: string;
+  applicableClass?: string;
+  applicableSection?: string;
+  description?: string;
+}
+
+export interface ExamFeeConfig {
+  id: string;
+  examName: string;
+  amount: number;
+  applicableClass: string;
+  applicableSection: string; // 'ALL' or specific section
+  dueDate?: string;
+  frequency: 'One-Time/Event Based' | 'Periodic';
+  required: boolean;
+  active: boolean;
+  remarks?: string;
+}
+
+export interface HostelFeeConfig {
+  hostelFee: number;
+  messFee: number;
+  otherHostelCharges?: number;
+  otherChargesName?: string;
+  frequency: 'Monthly' | 'Quarterly' | 'Yearly';
+  active: boolean;
+  remarks?: string;
+}
+
 export interface ClassFeeConfiguration {
   id: string;
   classId: string;
   className: string;
+  section?: string; // 'ALL' or 'A', 'B', etc.
+  isSectionOverride?: boolean;
   academicSession: string;
+  studentCategory?: string; // 'ALL' or specific category
+  effectiveFrom?: string;
+  description?: string;
+  isActive?: boolean;
+  
+  // Structured items
+  items?: FeeItemConfig[];
+  examinationFees?: ExamFeeConfig[];
+  hostelConfig?: HostelFeeConfig;
+
+  // Direct head fields (retained for backward compatibility and fast access)
   admissionFee: number; // 1-time
   monthlySchoolFee?: number; // monthly
   monthlyTuitionFee: number; // optional monthly
@@ -496,6 +547,7 @@ export interface ClassFeeConfiguration {
   booksFee?: number;
   booksStationeryFee?: number;
   idCardFee: number;
+  annualCharges?: number;
   medicalFee?: number;
   miscFee?: number;
   hostelFee: number;
@@ -505,12 +557,14 @@ export interface ClassFeeConfiguration {
 
 export interface TransportSlab {
   id: string;
-  slabName: string; // e.g. "0 - 5 km", "5 - 10 km"
+  slabName: string; // e.g. "0 - 1 KM", "1 - 3 KM"
   name?: string;
   minDistanceKm: number;
   maxDistanceKm: number;
   monthlyFee: number;
   monthlyAmount?: number;
+  active?: boolean;
+  description?: string;
 }
 
 export interface FeeLedgerBreakdownItem {

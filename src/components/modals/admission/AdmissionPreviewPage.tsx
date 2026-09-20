@@ -616,24 +616,25 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
 
       {/* Dynamic Admission Fee & Ledger Schedule */}
       {(() => {
-        const feeConfigs = api.getFeeConfigurationsSync();
         const transportSlabs = api.getTransportSlabsSync();
-        const matchedConfig = feeConfigs.find(
-          (c) => c.classId === formData.classId || c.className === formData.className
+        const matchedConfig = api.getEffectiveFeeConfig(
+          formData.classId,
+          formData.section,
+          formData.academicSession
         );
         const admFee = Number(matchedConfig?.admissionFee) || 5000;
-        const monthlySchool = Number(matchedConfig?.monthlyTuitionFee) || 1500;
-        const dressKit = Number(matchedConfig?.dressCodeFee) || 1800;
-        const booksKit = Number(matchedConfig?.booksStationeryFee) || 2200;
-        const idCard = Number(matchedConfig?.idCardFee) || 250;
+        const monthlySchool = Number(matchedConfig?.monthlySchoolFee || matchedConfig?.monthlyTuitionFee) || 1800;
+        const dressKit = Number(matchedConfig?.dressCodeFee) || 2200;
+        const booksKit = Number(matchedConfig?.booksFee || matchedConfig?.booksStationeryFee) || 1800;
+        const idCard = Number(matchedConfig?.idCardFee) || 200;
         let transport = 0;
         if (formData.transportRequired) {
           const matchedSlab = transportSlabs.find((s) => s.id === formData.transportRouteId);
-          transport = matchedSlab ? (Number(matchedSlab.monthlyAmount) || Number((matchedSlab as any).monthlyFee) || 1200) : 1200;
+          transport = matchedSlab ? (Number(matchedSlab.monthlyFee || matchedSlab.monthlyAmount) || 500) : 500;
         }
         let hostelAndMess = 0;
         if (formData.hostelRequired) {
-          hostelAndMess = (Number(matchedConfig?.hostelFee) || 3500) + (Number(matchedConfig?.messFee) || 2500);
+          hostelAndMess = (Number(matchedConfig?.hostelFee) || 5500) + (Number(matchedConfig?.messFee) || 3000);
         }
         const totalPayable =
           admFee + monthlySchool + dressKit + booksKit + idCard + transport + hostelAndMess;

@@ -2013,10 +2013,11 @@ export const initialAuditLogs: AuditLog[] = [
 ];
 
 export const initialTransportSlabs: TransportSlab[] = [
-  { id: 'ts-1', slabName: '0 – 5 km', minDistanceKm: 0, maxDistanceKm: 5, monthlyFee: 1200 },
-  { id: 'ts-2', slabName: '5 – 10 km', minDistanceKm: 5, maxDistanceKm: 10, monthlyFee: 1800 },
-  { id: 'ts-3', slabName: '10 – 15 km', minDistanceKm: 10, maxDistanceKm: 15, monthlyFee: 2400 },
-  { id: 'ts-4', slabName: '15+ km', minDistanceKm: 15, maxDistanceKm: 30, monthlyFee: 3000 },
+  { id: 'ts-1', slabName: '0 – 1 KM', minDistanceKm: 0, maxDistanceKm: 1, monthlyFee: 500, active: true, description: 'Local town pickup within 1 KM' },
+  { id: 'ts-2', slabName: '1 – 3 KM', minDistanceKm: 1, maxDistanceKm: 3, monthlyFee: 800, active: true, description: 'Nearby residential sectors (1 - 3 KM)' },
+  { id: 'ts-3', slabName: '3 – 5 KM', minDistanceKm: 3, maxDistanceKm: 5, monthlyFee: 1000, active: true, description: 'Mid-distance route & sub-branches (3 - 5 KM)' },
+  { id: 'ts-4', slabName: '5 – 7 KM', minDistanceKm: 5, maxDistanceKm: 7, monthlyFee: 1300, active: true, description: 'Outlying villages & junctions (5 - 7 KM)' },
+  { id: 'ts-5', slabName: '7+ KM', minDistanceKm: 7, maxDistanceKm: 25, monthlyFee: 1500, active: true, description: 'Long distance rural & highway stops (7+ KM)' },
 ];
 
 export const initialFeeConfigurations: ClassFeeConfiguration[] = [

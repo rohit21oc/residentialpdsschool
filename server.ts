@@ -3911,12 +3911,26 @@ async function startServer() {
 
   // --- Dynamic Class Fee Configurations ---
   app.get('/api/fee-configurations', (req: Request, res: Response) => {
-    res.json(feeConfigurations);
+    const { academicSession, classId, className, section } = req.query;
+    let list = [...feeConfigurations];
+    if (academicSession) {
+      list = list.filter((c) => c.academicSession === academicSession);
+    }
+    if (classId) {
+      list = list.filter((c) => c.classId === classId);
+    }
+    if (className) {
+      list = list.filter((c) => c.className === className);
+    }
+    if (section && section !== 'ALL') {
+      list = list.filter((c) => !c.section || c.section === 'ALL' || c.section === section);
+    }
+    res.json(list);
   });
 
   app.get('/api/fee-configurations/:id', (req: Request, res: Response) => {
     const { id } = req.params;
-    const config = feeConfigurations.find((c) => c.id === id || c.classId === id);
+    const config = feeConfigurations.find((c) => c.id === id) || feeConfigurations.find((c) => c.classId === id);
     if (!config) {
       return res.status(404).json({ error: 'Fee configuration not found' });
     }
@@ -3926,11 +3940,26 @@ async function startServer() {
   app.put('/api/fee-configurations/:id', (req: Request, res: Response) => {
     const { id } = req.params;
     const updates = req.body;
-    const idx = feeConfigurations.findIndex((c) => c.id === id || c.classId === id);
+    
+    // Priority: exact ID match
+    let idx = feeConfigurations.findIndex((c) => c.id === id);
+    if (idx === -1 && updates.classId) {
+      // Secondary: match by classId and section and academicSession
+      const targetSection = updates.section || 'ALL';
+      const targetSession = updates.academicSession || '2026-2027';
+      idx = feeConfigurations.findIndex(
+        (c) =>
+          (c.classId === updates.classId || c.className === updates.className) &&
+          (c.section || 'ALL') === targetSection &&
+          (c.academicSession || '2026-2027') === targetSession
+      );
+    }
+
     if (idx !== -1) {
       feeConfigurations[idx] = {
         ...feeConfigurations[idx],
         ...updates,
+        id: feeConfigurations[idx].id, // preserve unique id
         updatedAt: new Date().toISOString(),
       };
       persistentStorage.saveFeeConfigurationsToDisk(feeConfigurations);
@@ -3938,14 +3967,14 @@ async function startServer() {
         mongoService.saveFeeConfiguration(feeConfigurations[idx]).catch(() => {});
       }
       broadcastRealtimeEvent('FEE_STRUCTURE', 'UPDATE', feeConfigurations[idx], {
-        description: `Updated fee configuration for ${feeConfigurations[idx].className}`,
+        description: `Updated fee configuration for ${feeConfigurations[idx].className} ${feeConfigurations[idx].section || ''}`,
       });
       return res.json(feeConfigurations[idx]);
     }
 
     const newConfig: ClassFeeConfiguration = {
       ...updates,
-      id: id || `fc-${Date.now()}`,
+      id: id && !id.startsWith('c-') ? id : `fc-${updates.classId || 'cls'}-${(updates.section || 'ALL').toLowerCase()}-${Date.now()}`,
       updatedAt: new Date().toISOString(),
     };
     feeConfigurations.push(newConfig);
@@ -3953,26 +3982,69 @@ async function startServer() {
     if (mongoService.isConnected()) {
       mongoService.saveFeeConfiguration(newConfig).catch(() => {});
     }
+    broadcastRealtimeEvent('FEE_STRUCTURE', 'CREATE', newConfig, {
+      description: `Created fee configuration for ${newConfig.className} ${newConfig.section || ''}`,
+    });
     res.status(201).json(newConfig);
   });
 
   app.post('/api/fee-configurations', (req: Request, res: Response) => {
+    const payload = req.body;
+    const targetSection = payload.section || 'ALL';
+    const targetSession = payload.academicSession || '2026-2027';
+
+    // Unique match by Session + Class + Section
+    const existingIdx = feeConfigurations.findIndex(
+      (c) =>
+        (c.classId === payload.classId || c.className === payload.className) &&
+        (c.section || 'ALL') === targetSection &&
+        (c.academicSession || '2026-2027') === targetSession
+    );
+
+    if (existingIdx !== -1) {
+      feeConfigurations[existingIdx] = {
+        ...feeConfigurations[existingIdx],
+        ...payload,
+        updatedAt: new Date().toISOString(),
+      };
+      persistentStorage.saveFeeConfigurationsToDisk(feeConfigurations);
+      if (mongoService.isConnected()) {
+        mongoService.saveFeeConfiguration(feeConfigurations[existingIdx]).catch(() => {});
+      }
+      return res.json(feeConfigurations[existingIdx]);
+    }
+
     const newConfig: ClassFeeConfiguration = {
-      ...req.body,
-      id: req.body.id || `fc-${req.body.classId || Date.now()}`,
+      ...payload,
+      id: payload.id || `fc-${payload.classId || 'cls'}-${(payload.section || 'ALL').toLowerCase()}-${Date.now()}`,
       updatedAt: new Date().toISOString(),
     };
-    const existingIdx = feeConfigurations.findIndex((c) => c.classId === newConfig.classId);
-    if (existingIdx !== -1) {
-      feeConfigurations[existingIdx] = { ...feeConfigurations[existingIdx], ...newConfig };
-    } else {
-      feeConfigurations.push(newConfig);
-    }
+    feeConfigurations.push(newConfig);
     persistentStorage.saveFeeConfigurationsToDisk(feeConfigurations);
     if (mongoService.isConnected()) {
       mongoService.saveFeeConfiguration(newConfig).catch(() => {});
     }
+    broadcastRealtimeEvent('FEE_STRUCTURE', 'CREATE', newConfig, {
+      description: `Created fee configuration for ${newConfig.className} ${newConfig.section || ''}`,
+    });
     res.status(201).json(newConfig);
+  });
+
+  app.delete('/api/fee-configurations/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = feeConfigurations.findIndex((c) => c.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Fee configuration not found' });
+    }
+    const [removed] = feeConfigurations.splice(idx, 1);
+    persistentStorage.saveFeeConfigurationsToDisk(feeConfigurations);
+    if (mongoService.isConnected()) {
+      mongoService.deleteFeeConfiguration(id).catch(() => {});
+    }
+    broadcastRealtimeEvent('FEE_STRUCTURE', 'DELETE', removed, {
+      description: `Removed fee configuration for ${removed.className} ${removed.section || ''}`,
+    });
+    res.json({ success: true, removed });
   });
 
   // --- Transport Slabs Configuration ---
@@ -3981,14 +4053,49 @@ async function startServer() {
   });
 
   app.put('/api/transport-slabs', (req: Request, res: Response) => {
-    const updatedSlabs = req.body;
-    if (Array.isArray(updatedSlabs)) {
+    const body = req.body;
+    const updatedSlabs = Array.isArray(body) ? body : Array.isArray(body?.slabs) ? body.slabs : null;
+    if (updatedSlabs) {
       transportSlabs = updatedSlabs;
       persistentStorage.saveTransportSlabsToDisk(transportSlabs);
+      if (mongoService.isConnected()) {
+        mongoService.saveAllTransportSlabs(transportSlabs).catch(() => {});
+      }
+      broadcastRealtimeEvent('FEE_STRUCTURE', 'UPDATE', transportSlabs, {
+        description: 'Updated transport distance slabs',
+      });
       res.json(transportSlabs);
     } else {
       res.status(400).json({ error: 'Expected array of transport slabs' });
     }
+  });
+
+  app.post('/api/transport-slabs', (req: Request, res: Response) => {
+    const slab: TransportSlab = {
+      ...req.body,
+      id: req.body.id || `ts-${Date.now()}`,
+      active: req.body.active !== false,
+    };
+    transportSlabs.push(slab);
+    persistentStorage.saveTransportSlabsToDisk(transportSlabs);
+    if (mongoService.isConnected()) {
+      mongoService.saveTransportSlab(slab).catch(() => {});
+    }
+    res.status(201).json(slab);
+  });
+
+  app.delete('/api/transport-slabs/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = transportSlabs.findIndex((s) => s.id === id);
+    if (idx !== -1) {
+      const [removed] = transportSlabs.splice(idx, 1);
+      persistentStorage.saveTransportSlabsToDisk(transportSlabs);
+      if (mongoService.isConnected()) {
+        mongoService.deleteTransportSlab(id).catch(() => {});
+      }
+      return res.json({ success: true, removed });
+    }
+    res.status(404).json({ error: 'Transport slab not found' });
   });
 
   // --- Fee Ledgers (Dynamic Student Bills & History) ---

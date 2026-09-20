@@ -144,7 +144,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
               : 'border-transparent hover:text-slate-900'
           }`}
         >
-          Class & Transport Fee Config
+          Fee Setup & Dynamic Configuration
         </button>
         <button
           id="tab-payment-transactions"
