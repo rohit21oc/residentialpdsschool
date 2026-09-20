@@ -106,6 +106,7 @@ class MongoService {
       // Ensure single-school database indexes
       try {
         const collection = this.db.collection('students');
+        await collection.createIndex({ id: 1 }, { unique: true, sparse: true });
         await collection.createIndex({ admissionNumber: 1 }, { unique: true, sparse: true });
         await collection.createIndex({ classId: 1, section: 1, rollNumber: 1 });
 
@@ -164,9 +165,31 @@ class MongoService {
     if (!this.isConnected() || !this.db) return null;
     try {
       const collection: Collection<Student> = this.db.collection('students');
-      return await collection.find(filter).toArray();
+      const docs = await collection.find(filter).toArray();
+      return docs.map((doc: any) => {
+        const { _id, ...clean } = doc;
+        return clean as Student;
+      });
     } catch (err) {
       console.warn('[MongoDB] Error querying students:', err);
+      return null;
+    }
+  }
+
+  public async getStudentById(id: string): Promise<Student | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection = this.db.collection<Student>('students');
+      const doc = await collection.findOne({
+        $or: [{ id }, { admissionNumber: id }]
+      } as any);
+      if (doc) {
+        const { _id, ...clean } = doc as any;
+        return clean as Student;
+      }
+      return null;
+    } catch (err) {
+      console.warn('[MongoDB] Error querying student by id:', err);
       return null;
     }
   }
@@ -175,8 +198,13 @@ class MongoService {
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection('students');
-      await collection.insertOne(student);
-      return true;
+      const { _id, ...cleanStudent } = student as any;
+      const res = await collection.updateOne(
+        { id: student.id },
+        { $set: cleanStudent },
+        { upsert: true }
+      );
+      return res.acknowledged;
     } catch (err) {
       console.warn('[MongoDB] Error inserting student:', err);
       return false;
@@ -187,8 +215,15 @@ class MongoService {
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection('students');
-      const res = await collection.updateOne({ id }, { $set: updates });
-      return res.matchedCount > 0;
+      const { _id, ...cleanUpdates } = updates as any;
+      let res = await collection.updateOne({ id }, { $set: cleanUpdates });
+      if (res.matchedCount === 0) {
+        res = await collection.updateOne({ admissionNumber: id }, { $set: cleanUpdates });
+      }
+      if (res.matchedCount === 0) {
+        await collection.updateOne({ id }, { $set: { ...cleanUpdates, id } }, { upsert: true });
+      }
+      return true;
     } catch (err) {
       console.warn('[MongoDB] Error updating student:', err);
       return false;
@@ -199,7 +234,7 @@ class MongoService {
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection('students');
-      const res = await collection.deleteOne({ id });
+      const res = await collection.deleteOne({ $or: [{ id }, { admissionNumber: id }] } as any);
       return res.deletedCount > 0;
     } catch (err) {
       console.warn('[MongoDB] Error deleting student:', err);
@@ -437,7 +472,14 @@ class MongoService {
       const collection = this.db.collection(collectionName);
       await collection.deleteMany({});
       if (items.length > 0) {
-        await collection.insertMany(items as any[]);
+        const cleanItems = items.map((item) => {
+          if (item && typeof item === 'object' && '_id' in item) {
+            const { _id, ...rest } = item as any;
+            return rest;
+          }
+          return item;
+        });
+        await collection.insertMany(cleanItems as any[]);
       }
       return true;
     } catch (err) {
@@ -525,7 +567,8 @@ class MongoService {
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection('fee_configurations');
-      await collection.updateOne({ id: config.id }, { $set: config }, { upsert: true });
+      const { _id, ...docWithoutId } = config;
+      await collection.updateOne({ id: config.id }, { $set: docWithoutId }, { upsert: true });
       return true;
     } catch (err) {
       console.warn('[MongoDB] Error saving fee configuration:', err);
@@ -551,7 +594,8 @@ class MongoService {
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection('transport_slabs');
-      await collection.updateOne({ id: slab.id }, { $set: slab }, { upsert: true });
+      const { _id, ...docWithoutId } = slab;
+      await collection.updateOne({ id: slab.id }, { $set: docWithoutId }, { upsert: true });
       return true;
     } catch (err) {
       console.warn('[MongoDB] Error saving transport slab:', err);

@@ -1,5 +1,97 @@
 [
   {
+    "id": "fl-1789894771179-xmc35i",
+    "studentId": "st-audit-test-1789894770498",
+    "admissionNumber": "64010010",
+    "studentName": "Rohan Sharma",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "Admission 2026",
+    "feeType": "Admission & Initial Charges",
+    "breakdown": [
+      {
+        "head": "Admission Fee",
+        "amount": 8000,
+        "isOneTime": true
+      },
+      {
+        "head": "Monthly School Fee (Initial Month)",
+        "amount": 3200
+      },
+      {
+        "head": "Uniform / Dress Code",
+        "amount": 2800,
+        "isOneTime": true
+      },
+      {
+        "head": "ID Card & Student Diary",
+        "amount": 250,
+        "isOneTime": true
+      },
+      {
+        "head": "Transport Fee (Bus Stand Sheohar)",
+        "amount": 1800
+      }
+    ],
+    "amount": 16050,
+    "discount": 0,
+    "fine": 0,
+    "total": 16050,
+    "paidAmount": 0,
+    "pendingAmount": 16050,
+    "status": "PENDING",
+    "dueDate": "2026-10-05",
+    "createdAt": "2026-09-20T08:59:31.179Z",
+    "updatedAt": "2026-09-20T08:59:31.179Z"
+  },
+  {
+    "id": "fl-1789894757714-hhog9l",
+    "studentId": "st-audit-test-1789894757559",
+    "admissionNumber": "64010009",
+    "studentName": "Rohan Sharma",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "Admission 2026",
+    "feeType": "Admission & Initial Charges",
+    "breakdown": [
+      {
+        "head": "Admission Fee",
+        "amount": 8000,
+        "isOneTime": true
+      },
+      {
+        "head": "Monthly School Fee (Initial Month)",
+        "amount": 3200
+      },
+      {
+        "head": "Uniform / Dress Code",
+        "amount": 2800,
+        "isOneTime": true
+      },
+      {
+        "head": "ID Card & Student Diary",
+        "amount": 250,
+        "isOneTime": true
+      },
+      {
+        "head": "Transport Fee (Bus Stand Sheohar)",
+        "amount": 1800
+      }
+    ],
+    "amount": 16050,
+    "discount": 0,
+    "fine": 0,
+    "total": 16050,
+    "paidAmount": 0,
+    "pendingAmount": 16050,
+    "status": "PENDING",
+    "dueDate": "2026-10-05",
+    "createdAt": "2026-09-20T08:59:17.714Z",
+    "updatedAt": "2026-09-20T08:59:17.714Z"
+  },
+  {
     "id": "fl-1789886803677-syk1ik",
     "studentId": "st-1",
     "admissionNumber": "64010001",

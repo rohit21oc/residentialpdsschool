@@ -75,6 +75,22 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
   const [switcherQuery, setSwitcherQuery] = useState<string>('');
   const [isSwitcherOpen, setIsSwitcherOpen] = useState<boolean>(false);
 
+  const studentTransportFee = useMemo(() => {
+    if (!student?.transportRequired) return 0;
+    if (student.transportMonthlyFee) return Number(student.transportMonthlyFee);
+    const slabs = api.getTransportSlabsSync();
+    const slab = slabs.find((s) => s.id === student.transportSlabId || s.id === student.transportRouteId);
+    return slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
+  }, [student]);
+
+  const studentHostelFee = useMemo(() => {
+    if (!student?.hostelRequired) return 0;
+    const cfg = api.getEffectiveFeeConfig(student.classId, student.section, student.academicSession, student.category);
+    const hostelAmt = Number(student.hostelMonthlyFee ?? cfg?.hostelFee ?? 0);
+    const messAmt = Number(student.messMonthlyFee ?? cfg?.messFee ?? 0);
+    return hostelAmt + messAmt;
+  }, [student]);
+
   const refreshData = async () => {
     try {
       setIsLoading(true);
@@ -381,7 +397,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                     <span>
                       Transport: <strong>{student.transportStopName || 'Active Route'}</strong>
                       {student.transportDistanceKm ? ` (${student.transportDistanceKm} km)` : ''} •{' '}
-                      ₹{(student.transportMonthlyFee || 1800).toLocaleString('en-IN')}/mo
+                      ₹{studentTransportFee.toLocaleString('en-IN')}/mo
                     </span>
                   </div>
                 ) : (
@@ -398,9 +414,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                       Hostel: <strong>{student.hostelName || 'Campus Boarding'}</strong>
                       {student.hostelRoomId ? ` • Rm ${student.hostelRoomId}` : ''}
                       {student.hostelBedNumber ? ` (Bed ${student.hostelBedNumber})` : ''} • ₹
-                      {(
-                        (student.hostelMonthlyFee || 6000) + (student.messMonthlyFee || 3200)
-                      ).toLocaleString('en-IN')}
+                      {studentHostelFee.toLocaleString('en-IN')}
                       /mo
                     </span>
                   </div>

@@ -1666,6 +1666,13 @@ async function startServer() {
       persistentStorage.saveStaffToDisk(staff);
     } else if (match.type === 'STUDENT') {
       persistentStorage.saveStudentsToDisk(students);
+      if (mongoService.isConnected()) {
+        mongoService.updateStudent(entity.id, {
+          passwordResetToken: tokenHash,
+          passwordResetTokenHash: tokenHash,
+          passwordResetExpires: entity.passwordResetExpires,
+        }).catch(() => {});
+      }
     } else if (match.type === 'PARENT') {
       persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
     } else if (match.type === 'ADMIN') {
@@ -1800,6 +1807,15 @@ async function startServer() {
       recipientEmail = entity.email;
     } else if (match.type === 'STUDENT') {
       persistentStorage.saveStudentsToDisk(students);
+      if (mongoService.isConnected()) {
+        mongoService.updateStudent(entity.id, {
+          passwordHash: entity.passwordHash,
+          passwordResetToken: undefined,
+          passwordResetTokenHash: undefined,
+          passwordResetExpires: undefined,
+          failedLoginAttempts: 0,
+        }).catch(() => {});
+      }
       recipientEmail = entity.email || entity.parentEmail || entity.fatherEmail;
     } else if (match.type === 'PARENT') {
       persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
@@ -3114,9 +3130,26 @@ async function startServer() {
   });
 
   // Students CRUD with pagination
-  app.get('/api/students', (req: Request, res: Response) => {
+  app.get('/api/students', async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { classId, section, search, status, academicSession, page = '1', limit = '50' } = req.query;
+
+    // Sync from MongoDB if connected and DB has records
+    if (mongoService.isConnected()) {
+      try {
+        const dbStudents = await mongoService.getStudents();
+        if (Array.isArray(dbStudents) && dbStudents.length > 0) {
+          for (const dbSt of dbStudents) {
+            const idx = students.findIndex((s) => s.id === dbSt.id);
+            if (idx === -1) {
+              students.push(dbSt);
+            } else {
+              students[idx] = { ...students[idx], ...dbSt };
+            }
+          }
+        }
+      } catch (e) {}
+    }
 
     let result = [...students];
 
@@ -3172,10 +3205,24 @@ async function startServer() {
   });
 
   // Get student by ID
-  app.get('/api/students/:id', (req: Request, res: Response) => {
+  app.get('/api/students/:id', async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { id } = req.params;
-    const student = students.find((s) => s.id === id);
+    let student = students.find((s) => s.id === id || s.admissionNumber === id);
+
+    if (!student && mongoService.isConnected()) {
+      try {
+        const dbStudent = await mongoService.getStudentById(id);
+        if (dbStudent) {
+          student = dbStudent;
+          const idx = students.findIndex((s) => s.id === dbStudent.id);
+          if (idx === -1) {
+            students.push(dbStudent);
+            persistentStorage.saveStudentsToDisk(students, false);
+          }
+        }
+      } catch (err) {}
+    }
 
     if (!student) {
       res.status(404).json({ error: 'Student record not found' });
@@ -3193,7 +3240,70 @@ async function startServer() {
     res.json(student);
   });
 
-  app.post('/api/students', (req: Request, res: Response) => {
+  // Hierarchical Fee Resolver Helper:
+  // Priority 1: Section Override + Student Category
+  // Priority 2: Section Override + ALL Categories
+  // Priority 3: Class Default + Student Category
+  // Priority 4: Class Default + ALL Categories
+  // Priority 5: Any config for Class
+  function getEffectiveFeeConfigServer(
+    classIdOrName: string,
+    section?: string,
+    academicSession?: string,
+    studentCategory?: string
+  ): ClassFeeConfiguration | null {
+    const targetSession = academicSession || schoolSettings.currentAcademicSession || '2026-2027';
+
+    // Filter by session if available, else all
+    let sessionList = feeConfigurations.filter((c) => c.academicSession === targetSession);
+    if (sessionList.length === 0) sessionList = feeConfigurations;
+
+    // Filter by class
+    const classConfigs = sessionList.filter(
+      (c) => c.classId === classIdOrName || c.className?.toLowerCase() === classIdOrName?.toLowerCase()
+    );
+
+    if (classConfigs.length === 0) {
+      const anyClassConfig = feeConfigurations.find(
+        (c) => c.classId === classIdOrName || c.className?.toLowerCase() === classIdOrName?.toLowerCase()
+      );
+      return anyClassConfig || null;
+    }
+
+    // 1. Priority 1: Specific section match + Specific student category
+    if (section && section !== 'ALL') {
+      if (studentCategory && studentCategory !== 'ALL') {
+        const exactSectionCat = classConfigs.find(
+          (c) => c.section === section && c.studentCategory === studentCategory
+        );
+        if (exactSectionCat) return exactSectionCat;
+      }
+      // Priority 2: Specific section match + All categories (or undefined)
+      const sectionMatch = classConfigs.find(
+        (c) => c.section === section && (!c.studentCategory || c.studentCategory === 'ALL')
+      );
+      if (sectionMatch) return sectionMatch;
+    }
+
+    // 2. Priority 3: Class-level default + Specific student category
+    if (studentCategory && studentCategory !== 'ALL') {
+      const classCatMatch = classConfigs.find(
+        (c) => (!c.section || c.section === 'ALL' || c.section === 'Default') && c.studentCategory === studentCategory
+      );
+      if (classCatMatch) return classCatMatch;
+    }
+
+    // 3. Priority 4: Class-level default (ALL or no section) + All categories (or undefined)
+    const classDefault = classConfigs.find(
+      (c) => (!c.section || c.section === 'ALL' || c.section === 'Default') && (!c.studentCategory || c.studentCategory === 'ALL')
+    );
+    if (classDefault) return classDefault;
+
+    // 4. Fallback: Any match for class
+    return classConfigs[0] || null;
+  }
+
+  app.post('/api/students', async (req: Request, res: Response) => {
     const studentData = req.body;
 
     // Automatically generate 8-digit unique admission number
@@ -3222,14 +3332,26 @@ async function startServer() {
       (s) => (studentData.id && s.id === studentData.id) || (studentData.admissionNumber && s.admissionNumber === studentData.admissionNumber)
     );
     if (existingIndex !== -1) {
+      const existing = students[existingIndex];
+      const photoToKeep = (studentData.photo && !studentData.photo.startsWith('blob:') && !studentData.photo.startsWith('data:'))
+        ? studentData.photo
+        : (studentData.photoFileKey || existing.photo);
+      const photoKeyToKeep = studentData.photoFileKey || existing.photoFileKey;
+      const docsToKeep = (Array.isArray(studentData.documents) && studentData.documents.length > 0)
+        ? studentData.documents
+        : (existing.documents || []);
+
       students[existingIndex] = {
-        ...students[existingIndex],
+        ...existing,
         ...studentData,
         name: fullName,
+        photo: photoToKeep,
+        photoFileKey: photoKeyToKeep,
+        documents: docsToKeep,
       };
       persistentStorage.saveStudentsToDisk(students);
       if (mongoService.isConnected()) {
-        mongoService.updateStudent(students[existingIndex].id, students[existingIndex]).catch(() => {});
+        await mongoService.updateStudent(students[existingIndex].id, students[existingIndex]);
       }
       broadcastRealtimeEvent('STUDENT', 'UPDATE', students[existingIndex], {
         studentId: students[existingIndex].id,
@@ -3239,6 +3361,11 @@ async function startServer() {
       });
       return res.status(200).json(students[existingIndex]);
     }
+
+    const cleanPhoto = (studentData.photo && !studentData.photo.startsWith('blob:') && !studentData.photo.startsWith('data:'))
+      ? studentData.photo
+      : (studentData.photoFileKey || '');
+    const cleanPhotoKey = studentData.photoFileKey || (cleanPhoto ? cleanPhoto : '');
 
     const newStudent: Student = {
       ...studentData,
@@ -3253,11 +3380,16 @@ async function startServer() {
       status: studentData.status || 'ACTIVE',
       parentName: studentData.parentName || studentData.fatherName || 'Parent',
       parentPhone: studentData.parentPhone || studentData.fatherMobile || studentData.mobile || '',
+      photo: cleanPhoto,
+      photoFileKey: cleanPhotoKey,
+      documents: Array.isArray(studentData.documents) ? studentData.documents : [],
     };
 
     students.unshift(newStudent);
     persistentStorage.saveStudentsToDisk(students);
-    mongoService.insertStudent(newStudent).catch(() => {});
+    if (mongoService.isConnected()) {
+      await mongoService.insertStudent(newStudent);
+    }
 
     // Automatically update hostel room bed allocation if student is a hosteller
     if (newStudent.hostelRequired && newStudent.hostelRoomId && newStudent.hostelBedNumber) {
@@ -3275,19 +3407,25 @@ async function startServer() {
     }
 
     // Dynamic Admission Fee Calculation & Initial Fee Ledger Generation
-    const classCfg = feeConfigurations.find(
-      (c) => c.classId === newStudent.classId || c.className === newStudent.className
+    const classCfg = getEffectiveFeeConfigServer(
+      newStudent.classId,
+      newStudent.section,
+      newStudent.academicSession,
+      newStudent.category
     );
-    const admFee = classCfg ? classCfg.admissionFee : 6000;
-    const firstMonthSchoolFee = classCfg ? classCfg.monthlySchoolFee : 2200;
-    const dressFee = newStudent.dressCodeSelected !== false ? (classCfg ? classCfg.dressCodeFee : 2400) : 0;
-    const booksFee = newStudent.booksSelected ? (classCfg ? classCfg.booksFee : 1800) : 0;
-    const idCardFee = classCfg ? classCfg.idCardFee : 250;
+    const admFee = classCfg ? Number(classCfg.admissionFee || 0) : 0;
+    const firstMonthSchoolFee = classCfg ? Number(classCfg.monthlySchoolFee || classCfg.monthlyTuitionFee || 0) : 0;
+    const dressFee = newStudent.dressCodeSelected !== false ? (classCfg ? Number(classCfg.dressCodeFee || 0) : 0) : 0;
+    const booksFee = newStudent.booksSelected ? (classCfg ? Number(classCfg.booksFee || classCfg.booksStationeryFee || 0) : 0) : 0;
+    const idCardFee = classCfg ? Number(classCfg.idCardFee || 0) : 0;
 
-    const breakdownItems: { head: string; amount: number; isOneTime?: boolean }[] = [
-      { head: 'Admission Fee', amount: admFee, isOneTime: true },
-      { head: 'Monthly School Fee (Initial Month)', amount: firstMonthSchoolFee },
-    ];
+    const breakdownItems: { head: string; amount: number; isOneTime?: boolean }[] = [];
+    if (admFee > 0) {
+      breakdownItems.push({ head: 'Admission Fee', amount: admFee, isOneTime: true });
+    }
+    if (firstMonthSchoolFee > 0) {
+      breakdownItems.push({ head: 'Monthly School Fee (Initial Month)', amount: firstMonthSchoolFee });
+    }
     if (dressFee > 0) {
       breakdownItems.push({ head: 'Uniform / Dress Code', amount: dressFee, isOneTime: true });
     }
@@ -3300,33 +3438,41 @@ async function startServer() {
 
     // Transport fee if required
     if (newStudent.transportRequired) {
-      let transportFee = newStudent.transportMonthlyFee;
+      let transportFee = Number(newStudent.transportMonthlyFee || 0);
       if (!transportFee) {
-        const slab = transportSlabs.find((s) => s.id === newStudent.transportSlabId);
-        transportFee = slab ? slab.monthlyFee : 1800;
+        const slab = transportSlabs.find((s) => s.id === newStudent.transportSlabId || s.id === newStudent.transportRouteId);
+        transportFee = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
       }
-      breakdownItems.push({
-        head: `Transport Fee (${newStudent.transportStopName || 'Bus Route'})`,
-        amount: transportFee,
-      });
+      if (transportFee > 0) {
+        breakdownItems.push({
+          head: `Transport Fee (${newStudent.transportStopName || 'Bus Route'})`,
+          amount: transportFee,
+        });
+      }
     }
 
     // Hostel fee if required
     if (newStudent.hostelRequired) {
-      const hostelRoomFee = newStudent.hostelMonthlyFee || classCfg?.hostelFee || 6000;
-      const messFee = newStudent.messMonthlyFee || classCfg?.messFee || 3200;
-      breakdownItems.push({
-        head: `Hostel Accommodation (${newStudent.hostelName || 'Hostel'})`,
-        amount: hostelRoomFee,
-      });
-      breakdownItems.push({ head: 'Mess & Dining Charges', amount: messFee });
+      const hostelRoomFee = Number(newStudent.hostelMonthlyFee ?? classCfg?.hostelFee ?? 0);
+      const messFee = Number(newStudent.messMonthlyFee ?? classCfg?.messFee ?? 0);
+      if (hostelRoomFee > 0) {
+        breakdownItems.push({
+          head: `Hostel Accommodation (${newStudent.hostelName || 'Hostel'})`,
+          amount: hostelRoomFee,
+        });
+      }
+      if (messFee > 0) {
+        breakdownItems.push({ head: 'Mess & Dining Charges', amount: messFee });
+      }
     }
 
     const initialPayableTotal = breakdownItems.reduce((acc, item) => acc + item.amount, 0);
 
     // Prevent duplicate initial fee ledger if already exists
     const existingLedger = feeLedgers.find(
-      (l) => l.studentId === newStudent.id || l.admissionNumber === newStudent.admissionNumber
+      (l) =>
+        (l.studentId === newStudent.id || l.admissionNumber === newStudent.admissionNumber) &&
+        (l.feeType?.includes('Admission') || l.feeMonth?.includes('Admission'))
     );
     if (!existingLedger) {
       const initialLedger: FeeLedgerEntry = {
@@ -3369,7 +3515,7 @@ async function startServer() {
     res.status(201).json(newStudent);
   });
 
-  app.put('/api/students/:id', (req: Request, res: Response) => {
+  app.put('/api/students/:id', async (req: Request, res: Response) => {
     const { id } = req.params;
 
     const index = students.findIndex((s) => s.id === id);
@@ -3378,23 +3524,44 @@ async function startServer() {
       return;
     }
 
-    // Preserve immutable admission number
-    const immutableAdmissionNumber = students[index].admissionNumber;
+    const existing = students[index];
+    // Preserve immutable identifiers
+    const immutableAdmissionNumber = existing.admissionNumber;
+    const immutableRegistrationNumber = existing.registrationNumber;
     const updates = { ...req.body };
-    delete updates.admissionNumber; // Never allow overriding official admission number
+    delete updates.admissionNumber;
+    delete updates.registrationNumber;
 
     if (updates.firstName || updates.lastName) {
-      updates.name = [updates.firstName, updates.middleName, updates.lastName].filter(Boolean).join(' ') || updates.name || students[index].name;
+      updates.name = [updates.firstName, updates.middleName, updates.lastName].filter(Boolean).join(' ') || updates.name || existing.name;
+    }
+
+    // Preserve existing photo unless explicitly updated with a valid non-blob string
+    if (!updates.photo && existing.photo) {
+      updates.photo = existing.photo;
+    } else if (updates.photo && (updates.photo.startsWith('blob:') || updates.photo.startsWith('data:')) && existing.photo) {
+      updates.photo = existing.photo;
+    }
+    if (!updates.photoFileKey && existing.photoFileKey) {
+      updates.photoFileKey = existing.photoFileKey;
+    }
+
+    // Preserve existing documents unless explicitly provided with non-empty array
+    if ((!updates.documents || !Array.isArray(updates.documents) || updates.documents.length === 0) && existing.documents?.length) {
+      updates.documents = existing.documents;
     }
 
     students[index] = {
-      ...students[index],
+      ...existing,
       ...updates,
       admissionNumber: immutableAdmissionNumber,
+      registrationNumber: immutableRegistrationNumber,
     };
 
     persistentStorage.saveStudentsToDisk(students);
-    mongoService.updateStudent(id, students[index]).catch(() => {});
+    if (mongoService.isConnected()) {
+      await mongoService.updateStudent(id, students[index]);
+    }
 
     logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_UPDATE', 'Student', id, `Updated student record for ${students[index].name}`);
     broadcastRealtimeEvent('STUDENT', 'UPDATE', students[index], {
@@ -3941,17 +4108,19 @@ async function startServer() {
     const { id } = req.params;
     const updates = req.body;
     
-    // Priority: exact ID match
+    // Priority 1: exact ID match
     let idx = feeConfigurations.findIndex((c) => c.id === id);
     if (idx === -1 && updates.classId) {
-      // Secondary: match by classId and section and academicSession
+      // Secondary: match by classId and section and academicSession and studentCategory
       const targetSection = updates.section || 'ALL';
       const targetSession = updates.academicSession || '2026-2027';
+      const targetCategory = updates.studentCategory || 'ALL';
       idx = feeConfigurations.findIndex(
         (c) =>
           (c.classId === updates.classId || c.className === updates.className) &&
           (c.section || 'ALL') === targetSection &&
-          (c.academicSession || '2026-2027') === targetSession
+          (c.academicSession || '2026-2027') === targetSession &&
+          (c.studentCategory || 'ALL') === targetCategory
       );
     }
 
@@ -3992,13 +4161,15 @@ async function startServer() {
     const payload = req.body;
     const targetSection = payload.section || 'ALL';
     const targetSession = payload.academicSession || '2026-2027';
+    const targetCategory = payload.studentCategory || 'ALL';
 
-    // Unique match by Session + Class + Section
+    // Unique match by Session + Class + Section + Category
     const existingIdx = feeConfigurations.findIndex(
       (c) =>
         (c.classId === payload.classId || c.className === payload.className) &&
         (c.section || 'ALL') === targetSection &&
-        (c.academicSession || '2026-2027') === targetSession
+        (c.academicSession || '2026-2027') === targetSession &&
+        (c.studentCategory || 'ALL') === targetCategory
     );
 
     if (existingIdx !== -1) {
@@ -4173,42 +4344,59 @@ async function startServer() {
         continue;
       }
 
-      // Find class fee configuration
-      const config = feeConfigurations.find((c) => c.classId === student.classId || c.className === student.className);
-      const monthlySchoolFee = config ? config.monthlySchoolFee : 2200;
-      const monthlyTuitionFee = config?.monthlyTuitionFee || 0;
-      const computerFee = config?.computerFee || 0;
+      // Find class fee configuration via priority resolution (Section override > Class default > Category)
+      const config = getEffectiveFeeConfigServer(student.classId, student.section, targetSession, student.category);
+      const monthlySchoolFee = config ? Number(config.monthlySchoolFee || config.monthlyTuitionFee || 0) : 0;
+      const monthlyTuitionFee = config ? Number(config.monthlyTuitionFee || 0) : 0;
+      const computerFee = config ? Number(config.computerFee || 0) : 0;
+      const sportsFee = config ? Number(config.sportsFee || 0) : 0;
 
-      const breakdown: { head: string; amount: number; isOneTime?: boolean }[] = [
-        { head: 'Monthly School Fee', amount: monthlySchoolFee },
-      ];
-
-      if (monthlyTuitionFee > 0) {
+      const breakdown: { head: string; amount: number; isOneTime?: boolean }[] = [];
+      if (monthlySchoolFee > 0) {
+        breakdown.push({ head: 'Monthly School Fee', amount: monthlySchoolFee });
+      }
+      if (monthlyTuitionFee > 0 && monthlyTuitionFee !== monthlySchoolFee) {
         breakdown.push({ head: 'Tuition Fee', amount: monthlyTuitionFee });
       }
       if (computerFee > 0) {
         breakdown.push({ head: 'Computer / Smart Class Fee', amount: computerFee });
       }
+      if (sportsFee > 0) {
+        breakdown.push({ head: 'Sports & Fitness Fee', amount: sportsFee });
+      }
+
+      // Dynamic custom monthly items configured in fee setup
+      (config?.items || [])
+        .filter((it) => it.category === 'MONTHLY' && it.active)
+        .forEach((it) => {
+          breakdown.push({ head: it.name, amount: Number(it.amount) || 0 });
+        });
 
       // Transport Fee (if student uses transport)
       if (student.transportRequired) {
-        let transportAmt = student.transportMonthlyFee;
+        let transportAmt = Number(student.transportMonthlyFee || 0);
         if (!transportAmt) {
-          const slab = transportSlabs.find((s) => s.id === student.transportSlabId);
-          transportAmt = slab ? slab.monthlyFee : 1800;
+          const slab = transportSlabs.find((s) => s.id === student.transportSlabId || s.id === student.transportRouteId);
+          transportAmt = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
         }
-        breakdown.push({
-          head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
-          amount: transportAmt,
-        });
+        if (transportAmt > 0) {
+          breakdown.push({
+            head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
+            amount: transportAmt,
+          });
+        }
       }
 
       // Hostel & Mess Fee (if student is a hosteller)
       if (student.hostelRequired) {
-        const hostelAmt = student.hostelMonthlyFee || config?.hostelFee || 6000;
-        const messAmt = student.messMonthlyFee || config?.messFee || 3200;
-        breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
-        breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
+        const hostelAmt = Number(student.hostelMonthlyFee ?? config?.hostelFee ?? 0);
+        const messAmt = Number(student.messMonthlyFee ?? config?.messFee ?? 0);
+        if (hostelAmt > 0) {
+          breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
+        }
+        if (messAmt > 0) {
+          breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
+        }
       }
 
       // Notice: One-time admission fee & dress code are NEVER included in recurring monthly fees!
@@ -4491,39 +4679,57 @@ async function startServer() {
       });
     }
 
-    const config = feeConfigurations.find((c) => c.classId === student.classId || c.className === student.className);
-    const monthlySchoolFee = config ? config.monthlySchoolFee : 2200;
-    const monthlyTuitionFee = config?.monthlyTuitionFee || 0;
-    const computerFee = config?.computerFee || 0;
+    // Find class fee configuration via priority resolution (Section override > Class default > Category)
+    const config = getEffectiveFeeConfigServer(student.classId, student.section, targetSession, student.category);
+    const monthlySchoolFee = config ? Number(config.monthlySchoolFee || config.monthlyTuitionFee || 0) : 0;
+    const monthlyTuitionFee = config ? Number(config.monthlyTuitionFee || 0) : 0;
+    const computerFee = config ? Number(config.computerFee || 0) : 0;
+    const sportsFee = config ? Number(config.sportsFee || 0) : 0;
 
-    const breakdown: { head: string; amount: number; isOneTime?: boolean }[] = [
-      { head: 'Monthly School Fee', amount: monthlySchoolFee },
-    ];
-
-    if (monthlyTuitionFee > 0) {
+    const breakdown: { head: string; amount: number; isOneTime?: boolean }[] = [];
+    if (monthlySchoolFee > 0) {
+      breakdown.push({ head: 'Monthly School Fee', amount: monthlySchoolFee });
+    }
+    if (monthlyTuitionFee > 0 && monthlyTuitionFee !== monthlySchoolFee) {
       breakdown.push({ head: 'Tuition Fee', amount: monthlyTuitionFee });
     }
     if (computerFee > 0) {
       breakdown.push({ head: 'Computer / Smart Class Fee', amount: computerFee });
     }
+    if (sportsFee > 0) {
+      breakdown.push({ head: 'Sports & Fitness Fee', amount: sportsFee });
+    }
+
+    // Dynamic custom monthly items configured in fee setup
+    (config?.items || [])
+      .filter((it) => it.category === 'MONTHLY' && it.active)
+      .forEach((it) => {
+        breakdown.push({ head: it.name, amount: Number(it.amount) || 0 });
+      });
 
     if (student.transportRequired) {
-      let transportAmt = student.transportMonthlyFee;
+      let transportAmt = Number(student.transportMonthlyFee || 0);
       if (!transportAmt) {
-        const slab = transportSlabs.find((s) => s.id === student.transportSlabId);
-        transportAmt = slab ? slab.monthlyFee : 1800;
+        const slab = transportSlabs.find((s) => s.id === student.transportSlabId || s.id === student.transportRouteId);
+        transportAmt = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
       }
-      breakdown.push({
-        head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
-        amount: transportAmt,
-      });
+      if (transportAmt > 0) {
+        breakdown.push({
+          head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
+          amount: transportAmt,
+        });
+      }
     }
 
     if (student.hostelRequired) {
-      const hostelAmt = student.hostelMonthlyFee || config?.hostelFee || 6000;
-      const messAmt = student.messMonthlyFee || config?.messFee || 3200;
-      breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
-      breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
+      const hostelAmt = Number(student.hostelMonthlyFee ?? config?.hostelFee ?? 0);
+      const messAmt = Number(student.messMonthlyFee ?? config?.messFee ?? 0);
+      if (hostelAmt > 0) {
+        breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
+      }
+      if (messAmt > 0) {
+        breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
+      }
     }
 
     const totalAmount = breakdown.reduce((sum, item) => sum + item.amount, 0);
@@ -5143,21 +5349,69 @@ async function startServer() {
     }
     await persistentStorage.saveFileMetadata(record);
 
-    // If linked to student photo, update student record in memory, disk, and DB
-    if (associatedEntity?.type === 'STUDENT' && associatedEntity.id) {
+    // Handle student photo association
+    const isStudentPhoto =
+      associatedEntity?.type === 'STUDENT_PHOTO' ||
+      ((associatedEntity?.type === 'STUDENT') &&
+        (cleanKey.includes('photo') || cleanKey.includes('avatar') || (!cleanKey.includes('document') && !cleanKey.includes('doc') && !cleanKey.endsWith('.pdf'))));
+
+    // Handle student document association
+    const isStudentDoc =
+      associatedEntity?.type === 'STUDENT_DOCUMENT' ||
+      associatedEntity?.type === 'STUDENT_DOC' ||
+      ((associatedEntity?.type === 'STUDENT') &&
+        (cleanKey.includes('document') || cleanKey.includes('doc') || cleanKey.includes('cert') || cleanKey.endsWith('.pdf')));
+
+    if (isStudentPhoto && associatedEntity?.id) {
       const idx = students.findIndex((s) => s.id === associatedEntity.id);
       if (idx !== -1) {
         students[idx].photo = cleanKey;
         students[idx].photoFileKey = cleanKey;
         persistentStorage.saveStudentsToDisk(students);
         if (mongoService.isConnected()) {
-          mongoService.updateStudent(associatedEntity.id, { photo: cleanKey, photoFileKey: cleanKey }).catch(() => {});
+          await mongoService.updateStudent(associatedEntity.id, { photo: cleanKey, photoFileKey: cleanKey });
         }
         broadcastRealtimeEvent('STUDENT', 'UPDATE', students[idx], {
           studentId: students[idx].id,
           classId: students[idx].classId,
           section: students[idx].section,
           description: `Updated photo for ${students[idx].name}`,
+        });
+      }
+    }
+
+    if (isStudentDoc && associatedEntity?.id) {
+      const idx = students.findIndex((s) => s.id === associatedEntity.id);
+      if (idx !== -1) {
+        if (!students[idx].documents) students[idx].documents = [];
+        const existingDocIdx = students[idx].documents!.findIndex((d) => d.fileKey === cleanKey);
+        if (existingDocIdx !== -1) {
+          students[idx].documents![existingDocIdx] = {
+            ...students[idx].documents![existingDocIdx],
+            fileKey: cleanKey,
+            fileSize: record.fileSize,
+            contentType: record.contentType,
+          };
+        } else {
+          students[idx].documents!.push({
+            id: `doc-${Date.now()}`,
+            title: record.originalFileName,
+            originalFileName: record.originalFileName,
+            contentType: record.contentType,
+            fileSize: record.fileSize,
+            uploadedAt: new Date().toISOString(),
+            fileKey: cleanKey,
+          });
+        }
+        persistentStorage.saveStudentsToDisk(students);
+        if (mongoService.isConnected()) {
+          await mongoService.updateStudent(associatedEntity.id, { documents: students[idx].documents });
+        }
+        broadcastRealtimeEvent('STUDENT', 'UPDATE', students[idx], {
+          studentId: students[idx].id,
+          classId: students[idx].classId,
+          section: students[idx].section,
+          description: `Uploaded document for ${students[idx].name}`,
         });
       }
     }
@@ -5170,30 +5424,6 @@ async function startServer() {
         staff[idx].photoFileKey = cleanKey;
         persistentStorage.saveStaffToDisk(staff);
         broadcastRealtimeEvent('TEACHER', 'UPDATE', staff[idx], { description: `Updated photo for ${staff[idx].name}` });
-      }
-    }
-
-    // If linked to student document
-    if (associatedEntity?.type === 'STUDENT_DOCUMENT' && associatedEntity.id) {
-      const idx = students.findIndex((s) => s.id === associatedEntity.id);
-      if (idx !== -1) {
-        if (!students[idx].documents) students[idx].documents = [];
-        students[idx].documents.push({
-          id: `doc-${Date.now()}`,
-          title: record.originalFileName,
-          originalFileName: record.originalFileName,
-          contentType: record.contentType,
-          fileSize: record.fileSize,
-          uploadedAt: new Date().toISOString(),
-          fileKey: cleanKey,
-        });
-        persistentStorage.saveStudentsToDisk(students);
-        broadcastRealtimeEvent('STUDENT', 'UPDATE', students[idx], {
-          studentId: students[idx].id,
-          classId: students[idx].classId,
-          section: students[idx].section,
-          description: `Uploaded document for ${students[idx].name}`,
-        });
       }
     }
 

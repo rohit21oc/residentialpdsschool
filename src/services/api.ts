@@ -1937,8 +1937,14 @@ class SchoolApiService {
       [data.firstName, data.middleName, data.lastName].filter(Boolean).join(' ') ||
       'Unnamed Student';
 
+    const cleanPhoto = (data.photo && !data.photo.startsWith('blob:') && !data.photo.startsWith('data:'))
+      ? data.photo
+      : (data.photoFileKey || '');
+    const cleanPhotoKey = data.photoFileKey || (cleanPhoto ? cleanPhoto : '');
+
     const newStudent: Student = {
-      id: `st-${Date.now()}`,
+      ...data,
+      id: data.id || `st-${Date.now()}`,
       admissionNumber,
       registrationNumber,
       rollNumber, // auto-generated unique roll number
@@ -1946,9 +1952,9 @@ class SchoolApiService {
       firstName: data.firstName,
       middleName: data.middleName,
       lastName: data.lastName,
-      photo: data.photo,
-      photoFileKey: data.photoFileKey,
-      documents: data.documents || [],
+      photo: cleanPhoto,
+      photoFileKey: cleanPhotoKey,
+      documents: Array.isArray(data.documents) ? data.documents : [],
       dob: data.dob || '2012-05-15',
       gender: data.gender || 'MALE',
       bloodGroup: data.bloodGroup || 'B+',
@@ -2039,16 +2045,53 @@ class SchoolApiService {
     return newStudent;
   }
 
+  async admitStudentAsync(data: Partial<Student>): Promise<Student> {
+    const local = this.admitStudent(data);
+    try {
+      const res = await fetch(getApiUrl('/api/students'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(local),
+      });
+      if (res.ok) {
+        const serverSaved: Student = await res.json();
+        const idx = this.cache.students.findIndex((s) => s.id === serverSaved.id);
+        if (idx !== -1) {
+          this.cache.students[idx] = { ...this.cache.students[idx], ...serverSaved };
+        } else {
+          this.cache.students.unshift(serverSaved);
+        }
+        this.persist();
+        return serverSaved;
+      }
+    } catch (err) {
+      console.warn('[API] Server sync error during admission:', err);
+    }
+    return local;
+  }
+
   updateStudent(id: string, updates: Partial<Student>): Student {
     const idx = this.cache.students.findIndex((s) => s.id === id);
     if (idx !== -1) {
-      // Retain original immutable admission number and registration number
-      const originalAdmissionNumber = this.cache.students[idx].admissionNumber;
-      const originalRegistrationNumber = this.cache.students[idx].registrationNumber;
-      
-      const merged = {
-        ...this.cache.students[idx],
+      const existing = this.cache.students[idx];
+      const originalAdmissionNumber = existing.admissionNumber;
+      const originalRegistrationNumber = existing.registrationNumber;
+
+      // Preserve existing photo and documents unless valid updates provided
+      const photoToKeep = (updates.photo && !updates.photo.startsWith('blob:') && !updates.photo.startsWith('data:'))
+        ? updates.photo
+        : (updates.photoFileKey || existing.photo);
+      const photoKeyToKeep = updates.photoFileKey || existing.photoFileKey;
+      const docsToKeep = (Array.isArray(updates.documents) && updates.documents.length > 0)
+        ? updates.documents
+        : (existing.documents || []);
+
+      const merged: Student = {
+        ...existing,
         ...updates,
+        photo: photoToKeep,
+        photoFileKey: photoKeyToKeep,
+        documents: docsToKeep,
         admissionNumber: originalAdmissionNumber,
         registrationNumber: originalRegistrationNumber,
       };
@@ -2069,6 +2112,49 @@ class SchoolApiService {
       return this.cache.students[idx];
     }
     throw new Error('Student not found');
+  }
+
+  async updateStudentAsync(id: string, updates: Partial<Student>): Promise<Student> {
+    const local = this.updateStudent(id, updates);
+    try {
+      const res = await fetch(getApiUrl(`/api/students/${id}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(local),
+      });
+      if (res.ok) {
+        const serverUpdated: Student = await res.json();
+        const idx = this.cache.students.findIndex((s) => s.id === id);
+        if (idx !== -1) {
+          this.cache.students[idx] = { ...this.cache.students[idx], ...serverUpdated };
+        }
+        this.persist();
+        return serverUpdated;
+      }
+    } catch (err) {
+      console.warn('[API] Server sync error during student update:', err);
+    }
+    return local;
+  }
+
+  async fetchStudentDirect(id: string): Promise<Student | null> {
+    try {
+      const res = await fetch(getApiUrl(`/api/students/${id}`));
+      if (res.ok) {
+        const serverStudent: Student = await res.json();
+        const idx = this.cache.students.findIndex((s) => s.id === serverStudent.id);
+        if (idx !== -1) {
+          this.cache.students[idx] = { ...this.cache.students[idx], ...serverStudent };
+        } else {
+          this.cache.students.push(serverStudent);
+        }
+        this.persist();
+        return serverStudent;
+      }
+    } catch (err) {
+      console.warn('[API] fetchStudentDirect error:', err);
+    }
+    return this.getStudentById(id) || null;
   }
 
   changeStudentStatus(id: string, status: StudentStatus, reason?: string, effectiveDate?: string): Student {
@@ -3797,14 +3883,17 @@ class SchoolApiService {
 
   /**
    * Resolves the effective fee configuration following priority:
-   * 1. Section-specific Override (e.g. Class 5, Section A)
-   * 2. Class-wide Default Configuration (Class 5, Section ALL)
-   * 3. Any available configuration for the class
+   * 1. Section-specific Override + Student Category
+   * 2. Section-specific Override + ALL Categories
+   * 3. Class-wide Default Configuration + Student Category
+   * 4. Class-wide Default Configuration + ALL Categories
+   * 5. Any available configuration for the class
    */
   public getEffectiveFeeConfig(
     classIdOrName: string,
     section?: string,
-    academicSession?: string
+    academicSession?: string,
+    studentCategory?: string
   ): ClassFeeConfiguration | null {
     const list = this.cache.feeConfigurations || [];
     const targetSession = academicSession || this.cache.settings?.currentAcademicSession || '2026-2027';
@@ -3826,17 +3915,36 @@ class SchoolApiService {
       return anyClassConfig || null;
     }
 
-    // 1. Priority: Specific section match
+    // 1. Priority 1: Specific section match + Specific student category
     if (section && section !== 'ALL') {
-      const sectionMatch = classConfigs.find((c) => c.section === section);
+      if (studentCategory && studentCategory !== 'ALL') {
+        const exactSectionCat = classConfigs.find(
+          (c) => c.section === section && c.studentCategory === studentCategory
+        );
+        if (exactSectionCat) return exactSectionCat;
+      }
+      // Priority 2: Specific section match + All categories (or undefined)
+      const sectionMatch = classConfigs.find(
+        (c) => c.section === section && (!c.studentCategory || c.studentCategory === 'ALL')
+      );
       if (sectionMatch) return sectionMatch;
     }
 
-    // 2. Class-level default (ALL or no section)
-    const classDefault = classConfigs.find((c) => !c.section || c.section === 'ALL' || c.section === 'Default');
+    // 2. Priority 3: Class-level default + Specific student category
+    if (studentCategory && studentCategory !== 'ALL') {
+      const classCatMatch = classConfigs.find(
+        (c) => (!c.section || c.section === 'ALL' || c.section === 'Default') && c.studentCategory === studentCategory
+      );
+      if (classCatMatch) return classCatMatch;
+    }
+
+    // 3. Priority 4: Class-level default (ALL or no section) + All categories (or undefined)
+    const classDefault = classConfigs.find(
+      (c) => (!c.section || c.section === 'ALL' || c.section === 'Default') && (!c.studentCategory || c.studentCategory === 'ALL')
+    );
     if (classDefault) return classDefault;
 
-    // 3. Any match for class
+    // 4. Fallback: Any match for class
     return classConfigs[0] || null;
   }
 
@@ -3850,7 +3958,19 @@ class SchoolApiService {
 
   public async updateFeeConfiguration(id: string, updates: Partial<ClassFeeConfiguration>): Promise<ClassFeeConfiguration> {
     const list = this.cache.feeConfigurations || [];
-    const idx = list.findIndex((c) => c.id === id);
+    let idx = list.findIndex((c) => c.id === id);
+    if (idx === -1 && updates.classId) {
+      const targetSection = updates.section || 'ALL';
+      const targetSession = updates.academicSession || '2026-2027';
+      const targetCategory = updates.studentCategory || 'ALL';
+      idx = list.findIndex(
+        (c) =>
+          (c.classId === updates.classId || c.className === updates.className) &&
+          (c.section || 'ALL') === targetSection &&
+          (c.academicSession || '2026-2027') === targetSession &&
+          (c.studentCategory || 'ALL') === targetCategory
+      );
+    }
     const existing = idx >= 0 ? list[idx] : null;
 
     const merged: ClassFeeConfiguration = {
@@ -3881,11 +4001,24 @@ class SchoolApiService {
     this.persist();
 
     try {
-      await fetch(getApiUrl(`/api/fee-configurations/${encodeURIComponent(id)}`), {
+      const res = await fetch(getApiUrl(`/api/fee-configurations/${encodeURIComponent(id)}`), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(merged),
       });
+      if (res.ok) {
+        const savedServer = await res.json();
+        if (savedServer && savedServer.id) {
+          const sIdx = this.cache.feeConfigurations.findIndex((c) => c.id === savedServer.id);
+          if (sIdx !== -1) {
+            this.cache.feeConfigurations[sIdx] = savedServer;
+          } else if (idx !== -1) {
+            this.cache.feeConfigurations[idx] = savedServer;
+          }
+          this.persist();
+          return savedServer;
+        }
+      }
     } catch (e) {
       console.warn('Failed to persist fee configuration to server:', e);
     }

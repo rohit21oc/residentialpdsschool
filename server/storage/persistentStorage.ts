@@ -365,6 +365,11 @@ class PersistentStorageManager {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
           console.log(`[PersistentStorage] Loaded ${parsed.length} students from local disk.`);
+          if (mongoService.isConnected()) {
+            for (const st of parsed) {
+              mongoService.insertStudent(st).catch(() => {});
+            }
+          }
           return parsed;
         }
       }
@@ -374,7 +379,7 @@ class PersistentStorageManager {
 
     // 3. Fallback to initial students & seed disk
     console.log(`[PersistentStorage] Initializing ${initialStudents.length} students from seed data.`);
-    this.saveStudentsToDisk(initialStudents);
+    this.saveStudentsToDisk(initialStudents, true);
     if (mongoService.isConnected()) {
       for (const st of initialStudents) {
         mongoService.insertStudent(st).catch(() => {});
@@ -383,10 +388,15 @@ class PersistentStorageManager {
     return [...initialStudents];
   }
 
-  public saveStudentsToDisk(students: Student[]): void {
+  public saveStudentsToDisk(students: Student[], syncToMongo = true): void {
     try {
       this.ensureDirectories();
       fs.writeFileSync(STUDENTS_FILE, JSON.stringify(students, null, 2), 'utf-8');
+      if (syncToMongo && mongoService.isConnected()) {
+        for (const st of students) {
+          mongoService.insertStudent(st).catch(() => {});
+        }
+      }
     } catch (err) {
       console.error('[PersistentStorage] Error writing students.json:', err);
     }

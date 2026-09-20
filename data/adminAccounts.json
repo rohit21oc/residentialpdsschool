@@ -9,7 +9,7 @@
     "status": "ACTIVE",
     "createdAt": "2026-01-05T08:00:00.000Z",
     "lastLoginAt": "2026-09-20T06:50:05.985Z",
-    "passwordHash": "$2b$10$wVZsSvv0Ut5.VeohZI2vk.oKfrHJYAkAh1JN7f4VSC3wDr7zwrYZe",
+    "passwordHash": "$2b$10$xBJ8ityKwzdYstl0zgV2IOhvbo7sIxT/YosozN3m9ouHHnVFQjoVa",
     "failedLoginAttempts": 0
   },
   {

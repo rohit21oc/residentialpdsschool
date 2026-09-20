@@ -98,17 +98,45 @@ export const ClassFeeConfigPanel: React.FC = () => {
   // Check if current selection is an exact section override
   const sectionOverrideConfig = useMemo(() => {
     if (selectedSection === 'ALL') return null;
-    return allConfigs.find(
-      (c) =>
-        (c.classId === selectedClassId || c.className === currentClass?.name) &&
-        c.section === selectedSection &&
-        c.academicSession === academicSession
+    return (
+      allConfigs.find(
+        (c) =>
+          (c.classId === selectedClassId || c.className === currentClass?.name) &&
+          c.section === selectedSection &&
+          c.academicSession === academicSession &&
+          (selectedCategory === 'ALL'
+            ? (!c.studentCategory || c.studentCategory === 'ALL')
+            : c.studentCategory === selectedCategory)
+      ) ||
+      allConfigs.find(
+        (c) =>
+          (c.classId === selectedClassId || c.className === currentClass?.name) &&
+          c.section === selectedSection &&
+          c.academicSession === academicSession
+      ) ||
+      null
     );
-  }, [allConfigs, selectedClassId, currentClass, selectedSection, academicSession]);
+  }, [allConfigs, selectedClassId, currentClass, selectedSection, academicSession, selectedCategory]);
 
   // Check class-level default config (section === 'ALL' or empty)
   const classDefaultConfig = useMemo(() => {
     return (
+      allConfigs.find(
+        (c) =>
+          (c.classId === selectedClassId || c.className === currentClass?.name) &&
+          (!c.section || c.section === 'ALL') &&
+          c.academicSession === academicSession &&
+          (selectedCategory === 'ALL'
+            ? (!c.studentCategory || c.studentCategory === 'ALL')
+            : c.studentCategory === selectedCategory)
+      ) ||
+      allConfigs.find(
+        (c) =>
+          (c.classId === selectedClassId || c.className === currentClass?.name) &&
+          (!c.section || c.section === 'ALL') &&
+          c.academicSession === academicSession &&
+          (!c.studentCategory || c.studentCategory === 'ALL')
+      ) ||
       allConfigs.find(
         (c) =>
           (c.classId === selectedClassId || c.className === currentClass?.name) &&
@@ -119,17 +147,18 @@ export const ClassFeeConfigPanel: React.FC = () => {
         (c) => c.classId === selectedClassId || c.className === currentClass?.name
       )
     );
-  }, [allConfigs, selectedClassId, currentClass, academicSession]);
+  }, [allConfigs, selectedClassId, currentClass, academicSession, selectedCategory]);
 
   const isSectionOverride = Boolean(sectionOverrideConfig);
   const hasInheritedFromClass = Boolean(selectedSection !== 'ALL' && !isSectionOverride);
 
-  // When class, section, or session changes, resolve the working configuration
+  // When class, section, session, or category changes, resolve the working configuration
   useEffect(() => {
     const resolved = api.getEffectiveFeeConfig(
       selectedClassId,
       selectedSection === 'ALL' ? undefined : selectedSection,
-      academicSession
+      academicSession,
+      selectedCategory === 'ALL' ? undefined : selectedCategory
     );
 
     setWorkingConfig({
@@ -138,9 +167,10 @@ export const ClassFeeConfigPanel: React.FC = () => {
       className: currentClass?.name || 'Class',
       academicSession,
       section: selectedSection,
+      studentCategory: selectedCategory === 'ALL' ? undefined : selectedCategory,
     });
     setIsDirty(false);
-  }, [selectedClassId, selectedSection, academicSession, allConfigs, currentClass]);
+  }, [selectedClassId, selectedSection, academicSession, selectedCategory, allConfigs, currentClass]);
 
   const handleConfigChange = (updates: Partial<ClassFeeConfiguration>) => {
     setWorkingConfig((prev) => ({
@@ -153,10 +183,12 @@ export const ClassFeeConfigPanel: React.FC = () => {
   // Create section override explicitly
   const handleCreateSectionOverride = () => {
     if (selectedSection === 'ALL') return;
+    const catSuffix = selectedCategory !== 'ALL' ? `-${selectedCategory.toLowerCase()}` : '';
     const base = { ...workingConfig };
-    base.id = `fc-${selectedClassId}-${selectedSection}-${academicSession}`;
+    base.id = `fc-${selectedClassId}-${selectedSection.toLowerCase()}${catSuffix}-${academicSession}`;
     base.section = selectedSection;
     base.isSectionOverride = true;
+    base.studentCategory = selectedCategory !== 'ALL' ? selectedCategory : undefined;
     base.academicSession = academicSession;
     setWorkingConfig(base);
     setIsDirty(true);
@@ -192,7 +224,8 @@ export const ClassFeeConfigPanel: React.FC = () => {
     const resolved = api.getEffectiveFeeConfig(
       selectedClassId,
       selectedSection === 'ALL' ? undefined : selectedSection,
-      academicSession
+      academicSession,
+      selectedCategory === 'ALL' ? undefined : selectedCategory
     );
     setWorkingConfig({
       ...resolved,
@@ -200,6 +233,7 @@ export const ClassFeeConfigPanel: React.FC = () => {
       className: currentClass?.name || 'Class',
       academicSession,
       section: selectedSection,
+      studentCategory: selectedCategory === 'ALL' ? undefined : selectedCategory,
     });
     setIsDirty(false);
   };
@@ -208,11 +242,13 @@ export const ClassFeeConfigPanel: React.FC = () => {
   const handleSaveChanges = async () => {
     setIsSaving(true);
     try {
+      const catSuffix = selectedCategory !== 'ALL' ? `-${selectedCategory.toLowerCase()}` : '';
+      const defaultId = `fc-${selectedClassId}-${(selectedSection || 'all').toLowerCase()}${catSuffix}-${academicSession}`;
       const configToSave: ClassFeeConfiguration = {
         id:
           workingConfig.id && !workingConfig.id.startsWith('fc-default')
             ? workingConfig.id
-            : `fc-${selectedClassId}-${selectedSection}-${academicSession}`,
+            : defaultId,
         classId: selectedClassId,
         className: currentClass?.name || 'Class',
         academicSession,
@@ -246,7 +282,7 @@ export const ClassFeeConfigPanel: React.FC = () => {
       setSaveSuccessMsg(
         `Fee configuration for ${currentClass?.name || 'Class'} (${
           selectedSection === 'ALL' ? 'All Sections' : `Section ${selectedSection}`
-        }) saved and synchronized with MongoDB.`
+        }${selectedCategory !== 'ALL' ? ` • ${selectedCategory}` : ''}) saved and synchronized with MongoDB.`
       );
       setTimeout(() => setSaveSuccessMsg(null), 4000);
     } catch (err) {

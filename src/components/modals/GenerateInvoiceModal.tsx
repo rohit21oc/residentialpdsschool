@@ -54,7 +54,8 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
     return api.getEffectiveFeeConfig(
       student.classId,
       student.section,
-      student.academicSession
+      student.academicSession,
+      student.category
     );
   }, [student]);
 
@@ -62,10 +63,12 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
   const breakdown = useMemo(() => {
     const items: { head: string; amount: number; isOneTime?: boolean }[] = [];
 
-    const monthlySchoolFee = classConfig ? classConfig.monthlySchoolFee : 2200;
-    items.push({ head: 'Monthly School Fee', amount: monthlySchoolFee });
+    const monthlySchoolFee = classConfig ? Number(classConfig.monthlySchoolFee || classConfig.monthlyTuitionFee || 0) : 0;
+    if (monthlySchoolFee > 0) {
+      items.push({ head: 'Monthly School Fee', amount: monthlySchoolFee });
+    }
 
-    if (classConfig?.monthlyTuitionFee && classConfig.monthlyTuitionFee > 0) {
+    if (classConfig?.monthlyTuitionFee && classConfig.monthlyTuitionFee > 0 && classConfig.monthlyTuitionFee !== monthlySchoolFee) {
       items.push({ head: 'Tuition Fee', amount: classConfig.monthlyTuitionFee });
     }
     if (classConfig?.computerFee && classConfig.computerFee > 0) {
@@ -83,27 +86,33 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
       });
 
     if (student.transportRequired) {
-      let transportAmt = student.transportMonthlyFee;
+      let transportAmt = Number(student.transportMonthlyFee || 0);
       if (!transportAmt) {
         const slab = transportSlabs.find(
           (s) => s.id === student.transportSlabId || s.id === student.transportRouteId
         );
-        transportAmt = slab ? (Number(slab.monthlyFee || slab.monthlyAmount) || 500) : 500;
+        transportAmt = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
       }
-      items.push({
-        head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
-        amount: transportAmt,
-      });
+      if (transportAmt > 0) {
+        items.push({
+          head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
+          amount: transportAmt,
+        });
+      }
     }
 
     if (student.hostelRequired) {
-      const hostelAmt = student.hostelMonthlyFee || classConfig?.hostelFee || 5500;
-      const messAmt = student.messMonthlyFee || classConfig?.messFee || 3000;
-      items.push({
-        head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`,
-        amount: hostelAmt,
-      });
-      items.push({ head: 'Mess & Dining Charges', amount: messAmt });
+      const hostelAmt = Number(student.hostelMonthlyFee ?? classConfig?.hostelFee ?? 0);
+      const messAmt = Number(student.messMonthlyFee ?? classConfig?.messFee ?? 0);
+      if (hostelAmt > 0) {
+        items.push({
+          head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`,
+          amount: hostelAmt,
+        });
+      }
+      if (messAmt > 0) {
+        items.push({ head: 'Mess & Dining Charges', amount: messAmt });
+      }
     }
 
     if (includeExtraFee && extraHeadAmount > 0) {

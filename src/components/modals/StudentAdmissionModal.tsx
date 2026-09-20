@@ -661,7 +661,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
           ? formData.otherFatherOccupation.trim()
           : formData.fatherOccupation || 'Business';
 
-      const student = api.admitStudent({
+      const student = await api.admitStudentAsync({
         ...formData,
         admissionNumber: previewData.admissionNumber,
         registrationNumber: previewData.registrationNumber,
@@ -699,21 +699,21 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
       }
 
       if (student.photoFileKey) {
-        fileUploadService.confirmFileAssociation(student.photoFileKey, {
-          type: 'STUDENT',
+        await fileUploadService.confirmFileAssociation(student.photoFileKey, {
+          type: 'STUDENT_PHOTO',
           id: student.id,
         });
       }
 
       if (formData.documents && formData.documents.length > 0) {
-        formData.documents.forEach((doc) => {
+        for (const doc of formData.documents) {
           if (doc.fileKey) {
-            fileUploadService.confirmFileAssociation(doc.fileKey, {
-              type: 'STUDENT',
+            await fileUploadService.confirmFileAssociation(doc.fileKey, {
+              type: 'STUDENT_DOCUMENT',
               id: student.id,
             });
           }
-        });
+        }
       }
 
       setAdmittedStudent(student);
@@ -2099,21 +2099,24 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                     const matchedConfig = api.getEffectiveFeeConfig(
                       formData.classId,
                       formData.section,
-                      formData.academicSession
+                      formData.academicSession,
+                      formData.category
                     );
-                    const admFee = Number(matchedConfig?.admissionFee) || 5000;
-                    const monthlySchool = Number(matchedConfig?.monthlySchoolFee || matchedConfig?.monthlyTuitionFee) || 1800;
-                    const dressKit = Number(matchedConfig?.dressCodeFee) || 2200;
-                    const booksKit = Number(matchedConfig?.booksFee || matchedConfig?.booksStationeryFee) || 1800;
-                    const idCard = Number(matchedConfig?.idCardFee) || 200;
+                    const admFee = matchedConfig ? Number(matchedConfig.admissionFee || 0) : 0;
+                    const monthlySchool = matchedConfig ? Number(matchedConfig.monthlySchoolFee || matchedConfig.monthlyTuitionFee || 0) : 0;
+                    const dressKit = formData.dressCodeSelected !== false ? (matchedConfig ? Number(matchedConfig.dressCodeFee || 0) : 0) : 0;
+                    const booksKit = formData.booksSelected ? (matchedConfig ? Number(matchedConfig.booksFee || matchedConfig.booksStationeryFee || 0) : 0) : 0;
+                    const idCard = matchedConfig ? Number(matchedConfig.idCardFee || 0) : 0;
                     let transport = 0;
                     if (formData.transportRequired) {
-                      const matchedSlab = transportSlabs.find((s) => s.id === formData.transportRouteId);
-                      transport = matchedSlab ? (Number(matchedSlab.monthlyFee || matchedSlab.monthlyAmount) || 500) : 500;
+                      const matchedSlab = transportSlabs.find((s) => s.id === formData.transportRouteId || s.id === formData.transportSlabId);
+                      transport = matchedSlab ? Number(matchedSlab.monthlyFee || matchedSlab.monthlyAmount || 0) : 0;
                     }
                     let hostelAndMess = 0;
                     if (formData.hostelRequired) {
-                      hostelAndMess = (Number(matchedConfig?.hostelFee) || 5500) + (Number(matchedConfig?.messFee) || 3000);
+                      const hostelAmt = Number(formData.hostelMonthlyFee ?? matchedConfig?.hostelFee ?? 0);
+                      const messAmt = Number(formData.messMonthlyFee ?? matchedConfig?.messFee ?? 0);
+                      hostelAndMess = hostelAmt + messAmt;
                     }
                     const totalPayable =
                       admFee + monthlySchool + dressKit + booksKit + idCard + transport + hostelAndMess;

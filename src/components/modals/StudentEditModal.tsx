@@ -53,7 +53,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
 
@@ -98,17 +98,27 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
 
     try {
       const currentClass = classes.find((c) => c.id === targetClassId);
-      const updated = api.updateStudent(student.id, {
+
+      const photoToSave = formData.photo || student.photo;
+      const photoFileKeyToSave = formData.photoFileKey || student.photoFileKey;
+      const documentsToSave = (formData.documents && formData.documents.length > 0)
+        ? formData.documents
+        : (student.documents || []);
+
+      const updated = await api.updateStudentAsync(student.id, {
         ...formData,
+        photo: photoToSave,
+        photoFileKey: photoFileKeyToSave,
+        documents: documentsToSave,
         name: effectiveName,
         parentName: effectiveParentName,
         parentPhone: effectiveParentPhone,
-        className: currentClass ? currentClass.name : formData.className,
+        className: currentClass ? currentClass.name : (formData.className || student.className),
       });
 
       if (formData.photoFileKey && formData.photoFileKey !== student.photoFileKey) {
-        fileUploadService.confirmFileAssociation(formData.photoFileKey, {
-          type: 'STUDENT',
+        await fileUploadService.confirmFileAssociation(formData.photoFileKey, {
+          type: 'STUDENT_PHOTO',
           id: student.id,
         });
       }

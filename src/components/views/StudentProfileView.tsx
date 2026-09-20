@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ArrowLeft,
   Building2,
@@ -135,6 +135,19 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     return api.getLinkedChildren(parentPhone, student.id);
   }, [student]);
 
+  // Fetch authoritative student record from backend/MongoDB upon mount to verify persistence
+  useEffect(() => {
+    let isMounted = true;
+    api.fetchStudentDirect(student.id).then((fresh) => {
+      if (isMounted && fresh) {
+        onUpdate(fresh);
+      }
+    }).catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [student.id]);
+
   // Fee calculation metrics
   const feeMetrics = useMemo(() => {
     const paid = feePayments.reduce((acc, curr) => acc + curr.amount, 0);
@@ -178,17 +191,17 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handlePhotoUpdated = async (res: { fileKey: string; previewUrl?: string }) => {
-    const updated = api.updateStudent(student.id, {
+    const updated = await api.updateStudentAsync(student.id, {
       photo: res.fileKey,
       photoFileKey: res.fileKey,
     });
     await fileUploadService.confirmFileAssociation(res.fileKey, {
-      type: 'STUDENT',
+      type: 'STUDENT_PHOTO',
       id: student.id,
     });
     onUpdate(updated);
     setIsUpdatingPhoto(false);
-    setStatusFeedback('Student photo uploaded & synced with Cloudflare R2');
+    setStatusFeedback('Student photo uploaded & synced with Cloudflare R2 & MongoDB');
     setTimeout(() => setStatusFeedback(null), 3500);
   };
 
@@ -196,7 +209,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     if (student.photoFileKey) {
       await fileUploadService.deleteFile(student.photoFileKey);
     }
-    const updated = api.updateStudent(student.id, {
+    const updated = await api.updateStudentAsync(student.id, {
       photo: '',
       photoFileKey: '',
     });
@@ -217,13 +230,13 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
       verificationStatus: 'PENDING',
     };
     const docs = [newDoc, ...(student.documents || [])];
-    const updated = api.updateStudent(student.id, { documents: docs });
+    const updated = await api.updateStudentAsync(student.id, { documents: docs });
     await fileUploadService.confirmFileAssociation(res.fileKey, {
-      type: 'STUDENT',
+      type: 'STUDENT_DOCUMENT',
       id: student.id,
     });
     onUpdate(updated);
-    setStatusFeedback('Document submitted for administrative verification');
+    setStatusFeedback('Document submitted & synced with Cloudflare R2 & MongoDB');
     setTimeout(() => setStatusFeedback(null), 3500);
   };
 
@@ -231,7 +244,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     if (window.confirm('Are you sure you want to delete this document?')) {
       await fileUploadService.deleteFile(fileKey);
       const docs = (student.documents || []).filter((d) => d.id !== docId);
-      const updated = api.updateStudent(student.id, { documents: docs });
+      const updated = await api.updateStudentAsync(student.id, { documents: docs });
       onUpdate(updated);
     }
   };
