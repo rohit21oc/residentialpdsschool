@@ -61,7 +61,8 @@ class EmailService {
     if (!isNaN(parsed) && parsed > 0 && parsed <= 65535) {
       return parsed;
     }
-    return host.includes('gmail.com') ? 587 : 587;
+    // Port 465 (Direct SSL) connects dramatically faster than 587 (which requires multiple STARTTLS roundtrips)
+    return host.includes('gmail.com') ? 465 : 587;
   }
 
   /**
@@ -139,6 +140,11 @@ class EmailService {
           host: smtpHost,
           port: smtpPort,
           secure: isSslDirect,
+          pool: true,
+          maxConnections: 5,
+          maxMessages: 100,
+          rateDelta: 1000,
+          rateLimit: 5,
           auth: {
             user: gmailUser,
             pass: gmailPass,
@@ -147,12 +153,18 @@ class EmailService {
             rejectUnauthorized: false,
             minVersion: 'TLSv1.2',
           },
-          connectionTimeout: 15000,
-          greetingTimeout: 10000,
-          socketTimeout: 20000,
+          connectionTimeout: 8000,
+          greetingTimeout: 5000,
+          socketTimeout: 12000,
         });
         this.isConfigured = true;
-        console.log(`[EmailService] SMTP Transporter configured (${smtpHost}:${smtpPort}, secure=${isSslDirect}, user=${gmailUser})`);
+        console.log(`[EmailService] SMTP Transporter configured (${smtpHost}:${smtpPort}, secure=${isSslDirect}, pool=true, user=${gmailUser})`);
+        // Pre-warm the pool in background so user requests don't wait for TLS handshake
+        this.transporter.verify().then(() => {
+          console.log(`[EmailService] SMTP connection pool verified and pre-warmed.`);
+        }).catch((vErr: any) => {
+          console.warn(`[EmailService] SMTP pre-warm verification warning:`, vErr?.message || vErr);
+        });
       } catch (err: any) {
         console.warn('[EmailService] Failed to initialize SMTP transporter:', err?.message);
         this.transporter = null;
@@ -230,6 +242,8 @@ class EmailService {
               host: 'smtp.gmail.com',
               port: fallbackPort,
               secure: fallbackSecure,
+              pool: true,
+              maxConnections: 3,
               auth: {
                 user: this.currentUser,
                 pass: this.currentPass,
@@ -238,9 +252,9 @@ class EmailService {
                 rejectUnauthorized: false,
                 minVersion: 'TLSv1.2',
               },
-              connectionTimeout: 15000,
-              greetingTimeout: 10000,
-              socketTimeout: 20000,
+              connectionTimeout: 8000,
+              greetingTimeout: 5000,
+              socketTimeout: 12000,
             });
             const fallbackInfo = await fallbackTransporter.sendMail({
               from: fromAddress,

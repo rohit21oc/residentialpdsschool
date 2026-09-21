@@ -848,14 +848,26 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <button
                     type="submit"
                     disabled={forgotLoading}
-                    className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
+                    className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-75 disabled:cursor-not-allowed text-white font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
                   >
                     {forgotLoading ? (
-                      <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+                      <>
+                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+                        <span>Dispatching Reset Link...</span>
+                      </>
                     ) : (
-                      <span>Send Reset Link</span>
+                      <>
+                        <Mail className="w-4 h-4" />
+                        <span>Send Reset Link</span>
+                      </>
                     )}
                   </button>
+                  {forgotLoading && (
+                    <p className="text-[11px] text-blue-400 text-center animate-pulse flex items-center justify-center gap-1.5 pt-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
+                      Connecting to mail server & delivering email...
+                    </p>
+                  )}
                 </form>
               )}
             </div>
