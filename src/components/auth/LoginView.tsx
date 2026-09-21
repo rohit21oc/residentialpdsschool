@@ -18,6 +18,7 @@ import {
   User as UserIcon,
   Users,
   Server,
+  X,
 } from 'lucide-react';
 import { SchoolSettings, User } from '../../types';
 import { authService } from '../../services/authService';
@@ -74,7 +75,20 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
   const [forgotSuccess, setForgotSuccess] = useState<string | null>(null);
-  const [forgotResetUrl, setForgotResetUrl] = useState<string | null>(null);
+
+  // Toast notification state
+  const [toast, setToast] = useState<{
+    type: 'success' | 'error' | 'info';
+    message: string;
+    subtext?: string;
+  } | null>(null);
+
+  const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success', subtext?: string) => {
+    setToast({ type, message, subtext });
+    setTimeout(() => {
+      setToast((current) => (current?.message === message ? null : current));
+    }, 6000);
+  };
 
   useEffect(() => {
     // Dynamically fetch latest school settings and Cloudflare R2 logo upon opening login
@@ -197,34 +211,39 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   const handleSendResetLink = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanEmail = forgotEmail.trim();
-    if (!cleanEmail) {
-      setForgotError('Please enter your registered email address.');
-      return;
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setForgotError('Please enter a valid email address (e.g. name@example.com).');
+    const cleanInput = forgotEmail.trim();
+    if (!cleanInput) {
+      const msg = 'Please enter your registered email address or username.';
+      setForgotError(msg);
+      showToast(msg, 'error');
       return;
     }
 
     setForgotLoading(true);
     setForgotError(null);
     setForgotSuccess(null);
-    setForgotResetUrl(null);
 
     try {
-      const res = await authService.forgotPassword(cleanEmail);
+      const res = await authService.forgotPassword(cleanInput);
       if (res.success) {
-        setForgotSuccess(res.message || 'Password reset link sent to your registered email address. Please check your inbox.');
-        if (res.resetUrl) {
-          setForgotResetUrl(res.resetUrl);
-        }
+        const successMsg = res.message || 'Password reset link sent to your email address. Please check your inbox.';
+        setForgotSuccess(successMsg);
+        showToast(
+          'Password Reset Link Sent!',
+          'success',
+          res.targetEmail
+            ? `Sent to ${res.targetEmail}. Please check your inbox and spam folder.`
+            : 'Please check your email inbox and spam folder.'
+        );
       } else {
-        setForgotError(res.error || 'Failed to send password reset link.');
+        const errorMsg = res.error || 'Failed to send password reset link.';
+        setForgotError(errorMsg);
+        showToast(errorMsg, 'error');
       }
     } catch {
-      setForgotError('Connection error. Please try again later.');
+      const errorMsg = 'Connection error. Please try again later.';
+      setForgotError(errorMsg);
+      showToast(errorMsg, 'error');
     } finally {
       setForgotLoading(false);
     }
@@ -232,6 +251,45 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   return (
     <div className="min-h-screen flex flex-col justify-center items-center bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 p-4 sm:p-6 text-slate-100 selection:bg-blue-600 selection:text-white">
+      {/* Floating Toast Notification */}
+      {toast && (
+        <div
+          id="login-toast-notification"
+          className="fixed top-6 right-6 z-50 max-w-md w-[calc(100vw-3rem)] sm:w-auto animate-in fade-in slide-in-from-top-4 duration-200"
+        >
+          <div
+            className={`flex items-start gap-3 p-4 rounded-xl shadow-2xl border backdrop-blur-md transition-all ${
+              toast.type === 'success'
+                ? 'bg-slate-900/95 border-emerald-500/60 text-white shadow-emerald-950/40 ring-1 ring-emerald-500/20'
+                : toast.type === 'error'
+                ? 'bg-slate-900/95 border-rose-500/60 text-white shadow-rose-950/40 ring-1 ring-rose-500/20'
+                : 'bg-slate-900/95 border-slate-700 text-white'
+            }`}
+          >
+            {toast.type === 'success' ? (
+              <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center flex-shrink-0 mt-0.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              </div>
+            ) : (
+              <div className="w-8 h-8 rounded-full bg-rose-500/20 border border-rose-500/40 flex items-center justify-center flex-shrink-0 mt-0.5">
+                <AlertCircle className="w-4 h-4 text-rose-400" />
+              </div>
+            )}
+            <div className="flex-1 min-w-[200px] pr-1">
+              <div className="text-sm font-bold text-white">{toast.message}</div>
+              {toast.subtext && <div className="text-xs text-slate-300 mt-0.5 leading-snug">{toast.subtext}</div>}
+            </div>
+            <button
+              onClick={() => setToast(null)}
+              className="text-slate-400 hover:text-white p-1 rounded-md hover:bg-slate-800 transition-colors ml-2"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Decorative ambient background glows */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
         <div className="absolute -top-40 -left-40 w-96 h-96 bg-blue-600/15 rounded-full blur-3xl"></div>
@@ -701,7 +759,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     setIsForgotMode(false);
                     setForgotError(null);
                     setForgotSuccess(null);
-                    setForgotResetUrl(null);
                   }}
                   className="text-xs font-semibold text-slate-400 hover:text-white flex items-center gap-1.5 transition-colors"
                 >
@@ -715,75 +772,92 @@ export const LoginView: React.FC<LoginViewProps> = ({
               </div>
 
               {forgotError && (
-                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-red-950/70 border border-red-800/80 text-red-200 text-xs leading-relaxed">
-                  <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-950/70 border border-rose-800/80 text-rose-200 text-xs leading-relaxed">
+                  <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
                   <div>{forgotError}</div>
                 </div>
               )}
 
-              {forgotSuccess && (
-                <div className="space-y-3">
-                  <div className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-950/70 border border-emerald-800/80 text-emerald-200 text-xs leading-relaxed">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                    <div>{forgotSuccess}</div>
+              {forgotSuccess ? (
+                <div className="space-y-4 py-2">
+                  <div className="p-4 rounded-xl bg-emerald-950/70 border border-emerald-800/80 text-white space-y-2.5">
+                    <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
+                      <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
+                      <span>Password Reset Link Sent!</span>
+                    </div>
+                    <p className="text-xs text-slate-200 leading-relaxed">
+                      {forgotSuccess}
+                    </p>
+                    <div className="p-2.5 rounded-lg bg-emerald-900/40 border border-emerald-700/50 text-[11px] text-emerald-200 flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0"></span>
+                      <span>Please open your email inbox (and check your spam/junk folder) and click the link to reset your password.</span>
+                    </div>
                   </div>
-                  {forgotResetUrl && (
-                    <div className="p-3 rounded-xl bg-blue-950/60 border border-blue-800/70 text-blue-200 text-xs space-y-2">
-                      <div className="font-semibold text-white flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
-                        <span>Preview / Test Link:</span>
+
+                  <div className="flex flex-col gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsForgotMode(false);
+                        setForgotError(null);
+                        setForgotSuccess(null);
+                      }}
+                      className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>Return to Login</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotSuccess(null);
+                        setForgotError(null);
+                      }}
+                      className="w-full py-2 px-3 rounded-lg text-xs text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition-colors text-center"
+                    >
+                      Resend link or use another email
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSendResetLink} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                      Enter your registered email address or username
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                        <Mail className="w-4 h-4" />
                       </div>
-                      <p className="text-[11px] text-blue-300">
-                        Since SMTP credentials are not yet configured in environment, you can test directly:
-                      </p>
-                      <a
-                        href={forgotResetUrl}
-                        className="inline-block w-full text-center py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition-colors shadow-sm"
-                      >
-                        Open Password Reset Page &rarr;
-                      </a>
+                      <input
+                        type="text"
+                        value={forgotEmail}
+                        onChange={(e) => setForgotEmail(e.target.value)}
+                        placeholder="e.g. webwraptechnology@gmail.com or admin"
+                        disabled={forgotLoading}
+                        autoFocus
+                        required
+                        className="w-full pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+                      />
                     </div>
-                  )}
-                </div>
-              )}
-
-              <form onSubmit={handleSendResetLink} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Enter your registered email address
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                      <Mail className="w-4 h-4" />
-                    </div>
-                    <input
-                      type="email"
-                      value={forgotEmail}
-                      onChange={(e) => setForgotEmail(e.target.value)}
-                      placeholder="e.g. name@example.com"
-                      disabled={forgotLoading}
-                      autoFocus
-                      required
-                      className="w-full pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                    />
+                    <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+                      We will send a secure password reset link to your email address. The link is valid for 15 minutes.
+                    </p>
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-                    We will send a secure password reset link to your email inbox. The link is valid for 15 minutes.
-                  </p>
-                </div>
 
-                <button
-                  type="submit"
-                  disabled={forgotLoading}
-                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
-                >
-                  {forgotLoading ? (
-                    <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-                  ) : (
-                    <span>Send Reset Link</span>
-                  )}
-                </button>
-              </form>
+                  <button
+                    type="submit"
+                    disabled={forgotLoading}
+                    className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
+                  >
+                    {forgotLoading ? (
+                      <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+                    ) : (
+                      <span>Send Reset Link</span>
+                    )}
+                  </button>
+                </form>
+              )}
             </div>
           )}
         </div>

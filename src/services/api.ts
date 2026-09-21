@@ -4299,7 +4299,8 @@ class SchoolApiService {
       minDistanceKm: Number(slabData.minDistanceKm) || 0,
       maxDistanceKm: Number(slabData.maxDistanceKm) || 1,
       monthlyFee: Number(slabData.monthlyFee) || 500,
-      active: slabData.active !== false,
+      active: slabData.active !== false && slabData.isActive !== false,
+      isActive: slabData.active !== false && slabData.isActive !== false,
       description: slabData.description || '',
       ...slabData,
     };
@@ -4311,6 +4312,14 @@ class SchoolApiService {
     }
     await this.updateTransportSlabs(slabs);
     return updatedSlab;
+  }
+
+  public async updateTransportSlab(id: string, updates: Partial<TransportSlab>): Promise<TransportSlab> {
+    return this.saveTransportSlab({ id, ...updates });
+  }
+
+  public async addTransportSlab(slabData: Partial<TransportSlab>): Promise<TransportSlab> {
+    return this.saveTransportSlab(slabData);
   }
 
   public async deleteTransportSlab(id: string): Promise<boolean> {

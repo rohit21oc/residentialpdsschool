@@ -86,19 +86,46 @@ class EmailService {
     ) {
       return null;
     }
-    if (type === 'user' && !raw.includes('@')) {
-      return null;
+    if (type === 'user') {
+      if (!raw.includes('@')) return null;
+      return raw;
+    }
+    if (type === 'pass') {
+      // Remove any internal spaces in case a 16-char Google App Password was pasted with spaces
+      return raw.replace(/\s+/g, '');
     }
     return raw;
   }
 
   private initTransporter() {
-    const rawUser = process.env.GMAIL_USER || process.env.SMTP_USER;
-    const rawPass = process.env.GMAIL_APP_PASSWORD || process.env.SMTP_PASS;
+    const rawUser =
+      process.env.GMAIL_USER ||
+      process.env.SMTP_USER ||
+      process.env.EMAIL_USER ||
+      process.env.MAIL_USERNAME ||
+      process.env.SENDER_EMAIL ||
+      process.env.SPRING_MAIL_USERNAME;
+    const rawPass =
+      process.env.GMAIL_APP_PASSWORD ||
+      process.env.SMTP_PASS ||
+      process.env.SMTP_PASSWORD ||
+      process.env.EMAIL_PASS ||
+      process.env.EMAIL_PASSWORD ||
+      process.env.MAIL_PASSWORD ||
+      process.env.SPRING_MAIL_PASSWORD;
+    const rawHost =
+      process.env.SMTP_HOST ||
+      process.env.MAIL_HOST ||
+      process.env.SPRING_MAIL_HOST;
+    const rawPort =
+      process.env.SMTP_PORT ||
+      process.env.MAIL_PORT ||
+      process.env.SPRING_MAIL_PORT;
+
     const gmailUser = this.cleanCredential(rawUser, 'user');
     const gmailPass = this.cleanCredential(rawPass, 'pass');
-    const smtpHost = this.cleanHost(process.env.SMTP_HOST);
-    const smtpPort = this.cleanPort(process.env.SMTP_PORT, smtpHost);
+    const smtpHost = this.cleanHost(rawHost);
+    const smtpPort = this.cleanPort(rawPort, smtpHost);
 
     this.currentUser = gmailUser;
     this.currentPass = gmailPass;
@@ -107,27 +134,32 @@ class EmailService {
 
     if (gmailUser && gmailPass) {
       try {
+        const isSslDirect = smtpPort === 465;
         this.transporter = nodemailer.createTransport({
           host: smtpHost,
           port: smtpPort,
-          secure: smtpPort === 465,
+          secure: isSslDirect,
           auth: {
             user: gmailUser,
             pass: gmailPass,
           },
           tls: {
             rejectUnauthorized: false,
+            minVersion: 'TLSv1.2',
           },
+          connectionTimeout: 15000,
+          greetingTimeout: 10000,
+          socketTimeout: 20000,
         });
         this.isConfigured = true;
-        console.log(`[EmailService] SMTP Transporter initialized successfully (${smtpHost}:${smtpPort}, user: ${gmailUser})`);
+        console.log(`[EmailService] SMTP Transporter configured (${smtpHost}:${smtpPort}, secure=${isSslDirect}, user=${gmailUser})`);
       } catch (err: any) {
         console.warn('[EmailService] Failed to initialize SMTP transporter:', err?.message);
         this.transporter = null;
         this.isConfigured = false;
       }
     } else {
-      console.log('[EmailService] GMAIL_USER / GMAIL_APP_PASSWORD not set or using placeholder. Running in simulated fallback mode.');
+      console.log('[EmailService] SMTP credentials not set or using placeholder. Running in simulated fallback mode.');
       this.transporter = null;
       this.isConfigured = false;
     }
@@ -147,23 +179,30 @@ class EmailService {
     const timestamp = new Date().toISOString();
     const fromAddress =
       process.env.EMAIL_FROM ||
-      (this.currentUser ? `"RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR" <${this.currentUser}>` : '"RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR" <no-reply@pradnyaschool.edu.in>');
+      (this.currentUser
+        ? `"RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR" <${this.currentUser}>`
+        : '"RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR" <no-reply@pradnyaschool.edu.in>');
 
     if (!this.isConfigured || !this.transporter) {
       // Re-check in case env vars were updated at runtime
       this.initTransporter();
     }
 
-    if (this.isConfigured && this.transporter) {
+    if (this.isConfigured && this.transporter && this.currentUser && this.currentPass) {
       try {
         const info = await this.transporter.sendMail({
           from: fromAddress,
           to: options.to,
           subject: options.subject,
           html: options.html,
-          text: options.text || options.html.replace(/<[^>]+>/g, ' ').trim(),
+          text: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+          headers: {
+            'X-Priority': '1',
+            'X-MSMail-Priority': 'High',
+            'Importance': 'high',
+          },
         });
-        console.log(`[EmailService] Email successfully sent to ${options.to} (Message ID: ${info.messageId})`);
+        console.log(`[EmailService] HTML email successfully delivered to ${options.to} (Message ID: ${info.messageId})`);
         return {
           success: true,
           messageId: info.messageId,
@@ -172,65 +211,74 @@ class EmailService {
       } catch (error: any) {
         console.error(`[EmailService] Failed sending email to ${options.to}:`, error?.message || error);
 
-        // Failover recovery 1: If host failed with ENOTFOUND or socket error and was not smtp.gmail.com, retry once with standard smtp.gmail.com
-        const isDnsOrSocketError =
-          error?.code === 'ENOTFOUND' ||
-          error?.message?.includes('ENOTFOUND') ||
+        // Failover recovery: If port 587 had socket/handshake/timeout error, attempt direct SSL on 465 (or vice-versa)
+        const isSocketOrTimeoutError =
+          error?.code === 'ETIMEDOUT' ||
           error?.code === 'ECONNREFUSED' ||
-          error?.code === 'ETIMEDOUT';
+          error?.code === 'ENOTFOUND' ||
+          error?.code === 'ESOCKET' ||
+          error?.message?.includes('timeout') ||
+          error?.message?.includes('socket') ||
+          error?.message?.includes('greeting');
 
-        if (isDnsOrSocketError && this.currentHost !== 'smtp.gmail.com' && this.currentUser && this.currentPass) {
-          console.warn(`[EmailService] Retrying send to ${options.to} with standard smtp.gmail.com:587...`);
+        if (isSocketOrTimeoutError && this.currentHost.includes('gmail.com')) {
+          const fallbackPort = this.currentPort === 587 ? 465 : 587;
+          const fallbackSecure = fallbackPort === 465;
+          console.warn(`[EmailService] Retrying send to ${options.to} via failover port ${fallbackPort} (secure=${fallbackSecure})...`);
           try {
             const fallbackTransporter = nodemailer.createTransport({
               host: 'smtp.gmail.com',
-              port: 587,
-              secure: false,
+              port: fallbackPort,
+              secure: fallbackSecure,
               auth: {
                 user: this.currentUser,
                 pass: this.currentPass,
               },
-              tls: { rejectUnauthorized: false },
+              tls: {
+                rejectUnauthorized: false,
+                minVersion: 'TLSv1.2',
+              },
+              connectionTimeout: 15000,
+              greetingTimeout: 10000,
+              socketTimeout: 20000,
             });
             const fallbackInfo = await fallbackTransporter.sendMail({
               from: fromAddress,
               to: options.to,
               subject: options.subject,
               html: options.html,
-              text: options.text || options.html.replace(/<[^>]+>/g, ' ').trim(),
+              text: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+              headers: {
+                'X-Priority': '1',
+                'X-MSMail-Priority': 'High',
+                'Importance': 'high',
+              },
             });
-            console.log(`[EmailService] Email successfully sent via fallback smtp.gmail.com (Message ID: ${fallbackInfo.messageId})`);
+            console.log(`[EmailService] Email successfully delivered via failover port ${fallbackPort} (Message ID: ${fallbackInfo.messageId})`);
             this.transporter = fallbackTransporter;
-            this.currentHost = 'smtp.gmail.com';
-            this.currentPort = 587;
+            this.currentPort = fallbackPort;
             return {
               success: true,
               messageId: fallbackInfo.messageId,
               timestamp,
             };
           } catch (retryErr: any) {
-            console.error('[EmailService] Fallback to smtp.gmail.com also failed:', retryErr?.message || retryErr);
+            console.error(`[EmailService] Failover delivery to port ${fallbackPort} also failed:`, retryErr?.message || retryErr);
           }
         }
 
-        // Automatic fallback: In sandbox, containers, or environments where SMTP network ports (587/465) are blocked by outbound firewall policies,
-        // do not fail with a cryptic socket crash! Log the email and return simulated success so the password reset link is delivered to the user.
-        console.warn(`[EmailService] Falling back to simulated delivery for ${options.to} due to network/SMTP delivery error.`);
+        // Return clear, actionable error rather than hiding the failure
         return {
-          success: true,
-          messageId: `simulated-fallback-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-          mocked: true,
+          success: false,
+          error: `SMTP delivery failed: ${error?.message || 'Unable to deliver message'}`,
           timestamp,
         };
       }
     }
 
-    // If SMTP credentials are not configured in environment, run in simulated fallback mode
-    console.log(`[EmailService] [SIMULATED FALLBACK] Email simulated for ${options.to}`);
+    // If SMTP credentials are not configured in environment, run in simulated mode
+    console.log(`[EmailService] [SIMULATED] Email simulated for ${options.to}`);
     console.log(`[EmailService] Subject: ${options.subject}`);
-    if (options.text) {
-      console.log(`[EmailService] Content snippet: ${options.text.substring(0, 160)}...`);
-    }
 
     return {
       success: true,
@@ -241,7 +289,8 @@ class EmailService {
   }
 
   /**
-   * Template: Password Reset Link Email (Required Official Format - NO OTP)
+   * Template: Password Reset Link Email (Strict HTML Email Specification)
+   * RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR
    */
   public async sendPasswordResetEmail(params: {
     to: string;
@@ -250,85 +299,119 @@ class EmailService {
     schoolName?: string;
     expiresInMinutes?: number;
   }): Promise<EmailDispatchResult> {
-    const { to, userName, resetUrl, schoolName = 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR', expiresInMinutes = 15 } = params;
+    const {
+      to,
+      userName,
+      resetUrl,
+      schoolName = 'RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR',
+      expiresInMinutes = 15,
+    } = params;
 
     const subject = `Password Reset Request - ${schoolName}`;
 
-    const html = `
-<!DOCTYPE html>
-<html>
+    const html = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>${subject}</title>
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b; }
-    .container { max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
-    .header { background: #1e3a8a; padding: 28px 24px; text-align: center; color: #ffffff; }
-    .header h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; }
-    .header p { margin: 6px 0 0 0; font-size: 13px; opacity: 0.92; font-weight: 500; }
-    .content { padding: 32px 28px; line-height: 1.6; font-size: 14px; color: #334155; }
-    .title-banner { font-size: 17px; font-weight: 700; color: #0f172a; margin-bottom: 16px; text-align: center; }
-    .greeting { font-size: 15px; font-weight: 600; color: #0f172a; margin-bottom: 14px; }
-    .cta-container { text-align: center; margin: 28px 0 24px 0; }
-    .cta-btn { display: inline-block; background-color: #2563eb; color: #ffffff !important; text-decoration: none; padding: 14px 36px; border-radius: 8px; font-weight: 700; font-size: 15px; letter-spacing: 0.5px; box-shadow: 0 2px 6px rgba(37,99,235,0.3); }
-    .link-fallback { background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; font-size: 12px; word-break: break-all; color: #475569; margin: 20px 0; }
-    .link-fallback a { color: #2563eb; text-decoration: underline; }
-    .notice-box { background: #f8fafc; border-left: 4px solid #3b82f6; padding: 14px 16px; border-radius: 0 8px 8px 0; font-size: 13px; margin: 20px 0; color: #334155; }
-    .footer { background: #f8fafc; padding: 20px 28px; font-size: 12px; color: #64748b; text-align: center; border-top: 1px solid #e2e8f0; line-height: 1.5; }
+  <style type="text/css">
+    body { margin: 0; padding: 0; background-color: #f1f5f9; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+    table { border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+    td { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+    a { color: #2563eb; }
   </style>
 </head>
-<body>
-  <div class="container">
-    <div class="header">
-      <h1>${schoolName}</h1>
-      <p>School Management Portal</p>
-    </div>
-    <div class="content">
-      <div class="title-banner">Password Reset Request</div>
-      <div class="greeting">Hello ${userName},</div>
-      <p>We received a request to reset your School Management Portal password.</p>
-      
-      <div class="cta-container">
-        <a href="${resetUrl}" class="cta-btn" target="_blank" rel="noopener noreferrer">RESET PASSWORD</a>
-      </div>
+<body style="margin: 0; padding: 24px 10px; background-color: #f1f5f9; color: #1e293b;">
+  <table border="0" cellpadding="0" cellspacing="0" width="100%" style="table-layout: fixed;">
+    <tr>
+      <td align="center">
+        <table border="0" cellpadding="0" cellspacing="0" width="100%" style="max-width: 600px; background-color: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 14px rgba(0,0,0,0.06);">
+          <!-- Header -->
+          <tr>
+            <td align="center" style="background-color: #1e3a8a; padding: 28px 24px; color: #ffffff;">
+              <h1 style="margin: 0; font-size: 19px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; color: #ffffff; line-height: 1.3;">${schoolName}</h1>
+              <p style="margin: 6px 0 0 0; font-size: 13px; color: #93c5fd; font-weight: 500;">School Management Portal</p>
+            </td>
+          </tr>
+          
+          <!-- Content Body -->
+          <tr>
+            <td style="padding: 32px 28px; color: #334155; font-size: 14px; line-height: 1.6;">
+              <h2 style="margin: 0 0 16px 0; font-size: 18px; font-weight: 700; color: #0f172a; text-align: center;">Password Reset Request</h2>
+              
+              <p style="margin: 0 0 14px 0; font-size: 15px; color: #0f172a; font-weight: 600;">Hello ${userName},</p>
+              
+              <p style="margin: 0 0 18px 0; color: #334155;">We received a request to reset your School Management Portal password.</p>
+              
+              <p style="margin: 0 0 20px 0; color: #334155; font-weight: 500;">Click the button below to create a new password:</p>
+              
+              <!-- CTA Button -->
+              <table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 26px 0 24px 0;">
+                <tr>
+                  <td align="center">
+                    <table border="0" cellpadding="0" cellspacing="0">
+                      <tr>
+                        <td align="center" style="border-radius: 8px; background-color: #2563eb;">
+                          <a href="${resetUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 14px 38px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 15px; font-weight: bold; color: #ffffff; text-decoration: none; border-radius: 8px; letter-spacing: 0.5px;">RESET PASSWORD</a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
 
-      <div class="notice-box">
-        This link should expire after a limited time (<strong>${expiresInMinutes} minutes</strong>) and can be used only once.
-      </div>
+              <!-- Fallback text link below button -->
+              <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 24px 0; font-size: 12px; color: #475569; word-break: break-all;">
+                <p style="margin: 0 0 6px 0; font-weight: 600; color: #1e293b;">If the button above does not work, copy and paste this link into your browser:</p>
+                <a href="${resetUrl}" target="_blank" rel="noopener noreferrer" style="color: #2563eb; text-decoration: underline; font-family: monospace;">${resetUrl}</a>
+              </div>
 
-      <p style="color: #64748b; font-size: 13px;">If you did not request this password reset, you can ignore this email.</p>
+              <!-- Reset link expiration & Single-use notice -->
+              <div style="background-color: #fefce8; border-left: 4px solid #eab308; padding: 14px 16px; border-radius: 0 8px 8px 0; margin: 22px 0; font-size: 13px; color: #854d0e;">
+                <p style="margin: 0 0 6px 0;"><strong>Reset link expiration time:</strong> 15–30 minutes (This link will expire in <strong>${expiresInMinutes} minutes</strong>).</p>
+                <p style="margin: 0;"><strong>Single-use reset token:</strong> This link can only be used once to set a new password.</p>
+              </div>
 
-      <div class="link-fallback">
-        If the button above does not work, copy and paste this link into your browser:<br>
-        <a href="${resetUrl}" target="_blank" rel="noopener noreferrer">${resetUrl}</a>
-      </div>
-    </div>
-    <div class="footer">
-      &copy; ${new Date().getFullYear()} ${schoolName}. All rights reserved.<br>
-      Automated School Security Notification &bull; Do not reply to this email.
-    </div>
-  </div>
+              <!-- Security warning -->
+              <p style="margin: 20px 0 0 0; font-size: 13px; color: #64748b; line-height: 1.5;">
+                <strong>Security Warning:</strong> If you did not request this reset, ignore this email. Your password will remain unchanged and your account is completely secure.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td align="center" style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 22px 28px; font-size: 12px; color: #64748b; line-height: 1.6;">
+              &copy; ${new Date().getFullYear()} <strong>${schoolName}</strong>. All rights reserved.<br />
+              Official School Management Portal &bull; Automated Security Notification &bull; Do not reply to this email.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
-</html>
-    `;
+</html>`.trim();
 
     const text = `
 ${schoolName}
-School Management Portal
-
 Password Reset Request
 
 Hello ${userName},
 
 We received a request to reset your School Management Portal password.
 
-Reset Password Link:
+Click the button or link below to create a new password:
 ${resetUrl}
 
-This link should expire after a limited time (${expiresInMinutes} minutes) and can be used only once.
+Reset link expiration time: 15–30 minutes (Valid for ${expiresInMinutes} minutes)
+Single-use reset token: This link can only be used once.
 
-If you did not request this password reset, you can ignore this email.
+Security Warning: If you did not request this reset, ignore this email.
+
+${schoolName}
+School Management Portal
     `.trim();
 
     return this.sendEmail({

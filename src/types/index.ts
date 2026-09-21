@@ -565,7 +565,9 @@ export interface TransportSlab {
   monthlyFee: number;
   monthlyAmount?: number;
   active?: boolean;
+  isActive?: boolean;
   description?: string;
+  academicSession?: string;
 }
 
 export interface FeeLedgerBreakdownItem {

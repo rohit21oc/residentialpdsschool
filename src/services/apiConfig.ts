@@ -69,7 +69,12 @@ export function getApiBaseUrl(): string {
     return normalizeUrl(savedUrl);
   }
 
-  // 2. Global runtime variable injected by server or deployment script
+  // 2. Exact Render production deployment match
+  if (window.location.hostname.includes('residentialpdspublicschool.onrender.com')) {
+    return 'https://residentialpdsschool.onrender.com';
+  }
+
+  // 3. Global runtime variable injected by server or deployment script
   if (window.__PDS_API_URL__) {
     return normalizeUrl(window.__PDS_API_URL__);
   }

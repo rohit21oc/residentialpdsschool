@@ -614,12 +614,13 @@ class AuthService {
 
   public async forgotPassword(
     email: string
-  ): Promise<{ success: boolean; message: string; resetUrl?: string; mocked?: boolean; error?: string }> {
+  ): Promise<{ success: boolean; message: string; targetEmail?: string; resetUrl?: string; mocked?: boolean; error?: string }> {
     try {
+      const frontendUrl = typeof window !== 'undefined' ? window.location.origin : '';
       const res = await fetch(getApiUrl('/api/auth/forgot-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, frontendUrl }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -628,6 +629,7 @@ class AuthService {
       return {
         success: true,
         message: data.message || 'Password reset link sent to your registered email address.',
+        targetEmail: data.targetEmail,
         resetUrl: data.resetUrl,
         mocked: data.mocked,
       };
