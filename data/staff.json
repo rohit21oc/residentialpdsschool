@@ -27,7 +27,11 @@
     "accountStatus": "ACTIVE",
     "_id": "6ab0db6800f731b3cd5ff3dc",
     "failedLoginAttempts": 0,
-    "lastLoginAt": "2026-09-21T07:23:29.857Z"
+    "lastLoginAt": "2026-09-21T07:23:29.857Z",
+    "passwordResetToken": "eaa2fb00a032cbfe7f28180d05682da88e1eb2b439496a204bc12aa3f58d8c69",
+    "passwordResetTokenHash": "eaa2fb00a032cbfe7f28180d05682da88e1eb2b439496a204bc12aa3f58d8c69",
+    "passwordResetExpires": 1789990694467,
+    "passwordResetEmail": "rakesh.sharma.test@gmail.com"
   },
   {
     "name": "Sunita Verma",

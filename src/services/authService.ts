@@ -619,6 +619,10 @@ class AuthService {
     message: string;
     targetEmail?: string;
     error?: string;
+    resetToken?: string;
+    resetUrl?: string;
+    emailSent?: boolean;
+    warning?: string;
   }> {
     try {
       const frontendUrl = typeof window !== 'undefined' ? window.location.origin : '';
@@ -632,19 +636,23 @@ class AuthService {
         return {
           success: false,
           message: '',
-          error: data.error || 'Unable to send the reset email. Please try again later.',
+          error: data.error || 'Password reset request failed. Please check your account details and try again.',
         };
       }
       return {
         success: true,
         message: data.message || 'Password reset link sent to your registered email address.',
         targetEmail: data.targetEmail,
+        resetToken: data.resetToken,
+        resetUrl: data.resetUrl,
+        emailSent: data.emailSent,
+        warning: data.warning,
       };
     } catch {
       return {
         success: false,
         message: '',
-        error: 'Unable to send the reset email. Please try again later.',
+        error: 'Unable to connect to the server. Please check your network connection and try again.',
       };
     }
   }

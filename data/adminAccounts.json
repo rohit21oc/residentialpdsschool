@@ -11,10 +11,10 @@
     "lastLoginAt": "2026-09-20T06:50:05.985Z",
     "passwordHash": "$2b$10$jX05QkqW0UOKFceUJubhKu3818qd1ORnDrEOM77AssUsoNuMcyBjK",
     "failedLoginAttempts": 0,
-    "passwordResetToken": "afa67ce039a15b2fbc2ace8015057a87614bb389328749b37c4de8848f23f191",
-    "passwordResetTokenHash": "afa67ce039a15b2fbc2ace8015057a87614bb389328749b37c4de8848f23f191",
-    "passwordResetExpires": 1789985300927,
-    "passwordResetEmail": "webwraptechnology@gmail.com"
+    "passwordResetToken": "b6404f87e3a0c781783e4aeda71a08c1f04db79ee8735f4ae533fe93994d2f34",
+    "passwordResetTokenHash": "b6404f87e3a0c781783e4aeda71a08c1f04db79ee8735f4ae533fe93994d2f34",
+    "passwordResetExpires": 1789990824583,
+    "passwordResetEmail": "dscet310521205043@gmail.com"
   },
   {
     "id": "admin-2",

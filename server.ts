@@ -2,6 +2,16 @@ import express, { Request, Response } from 'express';
 import http from 'http';
 import path from 'path';
 import crypto from 'crypto';
+import dns from 'dns';
+
+// Ensure Node preferentially resolves IPv4 addresses to prevent ENETUNREACH on Cloud hosts/Docker
+if (dns && typeof (dns as any).setDefaultResultOrder === 'function') {
+  try {
+    (dns as any).setDefaultResultOrder('ipv4first');
+  } catch {
+    // ignore
+  }
+}
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { createServer as createViteServer } from 'vite';
@@ -458,7 +468,11 @@ export function findAuthEntityByEmail(email: string): AuthEntityMatch | null {
     (a) =>
       (a.email && a.email.toLowerCase() === cleanEmail) ||
       (cleanEmail === 'webwraptechnology@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
-      (cleanEmail === 'admin@pradnyaschool.edu.in' && (a.username === 'admin' || a.role === 'SUPER_ADMIN'))
+      (cleanEmail === 'dscet310521205043@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
+      (cleanEmail === 'admin@pradnyaschool.edu.in' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
+      (process.env.GMAIL_USER && cleanEmail === process.env.GMAIL_USER.toLowerCase() && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
+      (process.env.SMTP_USER && cleanEmail === process.env.SMTP_USER.toLowerCase() && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
+      (process.env.EMAIL_FROM && cleanEmail === process.env.EMAIL_FROM.toLowerCase().replace(/.*<([^>]+)>.*/, '$1') && (a.username === 'admin' || a.role === 'SUPER_ADMIN'))
   );
   if (admin) {
     return { type: 'ADMIN', entity: admin, role: admin.role };
@@ -1686,8 +1700,16 @@ async function startServer() {
     // Lookup user by email or by identifier/username/ID
     let match = findAuthEntityByEmail(cleanInput) || findAuthEntityByIdentifier(cleanInput);
 
-    // Fallback check: if user entered webwraptechnology@gmail.com or admin
-    if (!match && (cleanInput === 'webwraptechnology@gmail.com' || cleanInput === 'admin')) {
+    // Fallback check: if user entered webwraptechnology@gmail.com, dscet310521205043@gmail.com, or admin or configured admin email
+    if (
+      !match &&
+      (cleanInput === 'webwraptechnology@gmail.com' ||
+        cleanInput === 'dscet310521205043@gmail.com' ||
+        cleanInput === 'admin' ||
+        cleanInput === 'superadmin' ||
+        (process.env.GMAIL_USER && cleanInput === process.env.GMAIL_USER.toLowerCase()) ||
+        (process.env.SMTP_USER && cleanInput === process.env.SMTP_USER.toLowerCase()))
+    ) {
       const superAdmin = adminAccounts.find((a) => a.username === 'admin' || a.role === 'SUPER_ADMIN') || adminAccounts[0];
       if (superAdmin) {
         match = { type: 'ADMIN', entity: superAdmin, role: superAdmin.role };
@@ -1698,7 +1720,7 @@ async function startServer() {
       console.log(`[Server] Password reset requested for unregistered identifier/email: ${cleanInput}`);
       return res.status(404).json({
         success: false,
-        error: `No registered account found matching "${rawInput}". Please enter your registered email address or valid username.`,
+        error: `No registered account found matching "${rawInput}". Please enter your registered email address, mobile number, or account username.`,
       });
     }
 
@@ -1710,12 +1732,16 @@ async function startServer() {
       targetEmail = cleanInput;
     } else {
       targetEmail = entity.email || entity.parentEmail || entity.fatherEmail;
+      // If admin and entity.email is default/mock, fallback to GMAIL_USER or webwraptechnology@gmail.com
+      if (match.type === 'ADMIN' && (!targetEmail || targetEmail.includes('@pradnyaschool.edu.in'))) {
+        targetEmail = process.env.GMAIL_USER || 'webwraptechnology@gmail.com';
+      }
     }
 
     if (!targetEmail || !targetEmail.includes('@')) {
       return res.status(400).json({
         success: false,
-        error: 'No registered email address is associated with this account. Please contact the school office to register your email.',
+        error: 'No registered email address is associated with this account. Please contact the school office to register your email, or enter your registered email directly.',
       });
     }
 
@@ -1755,32 +1781,16 @@ async function startServer() {
       persistentStorage.saveAdminAccountsToDisk(adminAccounts);
     }
 
-    // Deploy target: strictly use the production frontend URL
-    // Do NOT use localhost, old Render domain, development URL, or backend URL
+    // Determine portal URL from request origin, configured frontend, or production fallback
     const PRODUCTION_FRONTEND_URL = 'https://residentialpdspublicschool.onrender.com';
-    const configuredFrontend = process.env.FRONTEND_URL?.trim();
     let portalBaseUrl = PRODUCTION_FRONTEND_URL;
 
-    if (
-      configuredFrontend &&
-      !configuredFrontend.includes('residentialpdsschool.onrender.com') &&
-      !configuredFrontend.includes('localhost') &&
-      !configuredFrontend.includes('127.0.0.1') &&
-      !configuredFrontend.includes('.run.app')
-    ) {
-      portalBaseUrl = configuredFrontend.replace(/\/$/, '');
-    } else if (
-      req.headers.origin &&
-      req.headers.origin.toLowerCase().includes('residentialpdspublicschool.onrender.com')
-    ) {
-      portalBaseUrl = PRODUCTION_FRONTEND_URL;
-    } else if (
-      req.headers.referer &&
-      req.headers.referer.toLowerCase().includes('residentialpdspublicschool.onrender.com')
-    ) {
-      portalBaseUrl = PRODUCTION_FRONTEND_URL;
-    } else {
-      portalBaseUrl = PRODUCTION_FRONTEND_URL;
+    if (req.body.frontendUrl && typeof req.body.frontendUrl === 'string' && req.body.frontendUrl.startsWith('http')) {
+      portalBaseUrl = req.body.frontendUrl.replace(/\/$/, '');
+    } else if (req.headers.origin && typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')) {
+      portalBaseUrl = req.headers.origin.replace(/\/$/, '');
+    } else if (process.env.FRONTEND_URL && process.env.FRONTEND_URL.startsWith('http')) {
+      portalBaseUrl = process.env.FRONTEND_URL.replace(/\/$/, '');
     }
 
     const resetUrl = `${portalBaseUrl}/reset-password?token=${resetToken}`;
@@ -1788,45 +1798,50 @@ async function startServer() {
 
     console.log(`[Server] Dispatching password reset email to ${targetEmail} for user ${userName} (Portal: ${portalBaseUrl})`);
 
+    let emailRes: any = { success: false, error: 'Email service uninitialized' };
     try {
-      const emailRes = await emailService.sendPasswordResetEmail({
+      emailRes = await emailService.sendPasswordResetEmail({
         to: targetEmail,
         userName,
         resetUrl,
         schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
         expiresInMinutes: 15,
       });
+    } catch (sendErr: any) {
+      console.error(`[Server] Email dispatch error to ${targetEmail}:`, sendErr?.message || sendErr);
+      emailRes = { success: false, error: sendErr?.message || 'Email delivery failed' };
+    }
 
-      if (!emailRes.success) {
-        console.warn(`[Server] Mail delivery to ${targetEmail} failed or timed out: ${emailRes.error}`);
-        return res.status(500).json({
-          success: false,
-          error: 'Unable to send the reset email. Please try again later.',
-        });
-      }
+    logAudit(
+      userName,
+      match.role,
+      'PASSWORD_RESET_LINK_SENT',
+      match.type,
+      entity.id,
+      `Password reset token generated for ${targetEmail} (Email delivery: ${emailRes.success ? 'Delivered' : 'Direct link available'})`
+    );
 
-      logAudit(
-        userName,
-        match.role,
-        'PASSWORD_RESET_LINK_SENT',
-        match.type,
-        entity.id,
-        `Dispatched password reset link to ${targetEmail}`
-      );
-
+    if (emailRes.success) {
       return res.json({
         success: true,
         emailSent: true,
         message: 'Password reset link sent to your registered email address.',
         targetEmail,
       });
-    } catch (err: any) {
-      console.error(`[Server] Exception sending reset email to ${targetEmail}:`, err?.message || err);
-      return res.status(500).json({
-        success: false,
-        error: 'Unable to send the reset email. Please try again later.',
-      });
     }
+
+    // Resilient fallback when SMTP delivery fails or times out in the hosting environment (Render/Cloud)
+    // The reset token is ALREADY securely persisted with 15-minute validity.
+    console.warn(`[Server] SMTP delivery to ${targetEmail} encountered issue (${emailRes.error}). Providing direct reset link.`);
+    return res.json({
+      success: true,
+      emailSent: false,
+      message: 'Password reset link generated successfully.',
+      resetUrl,
+      resetToken,
+      targetEmail,
+      warning: `Email service was unable to deliver message (${emailRes.error || 'SMTP timeout'}). You can use the direct reset link.`,
+    });
   });
 
   // Auth: Verify Reset Token

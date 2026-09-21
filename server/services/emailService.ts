@@ -1,4 +1,14 @@
 import nodemailer, { type Transporter } from 'nodemailer';
+import dns from 'dns';
+
+// Ensure Node preferentially resolves IPv4 addresses to prevent ENETUNREACH on Cloud hosts/Docker
+if (dns && typeof (dns as any).setDefaultResultOrder === 'function') {
+  try {
+    (dns as any).setDefaultResultOrder('ipv4first');
+  } catch {
+    // ignore
+  }
+}
 
 export interface EmailSendOptions {
   to: string;
@@ -59,6 +69,11 @@ class EmailService {
     const raw = (port || '').trim();
     const parsed = parseInt(raw, 10);
     if (!isNaN(parsed) && parsed > 0 && parsed <= 65535) {
+      // If host is Gmail, port 465 (Direct SSL) with family: 4 connects in <800ms
+      // and avoids IPv6 ENETUNREACH / STARTTLS handshake failures on cloud hosts (Render/Cloud Run)
+      if (host.includes('gmail.com') && (parsed === 587 || parsed === 25)) {
+        return 465;
+      }
       return parsed;
     }
     // Port 465 (Direct SSL) connects dramatically faster than 587 (which requires multiple STARTTLS roundtrips)
@@ -140,6 +155,7 @@ class EmailService {
           host: smtpHost,
           port: smtpPort,
           secure: isSslDirect,
+          family: 4, // CRITICAL: Forces IPv4 resolution to prevent ENETUNREACH on Cloud hosts/Docker
           pool: true,
           maxConnections: 5,
           maxMessages: 100,
@@ -153,10 +169,10 @@ class EmailService {
             rejectUnauthorized: false,
             minVersion: 'TLSv1.2',
           },
-          connectionTimeout: 3500,
-          greetingTimeout: 2500,
-          socketTimeout: 4000,
-        });
+          connectionTimeout: 15000,
+          greetingTimeout: 10000,
+          socketTimeout: 15000,
+        } as any);
         this.isConfigured = true;
         console.log(`[EmailService] SMTP Transporter configured (${smtpHost}:${smtpPort}, secure=${isSslDirect}, pool=true, user=${gmailUser})`);
         // Pre-warm the pool in background so user requests don't wait for TLS handshake
@@ -223,27 +239,30 @@ class EmailService {
       } catch (error: any) {
         console.error(`[EmailService] Failed sending email to ${options.to}:`, error?.message || error);
 
-        // Failover recovery: If port 587 had socket/handshake/timeout error, attempt direct SSL on 465 (or vice-versa)
+        // Failover recovery: If port 465 had socket/handshake/timeout error, attempt 587 (or vice-versa)
         const isSocketOrTimeoutError =
           error?.code === 'ETIMEDOUT' ||
           error?.code === 'ECONNREFUSED' ||
           error?.code === 'ENOTFOUND' ||
+          error?.code === 'ENETUNREACH' ||
+          error?.code === 'EHOSTUNREACH' ||
           error?.code === 'ESOCKET' ||
           error?.message?.includes('timeout') ||
           error?.message?.includes('socket') ||
-          error?.message?.includes('greeting');
+          error?.message?.includes('greeting') ||
+          error?.message?.includes('UNREACH');
 
         if (isSocketOrTimeoutError && this.currentHost.includes('gmail.com')) {
-          const fallbackPort = this.currentPort === 587 ? 465 : 587;
+          const fallbackPort = this.currentPort === 465 ? 587 : 465;
           const fallbackSecure = fallbackPort === 465;
-          console.warn(`[EmailService] Retrying send to ${options.to} via failover port ${fallbackPort} (secure=${fallbackSecure})...`);
+          console.warn(`[EmailService] Retrying send to ${options.to} via failover port ${fallbackPort} (secure=${fallbackSecure}, family=4)...`);
           try {
             const fallbackTransporter = nodemailer.createTransport({
               host: 'smtp.gmail.com',
               port: fallbackPort,
               secure: fallbackSecure,
-              pool: true,
-              maxConnections: 3,
+              family: 4, // CRITICAL: IPv4 resolution
+              pool: false,
               auth: {
                 user: this.currentUser,
                 pass: this.currentPass,
@@ -252,10 +271,10 @@ class EmailService {
                 rejectUnauthorized: false,
                 minVersion: 'TLSv1.2',
               },
-              connectionTimeout: 3500,
-              greetingTimeout: 2500,
-              socketTimeout: 4000,
-            });
+              connectionTimeout: 15000,
+              greetingTimeout: 10000,
+              socketTimeout: 15000,
+            } as any);
             const fallbackInfo = await fallbackTransporter.sendMail({
               from: fromAddress,
               to: options.to,

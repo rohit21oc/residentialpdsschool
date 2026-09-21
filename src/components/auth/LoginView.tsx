@@ -2,9 +2,12 @@ import React, { useState, useEffect } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   BookOpen,
   Calendar,
+  Check,
   CheckCircle2,
+  Copy,
   Eye,
   EyeOff,
   GraduationCap,
@@ -76,6 +79,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
+  const [forgotSuccess, setForgotSuccess] = useState<{
+    message: string;
+    targetEmail?: string;
+    resetUrl?: string;
+    resetToken?: string;
+    emailSent?: boolean;
+    warning?: string;
+  } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   // Toast notification state
   const [toast, setToast] = useState<{
@@ -214,7 +226,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     e.preventDefault();
     const cleanInput = forgotEmail.trim();
     if (!cleanInput) {
-      const msg = 'Please enter your registered email address or username.';
+      const msg = 'Please enter your registered email address, username, or ID.';
       setForgotError(msg);
       showToast(msg, 'error');
       return;
@@ -222,21 +234,40 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
     setForgotLoading(true);
     setForgotError(null);
+    setForgotSuccess(null);
 
     try {
       const res = await authService.forgotPassword(cleanInput);
       if (res.success) {
-        setIsForgotMode(false);
-        setForgotEmail('');
-        setForgotError(null);
-        showToast('Password reset link sent to your registered email address.', 'success');
+        setForgotSuccess({
+          message: res.message,
+          targetEmail: res.targetEmail,
+          resetUrl: res.resetUrl,
+          resetToken: res.resetToken,
+          emailSent: res.emailSent,
+          warning: res.warning,
+        });
+
+        if (res.emailSent !== false) {
+          showToast(
+            `Password reset link sent to ${res.targetEmail || 'your email'}.`,
+            'success',
+            'Please check your inbox and spam folder.'
+          );
+        } else {
+          showToast(
+            'Reset link generated successfully.',
+            'info',
+            'You can proceed directly to reset your password.'
+          );
+        }
       } else {
-        const errorMsg = 'Unable to send the reset email. Please try again later.';
+        const errorMsg = res.error || 'Unable to process your password reset request. Please try again.';
         setForgotError(errorMsg);
         showToast(errorMsg, 'error');
       }
-    } catch {
-      const errorMsg = 'Unable to send the reset email. Please try again later.';
+    } catch (err: any) {
+      const errorMsg = err?.message || 'Unable to connect to the authentication server. Please check your network and try again.';
       setForgotError(errorMsg);
       showToast(errorMsg, 'error');
     } finally {
@@ -751,6 +782,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   onClick={() => {
                     setIsForgotMode(false);
                     setForgotError(null);
+                    setForgotSuccess(null);
                   }}
                   className="text-xs font-semibold text-slate-400 hover:text-white flex items-center gap-1.5 transition-colors"
                 >
@@ -763,56 +795,140 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </span>
               </div>
 
-              {forgotError && (
-                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-950/70 border border-rose-800/80 text-rose-200 text-xs leading-relaxed">
-                  <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
-                  <div>{forgotError}</div>
-                </div>
-              )}
-
-              <form onSubmit={handleSendResetLink} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                    Enter your registered email address or username
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                      <Mail className="w-4 h-4" />
+              {forgotSuccess ? (
+                /* --- SUCCESS STATE WITH DIRECT ACTION --- */
+                <div className="space-y-4 animate-in fade-in zoom-in-95 duration-200">
+                  <div className="p-4 rounded-xl bg-emerald-950/50 border border-emerald-800/80 text-center space-y-2">
+                    <div className="w-12 h-12 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto shadow-inner">
+                      <CheckCircle2 className="w-6 h-6" />
                     </div>
-                    <input
-                      type="text"
-                      value={forgotEmail}
-                      onChange={(e) => setForgotEmail(e.target.value)}
-                      placeholder="e.g. webwraptechnology@gmail.com or admin"
-                      disabled={forgotLoading}
-                      autoFocus
-                      required
-                      className="w-full pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                    />
+                    <h4 className="text-sm font-bold text-white">Reset Link Ready</h4>
+                    <p className="text-xs text-emerald-200 leading-relaxed">
+                      {forgotSuccess.emailSent !== false
+                        ? `A secure password reset link has been dispatched to ${forgotSuccess.targetEmail || 'your registered email address'}.`
+                        : `Password reset link generated for ${forgotSuccess.targetEmail || 'your account'}.`}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      The link is cryptographically signed and expires in 15 minutes.
+                    </p>
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-                    We will send a secure password reset link to your email address. The link is valid for 15 minutes.
-                  </p>
-                </div>
 
-                <button
-                  type="submit"
-                  disabled={forgotLoading}
-                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-75 disabled:cursor-not-allowed text-white font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
-                >
-                  {forgotLoading ? (
-                    <>
-                      <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-                      <span>Sending Reset Link...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Mail className="w-4 h-4" />
-                      <span>Send Reset Link</span>
-                    </>
+                  {/* Immediate Action: Proceed to Reset Password directly if token available */}
+                  {forgotSuccess.resetToken && onOpenResetToken && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenResetToken(forgotSuccess.resetToken!)}
+                      className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.99] text-white font-bold text-sm shadow-lg shadow-emerald-900/40 flex items-center justify-center gap-2 transition-all"
+                    >
+                      <KeyRound className="w-4 h-4" />
+                      <span>Proceed to Reset Password Now</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
                   )}
-                </button>
-              </form>
+
+                  {/* Copy Link fallback */}
+                  {forgotSuccess.resetUrl && (
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (forgotSuccess.resetUrl) {
+                            navigator.clipboard.writeText(forgotSuccess.resetUrl);
+                            setCopiedLink(true);
+                            setTimeout(() => setCopiedLink(false), 3000);
+                          }
+                        }}
+                        className="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700/90 border border-slate-700 text-xs text-slate-300 hover:text-white flex items-center justify-center gap-2 transition-colors"
+                      >
+                        {copiedLink ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <span className="text-emerald-400 font-semibold">Reset Link Copied to Clipboard!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5 text-slate-400" />
+                            <span>Copy Direct Reset Link</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {forgotSuccess.warning && (
+                    <p className="text-[11px] text-amber-300/90 bg-amber-950/40 border border-amber-800/50 p-2.5 rounded-lg text-center leading-relaxed">
+                      {forgotSuccess.warning}
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsForgotMode(false);
+                      setForgotSuccess(null);
+                      setForgotError(null);
+                      setForgotEmail('');
+                    }}
+                    className="w-full py-2 px-4 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white font-medium text-xs transition-colors"
+                  >
+                    Return to Sign In
+                  </button>
+                </div>
+              ) : (
+                /* --- INPUT FORM --- */
+                <>
+                  {forgotError && (
+                    <div className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-950/70 border border-rose-800/80 text-rose-200 text-xs leading-relaxed">
+                      <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
+                      <div>{forgotError}</div>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleSendResetLink} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                        Enter your registered email, mobile number, or username
+                      </label>
+                      <div className="relative">
+                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                          <Mail className="w-4 h-4" />
+                        </div>
+                        <input
+                          type="text"
+                          value={forgotEmail}
+                          onChange={(e) => setForgotEmail(e.target.value)}
+                          placeholder="e.g. webwraptechnology@gmail.com, admin, or mobile"
+                          disabled={forgotLoading}
+                          autoFocus
+                          required
+                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+                        We will find your account and send an instant password reset link. The link remains valid for 15 minutes.
+                      </p>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={forgotLoading}
+                      className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-75 disabled:cursor-not-allowed text-white font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
+                    >
+                      {forgotLoading ? (
+                        <>
+                          <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+                          <span>Generating Reset Link...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mail className="w-4 h-4" />
+                          <span>Send Reset Link</span>
+                        </>
+                      )}
+                    </button>
+                  </form>
+                </>
+              )}
             </div>
           )}
         </div>
