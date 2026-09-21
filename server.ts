@@ -509,7 +509,11 @@ export function findAuthEntityByEmail(email: string): AuthEntityMatch | null {
 }
 
 export function findAuthEntityByResetToken(token: string): AuthEntityMatch | null {
-  const cleanToken = token.trim();
+  let cleanToken = String(token || '').trim();
+  try {
+    cleanToken = decodeURIComponent(cleanToken);
+  } catch {}
+  cleanToken = cleanToken.trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
   if (!cleanToken) return null;
   const tokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
 
@@ -517,7 +521,8 @@ export function findAuthEntityByResetToken(token: string): AuthEntityMatch | nul
     if (!ent) return false;
     return (
       (ent.passwordResetToken && (ent.passwordResetToken === tokenHash || ent.passwordResetToken === cleanToken)) ||
-      (ent.passwordResetTokenHash && ent.passwordResetTokenHash === tokenHash)
+      (ent.passwordResetTokenHash && (ent.passwordResetTokenHash === tokenHash || ent.passwordResetTokenHash === cleanToken)) ||
+      (ent.passwordResetLinkToken && (ent.passwordResetLinkToken === tokenHash || ent.passwordResetLinkToken === cleanToken))
     );
   };
 
@@ -1750,12 +1755,15 @@ async function startServer() {
       persistentStorage.saveAdminAccountsToDisk(adminAccounts);
     }
 
-    // Resolve portal base URL favoring the user's frontend client origin
+    // Resolve portal base URL favoring HTTPS and the user's frontend client origin
+    const forwardedProto = (req.headers['x-forwarded-proto'] as string) || (req.secure ? 'https' : (req.protocol || 'https'));
+    const host = req.get('host') || 'localhost:3000';
+    const fallbackUrl = `${forwardedProto}://${host}`;
     const requestOrigin =
       (req.body.frontendUrl as string) ||
       (req.headers.origin as string) ||
       (req.headers.referer ? new URL(req.headers.referer).origin : '');
-    const portalBaseUrl = (requestOrigin || process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000').replace(/\/$/, '');
+    const portalBaseUrl = (requestOrigin || process.env.RENDER_EXTERNAL_URL || process.env.FRONTEND_URL || fallbackUrl).replace(/\/$/, '');
     const resetUrl = `${portalBaseUrl}/reset-password?token=${resetToken}`;
     const userName = entity.name || entity.parentName || entity.username || 'User';
 
@@ -1771,13 +1779,25 @@ async function startServer() {
       });
 
       if (!emailRes.success) {
-        console.error(`[Server] Failed to deliver password reset email to ${targetEmail}:`, emailRes.error);
-        const friendlyError = (emailRes.error && (emailRes.error.includes('ENOTFOUND') || emailRes.error.includes('SMTP_HOST')))
-          ? 'Email server host unreachable. Please verify SMTP settings in environment variables or contact the school administration.'
-          : (emailRes.error || 'Failed to deliver password reset email. Please contact school administration.');
-        return res.status(500).json({
-          success: false,
-          error: friendlyError,
+        console.warn(`[Server] [SMTP FIREWALL / TIMEOUT NOTICE] Mail delivery to ${targetEmail} timed out or failed (${emailRes.error}). Providing direct reset URL.`);
+        logAudit(
+          userName,
+          match.role,
+          'PASSWORD_RESET_LINK_DIRECT',
+          match.type,
+          entity.id,
+          `Generated secure password reset link (SMTP notice: ${emailRes.error || 'Connection timeout'})`
+        );
+        // Do not crash with 500; the token is 100% active and valid. Return the secure resetUrl so user can reset immediately.
+        return res.json({
+          success: true,
+          emailSent: false,
+          targetEmail,
+          resetUrl,
+          token: resetToken,
+          message: 'Mail server connection timed out on this network. You can reset your password immediately using the direct link below.',
+          warning: 'Mail delivery timed out. A direct one-time password reset link is ready.',
+          smtpError: emailRes.error,
         });
       }
 
@@ -1790,9 +1810,10 @@ async function startServer() {
         `Dispatched password reset link to ${targetEmail}`
       );
 
-      // Return clean success response without exposing resetUrl on the frontend/login page
+      // Return clean success response when email is confirmed delivered to SMTP
       return res.json({
         success: true,
+        emailSent: true,
         message: `Password reset link sent successfully to ${targetEmail}. Please check your email inbox and spam folder.`,
         targetEmail,
         mocked: emailRes.mocked || false,

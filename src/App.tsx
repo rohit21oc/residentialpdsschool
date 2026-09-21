@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { ArrowLeft, LayoutDashboard } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { Sidebar } from './components/Sidebar';
@@ -29,6 +29,38 @@ import { authService } from './services/authService';
 import { realtimeService } from './services/realtimeService';
 import { SchoolSettings, User } from './types';
 
+function extractResetTokenFromUrl(): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const fullHref = window.location.href;
+
+    // 1. Search query string (?token=... or ?resetToken=...)
+    const searchParams = new URLSearchParams(window.location.search);
+    let token = searchParams.get('token') || searchParams.get('resetToken');
+    if (token) return decodeURIComponent(token).trim();
+
+    // 2. Hash-based query (?token=... inside hash like #/reset-password?token=...)
+    if (window.location.hash.includes('?')) {
+      const hashQuery = window.location.hash.substring(window.location.hash.indexOf('?'));
+      const hashParams = new URLSearchParams(hashQuery);
+      token = hashParams.get('token') || hashParams.get('resetToken');
+      if (token) return decodeURIComponent(token).trim();
+    }
+
+    // 3. Regex match on complete href for token parameter
+    const match = fullHref.match(/[?&](?:token|resetToken)=([a-zA-Z0-9_-]+)/i);
+    if (match && match[1]) return decodeURIComponent(match[1]).trim();
+
+    // 4. Path-based (/reset-password/TOKEN)
+    const pathParts = window.location.pathname.split('/').filter(Boolean);
+    const rpIndex = pathParts.findIndex((p) => p.toLowerCase() === 'reset-password');
+    if (rpIndex !== -1 && pathParts[rpIndex + 1]) {
+      return decodeURIComponent(pathParts[rpIndex + 1]).trim();
+    }
+  } catch {}
+  return null;
+}
+
 export default function App() {
   const [settings, setSettings] = useState<SchoolSettings>(() => api.getSettings());
   const [currentUser, setCurrentUser] = useState<User | null>(() => authService.getStoredUser());
@@ -36,20 +68,26 @@ export default function App() {
   const [publicView, setPublicView] = useState<'website' | 'login' | 'results' | 'portal'>(() =>
     authService.getStoredUser() ? 'portal' : 'website'
   );
-  const [resetPasswordToken, setResetPasswordToken] = useState<string | null>(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const qToken = params.get('token') || params.get('resetToken');
-      if (qToken) return qToken;
-      if (window.location.pathname.startsWith('/reset-password')) {
-        const parts = window.location.pathname.split('/').filter(Boolean);
-        if (parts[1]) return parts[1];
-      }
-    } catch {}
-    return null;
-  });
+  const [resetPasswordToken, setResetPasswordToken] = useState<string | null>(() => extractResetTokenFromUrl());
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [openForgotInLogin, setOpenForgotInLogin] = useState(false);
+
+  // Synchronize reset password token dynamically when browser URL changes or on popstate/hashchange
+  useEffect(() => {
+    const handleUrlChange = () => {
+      const detectedToken = extractResetTokenFromUrl();
+      if (detectedToken) {
+        setResetPasswordToken(detectedToken);
+      }
+    };
+
+    window.addEventListener('popstate', handleUrlChange);
+    window.addEventListener('hashchange', handleUrlChange);
+    return () => {
+      window.removeEventListener('popstate', handleUrlChange);
+      window.removeEventListener('hashchange', handleUrlChange);
+    };
+  }, []);
 
   // Sidebar responsive state
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
@@ -188,6 +226,9 @@ export default function App() {
         <LoginView
           settings={settings}
           initialForgotMode={openForgotInLogin}
+          onOpenResetToken={(token) => {
+            setResetPasswordToken(token);
+          }}
           onLoginSuccess={(user) => {
             setOpenForgotInLogin(false);
             setCurrentUser(user);

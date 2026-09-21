@@ -153,9 +153,9 @@ class EmailService {
             rejectUnauthorized: false,
             minVersion: 'TLSv1.2',
           },
-          connectionTimeout: 8000,
-          greetingTimeout: 5000,
-          socketTimeout: 12000,
+          connectionTimeout: 3500,
+          greetingTimeout: 2500,
+          socketTimeout: 4000,
         });
         this.isConfigured = true;
         console.log(`[EmailService] SMTP Transporter configured (${smtpHost}:${smtpPort}, secure=${isSslDirect}, pool=true, user=${gmailUser})`);
@@ -252,9 +252,9 @@ class EmailService {
                 rejectUnauthorized: false,
                 minVersion: 'TLSv1.2',
               },
-              connectionTimeout: 8000,
-              greetingTimeout: 5000,
-              socketTimeout: 12000,
+              connectionTimeout: 3500,
+              greetingTimeout: 2500,
+              socketTimeout: 4000,
             });
             const fallbackInfo = await fallbackTransporter.sendMail({
               from: fromAddress,
