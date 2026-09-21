@@ -27,7 +27,7 @@ import {
   TransportVehicle,
   User,
   AdminAccount,
-} from '../types';
+} from '../types/index.ts';
 
 export const initialAcademicSessions: AcademicSession[] = [
   {

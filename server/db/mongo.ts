@@ -288,7 +288,12 @@ class MongoService {
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection<UserWithAuth>('users');
-      await collection.insertOne(user);
+      const { _id, ...cleanUser } = user as any;
+      await collection.updateOne(
+        { $or: [{ id: user.id }, { username: user.username }] },
+        { $set: cleanUser },
+        { upsert: true }
+      );
       return true;
     } catch (err) {
       console.warn('[MongoDB] Error inserting user:', err);
@@ -491,6 +496,41 @@ class MongoService {
   // Staff
   public async getStaff(): Promise<any[] | null> { return this.getCollectionItems('staff'); }
   public async saveAllStaff(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('staff', list); }
+  public async insertStaff(staffMember: any): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('staff');
+      const { _id, ...cleanStaff } = staffMember;
+      await collection.updateOne({ id: staffMember.id }, { $set: cleanStaff }, { upsert: true });
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error inserting staff member:', err);
+      return false;
+    }
+  }
+  public async updateStaff(id: string, updates: any): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('staff');
+      const { _id, ...cleanUpdates } = updates;
+      await collection.updateOne({ id }, { $set: cleanUpdates });
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error updating staff member:', err);
+      return false;
+    }
+  }
+  public async deleteStaff(id: string): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('staff');
+      await collection.deleteOne({ id });
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error deleting staff member:', err);
+      return false;
+    }
+  }
 
   // Classes
   public async getClasses(): Promise<any[] | null> { return this.getCollectionItems('classes'); }

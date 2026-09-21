@@ -49,6 +49,7 @@ export default function App() {
     return null;
   });
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
+  const [openForgotInLogin, setOpenForgotInLogin] = useState(false);
 
   // Sidebar responsive state
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
@@ -155,6 +156,7 @@ export default function App() {
             window.history.replaceState({}, '', '/');
           } catch {}
           setResetPasswordToken(null);
+          setOpenForgotInLogin(false);
           setPublicView('login');
         }}
         onRequestNewLink={() => {
@@ -162,6 +164,7 @@ export default function App() {
             window.history.replaceState({}, '', '/');
           } catch {}
           setResetPasswordToken(null);
+          setOpenForgotInLogin(true);
           setPublicView('login');
         }}
       />
@@ -184,7 +187,9 @@ export default function App() {
       return (
         <LoginView
           settings={settings}
+          initialForgotMode={openForgotInLogin}
           onLoginSuccess={(user) => {
+            setOpenForgotInLogin(false);
             setCurrentUser(user);
             setPublicView('portal');
             setActiveModule('dashboard');
@@ -192,7 +197,10 @@ export default function App() {
               setSettings(syncedSettings);
             }).catch(() => {});
           }}
-          onBackToWebsite={() => setPublicView('website')}
+          onBackToWebsite={() => {
+            setOpenForgotInLogin(false);
+            setPublicView('website');
+          }}
         />
       );
     }

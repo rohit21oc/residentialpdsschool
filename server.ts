@@ -388,8 +388,8 @@ export function findAuthEntityByIdentifier(identifier: string): AuthEntityMatch 
   // 1. Check Admin Accounts (Username, Email, Phone)
   const admin = adminAccounts.find(
     (a) =>
-      a.username.toLowerCase() === idClean ||
-      a.email.toLowerCase() === idClean ||
+      (a.username && a.username.toLowerCase() === idClean) ||
+      (a.email && a.email.toLowerCase() === idClean) ||
       (phoneClean.length >= 10 && normalizePhone(a.phone) === phoneClean)
   );
   if (admin) {
@@ -399,8 +399,8 @@ export function findAuthEntityByIdentifier(identifier: string): AuthEntityMatch 
   // 2. Check Teacher & Staff (Employee ID, Email, Phone)
   const staffMember = staff.find(
     (st) =>
-      st.employeeId.toLowerCase() === idClean ||
-      st.email.toLowerCase() === idClean ||
+      (st.employeeId && st.employeeId.toLowerCase() === idClean) ||
+      (st.email && st.email.toLowerCase() === idClean) ||
       (phoneClean.length >= 10 && normalizePhone(st.phone) === phoneClean)
   );
   if (staffMember) {
@@ -411,8 +411,8 @@ export function findAuthEntityByIdentifier(identifier: string): AuthEntityMatch 
   // 3. Check Students (Admission Number, Registration Number, Email, Mobile/Parent Phone)
   const student = students.find(
     (s) =>
-      s.admissionNumber.toLowerCase() === idClean ||
-      s.registrationNumber.toLowerCase() === idClean ||
+      (s.admissionNumber && s.admissionNumber.toLowerCase() === idClean) ||
+      (s.registrationNumber && s.registrationNumber.toLowerCase() === idClean) ||
       (s.email && s.email.toLowerCase() === idClean) ||
       (s.parentEmail && s.parentEmail.toLowerCase() === idClean) ||
       (phoneClean.length >= 10 && (normalizePhone(s.mobile) === phoneClean || normalizePhone(s.parentPhone) === phoneClean))
@@ -433,7 +433,7 @@ export function findAuthEntityByIdentifier(identifier: string): AuthEntityMatch 
 
   // 5. Parent by student's admission number
   const child = students.find(
-    (s) => s.admissionNumber.toLowerCase() === idClean || s.registrationNumber.toLowerCase() === idClean
+    (s) => (s.admissionNumber && s.admissionNumber.toLowerCase() === idClean) || (s.registrationNumber && s.registrationNumber.toLowerCase() === idClean)
   );
   if (child) {
     const childParentPhone = normalizePhone(child.parentPhone || child.fatherMobile || child.mobile);
@@ -711,10 +711,14 @@ async function startServer() {
         if (p.phone) parentAccounts.set(p.phone, p);
       });
     }
-    // Automatically calculate nextAdmissionCounter from existing students
+    // Automatically calculate nextAdmissionCounter from existing students and fee ledgers
     let maxAdm = 64010008;
     for (const s of students) {
       const num = parseInt(s.admissionNumber, 10);
+      if (!isNaN(num) && num > maxAdm) maxAdm = num;
+    }
+    for (const l of feeLedgers) {
+      const num = parseInt(l.admissionNumber, 10);
       if (!isNaN(num) && num > maxAdm) maxAdm = num;
     }
     nextAdmissionCounter = maxAdm + 1;
@@ -1642,10 +1646,11 @@ async function startServer() {
     // Lookup user by email
     const match = findAuthEntityByEmail(cleanEmail) || findAuthEntityByIdentifier(cleanEmail);
     if (!match) {
-      console.warn(`[Server] Password reset requested for unregistered email: ${cleanEmail}`);
-      return res.status(404).json({
-        success: false,
-        error: 'No registered account found with this email address.',
+      console.log(`[Server] Password reset requested for unregistered or unassociated email: ${cleanEmail}`);
+      // Do not reveal whether an email/account exists to unauthenticated users
+      return res.json({
+        success: true,
+        message: 'If an account is associated with this email address, a password reset link has been sent. Please check your inbox.',
       });
     }
 
@@ -1658,12 +1663,20 @@ async function startServer() {
     entity.passwordResetToken = tokenHash;
     entity.passwordResetTokenHash = tokenHash;
     entity.passwordResetExpires = Date.now() + 15 * 60 * 1000; // 15 mins expiry
+    entity.passwordResetEmail = cleanEmail;
     delete entity.passwordResetLinkToken;
     delete entity.passwordResetOtp;
 
-    // Persist token to disk immediately
+    // Persist token to disk and database immediately
     if (match.type === 'STAFF') {
       persistentStorage.saveStaffToDisk(staff);
+      if (mongoService.isConnected()) {
+        mongoService.updateStaff(entity.id, {
+          passwordResetToken: tokenHash,
+          passwordResetTokenHash: tokenHash,
+          passwordResetExpires: entity.passwordResetExpires,
+        }).catch(() => {});
+      }
     } else if (match.type === 'STUDENT') {
       persistentStorage.saveStudentsToDisk(students);
       if (mongoService.isConnected()) {
@@ -1696,9 +1709,12 @@ async function startServer() {
 
       if (!emailRes.success) {
         console.error(`[Server] Failed to deliver password reset email to ${cleanEmail}:`, emailRes.error);
+        const friendlyError = (emailRes.error && (emailRes.error.includes('ENOTFOUND') || emailRes.error.includes('SMTP_HOST')))
+          ? 'Email server host unreachable. Please verify SMTP settings in environment variables or contact the school administration.'
+          : (emailRes.error || 'Failed to send password reset email. Please contact school administration.');
         return res.status(500).json({
           success: false,
-          error: emailRes.error || 'Failed to send password reset email. Please contact school administration.',
+          error: friendlyError,
         });
       }
 
@@ -1713,7 +1729,7 @@ async function startServer() {
 
       return res.json({
         success: true,
-        message: 'Password reset link sent to your registered email address. Please check your inbox.',
+        message: 'If an account is associated with this email address, a password reset link has been sent. Please check your inbox.',
         resetUrl: (emailRes.mocked || process.env.NODE_ENV !== 'production') ? resetUrl : undefined,
         mocked: emailRes.mocked || false,
       });
@@ -1800,11 +1816,26 @@ async function startServer() {
     entity.failedLoginAttempts = 0;
     entity.lockoutUntil = undefined;
 
-    // Persist to disk immediately
-    let recipientEmail: string | undefined = undefined;
+    // Determine recipient email for confirmation alert
+    let recipientEmail: string | undefined = entity.passwordResetEmail;
+    delete entity.passwordResetEmail;
+
+    // Persist to disk and databases immediately
     if (match.type === 'STAFF') {
       persistentStorage.saveStaffToDisk(staff);
-      recipientEmail = entity.email;
+      if (mongoService.isConnected()) {
+        mongoService.updateStaff(entity.id, {
+          passwordHash: entity.passwordHash,
+          passwordResetToken: undefined,
+          passwordResetTokenHash: undefined,
+          passwordResetExpires: undefined,
+          failedLoginAttempts: 0,
+        }).catch(() => {});
+        mongoService.updateUser(entity.id, {
+          passwordHash: entity.passwordHash,
+        }).catch(() => {});
+      }
+      recipientEmail = recipientEmail || entity.email;
     } else if (match.type === 'STUDENT') {
       persistentStorage.saveStudentsToDisk(students);
       if (mongoService.isConnected()) {
@@ -1815,17 +1846,30 @@ async function startServer() {
           passwordResetExpires: undefined,
           failedLoginAttempts: 0,
         }).catch(() => {});
+        mongoService.updateUser(entity.id, {
+          passwordHash: entity.passwordHash,
+        }).catch(() => {});
       }
-      recipientEmail = entity.email || entity.parentEmail || entity.fatherEmail;
+      recipientEmail = recipientEmail || entity.email || entity.parentEmail || entity.fatherEmail;
     } else if (match.type === 'PARENT') {
       persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
-      recipientEmail = entity.email;
+      if (mongoService.isConnected()) {
+        mongoService.updateUser(entity.id, {
+          passwordHash: entity.passwordHash,
+        }).catch(() => {});
+      }
+      recipientEmail = recipientEmail || entity.email;
     } else if (match.type === 'ADMIN') {
       persistentStorage.saveAdminAccountsToDisk(adminAccounts);
-      recipientEmail = entity.email;
+      if (mongoService.isConnected()) {
+        mongoService.updateUser(entity.id, {
+          passwordHash: entity.passwordHash,
+        }).catch(() => {});
+      }
+      recipientEmail = recipientEmail || entity.email;
     }
 
-    // Send confirmation email
+    // Send confirmation email: "Your password has been successfully updated."
     if (recipientEmail) {
       const portalBaseUrl = (process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000').replace(/\/$/, '');
       emailService
@@ -1836,7 +1880,12 @@ async function startServer() {
           schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
           portalUrl: portalBaseUrl,
         })
-        .catch(() => {});
+        .then((res) => {
+          console.log(`[Server] Password update confirmation email dispatched to ${recipientEmail} (Success: ${res.success})`);
+        })
+        .catch((err) => {
+          console.warn(`[Server] Failed to send password changed confirmation to ${recipientEmail}:`, err);
+        });
     }
 
     logAudit(
@@ -2340,6 +2389,135 @@ async function startServer() {
 
   app.post('/api/teachers/:id/reset-password', handleStaffResetPassword);
   app.post('/api/admin/staff/:id/reset-password', handleStaffResetPassword);
+
+  // Helper: Cryptographically secure temporary password generation
+  const generateSecureTemporaryPassword = (): string => {
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const lower = 'abcdefghjkmnpqrstuvwxyz';
+    const digits = '23456789';
+    const specials = '#$@!';
+
+    let pwd = 'Pds';
+    pwd += specials.charAt(crypto.randomInt(0, specials.length));
+    for (let i = 0; i < 3; i++) {
+      pwd += upper.charAt(crypto.randomInt(0, upper.length));
+      pwd += digits.charAt(crypto.randomInt(0, digits.length));
+    }
+    return pwd;
+  };
+
+  // Helper: Compute next sequential employee ID based on current database/storage staff
+  const getNextSequentialStaffEmployeeId = (): string => {
+    let maxNum = 0;
+    for (const s of staff) {
+      const match = s.employeeId?.match(/\d+/);
+      if (match) {
+        const num = parseInt(match[0], 10);
+        if (num > maxNum) maxNum = num;
+      }
+    }
+    return `PDS${String(maxNum + 1).padStart(4, '0')}`;
+  };
+
+  // Resend Staff Login Credentials via Email (handles both /api/teachers/:id/resend-credentials AND /api/admin/staff/:id/resend-credentials)
+  const handleStaffResendCredentials = async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const cleanId = String(id).trim();
+    const staffMember = staff.find(
+      (s) =>
+        s.id === cleanId ||
+        s.employeeId.toLowerCase() === cleanId.toLowerCase() ||
+        (s.email && s.email.toLowerCase() === cleanId.toLowerCase())
+    );
+    if (!staffMember) {
+      return res.status(404).json({ success: false, error: 'Staff member not found' });
+    }
+
+    if (!staffMember.email || !staffMember.email.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'Staff member does not have a registered email address.',
+      });
+    }
+
+    // Generate a fresh secure temporary password
+    const tempPassword = generateSecureTemporaryPassword();
+    staffMember.passwordHash = bcrypt.hashSync(tempPassword, 10);
+    staffMember.failedLoginAttempts = 0;
+    staffMember.lockoutUntil = undefined;
+    staffMember.passwordResetToken = undefined;
+    staffMember.passwordResetExpires = undefined;
+    staffMember.loginEnabled = true;
+    if (staffMember.accountStatus === 'INACTIVE') staffMember.accountStatus = 'ACTIVE';
+
+    persistentStorage.saveStaffToDisk(staff);
+    if (mongoService.isConnected()) {
+      await mongoService.updateStaff(staffMember.id, staffMember);
+      await mongoService.updateUser(staffMember.id, {
+        passwordHash: staffMember.passwordHash,
+        status: 'ACTIVE',
+      });
+    }
+
+    const portalBaseUrl = process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000';
+    const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR';
+
+    let emailDispatched = false;
+    let emailError: string | undefined = undefined;
+    try {
+      const emailRes = await emailService.sendStaffWelcomeCredentialsEmail({
+        to: staffMember.email.trim(),
+        staffName: staffMember.name,
+        employeeId: staffMember.employeeId,
+        portalUserId: staffMember.employeeId,
+        roleName: staffMember.systemRole || staffMember.role || 'TEACHER',
+        temporaryPassword: tempPassword,
+        portalUrl: portalBaseUrl,
+        schoolName,
+      });
+      emailDispatched = emailRes.success;
+      if (!emailRes.success) {
+        emailError = emailRes.error;
+      }
+    } catch (err: any) {
+      emailDispatched = false;
+      emailError = err?.message;
+      console.warn('[Server] Error dispatching credentials email:', err?.message);
+    }
+
+    logAudit(
+      (req as any).currentUser?.name || 'Administrator',
+      'SUPER_ADMIN',
+      'STAFF_CREDENTIALS_RESENT',
+      'TeacherStaff',
+      staffMember.id,
+      `Resent portal login credentials to ${staffMember.name} (${staffMember.email})`
+    );
+
+    if (!emailDispatched) {
+      return res.status(200).json({
+        success: false,
+        emailDispatched: false,
+        email: staffMember.email,
+        employeeId: staffMember.employeeId,
+        portalUserId: staffMember.employeeId,
+        error: emailError || 'Failed to send credentials email. Please verify SMTP settings.',
+        message: 'Staff registered successfully, but the credential email could not be sent. Please retry sending the credentials from the staff profile.',
+      });
+    }
+
+    res.json({
+      success: true,
+      emailDispatched: true,
+      email: staffMember.email,
+      employeeId: staffMember.employeeId,
+      portalUserId: staffMember.employeeId,
+      message: `Login credentials have been sent to ${staffMember.email}.`,
+    });
+  };
+
+  app.post('/api/teachers/:id/resend-credentials', handleStaffResendCredentials);
+  app.post('/api/admin/staff/:id/resend-credentials', handleStaffResendCredentials);
 
   // --- STUDENT & PARENT PORTAL ACCESS MANAGEMENT ---
 
@@ -3254,19 +3432,48 @@ async function startServer() {
   ): ClassFeeConfiguration | null {
     const targetSession = academicSession || schoolSettings.currentAcademicSession || '2026-2027';
 
+    // Normalize class identifiers
+    const targetClass = classes.find(
+      (c) =>
+        c.id?.toLowerCase() === classIdOrName?.toLowerCase() ||
+        c.name?.toLowerCase() === classIdOrName?.toLowerCase() ||
+        c.id?.replace(/^c-/, 'class-').toLowerCase() === classIdOrName?.toLowerCase() ||
+        c.id?.replace(/^class-/, 'c-').toLowerCase() === classIdOrName?.toLowerCase()
+    );
+
+    const validClassIdentifiers = new Set(
+      [
+        classIdOrName?.toLowerCase(),
+        targetClass?.id?.toLowerCase(),
+        targetClass?.name?.toLowerCase(),
+        classIdOrName?.replace(/^c-/, 'class-')?.toLowerCase(),
+        classIdOrName?.replace(/^class-/, 'c-')?.toLowerCase(),
+      ].filter(Boolean) as string[]
+    );
+
     // Filter by session if available, else all
     let sessionList = feeConfigurations.filter((c) => c.academicSession === targetSession);
     if (sessionList.length === 0) sessionList = feeConfigurations;
 
     // Filter by class
-    const classConfigs = sessionList.filter(
-      (c) => c.classId === classIdOrName || c.className?.toLowerCase() === classIdOrName?.toLowerCase()
-    );
+    const classConfigs = sessionList.filter((c) => {
+      const cId = c.classId?.toLowerCase();
+      const cName = c.className?.toLowerCase();
+      return (
+        (cId && validClassIdentifiers.has(cId)) ||
+        (cName && validClassIdentifiers.has(cName))
+      );
+    });
 
     if (classConfigs.length === 0) {
-      const anyClassConfig = feeConfigurations.find(
-        (c) => c.classId === classIdOrName || c.className?.toLowerCase() === classIdOrName?.toLowerCase()
-      );
+      const anyClassConfig = feeConfigurations.find((c) => {
+        const cId = c.classId?.toLowerCase();
+        const cName = c.className?.toLowerCase();
+        return (
+          (cId && validClassIdentifiers.has(cId)) ||
+          (cName && validClassIdentifiers.has(cName))
+        );
+      });
       return anyClassConfig || null;
     }
 
@@ -3307,7 +3514,13 @@ async function startServer() {
     const studentData = req.body;
 
     // Automatically generate 8-digit unique admission number
-    const admissionNumber = `${nextAdmissionCounter++}`;
+    while (
+      students.some((s) => s.admissionNumber === String(nextAdmissionCounter)) ||
+      feeLedgers.some((l) => l.admissionNumber === String(nextAdmissionCounter))
+    ) {
+      nextAdmissionCounter++;
+    }
+    const admissionNumber = studentData.admissionNumber || `${nextAdmissionCounter++}`;
 
     // Automatically generate registration number: PDS2026040001
     const currentClass = classes.find((c) => c.id === studentData.classId || c.name === studentData.className);
@@ -3468,10 +3681,10 @@ async function startServer() {
 
     const initialPayableTotal = breakdownItems.reduce((acc, item) => acc + item.amount, 0);
 
-    // Prevent duplicate initial fee ledger if already exists
+    // Prevent duplicate initial fee ledger if already exists for this student
     const existingLedger = feeLedgers.find(
       (l) =>
-        (l.studentId === newStudent.id || l.admissionNumber === newStudent.admissionNumber) &&
+        l.studentId === newStudent.id &&
         (l.feeType?.includes('Admission') || l.feeMonth?.includes('Admission'))
     );
     if (!existingLedger) {
@@ -3655,24 +3868,126 @@ async function startServer() {
     res.json(staff);
   });
 
-  app.post('/api/teachers', (req: Request, res: Response) => {
-    const employeeId = req.body.employeeId || `PDS${String(nextStaffCounter++).padStart(4, '0')}`;
-    const newStaff: TeacherStaff = {
-      ...req.body,
-      id: req.body.id || `t-${Date.now()}`,
-      employeeId,
-      status: req.body.status || 'ACTIVE',
-      accountStatus: req.body.accountStatus || 'ACTIVE',
-      loginEnabled: req.body.loginEnabled !== undefined ? req.body.loginEnabled : true,
-    };
-    staff.unshift(newStaff);
-    persistentStorage.saveStaffToDisk(staff);
-    logAudit('HR Officer', 'HR_STAFF', 'STAFF_ADDED', 'TeacherStaff', newStaff.id, `Added employee ${newStaff.name} with ID ${employeeId}`);
-    broadcastRealtimeEvent('TEACHER', 'CREATE', newStaff, { description: `Added employee ${newStaff.name}` });
-    res.status(201).json(newStaff);
+  app.post('/api/teachers', async (req: Request, res: Response) => {
+    try {
+      // 1. Automatically generate the sequential Employee ID if not provided or empty
+      let employeeId = req.body.employeeId ? String(req.body.employeeId).trim() : '';
+      if (!employeeId || employeeId.toUpperCase() === 'AUTO') {
+        employeeId = getNextSequentialStaffEmployeeId();
+      } else {
+        // If provided, verify it does not conflict with an existing staff member
+        const exists = staff.some((s) => s.employeeId?.toLowerCase() === employeeId.toLowerCase());
+        if (exists) {
+          employeeId = getNextSequentialStaffEmployeeId();
+        }
+      }
+
+      // 2. Generate secure temporary password & hash
+      const rawInitialPassword = req.body.initialPassword && String(req.body.initialPassword).trim().length >= 6
+        ? String(req.body.initialPassword).trim()
+        : generateSecureTemporaryPassword();
+      const passwordHash = bcrypt.hashSync(rawInitialPassword, 10);
+
+      const { initialPassword, ...cleanBody } = req.body;
+
+      const newStaff: TeacherStaff = {
+        ...cleanBody,
+        id: req.body.id || `t-${Date.now()}`,
+        employeeId,
+        passwordHash,
+        status: req.body.status || 'ACTIVE',
+        accountStatus: req.body.accountStatus || 'ACTIVE',
+        loginEnabled: req.body.loginEnabled !== undefined ? req.body.loginEnabled : true,
+      };
+
+      // Save staff member to in-memory runtime array
+      staff.unshift(newStaff);
+
+      // Save complete staff profile to disk
+      persistentStorage.saveStaffToDisk(staff);
+
+      // Save complete staff profile and portal user account to MongoDB
+      if (mongoService.isConnected()) {
+        await mongoService.insertStaff(newStaff);
+        const userAccount: any = {
+          id: newStaff.id,
+          name: newStaff.name,
+          username: employeeId.toLowerCase(),
+          employeeId: employeeId,
+          email: newStaff.email || '',
+          phone: newStaff.phone || '',
+          role: (newStaff.systemRole || newStaff.role || 'TEACHER') as UserRole,
+          status: 'ACTIVE',
+          passwordHash: passwordHash,
+          mustChangePassword: true,
+          createdAt: new Date().toISOString(),
+        };
+        await mongoService.insertUser(userAccount);
+      }
+
+      // 3. Email dispatch: If staff member has an email address, automatically send welcome credentials email
+      const hasEmail = Boolean(newStaff.email && newStaff.email.trim());
+      let emailStatus: 'SENT' | 'FAILED' | 'SKIPPED_NO_EMAIL' = 'SKIPPED_NO_EMAIL';
+      let emailError: string | undefined = undefined;
+
+      if (hasEmail) {
+        const portalBaseUrl = process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000';
+        const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR';
+
+        try {
+          const emailRes = await emailService.sendStaffWelcomeCredentialsEmail({
+            to: newStaff.email!.trim(),
+            staffName: newStaff.name,
+            employeeId: newStaff.employeeId,
+            portalUserId: newStaff.employeeId,
+            roleName: newStaff.systemRole || newStaff.role || 'TEACHER',
+            temporaryPassword: rawInitialPassword,
+            portalUrl: portalBaseUrl,
+            schoolName,
+          });
+
+          if (emailRes.success) {
+            emailStatus = 'SENT';
+          } else {
+            emailStatus = 'FAILED';
+            emailError = emailRes.error;
+          }
+        } catch (err: any) {
+          emailStatus = 'FAILED';
+          emailError = err?.message;
+          console.warn('[Server] Error sending welcome credentials email:', err?.message);
+        }
+      }
+
+      logAudit('HR Officer', 'HR_STAFF', 'STAFF_ADDED', 'TeacherStaff', newStaff.id, `Added employee ${newStaff.name} with ID ${employeeId}`);
+      broadcastRealtimeEvent('TEACHER', 'CREATE', newStaff, { description: `Added employee ${newStaff.name}` });
+
+      let message = '';
+      if (emailStatus === 'SENT') {
+        message = `Staff registered successfully. Employee ID: ${employeeId}. Login credentials have been sent to the registered email address.`;
+      } else if (emailStatus === 'SKIPPED_NO_EMAIL') {
+        message = `Staff registered successfully. Employee ID: ${employeeId}. No email was provided, so login credentials were not sent by email.`;
+      } else {
+        message = `Staff registered successfully, but the credential email could not be sent. Please retry sending the credentials from the staff profile.`;
+      }
+
+      res.status(201).json({
+        success: true,
+        staff: newStaff,
+        employeeId,
+        portalUserId: employeeId,
+        email: newStaff.email || null,
+        emailStatus,
+        emailError,
+        message,
+      });
+    } catch (err: any) {
+      console.error('[Server] Error adding staff:', err);
+      res.status(500).json({ success: false, error: err.message || 'Failed to add staff member' });
+    }
   });
 
-  app.put('/api/teachers/:id', (req: Request, res: Response) => {
+  app.put('/api/teachers/:id', async (req: Request, res: Response) => {
     const { id } = req.params;
     const index = staff.findIndex((s) => s.id === id);
     if (index === -1) {
@@ -3681,16 +3996,31 @@ async function startServer() {
     }
     staff[index] = { ...staff[index], ...req.body };
     persistentStorage.saveStaffToDisk(staff);
+    if (mongoService.isConnected()) {
+      await mongoService.updateStaff(id, staff[index]);
+      if (staff[index].email || staff[index].name || staff[index].systemRole || staff[index].role) {
+        await mongoService.updateUser(id, {
+          name: staff[index].name,
+          email: staff[index].email || '',
+          phone: staff[index].phone || '',
+          role: (staff[index].systemRole || staff[index].role || 'TEACHER') as UserRole,
+        });
+      }
+    }
     logAudit('HR Officer', 'HR_STAFF', 'STAFF_UPDATE', 'TeacherStaff', id, `Updated staff profile for ${staff[index].name}`);
     broadcastRealtimeEvent('TEACHER', 'UPDATE', staff[index], { description: `Updated staff profile for ${staff[index].name}` });
     res.json(staff[index]);
   });
 
-  app.delete('/api/teachers/:id', (req: Request, res: Response) => {
+  app.delete('/api/teachers/:id', async (req: Request, res: Response) => {
     const { id } = req.params;
     const target = staff.find((s) => s.id === id);
     staff = staff.filter((s) => s.id !== id);
     persistentStorage.saveStaffToDisk(staff);
+    if (mongoService.isConnected()) {
+      await mongoService.deleteStaff(id);
+      await mongoService.deleteUser(id);
+    }
     if (target) {
       logAudit('HR Officer', 'HR_STAFF', 'STAFF_DELETE', 'TeacherStaff', id, `Removed staff member ${target.name}`);
       broadcastRealtimeEvent('TEACHER', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
@@ -4652,7 +4982,7 @@ async function startServer() {
   // Generate Monthly Invoice specifically for a single student on-demand
   app.post('/api/fee-ledgers/student/:studentId/generate-monthly', (req: Request, res: Response) => {
     const { studentId } = req.params;
-    const { monthYear, dueDate, academicSession } = req.body;
+    const { monthYear, targetMonth: bodyTargetMonth, feeMonth, dueDate, academicSession } = req.body;
 
     const student = students.find((s) => s.id === studentId);
     if (!student) {
@@ -4660,7 +4990,7 @@ async function startServer() {
     }
 
     const targetSession = academicSession || schoolSettings.currentAcademicSession;
-    const targetMonth = monthYear || 'October 2026';
+    const targetMonth = monthYear || bodyTargetMonth || feeMonth || 'October 2026';
     const targetDueDate = dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10);
 
     // Prevent duplicate billing for the same month
@@ -4753,6 +5083,7 @@ async function startServer() {
       discount: 0,
       fine: 0,
       total: totalAmount,
+      totalAmount: totalAmount,
       paidAmount: 0,
       pendingAmount: totalAmount,
       status: 'PENDING',
@@ -4763,6 +5094,9 @@ async function startServer() {
 
     feeLedgers.unshift(newLedger);
     persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+    if (mongoService.isConnected()) {
+      mongoService.insertFeeLedger(newLedger).catch(() => {});
+    }
 
     logAudit(
       'Accountant',
@@ -4779,6 +5113,7 @@ async function startServer() {
     });
 
     res.json({
+      ...newLedger,
       success: true,
       ledger: newLedger,
     });
@@ -5423,6 +5758,12 @@ async function startServer() {
         staff[idx].photo = cleanKey;
         staff[idx].photoFileKey = cleanKey;
         persistentStorage.saveStaffToDisk(staff);
+        if (mongoService.isConnected()) {
+          mongoService.updateStaff(associatedEntity.id, {
+            photo: cleanKey,
+            photoFileKey: cleanKey,
+          }).catch(() => {});
+        }
         broadcastRealtimeEvent('TEACHER', 'UPDATE', staff[idx], { description: `Updated photo for ${staff[idx].name}` });
       }
     }
@@ -5442,6 +5783,11 @@ async function startServer() {
           fileKey: cleanKey,
         });
         persistentStorage.saveStaffToDisk(staff);
+        if (mongoService.isConnected()) {
+          mongoService.updateStaff(associatedEntity.id, {
+            documents: staff[idx].documents,
+          }).catch(() => {});
+        }
         broadcastRealtimeEvent('TEACHER', 'UPDATE', staff[idx], { description: `Uploaded document for ${staff[idx].name}` });
       }
     }

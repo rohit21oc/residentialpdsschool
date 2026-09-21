@@ -19,8 +19,10 @@ import {
   FileText,
   GraduationCap,
   History,
+  Info,
   Key,
   KeyRound,
+  Loader2,
   Lock,
   Mail,
   MapPin,
@@ -29,6 +31,7 @@ import {
   PlusCircle,
   Printer,
   QrCode,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Trash2,
@@ -99,6 +102,45 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [passwordResetMsg, setPasswordResetMsg] = useState<string | null>(null);
+
+  // Resend Credentials State
+  const [isResendingCredentials, setIsResendingCredentials] = useState(false);
+  const [resendStatusMsg, setResendStatusMsg] = useState<{
+    type: 'success' | 'error' | 'warning';
+    text: string;
+  } | null>(null);
+
+  const handleResendCredentials = async () => {
+    if (!staff.id) return;
+    setIsResendingCredentials(true);
+    setResendStatusMsg(null);
+    try {
+      const res = await api.resendStaffCredentials(staff.id);
+      if (res.success && res.emailDispatched) {
+        setResendStatusMsg({
+          type: 'success',
+          text: `Credentials email successfully dispatched to ${res.email || staff.email || 'the staff email'}!`,
+        });
+      } else if (!staff.email) {
+        setResendStatusMsg({
+          type: 'warning',
+          text: `No email address on file for ${staff.name}. Please edit their profile to add a valid email first.`,
+        });
+      } else {
+        setResendStatusMsg({
+          type: 'error',
+          text: res.message || res.error || 'Failed to dispatch credentials email. Please verify email server configuration.',
+        });
+      }
+    } catch (err: any) {
+      setResendStatusMsg({
+        type: 'error',
+        text: err?.message || 'Error occurred while contacting server.',
+      });
+    } finally {
+      setIsResendingCredentials(false);
+    }
+  };
 
   // Delete Staff Modal (Super Admin only)
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -375,6 +417,22 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
               >
                 <KeyRound className="w-4 h-4 text-amber-700" />
                 <span>Reset Password</span>
+              </button>
+
+              {/* Resend Credentials */}
+              <button
+                type="button"
+                onClick={handleResendCredentials}
+                disabled={isResendingCredentials}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-semibold transition-colors disabled:opacity-50"
+                title="Send official login credentials email to staff member"
+              >
+                {isResendingCredentials ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-indigo-700" />
+                ) : (
+                  <Mail className="w-4 h-4 text-indigo-700" />
+                )}
+                <span>Resend Credentials</span>
               </button>
 
               {/* Change Status */}
@@ -1627,6 +1685,56 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
               ) : (
                 <div className="pt-2 text-[11px] text-slate-500 italic">
                   Note: Only Administrators can modify portal access or update login credentials.
+                </div>
+              )}
+            </div>
+
+            {/* Send / Resend Login Credentials Email */}
+            <div className="p-5 rounded-2xl bg-white border border-slate-200 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-2">
+                    <Mail className="w-4 h-4 text-indigo-600" />
+                    <span>Official Account Credentials Email</span>
+                  </h4>
+                  <p className="text-slate-500 text-[11px] mt-0.5">
+                    Send an official welcome and login credentials email containing Portal User ID, Employee ID, Login URL, and initial instructions to the staff member's registered email address ({staff.email || 'No email registered'}).
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleResendCredentials}
+                  disabled={isResendingCredentials}
+                  className="px-4 py-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 rounded-xl font-bold text-xs transition-colors inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
+                >
+                  {isResendingCredentials ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-indigo-700" />
+                  ) : (
+                    <Mail className="w-4 h-4 text-indigo-700" />
+                  )}
+                  <span>Send Credentials Email</span>
+                </button>
+              </div>
+
+              {resendStatusMsg && (
+                <div
+                  className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+                    resendStatusMsg.type === 'success'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : resendStatusMsg.type === 'warning'
+                      ? 'bg-amber-50 border-amber-200 text-amber-800'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {resendStatusMsg.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : resendStatusMsg.type === 'warning' ? (
+                    <Info className="w-4 h-4 text-amber-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{resendStatusMsg.text}</span>
                 </div>
               )}
             </div>

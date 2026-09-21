@@ -9,8 +9,12 @@
     "status": "ACTIVE",
     "createdAt": "2026-01-05T08:00:00.000Z",
     "lastLoginAt": "2026-09-20T06:50:05.985Z",
-    "passwordHash": "$2b$10$xBJ8ityKwzdYstl0zgV2IOhvbo7sIxT/YosozN3m9ouHHnVFQjoVa",
-    "failedLoginAttempts": 0
+    "passwordHash": "$2b$10$DiG2GlxAeOdlXUMFG27DiOByVKZg037CMtiSxuzbVpGhv3OskXqmS",
+    "failedLoginAttempts": 0,
+    "passwordResetToken": "470ac2796533069d0b3637dbdb18644aee26e32d89b32877251a23ded6e2e97f",
+    "passwordResetTokenHash": "470ac2796533069d0b3637dbdb18644aee26e32d89b32877251a23ded6e2e97f",
+    "passwordResetExpires": 1789978501048,
+    "passwordResetEmail": "admin@pradnyaschool.edu.in"
   },
   {
     "id": "admin-2",

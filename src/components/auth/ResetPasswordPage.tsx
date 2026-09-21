@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { KeyRound, Lock, CheckCircle2, AlertCircle, ArrowLeft, ShieldCheck } from 'lucide-react';
+import { KeyRound, Lock, CheckCircle2, AlertCircle, ArrowLeft, ShieldCheck, Eye, EyeOff, MailCheck } from 'lucide-react';
 import { authService } from '../../services/authService';
 import { SchoolSettings } from '../../types';
 
@@ -23,6 +23,8 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
 
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isResetSuccess, setIsResetSuccess] = useState(false);
@@ -137,11 +139,17 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
               <div className="w-14 h-14 bg-emerald-500/20 border border-emerald-500/40 rounded-full flex items-center justify-center mx-auto text-emerald-400 shadow-lg shadow-emerald-500/10">
                 <CheckCircle2 className="w-8 h-8" />
               </div>
-              <div>
-                <h2 className="text-lg font-bold text-white mb-2">Password Reset Successful</h2>
-                <p className="text-sm font-semibold text-emerald-300 leading-relaxed bg-emerald-950/60 border border-emerald-800/80 rounded-xl p-3.5">
+              <div className="space-y-3">
+                <h2 className="text-lg font-bold text-white">Password Reset Successful</h2>
+                <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-800/80 text-emerald-300 text-xs font-semibold leading-relaxed">
                   Password reset successfully. You can now login with your new password.
-                </p>
+                </div>
+                <div className="flex items-start gap-2 p-3 rounded-xl bg-slate-800/60 border border-slate-700 text-left text-xs text-slate-300">
+                  <MailCheck className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
+                  <span>
+                    A confirmation email stating <strong>"Your password has been successfully updated"</strong> has been dispatched to your email inbox.
+                  </span>
+                </div>
               </div>
 
               <div className="pt-2">
@@ -217,14 +225,21 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
                       <Lock className="w-4 h-4" />
                     </div>
                     <input
-                      type="password"
+                      type={showNewPassword ? 'text' : 'password'}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="Enter new password (min. 6 characters)"
                       disabled={isSubmitting}
-                      className="w-full pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+                      className="w-full pl-9 pr-10 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all font-mono"
                       autoFocus
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword(!showNewPassword)}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-200"
+                    >
+                      {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
                 </div>
 
@@ -237,13 +252,20 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
                       <Lock className="w-4 h-4" />
                     </div>
                     <input
-                      type="password"
+                      type={showConfirmPassword ? 'text' : 'password'}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Confirm new password"
                       disabled={isSubmitting}
-                      className="w-full pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+                      className="w-full pl-9 pr-10 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all font-mono"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-200"
+                    >
+                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
                   </div>
                 </div>
 

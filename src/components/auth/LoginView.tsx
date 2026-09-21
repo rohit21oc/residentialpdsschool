@@ -30,6 +30,7 @@ interface LoginViewProps {
   settings: SchoolSettings;
   onLoginSuccess: (user: User) => void;
   onBackToWebsite?: () => void;
+  initialForgotMode?: boolean;
 }
 
 type LoginTab = 'student' | 'parent' | 'teacher' | 'admin';
@@ -38,6 +39,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   settings,
   onLoginSuccess,
   onBackToWebsite,
+  initialForgotMode = false,
 }) => {
   const [activeTab, setActiveTab] = useState<LoginTab>('student');
 
@@ -67,7 +69,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [showBackendModal, setShowBackendModal] = useState(false);
 
   // Forgot password workflow state (Email reset link - NO OTP)
-  const [isForgotMode, setIsForgotMode] = useState(false);
+  const [isForgotMode, setIsForgotMode] = useState(initialForgotMode);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
@@ -506,6 +508,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                         </label>
                         <button
                           type="button"
+                          id="teacher-forgot-password-btn"
                           onClick={() => {
                             setIsForgotMode(true);
                             setForgotEmail(staffIdentifier.includes('@') ? staffIdentifier : '');
@@ -582,6 +585,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                         </label>
                         <button
                           type="button"
+                          id="admin-forgot-password-btn"
                           onClick={() => {
                             setIsForgotMode(true);
                             setForgotEmail(adminIdentifier.includes('@') ? adminIdentifier : '');
@@ -620,8 +624,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   </>
                 )}
 
-                {/* Remember Me & Forgot Password */}
-                <div className="flex items-center justify-between pt-1">
+                {/* Remember Me */}
+                <div className="flex items-center pt-1">
                   <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-300">
                     <input
                       id="remember-me-checkbox"
@@ -632,20 +636,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     />
                     <span>Remember my session</span>
                   </label>
-                  <button
-                    type="button"
-                    id="link-forgot-password"
-                    onClick={() => {
-                      setIsForgotMode(true);
-                      setForgotEmail('');
-                      setForgotError(null);
-                      setForgotSuccess(null);
-                      setForgotResetUrl(null);
-                    }}
-                    className="text-xs font-medium text-blue-400 hover:text-blue-300 transition-colors"
-                  >
-                    Forgot Password?
-                  </button>
                 </div>
 
                 {/* Submit Button */}

@@ -1,5 +1,338 @@
 [
   {
+    "id": "fl-1789973683929-1loe7l",
+    "invoiceNumber": "INV-683929-881",
+    "studentId": "st-1789973683760",
+    "admissionNumber": "64010016",
+    "studentName": "Aarav Patel",
+    "className": "Class 9",
+    "section": "B",
+    "academicSession": "2026-2027",
+    "feeMonth": "December 2026",
+    "monthYear": "December 2026",
+    "billingPeriod": "December 2026",
+    "feeType": "Monthly School Fee (December 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3100
+      },
+      {
+        "head": "Computer / Smart Class Fee",
+        "amount": 450
+      },
+      {
+        "head": "Sports & Fitness Fee",
+        "amount": 250
+      }
+    ],
+    "amount": 3800,
+    "discount": 0,
+    "fine": 0,
+    "total": 3800,
+    "totalAmount": 3800,
+    "paidAmount": 0,
+    "pendingAmount": 3800,
+    "status": "PENDING",
+    "dueDate": "2026-12-15",
+    "createdAt": "2026-09-21T06:54:43.929Z",
+    "updatedAt": "2026-09-21T06:54:43.929Z"
+  },
+  {
+    "id": "fl-1789973683914-uwvxsv",
+    "studentId": "st-1789973683760",
+    "admissionNumber": "64010016",
+    "studentName": "Aarav Patel",
+    "className": "Class 9",
+    "section": "B",
+    "academicSession": "2026-2027",
+    "feeMonth": "Admission 2026",
+    "feeType": "Admission & Initial Charges",
+    "breakdown": [
+      {
+        "head": "Admission Fee",
+        "amount": 8500,
+        "isOneTime": true
+      },
+      {
+        "head": "Monthly School Fee (Initial Month)",
+        "amount": 3100
+      },
+      {
+        "head": "Uniform / Dress Code",
+        "amount": 2700,
+        "isOneTime": true
+      },
+      {
+        "head": "Books & Stationery Kit",
+        "amount": 2300,
+        "isOneTime": true
+      },
+      {
+        "head": "ID Card & Student Diary",
+        "amount": 250,
+        "isOneTime": true
+      }
+    ],
+    "amount": 16850,
+    "discount": 0,
+    "fine": 0,
+    "total": 16850,
+    "paidAmount": 0,
+    "pendingAmount": 16850,
+    "status": "PENDING",
+    "dueDate": "2026-10-06",
+    "createdAt": "2026-09-21T06:54:43.914Z",
+    "updatedAt": "2026-09-21T06:54:43.914Z"
+  },
+  {
+    "id": "fl-1789973650275-zom0f6",
+    "invoiceNumber": "INV-650275-492",
+    "studentId": "st-1789973649524",
+    "admissionNumber": "64010013",
+    "studentName": "Test Student SectionB Override",
+    "className": "Class 10",
+    "section": "B",
+    "academicSession": "2026-2027",
+    "feeMonth": "November 2026",
+    "monthYear": "November 2026",
+    "billingPeriod": "November 2026",
+    "feeType": "Monthly School Fee (November 2026)",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee",
+        "amount": 3400
+      },
+      {
+        "head": "Computer / Smart Class Fee",
+        "amount": 500
+      },
+      {
+        "head": "Sports & Fitness Fee",
+        "amount": 200
+      }
+    ],
+    "amount": 4100,
+    "discount": 0,
+    "fine": 0,
+    "total": 4100,
+    "totalAmount": 4100,
+    "paidAmount": 0,
+    "pendingAmount": 4100,
+    "status": "PENDING",
+    "dueDate": "2026-11-15",
+    "createdAt": "2026-09-21T06:54:10.275Z",
+    "updatedAt": "2026-09-21T06:54:10.275Z",
+    "_id": "6ab0d49202848f51c5cd9280"
+  },
+  {
+    "id": "fl-1789973650264-17cgwl",
+    "studentId": "st-1789973650062",
+    "admissionNumber": "64010015",
+    "studentName": "Test Student Transport & Hostel",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "Admission 2026",
+    "feeType": "Admission & Initial Charges",
+    "breakdown": [
+      {
+        "head": "Admission Fee",
+        "amount": 6500,
+        "isOneTime": true
+      },
+      {
+        "head": "Monthly School Fee (Initial Month)",
+        "amount": 2800
+      },
+      {
+        "head": "Uniform / Dress Code",
+        "amount": 2400,
+        "isOneTime": true
+      },
+      {
+        "head": "Books & Stationery Kit",
+        "amount": 1900,
+        "isOneTime": true
+      },
+      {
+        "head": "ID Card & Student Diary",
+        "amount": 250,
+        "isOneTime": true
+      },
+      {
+        "head": "Transport Fee (Green Park Stop)",
+        "amount": 500
+      },
+      {
+        "head": "Hostel Accommodation (Mandela Boys Wing)",
+        "amount": 6200
+      },
+      {
+        "head": "Mess & Dining Charges",
+        "amount": 3400
+      }
+    ],
+    "amount": 23950,
+    "discount": 0,
+    "fine": 0,
+    "total": 23950,
+    "paidAmount": 0,
+    "pendingAmount": 23950,
+    "status": "PENDING",
+    "dueDate": "2026-10-06",
+    "createdAt": "2026-09-21T06:54:10.264Z",
+    "updatedAt": "2026-09-21T06:54:10.264Z",
+    "_id": "6ab0d49202848f51c5cd9281"
+  },
+  {
+    "id": "fl-1789973650046-5mj364",
+    "studentId": "st-1789973649821",
+    "admissionNumber": "64010014",
+    "studentName": "Test Student RTE Category",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "Admission 2026",
+    "feeType": "Admission & Initial Charges",
+    "breakdown": [
+      {
+        "head": "Monthly School Fee (Initial Month)",
+        "amount": 500
+      }
+    ],
+    "amount": 500,
+    "discount": 0,
+    "fine": 0,
+    "total": 500,
+    "paidAmount": 0,
+    "pendingAmount": 500,
+    "status": "PENDING",
+    "dueDate": "2026-10-06",
+    "createdAt": "2026-09-21T06:54:10.046Z",
+    "updatedAt": "2026-09-21T06:54:10.046Z",
+    "_id": "6ab0d49202848f51c5cd926e"
+  },
+  {
+    "id": "fl-1789973649804-8hh02",
+    "studentId": "st-1789973649524",
+    "admissionNumber": "64010013",
+    "studentName": "Test Student SectionB Override",
+    "className": "Class 10",
+    "section": "B",
+    "academicSession": "2026-2027",
+    "feeMonth": "Admission 2026",
+    "feeType": "Admission & Initial Charges",
+    "breakdown": [
+      {
+        "head": "Admission Fee",
+        "amount": 7500,
+        "isOneTime": true
+      },
+      {
+        "head": "Monthly School Fee (Initial Month)",
+        "amount": 3400
+      },
+      {
+        "head": "Uniform / Dress Code",
+        "amount": 2600,
+        "isOneTime": true
+      },
+      {
+        "head": "Books & Stationery Kit",
+        "amount": 2100,
+        "isOneTime": true
+      },
+      {
+        "head": "ID Card & Student Diary",
+        "amount": 300,
+        "isOneTime": true
+      }
+    ],
+    "amount": 15900,
+    "discount": 0,
+    "fine": 0,
+    "total": 15900,
+    "paidAmount": 0,
+    "pendingAmount": 15900,
+    "status": "PENDING",
+    "dueDate": "2026-10-06",
+    "createdAt": "2026-09-21T06:54:09.804Z",
+    "updatedAt": "2026-09-21T06:54:09.804Z",
+    "_id": "6ab0d49102848f51c5cd925d"
+  },
+  {
+    "id": "fl-1789973649506-usu3r",
+    "studentId": "st-1789973648926",
+    "admissionNumber": "64010012",
+    "studentName": "Test Student General ClassDefault",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "Admission 2026",
+    "feeType": "Admission & Initial Charges",
+    "breakdown": [
+      {
+        "head": "Admission Fee",
+        "amount": 6500,
+        "isOneTime": true
+      },
+      {
+        "head": "Monthly School Fee (Initial Month)",
+        "amount": 2800
+      },
+      {
+        "head": "Uniform / Dress Code",
+        "amount": 2400,
+        "isOneTime": true
+      },
+      {
+        "head": "Books & Stationery Kit",
+        "amount": 1900,
+        "isOneTime": true
+      },
+      {
+        "head": "ID Card & Student Diary",
+        "amount": 250,
+        "isOneTime": true
+      }
+    ],
+    "amount": 13850,
+    "discount": 0,
+    "fine": 0,
+    "total": 13850,
+    "paidAmount": 0,
+    "pendingAmount": 13850,
+    "status": "PENDING",
+    "dueDate": "2026-10-06",
+    "createdAt": "2026-09-21T06:54:09.507Z",
+    "updatedAt": "2026-09-21T06:54:09.507Z",
+    "_id": "6ab0d49102848f51c5cd924d"
+  },
+  {
+    "id": "fl-1789973611400-3s25wu",
+    "studentId": "st-1789973611153",
+    "admissionNumber": "64010011",
+    "studentName": "Test Student General ClassDefault",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-2027",
+    "feeMonth": "Admission 2026",
+    "feeType": "Admission & Initial Charges",
+    "breakdown": [],
+    "amount": 0,
+    "discount": 0,
+    "fine": 0,
+    "total": 0,
+    "paidAmount": 0,
+    "pendingAmount": 0,
+    "status": "PENDING",
+    "dueDate": "2026-10-06",
+    "createdAt": "2026-09-21T06:53:31.401Z",
+    "updatedAt": "2026-09-21T06:53:31.401Z",
+    "_id": "6ab0d49102848f51c5cd924e"
+  },
+  {
     "id": "fl-1789894771179-xmc35i",
     "studentId": "st-audit-test-1789894770498",
     "admissionNumber": "64010010",
@@ -43,7 +376,8 @@
     "status": "PENDING",
     "dueDate": "2026-10-05",
     "createdAt": "2026-09-20T08:59:31.179Z",
-    "updatedAt": "2026-09-20T08:59:31.179Z"
+    "updatedAt": "2026-09-20T08:59:31.179Z",
+    "_id": "6ab0d49102848f51c5cd924f"
   },
   {
     "id": "fl-1789894757714-hhog9l",
@@ -89,7 +423,8 @@
     "status": "PENDING",
     "dueDate": "2026-10-05",
     "createdAt": "2026-09-20T08:59:17.714Z",
-    "updatedAt": "2026-09-20T08:59:17.714Z"
+    "updatedAt": "2026-09-20T08:59:17.714Z",
+    "_id": "6ab0d49102848f51c5cd9250"
   },
   {
     "id": "fl-1789886803677-syk1ik",

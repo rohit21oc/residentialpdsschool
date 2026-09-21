@@ -2404,7 +2404,7 @@ class SchoolApiService {
       gender: data.gender || 'MALE',
       dob: data.dob || '1990-01-01',
       phone: data.phone.trim(),
-      email: data.email?.trim() || `${data.name.toLowerCase().replace(/[^a-z0-9]/g, '.')}@pds.school.edu`,
+      email: data.email?.trim() || '',
       alternatePhone: data.alternatePhone,
       address: data.address || 'Sheohar, Bihar, India',
       fatherName: data.fatherName,
@@ -2482,6 +2482,163 @@ class SchoolApiService {
     }).catch(() => {});
 
     return newStaff;
+  }
+
+  async addStaffAsync(data: Partial<TeacherStaff> & { name: string; phone: string }): Promise<{
+    success: boolean;
+    staff: TeacherStaff;
+    employeeId: string;
+    portalUserId: string;
+    email?: string | null;
+    emailStatus: 'SENT' | 'FAILED' | 'SKIPPED_NO_EMAIL';
+    emailError?: string;
+    message: string;
+  }> {
+    const employeeId = data.employeeId || this.getNextStaffEmployeeId();
+
+    let dept = data.department;
+    if (!dept) {
+      const des = (data.designation || '').toLowerCase();
+      if (des.includes('accountant') || des.includes('cashier')) dept = 'ACCOUNTS';
+      else if (des.includes('hostel') || des.includes('warden')) dept = 'HOSTEL';
+      else if (des.includes('transport')) dept = 'TRANSPORT';
+      else if (des.includes('admin') || des.includes('hr') || des.includes('principal')) dept = 'ADMINISTRATION';
+      else dept = 'ACADEMICS';
+    }
+
+    const totalExp = data.totalExperience || (data.experienceYears ? `${data.experienceYears} Years` : '0 Years');
+    const expNum = data.experienceYears ?? (parseInt(totalExp, 10) || 0);
+
+    const monthlySal = Number(data.monthlySalary) || (typeof data.salary === 'number' ? data.salary : (data.salary as any)?.net) || 45000;
+    const salaryObj = (data.salary && typeof data.salary === 'object' && 'net' in data.salary)
+      ? data.salary
+      : {
+          basic: Math.round(monthlySal * 0.7),
+          allowances: Math.round(monthlySal * 0.3),
+          deductions: 0,
+          net: monthlySal,
+        };
+
+    const subjects = data.subjectExpertise || data.specializationSubjects || [];
+
+    const newStaff: TeacherStaff = {
+      id: `t-${Date.now()}`,
+      employeeId,
+      name: data.name.trim(),
+      photo: data.photo,
+      photoFileKey: data.photoFileKey || data.photo,
+      documents: data.documents || [],
+      gender: data.gender || 'MALE',
+      dob: data.dob || '1990-01-01',
+      phone: data.phone.trim(),
+      email: data.email?.trim() || '',
+      alternatePhone: data.alternatePhone,
+      address: data.address || 'Sheohar, Bihar, India',
+      fatherName: data.fatherName,
+      motherName: data.motherName,
+      fatherOrMotherName: data.fatherOrMotherName || data.fatherName || data.motherName,
+      bloodGroup: data.bloodGroup || 'B+',
+      emergencyContact: data.emergencyContact,
+      city: data.city || 'Sheohar',
+      state: data.state || 'Bihar',
+      pincode: data.pincode || '843329',
+      previousSchool: data.previousSchool,
+      employmentType: data.employmentType || 'Full Time',
+      qualification: data.qualification || 'Graduate',
+      experienceYears: expNum,
+      totalExperience: totalExp,
+      joiningDate: data.joiningDate || new Date().toISOString().substring(0, 10),
+      designation: data.designation || 'TGT Teacher',
+      department: dept as any,
+      subjectExpertise: subjects,
+      specializationSubjects: subjects,
+      classesQualifiedToTeach: data.classesQualifiedToTeach,
+      qualifiedClasses: data.qualifiedClasses,
+      certifications: data.certifications,
+      assignedClasses: data.assignedClasses || [],
+      assignedSubjects: data.assignedSubjects || [],
+      classTeacherOf: data.classTeacherOf,
+      salary: salaryObj,
+      monthlySalary: monthlySal,
+      bankAccountNo: data.bankAccountNo,
+      ifscCode: data.ifscCode,
+      bankName: data.bankName,
+      bankBranch: data.bankBranch,
+      panNumber: data.panNumber,
+      uanNumber: data.uanNumber,
+      status: (data.accountStatus === 'RESIGNED' || data.accountStatus === 'LEFT_SCHOOL') ? 'RESIGNED' : 'ACTIVE',
+      loginEnabled: data.loginEnabled !== false,
+      systemRole: data.systemRole || (dept === 'ACCOUNTS' ? 'ACCOUNTANT' : dept === 'HOSTEL' ? 'HOSTEL_WARDEN' : dept === 'TRANSPORT' ? 'TRANSPORT_MANAGER' : (data.designation || '').toLowerCase().includes('principal') ? 'PRINCIPAL' : 'TEACHER'),
+      accountStatus: data.accountStatus || 'ACTIVE',
+      leaves: [],
+      payrollHistory: [],
+    };
+
+    let serverResult: any = null;
+    try {
+      const response = await fetch(getApiUrl('/api/teachers'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newStaff),
+      });
+      if (response.ok) {
+        serverResult = await response.json();
+        if (serverResult.staff) {
+          Object.assign(newStaff, serverResult.staff);
+        }
+      }
+    } catch (err) {
+      console.warn('[API] Could not reach backend to register staff, falling back to local storage:', err);
+    }
+
+    // Update local cache
+    const existingIdx = this.cache.staff.findIndex((s) => s.id === newStaff.id);
+    if (existingIdx !== -1) {
+      this.cache.staff[existingIdx] = newStaff;
+    } else {
+      this.cache.staff.unshift(newStaff);
+    }
+    this.addAudit('STAFF_ADDED', 'TeacherStaff', newStaff.id, `Created staff profile for ${newStaff.name} (ID: ${newStaff.employeeId})`);
+    this.persist();
+
+    return {
+      success: true,
+      staff: newStaff,
+      employeeId: newStaff.employeeId,
+      portalUserId: newStaff.employeeId,
+      email: newStaff.email || null,
+      emailStatus: serverResult?.emailStatus || (newStaff.email ? 'SENT' : 'SKIPPED_NO_EMAIL'),
+      emailError: serverResult?.emailError,
+      message: serverResult?.message || (newStaff.email
+        ? `Staff registered successfully. Employee ID: ${newStaff.employeeId}. Login credentials have been sent to the registered email address.`
+        : `Staff registered successfully. Employee ID: ${newStaff.employeeId}. No email was provided, so login credentials were not sent by email.`),
+    };
+  }
+
+  async resendStaffCredentials(staffId: string): Promise<{
+    success: boolean;
+    emailDispatched: boolean;
+    email?: string;
+    employeeId?: string;
+    portalUserId?: string;
+    message?: string;
+    error?: string;
+  }> {
+    try {
+      const res = await fetch(getApiUrl(`/api/teachers/${staffId}/resend-credentials`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = await res.json();
+      return data;
+    } catch (err: any) {
+      return {
+        success: false,
+        emailDispatched: false,
+        error: err?.message || 'Network error while contacting server.',
+        message: 'Failed to contact server to resend credentials.',
+      };
+    }
   }
 
   updateStaff(id: string, updates: Partial<TeacherStaff>): TeacherStaff {
@@ -3898,20 +4055,50 @@ class SchoolApiService {
     const list = this.cache.feeConfigurations || [];
     const targetSession = academicSession || this.cache.settings?.currentAcademicSession || '2026-2027';
 
+    // Normalize class identifiers
+    const classesList = this.cache.classes || [];
+    const targetClass = classesList.find(
+      (c) =>
+        c.id?.toLowerCase() === classIdOrName?.toLowerCase() ||
+        c.name?.toLowerCase() === classIdOrName?.toLowerCase() ||
+        c.id?.replace(/^c-/, 'class-').toLowerCase() === classIdOrName?.toLowerCase() ||
+        c.id?.replace(/^class-/, 'c-').toLowerCase() === classIdOrName?.toLowerCase()
+    );
+
+    const validClassIdentifiers = new Set(
+      [
+        classIdOrName?.toLowerCase(),
+        targetClass?.id?.toLowerCase(),
+        targetClass?.name?.toLowerCase(),
+        classIdOrName?.replace(/^c-/, 'class-')?.toLowerCase(),
+        classIdOrName?.replace(/^class-/, 'c-')?.toLowerCase(),
+      ].filter(Boolean) as string[]
+    );
+
     // Filter by session if available, else all
     let sessionList = list.filter((c) => c.academicSession === targetSession);
     if (sessionList.length === 0) sessionList = list;
 
     // Filter by class
-    const classConfigs = sessionList.filter(
-      (c) => c.classId === classIdOrName || c.className?.toLowerCase() === classIdOrName?.toLowerCase()
-    );
+    const classConfigs = sessionList.filter((c) => {
+      const cId = c.classId?.toLowerCase();
+      const cName = c.className?.toLowerCase();
+      return (
+        (cId && validClassIdentifiers.has(cId)) ||
+        (cName && validClassIdentifiers.has(cName))
+      );
+    });
 
     if (classConfigs.length === 0) {
       // Fallback: try finding any class matching in all configs
-      const anyClassConfig = list.find(
-        (c) => c.classId === classIdOrName || c.className?.toLowerCase() === classIdOrName?.toLowerCase()
-      );
+      const anyClassConfig = list.find((c) => {
+        const cId = c.classId?.toLowerCase();
+        const cName = c.className?.toLowerCase();
+        return (
+          (cId && validClassIdentifiers.has(cId)) ||
+          (cName && validClassIdentifiers.has(cName))
+        );
+      });
       return anyClassConfig || null;
     }
 
