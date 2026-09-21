@@ -11,9 +11,9 @@
     "lastLoginAt": "2026-09-20T06:50:05.985Z",
     "passwordHash": "$2b$10$jX05QkqW0UOKFceUJubhKu3818qd1ORnDrEOM77AssUsoNuMcyBjK",
     "failedLoginAttempts": 0,
-    "passwordResetToken": "b68ce0623ee574c84a29511e273925525cec4db4571c772a4e0c1ef2cce52559",
-    "passwordResetTokenHash": "b68ce0623ee574c84a29511e273925525cec4db4571c772a4e0c1ef2cce52559",
-    "passwordResetExpires": 1789984671570,
+    "passwordResetToken": "afa67ce039a15b2fbc2ace8015057a87614bb389328749b37c4de8848f23f191",
+    "passwordResetTokenHash": "afa67ce039a15b2fbc2ace8015057a87614bb389328749b37c4de8848f23f191",
+    "passwordResetExpires": 1789985300927,
     "passwordResetEmail": "webwraptechnology@gmail.com"
   },
   {

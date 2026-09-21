@@ -618,10 +618,6 @@ class AuthService {
     success: boolean;
     message: string;
     targetEmail?: string;
-    resetUrl?: string;
-    token?: string;
-    emailSent?: boolean;
-    mocked?: boolean;
     error?: string;
   }> {
     try {
@@ -633,22 +629,22 @@ class AuthService {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        return { success: false, message: '', error: data.error || 'Failed to send password reset link.' };
+        return {
+          success: false,
+          message: '',
+          error: data.error || 'Unable to send the reset email. Please try again later.',
+        };
       }
       return {
         success: true,
         message: data.message || 'Password reset link sent to your registered email address.',
         targetEmail: data.targetEmail,
-        resetUrl: data.resetUrl,
-        token: data.token,
-        emailSent: data.emailSent,
-        mocked: data.mocked,
       };
-    } catch (err: any) {
+    } catch {
       return {
         success: false,
         message: '',
-        error: err?.message || 'Connection error. Please check your network and try again.',
+        error: 'Unable to send the reset email. Please try again later.',
       };
     }
   }

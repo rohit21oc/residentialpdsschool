@@ -1779,25 +1779,10 @@ async function startServer() {
       });
 
       if (!emailRes.success) {
-        console.warn(`[Server] [SMTP FIREWALL / TIMEOUT NOTICE] Mail delivery to ${targetEmail} timed out or failed (${emailRes.error}). Providing direct reset URL.`);
-        logAudit(
-          userName,
-          match.role,
-          'PASSWORD_RESET_LINK_DIRECT',
-          match.type,
-          entity.id,
-          `Generated secure password reset link (SMTP notice: ${emailRes.error || 'Connection timeout'})`
-        );
-        // Do not crash with 500; the token is 100% active and valid. Return the secure resetUrl so user can reset immediately.
-        return res.json({
-          success: true,
-          emailSent: false,
-          targetEmail,
-          resetUrl,
-          token: resetToken,
-          message: 'Mail server connection timed out on this network. You can reset your password immediately using the direct link below.',
-          warning: 'Mail delivery timed out. A direct one-time password reset link is ready.',
-          smtpError: emailRes.error,
+        console.warn(`[Server] Mail delivery to ${targetEmail} failed or timed out: ${emailRes.error}`);
+        return res.status(500).json({
+          success: false,
+          error: 'Unable to send the reset email. Please try again later.',
         });
       }
 
@@ -1810,19 +1795,17 @@ async function startServer() {
         `Dispatched password reset link to ${targetEmail}`
       );
 
-      // Return clean success response when email is confirmed delivered to SMTP
       return res.json({
         success: true,
         emailSent: true,
-        message: `Password reset link sent successfully to ${targetEmail}. Please check your email inbox and spam folder.`,
+        message: 'Password reset link sent to your registered email address.',
         targetEmail,
-        mocked: emailRes.mocked || false,
       });
     } catch (err: any) {
       console.error(`[Server] Exception sending reset email to ${targetEmail}:`, err?.message || err);
       return res.status(500).json({
         success: false,
-        error: err?.message || 'Failed to send password reset email.',
+        error: 'Unable to send the reset email. Please try again later.',
       });
     }
   });

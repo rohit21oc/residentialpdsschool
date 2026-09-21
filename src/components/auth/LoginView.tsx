@@ -76,10 +76,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
-  const [forgotSuccess, setForgotSuccess] = useState<string | null>(null);
-  const [directResetUrl, setDirectResetUrl] = useState<string | null>(null);
-  const [directResetToken, setDirectResetToken] = useState<string | null>(null);
-  const [isCopied, setIsCopied] = useState(false);
 
   // Toast notification state
   const [toast, setToast] = useState<{
@@ -226,42 +222,21 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
     setForgotLoading(true);
     setForgotError(null);
-    setForgotSuccess(null);
 
     try {
       const res = await authService.forgotPassword(cleanInput);
       if (res.success) {
-        if (res.resetUrl) {
-          // Outbound SMTP on host network timed out; direct fallback reset link is ready
-          setDirectResetUrl(res.resetUrl);
-          setDirectResetToken(res.token || null);
-          setForgotSuccess(res.message || 'Direct password reset link generated.');
-          showToast(
-            'Direct Reset Link Ready',
-            'info',
-            'Mail server connection timed out on host network. Click the button below to reset your password immediately.'
-          );
-        } else {
-          // Email successfully handed off to SMTP server
-          setDirectResetUrl(null);
-          setDirectResetToken(null);
-          const successMsg = res.message || 'Password reset link sent to your email address. Please check your inbox.';
-          setForgotSuccess(successMsg);
-          showToast(
-            'Password Reset Link Sent!',
-            'success',
-            res.targetEmail
-              ? `Sent to ${res.targetEmail}. Please check your inbox and spam folder.`
-              : 'Please check your email inbox and spam folder.'
-          );
-        }
+        setIsForgotMode(false);
+        setForgotEmail('');
+        setForgotError(null);
+        showToast('Password reset link sent to your registered email address.', 'success');
       } else {
-        const errorMsg = res.error || 'Failed to send password reset link.';
+        const errorMsg = 'Unable to send the reset email. Please try again later.';
         setForgotError(errorMsg);
         showToast(errorMsg, 'error');
       }
     } catch {
-      const errorMsg = 'Connection error. Please try again later.';
+      const errorMsg = 'Unable to send the reset email. Please try again later.';
       setForgotError(errorMsg);
       showToast(errorMsg, 'error');
     } finally {
@@ -591,7 +566,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                             setIsForgotMode(true);
                             setForgotEmail(staffIdentifier.includes('@') ? staffIdentifier : '');
                             setForgotError(null);
-                            setForgotSuccess(null);
                           }}
                           className="text-xs font-medium text-purple-400 hover:text-purple-300 transition-colors"
                         >
@@ -668,7 +642,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                             setIsForgotMode(true);
                             setForgotEmail(adminIdentifier.includes('@') ? adminIdentifier : '');
                             setForgotError(null);
-                            setForgotSuccess(null);
                           }}
                           className="text-xs font-medium text-emerald-400 hover:text-emerald-300 transition-colors"
                         >
@@ -778,7 +751,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   onClick={() => {
                     setIsForgotMode(false);
                     setForgotError(null);
-                    setForgotSuccess(null);
                   }}
                   className="text-xs font-semibold text-slate-400 hover:text-white flex items-center gap-1.5 transition-colors"
                 >
@@ -798,142 +770,49 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 </div>
               )}
 
-              {forgotSuccess ? (
-                <div className="space-y-4 py-2">
-                  {directResetUrl ? (
-                    <div className="p-4 rounded-xl bg-amber-950/70 border border-amber-800/80 text-white space-y-3">
-                      <div className="flex items-center gap-2 text-amber-400 font-bold text-sm">
-                        <KeyRound className="w-5 h-5 flex-shrink-0 text-amber-400" />
-                        <span>Secure Reset Link Ready</span>
-                      </div>
-                      <p className="text-xs text-amber-200/90 leading-relaxed">
-                        Host network email connection timed out. Your 15-minute secure password reset link has been generated and is ready to use immediately:
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (directResetToken && onOpenResetToken) {
-                            setIsForgotMode(false);
-                            onOpenResetToken(directResetToken);
-                          } else if (directResetUrl) {
-                            window.location.href = directResetUrl;
-                          }
-                        }}
-                        className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-slate-950 font-bold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-amber-500/30"
-                      >
-                        <KeyRound className="w-4 h-4" />
-                        <span>Reset Password Now</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (directResetUrl) {
-                            navigator.clipboard.writeText(directResetUrl);
-                            setIsCopied(true);
-                            setTimeout(() => setIsCopied(false), 2500);
-                          }
-                        }}
-                        className="w-full py-2 px-3 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs text-slate-300 hover:text-white transition-colors flex items-center justify-center gap-1.5"
-                      >
-                        <span>{isCopied ? '✓ Link Copied to Clipboard' : 'Copy Direct Reset Link'}</span>
-                      </button>
+              <form onSubmit={handleSendResetLink} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                    Enter your registered email address or username
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <Mail className="w-4 h-4" />
                     </div>
-                  ) : (
-                    <div className="p-4 rounded-xl bg-emerald-950/70 border border-emerald-800/80 text-white space-y-2.5">
-                      <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm">
-                        <CheckCircle2 className="w-5 h-5 flex-shrink-0" />
-                        <span>Password Reset Link Sent!</span>
-                      </div>
-                      <p className="text-xs text-slate-200 leading-relaxed">
-                        {forgotSuccess}
-                      </p>
-                      <div className="p-2.5 rounded-lg bg-emerald-900/40 border border-emerald-700/50 text-[11px] text-emerald-200 flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0"></span>
-                        <span>Please open your email inbox (and check your spam/junk folder) and click the link to reset your password.</span>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="flex flex-col gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsForgotMode(false);
-                        setForgotError(null);
-                        setForgotSuccess(null);
-                        setDirectResetUrl(null);
-                        setDirectResetToken(null);
-                      }}
-                      className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
-                    >
-                      <LogIn className="w-4 h-4" />
-                      <span>Return to Login</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForgotSuccess(null);
-                        setForgotError(null);
-                        setDirectResetUrl(null);
-                        setDirectResetToken(null);
-                      }}
-                      className="w-full py-2 px-3 rounded-lg text-xs text-slate-400 hover:text-slate-200 hover:bg-slate-800/50 transition-colors text-center"
-                    >
-                      Resend link or use another email
-                    </button>
+                    <input
+                      type="text"
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      placeholder="e.g. webwraptechnology@gmail.com or admin"
+                      disabled={forgotLoading}
+                      autoFocus
+                      required
+                      className="w-full pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+                    />
                   </div>
+                  <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+                    We will send a secure password reset link to your email address. The link is valid for 15 minutes.
+                  </p>
                 </div>
-              ) : (
-                <form onSubmit={handleSendResetLink} className="space-y-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                      Enter your registered email address or username
-                    </label>
-                    <div className="relative">
-                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                        <Mail className="w-4 h-4" />
-                      </div>
-                      <input
-                        type="text"
-                        value={forgotEmail}
-                        onChange={(e) => setForgotEmail(e.target.value)}
-                        placeholder="e.g. webwraptechnology@gmail.com or admin"
-                        disabled={forgotLoading}
-                        autoFocus
-                        required
-                        className="w-full pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                      />
-                    </div>
-                    <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-                      We will send a secure password reset link to your email address. The link is valid for 15 minutes.
-                    </p>
-                  </div>
 
-                  <button
-                    type="submit"
-                    disabled={forgotLoading}
-                    className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-75 disabled:cursor-not-allowed text-white font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
-                  >
-                    {forgotLoading ? (
-                      <>
-                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-                        <span>Dispatching Reset Link...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Mail className="w-4 h-4" />
-                        <span>Send Reset Link</span>
-                      </>
-                    )}
-                  </button>
-                  {forgotLoading && (
-                    <p className="text-[11px] text-blue-400 text-center animate-pulse flex items-center justify-center gap-1.5 pt-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-blue-400"></span>
-                      Connecting to mail server & delivering email...
-                    </p>
+                <button
+                  type="submit"
+                  disabled={forgotLoading}
+                  className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-75 disabled:cursor-not-allowed text-white font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
+                >
+                  {forgotLoading ? (
+                    <>
+                      <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+                      <span>Sending Reset Link...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mail className="w-4 h-4" />
+                      <span>Send Reset Link</span>
+                    </>
                   )}
-                </form>
-              )}
+                </button>
+              </form>
             </div>
           )}
         </div>
