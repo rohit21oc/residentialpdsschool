@@ -9,7 +9,7 @@
 
 // Storage keys
 const BACKEND_URL_STORAGE_KEY = 'PDS_BACKEND_API_URL';
-const DEFAULT_CLOUD_RUN_URL = 'https://ais-pre-gx7lhrstjxjavixpw5awpd-331235736004.asia-southeast1.run.app';
+const DEFAULT_CLOUD_RUN_URL = 'https://ais-pre-v4awkku7tjuhs2apewlger-909799153143.asia-southeast1.run.app';
 
 declare global {
   interface Window {
@@ -69,12 +69,7 @@ export function getApiBaseUrl(): string {
     return normalizeUrl(savedUrl);
   }
 
-  // 2. Exact Render production deployment match
-  if (window.location.hostname.includes('residentialpdspublicschool.onrender.com')) {
-    return 'https://residentialpdsschool.onrender.com';
-  }
-
-  // 3. Global runtime variable injected by server or deployment script
+  // 2. Global runtime variable injected by server or deployment script
   if (window.__PDS_API_URL__) {
     return normalizeUrl(window.__PDS_API_URL__);
   }
@@ -88,13 +83,21 @@ export function getApiBaseUrl(): string {
     return normalizeUrl(envUrl);
   }
 
-  // 4. If running on a static hosting platform and no backend URL was supplied,
+  // 4. Production Render Deployment Mapping:
+  // Frontend: https://residentialpdspublicschool.onrender.com
+  // Backend API: https://residentialpdsschool.onrender.com
+  const hostname = window.location.hostname.toLowerCase();
+  if (hostname.includes('residentialpdspublicschool.onrender.com')) {
+    return 'https://residentialpdsschool.onrender.com';
+  }
+
+  // 5. If running on a static hosting platform and no backend URL was supplied,
   // use the default known AI Studio production backend URL
   if (isStaticFrontendHost()) {
     return DEFAULT_CLOUD_RUN_URL;
   }
 
-  // 5. Default to relative root (same origin) for full-stack deployment
+  // 6. Default to relative root (same origin) for full-stack deployment
   return '';
 }
 

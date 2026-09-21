@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import nodemailer, { type Transporter } from 'nodemailer';
 import dns from 'dns';
 
@@ -21,6 +22,7 @@ export interface EmailDispatchResult {
   success: boolean;
   messageId?: string;
   error?: string;
+  diagnostic?: Record<string, any>;
   mocked?: boolean;
   previewOtp?: string;
   timestamp: string;
@@ -31,7 +33,7 @@ class EmailService {
   private fallbackTransporter: Transporter | null = null;
   private isConfigured = false;
   private currentHost: string = 'smtp.gmail.com';
-  private currentPort: number = 465;
+  private currentPort: number = 587;
   private currentUser: string | null = null;
   private currentPass: string | null = null;
 
@@ -77,6 +79,7 @@ class EmailService {
 
   /**
    * Sanitizes port to prevent invalid integer parsing.
+   * Defaults to 587 (standard submission with STARTTLS for Gmail).
    */
   private cleanPort(port: string | undefined, host: string): number {
     const raw = (port || '').trim();
@@ -84,7 +87,7 @@ class EmailService {
     if (!isNaN(parsed) && parsed > 0 && parsed <= 65535) {
       return parsed;
     }
-    return host.includes('gmail.com') ? 465 : 587;
+    return 587;
   }
 
   /**
@@ -127,10 +130,14 @@ class EmailService {
       return nodemailer.createTransport({
         host: this.currentHost,
         port,
-        secure,
+        secure, // true for 465 (SMTPS direct SSL), false for 587 (STARTTLS)
         requireTLS: !secure,
         lookup: EmailService.ipv4Lookup,
-        pool: false, // Ensure dedicated, fresh connections to prevent dead socket hangs
+        pool: true, // Reuse authenticated connections for fast sub-second/2-second dispatch
+        maxConnections: 3,
+        maxMessages: 100,
+        rateDelta: 1000,
+        rateLimit: 5,
         auth: {
           user: this.currentUser,
           pass: this.currentPass,
@@ -139,9 +146,9 @@ class EmailService {
           rejectUnauthorized: false,
           minVersion: 'TLSv1.2',
         },
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
+        connectionTimeout: 4500, // 4.5s connection timeout for fast failover
+        greetingTimeout: 4500,   // 4.5s greeting timeout
+        socketTimeout: 6000,     // 6s socket timeout
       } as any);
     } catch (err: any) {
       console.warn(`[EmailService] Failed to construct transporter for port ${port}:`, err?.message);
@@ -177,24 +184,34 @@ class EmailService {
     const gmailUser = this.cleanCredential(rawUser, 'user');
     const gmailPass = this.cleanCredential(rawPass, 'pass');
     const smtpHost = this.cleanHost(rawHost);
-    const smtpPort = this.cleanPort(rawPort, smtpHost);
+
+    // For Gmail SMTP, port 465 direct SSL is twice as fast as 587 (no STARTTLS roundtrips)
+    // If SMTP_PORT is explicitly 465 or default, use 465 as primary and 587 as fallback.
+    const requestedPort = this.cleanPort(rawPort, smtpHost);
+    let primaryPort = requestedPort;
+    let fallbackPort = primaryPort === 465 ? 587 : 465;
+
+    // Optimize for Gmail: prefer 465 as primary if host is smtp.gmail.com
+    if (smtpHost === 'smtp.gmail.com' && (!rawPort || rawPort === '465' || rawPort === '587')) {
+      primaryPort = 465;
+      fallbackPort = 587;
+    }
 
     this.currentUser = gmailUser;
     this.currentPass = gmailPass;
     this.currentHost = smtpHost;
-    this.currentPort = smtpPort;
+    this.currentPort = primaryPort;
 
     if (gmailUser && gmailPass) {
-      const isPrimarySsl = smtpPort === 465;
-      const fallbackPort = isPrimarySsl ? 587 : 465;
+      const isPrimarySsl = primaryPort === 465;
       const isFallbackSsl = fallbackPort === 465;
 
-      this.primaryTransporter = this.buildTransporter(smtpPort, isPrimarySsl);
+      this.primaryTransporter = this.buildTransporter(primaryPort, isPrimarySsl);
       this.fallbackTransporter = this.buildTransporter(fallbackPort, isFallbackSsl);
 
       this.isConfigured = Boolean(this.primaryTransporter || this.fallbackTransporter);
       console.log(
-        `[EmailService] Production Gmail SMTP initialized (User: ${gmailUser}, Host: ${smtpHost}, Primary Port: ${smtpPort}, Failover Port: ${fallbackPort})`
+        `[EmailService] Production Gmail SMTP initialized (User: ${gmailUser}, Host: ${smtpHost}, Primary Port: ${primaryPort} [${isPrimarySsl ? 'SSL' : 'STARTTLS'}], Fallover Port: ${fallbackPort})`
       );
     } else {
       console.warn(
@@ -213,11 +230,267 @@ class EmailService {
       sender: process.env.EMAIL_FROM || this.currentUser || 'no-reply@pradnyaschool.edu.in',
       host: this.currentHost,
       port: this.currentPort,
+      tlsMode: this.currentPort === 465 ? 'Direct SSL (SMTPS)' : 'STARTTLS',
+      authUsername: this.currentUser,
     };
+  }
+
+  /**
+   * Safe environment variable audit - NEVER reveals secret values
+   */
+  public getEnvironmentAudit() {
+    const inspectVar = (key: string) => {
+      const val = process.env[key];
+      if (!val) {
+        return { set: false, length: 0, status: 'NOT_SET' };
+      }
+      const trimmed = val.trim();
+      const isPlaceholder =
+        trimmed.startsWith('your-') ||
+        trimmed.includes('example.com') ||
+        trimmed.includes('change_me') ||
+        trimmed === 'placeholder';
+      const isSecret = key.includes('PASS') || key.includes('PASSWORD');
+      return {
+        set: true,
+        length: trimmed.length,
+        status: isPlaceholder ? 'PLACEHOLDER' : 'CONFIGURED',
+        format: isSecret
+          ? (/^[a-z]{4}\s?[a-z]{4}\s?[a-z]{4}\s?[a-z]{4}$/i.test(trimmed)
+              ? '16_CHAR_GMAIL_APP_PASSWORD'
+              : 'CUSTOM_STRING')
+          : undefined,
+        preview: isSecret
+          ? `*** (${trimmed.length} chars)`
+          : (trimmed.includes('@') ? `***@${trimmed.split('@')[1]}` : trimmed),
+      };
+    };
+
+    return {
+      GMAIL_USER: inspectVar('GMAIL_USER'),
+      GMAIL_APP_PASSWORD: inspectVar('GMAIL_APP_PASSWORD'),
+      SMTP_HOST: inspectVar('SMTP_HOST'),
+      SMTP_PORT: inspectVar('SMTP_PORT'),
+      SMTP_USER: inspectVar('SMTP_USER'),
+      SMTP_PASS: inspectVar('SMTP_PASS'),
+      EMAIL_FROM: inspectVar('EMAIL_FROM'),
+    };
+  }
+
+  /**
+   * Runs transporter.verify() and logs active configuration and connection status
+   */
+  public async verifyActiveTransporter(): Promise<{
+    success: boolean;
+    config: {
+      host: string;
+      port: number;
+      tlsMode: string;
+      authUsername: string;
+    };
+    error?: {
+      type: string;
+      message: string;
+      code?: string;
+      command?: string;
+      response?: string;
+      responseCode?: number;
+    };
+    elapsedMs: number;
+  }> {
+    if (!this.currentUser || !this.currentPass) {
+      this.initTransporter();
+    }
+
+    const config = {
+      host: this.currentHost || 'smtp.gmail.com',
+      port: this.currentPort || 465,
+      tlsMode: this.currentPort === 465 ? 'Direct SSL (SMTPS)' : 'STARTTLS',
+      authUsername: this.currentUser || 'UNSET',
+    };
+
+    if (!this.currentUser || !this.currentPass) {
+      return {
+        success: false,
+        config,
+        error: {
+          type: 'MISSING_ENV_VARIABLE',
+          message: 'Missing Gmail credentials: GMAIL_USER and/or GMAIL_APP_PASSWORD environment variables are not set.',
+        },
+        elapsedMs: 0,
+      };
+    }
+
+    const t = this.primaryTransporter;
+    if (!t) {
+      return {
+        success: false,
+        config,
+        error: {
+          type: 'MISSING_ENV_VARIABLE',
+          message: 'Primary nodemailer transporter could not be initialized.',
+        },
+        elapsedMs: 0,
+      };
+    }
+
+    const start = Date.now();
+    try {
+      await t.verify();
+      const elapsedMs = Date.now() - start;
+      console.log(
+        `[EmailService] [TRANSPORTER VERIFICATION SUCCESS] Verified in ${elapsedMs}ms | Host: ${config.host}:${config.port} | TLS Mode: ${config.tlsMode} | Auth User: ${config.authUsername}`
+      );
+      return {
+        success: true,
+        config,
+        elapsedMs,
+      };
+    } catch (err: any) {
+      const elapsedMs = Date.now() - start;
+      const cat = this.categorizeError(err);
+      console.error(
+        `[EmailService] [TRANSPORTER VERIFICATION FAILED] Failed in ${elapsedMs}ms | Host: ${config.host}:${config.port} | TLS Mode: ${config.tlsMode} | Auth User: ${config.authUsername}`,
+        {
+          type: cat.type,
+          message: err?.message,
+          code: err?.code,
+          command: err?.command,
+          response: err?.response,
+          responseCode: err?.responseCode,
+        }
+      );
+      return {
+        success: false,
+        config,
+        error: {
+          type: cat.type,
+          message: err?.message || cat.message,
+          code: err?.code,
+          command: err?.command,
+          response: err?.response,
+          responseCode: err?.responseCode,
+        },
+        elapsedMs,
+      };
+    }
+  }
+
+  /**
+   * Helper to categorize SMTP errors with descriptive server-side messages.
+   * Clearly distinguishes:
+   * 1. Gmail authentication / invalid App Password (GMAIL_AUTH_INVALID_APP_PASSWORD)
+   * 2. SMTP connection timeout (SMTP_CONNECTION_TIMEOUT)
+   * 3. DNS/network failure (DNS_NETWORK_FAILURE)
+   * 4. TLS/STARTTLS failure (TLS_STARTTLS_FAILURE)
+   * 5. recipient rejection (RECIPIENT_REJECTION)
+   * 6. missing environment variable (MISSING_ENV_VARIABLE)
+   */
+  public categorizeError(err: any): { type: string; message: string; diagnostic: any } {
+    if (!err) {
+      return {
+        type: 'UNKNOWN',
+        message: 'Unknown error occurred during SMTP dispatch',
+        diagnostic: {},
+      };
+    }
+    const code = String(err.code || '');
+    const resp = String(err.response || '');
+    const respCode = Number(err.responseCode || 0);
+    const command = String(err.command || '');
+    const msg = String(err.message || '');
+
+    const diagnostic = {
+      message: msg,
+      code: code || undefined,
+      command: command || undefined,
+      response: resp || undefined,
+      responseCode: respCode || undefined,
+    };
+
+    if (
+      code === 'EAUTH' ||
+      respCode === 535 ||
+      /invalid credentials|username and password not accepted|badcredentials|authentication failed/i.test(msg) ||
+      /535/.test(resp)
+    ) {
+      return {
+        type: 'GMAIL_AUTH_INVALID_APP_PASSWORD',
+        message:
+          'Gmail authentication failed: The provided Google Account App Password or username was rejected (Error 535). Please verify GMAIL_USER and 16-character GMAIL_APP_PASSWORD.',
+        diagnostic,
+      };
+    }
+    if (code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT' || /connection timeout|greeting timeout|socket timeout/i.test(msg)) {
+      return {
+        type: 'SMTP_CONNECTION_TIMEOUT',
+        message: `SMTP connection timeout: smtp.gmail.com:${this.currentPort} did not respond within the allocated timeout.`,
+        diagnostic,
+      };
+    }
+    if (
+      code === 'ENOTFOUND' ||
+      code === 'EAI_AGAIN' ||
+      code === 'ECONNREFUSED' ||
+      code === 'ENETUNREACH' ||
+      code === 'EHOSTUNREACH' ||
+      /dns|getaddrinfo/i.test(msg)
+    ) {
+      return {
+        type: 'DNS_NETWORK_FAILURE',
+        message: `DNS/network failure: Unable to establish a network route or resolve hostname smtp.gmail.com (${code || msg}).`,
+        diagnostic,
+      };
+    }
+    if (/tls|ssl|handshake|certificate|starttls|alert/i.test(msg) || code === 'ERR_SSL_WRONG_VERSION_NUMBER') {
+      return {
+        type: 'TLS_STARTTLS_FAILURE',
+        message: `TLS/STARTTLS failure: Negotiation or encryption handshake failed (${msg}).`,
+        diagnostic,
+      };
+    }
+    if (respCode === 550 || respCode === 553 || respCode === 501 || /recipient rejected|mailbox unavailable|user not found/i.test(msg)) {
+      return {
+        type: 'RECIPIENT_REJECTION',
+        message: `Recipient rejection: Gmail rejected recipient address (${resp || msg}).`,
+        diagnostic,
+      };
+    }
+    return {
+      type: 'DELIVERY_ERROR',
+      message: `SMTP delivery error: ${msg || resp || code}`,
+      diagnostic,
+    };
+  }
+
+  /**
+   * Determines whether an error is permanent (fail fast immediately without retrying alternate port).
+   */
+  private isPermanentFailure(err: any): boolean {
+    if (!err) return false;
+    const code = String(err.code || '');
+    const resp = String(err.response || '');
+    const respCode = Number(err.responseCode || 0);
+    const msg = String(err.message || '').toLowerCase();
+
+    // Authentication failure is permanent across ports
+    if (code === 'EAUTH' || respCode === 535 || /username and password not accepted/i.test(msg) || /535/.test(resp)) {
+      return true;
+    }
+    // Recipient rejection is permanent
+    if (respCode === 550 || respCode === 553 || respCode === 501) {
+      return true;
+    }
+    // Protocol / argument error
+    if (respCode >= 500 && respCode < 600 && respCode !== 530) {
+      return true;
+    }
+    return false;
   }
 
   public async sendEmail(options: EmailSendOptions): Promise<EmailDispatchResult> {
     const timestamp = new Date().toISOString();
+    const startTime = Date.now();
     const fromAddress =
       process.env.EMAIL_FROM ||
       (this.currentUser
@@ -230,11 +503,51 @@ class EmailService {
 
     if (!this.currentUser || !this.currentPass) {
       console.error(
-        `[EmailService] Cannot send email to ${options.to}: Missing Gmail credentials (GMAIL_USER / GMAIL_APP_PASSWORD).`
+        `[EmailService] [CONFIG ERROR] Cannot send email to ${options.to}: Missing Gmail credentials (GMAIL_USER / GMAIL_APP_PASSWORD).`
       );
       return {
         success: false,
-        error: 'Email service credentials not configured',
+        error: 'Gmail SMTP credentials (GMAIL_USER / GMAIL_APP_PASSWORD) are not configured on the server.',
+        diagnostic: {
+          failureType: 'MISSING_ENV_VARIABLE',
+          activeConfig: {
+            host: this.currentHost || 'smtp.gmail.com',
+            port: this.currentPort || 465,
+            tlsMode: this.currentPort === 465 ? 'Direct SSL (SMTPS)' : 'STARTTLS',
+            authUsername: 'UNSET',
+          },
+        },
+        timestamp,
+      };
+    }
+
+    // Explicitly report active configuration (Requirement 9: Do NOT silently switch)
+    const activeConfig = {
+      host: this.currentHost,
+      port: this.currentPort,
+      tlsMode: this.currentPort === 465 ? 'Direct SSL (SMTPS)' : 'STARTTLS',
+      authUsername: this.currentUser,
+    };
+    console.log(
+      `[EmailService] [ACTIVE SMTP CONFIGURATION] Host: ${activeConfig.host} | Port: ${activeConfig.port} | TLS Mode: ${activeConfig.tlsMode} | Auth User: ${activeConfig.authUsername}`
+    );
+
+    // Requirement 3: Run transporter.verify() and log whether Gmail SMTP authentication/connection succeeds
+    const verification = await this.verifyActiveTransporter();
+    if (!verification.success) {
+      console.error(
+        `[EmailService] [PRE-SEND VERIFICATION BLOCKED] Verification failed before sendMail() to ${options.to}:`,
+        verification.error
+      );
+      return {
+        success: false,
+        error: verification.error?.message || 'Gmail SMTP connection verification failed.',
+        diagnostic: {
+          verificationResult: 'FAILED',
+          failureType: verification.error?.type || 'UNKNOWN',
+          activeConfig,
+          error: verification.error,
+        },
         timestamp,
       };
     }
@@ -254,55 +567,138 @@ class EmailService {
 
     let lastError: any = null;
 
-    // 1. Primary Transporter Attempt (e.g. Port 465 SSL)
+    // 1. Primary Transporter Attempt
     if (this.primaryTransporter) {
       try {
+        console.log(
+          `[EmailService] [SENDING] Dispatching to ${options.to} via ${activeConfig.host}:${activeConfig.port} (${activeConfig.tlsMode})...`
+        );
         const info = await this.primaryTransporter.sendMail(mailPayload);
-        console.log(`[EmailService] SMTP email delivered to ${options.to} via port ${this.currentPort} (Message ID: ${info.messageId})`);
+        const elapsed = Date.now() - startTime;
+        console.log(
+          `[EmailService] [SEND SUCCESS] SMTP email successfully accepted by Gmail for ${options.to} via port ${activeConfig.port} in ${elapsed}ms (Message ID: ${info.messageId})`
+        );
         return {
           success: true,
           messageId: info.messageId,
           timestamp,
+          diagnostic: {
+            verificationResult: 'VERIFIED',
+            activeConfig,
+            acceptedRecipients: info.accepted,
+            rejectedRecipients: info.rejected,
+            smtpResponse: info.response,
+            elapsedMs: elapsed,
+          },
         };
       } catch (err: any) {
         lastError = err;
-        console.warn(
-          `[EmailService] Primary SMTP attempt to ${options.to} on port ${this.currentPort} failed (${err?.code || err?.message}). Attempting failover...`
-        );
+        const categorized = this.categorizeError(err);
+        console.error(`[EmailService] [PRIMARY SEND FAILED] ${categorized.message}`, {
+          activeConfig,
+          verificationResult: 'VERIFIED_PRIOR_TO_SEND',
+          failureType: categorized.type,
+          'error.message': err?.message,
+          'error.code': err?.code,
+          'error.command': err?.command,
+          'error.response': err?.response,
+          'error.responseCode': err?.responseCode,
+          elapsedMs: Date.now() - startTime,
+        });
+
+        // Fail fast immediately on permanent errors (e.g. auth rejected, bad recipient)
+        if (this.isPermanentFailure(err)) {
+          return {
+            success: false,
+            error: categorized.message,
+            diagnostic: {
+              verificationResult: 'VERIFIED_PRIOR_TO_SEND',
+              failureType: categorized.type,
+              activeConfig,
+              'error.message': err?.message,
+              'error.code': err?.code,
+              'error.command': err?.command,
+              'error.response': err?.response,
+              'error.responseCode': err?.responseCode,
+            },
+            timestamp,
+          };
+        }
       }
     }
 
-    // 2. Automatic Failover Transporter Attempt (e.g. Port 587 STARTTLS)
-    if (this.fallbackTransporter) {
+    // 2. Automatic Failover Transporter Attempt - Explicitly reported, not silent (Requirement 9)
+    const remainingTime = 8000 - (Date.now() - startTime);
+    if (this.fallbackTransporter && remainingTime > 2000) {
+      const fallbackPort = this.currentPort === 465 ? 587 : 465;
+      const fallbackConfig = {
+        host: this.currentHost,
+        port: fallbackPort,
+        tlsMode: fallbackPort === 465 ? 'Direct SSL (SMTPS)' : 'STARTTLS',
+        authUsername: this.currentUser,
+      };
+      console.log(
+        `[EmailService] [FALLBACK INITIATED] Non-silent failover to secondary configuration: Host: ${fallbackConfig.host} | Port: ${fallbackConfig.port} | TLS Mode: ${fallbackConfig.tlsMode} | Auth User: ${fallbackConfig.authUsername}`
+      );
       try {
-        const fallbackPort = this.currentPort === 465 ? 587 : 465;
         const info = await this.fallbackTransporter.sendMail(mailPayload);
-        console.log(`[EmailService] SMTP email delivered to ${options.to} via failover port ${fallbackPort} (Message ID: ${info.messageId})`);
+        const elapsed = Date.now() - startTime;
+        console.log(
+          `[EmailService] [FALLBACK SUCCESS] SMTP email delivered to ${options.to} via fallback port ${fallbackPort} in ${elapsed}ms (Message ID: ${info.messageId})`
+        );
         return {
           success: true,
           messageId: info.messageId,
           timestamp,
+          diagnostic: {
+            verificationResult: 'VERIFIED',
+            activeConfig: fallbackConfig,
+            acceptedRecipients: info.accepted,
+            rejectedRecipients: info.rejected,
+            smtpResponse: info.response,
+            elapsedMs: elapsed,
+          },
         };
       } catch (err: any) {
         lastError = err;
-        console.warn(
-          `[EmailService] Failover SMTP attempt to ${options.to} failed (${err?.code || err?.message}).`
-        );
+        const categorized = this.categorizeError(err);
+        console.error(`[EmailService] [FALLBACK FAILED] ${categorized.message}`, {
+          activeConfig: fallbackConfig,
+          failureType: categorized.type,
+          'error.message': err?.message,
+          'error.code': err?.code,
+          'error.command': err?.command,
+          'error.response': err?.response,
+          'error.responseCode': err?.responseCode,
+          elapsedMs: Date.now() - startTime,
+        });
       }
     }
 
-    // Both ports failed - log comprehensive server-side diagnostic details
-    console.error(`[EmailService] Failed to deliver email to ${options.to}:`, {
-      code: lastError?.code,
-      responseCode: lastError?.responseCode,
-      message: lastError?.message,
-      host: this.currentHost,
-      user: this.currentUser,
+    // All attempts failed - log final complete diagnostic error
+    const finalCategorized = this.categorizeError(lastError);
+    console.error(`[EmailService] [DELIVERY CRITICAL FAILURE] Unable to deliver email to ${options.to}:`, {
+      failureType: finalCategorized.type,
+      'error.message': lastError?.message,
+      'error.code': lastError?.code,
+      'error.command': lastError?.command,
+      'error.response': lastError?.response,
+      'error.responseCode': lastError?.responseCode,
+      activeConfig,
     });
 
     return {
       success: false,
-      error: lastError?.message || 'SMTP delivery failed',
+      error: finalCategorized.message,
+      diagnostic: {
+        failureType: finalCategorized.type,
+        activeConfig,
+        'error.message': lastError?.message,
+        'error.code': lastError?.code,
+        'error.command': lastError?.command,
+        'error.response': lastError?.response,
+        'error.responseCode': lastError?.responseCode,
+      },
       timestamp,
     };
   }

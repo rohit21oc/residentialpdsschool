@@ -1,0 +1,335 @@
+/**
+ * Production SPA Router Service for Residential PDS Public School ERP
+ * 
+ * Guarantees:
+ * 1. Deep linking & route persistence across browser refreshes (/fees/collection, /students, /staff, /attendance, /academic/timetable, etc.)
+ * 2. Full HTML5 History API integration (pushState, replaceState, popstate for back/forward navigation)
+ * 3. Query parameter & route parameter preservation
+ * 4. Password reset URL handling (/reset-password?token=...)
+ * 5. Authentication state protection (redirects unauthenticated users to /login?redirect=...)
+ */
+
+export interface ParsedRoute {
+  pathname: string;
+  search: string;
+  fullPath: string;
+  queryParams: URLSearchParams;
+  type: 'public' | 'auth' | 'portal';
+  view: 'website' | 'login' | 'results' | 'reset-password' | 'portal';
+  module: string;
+  subTab?: string;
+  resetToken?: string | null;
+}
+
+const ROUTE_CHANGE_EVENT = 'pds:route_change';
+
+export function cleanTokenString(token: string): string {
+  let clean = String(token || '').trim();
+  try {
+    clean = decodeURIComponent(clean);
+  } catch {}
+  return clean.replace(/^["'<(\[]+|["'>)\]]+$/g, '').replace(/[.,;:]+$/, '').replace(/\/+$/, '').trim();
+}
+
+/**
+ * Extracts password reset token from URL (query string, hash, or path)
+ */
+export function extractResetTokenFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+
+  try {
+    const searchParams = new URLSearchParams(window.location.search);
+    const qToken = searchParams.get('token') || searchParams.get('resetToken');
+    if (qToken && qToken.trim()) return cleanTokenString(qToken);
+
+    if (window.location.hash.includes('?')) {
+      const hashQuery = window.location.hash.substring(window.location.hash.indexOf('?'));
+      const hashParams = new URLSearchParams(hashQuery);
+      const hToken = hashParams.get('token') || hashParams.get('resetToken');
+      if (hToken && hToken.trim()) return cleanTokenString(hToken);
+    }
+
+    const match = window.location.href.match(/[?&](?:token|resetToken)=([a-zA-Z0-9_-]+)/i);
+    if (match && match[1]) return cleanTokenString(match[1]);
+
+    const pathParts = window.location.pathname.split('/').filter(Boolean);
+    const rpIndex = pathParts.findIndex((p) => p.toLowerCase() === 'reset-password');
+    if (rpIndex !== -1 && pathParts[rpIndex + 1]) {
+      return cleanTokenString(pathParts[rpIndex + 1]);
+    }
+  } catch {}
+  return null;
+}
+
+/**
+ * Maps a URL pathname to the corresponding module and optional subTab
+ */
+export function pathToModuleInfo(pathname: string): { module: string; subTab?: string } {
+  const normalized = pathname.toLowerCase().replace(/\/+$/, '') || '/';
+  const parts = normalized.split('/').filter(Boolean);
+
+  if (parts.length === 0 || normalized === '/' || normalized === '/dashboard' || normalized === '/portal') {
+    return { module: 'dashboard' };
+  }
+
+  const primary = parts[0];
+  const secondary = parts[1];
+
+  // Specific multi-segment module routes
+  if (primary === 'fees') {
+    if (secondary === 'collection' || secondary === 'collect') {
+      return { module: 'fees', subTab: 'STUDENT_LEDGER' };
+    }
+    if (secondary === 'ledger' || secondary === 'invoices') {
+      return { module: 'fees', subTab: 'LEDGER' };
+    }
+    if (secondary === 'config' || secondary === 'structure' || secondary === 'structures') {
+      return { module: 'fees', subTab: 'CONFIG' };
+    }
+    if (secondary === 'transactions') {
+      return { module: 'fees', subTab: 'TRANSACTIONS' };
+    }
+    if (secondary === 'defaulters') {
+      return { module: 'fees', subTab: 'DEFAULTERS' };
+    }
+    return { module: 'fees', subTab: 'STUDENT_LEDGER' };
+  }
+
+  if (primary === 'academic' && secondary === 'timetable') {
+    return { module: 'timetable' };
+  }
+
+  // Primary single-segment routes
+  switch (primary) {
+    case 'students':
+    case 'student':
+      return { module: 'students' };
+    case 'staff':
+    case 'teachers':
+    case 'faculty':
+      return { module: 'teachers' };
+    case 'academics':
+    case 'academic':
+      return { module: 'academics' };
+    case 'timetable':
+      return { module: 'timetable' };
+    case 'attendance':
+      return { module: 'attendance' };
+    case 'exams':
+    case 'examination':
+    case 'marks':
+      return { module: 'exams' };
+    case 'documents':
+    case 'id-cards':
+    case 'certificates':
+      return { module: 'documents' };
+    case 'hostel':
+      return { module: 'hostel' };
+    case 'transport':
+      return { module: 'transport' };
+    case 'communication':
+    case 'notices':
+    case 'sms':
+      return { module: 'communication' };
+    case 'reports':
+      return { module: 'reports' };
+    case 'audit-logs':
+    case 'audit':
+      return { module: 'audit-logs' };
+    case 'settings':
+      return { module: 'settings' };
+    case 'api-docs':
+    case 'docs':
+      return { module: 'api-docs' };
+    case 'profile':
+    case 'my-profile':
+      return { module: 'profile' };
+    default:
+      return { module: primary };
+  }
+}
+
+/**
+ * Maps a module ID and optional subTab to its canonical browser URL
+ */
+export function moduleToPath(moduleId: string, subTab?: string): string {
+  switch (moduleId) {
+    case 'dashboard':
+      return '/dashboard';
+    case 'students':
+      return '/students';
+    case 'teachers':
+      return '/staff';
+    case 'academics':
+      return '/academics';
+    case 'timetable':
+      return '/academic/timetable';
+    case 'attendance':
+      return '/attendance';
+    case 'fees':
+      if (subTab === 'STUDENT_LEDGER') return '/fees/collection';
+      if (subTab === 'LEDGER') return '/fees/ledger';
+      if (subTab === 'CONFIG') return '/fees/config';
+      if (subTab === 'TRANSACTIONS') return '/fees/transactions';
+      if (subTab === 'DEFAULTERS') return '/fees/defaulters';
+      return '/fees/collection';
+    case 'exams':
+      return '/exams';
+    case 'documents':
+      return '/documents';
+    case 'hostel':
+      return '/hostel';
+    case 'transport':
+      return '/transport';
+    case 'communication':
+      return '/communication';
+    case 'reports':
+      return '/reports';
+    case 'audit-logs':
+      return '/audit-logs';
+    case 'settings':
+      return '/settings';
+    case 'api-docs':
+      return '/api-docs';
+    case 'profile':
+      return '/profile';
+    default:
+      return `/${moduleId}`;
+  }
+}
+
+/**
+ * Parses the current window.location into a structured ParsedRoute
+ */
+export function parseCurrentRoute(): ParsedRoute {
+  if (typeof window === 'undefined') {
+    return {
+      pathname: '/',
+      search: '',
+      fullPath: '/',
+      queryParams: new URLSearchParams(),
+      type: 'public',
+      view: 'website',
+      module: 'dashboard',
+    };
+  }
+
+  const pathname = window.location.pathname;
+  const search = window.location.search;
+  const fullPath = pathname + search;
+  const queryParams = new URLSearchParams(search);
+  const normalizedPath = pathname.toLowerCase().replace(/\/+$/, '') || '/';
+
+  // 1. Password reset route (must be handled first regardless of authentication)
+  const token = extractResetTokenFromUrl();
+  if (normalizedPath.startsWith('/reset-password') || token) {
+    return {
+      pathname,
+      search,
+      fullPath,
+      queryParams,
+      type: 'auth',
+      view: 'reset-password',
+      module: 'reset-password',
+      resetToken: token,
+    };
+  }
+
+  // 2. Login route
+  if (normalizedPath === '/login') {
+    return {
+      pathname,
+      search,
+      fullPath,
+      queryParams,
+      type: 'auth',
+      view: 'login',
+      module: 'login',
+    };
+  }
+
+  // 3. Public Results check route
+  if (normalizedPath === '/results') {
+    return {
+      pathname,
+      search,
+      fullPath,
+      queryParams,
+      type: 'public',
+      view: 'results',
+      module: 'results',
+    };
+  }
+
+  // 4. Landing Website route
+  if (normalizedPath === '/' || normalizedPath === '/home' || normalizedPath === '/website') {
+    return {
+      pathname,
+      search,
+      fullPath,
+      queryParams,
+      type: 'public',
+      view: 'website',
+      module: 'dashboard',
+    };
+  }
+
+  // 5. Portal module routes (authenticated modules)
+  const moduleInfo = pathToModuleInfo(pathname);
+  return {
+    pathname,
+    search,
+    fullPath,
+    queryParams,
+    type: 'portal',
+    view: 'portal',
+    module: moduleInfo.module,
+    subTab: moduleInfo.subTab,
+  };
+}
+
+/**
+ * Navigate to a specific path using HTML5 History API without reloading the page
+ */
+export function navigate(path: string, options?: { replace?: boolean }): void {
+  if (typeof window === 'undefined') return;
+
+  const targetPath = path.startsWith('/') ? path : `/${path}`;
+  const currentFullPath = window.location.pathname + window.location.search;
+
+  if (currentFullPath !== targetPath) {
+    if (options?.replace) {
+      window.history.replaceState(null, '', targetPath);
+    } else {
+      window.history.pushState(null, '', targetPath);
+    }
+  }
+
+  // Dispatch custom route change event for components
+  window.dispatchEvent(
+    new CustomEvent(ROUTE_CHANGE_EVENT, {
+      detail: { path: targetPath },
+    })
+  );
+}
+
+/**
+ * Subscribes to browser history navigation changes (back/forward and programmatic)
+ */
+export function subscribeToRouteChanges(callback: (route: ParsedRoute) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  const handler = () => {
+    callback(parseCurrentRoute());
+  };
+
+  window.addEventListener('popstate', handler);
+  window.addEventListener('hashchange', handler);
+  window.addEventListener(ROUTE_CHANGE_EVENT, handler);
+
+  return () => {
+    window.removeEventListener('popstate', handler);
+    window.removeEventListener('hashchange', handler);
+    window.removeEventListener(ROUTE_CHANGE_EVENT, handler);
+  };
+}

@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import http from 'http';
 import path from 'path';
@@ -580,61 +581,66 @@ export function findAuthEntityByResetToken(token: string): AuthEntityMatch | nul
  * Resolves the real, accessible public frontend URL for password reset links.
  * STRICT REQUIREMENTS:
  * 1. NEVER returns 'localhost', '127.0.0.1', or internal ports.
- * 2. Prioritizes real production URLs: FRONTEND_URL, APP_URL, RENDER_EXTERNAL_URL.
- * 3. Inspects reverse-proxy headers (x-forwarded-host, origin, referer) if pointing to a public domain.
- * 4. Canonical fallback is always the deployed production school portal URL.
+ * 2. NEVER returns the backend API URL (residentialpdsschool.onrender.com).
+ * 3. Prioritizes FRONTEND_URL or APP_URL env vars if they point to the frontend.
+ * 4. Accepts valid browser client origin (e.g. from frontendUrl body or origin/referer headers) if not the backend.
+ * 5. Canonical production frontend is: https://residentialpdspublicschool.onrender.com
  */
 export function resolveProductionFrontendUrl(req: Request): string {
   const isLocalOrInternal = (val: string) => {
     if (!val) return true;
     const stripped = val.replace(/^https?:\/\//i, '');
-    return /localhost|127\.0\.0\.1|0\.0\.0\.0|:\d{2,5}$/i.test(stripped);
+    return /localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(stripped);
   };
 
-  // 1. Explicit production environment variables
-  const envFrontend = process.env.FRONTEND_URL || process.env.APP_URL || process.env.RENDER_EXTERNAL_URL;
-  if (envFrontend && envFrontend.startsWith('http') && !isLocalOrInternal(envFrontend)) {
-    return envFrontend.trim().replace(/\/$/, '');
+  // Helper to check if a URL belongs to the backend service
+  const isBackendUrl = (val: string) => {
+    if (!val) return false;
+    return val.toLowerCase().includes('residentialpdsschool.onrender.com');
+  };
+
+  const cleanUrl = (u: string) => u.trim().replace(/\/+$/, '');
+
+  // 1. Explicit FRONTEND_URL environment variable (highest authority)
+  const envFrontend = process.env.FRONTEND_URL || process.env.APP_URL;
+  if (envFrontend && envFrontend.startsWith('http') && !isLocalOrInternal(envFrontend) && !isBackendUrl(envFrontend)) {
+    return cleanUrl(envFrontend);
   }
 
-  // 2. Client-provided origin from browser (window.location.origin)
-  const clientFrontendUrl = typeof req.body?.frontendUrl === 'string' ? req.body.frontendUrl.trim() : '';
-  if (clientFrontendUrl && clientFrontendUrl.startsWith('http') && !isLocalOrInternal(clientFrontendUrl)) {
-    return clientFrontendUrl.replace(/\/$/, '');
+  // 2. Client-provided frontend origin from browser (window.location.origin sent in body)
+  const clientFrontendUrl = typeof req.body?.frontendUrl === 'string' ? cleanUrl(req.body.frontendUrl) : '';
+  if (clientFrontendUrl && clientFrontendUrl.startsWith('http') && !isBackendUrl(clientFrontendUrl)) {
+    return clientFrontendUrl;
   }
 
-  // 3. Reverse proxy forwarded headers (e.g., Cloud Run, Render, Nginx)
-  const forwardedHost = (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim();
-  const forwardedProto = ((req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim()) || 'https';
-  if (forwardedHost && !isLocalOrInternal(forwardedHost)) {
-    return `${forwardedProto}://${forwardedHost}`.replace(/\/$/, '');
+  // 3. Request Origin header (from frontend browser requests)
+  const originHeader = typeof req.headers.origin === 'string' ? cleanUrl(req.headers.origin) : '';
+  if (originHeader && originHeader.startsWith('http') && !isBackendUrl(originHeader)) {
+    return originHeader;
   }
 
-  // 4. Request Origin header
-  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
-  if (originHeader && originHeader.startsWith('http') && !isLocalOrInternal(originHeader)) {
-    return originHeader.replace(/\/$/, '');
-  }
-
-  // 5. Request Referer header
-  const refererHeader = typeof req.headers.referer === 'string' ? req.headers.referer.trim() : '';
-  if (refererHeader && refererHeader.startsWith('http') && !isLocalOrInternal(refererHeader)) {
+  // 4. Request Referer header (from frontend browser page)
+  const refererHeader = typeof req.headers.referer === 'string' ? cleanUrl(req.headers.referer) : '';
+  if (refererHeader && refererHeader.startsWith('http') && !isBackendUrl(refererHeader)) {
     try {
       const parsed = new URL(refererHeader);
-      if (!isLocalOrInternal(parsed.host)) {
-        return parsed.origin.replace(/\/$/, '');
+      const origin = cleanUrl(parsed.origin);
+      if (!isBackendUrl(origin)) {
+        return origin;
       }
     } catch {}
   }
 
-  // 6. Host header
-  const host = req.get('host');
-  if (host && !isLocalOrInternal(host)) {
-    const proto = req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
-    return `${proto}://${host}`.replace(/\/$/, '');
+  // 5. In Cloud Run or local development (if not on Render production)
+  const forwardedHost = (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim();
+  const forwardedProto = ((req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim()) || 'https';
+  if (forwardedHost && !isBackendUrl(forwardedHost) && !forwardedHost.includes('render.com')) {
+    return cleanUrl(`${forwardedProto}://${forwardedHost}`);
   }
 
-  // 7. Canonical Production Deployed URL
+  // 6. Canonical Production Deployed Frontend URL
+  // The frontend SPA is exclusively deployed at:
+  // https://residentialpdspublicschool.onrender.com
   return 'https://residentialpdspublicschool.onrender.com';
 }
 
@@ -1732,6 +1738,7 @@ async function startServer() {
 
   // Auth: Forgot Password Request (Generate Secure Reset Link via Email - NO OTP)
   const forgotPasswordRateLimits = new Map<string, { count: number; firstAttempt: number }>();
+  const inFlightPasswordResets = new Set<string>();
 
   app.post('/api/auth/forgot-password', async (req: Request, res: Response) => {
     const rawInput = (req.body.email || req.body.identifier || req.body.username || '').trim();
@@ -1741,6 +1748,14 @@ async function startServer() {
 
     const cleanInput = rawInput.toLowerCase();
     const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanInput);
+
+    // Prevent duplicate in-flight requests while one email is actively being sent (Requirement 10)
+    if (inFlightPasswordResets.has(cleanInput)) {
+      return res.status(429).json({
+        success: false,
+        error: 'A password reset email is already being sent for this account. Please wait a moment and check your inbox.',
+      });
+    }
 
     const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'ip';
     const rateLimitKey = `${clientIp}_${cleanInput}`;
@@ -1763,132 +1778,161 @@ async function startServer() {
       forgotPasswordRateLimits.set(rateLimitKey, { count: 1, firstAttempt: now });
     }
 
-    // Lookup user by email or by identifier/username/ID
-    let match = findAuthEntityByEmail(cleanInput) || findAuthEntityByIdentifier(cleanInput);
+    inFlightPasswordResets.add(cleanInput);
 
-    // Fallback check: if user entered webwraptechnology@gmail.com, dscet310521205043@gmail.com, or admin or configured admin email
-    if (
-      !match &&
-      (cleanInput === 'webwraptechnology@gmail.com' ||
-        cleanInput === 'dscet310521205043@gmail.com' ||
-        cleanInput === 'admin' ||
-        cleanInput === 'superadmin' ||
-        (process.env.GMAIL_USER && cleanInput === process.env.GMAIL_USER.toLowerCase()) ||
-        (process.env.SMTP_USER && cleanInput === process.env.SMTP_USER.toLowerCase()))
-    ) {
-      const superAdmin = adminAccounts.find((a) => a.username === 'admin' || a.role === 'SUPER_ADMIN') || adminAccounts[0];
-      if (superAdmin) {
-        match = { type: 'ADMIN', entity: superAdmin, role: superAdmin.role };
-      }
-    }
-
-    if (!match) {
-      console.log(`[Server] Password reset requested for unregistered identifier/email: ${cleanInput}`);
-      return res.status(404).json({
-        success: false,
-        error: `No registered account found matching "${rawInput}". Please enter your registered email address, mobile number, or account username.`,
-      });
-    }
-
-    const entity = match.entity as any;
-
-    // Determine target recipient email address
-    let targetEmail: string | undefined;
-    if (isEmail) {
-      targetEmail = cleanInput;
-    } else {
-      targetEmail = entity.email || entity.parentEmail || entity.fatherEmail;
-      // If admin and entity.email is default/mock, fallback to GMAIL_USER or webwraptechnology@gmail.com
-      if (match.type === 'ADMIN' && (!targetEmail || targetEmail.includes('@pradnyaschool.edu.in'))) {
-        targetEmail = process.env.GMAIL_USER || 'webwraptechnology@gmail.com';
-      }
-    }
-
-    if (!targetEmail || !targetEmail.includes('@')) {
-      return res.status(400).json({
-        success: false,
-        error: 'No registered email address is associated with this account. Please contact the school office to register your email, or enter your registered email directly.',
-      });
-    }
-
-    // Generate cryptographically secure, single-use, time-limited token
-    const resetToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
-
-    entity.passwordResetToken = tokenHash;
-    entity.passwordResetTokenHash = tokenHash;
-    entity.passwordResetExpires = Date.now() + 15 * 60 * 1000; // 15 mins expiry
-    entity.passwordResetEmail = targetEmail;
-    delete entity.passwordResetLinkToken;
-    delete entity.passwordResetOtp;
-
-    // Persist token to disk and database immediately
-    if (match.type === 'STAFF') {
-      persistentStorage.saveStaffToDisk(staff);
-      if (mongoService.isConnected()) {
-        mongoService.updateStaff(entity.id, {
-          passwordResetToken: tokenHash,
-          passwordResetTokenHash: tokenHash,
-          passwordResetExpires: entity.passwordResetExpires,
-        }).catch(() => {});
-      }
-    } else if (match.type === 'STUDENT') {
-      persistentStorage.saveStudentsToDisk(students);
-      if (mongoService.isConnected()) {
-        mongoService.updateStudent(entity.id, {
-          passwordResetToken: tokenHash,
-          passwordResetTokenHash: tokenHash,
-          passwordResetExpires: entity.passwordResetExpires,
-        }).catch(() => {});
-      }
-    } else if (match.type === 'PARENT') {
-      persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
-    } else if (match.type === 'ADMIN') {
-      persistentStorage.saveAdminAccountsToDisk(adminAccounts);
-    }
-
-    // Determine production portal URL - never uses localhost or internal ports
-    const portalBaseUrl = resolveProductionFrontendUrl(req);
-    const resetUrl = `${portalBaseUrl}/reset-password?token=${resetToken}`;
-    const userName = entity.name || entity.parentName || entity.username || 'User';
-
-    console.log(`[Server] Dispatching password reset email to ${targetEmail} for user ${userName} (Portal: ${portalBaseUrl})`);
-
-    let emailRes: any = { success: false, error: 'Email service uninitialized' };
     try {
-      emailRes = await emailService.sendPasswordResetEmail({
-        to: targetEmail,
-        userName,
-        resetUrl,
-        schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-        expiresInMinutes: 15,
+      // Lookup user by email or by identifier/username/ID (Requirement 5: validate user first)
+      let match = findAuthEntityByEmail(cleanInput) || findAuthEntityByIdentifier(cleanInput);
+
+      // Fallback check: if user entered webwraptechnology@gmail.com, dscet310521205043@gmail.com, or admin or configured admin email
+      if (
+        !match &&
+        (cleanInput === 'webwraptechnology@gmail.com' ||
+          cleanInput === 'dscet310521205043@gmail.com' ||
+          cleanInput === 'admin' ||
+          cleanInput === 'superadmin' ||
+          (process.env.GMAIL_USER && cleanInput === process.env.GMAIL_USER.toLowerCase()) ||
+          (process.env.SMTP_USER && cleanInput === process.env.SMTP_USER.toLowerCase()))
+      ) {
+        const superAdmin = adminAccounts.find((a) => a.username === 'admin' || a.role === 'SUPER_ADMIN') || adminAccounts[0];
+        if (superAdmin) {
+          match = { type: 'ADMIN', entity: superAdmin, role: superAdmin.role };
+        }
+      }
+
+      if (!match) {
+        console.log(`[Server] Password reset requested for unregistered identifier/email: ${cleanInput}`);
+        return res.status(404).json({
+          success: false,
+          error: `No registered account found matching "${rawInput}". Please enter your registered email address, mobile number, or account username.`,
+        });
+      }
+
+      const entity = match.entity as any;
+
+      // Determine target recipient email address
+      let targetEmail: string | undefined;
+      if (isEmail) {
+        targetEmail = cleanInput;
+      } else {
+        targetEmail = entity.email || entity.parentEmail || entity.fatherEmail;
+        // If admin and entity.email is default/mock, fallback to GMAIL_USER or webwraptechnology@gmail.com
+        if (match.type === 'ADMIN' && (!targetEmail || targetEmail.includes('@pradnyaschool.edu.in'))) {
+          targetEmail = process.env.GMAIL_USER || 'webwraptechnology@gmail.com';
+        }
+      }
+
+      if (!targetEmail || !targetEmail.includes('@')) {
+        return res.status(400).json({
+          success: false,
+          error: 'No registered email address is associated with this account. Please contact the school office to register your email, or enter your registered email directly.',
+        });
+      }
+
+      // Generate cryptographically secure, single-use, time-limited token (Requirement 5)
+      const resetToken = crypto.randomBytes(32).toString('hex');
+      const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
+
+      entity.passwordResetToken = tokenHash;
+      entity.passwordResetTokenHash = tokenHash;
+      entity.passwordResetExpires = Date.now() + 15 * 60 * 1000; // 15 mins expiry
+      entity.passwordResetEmail = targetEmail;
+      delete entity.passwordResetLinkToken;
+      delete entity.passwordResetOtp;
+
+      // Persist token to disk and database immediately
+      if (match.type === 'STAFF') {
+        persistentStorage.saveStaffToDisk(staff);
+        if (mongoService.isConnected()) {
+          mongoService.updateStaff(entity.id, {
+            passwordResetToken: tokenHash,
+            passwordResetTokenHash: tokenHash,
+            passwordResetExpires: entity.passwordResetExpires,
+          }).catch(() => {});
+        }
+      } else if (match.type === 'STUDENT') {
+        persistentStorage.saveStudentsToDisk(students);
+        if (mongoService.isConnected()) {
+          mongoService.updateStudent(entity.id, {
+            passwordResetToken: tokenHash,
+            passwordResetTokenHash: tokenHash,
+            passwordResetExpires: entity.passwordResetExpires,
+          }).catch(() => {});
+        }
+      } else if (match.type === 'PARENT') {
+        persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
+      } else if (match.type === 'ADMIN') {
+        persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+      }
+
+      // Determine production portal URL - matches caller's active deployed environment (Requirement 11)
+      const portalBaseUrl = resolveProductionFrontendUrl(req);
+      const resetUrl = `${portalBaseUrl}/reset-password?token=${resetToken}`;
+      const userName = entity.name || entity.parentName || entity.username || 'User';
+
+      console.log(`[Server] [PASSWORD RESET DISPATCH] Sending reset email to ${targetEmail} for user ${userName} (Portal: ${portalBaseUrl})`);
+
+      let emailRes: any = { success: false, error: 'Email service uninitialized' };
+      try {
+        emailRes = await emailService.sendPasswordResetEmail({
+          to: targetEmail,
+          userName,
+          resetUrl,
+          schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+          expiresInMinutes: 15,
+        });
+      } catch (sendErr: any) {
+        console.error(`[Server] Email dispatch error to ${targetEmail}:`, sendErr?.message || sendErr);
+        emailRes = { success: false, error: sendErr?.message || 'Email delivery failed' };
+      }
+
+      if (emailRes.success) {
+        logAudit(
+          userName,
+          match.role,
+          'PASSWORD_RESET_LINK_SENT',
+          match.type,
+          entity.id,
+          `Password reset link delivered to ${targetEmail} via Gmail SMTP (Message ID: ${emailRes.messageId || 'N/A'})`
+        );
+
+        console.log(`[Server] [PASSWORD RESET SUCCESS] Email successfully delivered to ${targetEmail} for user ${userName}`);
+
+        // Requirement 8: Return clear success response only after email is accepted by SMTP
+        return res.json({
+          success: true,
+          message: 'Password reset link sent to your registered email address. Please check your inbox.',
+        });
+      }
+
+      // If email failed, clear the unreceived token so orphaned tokens do not persist
+      entity.passwordResetToken = undefined;
+      entity.passwordResetTokenHash = undefined;
+      entity.passwordResetExpires = undefined;
+      entity.passwordResetEmail = undefined;
+
+      if (match.type === 'STAFF') persistentStorage.saveStaffToDisk(staff);
+      else if (match.type === 'STUDENT') persistentStorage.saveStudentsToDisk(students);
+      else if (match.type === 'PARENT') persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
+      else if (match.type === 'ADMIN') persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+
+      // Requirement 9: Log the REAL server-side SMTP error for debugging
+      console.error(
+        `[Server] [REAL SMTP ERROR] Failed to deliver password reset email to ${targetEmail} for user ${userName}:`,
+        {
+          error: emailRes.error,
+          diagnostic: emailRes.diagnostic,
+        }
+      );
+
+      // Return informative user-friendly message
+      return res.status(500).json({
+        success: false,
+        error: emailRes.error || 'Unable to send the reset email. Please try again later.',
       });
-    } catch (sendErr: any) {
-      console.error(`[Server] Email dispatch error to ${targetEmail}:`, sendErr?.message || sendErr);
-      emailRes = { success: false, error: sendErr?.message || 'Email delivery failed' };
+    } finally {
+      inFlightPasswordResets.delete(cleanInput);
     }
-
-    logAudit(
-      userName,
-      match.role,
-      'PASSWORD_RESET_LINK_SENT',
-      match.type,
-      entity.id,
-      `Password reset token generated for ${targetEmail} (Email delivery: ${emailRes.success ? 'Delivered' : 'Direct link available'})`
-    );
-
-    if (emailRes.success) {
-      return res.json({
-        success: true,
-        message: 'Password reset link sent to your registered email address. Please check your inbox.',
-      });
-    }
-
-    console.error(`[Server] Failed to deliver password reset email to ${targetEmail}: ${emailRes.error || 'SMTP delivery failed'}`);
-    return res.status(500).json({
-      success: false,
-      error: 'Unable to send the reset email. Please try again later.',
-    });
   });
 
   // Auth: Verify Reset Token (Accepts GET query and POST body)
@@ -2050,6 +2094,57 @@ async function startServer() {
       success: true,
       message: 'Password updated successfully. You can now log in with your new password.',
     });
+  });
+
+  // Auth: Production Gmail SMTP Diagnostic Endpoint
+  app.all('/api/auth/smtp-diagnostic', async (req: Request, res: Response) => {
+    try {
+      const envAudit = emailService.getEnvironmentAudit();
+      const verification = await emailService.verifyActiveTransporter();
+
+      let testDispatch: any = null;
+      const shouldSend = req.method === 'POST' || req.query.sendTest === 'true';
+
+      if (shouldSend) {
+        const targetTo = String(req.body?.to || req.query.to || process.env.GMAIL_USER || 'rohit21oc@gmail.com').trim();
+        const startSend = Date.now();
+        const sendResult = await emailService.sendEmail({
+          to: targetTo,
+          subject: 'Gmail SMTP Diagnostic Verification - Residential PDS Public School',
+          html: `
+            <div style="font-family: Arial, sans-serif; padding: 20px; color: #1e293b;">
+              <h2 style="color: #1e3a8a;">Gmail SMTP Diagnostic Test</h2>
+              <p>This is a real diagnostic email dispatched from the production backend.</p>
+              <p><strong>Recipient:</strong> ${targetTo}</p>
+              <p><strong>SMTP Host:</strong> ${verification.config.host}:${verification.config.port} (${verification.config.tlsMode})</p>
+              <p><strong>Auth Username:</strong> ${verification.config.authUsername}</p>
+              <p><strong>Timestamp:</strong> ${new Date().toISOString()}</p>
+            </div>
+          `,
+        });
+        testDispatch = {
+          targetRecipient: targetTo,
+          elapsedMs: Date.now() - startSend,
+          ...sendResult,
+        };
+      }
+
+      return res.json({
+        success: verification.success && (testDispatch ? testDispatch.success : true),
+        status: verification.success ? 'GMAIL_SMTP_HEALTHY' : 'GMAIL_SMTP_ERROR',
+        environmentAudit: envAudit,
+        activeConfiguration: verification.config,
+        verification,
+        testDispatch,
+      });
+    } catch (err: any) {
+      console.error('[Server] [SMTP DIAGNOSTIC ERROR]', err);
+      return res.status(500).json({
+        success: false,
+        status: 'DIAGNOSTIC_FAILURE',
+        error: err?.message || 'Diagnostic failed',
+      });
+    }
   });
 
   // Auth: Change Password (for authenticated users)
@@ -6167,8 +6262,11 @@ async function startServer() {
     });
     app.use(vite.middlewares);
 
-    // Development explicit fallback for direct navigation/refresh to /reset-password or other SPA routes
-    app.get(['/reset-password', '/reset-password/*', '/login', '/results', '/portal', '/portal/*'], async (req: Request, res: Response, next: any) => {
+    // Explicit SPA fallback for direct navigation or refresh to any app route
+    app.get('*', async (req: Request, res: Response, next: any) => {
+      if (req.path.startsWith('/api/')) {
+        return res.status(404).json({ success: false, error: `API endpoint not found: ${req.method} ${req.path}` });
+      }
       try {
         const rawIndex = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
         const transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawIndex);

@@ -624,19 +624,34 @@ class AuthService {
     emailSent?: boolean;
     warning?: string;
   }> {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s client timeout for Render cold-starts and SMTP delivery
+
     try {
       const frontendUrl = typeof window !== 'undefined' ? window.location.origin : '';
-      const res = await fetch(getApiUrl('/api/auth/forgot-password'), {
+      const endpoint = getApiUrl('/api/auth/forgot-password');
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, frontendUrl }),
+        body: JSON.stringify({ email: String(email || '').trim(), frontendUrl }),
+        signal: controller.signal,
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
+      clearTimeout(timeoutId);
+
+      let data: any = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+
+      if (!res.ok || !data || !data.success) {
         return {
           success: false,
           message: '',
-          error: data.error || 'Password reset request failed. Please check your account details and try again.',
+          error: data?.error || (res.status === 404
+            ? 'No registered account found with these details.'
+            : 'Unable to send the reset email. Please try again later.'),
         };
       }
       return {
@@ -648,11 +663,15 @@ class AuthService {
         emailSent: data.emailSent,
         warning: data.warning,
       };
-    } catch {
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      const isTimeout = err?.name === 'AbortError';
       return {
         success: false,
         message: '',
-        error: 'Unable to connect to the server. Please check your network connection and try again.',
+        error: isTimeout
+          ? 'The server is taking longer than usual to dispatch the email. Please check your inbox in a moment, or try again.'
+          : 'Unable to connect to the server. Please check your network connection and try again.',
       };
     }
   }

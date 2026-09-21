@@ -27,100 +27,68 @@ import { MyProfilePageView } from './components/views/MyProfilePageView';
 import { api } from './services/api';
 import { authService } from './services/authService';
 import { realtimeService } from './services/realtimeService';
+import {
+  parseCurrentRoute,
+  navigate,
+  moduleToPath,
+  subscribeToRouteChanges,
+  ParsedRoute,
+} from './services/routerService';
 import { SchoolSettings, User } from './types';
 
-function cleanTokenString(token: string): string {
-  let clean = String(token || '').trim();
-  try {
-    clean = decodeURIComponent(clean);
-  } catch {}
-  // Strip any accidental wrapping quotes, angle brackets, parentheses, trailing punctuation or slashes
-  clean = clean.replace(/^["'<(\[]+|["'>)\]]+$/g, '').replace(/[.,;:]+$/, '').replace(/\/+$/, '');
-  return clean.trim();
-}
-
-function isResetPasswordRoute(): boolean {
-  try {
-    if (typeof window === 'undefined') return false;
-    const path = window.location.pathname.toLowerCase();
-    const hash = window.location.hash.toLowerCase();
-    const searchParams = new URLSearchParams(window.location.search);
-    return (
-      path.startsWith('/reset-password') ||
-      path.includes('reset-password') ||
-      hash.includes('reset-password') ||
-      searchParams.has('token') ||
-      searchParams.has('resetToken')
-    );
-  } catch {
-    return false;
-  }
-}
-
-function extractResetTokenFromUrl(): string | null {
-  try {
-    if (typeof window === 'undefined') return null;
-
-    // 1. Search query string (?token=... or ?resetToken=...)
-    const searchParams = new URLSearchParams(window.location.search);
-    const qToken = searchParams.get('token') || searchParams.get('resetToken');
-    if (qToken && qToken.trim()) {
-      return cleanTokenString(qToken);
-    }
-
-    // 2. Hash-based query (?token=... inside hash like #/reset-password?token=...)
-    if (window.location.hash.includes('?')) {
-      const hashQuery = window.location.hash.substring(window.location.hash.indexOf('?'));
-      const hashParams = new URLSearchParams(hashQuery);
-      const hToken = hashParams.get('token') || hashParams.get('resetToken');
-      if (hToken && hToken.trim()) {
-        return cleanTokenString(hToken);
-      }
-    }
-
-    // 3. Regex match on complete href for token parameter
-    const match = window.location.href.match(/[?&](?:token|resetToken)=([a-zA-Z0-9_-]+)/i);
-    if (match && match[1]) {
-      return cleanTokenString(match[1]);
-    }
-
-    // 4. Path-based (/reset-password/TOKEN)
-    const pathParts = window.location.pathname.split('/').filter(Boolean);
-    const rpIndex = pathParts.findIndex((p) => p.toLowerCase() === 'reset-password');
-    if (rpIndex !== -1 && pathParts[rpIndex + 1]) {
-      return cleanTokenString(pathParts[rpIndex + 1]);
-    }
-  } catch {}
-  return null;
-}
+const VALID_MODULES = new Set([
+  'dashboard',
+  'students',
+  'teachers',
+  'academics',
+  'timetable',
+  'attendance',
+  'fees',
+  'exams',
+  'documents',
+  'hostel',
+  'transport',
+  'communication',
+  'reports',
+  'audit-logs',
+  'settings',
+  'api-docs',
+  'profile',
+]);
 
 export default function App() {
   const [settings, setSettings] = useState<SchoolSettings>(() => api.getSettings());
   const [currentUser, setCurrentUser] = useState<User | null>(() => authService.getStoredUser());
-  const [activeModule, setActiveModule] = useState<string>('dashboard');
-  const [publicView, setPublicView] = useState<'website' | 'login' | 'results' | 'portal'>(() =>
-    authService.getStoredUser() ? 'portal' : 'website'
-  );
-  const [isResetRoute, setIsResetRoute] = useState<boolean>(() => isResetPasswordRoute());
-  const [resetPasswordToken, setResetPasswordToken] = useState<string | null>(() => extractResetTokenFromUrl());
+  const [currentRoute, setCurrentRoute] = useState<ParsedRoute>(() => parseCurrentRoute());
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
-  const [openForgotInLogin, setOpenForgotInLogin] = useState(false);
+  const [openForgotInLogin, setOpenForgotInLogin] = useState<boolean>(() => {
+    return currentRoute.queryParams.get('forgot') === 'true';
+  });
 
-  // Synchronize reset password route and token dynamically when browser URL changes or on popstate/hashchange
+  // Subscribe to HTML5 browser navigation (back/forward and programmatic route changes)
   useEffect(() => {
-    const handleUrlChange = () => {
-      setIsResetRoute(isResetPasswordRoute());
-      const detectedToken = extractResetTokenFromUrl();
-      setResetPasswordToken(detectedToken);
-    };
-
-    window.addEventListener('popstate', handleUrlChange);
-    window.addEventListener('hashchange', handleUrlChange);
-    return () => {
-      window.removeEventListener('popstate', handleUrlChange);
-      window.removeEventListener('hashchange', handleUrlChange);
-    };
+    const unsubscribe = subscribeToRouteChanges((newRoute) => {
+      setCurrentRoute(newRoute);
+      if (newRoute.queryParams.get('forgot') === 'true') {
+        setOpenForgotInLogin(true);
+      }
+    });
+    return unsubscribe;
   }, []);
+
+  // Authentication guard on route changes:
+  // If an unauthenticated user navigates to a protected portal route, redirect to /login
+  useEffect(() => {
+    if (!currentUser && currentRoute.type === 'portal') {
+      const redirectTarget = encodeURIComponent(currentRoute.fullPath);
+      navigate(`/login?redirect=${redirectTarget}`, { replace: true });
+    }
+  }, [currentUser, currentRoute]);
+
+  const handleNavigate = (moduleId: string, subTab?: string) => {
+    const targetPath = moduleToPath(moduleId, subTab);
+    navigate(targetPath);
+  };
 
   // Sidebar responsive state
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
@@ -143,12 +111,12 @@ export default function App() {
   };
 
   const handleOpenProfile = () => {
-    setActiveModule('profile');
+    handleNavigate('profile');
     setIsMobileSidebarOpen(false);
   };
 
   // Synchronize settings and student records with backend server & start live real-time stream
-  React.useEffect(() => {
+  useEffect(() => {
     api.syncWithServer().then(({ settings: syncedSettings }) => {
       setSettings(syncedSettings);
     }).catch(() => {});
@@ -204,7 +172,7 @@ export default function App() {
       }
     }
     return currentUser;
-  }, [currentUser, activeModule, isProfileModalOpen]);
+  }, [currentUser, currentRoute.module, isProfileModalOpen]);
 
   const handleUpdateSettings = (newSettings: SchoolSettings) => {
     setSettings(newSettings);
@@ -213,85 +181,85 @@ export default function App() {
   const handleLogout = async () => {
     await authService.logout();
     setCurrentUser(null);
-    setPublicView('website');
+    navigate('/login');
   };
 
-  // Intercept reset password route or link tokens before anything else
-  if (isResetRoute || resetPasswordToken) {
+  // 1. Password Reset Page (/reset-password?token=...)
+  if (currentRoute.view === 'reset-password' || currentRoute.resetToken) {
     return (
       <ResetPasswordPage
-        token={resetPasswordToken || ''}
+        token={currentRoute.resetToken || ''}
         settings={settings}
         onGoToLogin={() => {
-          try {
-            window.history.replaceState({}, '', '/');
-          } catch {}
-          setIsResetRoute(false);
-          setResetPasswordToken(null);
           setOpenForgotInLogin(false);
-          setPublicView('login');
+          navigate('/login');
         }}
         onRequestNewLink={() => {
-          try {
-            window.history.replaceState({}, '', '/');
-          } catch {}
-          setIsResetRoute(false);
-          setResetPasswordToken(null);
           setOpenForgotInLogin(true);
-          setPublicView('login');
+          navigate('/login?forgot=true');
         }}
       />
     );
   }
 
-  // If user is not logged in, handle public views
-  if (!currentUser || publicView !== 'portal') {
-    if (publicView === 'results') {
-      return (
-        <PublicResultCheckPage
-          settings={settings}
-          onBackToHome={() => setPublicView(currentUser ? 'portal' : 'website')}
-          onGoToLogin={() => setPublicView(currentUser ? 'portal' : 'login')}
-        />
-      );
-    }
+  // 2. Public Results Check Page (/results)
+  if (currentRoute.view === 'results') {
+    return (
+      <PublicResultCheckPage
+        settings={settings}
+        onBackToHome={() => navigate(currentUser ? '/dashboard' : '/')}
+        onGoToLogin={() => navigate('/login')}
+      />
+    );
+  }
 
-    if (publicView === 'login') {
-      return (
-        <LoginView
-          settings={settings}
-          initialForgotMode={openForgotInLogin}
-          onOpenResetToken={(token) => {
-            setResetPasswordToken(token);
-          }}
-          onLoginSuccess={(user) => {
-            setOpenForgotInLogin(false);
-            setCurrentUser(user);
-            setPublicView('portal');
-            setActiveModule('dashboard');
-            api.syncWithServer().then(({ settings: syncedSettings }) => {
-              setSettings(syncedSettings);
-            }).catch(() => {});
-          }}
-          onBackToWebsite={() => {
-            setOpenForgotInLogin(false);
-            setPublicView('website');
-          }}
-        />
-      );
-    }
+  // 3. Login Page (/login)
+  if (currentRoute.view === 'login') {
+    return (
+      <LoginView
+        settings={settings}
+        initialForgotMode={openForgotInLogin}
+        onOpenResetToken={(token) => {
+          navigate(`/reset-password?token=${encodeURIComponent(token)}`);
+        }}
+        onLoginSuccess={(user) => {
+          setOpenForgotInLogin(false);
+          setCurrentUser(user);
 
-    // Default public view: Official School Landing Page
+          // If there was a redirect query parameter, navigate back to requested path
+          const redirectParam = currentRoute.queryParams.get('redirect');
+          if (redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('/login')) {
+            navigate(redirectParam);
+          } else {
+            navigate('/dashboard');
+          }
+
+          api.syncWithServer().then(({ settings: syncedSettings }) => {
+            setSettings(syncedSettings);
+          }).catch(() => {});
+        }}
+        onBackToWebsite={() => {
+          setOpenForgotInLogin(false);
+          navigate('/');
+        }}
+      />
+    );
+  }
+
+  // 4. Public Landing Page (/ or /website or /home)
+  if (currentRoute.view === 'website' || (!currentUser && currentRoute.type === 'public')) {
     return (
       <div className="relative">
         {effectiveUser && (
           <div className="sticky top-0 z-50 bg-blue-900 text-white px-4 py-2 text-xs flex items-center justify-between shadow-md">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-              <span>Logged in as <strong>{effectiveUser.name}</strong> ({effectiveUser.role.replace('_', ' ')})</span>
+              <span>
+                Logged in as <strong>{effectiveUser.name}</strong> ({effectiveUser.role.replace('_', ' ')})
+              </span>
             </div>
             <button
-              onClick={() => setPublicView('portal')}
+              onClick={() => navigate('/dashboard')}
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-white text-blue-900 font-bold hover:bg-blue-50 transition-colors shadow-2xs"
             >
               <LayoutDashboard className="w-3.5 h-3.5" />
@@ -301,25 +269,30 @@ export default function App() {
         )}
         <PublicLandingPage
           settings={settings}
-          onGoToLogin={() => setPublicView(currentUser ? 'portal' : 'login')}
-          onGoToResults={() => setPublicView('results')}
+          onGoToLogin={() => navigate(currentUser ? '/dashboard' : '/login')}
+          onGoToResults={() => navigate('/results')}
         />
       </div>
     );
   }
 
-  if (!effectiveUser) return null;
+  // 5. Protected ERP Portal (Requires authenticated user)
+  if (!effectiveUser) {
+    return null;
+  }
+
+  const activeModule = currentRoute.module;
 
   return (
     <div className="h-screen max-h-screen flex flex-col bg-slate-100/70 text-slate-800 font-sans antialiased overflow-hidden w-full">
       <Navbar
         user={effectiveUser}
         settings={settings}
-        onOpenApiDocs={() => setActiveModule('api-docs')}
-        onNavigate={(mod) => setActiveModule(mod)}
+        onOpenApiDocs={() => handleNavigate('api-docs')}
+        onNavigate={(mod) => handleNavigate(mod)}
         onOpenProfile={handleOpenProfile}
-        onOpenSettings={() => setActiveModule('settings')}
-        onGoToWebsite={() => setPublicView('website')}
+        onOpenSettings={() => handleNavigate('settings')}
+        onGoToWebsite={() => navigate('/website')}
         onLogout={handleLogout}
         onUpdateUser={(updated) => setCurrentUser(updated)}
         onToggleMobileSidebar={() => setIsMobileSidebarOpen(true)}
@@ -332,7 +305,7 @@ export default function App() {
         {/* Sidebar */}
         <Sidebar
           activeModule={activeModule}
-          onSelectModule={(id) => setActiveModule(id)}
+          onSelectModule={(id) => handleNavigate(id)}
           userRole={effectiveUser.role}
           user={effectiveUser}
           onOpenProfile={handleOpenProfile}
@@ -349,7 +322,7 @@ export default function App() {
               <DashboardView
                 user={effectiveUser}
                 settings={settings}
-                onNavigate={(mod) => setActiveModule(mod)}
+                onNavigate={(mod) => handleNavigate(mod)}
               />
             )}
 
@@ -368,7 +341,15 @@ export default function App() {
             {activeModule === 'attendance' && <AttendanceView />}
 
             {activeModule === 'fees' && (
-              <FeesView userRole={effectiveUser.role} settings={settings} />
+              <FeesView
+                userRole={effectiveUser.role}
+                settings={settings}
+                initialTab={(currentRoute.subTab as any) || 'STUDENT_LEDGER'}
+                onTabChange={(tab) => {
+                  const targetPath = moduleToPath('fees', tab);
+                  navigate(targetPath);
+                }}
+              />
             )}
 
             {activeModule === 'exams' && (
@@ -403,8 +384,27 @@ export default function App() {
                 user={effectiveUser}
                 settings={settings}
                 onUpdateUser={(updated) => setCurrentUser(updated)}
-                onBackToDashboard={() => setActiveModule('dashboard')}
+                onBackToDashboard={() => handleNavigate('dashboard')}
               />
+            )}
+
+            {!VALID_MODULES.has(activeModule) && (
+              <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-xs text-center max-w-lg mx-auto my-12">
+                <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-4 font-bold text-2xl">
+                  404
+                </div>
+                <h3 className="text-lg font-bold text-slate-900 mb-2">Module Not Found</h3>
+                <p className="text-sm text-slate-500 mb-6">
+                  The requested module <code className="px-2 py-0.5 bg-slate-100 rounded text-slate-800 font-mono text-xs">{currentRoute.pathname}</code> does not exist or has moved.
+                </p>
+                <button
+                  onClick={() => handleNavigate('dashboard')}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-colors shadow-xs"
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>Return to Dashboard</span>
+                </button>
+              </div>
             )}
           </div>
         </main>

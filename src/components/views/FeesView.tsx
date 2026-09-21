@@ -24,9 +24,16 @@ import { StudentFeeSearchPanel } from '../fees/StudentFeeSearchPanel';
 interface FeesViewProps {
   userRole: UserRole;
   settings: SchoolSettings;
+  initialTab?: 'STUDENT_LEDGER' | 'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS';
+  onTabChange?: (tab: 'STUDENT_LEDGER' | 'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS') => void;
 }
 
-export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
+export const FeesView: React.FC<FeesViewProps> = ({
+  userRole,
+  settings,
+  initialTab = 'STUDENT_LEDGER',
+  onTabChange,
+}) => {
   const [payments, setPayments] = useState<FeePayment[]>(() => api.getFeePayments());
   const [feeStructures, setFeeStructures] = useState<FeeStructure[]>(() =>
     api.getFeeStructures()
@@ -42,7 +49,20 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
 
   const [activeTab, setActiveTab] = useState<
     'STUDENT_LEDGER' | 'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS'
-  >('STUDENT_LEDGER');
+  >(() => initialTab || 'STUDENT_LEDGER');
+
+  React.useEffect(() => {
+    if (initialTab && initialTab !== activeTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
+
+  const handleTabChange = (tab: 'STUDENT_LEDGER' | 'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS') => {
+    setActiveTab(tab);
+    if (onTabChange) {
+      onTabChange(tab);
+    }
+  };
 
   const [selectedStudentForProfile, setSelectedStudentForProfile] = useState<string | null>(null);
 
@@ -115,7 +135,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
       <div className="flex items-center gap-2 border-b border-slate-200 text-xs font-semibold text-slate-600 overflow-x-auto">
         <button
           id="tab-student-fee-profile"
-          onClick={() => setActiveTab('STUDENT_LEDGER')}
+          onClick={() => handleTabChange('STUDENT_LEDGER')}
           className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
             activeTab === 'STUDENT_LEDGER'
               ? 'border-emerald-600 text-emerald-800 font-bold'
@@ -126,7 +146,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
         </button>
         <button
           id="tab-monthly-ledger"
-          onClick={() => setActiveTab('LEDGER')}
+          onClick={() => handleTabChange('LEDGER')}
           className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
             activeTab === 'LEDGER'
               ? 'border-emerald-600 text-emerald-800 font-bold'
@@ -137,7 +157,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
         </button>
         <button
           id="tab-fee-configurations"
-          onClick={() => setActiveTab('CONFIG')}
+          onClick={() => handleTabChange('CONFIG')}
           className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
             activeTab === 'CONFIG'
               ? 'border-emerald-600 text-emerald-800 font-bold'
@@ -148,7 +168,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
         </button>
         <button
           id="tab-payment-transactions"
-          onClick={() => setActiveTab('TRANSACTIONS')}
+          onClick={() => handleTabChange('TRANSACTIONS')}
           className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
             activeTab === 'TRANSACTIONS'
               ? 'border-emerald-600 text-emerald-800 font-bold'
@@ -159,7 +179,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
         </button>
         <button
           id="tab-fee-structures"
-          onClick={() => setActiveTab('STRUCTURES')}
+          onClick={() => handleTabChange('STRUCTURES')}
           className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
             activeTab === 'STRUCTURES'
               ? 'border-emerald-600 text-emerald-800 font-bold'
@@ -170,7 +190,7 @@ export const FeesView: React.FC<FeesViewProps> = ({ userRole, settings }) => {
         </button>
         <button
           id="tab-fee-defaulters"
-          onClick={() => setActiveTab('DEFAULTERS')}
+          onClick={() => handleTabChange('DEFAULTERS')}
           className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
             activeTab === 'DEFAULTERS'
               ? 'border-emerald-600 text-emerald-800 font-bold'

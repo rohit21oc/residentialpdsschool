@@ -246,8 +246,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
         setForgotError(errorMsg);
         showToast(errorMsg, 'error');
       }
-    } catch {
-      const errorMsg = 'Unable to send the reset email. Please try again later.';
+    } catch (err: any) {
+      const errorMsg = err?.message || 'Unable to send the reset email. Please check your network connection and try again.';
       setForgotError(errorMsg);
       showToast(errorMsg, 'error');
     } finally {
@@ -847,12 +847,12 @@ export const LoginView: React.FC<LoginViewProps> = ({
                       {forgotLoading ? (
                         <>
                           <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-                          <span>Generating Reset Link...</span>
+                          <span>Sending Reset Email...</span>
                         </>
                       ) : (
                         <>
                           <Mail className="w-4 h-4" />
-                          <span>Send Reset Link</span>
+                          <span>Send Reset Email</span>
                         </>
                       )}
                     </button>
