@@ -653,14 +653,27 @@ class AuthService {
     token: string
   ): Promise<{ valid: boolean; userName?: string; error?: string }> {
     try {
-      const res = await fetch(getApiUrl(`/api/auth/verify-reset-token?token=${encodeURIComponent(token)}`));
+      const cleanToken = String(token || '').trim();
+      if (!cleanToken) {
+        return {
+          valid: false,
+          error: 'This password reset link is invalid or has expired. Please request a new reset link.',
+        };
+      }
+      const res = await fetch(getApiUrl(`/api/auth/verify-reset-token?token=${encodeURIComponent(cleanToken)}`));
       const data = await res.json();
       if (!res.ok || !data.valid) {
-        return { valid: false, error: data.error || 'The password reset link is invalid or has expired.' };
+        return {
+          valid: false,
+          error: data.error || 'This password reset link is invalid or has expired. Please request a new reset link.',
+        };
       }
       return { valid: true, userName: data.userName };
-    } catch (err: any) {
-      return { valid: false, error: err?.message || 'Unable to verify reset link. Please check your connection.' };
+    } catch {
+      return {
+        valid: false,
+        error: 'This password reset link is invalid or has expired. Please request a new reset link.',
+      };
     }
   }
 
@@ -669,18 +682,30 @@ class AuthService {
     newPassword: string
   ): Promise<{ success: boolean; message: string; error?: string }> {
     try {
+      const cleanToken = String(token || '').trim();
       const res = await fetch(getApiUrl('/api/auth/reset-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, newPassword }),
+        body: JSON.stringify({ token: cleanToken, newPassword: String(newPassword || '').trim() }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        return { success: false, message: '', error: data.error || 'Failed to reset password.' };
+        return {
+          success: false,
+          message: '',
+          error: data.error || 'This password reset link is invalid or has expired. Please request a new reset link.',
+        };
       }
-      return { success: true, message: data.message || 'Password reset successfully. You can now login with your new password.' };
-    } catch (err: any) {
-      return { success: false, message: '', error: err?.message || 'Connection error. Please try again later.' };
+      return {
+        success: true,
+        message: data.message || 'Password updated successfully. You can now log in with your new password.',
+      };
+    } catch {
+      return {
+        success: false,
+        message: '',
+        error: 'Unable to update password. Please try again later.',
+      };
     }
   }
 

@@ -35,7 +35,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
       if (!token) {
         setIsValidating(false);
         setIsTokenValid(false);
-        setValidationError('No reset token was provided in the link. Please request a new password reset link.');
+        setValidationError('This password reset link is invalid or has expired. Please request a new reset link.');
         return;
       }
 
@@ -49,7 +49,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
         if (res.userName) setUserName(res.userName);
       } else {
         setIsTokenValid(false);
-        setValidationError(res.error || 'The password reset link is invalid or has expired. Please request a new one.');
+        setValidationError(res.error || 'This password reset link is invalid or has expired. Please request a new reset link.');
       }
     }
 
@@ -84,10 +84,10 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
       if (res.success) {
         setIsResetSuccess(true);
       } else {
-        setErrorMessage(res.error || 'Failed to reset password. Please try again.');
+        setErrorMessage(res.error || 'This password reset link is invalid or has expired. Please request a new reset link.');
       }
     } catch {
-      setErrorMessage('Connection error. Please try again later.');
+      setErrorMessage('Unable to reset password. Please try again later.');
     } finally {
       setIsSubmitting(false);
     }
@@ -142,7 +142,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
               <div className="space-y-3">
                 <h2 className="text-lg font-bold text-white">Password Reset Successful</h2>
                 <div className="p-3.5 rounded-xl bg-emerald-950/60 border border-emerald-800/80 text-emerald-300 text-xs font-semibold leading-relaxed">
-                  Password reset successfully. You can now login with your new password.
+                  Password updated successfully. You can now log in with your new password.
                 </div>
                 <div className="flex items-start gap-2 p-3 rounded-xl bg-slate-800/60 border border-slate-700 text-left text-xs text-slate-300">
                   <MailCheck className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
@@ -171,7 +171,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
               <div>
                 <h2 className="text-lg font-bold text-white mb-1.5">Reset Link Expired or Invalid</h2>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  {validationError || 'This password reset link is invalid or has already been used.'}
+                  {validationError || 'This password reset link is invalid or has expired. Please request a new reset link.'}
                 </p>
               </div>
 

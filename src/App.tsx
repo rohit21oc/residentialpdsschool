@@ -29,33 +29,63 @@ import { authService } from './services/authService';
 import { realtimeService } from './services/realtimeService';
 import { SchoolSettings, User } from './types';
 
+function cleanTokenString(token: string): string {
+  let clean = String(token || '').trim();
+  // Strip any accidental wrapping quotes or trailing slashes
+  clean = clean.replace(/^["']+|["']+$/g, '').replace(/\/+$/, '');
+  return clean;
+}
+
+function isResetPasswordRoute(): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    const path = window.location.pathname.toLowerCase();
+    const hash = window.location.hash.toLowerCase();
+    const searchParams = new URLSearchParams(window.location.search);
+    return (
+      path.startsWith('/reset-password') ||
+      path.includes('reset-password') ||
+      hash.includes('reset-password') ||
+      searchParams.has('token') ||
+      searchParams.has('resetToken')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function extractResetTokenFromUrl(): string | null {
   try {
     if (typeof window === 'undefined') return null;
-    const fullHref = window.location.href;
 
     // 1. Search query string (?token=... or ?resetToken=...)
     const searchParams = new URLSearchParams(window.location.search);
-    let token = searchParams.get('token') || searchParams.get('resetToken');
-    if (token) return decodeURIComponent(token).trim();
+    const qToken = searchParams.get('token') || searchParams.get('resetToken');
+    if (qToken && qToken.trim()) {
+      return cleanTokenString(qToken);
+    }
 
     // 2. Hash-based query (?token=... inside hash like #/reset-password?token=...)
     if (window.location.hash.includes('?')) {
       const hashQuery = window.location.hash.substring(window.location.hash.indexOf('?'));
       const hashParams = new URLSearchParams(hashQuery);
-      token = hashParams.get('token') || hashParams.get('resetToken');
-      if (token) return decodeURIComponent(token).trim();
+      const hToken = hashParams.get('token') || hashParams.get('resetToken');
+      if (hToken && hToken.trim()) {
+        return cleanTokenString(hToken);
+      }
     }
 
     // 3. Regex match on complete href for token parameter
-    const match = fullHref.match(/[?&](?:token|resetToken)=([a-zA-Z0-9_-]+)/i);
-    if (match && match[1]) return decodeURIComponent(match[1]).trim();
+    const match = window.location.href.match(/[?&](?:token|resetToken)=([a-zA-Z0-9_-]+)/i);
+    if (match && match[1]) {
+      return cleanTokenString(match[1]);
+    }
 
     // 4. Path-based (/reset-password/TOKEN)
     const pathParts = window.location.pathname.split('/').filter(Boolean);
     const rpIndex = pathParts.findIndex((p) => p.toLowerCase() === 'reset-password');
     if (rpIndex !== -1 && pathParts[rpIndex + 1]) {
-      return decodeURIComponent(pathParts[rpIndex + 1]).trim();
+      return cleanTokenString(pathParts[rpIndex + 1]);
     }
   } catch {}
   return null;
@@ -68,17 +98,17 @@ export default function App() {
   const [publicView, setPublicView] = useState<'website' | 'login' | 'results' | 'portal'>(() =>
     authService.getStoredUser() ? 'portal' : 'website'
   );
+  const [isResetRoute, setIsResetRoute] = useState<boolean>(() => isResetPasswordRoute());
   const [resetPasswordToken, setResetPasswordToken] = useState<string | null>(() => extractResetTokenFromUrl());
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [openForgotInLogin, setOpenForgotInLogin] = useState(false);
 
-  // Synchronize reset password token dynamically when browser URL changes or on popstate/hashchange
+  // Synchronize reset password route and token dynamically when browser URL changes or on popstate/hashchange
   useEffect(() => {
     const handleUrlChange = () => {
+      setIsResetRoute(isResetPasswordRoute());
       const detectedToken = extractResetTokenFromUrl();
-      if (detectedToken) {
-        setResetPasswordToken(detectedToken);
-      }
+      setResetPasswordToken(detectedToken);
     };
 
     window.addEventListener('popstate', handleUrlChange);
@@ -183,16 +213,17 @@ export default function App() {
     setPublicView('website');
   };
 
-  // Intercept reset password link tokens before anything else
-  if (resetPasswordToken) {
+  // Intercept reset password route or link tokens before anything else
+  if (isResetRoute || resetPasswordToken) {
     return (
       <ResetPasswordPage
-        token={resetPasswordToken}
+        token={resetPasswordToken || ''}
         settings={settings}
         onGoToLogin={() => {
           try {
             window.history.replaceState({}, '', '/');
           } catch {}
+          setIsResetRoute(false);
           setResetPasswordToken(null);
           setOpenForgotInLogin(false);
           setPublicView('login');
@@ -201,6 +232,7 @@ export default function App() {
           try {
             window.history.replaceState({}, '', '/');
           } catch {}
+          setIsResetRoute(false);
           setResetPasswordToken(null);
           setOpenForgotInLogin(true);
           setPublicView('login');

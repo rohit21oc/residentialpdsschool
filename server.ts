@@ -1755,15 +1755,34 @@ async function startServer() {
       persistentStorage.saveAdminAccountsToDisk(adminAccounts);
     }
 
-    // Resolve portal base URL favoring HTTPS and the user's frontend client origin
-    const forwardedProto = (req.headers['x-forwarded-proto'] as string) || (req.secure ? 'https' : (req.protocol || 'https'));
-    const host = req.get('host') || 'localhost:3000';
-    const fallbackUrl = `${forwardedProto}://${host}`;
-    const requestOrigin =
-      (req.body.frontendUrl as string) ||
-      (req.headers.origin as string) ||
-      (req.headers.referer ? new URL(req.headers.referer).origin : '');
-    const portalBaseUrl = (requestOrigin || process.env.RENDER_EXTERNAL_URL || process.env.FRONTEND_URL || fallbackUrl).replace(/\/$/, '');
+    // Deploy target: strictly use the production frontend URL
+    // Do NOT use localhost, old Render domain, development URL, or backend URL
+    const PRODUCTION_FRONTEND_URL = 'https://residentialpdspublicschool.onrender.com';
+    const configuredFrontend = process.env.FRONTEND_URL?.trim();
+    let portalBaseUrl = PRODUCTION_FRONTEND_URL;
+
+    if (
+      configuredFrontend &&
+      !configuredFrontend.includes('residentialpdsschool.onrender.com') &&
+      !configuredFrontend.includes('localhost') &&
+      !configuredFrontend.includes('127.0.0.1') &&
+      !configuredFrontend.includes('.run.app')
+    ) {
+      portalBaseUrl = configuredFrontend.replace(/\/$/, '');
+    } else if (
+      req.headers.origin &&
+      req.headers.origin.toLowerCase().includes('residentialpdspublicschool.onrender.com')
+    ) {
+      portalBaseUrl = PRODUCTION_FRONTEND_URL;
+    } else if (
+      req.headers.referer &&
+      req.headers.referer.toLowerCase().includes('residentialpdspublicschool.onrender.com')
+    ) {
+      portalBaseUrl = PRODUCTION_FRONTEND_URL;
+    } else {
+      portalBaseUrl = PRODUCTION_FRONTEND_URL;
+    }
+
     const resetUrl = `${portalBaseUrl}/reset-password?token=${resetToken}`;
     const userName = entity.name || entity.parentName || entity.username || 'User';
 
@@ -1816,12 +1835,12 @@ async function startServer() {
     const cleanToken = String(token || '').trim();
 
     if (!cleanToken) {
-      return res.status(400).json({ valid: false, error: 'Reset token is required.' });
+      return res.status(400).json({ valid: false, error: 'This password reset link is invalid or has expired. Please request a new reset link.' });
     }
 
     const match = findAuthEntityByResetToken(cleanToken);
     if (!match) {
-      return res.status(400).json({ valid: false, error: 'The password reset link is invalid or has already been used. Please request a new link.' });
+      return res.status(400).json({ valid: false, error: 'This password reset link is invalid or has expired. Please request a new reset link.' });
     }
 
     const entity = match.entity as any;
@@ -1829,7 +1848,7 @@ async function startServer() {
       entity.passwordResetToken = undefined;
       entity.passwordResetTokenHash = undefined;
       entity.passwordResetExpires = undefined;
-      return res.status(400).json({ valid: false, error: 'The password reset link has expired. Please request a new link.' });
+      return res.status(400).json({ valid: false, error: 'This password reset link is invalid or has expired. Please request a new reset link.' });
     }
 
     res.json({
@@ -1857,7 +1876,7 @@ async function startServer() {
     if (!match) {
       return res.status(400).json({
         success: false,
-        error: 'The password reset link is invalid or has already been used. Please request a new link.',
+        error: 'This password reset link is invalid or has expired. Please request a new reset link.',
       });
     }
 
@@ -1869,7 +1888,7 @@ async function startServer() {
       entity.passwordResetExpires = undefined;
       return res.status(400).json({
         success: false,
-        error: 'The password reset link has expired. Please request a new link.',
+        error: 'This password reset link is invalid or has expired. Please request a new reset link.',
       });
     }
 
@@ -1939,7 +1958,7 @@ async function startServer() {
 
     // Send confirmation email: "Your password has been successfully updated."
     if (recipientEmail) {
-      const portalBaseUrl = (process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000').replace(/\/$/, '');
+      const portalBaseUrl = 'https://residentialpdspublicschool.onrender.com';
       emailService
         .sendPasswordChangedConfirmation({
           to: recipientEmail,
@@ -1967,7 +1986,7 @@ async function startServer() {
 
     res.json({
       success: true,
-      message: 'Password reset successfully. You can now login with your new password.',
+      message: 'Password updated successfully. You can now log in with your new password.',
     });
   });
 
