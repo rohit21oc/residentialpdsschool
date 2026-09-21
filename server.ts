@@ -1,8 +1,12 @@
 import express, { Request, Response } from 'express';
 import http from 'http';
 import path from 'path';
+import fs from 'fs';
 import crypto from 'crypto';
 import dns from 'dns';
+import { fileURLToPath } from 'url';
+
+const appDir = typeof __dirname !== 'undefined' ? __dirname : path.dirname(fileURLToPath(import.meta.url));
 
 // Ensure Node preferentially resolves IPv4 addresses to prevent ENETUNREACH on Cloud hosts/Docker
 if (dns && typeof (dns as any).setDefaultResultOrder === 'function') {
@@ -570,6 +574,68 @@ export function findAuthEntityByResetToken(token: string): AuthEntityMatch | nul
   }
 
   return null;
+}
+
+/**
+ * Resolves the real, accessible public frontend URL for password reset links.
+ * STRICT REQUIREMENTS:
+ * 1. NEVER returns 'localhost', '127.0.0.1', or internal ports.
+ * 2. Prioritizes real production URLs: FRONTEND_URL, APP_URL, RENDER_EXTERNAL_URL.
+ * 3. Inspects reverse-proxy headers (x-forwarded-host, origin, referer) if pointing to a public domain.
+ * 4. Canonical fallback is always the deployed production school portal URL.
+ */
+export function resolveProductionFrontendUrl(req: Request): string {
+  const isLocalOrInternal = (val: string) => {
+    if (!val) return true;
+    const stripped = val.replace(/^https?:\/\//i, '');
+    return /localhost|127\.0\.0\.1|0\.0\.0\.0|:\d{2,5}$/i.test(stripped);
+  };
+
+  // 1. Explicit production environment variables
+  const envFrontend = process.env.FRONTEND_URL || process.env.APP_URL || process.env.RENDER_EXTERNAL_URL;
+  if (envFrontend && envFrontend.startsWith('http') && !isLocalOrInternal(envFrontend)) {
+    return envFrontend.trim().replace(/\/$/, '');
+  }
+
+  // 2. Client-provided origin from browser (window.location.origin)
+  const clientFrontendUrl = typeof req.body?.frontendUrl === 'string' ? req.body.frontendUrl.trim() : '';
+  if (clientFrontendUrl && clientFrontendUrl.startsWith('http') && !isLocalOrInternal(clientFrontendUrl)) {
+    return clientFrontendUrl.replace(/\/$/, '');
+  }
+
+  // 3. Reverse proxy forwarded headers (e.g., Cloud Run, Render, Nginx)
+  const forwardedHost = (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim();
+  const forwardedProto = ((req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim()) || 'https';
+  if (forwardedHost && !isLocalOrInternal(forwardedHost)) {
+    return `${forwardedProto}://${forwardedHost}`.replace(/\/$/, '');
+  }
+
+  // 4. Request Origin header
+  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  if (originHeader && originHeader.startsWith('http') && !isLocalOrInternal(originHeader)) {
+    return originHeader.replace(/\/$/, '');
+  }
+
+  // 5. Request Referer header
+  const refererHeader = typeof req.headers.referer === 'string' ? req.headers.referer.trim() : '';
+  if (refererHeader && refererHeader.startsWith('http') && !isLocalOrInternal(refererHeader)) {
+    try {
+      const parsed = new URL(refererHeader);
+      if (!isLocalOrInternal(parsed.host)) {
+        return parsed.origin.replace(/\/$/, '');
+      }
+    } catch {}
+  }
+
+  // 6. Host header
+  const host = req.get('host');
+  if (host && !isLocalOrInternal(host)) {
+    const proto = req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+    return `${proto}://${host}`.replace(/\/$/, '');
+  }
+
+  // 7. Canonical Production Deployed URL
+  return 'https://residentialpdspublicschool.onrender.com';
 }
 
 export function findAuthEntityById(id: string, role: UserRole): AuthEntityMatch | null {
@@ -1781,18 +1847,8 @@ async function startServer() {
       persistentStorage.saveAdminAccountsToDisk(adminAccounts);
     }
 
-    // Determine portal URL from request origin, configured frontend, or production fallback
-    const PRODUCTION_FRONTEND_URL = 'https://residentialpdspublicschool.onrender.com';
-    let portalBaseUrl = PRODUCTION_FRONTEND_URL;
-
-    if (req.body.frontendUrl && typeof req.body.frontendUrl === 'string' && req.body.frontendUrl.startsWith('http')) {
-      portalBaseUrl = req.body.frontendUrl.replace(/\/$/, '');
-    } else if (req.headers.origin && typeof req.headers.origin === 'string' && req.headers.origin.startsWith('http')) {
-      portalBaseUrl = req.headers.origin.replace(/\/$/, '');
-    } else if (process.env.FRONTEND_URL && process.env.FRONTEND_URL.startsWith('http')) {
-      portalBaseUrl = process.env.FRONTEND_URL.replace(/\/$/, '');
-    }
-
+    // Determine production portal URL - never uses localhost or internal ports
+    const portalBaseUrl = resolveProductionFrontendUrl(req);
     const resetUrl = `${portalBaseUrl}/reset-password?token=${resetToken}`;
     const userName = entity.name || entity.parentName || entity.username || 'User';
 
@@ -1835,10 +1891,10 @@ async function startServer() {
     });
   });
 
-  // Auth: Verify Reset Token
-  app.get('/api/auth/verify-reset-token', (req: Request, res: Response) => {
-    const { token } = req.query;
-    const cleanToken = String(token || '').trim();
+  // Auth: Verify Reset Token (Accepts GET query and POST body)
+  app.all('/api/auth/verify-reset-token', (req: Request, res: Response) => {
+    const rawToken = req.query.token || req.body?.token;
+    const cleanToken = String(rawToken || '').trim();
 
     if (!cleanToken) {
       return res.status(400).json({ valid: false, error: 'This password reset link is invalid or has expired. Please request a new reset link.' });
@@ -2337,7 +2393,7 @@ async function startServer() {
     else if (type === 'PARENT') persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
     else if (type === 'ADMIN') persistentStorage.saveAdminAccountsToDisk(adminAccounts);
 
-    const portalBaseUrl = (process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000').replace(/\/$/, '');
+    const portalBaseUrl = resolveProductionFrontendUrl(req);
     const resetUrl = `${portalBaseUrl}/reset-password?token=${resetToken}`;
 
     const emailRes = await emailService.sendPasswordResetEmail({
@@ -6088,6 +6144,18 @@ async function startServer() {
 
   const httpServer = http.createServer(app);
 
+  // Candidate paths for compiled frontend assets across different execution environments (Docker, Render, local dist)
+  const candidateDistDirs = [
+    path.join(process.cwd(), 'dist'),
+    path.resolve(appDir, '..', 'dist'),
+    path.resolve(appDir, 'dist'),
+    path.resolve(appDir),
+    process.cwd(),
+  ];
+
+  const resolvedDistDir = candidateDistDirs.find((d) => fs.existsSync(path.join(d, 'index.html'))) || path.join(process.cwd(), 'dist');
+  const resolvedIndexPath = path.join(resolvedDistDir, 'index.html');
+
   // Vite middleware for development & static serving for production
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
@@ -6098,11 +6166,39 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
+
+    // Development explicit fallback for direct navigation/refresh to /reset-password or other SPA routes
+    app.get(['/reset-password', '/reset-password/*', '/login', '/results', '/portal', '/portal/*'], async (req: Request, res: Response, next: any) => {
+      try {
+        const rawIndex = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+        const transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawIndex);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.status(200).send(transformedHtml);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
-    const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (req: Request, res: Response) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    // Serve static compiled assets
+    app.use(express.static(resolvedDistDir));
+
+    // Explicit SPA routes fallback (guarantees direct links like /reset-password?token=... never 404)
+    const sendSpaHtml = (req: Request, res: Response, next: any) => {
+      if (fs.existsSync(resolvedIndexPath)) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.sendFile(resolvedIndexPath);
+      }
+      next();
+    };
+
+    app.get(['/reset-password', '/reset-password/*', '/login', '/results', '/portal', '/portal/*'], sendSpaHtml);
+
+    // Production wildcard SPA catch-all (skips API routes)
+    app.get('*', (req: Request, res: Response, next: any) => {
+      if (req.path.startsWith('/api/')) {
+        return res.status(404).json({ success: false, error: `API endpoint not found: ${req.method} ${req.path}` });
+      }
+      sendSpaHtml(req, res, next);
     });
   }
 

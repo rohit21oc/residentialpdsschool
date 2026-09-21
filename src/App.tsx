@@ -31,9 +31,12 @@ import { SchoolSettings, User } from './types';
 
 function cleanTokenString(token: string): string {
   let clean = String(token || '').trim();
-  // Strip any accidental wrapping quotes or trailing slashes
-  clean = clean.replace(/^["']+|["']+$/g, '').replace(/\/+$/, '');
-  return clean;
+  try {
+    clean = decodeURIComponent(clean);
+  } catch {}
+  // Strip any accidental wrapping quotes, angle brackets, parentheses, trailing punctuation or slashes
+  clean = clean.replace(/^["'<(\[]+|["'>)\]]+$/g, '').replace(/[.,;:]+$/, '').replace(/\/+$/, '');
+  return clean.trim();
 }
 
 function isResetPasswordRoute(): boolean {

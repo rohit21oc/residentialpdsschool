@@ -28,6 +28,22 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isResetSuccess, setIsResetSuccess] = useState(false);
+  const [countdown, setCountdown] = useState(3);
+
+  useEffect(() => {
+    if (!isResetSuccess) return;
+    const timer = setInterval(() => {
+      setCountdown((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          onGoToLogin();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isResetSuccess, onGoToLogin]);
 
   useEffect(() => {
     let isMounted = true;
@@ -152,14 +168,17 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
                 </div>
               </div>
 
-              <div className="pt-2">
+              <div className="pt-2 space-y-2.5">
                 <button
                   type="button"
                   onClick={onGoToLogin}
                   className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-bold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2"
                 >
-                  <span>Go to Login</span>
+                  <span>Go to Login ({countdown}s)</span>
                 </button>
+                <p className="text-center text-xs text-slate-400">
+                  Redirecting to Login in {countdown} second{countdown !== 1 ? 's' : ''}...
+                </p>
               </div>
             </div>
           ) : !isTokenValid ? (
