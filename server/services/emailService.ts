@@ -27,10 +27,11 @@ export interface EmailDispatchResult {
 }
 
 class EmailService {
-  private transporter: Transporter | null = null;
+  private primaryTransporter: Transporter | null = null;
+  private fallbackTransporter: Transporter | null = null;
   private isConfigured = false;
   private currentHost: string = 'smtp.gmail.com';
-  private currentPort: number = 587;
+  private currentPort: number = 465;
   private currentUser: string | null = null;
   private currentPass: string | null = null;
 
@@ -39,7 +40,19 @@ class EmailService {
   }
 
   /**
-   * Sanitizes host to prevent literal 'SMTP_HOST' placeholder crashes or invalid domain resolutions.
+   * Custom IPv4-preferring DNS lookup callback for net/tls socket connections.
+   * Prevents IPv6 resolution hangs on cloud containers/hosts lacking IPv6 routing.
+   */
+  private static ipv4Lookup(hostname: string, options: any, callback: any) {
+    if (typeof options === 'function') {
+      callback = options;
+      options = {};
+    }
+    return dns.lookup(hostname, { ...options, family: 4 }, callback);
+  }
+
+  /**
+   * Sanitizes host to prevent placeholder crashes or invalid domain resolutions.
    */
   private cleanHost(host: string | undefined): string {
     const raw = (host || '').trim();
@@ -54,7 +67,7 @@ class EmailService {
       upper === 'NULL' ||
       raw.startsWith('${') ||
       raw.startsWith('<') ||
-      !raw.includes('.'); // A real SMTP hostname (FQDN) like smtp.gmail.com MUST contain at least one dot
+      !raw.includes('.');
 
     if (isInvalid) {
       return 'smtp.gmail.com';
@@ -69,19 +82,13 @@ class EmailService {
     const raw = (port || '').trim();
     const parsed = parseInt(raw, 10);
     if (!isNaN(parsed) && parsed > 0 && parsed <= 65535) {
-      // If host is Gmail, port 465 (Direct SSL) with family: 4 connects in <800ms
-      // and avoids IPv6 ENETUNREACH / STARTTLS handshake failures on cloud hosts (Render/Cloud Run)
-      if (host.includes('gmail.com') && (parsed === 587 || parsed === 25)) {
-        return 465;
-      }
       return parsed;
     }
-    // Port 465 (Direct SSL) connects dramatically faster than 587 (which requires multiple STARTTLS roundtrips)
     return host.includes('gmail.com') ? 465 : 587;
   }
 
   /**
-   * Sanitizes username and password to prevent dummy placeholder strings from causing crash loops.
+   * Sanitizes username and password to prevent dummy placeholder strings or space-formatting issues.
    */
   private cleanCredential(val: string | undefined, type: 'user' | 'pass'): string | null {
     if (!val) return null;
@@ -104,13 +111,42 @@ class EmailService {
     }
     if (type === 'user') {
       if (!raw.includes('@')) return null;
-      return raw;
+      return raw.toLowerCase();
     }
     if (type === 'pass') {
-      // Remove any internal spaces in case a 16-char Google App Password was pasted with spaces
+      // Google App Passwords are 16 chars generated in 4 blocks (e.g. 'abcd efgh ijkl mnop')
+      // Strip all whitespace to ensure valid SMTP authentication
       return raw.replace(/\s+/g, '');
     }
     return raw;
+  }
+
+  private buildTransporter(port: number, secure: boolean): Transporter | null {
+    if (!this.currentUser || !this.currentPass) return null;
+    try {
+      return nodemailer.createTransport({
+        host: this.currentHost,
+        port,
+        secure,
+        requireTLS: !secure,
+        lookup: EmailService.ipv4Lookup,
+        pool: false, // Ensure dedicated, fresh connections to prevent dead socket hangs
+        auth: {
+          user: this.currentUser,
+          pass: this.currentPass,
+        },
+        tls: {
+          rejectUnauthorized: false,
+          minVersion: 'TLSv1.2',
+        },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+      } as any);
+    } catch (err: any) {
+      console.warn(`[EmailService] Failed to construct transporter for port ${port}:`, err?.message);
+      return null;
+    }
   }
 
   private initTransporter() {
@@ -149,46 +185,23 @@ class EmailService {
     this.currentPort = smtpPort;
 
     if (gmailUser && gmailPass) {
-      try {
-        const isSslDirect = smtpPort === 465;
-        this.transporter = nodemailer.createTransport({
-          host: smtpHost,
-          port: smtpPort,
-          secure: isSslDirect,
-          family: 4, // CRITICAL: Forces IPv4 resolution to prevent ENETUNREACH on Cloud hosts/Docker
-          pool: true,
-          maxConnections: 5,
-          maxMessages: 100,
-          rateDelta: 1000,
-          rateLimit: 5,
-          auth: {
-            user: gmailUser,
-            pass: gmailPass,
-          },
-          tls: {
-            rejectUnauthorized: false,
-            minVersion: 'TLSv1.2',
-          },
-          connectionTimeout: 15000,
-          greetingTimeout: 10000,
-          socketTimeout: 15000,
-        } as any);
-        this.isConfigured = true;
-        console.log(`[EmailService] SMTP Transporter configured (${smtpHost}:${smtpPort}, secure=${isSslDirect}, pool=true, user=${gmailUser})`);
-        // Pre-warm the pool in background so user requests don't wait for TLS handshake
-        this.transporter.verify().then(() => {
-          console.log(`[EmailService] SMTP connection pool verified and pre-warmed.`);
-        }).catch((vErr: any) => {
-          console.warn(`[EmailService] SMTP pre-warm verification warning:`, vErr?.message || vErr);
-        });
-      } catch (err: any) {
-        console.warn('[EmailService] Failed to initialize SMTP transporter:', err?.message);
-        this.transporter = null;
-        this.isConfigured = false;
-      }
+      const isPrimarySsl = smtpPort === 465;
+      const fallbackPort = isPrimarySsl ? 587 : 465;
+      const isFallbackSsl = fallbackPort === 465;
+
+      this.primaryTransporter = this.buildTransporter(smtpPort, isPrimarySsl);
+      this.fallbackTransporter = this.buildTransporter(fallbackPort, isFallbackSsl);
+
+      this.isConfigured = Boolean(this.primaryTransporter || this.fallbackTransporter);
+      console.log(
+        `[EmailService] Production Gmail SMTP initialized (User: ${gmailUser}, Host: ${smtpHost}, Primary Port: ${smtpPort}, Failover Port: ${fallbackPort})`
+      );
     } else {
-      console.log('[EmailService] SMTP credentials not set or using placeholder. Running in simulated fallback mode.');
-      this.transporter = null;
+      console.warn(
+        '[EmailService] Gmail SMTP credentials (GMAIL_USER, GMAIL_APP_PASSWORD) not configured or using placeholders.'
+      );
+      this.primaryTransporter = null;
+      this.fallbackTransporter = null;
       this.isConfigured = false;
     }
   }
@@ -196,8 +209,8 @@ class EmailService {
   public getStatus() {
     return {
       configured: this.isConfigured,
-      sender: process.env.EMAIL_FROM || this.currentUser || 'no-reply@pradnyaschool.edu.in',
       service: this.currentHost === 'smtp.gmail.com' ? 'Gmail SMTP' : `Custom SMTP (${this.currentHost})`,
+      sender: process.env.EMAIL_FROM || this.currentUser || 'no-reply@pradnyaschool.edu.in',
       host: this.currentHost,
       port: this.currentPort,
     };
@@ -211,112 +224,85 @@ class EmailService {
         ? `"RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR" <${this.currentUser}>`
         : '"RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR" <no-reply@pradnyaschool.edu.in>');
 
-    if (!this.isConfigured || !this.transporter) {
-      // Re-check in case env vars were updated at runtime
+    if (!this.isConfigured || !this.currentUser || !this.currentPass) {
       this.initTransporter();
     }
 
-    if (this.isConfigured && this.transporter && this.currentUser && this.currentPass) {
+    if (!this.currentUser || !this.currentPass) {
+      console.error(
+        `[EmailService] Cannot send email to ${options.to}: Missing Gmail credentials (GMAIL_USER / GMAIL_APP_PASSWORD).`
+      );
+      return {
+        success: false,
+        error: 'Email service credentials not configured',
+        timestamp,
+      };
+    }
+
+    const mailPayload = {
+      from: fromAddress,
+      to: options.to,
+      subject: options.subject,
+      html: options.html,
+      text: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+      headers: {
+        'X-Priority': '1',
+        'X-MSMail-Priority': 'High',
+        'Importance': 'high',
+      },
+    };
+
+    let lastError: any = null;
+
+    // 1. Primary Transporter Attempt (e.g. Port 465 SSL)
+    if (this.primaryTransporter) {
       try {
-        const info = await this.transporter.sendMail({
-          from: fromAddress,
-          to: options.to,
-          subject: options.subject,
-          html: options.html,
-          text: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
-          headers: {
-            'X-Priority': '1',
-            'X-MSMail-Priority': 'High',
-            'Importance': 'high',
-          },
-        });
-        console.log(`[EmailService] HTML email successfully delivered to ${options.to} (Message ID: ${info.messageId})`);
+        const info = await this.primaryTransporter.sendMail(mailPayload);
+        console.log(`[EmailService] SMTP email delivered to ${options.to} via port ${this.currentPort} (Message ID: ${info.messageId})`);
         return {
           success: true,
           messageId: info.messageId,
           timestamp,
         };
-      } catch (error: any) {
-        console.error(`[EmailService] Failed sending email to ${options.to}:`, error?.message || error);
-
-        // Failover recovery: If port 465 had socket/handshake/timeout error, attempt 587 (or vice-versa)
-        const isSocketOrTimeoutError =
-          error?.code === 'ETIMEDOUT' ||
-          error?.code === 'ECONNREFUSED' ||
-          error?.code === 'ENOTFOUND' ||
-          error?.code === 'ENETUNREACH' ||
-          error?.code === 'EHOSTUNREACH' ||
-          error?.code === 'ESOCKET' ||
-          error?.message?.includes('timeout') ||
-          error?.message?.includes('socket') ||
-          error?.message?.includes('greeting') ||
-          error?.message?.includes('UNREACH');
-
-        if (isSocketOrTimeoutError && this.currentHost.includes('gmail.com')) {
-          const fallbackPort = this.currentPort === 465 ? 587 : 465;
-          const fallbackSecure = fallbackPort === 465;
-          console.warn(`[EmailService] Retrying send to ${options.to} via failover port ${fallbackPort} (secure=${fallbackSecure}, family=4)...`);
-          try {
-            const fallbackTransporter = nodemailer.createTransport({
-              host: 'smtp.gmail.com',
-              port: fallbackPort,
-              secure: fallbackSecure,
-              family: 4, // CRITICAL: IPv4 resolution
-              pool: false,
-              auth: {
-                user: this.currentUser,
-                pass: this.currentPass,
-              },
-              tls: {
-                rejectUnauthorized: false,
-                minVersion: 'TLSv1.2',
-              },
-              connectionTimeout: 15000,
-              greetingTimeout: 10000,
-              socketTimeout: 15000,
-            } as any);
-            const fallbackInfo = await fallbackTransporter.sendMail({
-              from: fromAddress,
-              to: options.to,
-              subject: options.subject,
-              html: options.html,
-              text: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
-              headers: {
-                'X-Priority': '1',
-                'X-MSMail-Priority': 'High',
-                'Importance': 'high',
-              },
-            });
-            console.log(`[EmailService] Email successfully delivered via failover port ${fallbackPort} (Message ID: ${fallbackInfo.messageId})`);
-            this.transporter = fallbackTransporter;
-            this.currentPort = fallbackPort;
-            return {
-              success: true,
-              messageId: fallbackInfo.messageId,
-              timestamp,
-            };
-          } catch (retryErr: any) {
-            console.error(`[EmailService] Failover delivery to port ${fallbackPort} also failed:`, retryErr?.message || retryErr);
-          }
-        }
-
-        // Return clear, actionable error rather than hiding the failure
-        return {
-          success: false,
-          error: `SMTP delivery failed: ${error?.message || 'Unable to deliver message'}`,
-          timestamp,
-        };
+      } catch (err: any) {
+        lastError = err;
+        console.warn(
+          `[EmailService] Primary SMTP attempt to ${options.to} on port ${this.currentPort} failed (${err?.code || err?.message}). Attempting failover...`
+        );
       }
     }
 
-    // If SMTP credentials are not configured in environment, run in simulated mode
-    console.log(`[EmailService] [SIMULATED] Email simulated for ${options.to}`);
-    console.log(`[EmailService] Subject: ${options.subject}`);
+    // 2. Automatic Failover Transporter Attempt (e.g. Port 587 STARTTLS)
+    if (this.fallbackTransporter) {
+      try {
+        const fallbackPort = this.currentPort === 465 ? 587 : 465;
+        const info = await this.fallbackTransporter.sendMail(mailPayload);
+        console.log(`[EmailService] SMTP email delivered to ${options.to} via failover port ${fallbackPort} (Message ID: ${info.messageId})`);
+        return {
+          success: true,
+          messageId: info.messageId,
+          timestamp,
+        };
+      } catch (err: any) {
+        lastError = err;
+        console.warn(
+          `[EmailService] Failover SMTP attempt to ${options.to} failed (${err?.code || err?.message}).`
+        );
+      }
+    }
+
+    // Both ports failed - log comprehensive server-side diagnostic details
+    console.error(`[EmailService] Failed to deliver email to ${options.to}:`, {
+      code: lastError?.code,
+      responseCode: lastError?.responseCode,
+      message: lastError?.message,
+      host: this.currentHost,
+      user: this.currentUser,
+    });
 
     return {
-      success: true,
-      messageId: `simulated-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-      mocked: true,
+      success: false,
+      error: lastError?.message || 'SMTP delivery failed',
       timestamp,
     };
   }

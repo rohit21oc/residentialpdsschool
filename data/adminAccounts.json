@@ -8,13 +8,13 @@
     "role": "SUPER_ADMIN",
     "status": "ACTIVE",
     "createdAt": "2026-01-05T08:00:00.000Z",
-    "lastLoginAt": "2026-09-20T06:50:05.985Z",
+    "lastLoginAt": "2026-09-21T12:08:58.957Z",
     "passwordHash": "$2b$10$jX05QkqW0UOKFceUJubhKu3818qd1ORnDrEOM77AssUsoNuMcyBjK",
     "failedLoginAttempts": 0,
-    "passwordResetToken": "b6404f87e3a0c781783e4aeda71a08c1f04db79ee8735f4ae533fe93994d2f34",
-    "passwordResetTokenHash": "b6404f87e3a0c781783e4aeda71a08c1f04db79ee8735f4ae533fe93994d2f34",
-    "passwordResetExpires": 1789990824583,
-    "passwordResetEmail": "dscet310521205043@gmail.com"
+    "passwordResetToken": "ada6d5b7d137475e9bb6d20748236743a196b429a8e8bedc44685f77d1c0bf95",
+    "passwordResetTokenHash": "ada6d5b7d137475e9bb6d20748236743a196b429a8e8bedc44685f77d1c0bf95",
+    "passwordResetExpires": 1789993442523,
+    "passwordResetEmail": "webwraptechnology@gmail.com"
   },
   {
     "id": "admin-2",

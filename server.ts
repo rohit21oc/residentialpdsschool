@@ -1824,23 +1824,14 @@ async function startServer() {
     if (emailRes.success) {
       return res.json({
         success: true,
-        emailSent: true,
-        message: 'Password reset link sent to your registered email address.',
-        targetEmail,
+        message: 'Password reset link sent to your registered email address. Please check your inbox.',
       });
     }
 
-    // Resilient fallback when SMTP delivery fails or times out in the hosting environment (Render/Cloud)
-    // The reset token is ALREADY securely persisted with 15-minute validity.
-    console.warn(`[Server] SMTP delivery to ${targetEmail} encountered issue (${emailRes.error}). Providing direct reset link.`);
-    return res.json({
-      success: true,
-      emailSent: false,
-      message: 'Password reset link generated successfully.',
-      resetUrl,
-      resetToken,
-      targetEmail,
-      warning: `Email service was unable to deliver message (${emailRes.error || 'SMTP timeout'}). You can use the direct reset link.`,
+    console.error(`[Server] Failed to deliver password reset email to ${targetEmail}: ${emailRes.error || 'SMTP delivery failed'}`);
+    return res.status(500).json({
+      success: false,
+      error: 'Unable to send the reset email. Please try again later.',
     });
   });
 
@@ -2366,11 +2357,19 @@ async function startServer() {
       `Sent password reset link to ${email}`
     );
 
-    res.json({
-      success: emailRes.success,
-      message: emailRes.success ? `Password reset link sent to ${email}` : (emailRes.error || `Failed to deliver email to ${email}`),
+    if (emailRes.success) {
+      return res.json({
+        success: true,
+        message: `Password reset link sent to ${email}`,
+        email,
+      });
+    }
+
+    console.error(`[Server] Admin reset link dispatch failed for ${email}:`, emailRes.error);
+    return res.status(500).json({
+      success: false,
+      error: 'Unable to send the reset email. Please try again later.',
       email,
-      delivered: emailRes.success,
     });
   });
 
