@@ -21,8 +21,19 @@ export const PublicNoticeBoard: React.FC<PublicNoticeBoardProps> = ({ notices })
 
   const categories = ['ALL', 'ACADEMIC', 'EXAMINATION', 'EVENT', 'GENERAL'];
 
+  const deduplicatedNotices = useMemo(() => {
+    if (!Array.isArray(notices)) return [];
+    const seen = new Set<string>();
+    return notices.filter((n) => {
+      const id = n?.id || (n as any)?._id;
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  }, [notices]);
+
   const filteredNotices = useMemo(() => {
-    let list = Array.isArray(notices) ? [...notices] : [];
+    let list = deduplicatedNotices;
     if (selectedCategory !== 'ALL') {
       list = list.filter((n) => {
         const cat = (n.category || 'GENERAL').toUpperCase();
@@ -30,10 +41,15 @@ export const PublicNoticeBoard: React.FC<PublicNoticeBoardProps> = ({ notices })
       });
     }
     return list;
-  }, [notices, selectedCategory]);
+  }, [deduplicatedNotices, selectedCategory]);
 
-  const formatDate = (dateStr: string) => {
+  const tickerNotices = useMemo(() => {
+    return deduplicatedNotices.slice(0, 5);
+  }, [deduplicatedNotices]);
+
+  const formatDate = (dateStr?: string) => {
     try {
+      if (!dateStr) return { day: '15', month: 'OCT', year: '2026' };
       const d = new Date(dateStr);
       if (isNaN(d.getTime())) return { day: '15', month: 'OCT', year: '2026' };
       const day = d.getDate().toString().padStart(2, '0');
@@ -56,10 +72,10 @@ export const PublicNoticeBoard: React.FC<PublicNoticeBoardProps> = ({ notices })
           </div>
 
           <div className="overflow-x-auto whitespace-nowrap scrollbar-none flex gap-6 text-xs text-slate-200 py-0.5">
-            {notices.length > 0 ? (
-              notices.slice(0, 5).map((n) => (
+            {tickerNotices.length > 0 ? (
+              tickerNotices.map((n, idx) => (
                 <button
-                  key={n.id}
+                  key={n.id ? `ticker-${n.id}-${idx}` : `ticker-idx-${idx}`}
                   type="button"
                   onClick={() => setActiveNotice(n)}
                   className="inline-flex items-center gap-2 hover:text-[#F3D27A] transition-colors cursor-pointer text-left"
@@ -119,12 +135,12 @@ export const PublicNoticeBoard: React.FC<PublicNoticeBoardProps> = ({ notices })
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredNotices.map((notice) => {
-              const { day, month, year } = formatDate(notice.date);
-              const isUrgent = notice.priority === 'HIGH' || notice.priority === 'URGENT';
+            {filteredNotices.map((notice, idx) => {
+              const { day, month, year } = formatDate(notice.publishedDate || notice.date || (notice as any).publishDate);
+              const isUrgent = notice.isUrgent || notice.priority === 'HIGH' || notice.priority === 'URGENT';
               return (
                 <div
-                  key={notice.id}
+                  key={notice.id ? `notice-${notice.id}-${idx}` : `notice-idx-${idx}`}
                   onClick={() => setActiveNotice(notice)}
                   className="p-5 rounded-2xl border border-[#E4E7EC] bg-white hover:border-[#123B8C] hover:shadow-md transition-all duration-200 flex flex-col justify-between cursor-pointer group"
                 >

@@ -1,6 +1,6 @@
 [
   {
-    "_id": "6ab2670bb57c8fef2eddbea3",
+    "_id": "6ab2992856d7b831c591d8eb",
     "id": "gal-1",
     "title": "School Main Building & Campus Grounds",
     "category": "Campus",
@@ -12,7 +12,7 @@
     "createdAt": "2026-08-15"
   },
   {
-    "_id": "6ab2670bb57c8fef2eddbea4",
+    "_id": "6ab2992856d7b831c591d8ec",
     "id": "gal-2",
     "title": "Interactive Smart Classroom in Session",
     "category": "Classrooms",
@@ -24,7 +24,7 @@
     "createdAt": "2026-08-20"
   },
   {
-    "_id": "6ab2670bb57c8fef2eddbea5",
+    "_id": "6ab2992856d7b831c591d8ed",
     "id": "gal-3",
     "title": "Science Practical & Chemistry Experiments",
     "category": "Campus",
@@ -36,7 +36,7 @@
     "createdAt": "2026-08-22"
   },
   {
-    "_id": "6ab2670bb57c8fef2eddbea6",
+    "_id": "6ab2992856d7b831c591d8ee",
     "id": "gal-4",
     "title": "77th Independence Day Flag Hoisting & Parade",
     "category": "Celebrations",
@@ -48,7 +48,7 @@
     "createdAt": "2026-08-15"
   },
   {
-    "_id": "6ab2670bb57c8fef2eddbea7",
+    "_id": "6ab2992856d7b831c591d8ef",
     "id": "gal-5",
     "title": "Annual Inter-House Athletics & Sprint Races",
     "category": "Sports",
@@ -60,7 +60,7 @@
     "createdAt": "2026-02-10"
   },
   {
-    "_id": "6ab2670bb57c8fef2eddbea8",
+    "_id": "6ab2992856d7b831c591d8f0",
     "id": "gal-6",
     "title": "Annual Function & Classical Dance Performance",
     "category": "Cultural Activities",
@@ -72,7 +72,7 @@
     "createdAt": "2026-01-28"
   },
   {
-    "_id": "6ab2670bb57c8fef2eddbea9",
+    "_id": "6ab2992856d7b831c591d8f1",
     "id": "gal-7",
     "title": "Computer Lab Coding & Digital Literacy Session",
     "category": "Classrooms",
@@ -84,7 +84,7 @@
     "createdAt": "2026-07-14"
   },
   {
-    "_id": "6ab2670bb57c8fef2eddbeaa",
+    "_id": "6ab2992856d7b831c591d8f2",
     "id": "gal-8",
     "title": "Inter-School Science Exhibition & Working Models",
     "category": "Events",
@@ -96,7 +96,7 @@
     "createdAt": "2026-09-02"
   },
   {
-    "_id": "6ab2670bb57c8fef2eddbeab",
+    "_id": "6ab2992856d7b831c591d8f3",
     "id": "gal-9",
     "title": "Central Library Reading & Research Hour",
     "category": "Infrastructure",
@@ -108,7 +108,7 @@
     "createdAt": "2026-06-18"
   },
   {
-    "_id": "6ab2670bb57c8fef2eddbeac",
+    "_id": "6ab2992856d7b831c591d8f4",
     "id": "gal-10",
     "title": "Inter-House Cricket Championship Trophy",
     "category": "Sports",
@@ -120,7 +120,7 @@
     "createdAt": "2026-03-05"
   },
   {
-    "_id": "6ab2670bb57c8fef2eddbead",
+    "_id": "6ab2992856d7b831c591d8f5",
     "id": "gal-11",
     "title": "National Republic Day March Past",
     "category": "Celebrations",
@@ -132,7 +132,7 @@
     "createdAt": "2026-01-26"
   },
   {
-    "_id": "6ab2670bb57c8fef2eddbeae",
+    "_id": "6ab2992856d7b831c591d8f6",
     "id": "gal-12",
     "title": "Educational Field Trip & Ecological Study",
     "category": "Events",

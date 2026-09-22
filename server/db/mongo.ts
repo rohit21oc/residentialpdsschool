@@ -479,16 +479,25 @@ class MongoService {
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection(collectionName);
+      if (!Array.isArray(items) || items.length === 0) {
+        await collection.deleteMany({});
+        return true;
+      }
+      const seen = new Set<string>();
+      const cleanItems: any[] = [];
+      for (const item of items) {
+        if (!item || typeof item !== 'object') continue;
+        const { _id, ...rest } = item as any;
+        const key = rest.id || rest.fileKey || rest.admissionNumber || rest.invoiceNumber || rest.code || rest.dayOfWeek + '_' + rest.periodNumber + '_' + rest.classId + '_' + (rest.section || '');
+        if (key) {
+          if (seen.has(String(key))) continue;
+          seen.add(String(key));
+        }
+        cleanItems.push(rest);
+      }
       await collection.deleteMany({});
-      if (items.length > 0) {
-        const cleanItems = items.map((item) => {
-          if (item && typeof item === 'object' && '_id' in item) {
-            const { _id, ...rest } = item as any;
-            return rest;
-          }
-          return item;
-        });
-        await collection.insertMany(cleanItems as any[]);
+      if (cleanItems.length > 0) {
+        await collection.insertMany(cleanItems as any[], { ordered: false });
       }
       return true;
     } catch (err) {

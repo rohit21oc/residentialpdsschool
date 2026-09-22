@@ -1,62 +1,83 @@
 [
   {
-    "_id": "6ab265d45873cc85ee99ff0b",
-    "name": "E2E Test Teacher",
-    "phone": "9876543210",
-    "email": "e2e.teacher@pds.org",
-    "designation": "TGT Science",
-    "qualification": "B.Sc B.Ed",
-    "systemRole": "TEACHER",
-    "joiningDate": "2026-09-01",
-    "id": "t-1790074662826",
-    "employeeId": "PDS0012",
-    "passwordHash": "$2b$10$4qtJyZBFEnUkH4wgLjJXpee4VOCLhuKE6/W9VUB620vMg/6m.jFie",
+    "_id": "6ab293c9b86ea6e193654e8a",
+    "id": "t-1790083831473",
+    "employeeId": "PDS0013",
+    "name": "Nandini Raut",
+    "photo": "school/teachers/photos/2026/09/db818afc-0fa6-45f4-859f-bdd83bad7bbe.jpg",
+    "photoFileKey": "school/teachers/photos/2026/09/db818afc-0fa6-45f4-859f-bdd83bad7bbe.jpg",
+    "documents": [
+      {
+        "id": "doc-1790083804486",
+        "title": "Aadhaar / ID Proof",
+        "fileKey": "school/study-materials/2026/639d5be0-603d-4fc9-b86f-037c3136adf7.jpg",
+        "originalFileName": "IMG-20260922-WA0001 - Nandani raut.jpg",
+        "contentType": "image/jpeg",
+        "fileSize": 57619,
+        "uploadedAt": "2026-09-22T13:30:04.486Z"
+      }
+    ],
+    "gender": "FEMALE",
+    "dob": "1986-01-16",
+    "phone": "8472067513",
+    "email": "arunnandani123@gmail.com",
+    "alternatePhone": "6351028693",
+    "address": "ward no 8, Jahangirpur babu tola",
+    "fatherName": "Prikshan Ray",
+    "fatherOrMotherName": "Prikshan Ray",
+    "bloodGroup": "AB+",
+    "emergencyContact": "8472067513",
+    "city": "Sheohar",
+    "state": "Bihar",
+    "pincode": "843329",
+    "employmentType": "Full Time",
+    "qualification": "B.A",
+    "experienceYears": 5,
+    "totalExperience": "5 Years",
+    "joiningDate": "2025-12-07",
+    "designation": "Principal",
+    "department": "ACADEMICS",
+    "subjectExpertise": [
+      "Science",
+      "Social Science",
+      "Hindi Course-A"
+    ],
+    "specializationSubjects": [
+      "Science",
+      "Social Science",
+      "Hindi Course-A"
+    ],
+    "classesQualifiedToTeach": "Class 1, Class 2, Class 3",
+    "assignedClasses": [
+      "Class 3-A"
+    ],
+    "assignedSubjects": [
+      "Science"
+    ],
+    "classTeacherOf": "Class 3-A",
+    "salary": {
+      "basic": 4800,
+      "allowances": 3200,
+      "deductions": 0,
+      "net": 8000
+    },
+    "monthlySalary": 8000,
+    "bankAccountNo": "3302351581",
+    "ifscCode": "CBIN0280019",
+    "bankName": "Central Bank of India",
+    "bankBranch": "Sheohar",
+    "panNumber": "CSDPR5894L",
     "status": "ACTIVE",
-    "accountStatus": "ACTIVE",
-    "loginEnabled": true
-  },
-  {
-    "_id": "6ab265d45873cc85ee99ff0c",
-    "name": "Manish Kumar",
-    "phone": "9812345678",
-    "designation": "Lab Assistant",
-    "qualification": "B.Sc",
-    "systemRole": "STAFF",
     "loginEnabled": true,
-    "id": "t-1789975418368",
-    "employeeId": "PDS0011",
-    "passwordHash": "$2b$10$3sGsEgVCnDCgDFE6Udv0xOAZYbwY025ROifiVCoS7t9iMmm9wLGju",
-    "status": "ACTIVE",
-    "accountStatus": "ACTIVE"
-  },
-  {
-    "_id": "6ab265d45873cc85ee99ff0d",
-    "name": "Rakesh Sharma",
-    "email": "rakesh.sharma.test@gmail.com",
-    "phone": "9823456789",
-    "designation": "PGT Chemistry",
-    "qualification": "M.Sc Chemistry, B.Ed",
-    "systemRole": "TEACHER",
-    "loginEnabled": true,
-    "id": "t-1789975400045",
-    "employeeId": "PDS0010",
-    "passwordHash": "$2b$10$lp2XRNk824J6RVU2o8WAfOn6B0rkNA0gSM8u21yyaoFSjOwncqadm",
-    "status": "ACTIVE",
+    "systemRole": "PRINCIPAL",
     "accountStatus": "ACTIVE",
-    "failedLoginAttempts": 0,
-    "lastLoginAt": "2026-09-22T10:59:33.140Z",
-    "passwordResetToken": null,
-    "passwordResetTokenHash": null,
-    "passwordResetExpires": null,
-    "lockoutUntil": null,
-    "photo": null,
-    "photoFileKey": null,
-    "address": "Faculty Quarters B-4",
-    "emergencyContact": null,
-    "bloodGroup": null
+    "leaves": [],
+    "payrollHistory": [],
+    "passwordHash": "$2b$10$nBriqSlI4GRee4im4YrXQujWehihEHsS4r7L1GqaX8GRGjRFWwQWS",
+    "role": "PRINCIPAL"
   },
   {
-    "_id": "6ab265d45873cc85ee99ff0e",
+    "_id": "6ab293c9b86ea6e193654e8b",
     "name": "Sunita Verma",
     "email": "sunita.verma.school@gmail.com",
     "phone": "9811223344",
@@ -71,7 +92,7 @@
     "accountStatus": "ACTIVE"
   },
   {
-    "_id": "6ab265d45873cc85ee99ff0f",
+    "_id": "6ab293c9b86ea6e193654e8c",
     "name": "Anil Kumar Mishra",
     "email": "anil.mishra.test@gmail.com",
     "phone": "9876543210",
@@ -86,20 +107,20 @@
     "failedLoginAttempts": 1
   },
   {
-    "_id": "6ab265d45873cc85ee99ff10",
+    "_id": "6ab293c9b86ea6e193654e8d",
     "id": "t-1",
     "employeeId": "PDS0001",
-    "name": "Dr. Rajeshwar Sharma",
+    "name": "Ram Vinay Yadav",
     "gender": "MALE",
     "dob": "1972-04-12",
     "phone": "9810023456",
-    "email": "principal@pradnyaschool.edu.in",
+    "email": "webwraptechnology@gmail.com",
     "address": "B-4/120, Rohini Sector 7, New Delhi",
     "qualification": "M.Sc., M.Ed., Ph.D. Physics",
     "experienceYears": 24,
     "joiningDate": "2012-04-01",
     "designation": "Principal",
-    "department": "ADMINISTRATION",
+    "department": "ACADEMICS",
     "assignedClasses": [
       "Class 12-A"
     ],
@@ -107,32 +128,49 @@
       "Physics"
     ],
     "salary": {
-      "basic": 95000,
-      "allowances": 42000,
-      "deductions": 12000,
+      "basic": 75000,
+      "allowances": 50000,
+      "deductions": 0,
       "net": 125000
     },
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "PRINCIPAL",
     "accountStatus": "ACTIVE",
-    "passwordHash": "$2b$10$pMD7DoxDKC1hZZiOAj0E5eruobE6q6swS.HAKzr7u6oMlPiJYo0o.",
-    "failedLoginAttempts": 0
+    "passwordHash": "$2b$10$XwIbI3Mr03ROP2Fa60w5oOZCxES3UhsMd97mOX23/Pazl7nQm3ajC",
+    "failedLoginAttempts": 0,
+    "photo": "school/teachers/photos/2026/09/a6a87160-5741-451e-9569-21fb72234fcc.png",
+    "photoFileKey": "school/teachers/photos/2026/09/a6a87160-5741-451e-9569-21fb72234fcc.png",
+    "bloodGroup": "B+",
+    "city": "Sheohar",
+    "state": "Bihar",
+    "pincode": "843329",
+    "emergencyContact": "9810023456",
+    "employmentType": "Full Time",
+    "totalExperience": "24 Years",
+    "subjectExpertise": [],
+    "specializationSubjects": [],
+    "classesQualifiedToTeach": "",
+    "monthlySalary": 125000,
+    "role": "PRINCIPAL",
+    "lockoutUntil": null,
+    "passwordResetToken": null,
+    "passwordResetExpires": null
   },
   {
-    "_id": "6ab265d45873cc85ee99ff11",
+    "_id": "6ab293c9b86ea6e193654e8e",
     "id": "t-2",
     "employeeId": "PDS0002",
     "name": "Mrs. Sunita Verma",
     "gender": "FEMALE",
     "dob": "1984-08-25",
     "phone": "9810045678",
-    "email": "sunita.verma@pradnyaschool.edu.in",
+    "email": "sunita.verma@gmail.com",
     "address": "Flat 302, Palm Heights, Pitampura, Delhi",
     "qualification": "M.Sc. Mathematics, B.Ed., M.Phil",
     "experienceYears": 14,
     "joiningDate": "2016-07-15",
-    "designation": "PGT Mathematics / Class 10 Teacher",
+    "designation": "TGT Teacher",
     "department": "ACADEMICS",
     "assignedClasses": [
       "Class 10-A",
@@ -143,9 +181,9 @@
       "Mathematics"
     ],
     "salary": {
-      "basic": 62000,
-      "allowances": 26000,
-      "deductions": 7500,
+      "basic": 48300,
+      "allowances": 32200,
+      "deductions": 0,
       "net": 80500
     },
     "status": "ACTIVE",
@@ -154,10 +192,24 @@
     "accountStatus": "ACTIVE",
     "failedLoginAttempts": 0,
     "lastLoginAt": "2026-09-22T11:26:10.714Z",
-    "lockoutUntil": null
+    "lockoutUntil": null,
+    "bloodGroup": "B+",
+    "city": "Sheohar",
+    "state": "Bihar",
+    "pincode": "843329",
+    "emergencyContact": "9810045678",
+    "employmentType": "Full Time",
+    "totalExperience": "14 Years",
+    "subjectExpertise": [],
+    "specializationSubjects": [],
+    "classesQualifiedToTeach": "",
+    "monthlySalary": 80500,
+    "role": "TEACHER",
+    "photo": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
+    "photoFileKey": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png"
   },
   {
-    "_id": "6ab265d45873cc85ee99ff12",
+    "_id": "6ab293c9b86ea6e193654e8f",
     "id": "t-3",
     "employeeId": "PDS0003",
     "name": "Mr. Arvind Kulshrestha",
@@ -191,7 +243,7 @@
     "accountStatus": "ACTIVE"
   },
   {
-    "_id": "6ab265d45873cc85ee99ff13",
+    "_id": "6ab293c9b86ea6e193654e90",
     "id": "t-4",
     "employeeId": "PDS0004",
     "name": "Mr. Vikram Sethi",
@@ -219,7 +271,7 @@
     "accountStatus": "ACTIVE"
   },
   {
-    "_id": "6ab265d45873cc85ee99ff14",
+    "_id": "6ab293c9b86ea6e193654e91",
     "id": "t-5",
     "employeeId": "PDS0005",
     "name": "Ms. Meenakshi Nambiar",
@@ -247,7 +299,7 @@
     "accountStatus": "ACTIVE"
   },
   {
-    "_id": "6ab265d45873cc85ee99ff15",
+    "_id": "6ab293c9b86ea6e193654e92",
     "id": "t-6",
     "employeeId": "PDS0006",
     "name": "Col. Jagdish Narain (Retd.)",
@@ -275,7 +327,7 @@
     "accountStatus": "ACTIVE"
   },
   {
-    "_id": "6ab265d45873cc85ee99ff16",
+    "_id": "6ab293c9b86ea6e193654e93",
     "id": "t-7",
     "employeeId": "PDS0007",
     "name": "Mr. Harpreet Singh",

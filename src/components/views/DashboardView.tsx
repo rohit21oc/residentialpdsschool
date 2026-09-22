@@ -561,8 +561,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </div>
                 ) : (
                   <div className="divide-y divide-slate-100">
-                    {notices.slice(0, 4).map((n) => (
-                      <div key={n.id} className="py-2.5 first:pt-0 last:pb-0 text-xs">
+                    {notices.slice(0, 4).map((n, idx) => (
+                      <div key={n.id ? `notice-dash-${n.id}-${idx}` : `notice-dash-${idx}`} className="py-2.5 first:pt-0 last:pb-0 text-xs">
                         <div className="flex items-start justify-between gap-1.5">
                           <h4 className="font-bold text-slate-900 leading-snug">{n.title}</h4>
                           {n.isUrgent && (
@@ -1042,8 +1042,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100">
-                  {notices.slice(0, 4).map((n) => (
-                    <div key={n.id} className="py-2.5 first:pt-0 last:pb-0 text-xs">
+                  {notices.slice(0, 4).map((n, idx) => (
+                    <div key={n.id ? `notice-card-${n.id}-${idx}` : `notice-card-${idx}`} className="py-2.5 first:pt-0 last:pb-0 text-xs">
                       <div className="font-bold text-slate-900">{n.title}</div>
                       <p className="text-slate-600 line-clamp-2 text-[11px] mt-0.5">{n.content}</p>
                       <div className="text-[10px] text-slate-400 mt-1">
@@ -1699,8 +1699,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {notices.slice(0, 5).map((n) => (
-                  <div key={n.id} className="py-3 first:pt-0 last:pb-0 text-xs">
+                {notices.slice(0, 5).map((n, idx) => (
+                  <div key={n.id ? `notice-list-${n.id}-${idx}` : `notice-list-${idx}`} className="py-3 first:pt-0 last:pb-0 text-xs">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-bold text-slate-900 leading-snug">{n.title}</h3>
                       <div className="flex items-center gap-1.5 flex-shrink-0">

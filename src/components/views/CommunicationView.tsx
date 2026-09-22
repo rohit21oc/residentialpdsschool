@@ -126,9 +126,9 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({ userRole }
 
       {/* Notices Feed */}
       <div className="space-y-4">
-        {notices.map((n) => (
+        {notices.map((n, idx) => (
           <div
-            key={n.id}
+            key={n.id ? `comm-notice-${n.id}-${idx}` : `comm-notice-idx-${idx}`}
             className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-2 hover:border-slate-300 transition-all"
           >
             <div className="flex items-start justify-between gap-2">

@@ -134,6 +134,22 @@ class PersistentStorageManager {
     console.log(`[PersistentStorage] Initialized with ${this.fileMetadataMap.size} files tracked in metadata. MongoDB connected: ${mongoService.isConnected()}`);
   }
 
+  public deduplicateById<T>(items: T[]): T[] {
+    if (!Array.isArray(items)) return [];
+    const seen = new Set<string>();
+    const result: T[] = [];
+    for (const item of items) {
+      const id = (item as any)?.id || (item as any)?._id;
+      if (id) {
+        const idStr = String(id);
+        if (seen.has(idStr)) continue;
+        seen.add(idStr);
+      }
+      result.push(item);
+    }
+    return result;
+  }
+
   // --- Binary File Storage (Disk + In-Memory + MongoDB + Cloudflare R2) ---
 
   public async saveFile(
@@ -362,10 +378,23 @@ class PersistentStorageManager {
     if (mongoService.isConnected()) {
       try {
         const mongoStudents = await mongoService.getStudents();
-        if (Array.isArray(mongoStudents) && mongoStudents.length > 0) {
-          console.log(`[PersistentStorage] Loaded ${mongoStudents.length} students from MongoDB.`);
-          this.saveStudentsToDisk(mongoStudents);
-          return mongoStudents;
+        if (Array.isArray(mongoStudents)) {
+          if (mongoStudents.length > 0) {
+            console.log(`[PersistentStorage] Loaded ${mongoStudents.length} students from MongoDB.`);
+            this.saveStudentsToDisk(mongoStudents, false);
+            return mongoStudents;
+          }
+          if (fs.existsSync(STUDENTS_FILE)) {
+            const raw = fs.readFileSync(STUDENTS_FILE, 'utf-8');
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              if (parsed.length > 0) {
+                mongoService.saveAllStudents(parsed).catch(() => {});
+              }
+              return parsed;
+            }
+          }
+          return [];
         }
       } catch (err) {
         console.warn('[PersistentStorage] Notice loading students from MongoDB:', err);
@@ -377,12 +406,10 @@ class PersistentStorageManager {
       if (fs.existsSync(STUDENTS_FILE)) {
         const raw = fs.readFileSync(STUDENTS_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           console.log(`[PersistentStorage] Loaded ${parsed.length} students from local disk.`);
-          if (mongoService.isConnected()) {
-            for (const st of parsed) {
-              mongoService.insertStudent(st).catch(() => {});
-            }
+          if (mongoService.isConnected() && parsed.length > 0) {
+            mongoService.saveAllStudents(parsed).catch(() => {});
           }
           return parsed;
         }
@@ -391,14 +418,9 @@ class PersistentStorageManager {
       console.warn('[PersistentStorage] Notice reading students.json:', err);
     }
 
-    // 3. Fallback to initial students & seed disk
+    // 3. Fallback to initial students & seed disk (fresh bootstrap only)
     console.log(`[PersistentStorage] Initializing ${initialStudents.length} students from seed data.`);
     this.saveStudentsToDisk(initialStudents, true);
-    if (mongoService.isConnected()) {
-      for (const st of initialStudents) {
-        mongoService.insertStudent(st).catch(() => {});
-      }
-    }
     return [...initialStudents];
   }
 
@@ -424,6 +446,10 @@ class PersistentStorageManager {
       try {
         const dbSettings = await mongoService.getSchoolSettings();
         if (dbSettings && dbSettings.schoolName) {
+          if (dbSettings.schoolName === 'Hacked School Name') {
+            dbSettings.schoolName = 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
+            mongoService.saveSchoolSettings(dbSettings).catch(() => {});
+          }
           console.log(`[PersistentStorage] Loaded school settings from MongoDB (${dbSettings.schoolName}).`);
           this.saveSchoolSettingsToDisk(dbSettings);
           return dbSettings;
@@ -638,9 +664,22 @@ class PersistentStorageManager {
     if (mongoService.isConnected()) {
       try {
         const dbTimetable = await mongoService.getTimetable();
-        if (Array.isArray(dbTimetable) && dbTimetable.length > 0) {
-          this.saveTimetableToDisk(dbTimetable, false);
-          return dbTimetable;
+        if (Array.isArray(dbTimetable)) {
+          if (dbTimetable.length > 0) {
+            this.saveTimetableToDisk(dbTimetable, false);
+            return dbTimetable;
+          }
+          if (fs.existsSync(TIMETABLE_FILE)) {
+            const raw = fs.readFileSync(TIMETABLE_FILE, 'utf-8');
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              if (parsed.length > 0) {
+                mongoService.saveAllTimetable(parsed).catch(() => {});
+              }
+              return parsed;
+            }
+          }
+          return [];
         }
       } catch (err) {
         console.warn('[PersistentStorage] Notice querying timetable from MongoDB:', err);
@@ -650,14 +689,14 @@ class PersistentStorageManager {
       if (fs.existsSync(TIMETABLE_FILE)) {
         const raw = fs.readFileSync(TIMETABLE_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           return parsed;
         }
       }
     } catch (err) {
       console.warn('[PersistentStorage] Notice reading timetable.json:', err);
     }
-    this.saveTimetableToDisk(initialTimetable);
+    this.saveTimetableToDisk(initialTimetable, true);
     return [...initialTimetable];
   }
 
@@ -670,6 +709,20 @@ class PersistentStorageManager {
       }
     } catch (err) {
       console.error('[PersistentStorage] Error writing timetable.json:', err);
+    }
+  }
+
+  public async saveTimetableAsync(slots: TimetableSlot[], syncToMongo = true): Promise<boolean> {
+    try {
+      this.ensureDirectories();
+      fs.writeFileSync(TIMETABLE_FILE, JSON.stringify(slots, null, 2), 'utf-8');
+      if (syncToMongo && mongoService.isConnected()) {
+        return await mongoService.saveAllTimetable(slots);
+      }
+      return true;
+    } catch (err) {
+      console.error('[PersistentStorage] Error writing timetable.json:', err);
+      return false;
     }
   }
 
@@ -977,8 +1030,9 @@ class PersistentStorageManager {
       try {
         const dbLedgers = await mongoService.getFeeLedgers();
         if (Array.isArray(dbLedgers) && dbLedgers.length > 0) {
-          this.saveFeeLedgersToDisk(dbLedgers, false);
-          return dbLedgers;
+          const cleanLedgers = this.deduplicateById(dbLedgers);
+          this.saveFeeLedgersToDisk(cleanLedgers, false);
+          return cleanLedgers;
         }
       } catch (err) {
         console.warn('[PersistentStorage] Notice querying fee ledgers from MongoDB:', err);
@@ -989,7 +1043,7 @@ class PersistentStorageManager {
         const raw = fs.readFileSync(FEE_LEDGERS_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
+          return this.deduplicateById(parsed);
         }
       }
     } catch (err) {
@@ -1002,9 +1056,10 @@ class PersistentStorageManager {
   public saveFeeLedgersToDisk(ledgers: FeeLedgerEntry[], syncToMongo = true): void {
     try {
       this.ensureDirectories();
-      fs.writeFileSync(FEE_LEDGERS_FILE, JSON.stringify(ledgers, null, 2), 'utf-8');
+      const cleanLedgers = this.deduplicateById(ledgers);
+      fs.writeFileSync(FEE_LEDGERS_FILE, JSON.stringify(cleanLedgers, null, 2), 'utf-8');
       if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllFeeLedgers(ledgers).catch(() => {});
+        mongoService.saveAllFeeLedgers(cleanLedgers).catch(() => {});
       }
     } catch (err) {
       console.error('[PersistentStorage] Error writing feeLedgers.json:', err);
@@ -1100,8 +1155,9 @@ class PersistentStorageManager {
       try {
         const dbNotices = await mongoService.getNotices();
         if (Array.isArray(dbNotices) && dbNotices.length > 0) {
-          this.saveNoticesToDisk(dbNotices, false);
-          return dbNotices;
+          const cleanNotices = this.deduplicateById(dbNotices);
+          this.saveNoticesToDisk(cleanNotices, false);
+          return cleanNotices;
         }
       } catch (err) {
         console.warn('[PersistentStorage] Notice querying notices from MongoDB:', err);
@@ -1112,7 +1168,7 @@ class PersistentStorageManager {
         const raw = fs.readFileSync(NOTICES_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
+          return this.deduplicateById(parsed);
         }
       }
     } catch (err) {
@@ -1125,9 +1181,10 @@ class PersistentStorageManager {
   public saveNoticesToDisk(noticesList: Notice[], syncToMongo = true): void {
     try {
       this.ensureDirectories();
-      fs.writeFileSync(NOTICES_FILE, JSON.stringify(noticesList, null, 2), 'utf-8');
+      const cleanNotices = this.deduplicateById(noticesList);
+      fs.writeFileSync(NOTICES_FILE, JSON.stringify(cleanNotices, null, 2), 'utf-8');
       if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllNotices(noticesList).catch(() => {});
+        mongoService.saveAllNotices(cleanNotices).catch(() => {});
       }
     } catch (err) {
       console.error('[PersistentStorage] Error writing notices.json:', err);

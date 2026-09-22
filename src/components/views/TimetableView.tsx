@@ -202,12 +202,12 @@ export const TimetableView: React.FC = () => {
   };
 
   // Confirm pending switch
-  const handleConfirmSwitch = (saveFirst: boolean) => {
+  const handleConfirmSwitch = async (saveFirst: boolean) => {
     if (!pendingSwitch) return;
 
     if (saveFirst) {
       // Validate and save
-      const res = api.saveClassTimetable(
+      const res = await api.saveClassTimetableAsync(
         selectedClassId,
         selectedSection,
         currentSlots,
@@ -502,8 +502,8 @@ export const TimetableView: React.FC = () => {
   };
 
   // Primary Action 1: SAVE TIMETABLE TO DATABASE
-  const handleSaveTimetable = () => {
-    const result = api.saveClassTimetable(
+  const handleSaveTimetable = async () => {
+    const result = await api.saveClassTimetableAsync(
       selectedClassId,
       selectedSection,
       currentSlots,

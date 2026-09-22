@@ -221,9 +221,9 @@ export const NoticesManagementTab: React.FC<NoticesManagementTabProps> = ({
 
       {/* Notices List */}
       <div className="space-y-3">
-        {filteredNotices.map((n) => (
+        {filteredNotices.map((n, idx) => (
           <div
-            key={n.id}
+            key={n.id ? `mgmt-notice-${n.id}` : `mgmt-notice-idx-${idx}`}
             className="p-5 rounded-2xl bg-white border border-slate-200 hover:border-rose-300 shadow-xs transition flex flex-col md:flex-row items-start md:items-center justify-between gap-4"
           >
             <div className="space-y-2 min-w-0 flex-1">

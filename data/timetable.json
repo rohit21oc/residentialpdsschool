@@ -1,6 +1,6 @@
 [
   {
-    "_id": "6ab265d55873cc85ee99ff2f",
+    "_id": "6ab2882a34bab4a4c558e67a",
     "id": "tt-slot-1790076373508",
     "dayOfWeek": "Monday",
     "periodNumber": 1,
@@ -11,6 +11,24 @@
     "roomNumber": "Room 201",
     "classId": "c-10",
     "section": "A",
+    "academicSession": "2026-2027",
+    "className": "Class 10"
+  },
+  {
+    "_id": "6ab2882a34bab4a4c558e67b",
+    "id": "tt-1790085090844-1",
+    "classId": "c-10",
+    "className": "Class 10",
+    "section": "A",
+    "dayOfWeek": "Monday",
+    "periodNumber": 2,
+    "startTime": "09:15",
+    "endTime": "10:00",
+    "subjectId": "s-1",
+    "subjectName": "Mathematics",
+    "teacherId": "t-1790083831473",
+    "teacherName": "Nandini Raut",
+    "roomNumber": "Room 10",
     "academicSession": "2026-2027"
   }
 ]

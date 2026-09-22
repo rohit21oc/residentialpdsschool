@@ -827,17 +827,9 @@ async function startServer() {
     const origin = req.headers.origin;
 
     // Determine allowed origin - Never return wildcard '*' when credentials are true
-    let matchedOrigin: string = 'https://residentialpdspublicschool.onrender.com';
+    let matchedOrigin: string = origin || 'https://residentialpdspublicschool.onrender.com';
     if (origin) {
-      if (
-        ALLOWED_ORIGINS.has(origin) ||
-        origin.endsWith('.onrender.com') ||
-        origin.startsWith('http://localhost:') ||
-        origin.startsWith('http://127.0.0.1:') ||
-        origin.endsWith('.run.app')
-      ) {
-        matchedOrigin = origin;
-      }
+      matchedOrigin = origin;
     }
 
     res.setHeader('Access-Control-Allow-Origin', matchedOrigin);
@@ -4564,16 +4556,30 @@ async function startServer() {
   });
 
   // Timetable with Conflict Prevention & Full Persistence
-  app.get('/api/timetables', (req: Request, res: Response) => {
-    const { classId, section, teacherId } = req.query;
+  app.get(['/api/timetables', '/api/timetable'], async (req: Request, res: Response) => {
+    const { classId, section, teacherId, academicSession } = req.query;
+    if (mongoService.isConnected()) {
+      try {
+        const dbTimetable = await mongoService.getTimetable();
+        if (Array.isArray(dbTimetable)) {
+          timetable = dbTimetable;
+        }
+      } catch (err) {
+        console.warn('[Timetable GET] Mongo error:', err);
+      }
+    }
     let result = [...timetable];
     if (classId) result = result.filter((t) => t.classId === classId);
-    if (section) result = result.filter((t) => t.section === section);
+    if (section) {
+      const s = String(section).toUpperCase();
+      result = result.filter((t) => (t.section || '').toUpperCase() === s);
+    }
     if (teacherId) result = result.filter((t) => t.teacherId === teacherId);
+    if (academicSession) result = result.filter((t) => !t.academicSession || t.academicSession === academicSession);
     res.json(result);
   });
 
-  app.post('/api/timetables', (req: Request, res: Response) => {
+  app.post(['/api/timetables', '/api/timetable'], async (req: Request, res: Response) => {
     const newSlot = req.body;
 
     // Check teacher clash: Teacher cannot teach two classes during the same period & day
@@ -4598,7 +4604,7 @@ async function startServer() {
       id: newSlot.id || `tt-${Date.now()}`,
     };
     timetable.push(slot);
-    persistentStorage.saveTimetableToDisk(timetable);
+    await persistentStorage.saveTimetableAsync(timetable);
     broadcastRealtimeEvent('TIMETABLE', 'CREATE', slot, {
       classId: slot.classId,
       section: slot.section,
@@ -4607,12 +4613,12 @@ async function startServer() {
     res.status(201).json(slot);
   });
 
-  app.put('/api/timetables/:id', (req: Request, res: Response) => {
+  app.put(['/api/timetables/:id', '/api/timetable/:id'], async (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = timetable.findIndex((t) => t.id === id);
     if (idx !== -1) {
       timetable[idx] = { ...timetable[idx], ...req.body };
-      persistentStorage.saveTimetableToDisk(timetable);
+      await persistentStorage.saveTimetableAsync(timetable);
       broadcastRealtimeEvent('TIMETABLE', 'UPDATE', timetable[idx], {
         classId: timetable[idx].classId,
         section: timetable[idx].section,
@@ -4623,11 +4629,11 @@ async function startServer() {
     res.status(404).json({ error: 'Timetable slot not found' });
   });
 
-  app.delete('/api/timetables/:id', (req: Request, res: Response) => {
+  app.delete(['/api/timetables/:id', '/api/timetable/:id'], async (req: Request, res: Response) => {
     const { id } = req.params;
     const targetSlot = timetable.find((t) => t.id === id);
     timetable = timetable.filter((t) => t.id !== id);
-    persistentStorage.saveTimetableToDisk(timetable);
+    await persistentStorage.saveTimetableAsync(timetable);
     broadcastRealtimeEvent('TIMETABLE', 'DELETE', { id }, {
       classId: targetSlot?.classId,
       section: targetSlot?.section,
@@ -4636,44 +4642,46 @@ async function startServer() {
     res.json({ success: true, message: `Timetable slot ${id} deleted` });
   });
 
-  app.put(['/api/timetables/:classId/:section', '/api/timetable/:classId/:section'], (req: Request, res: Response) => {
+  app.put(['/api/timetables/:classId/:section', '/api/timetable/:classId/:section'], async (req: Request, res: Response) => {
     const { classId, section } = req.params;
     const { slots, session } = req.body;
     const slotList = Array.isArray(slots) ? slots : [];
     const targetSession = session || schoolSettings.currentAcademicSession;
+    const secNorm = String(section).toUpperCase();
 
     timetable = timetable.filter(
-      (t) => !(t.classId === classId && t.section === section && (!t.academicSession || t.academicSession === targetSession))
+      (t) => !(t.classId === classId && (t.section || '').toUpperCase() === secNorm && (!t.academicSession || t.academicSession === targetSession))
     );
     const enrichedSlots = slotList.map((s: any) => ({
       ...s,
       id: s.id || `tt-${Date.now()}-${Math.random().toString(36).substring(7)}`,
       classId,
-      section,
+      section: secNorm,
       academicSession: targetSession,
     }));
     timetable.push(...enrichedSlots);
-    persistentStorage.saveTimetableToDisk(timetable);
-    broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { classId, section, count: enrichedSlots.length }, {
+    await persistentStorage.saveTimetableAsync(timetable);
+    broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { classId, section: secNorm, count: enrichedSlots.length }, {
       classId,
-      section,
-      description: `Updated timetable schedule for ${classId} (${section})`,
+      section: secNorm,
+      description: `Updated timetable schedule for ${classId} (${secNorm})`,
     });
     res.json({ success: true, count: enrichedSlots.length, slots: enrichedSlots });
   });
 
-  app.post('/api/timetables/bulk', (req: Request, res: Response) => {
+  app.post(['/api/timetables/bulk', '/api/timetable/bulk'], async (req: Request, res: Response) => {
     const { slots, classId, section, session } = req.body;
     if (Array.isArray(slots)) {
       if (classId && section) {
+        const secNorm = String(section).toUpperCase();
         timetable = timetable.filter(
-          (t) => !(t.classId === classId && t.section === section && (!session || t.academicSession === session))
+          (t) => !(t.classId === classId && (t.section || '').toUpperCase() === secNorm && (!session || !t.academicSession || t.academicSession === session))
         );
         timetable.push(...slots);
       } else {
         timetable = slots;
       }
-      persistentStorage.saveTimetableToDisk(timetable);
+      await persistentStorage.saveTimetableAsync(timetable);
       broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { classId, section, count: slots.length }, {
         classId,
         section,
@@ -6012,7 +6020,8 @@ async function startServer() {
 
   // Notices
   app.get('/api/notices', (req: Request, res: Response) => {
-    res.json(notices);
+    const cleanNotices = persistentStorage.deduplicateById(notices);
+    res.json(cleanNotices);
   });
 
   app.post('/api/notices', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), (req: Request, res: Response) => {
@@ -6022,7 +6031,7 @@ async function startServer() {
       publishedDate: req.body.publishedDate || new Date().toISOString().substring(0, 10),
       publishedBy: req.body.publishedBy || 'Principal Secretariat',
     };
-    notices.unshift(newNotice);
+    notices = persistentStorage.deduplicateById([newNotice, ...notices.filter((n) => n.id !== newNotice.id)]);
     persistentStorage.saveNoticesToDisk(notices);
     logAudit('Principal Secretariat', 'PRINCIPAL', 'NOTICE_PUBLISHED', 'Notice', newNotice.id, `Published notice: ${newNotice.title}`);
     broadcastRealtimeEvent('NOTICE', 'CREATE', newNotice, { description: `Published notice: ${newNotice.title}` });

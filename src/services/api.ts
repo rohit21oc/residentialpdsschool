@@ -494,7 +494,13 @@ class SchoolApiService {
 
       // 15. Notices
       if (noticesRes.status === 'fulfilled' && Array.isArray(noticesRes.value)) {
-        this.cache.notices = noticesRes.value;
+        const seen = new Set<string>();
+        this.cache.notices = noticesRes.value.filter((n) => {
+          const id = n?.id || (n as any)?._id;
+          if (!id || seen.has(id)) return false;
+          seen.add(id);
+          return true;
+        });
       }
 
       // 16. Study Materials
@@ -736,7 +742,13 @@ class SchoolApiService {
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
-          this.cache.notices = data;
+          const seen = new Set<string>();
+          this.cache.notices = data.filter((n) => {
+            const id = n?.id || (n as any)?._id;
+            if (!id || seen.has(id)) return false;
+            seen.add(id);
+            return true;
+          });
           this.persist();
         }
       }
@@ -3753,6 +3765,37 @@ class SchoolApiService {
     return { success: true };
   }
 
+  async saveClassTimetableAsync(
+    classId: string,
+    section: string,
+    slots: TimetableSlot[],
+    session?: string
+  ): Promise<{ success: boolean; error?: string; conflicts?: string[] }> {
+    const result = this.saveClassTimetable(classId, section, slots, session);
+    if (!result.success) return result;
+
+    const activeSession = session || this.cache.settings.currentAcademicSession || '2026-2027';
+    const preparedSlots = this.cache.timetable.filter(
+      (t) => t.classId === classId && (t.section || '').toUpperCase() === section.toUpperCase()
+    );
+
+    try {
+      const res = await fetch(getApiUrl('/api/timetables/bulk'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slots: preparedSlots, classId, section, session: activeSession }),
+      });
+      if (res.ok) {
+        // Also ensure server timetable matches
+        await this.syncTimetable();
+      }
+    } catch (err) {
+      console.warn('[ApiService] Error saving timetable asynchronously to server:', err);
+    }
+
+    return { success: true };
+  }
+
   saveTimetableDraft(classId: string, section: string, slots: TimetableSlot[], session?: string): void {
     const activeSession = session || this.cache.settings.currentAcademicSession || '2026-2027';
     const draftKey = `pradnya_timetable_draft_${activeSession}_${classId}_${section.toUpperCase()}`;
@@ -5086,17 +5129,24 @@ class SchoolApiService {
 
   // Communication & Notices
   getNotices(): Notice[] {
-    return this.cache.notices;
+    const list = this.cache.notices || [];
+    const seen = new Set<string>();
+    return list.filter((n) => {
+      const id = n?.id || (n as any)?._id;
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
   }
 
   publishNotice(data: Omit<Notice, 'id' | 'publishedDate' | 'publishedBy'>): Notice {
     const notice: Notice = {
       ...data,
-      id: `nt-${Date.now()}`,
+      id: (data as any).id || `nt-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
       publishedDate: new Date().toISOString().substring(0, 10),
       publishedBy: this.cache.currentUser.name,
     };
-    this.cache.notices.unshift(notice);
+    this.cache.notices = [notice, ...(this.cache.notices || []).filter((n) => n.id !== notice.id)];
     this.addAudit('NOTICE_PUBLISHED', 'Notice', notice.id, `Published notice: ${notice.title}`);
     this.persist();
 
@@ -5762,7 +5812,7 @@ class SchoolApiService {
       isActive: notice.isActive !== false,
     };
     if (!this.cache.notices) this.cache.notices = [];
-    this.cache.notices.unshift(created);
+    this.cache.notices = [created, ...this.cache.notices.filter((n) => n.id !== created.id)];
     this.persist();
     try {
       const res = await fetch(getApiUrl('/api/notices'), {
