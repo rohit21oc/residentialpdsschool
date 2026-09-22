@@ -1,0 +1,49 @@
+[
+  {
+    "id": "lead-1",
+    "name": "Management & Board of Directors",
+    "designation": "Director / Secretary Desk",
+    "roleCategory": "DIRECTOR",
+    "photo": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=800&auto=format&fit=crop&q=80",
+    "quote": "Education is the Most Potent Weapon to Transform Sheohar",
+    "message": "When we laid the foundation stone of Residential PDS Public School Sheohar, our vision was clear: to bring top-tier education right to the doorsteps of our children in Sheohar so they do not need to migrate to distant cities. We have invested tirelessly in smart infrastructure, experienced teachers, and disciplined residential boarding to make this institution a beacon of hope and excellence.",
+    "shortBio": "Pioneer in regional educational development committed to creating modern learning opportunities in North Bihar.",
+    "qualification": "M.Tech, MBA",
+    "email": "director@pdspublicschool.com",
+    "phone": "+91 95075 95491",
+    "displayOrder": 1,
+    "isActive": true,
+    "createdAt": "2026-09-01T00:00:00.000Z"
+  },
+  {
+    "id": "lead-2",
+    "name": "Dr. S. K. Sharma",
+    "designation": "Principal",
+    "roleCategory": "PRINCIPAL",
+    "photo": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=800&auto=format&fit=crop&q=80",
+    "quote": "Every Child is a Unique Seed with Limitless Potential",
+    "message": "At Residential PDS Public School, we nurture not just academic aptitude, but character, resilience, and curiosity. Our faculty works hand-in-hand with parents to identify each student's strengths, whether in science, mathematics, literature, or athletic sports. I warmly welcome every parent to visit our campus and join our inspiring academic family.",
+    "shortBio": "Distinguished academician with over 22 years of pedagogical leadership in reputed CBSE institutions.",
+    "qualification": "M.Sc., M.Ed., Ph.D. in Education",
+    "email": "principal@pdspublicschool.com",
+    "phone": "+91 95075 95491",
+    "displayOrder": 2,
+    "isActive": true,
+    "createdAt": "2026-09-01T00:00:00.000Z"
+  },
+  {
+    "id": "lead-3",
+    "name": "Prof. R. N. Choudhary",
+    "designation": "Academic Head & Vice Principal",
+    "roleCategory": "ACADEMIC_HEAD",
+    "photo": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=800&auto=format&fit=crop&q=80",
+    "quote": "Rigorous Concept Clarity with Continuous Mentorship",
+    "message": "Our curriculum delivery focuses on deep conceptual understanding rather than rote memorization. We conduct regular remedial classes, interactive lab experiments, and weekly assessments to ensure no child is left behind in any academic discipline.",
+    "shortBio": "Senior educator specializing in science pedagogy, curriculum design, and competitive exam foundation courses.",
+    "qualification": "M.Sc. Physics, B.Ed.",
+    "email": "academics@pdspublicschool.com",
+    "displayOrder": 3,
+    "isActive": true,
+    "createdAt": "2026-09-01T00:00:00.000Z"
+  }
+]

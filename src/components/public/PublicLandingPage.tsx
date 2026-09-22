@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { SchoolSettings, Notice } from '../../types';
+import { SchoolSettings, Notice, PublicHeroSlide } from '../../types';
 import { api } from '../../services/api';
 import { PublicTopBar } from './PublicTopBar';
 import { PublicNavbar } from './PublicNavbar';

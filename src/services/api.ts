@@ -68,6 +68,11 @@ import {
   PublicFacility,
   PublicGalleryItem,
   AdmissionEnquiry,
+  PublicHeroSlide,
+  PublicLeadershipProfile,
+  PublicWebsiteEvent,
+  PublicWebsiteContent,
+  PublicMediaItem,
 } from '../types';
 import { getApiUrl } from './apiConfig';
 import { saveCustomPassword } from './authService';
@@ -5474,6 +5479,285 @@ class SchoolApiService {
       throw new Error('Failed to update enquiry status');
     }
     return await res.json();
+  }
+
+  async deleteAdmissionEnquiry(id: string): Promise<boolean> {
+    try {
+      const res = await fetch(getApiUrl(`/api/enquiries/${id}`), {
+        method: 'DELETE',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // --- Hero Slider ---
+  async getHeroSlides(all = false): Promise<PublicHeroSlide[]> {
+    try {
+      const res = await fetch(getApiUrl(`/api/public/hero-slides${all ? '?all=true' : ''}`));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) return data;
+      }
+    } catch (err) {
+      console.warn('[api] Failed to get hero slides:', err);
+    }
+    return [];
+  }
+
+  async createHeroSlide(slide: Partial<PublicHeroSlide>): Promise<PublicHeroSlide> {
+    const res = await fetch(getApiUrl('/api/public/hero-slides'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(slide),
+    });
+    if (!res.ok) throw new Error('Failed to create hero slide');
+    return await res.json();
+  }
+
+  async updateHeroSlide(id: string, updates: Partial<PublicHeroSlide>): Promise<PublicHeroSlide> {
+    const res = await fetch(getApiUrl(`/api/public/hero-slides/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) throw new Error('Failed to update hero slide');
+    return await res.json();
+  }
+
+  async deleteHeroSlide(id: string): Promise<boolean> {
+    try {
+      const res = await fetch(getApiUrl(`/api/public/hero-slides/${id}`), {
+        method: 'DELETE',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // --- Leadership Profiles ---
+  async getLeadership(all = false): Promise<PublicLeadershipProfile[]> {
+    try {
+      const res = await fetch(getApiUrl(`/api/public/leadership${all ? '?all=true' : ''}`));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) return data;
+      }
+    } catch (err) {
+      console.warn('[api] Failed to get leadership profiles:', err);
+    }
+    return [];
+  }
+
+  async createLeadershipProfile(profile: Partial<PublicLeadershipProfile>): Promise<PublicLeadershipProfile> {
+    const res = await fetch(getApiUrl('/api/public/leadership'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(profile),
+    });
+    if (!res.ok) throw new Error('Failed to create leadership profile');
+    return await res.json();
+  }
+
+  async updateLeadershipProfile(id: string, updates: Partial<PublicLeadershipProfile>): Promise<PublicLeadershipProfile> {
+    const res = await fetch(getApiUrl(`/api/public/leadership/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) throw new Error('Failed to update leadership profile');
+    return await res.json();
+  }
+
+  async deleteLeadershipProfile(id: string): Promise<boolean> {
+    try {
+      const res = await fetch(getApiUrl(`/api/public/leadership/${id}`), {
+        method: 'DELETE',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // --- Website Events ---
+  async getWebsiteEvents(all = false): Promise<PublicWebsiteEvent[]> {
+    try {
+      const res = await fetch(getApiUrl(`/api/public/events${all ? '?all=true' : ''}`));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) return data;
+      }
+    } catch (err) {
+      console.warn('[api] Failed to get website events:', err);
+    }
+    return [];
+  }
+
+  async createWebsiteEvent(event: Partial<PublicWebsiteEvent>): Promise<PublicWebsiteEvent> {
+    const res = await fetch(getApiUrl('/api/public/events'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(event),
+    });
+    if (!res.ok) throw new Error('Failed to create website event');
+    return await res.json();
+  }
+
+  async updateWebsiteEvent(id: string, updates: Partial<PublicWebsiteEvent>): Promise<PublicWebsiteEvent> {
+    const res = await fetch(getApiUrl(`/api/public/events/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) throw new Error('Failed to update website event');
+    return await res.json();
+  }
+
+  async deleteWebsiteEvent(id: string): Promise<boolean> {
+    try {
+      const res = await fetch(getApiUrl(`/api/public/events/${id}`), {
+        method: 'DELETE',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // --- Website Content Blocks ---
+  async getWebsiteContent(): Promise<PublicWebsiteContent | null> {
+    try {
+      const res = await fetch(getApiUrl('/api/public/content'));
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      console.warn('[api] Failed to get website content:', err);
+    }
+    return null;
+  }
+
+  async updateWebsiteContent(content: Partial<PublicWebsiteContent>): Promise<PublicWebsiteContent> {
+    const res = await fetch(getApiUrl('/api/public/content'), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(content),
+    });
+    if (!res.ok) throw new Error('Failed to update website content');
+    return await res.json();
+  }
+
+  // --- Gallery Mutations ---
+  async createGalleryItem(data: Partial<PublicGalleryItem>): Promise<PublicGalleryItem> {
+    const res = await fetch(getApiUrl('/api/gallery'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error('Failed to create gallery item');
+    return await res.json();
+  }
+
+  async updateGalleryItem(id: string, updates: Partial<PublicGalleryItem>): Promise<PublicGalleryItem> {
+    const res = await fetch(getApiUrl(`/api/gallery/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) throw new Error('Failed to update gallery item');
+    return await res.json();
+  }
+
+  async deleteGalleryItem(id: string): Promise<boolean> {
+    try {
+      const res = await fetch(getApiUrl(`/api/gallery/${id}`), {
+        method: 'DELETE',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // --- Facilities Mutations ---
+  async createFacility(data: Partial<PublicFacility>): Promise<PublicFacility> {
+    const res = await fetch(getApiUrl('/api/facilities'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) throw new Error('Failed to create facility');
+    return await res.json();
+  }
+
+  async updateFacility(id: string, updates: Partial<PublicFacility>): Promise<PublicFacility> {
+    const res = await fetch(getApiUrl(`/api/facilities/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) throw new Error('Failed to update facility');
+    return await res.json();
+  }
+
+  async deleteFacility(id: string): Promise<boolean> {
+    try {
+      const res = await fetch(getApiUrl(`/api/facilities/${id}`), {
+        method: 'DELETE',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // --- Notice Management ---
+  async updateNotice(id: string, updates: Partial<Notice>): Promise<Notice> {
+    const idx = (this.cache.notices || []).findIndex((n) => n.id === id);
+    if (idx !== -1) {
+      this.cache.notices[idx] = { ...this.cache.notices[idx], ...updates };
+      this.persist();
+    }
+    const res = await fetch(getApiUrl(`/api/notices/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) throw new Error('Failed to update notice');
+    return await res.json();
+  }
+
+  async deleteNotice(id: string): Promise<boolean> {
+    const idx = (this.cache.notices || []).findIndex((n) => n.id === id);
+    if (idx !== -1) {
+      this.cache.notices.splice(idx, 1);
+      this.persist();
+    }
+    try {
+      const res = await fetch(getApiUrl(`/api/notices/${id}`), {
+        method: 'DELETE',
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  // --- Media Library ---
+  async getMediaLibrary(): Promise<PublicMediaItem[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/public/media-library'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) return data;
+      }
+    } catch (err) {
+      console.warn('[api] Failed to get media library:', err);
+    }
+    return [];
   }
 }
 

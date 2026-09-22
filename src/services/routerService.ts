@@ -148,6 +148,10 @@ export function pathToModuleInfo(pathname: string): { module: string; subTab?: s
     case 'audit-logs':
     case 'audit':
       return { module: 'audit-logs' };
+    case 'public-website-management':
+    case 'website-management':
+    case 'cms':
+      return { module: 'public-website-management' };
     case 'settings':
       return { module: 'settings' };
     case 'api-docs':
@@ -199,6 +203,8 @@ export function moduleToPath(moduleId: string, subTab?: string): string {
       return '/reports';
     case 'audit-logs':
       return '/audit-logs';
+    case 'public-website-management':
+      return '/public-website-management';
     case 'settings':
       return '/settings';
     case 'api-docs':

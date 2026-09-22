@@ -769,6 +769,15 @@ export interface Notice {
   publishedDate: string;
   publishedBy: string;
   isUrgent: boolean;
+  shortDescription?: string;
+  expiryDate?: string;
+  priority?: 'NORMAL' | 'IMPORTANT' | 'URGENT';
+  attachmentUrl?: string;
+  attachmentFileKey?: string;
+  attachmentName?: string;
+  isActive?: boolean;
+  showOnHomepage?: boolean;
+  showInTicker?: boolean;
 }
 
 export interface AuditLog {
@@ -792,7 +801,15 @@ export type StorageFolder =
   | 'staff/documents'
   | 'certificates'
   | 'study-materials'
-  | 'homework';
+  | 'homework'
+  | 'public-website/hero'
+  | 'public-website/gallery'
+  | 'public-website/leadership'
+  | 'public-website/events'
+  | 'public-website/notices'
+  | 'school/hero'
+  | 'school/gallery'
+  | 'school/leadership';
 
 export interface R2FileMetadata {
   fileKey: string;
@@ -902,6 +919,7 @@ export interface PublicHeroSlide {
   id: string;
   title: string;
   subtitle: string;
+  description?: string;
   badge?: string;
   primaryCtaText: string;
   primaryCtaAction: string;
@@ -910,6 +928,81 @@ export interface PublicHeroSlide {
   bgGradient?: string;
   image?: string;
   imageUrl?: string;
+  desktopImage?: string;
+  desktopImageFileKey?: string;
+  mobileImage?: string;
+  mobileImageFileKey?: string;
+  displayOrder?: number;
+  isActive?: boolean;
+  startDate?: string;
+  endDate?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PublicLeadershipProfile {
+  id: string;
+  name: string;
+  designation: string;
+  roleCategory: 'CHAIRMAN' | 'DIRECTOR' | 'PRINCIPAL' | 'ACADEMIC_HEAD' | 'MANAGEMENT' | 'OTHER';
+  photo?: string;
+  photoFileKey?: string;
+  message: string;
+  quote?: string;
+  shortBio?: string;
+  qualification?: string;
+  email?: string;
+  phone?: string;
+  displayOrder: number;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PublicWebsiteEvent {
+  id: string;
+  title: string;
+  description: string;
+  eventDate: string;
+  time?: string;
+  location?: string;
+  category: 'Academic' | 'Sports' | 'Cultural' | 'Celebration' | 'Examination' | 'Community' | string;
+  image?: string;
+  imageUrl?: string;
+  imageFileKey?: string;
+  isFeatured?: boolean;
+  isActive: boolean;
+  displayOrder: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PublicWebsiteContent {
+  aboutSchool: string;
+  aboutHighlights?: { title: string; desc: string }[];
+  vision: string;
+  visionPoints?: string[];
+  mission: string;
+  missionPoints?: string[];
+  chairmanMessage: string;
+  principalMessage: string;
+  academicIntro?: string;
+  residentialLife?: string;
+  campusIntro?: string;
+  updatedAt?: string;
+}
+
+export interface PublicMediaItem {
+  id: string;
+  fileKey: string;
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  url: string;
+  folder: string;
+  category: 'HERO' | 'GALLERY' | 'LEADERSHIP' | 'EVENTS' | 'FACILITIES' | 'NOTICES' | 'OTHER';
+  uploadedAt: string;
+  usedIn?: string[];
 }
 
 export * from './realtime';

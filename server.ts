@@ -167,6 +167,10 @@ let auditLogs: AuditLog[] = [...initialAuditLogs];
 let facilities: any[] = [];
 let gallery: any[] = [];
 let admissionEnquiries: any[] = [];
+let heroSlides: any[] = [];
+let leadership: any[] = [];
+let websiteEvents: any[] = [];
+let websiteContent: any = null;
 
 // Initialize CMS & Public Website Storage
 persistentStorage.loadFacilities().then((data) => {
@@ -177,6 +181,18 @@ persistentStorage.loadGallery().then((data) => {
 });
 persistentStorage.loadAdmissionEnquiries().then((data) => {
   admissionEnquiries = data;
+});
+persistentStorage.loadHeroSlides().then((data) => {
+  heroSlides = data;
+});
+persistentStorage.loadLeadership().then((data) => {
+  leadership = data;
+});
+persistentStorage.loadEvents().then((data) => {
+  websiteEvents = data;
+});
+persistentStorage.loadWebsiteContent().then((data) => {
+  websiteContent = data;
 });
 
 // ==========================================
@@ -5964,6 +5980,289 @@ async function startServer() {
       return res.json(admissionEnquiries[idx]);
     }
     res.status(404).json({ error: 'Enquiry not found' });
+  });
+
+  app.delete('/api/enquiries/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const initialLen = admissionEnquiries.length;
+    admissionEnquiries = admissionEnquiries.filter((e) => e.id !== id);
+    if (admissionEnquiries.length < initialLen) {
+      persistentStorage.saveAdmissionEnquiriesToDisk(admissionEnquiries);
+      return res.json({ success: true, message: 'Enquiry deleted successfully' });
+    }
+    res.status(404).json({ error: 'Enquiry not found' });
+  });
+
+  // --- Public Website Hero Slides ---
+  app.get('/api/public/hero-slides', (req: Request, res: Response) => {
+    const showAll = req.query.all === 'true' || req.query.all === '1';
+    if (showAll) {
+      return res.json(heroSlides.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)));
+    }
+    const active = heroSlides
+      .filter((s) => s.isActive !== false)
+      .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+    res.json(active);
+  });
+
+  app.post('/api/public/hero-slides', (req: Request, res: Response) => {
+    const newSlide = {
+      ...req.body,
+      id: req.body.id || `slide-${Date.now()}`,
+      displayOrder: Number(req.body.displayOrder) || heroSlides.length + 1,
+      isActive: req.body.isActive !== false,
+      createdAt: new Date().toISOString(),
+    };
+    heroSlides.push(newSlide);
+    persistentStorage.saveHeroSlidesToDisk(heroSlides);
+    res.status(201).json(newSlide);
+  });
+
+  app.put('/api/public/hero-slides/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = heroSlides.findIndex((s) => s.id === id);
+    if (idx !== -1) {
+      heroSlides[idx] = {
+        ...heroSlides[idx],
+        ...req.body,
+        updatedAt: new Date().toISOString(),
+      };
+      persistentStorage.saveHeroSlidesToDisk(heroSlides);
+      return res.json(heroSlides[idx]);
+    }
+    res.status(404).json({ error: 'Slide not found' });
+  });
+
+  app.delete('/api/public/hero-slides/:id', async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const slide = heroSlides.find((s) => s.id === id);
+    if (!slide) {
+      return res.status(404).json({ error: 'Slide not found' });
+    }
+
+    // Attempt clean up of associated storage images if clean keys are provided
+    if (slide.desktopImageFileKey) {
+      try {
+        await persistentStorage.deleteFile(slide.desktopImageFileKey.replace(/^\/+/, ''));
+      } catch (err) {
+        console.warn('Could not delete desktop image file:', err);
+      }
+    }
+    if (slide.mobileImageFileKey) {
+      try {
+        await persistentStorage.deleteFile(slide.mobileImageFileKey.replace(/^\/+/, ''));
+      } catch (err) {
+        console.warn('Could not delete mobile image file:', err);
+      }
+    }
+
+    heroSlides = heroSlides.filter((s) => s.id !== id);
+    persistentStorage.saveHeroSlidesToDisk(heroSlides);
+    res.json({ success: true, message: 'Hero slide removed successfully' });
+  });
+
+  // --- Public Website Leadership Profiles ---
+  app.get('/api/public/leadership', (req: Request, res: Response) => {
+    const showAll = req.query.all === 'true' || req.query.all === '1';
+    if (showAll) {
+      return res.json(leadership.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)));
+    }
+    const active = leadership
+      .filter((l) => l.isActive !== false)
+      .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+    res.json(active);
+  });
+
+  app.post('/api/public/leadership', (req: Request, res: Response) => {
+    const newProfile = {
+      ...req.body,
+      id: req.body.id || `lead-${Date.now()}`,
+      displayOrder: Number(req.body.displayOrder) || leadership.length + 1,
+      isActive: req.body.isActive !== false,
+      createdAt: new Date().toISOString(),
+    };
+    leadership.push(newProfile);
+    persistentStorage.saveLeadershipToDisk(leadership);
+    res.status(201).json(newProfile);
+  });
+
+  app.put('/api/public/leadership/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = leadership.findIndex((l) => l.id === id);
+    if (idx !== -1) {
+      leadership[idx] = {
+        ...leadership[idx],
+        ...req.body,
+        updatedAt: new Date().toISOString(),
+      };
+      persistentStorage.saveLeadershipToDisk(leadership);
+      return res.json(leadership[idx]);
+    }
+    res.status(404).json({ error: 'Leadership profile not found' });
+  });
+
+  app.delete('/api/public/leadership/:id', async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const profile = leadership.find((l) => l.id === id);
+    if (!profile) {
+      return res.status(404).json({ error: 'Leadership profile not found' });
+    }
+
+    if (profile.photoFileKey) {
+      try {
+        await persistentStorage.deleteFile(profile.photoFileKey.replace(/^\/+/, ''));
+      } catch (err) {
+        console.warn('Could not delete leadership photo file:', err);
+      }
+    }
+
+    leadership = leadership.filter((l) => l.id !== id);
+    persistentStorage.saveLeadershipToDisk(leadership);
+    res.json({ success: true, message: 'Leadership profile removed successfully' });
+  });
+
+  // --- Public Website Events ---
+  app.get('/api/public/events', (req: Request, res: Response) => {
+    const showAll = req.query.all === 'true' || req.query.all === '1';
+    if (showAll) {
+      return res.json(websiteEvents.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)));
+    }
+    const active = websiteEvents
+      .filter((e) => e.isActive !== false)
+      .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+    res.json(active);
+  });
+
+  app.post('/api/public/events', (req: Request, res: Response) => {
+    const newEvent = {
+      ...req.body,
+      id: req.body.id || `evt-${Date.now()}`,
+      displayOrder: Number(req.body.displayOrder) || websiteEvents.length + 1,
+      isActive: req.body.isActive !== false,
+      createdAt: new Date().toISOString(),
+    };
+    websiteEvents.push(newEvent);
+    persistentStorage.saveEventsToDisk(websiteEvents);
+    res.status(201).json(newEvent);
+  });
+
+  app.put('/api/public/events/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = websiteEvents.findIndex((e) => e.id === id);
+    if (idx !== -1) {
+      websiteEvents[idx] = {
+        ...websiteEvents[idx],
+        ...req.body,
+        updatedAt: new Date().toISOString(),
+      };
+      persistentStorage.saveEventsToDisk(websiteEvents);
+      return res.json(websiteEvents[idx]);
+    }
+    res.status(404).json({ error: 'Event not found' });
+  });
+
+  app.delete('/api/public/events/:id', async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const evt = websiteEvents.find((e) => e.id === id);
+    if (!evt) {
+      return res.status(404).json({ error: 'Event not found' });
+    }
+
+    if (evt.imageFileKey) {
+      try {
+        await persistentStorage.deleteFile(evt.imageFileKey.replace(/^\/+/, ''));
+      } catch (err) {
+        console.warn('Could not delete event image file:', err);
+      }
+    }
+
+    websiteEvents = websiteEvents.filter((e) => e.id !== id);
+    persistentStorage.saveEventsToDisk(websiteEvents);
+    res.json({ success: true, message: 'Event removed successfully' });
+  });
+
+  // --- Public Website Content Blocks ---
+  app.get('/api/public/content', (req: Request, res: Response) => {
+    res.json(websiteContent || {});
+  });
+
+  app.put('/api/public/content', (req: Request, res: Response) => {
+    websiteContent = {
+      ...(websiteContent || {}),
+      ...req.body,
+      updatedAt: new Date().toISOString(),
+    };
+    persistentStorage.saveWebsiteContentToDisk(websiteContent);
+    res.json(websiteContent);
+  });
+
+  // --- Centralized Public Website Media Library ---
+  app.get('/api/public/media-library', (req: Request, res: Response) => {
+    const allMetadata = persistentStorage.getAllFileMetadata();
+
+    // Map files into categorized media items with usages
+    const mediaItems = allMetadata.map((meta) => {
+      let category: 'HERO' | 'GALLERY' | 'LEADERSHIP' | 'EVENTS' | 'FACILITIES' | 'NOTICES' | 'OTHER' = 'OTHER';
+      const folder = meta.folder.toLowerCase();
+      const fileKey = meta.fileKey.toLowerCase();
+
+      if (folder.includes('hero') || fileKey.includes('hero')) category = 'HERO';
+      else if (folder.includes('gallery') || fileKey.includes('gallery')) category = 'GALLERY';
+      else if (folder.includes('leadership') || fileKey.includes('leadership')) category = 'LEADERSHIP';
+      else if (folder.includes('event') || fileKey.includes('event')) category = 'EVENTS';
+      else if (folder.includes('facilit') || fileKey.includes('facilit')) category = 'FACILITIES';
+      else if (folder.includes('notice') || fileKey.includes('notice')) category = 'NOTICES';
+
+      // Find usages in database
+      const usages: string[] = [];
+      const cleanKey = meta.fileKey.replace(/^\/+/, '');
+
+      heroSlides.forEach((s) => {
+        if (s.desktopImageFileKey === cleanKey || s.imageUrl?.includes(cleanKey) || s.desktopImage?.includes(cleanKey)) {
+          usages.push(`Hero Slide: "${s.title}"`);
+        }
+      });
+      gallery.forEach((g) => {
+        if (g.image === cleanKey || g.imageUrl?.includes(cleanKey)) {
+          usages.push(`Gallery: "${g.title}"`);
+        }
+      });
+      leadership.forEach((l) => {
+        if (l.photoFileKey === cleanKey || l.photo?.includes(cleanKey)) {
+          usages.push(`Leadership: "${l.name} (${l.designation})"`);
+        }
+      });
+      websiteEvents.forEach((e) => {
+        if (e.imageFileKey === cleanKey || e.imageUrl?.includes(cleanKey)) {
+          usages.push(`Event: "${e.title}"`);
+        }
+      });
+      facilities.forEach((f) => {
+        if (f.image === cleanKey || f.imageUrl?.includes(cleanKey)) {
+          usages.push(`Facility: "${f.title}"`);
+        }
+      });
+      notices.forEach((n) => {
+        if (n.attachmentFileKey === cleanKey || n.attachmentUrl?.includes(cleanKey)) {
+          usages.push(`Notice: "${n.title}"`);
+        }
+      });
+
+      return {
+        id: meta.fileKey,
+        fileKey: meta.fileKey,
+        fileName: meta.originalFileName,
+        contentType: meta.contentType,
+        fileSize: meta.fileSize,
+        url: `/api/files/content?key=${encodeURIComponent(meta.fileKey)}`,
+        folder: meta.folder,
+        category,
+        uploadedAt: meta.uploadedAt,
+        usedIn: usages,
+      };
+    });
+
+    res.json(mediaItems);
   });
 
   // ==========================================

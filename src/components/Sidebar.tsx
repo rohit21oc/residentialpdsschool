@@ -10,6 +10,7 @@ import {
   ChevronRight,
   CreditCard,
   FileCheck,
+  Globe,
   GraduationCap,
   History,
   LayoutDashboard,
@@ -169,15 +170,21 @@ export const NAV_ITEMS: NavItem[] = [
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACCOUNTANT', 'HR_STAFF'],
   },
   {
-    id: 'audit-logs',
-    label: 'Audit Logs',
-    icon: History,
+    id: 'public-website-management',
+    label: 'Public Website Management',
+    icon: Globe,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'],
   },
   {
     id: 'settings',
     label: 'School Settings',
     icon: Settings,
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'],
+  },
+  {
+    id: 'audit-logs',
+    label: 'Audit Logs',
+    icon: History,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'],
   },
 ];

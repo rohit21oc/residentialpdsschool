@@ -89,6 +89,10 @@ const PARENT_ACCOUNTS_FILE = path.join(DATA_DIR, 'parentAccounts.json');
 const FACILITIES_FILE = path.join(DATA_DIR, 'facilities.json');
 const GALLERY_FILE = path.join(DATA_DIR, 'gallery.json');
 const ADMISSION_ENQUIRIES_FILE = path.join(DATA_DIR, 'admissionEnquiries.json');
+const HERO_SLIDES_FILE = path.join(DATA_DIR, 'heroSlides.json');
+const LEADERSHIP_FILE = path.join(DATA_DIR, 'leadership.json');
+const EVENTS_FILE = path.join(DATA_DIR, 'events.json');
+const WEBSITE_CONTENT_FILE = path.join(DATA_DIR, 'websiteContent.json');
 
 class PersistentStorageManager {
   private inMemoryCache = new Map<string, { data: Buffer; contentType: string }>();
@@ -1497,6 +1501,102 @@ class PersistentStorageManager {
       fs.writeFileSync(ADMISSION_ENQUIRIES_FILE, JSON.stringify(enquiries, null, 2), 'utf-8');
     } catch (err) {
       console.error('[PersistentStorage] Error writing admissionEnquiries.json:', err);
+    }
+  }
+
+  public async loadHeroSlides(): Promise<any[]> {
+    try {
+      if (fs.existsSync(HERO_SLIDES_FILE)) {
+        const raw = fs.readFileSync(HERO_SLIDES_FILE, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.warn('[PersistentStorage] Notice reading heroSlides.json:', err);
+    }
+    return [];
+  }
+
+  public saveHeroSlidesToDisk(slides: any[]): void {
+    try {
+      this.ensureDirectories();
+      fs.writeFileSync(HERO_SLIDES_FILE, JSON.stringify(slides, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('[PersistentStorage] Error writing heroSlides.json:', err);
+    }
+  }
+
+  public async loadLeadership(): Promise<any[]> {
+    try {
+      if (fs.existsSync(LEADERSHIP_FILE)) {
+        const raw = fs.readFileSync(LEADERSHIP_FILE, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.warn('[PersistentStorage] Notice reading leadership.json:', err);
+    }
+    return [];
+  }
+
+  public saveLeadershipToDisk(leadership: any[]): void {
+    try {
+      this.ensureDirectories();
+      fs.writeFileSync(LEADERSHIP_FILE, JSON.stringify(leadership, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('[PersistentStorage] Error writing leadership.json:', err);
+    }
+  }
+
+  public async loadEvents(): Promise<any[]> {
+    try {
+      if (fs.existsSync(EVENTS_FILE)) {
+        const raw = fs.readFileSync(EVENTS_FILE, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.warn('[PersistentStorage] Notice reading events.json:', err);
+    }
+    return [];
+  }
+
+  public saveEventsToDisk(events: any[]): void {
+    try {
+      this.ensureDirectories();
+      fs.writeFileSync(EVENTS_FILE, JSON.stringify(events, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('[PersistentStorage] Error writing events.json:', err);
+    }
+  }
+
+  public async loadWebsiteContent(): Promise<any> {
+    try {
+      if (fs.existsSync(WEBSITE_CONTENT_FILE)) {
+        const raw = fs.readFileSync(WEBSITE_CONTENT_FILE, 'utf-8');
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return parsed;
+        }
+      }
+    } catch (err) {
+      console.warn('[PersistentStorage] Notice reading websiteContent.json:', err);
+    }
+    return null;
+  }
+
+  public saveWebsiteContentToDisk(content: any): void {
+    try {
+      this.ensureDirectories();
+      fs.writeFileSync(WEBSITE_CONTENT_FILE, JSON.stringify(content, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('[PersistentStorage] Error writing websiteContent.json:', err);
     }
   }
 }

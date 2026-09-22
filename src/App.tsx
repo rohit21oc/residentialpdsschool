@@ -18,6 +18,7 @@ import { ReportsView } from './components/views/ReportsView';
 import { AuditLogsView } from './components/views/AuditLogsView';
 import { SettingsView } from './components/views/SettingsView';
 import { ApiDocsView } from './components/views/ApiDocsView';
+import { PublicWebsiteManagementView } from './components/views/PublicWebsiteManagementView';
 import { LoginView } from './components/auth/LoginView';
 import { ResetPasswordPage } from './components/auth/ResetPasswordPage';
 import { PublicLandingPage } from './components/public/PublicLandingPage';
@@ -51,6 +52,7 @@ const VALID_MODULES = new Set([
   'communication',
   'reports',
   'audit-logs',
+  'public-website-management',
   'settings',
   'api-docs',
   'profile',
@@ -369,6 +371,14 @@ export default function App() {
             {activeModule === 'reports' && <ReportsView />}
 
             {activeModule === 'audit-logs' && <AuditLogsView />}
+
+            {activeModule === 'public-website-management' && (
+              <PublicWebsiteManagementView
+                userRole={effectiveUser.role}
+                settings={settings}
+                onUpdateSettings={handleUpdateSettings}
+              />
+            )}
 
             {activeModule === 'settings' && (
               <SettingsView
