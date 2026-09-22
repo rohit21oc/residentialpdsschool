@@ -693,6 +693,54 @@ class MongoService {
     }
   }
 
+  // Public Website Collections
+  public async getFacilities(): Promise<any[] | null> { return this.getCollectionItems('facilities'); }
+  public async saveAllFacilities(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('facilities', list); }
+
+  public async getGallery(): Promise<any[] | null> { return this.getCollectionItems('gallery'); }
+  public async saveAllGallery(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('gallery', list); }
+
+  public async getAdmissionEnquiries(): Promise<any[] | null> { return this.getCollectionItems('admission_enquiries'); }
+  public async saveAllAdmissionEnquiries(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('admission_enquiries', list); }
+
+  public async getHeroSlides(): Promise<any[] | null> { return this.getCollectionItems('hero_slides'); }
+  public async saveAllHeroSlides(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('hero_slides', list); }
+
+  public async getLeadership(): Promise<any[] | null> { return this.getCollectionItems('leadership'); }
+  public async saveAllLeadership(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('leadership', list); }
+
+  public async getWebsiteEvents(): Promise<any[] | null> { return this.getCollectionItems('website_events'); }
+  public async saveAllWebsiteEvents(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('website_events', list); }
+
+  public async getWebsiteContent(): Promise<any | null> {
+    if (!this.isConnected() || !this.db) return null;
+    try {
+      const collection = this.db.collection('website_content');
+      const doc = await collection.findOne({ key: 'main' });
+      if (doc) {
+        const { _id, key, ...rest } = doc as any;
+        return rest;
+      }
+      return null;
+    } catch (err) {
+      console.warn('[MongoDB] Error getting website content:', err);
+      return null;
+    }
+  }
+
+  public async saveWebsiteContent(content: any): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('website_content');
+      const { _id, ...clean } = content || {};
+      await collection.updateOne({ key: 'main' }, { $set: { ...clean, key: 'main' } }, { upsert: true });
+      return true;
+    } catch (err) {
+      console.warn('[MongoDB] Error saving website content:', err);
+      return false;
+    }
+  }
+
   // --- File Binary Storage (Durable Backup in MongoDB) ---
   public async saveFileBinary(fileKey: string, buffer: Buffer, contentType: string): Promise<boolean> {
     if (!this.isConnected() || !this.db) return false;

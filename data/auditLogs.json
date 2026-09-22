@@ -1,0 +1,38 @@
+[
+  {
+    "_id": "6ab25e80191ec7f9e8902efb",
+    "id": "log-1",
+    "timestamp": "2026-09-12 11:42:10",
+    "userName": "Vikram Sethi",
+    "role": "ACCOUNTANT",
+    "action": "FEE_PAYMENT_COLLECTED",
+    "entity": "FeePayment",
+    "entityId": "REC-2026-0041",
+    "ipAddress": "192.168.1.45",
+    "details": "Collected ₹16,500 from Aarav Gupta (Admission No: 20260401) via UPI"
+  },
+  {
+    "_id": "6ab25e80191ec7f9e8902efc",
+    "id": "log-2",
+    "timestamp": "2026-09-12 08:15:30",
+    "userName": "Mrs. Sunita Verma",
+    "role": "TEACHER",
+    "action": "ATTENDANCE_MARKED",
+    "entity": "Attendance",
+    "entityId": "c-10-A-2026-09-12",
+    "ipAddress": "192.168.1.108",
+    "details": "Marked attendance for Class 10-A (5 Present, 1 Absent)"
+  },
+  {
+    "_id": "6ab25e80191ec7f9e8902efd",
+    "id": "log-3",
+    "timestamp": "2026-09-10 14:20:00",
+    "userName": "Shri Ramakant Saxena",
+    "role": "SUPER_ADMIN",
+    "action": "STUDENT_ADMISSION_CREATED",
+    "entity": "Student",
+    "entityId": "20260405",
+    "ipAddress": "192.168.1.2",
+    "details": "Enrolled Kavya Nair to Class 10-A with Reg No PDS2026040005"
+  }
+]

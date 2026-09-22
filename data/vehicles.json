@@ -1,0 +1,28 @@
+[
+  {
+    "_id": "6ab25e7f191ec7f9e8902ef4",
+    "id": "v-1",
+    "registrationNumber": "DL-1PA-8841",
+    "vehicleType": "BUS",
+    "capacity": 45,
+    "driverName": "Surender Yadav",
+    "driverPhone": "9818812345",
+    "conductorName": "Dharmendra Pal",
+    "insuranceExpiry": "2027-03-31",
+    "fitnessExpiry": "2027-02-15",
+    "status": "ACTIVE"
+  },
+  {
+    "_id": "6ab25e7f191ec7f9e8902ef5",
+    "id": "v-2",
+    "registrationNumber": "DL-1PA-9210",
+    "vehicleType": "BUS",
+    "capacity": 45,
+    "driverName": "Balwan Singh",
+    "driverPhone": "9818823456",
+    "conductorName": "Mahesh Kumar",
+    "insuranceExpiry": "2027-04-10",
+    "fitnessExpiry": "2027-03-01",
+    "status": "ACTIVE"
+  }
+]

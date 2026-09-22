@@ -172,29 +172,6 @@ let leadership: any[] = [];
 let websiteEvents: any[] = [];
 let websiteContent: any = null;
 
-// Initialize CMS & Public Website Storage
-persistentStorage.loadFacilities().then((data) => {
-  facilities = data;
-});
-persistentStorage.loadGallery().then((data) => {
-  gallery = data;
-});
-persistentStorage.loadAdmissionEnquiries().then((data) => {
-  admissionEnquiries = data;
-});
-persistentStorage.loadHeroSlides().then((data) => {
-  heroSlides = data;
-});
-persistentStorage.loadLeadership().then((data) => {
-  leadership = data;
-});
-persistentStorage.loadEvents().then((data) => {
-  websiteEvents = data;
-});
-persistentStorage.loadWebsiteContent().then((data) => {
-  websiteContent = data;
-});
-
 // ==========================================
 // Central Live Data Synchronization (SSE + Polling Buffer)
 // ==========================================
@@ -789,6 +766,13 @@ async function startServer() {
     notices = await persistentStorage.loadNotices();
     studyMaterials = await persistentStorage.loadStudyMaterials();
     auditLogs = await persistentStorage.loadAuditLogs();
+    facilities = await persistentStorage.loadFacilities();
+    gallery = await persistentStorage.loadGallery();
+    admissionEnquiries = await persistentStorage.loadAdmissionEnquiries();
+    heroSlides = await persistentStorage.loadHeroSlides();
+    leadership = await persistentStorage.loadLeadership();
+    websiteEvents = await persistentStorage.loadEvents();
+    websiteContent = await persistentStorage.loadWebsiteContent();
     const savedAdmins = await persistentStorage.loadAdminAccounts();
     if (savedAdmins && savedAdmins.length > 0) {
       adminAccounts = savedAdmins.map((a: any) => ({
@@ -1073,8 +1057,17 @@ async function startServer() {
     next();
   }
 
-  function requireRole(allowedRoles: UserRole[]) {
+  function requireRole(allowedRoles: (UserRole | string)[]) {
     return (req: Request, res: Response, next: any) => {
+      if (!(req as any).currentUser) {
+        const { user, session, match } = getAuthContext(req);
+        if (!user || !session || !match) {
+          return res.status(401).json({ success: false, error: 'Unauthorized: Session expired or invalid token' });
+        }
+        (req as any).currentUser = user;
+        (req as any).currentSession = session;
+        (req as any).authMatch = match;
+      }
       const user = (req as any).currentUser as User;
       if (!user || !allowedRoles.includes(user.role)) {
         return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges for this operation' });
@@ -3443,7 +3436,7 @@ async function startServer() {
     res.json(schoolSettings);
   });
 
-  app.put('/api/settings', async (req: Request, res: Response) => {
+  app.put('/api/settings', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN']), async (req: Request, res: Response) => {
     schoolSettings = { ...schoolSettings, ...req.body };
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     if (mongoService.isConnected()) {
@@ -3925,7 +3918,7 @@ async function startServer() {
     return classConfigs[0] || null;
   }
 
-  app.post('/api/students', async (req: Request, res: Response) => {
+  app.post('/api/students', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), async (req: Request, res: Response) => {
     const studentData = req.body;
 
     // Automatically generate 8-digit unique admission number
@@ -4143,7 +4136,7 @@ async function startServer() {
     res.status(201).json(newStudent);
   });
 
-  app.put('/api/students/:id', async (req: Request, res: Response) => {
+  app.put('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), async (req: Request, res: Response) => {
     const { id } = req.params;
 
     const index = students.findIndex((s) => s.id === id);
@@ -4202,7 +4195,7 @@ async function startServer() {
   });
 
   // Change student status
-  app.patch('/api/students/:id/status', (req: Request, res: Response) => {
+  app.patch('/api/students/:id/status', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), (req: Request, res: Response) => {
     const { id } = req.params;
     const { status } = req.body;
 
@@ -4226,7 +4219,7 @@ async function startServer() {
     res.json(students[index]);
   });
 
-  app.delete('/api/students/:id', async (req: Request, res: Response) => {
+  app.delete('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), async (req: Request, res: Response) => {
     const { id } = req.params;
 
     const student = students.find((s) => s.id === id);
@@ -4388,6 +4381,7 @@ async function startServer() {
 
       logAudit('HR Officer', 'HR_STAFF', 'STAFF_ADDED', 'TeacherStaff', newStaff.id, `Added employee ${newStaff.name} with ID ${employeeId}`);
       broadcastRealtimeEvent('TEACHER', 'CREATE', newStaff, { description: `Added employee ${newStaff.name}` });
+      broadcastRealtimeEvent('STAFF', 'CREATE', newStaff, { description: `Added employee ${newStaff.name}` });
 
       let message = '';
       if (emailStatus === 'SENT') {
@@ -4436,6 +4430,7 @@ async function startServer() {
     }
     logAudit('HR Officer', 'HR_STAFF', 'STAFF_UPDATE', 'TeacherStaff', id, `Updated staff profile for ${staff[index].name}`);
     broadcastRealtimeEvent('TEACHER', 'UPDATE', staff[index], { description: `Updated staff profile for ${staff[index].name}` });
+    broadcastRealtimeEvent('STAFF', 'UPDATE', staff[index], { description: `Updated staff profile for ${staff[index].name}` });
     res.json(staff[index]);
   });
 
@@ -4451,6 +4446,7 @@ async function startServer() {
     if (target) {
       logAudit('HR Officer', 'HR_STAFF', 'STAFF_DELETE', 'TeacherStaff', id, `Removed staff member ${target.name}`);
       broadcastRealtimeEvent('TEACHER', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
+      broadcastRealtimeEvent('STAFF', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
     }
     res.json({ success: true, message: 'Staff member removed' });
   });
@@ -4640,6 +4636,32 @@ async function startServer() {
     res.json({ success: true, message: `Timetable slot ${id} deleted` });
   });
 
+  app.put(['/api/timetables/:classId/:section', '/api/timetable/:classId/:section'], (req: Request, res: Response) => {
+    const { classId, section } = req.params;
+    const { slots, session } = req.body;
+    const slotList = Array.isArray(slots) ? slots : [];
+    const targetSession = session || schoolSettings.currentAcademicSession;
+
+    timetable = timetable.filter(
+      (t) => !(t.classId === classId && t.section === section && (!t.academicSession || t.academicSession === targetSession))
+    );
+    const enrichedSlots = slotList.map((s: any) => ({
+      ...s,
+      id: s.id || `tt-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      classId,
+      section,
+      academicSession: targetSession,
+    }));
+    timetable.push(...enrichedSlots);
+    persistentStorage.saveTimetableToDisk(timetable);
+    broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { classId, section, count: enrichedSlots.length }, {
+      classId,
+      section,
+      description: `Updated timetable schedule for ${classId} (${section})`,
+    });
+    res.json({ success: true, count: enrichedSlots.length, slots: enrichedSlots });
+  });
+
   app.post('/api/timetables/bulk', (req: Request, res: Response) => {
     const { slots, classId, section, session } = req.body;
     if (Array.isArray(slots)) {
@@ -4716,6 +4738,11 @@ async function startServer() {
     persistentStorage.saveAttendanceToDisk(attendance);
     logAudit('Class Teacher', 'TEACHER', 'ATTENDANCE_SAVED', 'Attendance', `${classId}-${section}-${date}`, `Recorded attendance for ${newlyAdded.length} students`);
     broadcastRealtimeEvent('ATTENDANCE', 'CREATE', newlyAdded, {
+      classId,
+      section,
+      description: `Recorded attendance for ${newlyAdded.length} students on ${date}`,
+    });
+    broadcastRealtimeEvent('ATTENDANCE', 'UPDATE', newlyAdded, {
       classId,
       section,
       description: `Recorded attendance for ${newlyAdded.length} students on ${date}`,
@@ -4841,6 +4868,12 @@ async function startServer() {
     persistentStorage.saveFeePaymentsToDisk(feePayments);
     logAudit('Vikram Sethi', 'ACCOUNTANT', 'FEE_PAYMENT_COLLECTED', 'FeePayment', receiptNumber, `Collected ₹${newPayment.amount} (${receiptNumber})`);
     broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', newPayment, {
+      studentId: newPayment.studentId,
+      classId: newPayment.classId,
+      section: newPayment.section,
+      description: `Collected fee payment ₹${newPayment.amount} for ${newPayment.studentName}`,
+    });
+    broadcastRealtimeEvent('FEE', 'CREATE', newPayment, {
       studentId: newPayment.studentId,
       classId: newPayment.classId,
       section: newPayment.section,
@@ -5746,46 +5779,69 @@ async function startServer() {
     res.json(result);
   });
 
-  app.post('/api/marks', (req: Request, res: Response) => {
-    const { marksList } = req.body; // array of mark entries
-    (marksList || []).forEach((item: any) => {
+  app.post(['/api/marks', '/api/exams/marks'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), (req: Request, res: Response) => {
+    const rawList = req.body.marksList || req.body.marks || [];
+    const examId = req.body.examId;
+    const classId = req.body.classId;
+    const section = req.body.section;
+    const subjectId = req.body.subjectId;
+
+    const marksList = Array.isArray(rawList) ? rawList : [];
+
+    marksList.forEach((item: any) => {
+      const eId = item.examId || examId;
+      const sId = item.subjectId || subjectId;
+      const maxMarks = Number(item.maxMarks || 100);
+      let marksObtained = Number(item.marksObtained || 0);
+
       // validate max marks
-      if (item.marksObtained > item.maxMarks) {
-        item.marksObtained = item.maxMarks;
+      if (marksObtained > maxMarks) {
+        marksObtained = maxMarks;
       }
 
       // calculate grade
-      const pct = (item.marksObtained / item.maxMarks) * 100;
+      const pct = maxMarks > 0 ? (marksObtained / maxMarks) * 100 : 0;
       let calculatedGrade = 'E/F';
-      for (const g of schoolSettings.gradingSystem) {
+      for (const g of schoolSettings.gradingSystem || []) {
         if (pct >= g.minPercentage && pct <= g.maxPercentage) {
           calculatedGrade = g.grade;
           break;
         }
       }
-      item.grade = calculatedGrade;
+
+      const markRecord: any = {
+        ...item,
+        examId: eId,
+        subjectId: sId,
+        classId: item.classId || classId,
+        section: item.section || section,
+        marksObtained,
+        maxMarks,
+        grade: item.grade || calculatedGrade,
+      };
 
       const existingIndex = examMarks.findIndex(
         (m) =>
-          m.examId === item.examId &&
-          m.studentId === item.studentId &&
-          m.subjectId === item.subjectId
+          m.examId === markRecord.examId &&
+          m.studentId === markRecord.studentId &&
+          m.subjectId === markRecord.subjectId
       );
 
       if (existingIndex >= 0) {
-        examMarks[existingIndex] = { ...examMarks[existingIndex], ...item };
+        examMarks[existingIndex] = { ...examMarks[existingIndex], ...markRecord };
       } else {
         examMarks.push({
-          ...item,
-          id: item.id || `em-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+          ...markRecord,
+          id: markRecord.id || `em-${Date.now()}-${Math.random().toString(36).substring(7)}`,
         });
       }
     });
 
     persistentStorage.saveExamMarksToDisk(examMarks);
-    logAudit('Subject Teacher', 'TEACHER', 'MARKS_SUBMITTED', 'ExamMark', 'batch', `Recorded marks for ${(marksList || []).length} students`);
-    broadcastRealtimeEvent('EXAM_MARK', 'UPDATE', { count: (marksList || []).length }, { description: `Submitted marks for ${(marksList || []).length} students` });
-    res.json({ success: true, count: (marksList || []).length });
+    logAudit('Subject Teacher', 'TEACHER', 'MARKS_SUBMITTED', 'ExamMark', 'batch', `Recorded marks for ${marksList.length} students`);
+    broadcastRealtimeEvent('EXAM', 'UPDATE', { count: marksList.length, examId, subjectId }, { description: `Submitted marks for ${marksList.length} students` });
+    broadcastRealtimeEvent('EXAM_MARK', 'UPDATE', { count: marksList.length, examId, subjectId }, { description: `Submitted marks for ${marksList.length} students` });
+    res.json({ success: true, count: marksList.length });
   });
 
   // Homework
@@ -5959,7 +6015,7 @@ async function startServer() {
     res.json(notices);
   });
 
-  app.post('/api/notices', (req: Request, res: Response) => {
+  app.post('/api/notices', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), (req: Request, res: Response) => {
     const newNotice = {
       ...req.body,
       id: req.body.id || `nt-${Date.now()}`,
@@ -5973,7 +6029,7 @@ async function startServer() {
     res.status(201).json(newNotice);
   });
 
-  app.put('/api/notices/:id', (req: Request, res: Response) => {
+  app.put('/api/notices/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = notices.findIndex((n) => n.id === id);
     if (idx !== -1) {
@@ -5985,7 +6041,7 @@ async function startServer() {
     res.status(404).json({ error: 'Notice not found' });
   });
 
-  app.delete('/api/notices/:id', (req: Request, res: Response) => {
+  app.delete('/api/notices/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), (req: Request, res: Response) => {
     const { id } = req.params;
     const targetNotice = notices.find((n) => n.id === id);
     notices = notices.filter((n) => n.id !== id);
@@ -6008,7 +6064,7 @@ async function startServer() {
     res.json(facilities);
   });
 
-  app.post('/api/facilities', (req: Request, res: Response) => {
+  app.post('/api/facilities', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), (req: Request, res: Response) => {
     const newFacility = {
       ...req.body,
       id: req.body.id || `fac-${Date.now()}`,
@@ -6017,24 +6073,28 @@ async function startServer() {
     };
     facilities.push(newFacility);
     persistentStorage.saveFacilitiesToDisk(facilities);
+    broadcastRealtimeEvent('WEBSITE', 'CREATE', newFacility, { description: `Added facility ${newFacility.title}` });
     res.status(201).json(newFacility);
   });
 
-  app.put('/api/facilities/:id', (req: Request, res: Response) => {
+  app.put('/api/facilities/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = facilities.findIndex((f) => f.id === id);
     if (idx !== -1) {
       facilities[idx] = { ...facilities[idx], ...req.body };
       persistentStorage.saveFacilitiesToDisk(facilities);
+      broadcastRealtimeEvent('WEBSITE', 'UPDATE', facilities[idx], { description: `Updated facility ${facilities[idx].title}` });
       return res.json(facilities[idx]);
     }
     res.status(404).json({ error: 'Facility not found' });
   });
 
-  app.delete('/api/facilities/:id', (req: Request, res: Response) => {
+  app.delete('/api/facilities/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), (req: Request, res: Response) => {
     const { id } = req.params;
+    const target = facilities.find((f) => f.id === id);
     facilities = facilities.filter((f) => f.id !== id);
     persistentStorage.saveFacilitiesToDisk(facilities);
+    broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'facility' }, { description: `Deleted facility ${target?.title || id}` });
     res.json({ success: true });
   });
 
@@ -6057,6 +6117,7 @@ async function startServer() {
     };
     gallery.push(newItem);
     persistentStorage.saveGalleryToDisk(gallery);
+    broadcastRealtimeEvent('WEBSITE', 'CREATE', newItem, { description: `Added gallery item ${newItem.title}` });
     res.status(201).json(newItem);
   });
 
@@ -6066,6 +6127,7 @@ async function startServer() {
     if (idx !== -1) {
       gallery[idx] = { ...gallery[idx], ...req.body };
       persistentStorage.saveGalleryToDisk(gallery);
+      broadcastRealtimeEvent('WEBSITE', 'UPDATE', gallery[idx], { description: `Updated gallery item ${gallery[idx].title}` });
       return res.json(gallery[idx]);
     }
     res.status(404).json({ error: 'Gallery item not found' });
@@ -6073,8 +6135,10 @@ async function startServer() {
 
   app.delete('/api/gallery/:id', (req: Request, res: Response) => {
     const { id } = req.params;
+    const target = gallery.find((g) => g.id === id);
     gallery = gallery.filter((g) => g.id !== id);
     persistentStorage.saveGalleryToDisk(gallery);
+    broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'gallery' }, { description: `Deleted gallery item ${target?.title || id}` });
     res.json({ success: true });
   });
 
@@ -6117,7 +6181,7 @@ async function startServer() {
       `New admission enquiry for ${studentName} (${classApplying})`
     );
 
-    broadcastRealtimeEvent('NOTICE', 'CREATE', enquiry, {
+    broadcastRealtimeEvent('WEBSITE', 'CREATE', enquiry, {
       description: `New admission enquiry ${referenceNumber} submitted for ${studentName}`,
     });
 
@@ -6165,6 +6229,7 @@ async function startServer() {
         updatedAt: new Date().toISOString(),
       };
       persistentStorage.saveAdmissionEnquiriesToDisk(admissionEnquiries);
+      broadcastRealtimeEvent('WEBSITE', 'UPDATE', admissionEnquiries[idx], { description: `Updated enquiry for ${admissionEnquiries[idx].studentName}` });
       return res.json(admissionEnquiries[idx]);
     }
     res.status(404).json({ error: 'Enquiry not found' });
@@ -6176,6 +6241,7 @@ async function startServer() {
     admissionEnquiries = admissionEnquiries.filter((e) => e.id !== id);
     if (admissionEnquiries.length < initialLen) {
       persistentStorage.saveAdmissionEnquiriesToDisk(admissionEnquiries);
+      broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'enquiry' }, { description: `Deleted enquiry ${id}` });
       return res.json({ success: true, message: 'Enquiry deleted successfully' });
     }
     res.status(404).json({ error: 'Enquiry not found' });
@@ -6203,6 +6269,7 @@ async function startServer() {
     };
     heroSlides.push(newSlide);
     persistentStorage.saveHeroSlidesToDisk(heroSlides);
+    broadcastRealtimeEvent('WEBSITE', 'CREATE', newSlide, { description: `Added hero slide ${newSlide.title}` });
     res.status(201).json(newSlide);
   });
 
@@ -6216,6 +6283,7 @@ async function startServer() {
         updatedAt: new Date().toISOString(),
       };
       persistentStorage.saveHeroSlidesToDisk(heroSlides);
+      broadcastRealtimeEvent('WEBSITE', 'UPDATE', heroSlides[idx], { description: `Updated hero slide ${heroSlides[idx].title}` });
       return res.json(heroSlides[idx]);
     }
     res.status(404).json({ error: 'Slide not found' });
@@ -6246,6 +6314,7 @@ async function startServer() {
 
     heroSlides = heroSlides.filter((s) => s.id !== id);
     persistentStorage.saveHeroSlidesToDisk(heroSlides);
+    broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'hero-slide' }, { description: `Deleted hero slide ${slide.title}` });
     res.json({ success: true, message: 'Hero slide removed successfully' });
   });
 
@@ -6288,6 +6357,7 @@ async function startServer() {
     };
     leadership.push(newProfile);
     persistentStorage.saveLeadershipToDisk(leadership);
+    broadcastRealtimeEvent('WEBSITE', 'CREATE', newProfile, { description: `Added leadership profile for ${newProfile.name}` });
     res.status(201).json(newProfile);
   });
 
@@ -6313,6 +6383,7 @@ async function startServer() {
         updatedAt: new Date().toISOString(),
       };
       persistentStorage.saveLeadershipToDisk(leadership);
+      broadcastRealtimeEvent('WEBSITE', 'UPDATE', leadership[idx], { description: `Updated leadership profile for ${leadership[idx].name}` });
       return res.json(leadership[idx]);
     }
     res.status(404).json({ error: 'Leadership profile not found' });
@@ -6335,6 +6406,7 @@ async function startServer() {
 
     leadership = leadership.filter((l) => l.id !== id);
     persistentStorage.saveLeadershipToDisk(leadership);
+    broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'leadership' }, { description: `Deleted leadership profile for ${profile.name}` });
     res.json({ success: true, message: 'Leadership profile removed successfully' });
   });
 
@@ -6360,6 +6432,7 @@ async function startServer() {
     };
     websiteEvents.push(newEvent);
     persistentStorage.saveEventsToDisk(websiteEvents);
+    broadcastRealtimeEvent('WEBSITE', 'CREATE', newEvent, { description: `Added event ${newEvent.title}` });
     res.status(201).json(newEvent);
   });
 
@@ -6373,6 +6446,7 @@ async function startServer() {
         updatedAt: new Date().toISOString(),
       };
       persistentStorage.saveEventsToDisk(websiteEvents);
+      broadcastRealtimeEvent('WEBSITE', 'UPDATE', websiteEvents[idx], { description: `Updated event ${websiteEvents[idx].title}` });
       return res.json(websiteEvents[idx]);
     }
     res.status(404).json({ error: 'Event not found' });
@@ -6395,6 +6469,7 @@ async function startServer() {
 
     websiteEvents = websiteEvents.filter((e) => e.id !== id);
     persistentStorage.saveEventsToDisk(websiteEvents);
+    broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'event' }, { description: `Deleted event ${evt.title}` });
     res.json({ success: true, message: 'Event removed successfully' });
   });
 
@@ -6410,6 +6485,7 @@ async function startServer() {
       updatedAt: new Date().toISOString(),
     };
     persistentStorage.saveWebsiteContentToDisk(websiteContent);
+    broadcastRealtimeEvent('WEBSITE', 'UPDATE', websiteContent, { description: 'Updated website content blocks' });
     res.json(websiteContent);
   });
 
@@ -6936,20 +7012,49 @@ async function startServer() {
 
   const httpServer = http.createServer(app);
 
+  // Determine if running in production mode (explicit NODE_ENV or compiled standalone server.cjs)
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    (typeof __filename !== 'undefined' && (__filename.endsWith('.cjs') || __filename.includes('dist'))) ||
+    !fs.existsSync(path.resolve(process.cwd(), 'src', 'main.tsx'));
+
   // Candidate paths for compiled frontend assets across different execution environments (Docker, Render, local dist)
-  const candidateDistDirs = [
-    path.join(process.cwd(), 'dist'),
+  const getCandidateDistDirs = () => [
+    path.resolve(process.cwd(), 'dist'),
     path.resolve(appDir, '..', 'dist'),
     path.resolve(appDir, 'dist'),
     path.resolve(appDir),
     process.cwd(),
   ];
 
-  const resolvedDistDir = candidateDistDirs.find((d) => fs.existsSync(path.join(d, 'index.html'))) || path.join(process.cwd(), 'dist');
-  const resolvedIndexPath = path.join(resolvedDistDir, 'index.html');
+  const getResolvedIndexPath = (): string => {
+    const candidateDirs = getCandidateDistDirs();
+    for (const dir of candidateDirs) {
+      const p = path.join(dir, 'index.html');
+      if (fs.existsSync(p)) {
+        return p;
+      }
+    }
+    return path.resolve(process.cwd(), 'dist', 'index.html');
+  };
+
+  const getResolvedDistDir = (): string => {
+    const candidateDirs = getCandidateDistDirs();
+    for (const dir of candidateDirs) {
+      if (fs.existsSync(path.join(dir, 'index.html'))) {
+        return dir;
+      }
+    }
+    return path.resolve(process.cwd(), 'dist');
+  };
+
+  // Unmatched API routes must always return JSON 404 and never fall through to SPA HTML
+  app.all('/api/*', (req: Request, res: Response) => {
+    res.status(404).json({ success: false, error: `API endpoint not found: ${req.method} ${req.path}` });
+  });
 
   // Vite middleware for development & static serving for production
-  if (process.env.NODE_ENV !== 'production') {
+  if (!isProduction) {
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -6957,12 +7062,35 @@ async function startServer() {
       },
       appType: 'spa',
     });
+
+    // 404 guard for missing static assets with non-html extensions in dev mode
+    app.use((req: Request, res: Response, next: any) => {
+      const ext = path.extname(req.path);
+      if (
+        ext &&
+        !['.html', '.htm'].includes(ext) &&
+        !req.path.startsWith('/@') &&
+        !req.path.startsWith('/src/') &&
+        !req.path.startsWith('/node_modules/')
+      ) {
+        const publicPath = path.join(process.cwd(), 'public', req.path);
+        const rootPath = path.join(process.cwd(), req.path);
+        if (!fs.existsSync(publicPath) && !fs.existsSync(rootPath)) {
+          return res.status(404).send('Asset not found');
+        }
+      }
+      next();
+    });
+
     app.use(vite.middlewares);
 
-    // Explicit SPA fallback for direct navigation or refresh to any app route
+    // Development SPA fallback for direct navigation or refresh to any app route
     app.get('*', async (req: Request, res: Response, next: any) => {
       if (req.path.startsWith('/api/')) {
         return res.status(404).json({ success: false, error: `API endpoint not found: ${req.method} ${req.path}` });
+      }
+      if (path.extname(req.path) && !req.accepts('html')) {
+        return next();
       }
       try {
         const rawIndex = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
@@ -6974,24 +7102,122 @@ async function startServer() {
       }
     });
   } else {
+    const resolvedDistDir = getResolvedDistDir();
     // Serve static compiled assets
-    app.use(express.static(resolvedDistDir));
+    app.use(express.static(resolvedDistDir, { index: false }));
 
-    // Explicit SPA routes fallback (guarantees direct links like /reset-password?token=... never 404)
+    // Infallible SPA HTML sender that guarantees 200 OK on every frontend route refresh / direct URL
     const sendSpaHtml = (req: Request, res: Response, next: any) => {
-      if (fs.existsSync(resolvedIndexPath)) {
+      const indexPath = getResolvedIndexPath();
+      if (fs.existsSync(indexPath)) {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        return res.sendFile(resolvedIndexPath);
+        return res.sendFile(indexPath, (err) => {
+          if (err && !res.headersSent) {
+            try {
+              const html = fs.readFileSync(indexPath, 'utf-8');
+              return res.status(200).send(html);
+            } catch {
+              return next(err);
+            }
+          }
+        });
+      }
+      const rootIndex = path.resolve(process.cwd(), 'index.html');
+      if (fs.existsSync(rootIndex)) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.sendFile(rootIndex, (err) => {
+          if (err && !res.headersSent) {
+            try {
+              const html = fs.readFileSync(rootIndex, 'utf-8');
+              return res.status(200).send(html);
+            } catch {
+              return next(err);
+            }
+          }
+        });
       }
       next();
     };
 
-    app.get(['/reset-password', '/reset-password/*', '/login', '/results', '/portal', '/portal/*'], sendSpaHtml);
+    // Explicit registration of primary SPA paths to ensure instant zero-latency match
+    const PRIMARY_SPA_ROUTES = [
+      '/',
+      '/login',
+      '/dashboard',
+      '/dashboard/*',
+      '/students',
+      '/students/*',
+      '/teachers',
+      '/teachers/*',
+      '/staff',
+      '/staff/*',
+      '/academics',
+      '/academics/*',
+      '/academic',
+      '/academic/*',
+      '/timetable',
+      '/timetable/*',
+      '/attendance',
+      '/attendance/*',
+      '/fees',
+      '/fees/*',
+      '/exams',
+      '/exams/*',
+      '/documents',
+      '/documents/*',
+      '/hostel',
+      '/hostel/*',
+      '/transport',
+      '/transport/*',
+      '/communication',
+      '/communication/*',
+      '/reports',
+      '/reports/*',
+      '/audit-logs',
+      '/audit-logs/*',
+      '/public-website-management',
+      '/public-website-management/*',
+      '/settings',
+      '/settings/*',
+      '/profile',
+      '/profile/*',
+      '/api-docs',
+      '/api-docs/*',
+      '/reset-password',
+      '/reset-password/*',
+      '/results',
+      '/results/*',
+      '/portal',
+      '/portal/*',
+      '/management',
+      '/management/*',
+      '/leadership',
+      '/leadership/*',
+      '/about',
+      '/about-us',
+      '/website',
+      '/home',
+      '/admissions',
+      '/admission',
+      '/facilities',
+      '/gallery',
+      '/campus',
+      '/notices',
+      '/contact',
+      '/contact-us',
+      '/enquiry',
+      '/mandatory-disclosure',
+    ];
 
-    // Production wildcard SPA catch-all (skips API routes)
+    app.get(PRIMARY_SPA_ROUTES, sendSpaHtml);
+
+    // Production wildcard SPA catch-all (skips API routes and missing static file assets)
     app.get('*', (req: Request, res: Response, next: any) => {
       if (req.path.startsWith('/api/')) {
         return res.status(404).json({ success: false, error: `API endpoint not found: ${req.method} ${req.path}` });
+      }
+      if (path.extname(req.path) && !req.accepts('html')) {
+        return res.status(404).send('Asset not found');
       }
       sendSpaHtml(req, res, next);
     });

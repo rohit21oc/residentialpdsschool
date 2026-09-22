@@ -1,6 +1,6 @@
 [
   {
-    "_id": "6aafbdee9e26dd86a91cc86e",
+    "_id": "6ab265d65873cc85ee99ff4b",
     "id": "s-1",
     "name": "Mathematics",
     "code": "MATH-041",
@@ -22,7 +22,7 @@
     "academicSession": "2026-2027"
   },
   {
-    "_id": "6aafbdee9e26dd86a91cc86f",
+    "_id": "6ab265d65873cc85ee99ff4c",
     "id": "s-2",
     "name": "English Language & Literature",
     "code": "ENG-184",
@@ -49,7 +49,7 @@
     "academicSession": "2026-2027"
   },
   {
-    "_id": "6aafbdee9e26dd86a91cc870",
+    "_id": "6ab265d65873cc85ee99ff4d",
     "id": "s-3",
     "name": "Science",
     "code": "SCI-086",
@@ -71,7 +71,7 @@
     "academicSession": "2026-2027"
   },
   {
-    "_id": "6aafbdee9e26dd86a91cc871",
+    "_id": "6ab265d65873cc85ee99ff4e",
     "id": "s-4",
     "name": "Social Science",
     "code": "SST-087",
@@ -93,7 +93,7 @@
     "academicSession": "2026-2027"
   },
   {
-    "_id": "6aafbdee9e26dd86a91cc872",
+    "_id": "6ab265d65873cc85ee99ff4f",
     "id": "s-5",
     "name": "Hindi Course-A",
     "code": "HIN-002",
@@ -120,7 +120,7 @@
     "academicSession": "2026-2027"
   },
   {
-    "_id": "6aafbdee9e26dd86a91cc873",
+    "_id": "6ab265d65873cc85ee99ff50",
     "id": "s-6",
     "name": "Information Technology",
     "code": "IT-402",
@@ -139,7 +139,7 @@
     "academicSession": "2026-2027"
   },
   {
-    "_id": "6aafbdee9e26dd86a91cc874",
+    "_id": "6ab265d65873cc85ee99ff51",
     "id": "s-7",
     "name": "Physics",
     "code": "PHY-042",
@@ -158,7 +158,7 @@
     "academicSession": "2026-2027"
   },
   {
-    "_id": "6aafbdee9e26dd86a91cc875",
+    "_id": "6ab265d65873cc85ee99ff52",
     "id": "s-8",
     "name": "Chemistry",
     "code": "CHEM-043",
@@ -177,7 +177,7 @@
     "academicSession": "2026-2027"
   },
   {
-    "_id": "6aafbdee9e26dd86a91cc876",
+    "_id": "6ab265d65873cc85ee99ff53",
     "id": "s-9",
     "name": "Primary Environmental Studies (EVS)",
     "code": "EVS-010",
@@ -199,7 +199,7 @@
     "academicSession": "2026-2027"
   },
   {
-    "_id": "6aafbdee9e26dd86a91cc877",
+    "_id": "6ab265d65873cc85ee99ff54",
     "id": "s-10",
     "name": "Physical & Health Education",
     "code": "PHE-048",
@@ -226,5 +226,53 @@
     "status": "ACTIVE",
     "department": "Sports",
     "academicSession": "2026-2027"
+  },
+  {
+    "_id": "6ab265d65873cc85ee99ff55",
+    "name": "Robotics & AI",
+    "code": "ROB-101",
+    "type": "ELECTIVE",
+    "classIds": [
+      "c-9",
+      "c-10"
+    ],
+    "maxMarks": 100,
+    "passMarks": 33,
+    "theoryMarks": 40,
+    "practicalMarks": 60,
+    "credits": 4,
+    "id": "s-1790075661497"
+  },
+  {
+    "_id": "6ab265d65873cc85ee99ff56",
+    "name": "Robotics & AI",
+    "code": "ROB-101",
+    "type": "ELECTIVE",
+    "classIds": [
+      "c-9",
+      "c-10"
+    ],
+    "maxMarks": 100,
+    "passMarks": 33,
+    "theoryMarks": 40,
+    "practicalMarks": 60,
+    "credits": 4,
+    "id": "s-1790076195617"
+  },
+  {
+    "_id": "6ab265d65873cc85ee99ff57",
+    "name": "Robotics & AI",
+    "code": "ROB-101",
+    "type": "ELECTIVE",
+    "classIds": [
+      "c-9",
+      "c-10"
+    ],
+    "maxMarks": 100,
+    "passMarks": 33,
+    "theoryMarks": 40,
+    "practicalMarks": 60,
+    "credits": 4,
+    "id": "s-1790076374422"
   }
 ]

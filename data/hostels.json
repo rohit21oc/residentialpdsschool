@@ -1,0 +1,20 @@
+[
+  {
+    "_id": "6ab25e7e191ec7f9e8902eef",
+    "id": "hst-1",
+    "name": "Vivekananda Boys Hostel",
+    "type": "BOYS",
+    "wardenName": "Col. Jagdish Narain (Retd.)",
+    "wardenPhone": "9810056789",
+    "totalRooms": 20
+  },
+  {
+    "_id": "6ab25e7e191ec7f9e8902ef0",
+    "id": "hst-2",
+    "name": "Gargi Girls Hostel",
+    "type": "GIRLS",
+    "wardenName": "Mrs. Shailaja Trivedi",
+    "wardenPhone": "9810056799",
+    "totalRooms": 15
+  }
+]

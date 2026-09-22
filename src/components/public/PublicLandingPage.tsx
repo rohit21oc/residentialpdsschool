@@ -74,10 +74,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         scrollToSection(hash);
       }, 300);
     } else {
-      const path = window.location.pathname.replace('/', '');
-      if (['about', 'management', 'leadership', 'academics', 'admissions', 'facilities', 'gallery', 'notices', 'contact'].includes(path)) {
+      const pathname = window.location.pathname;
+      const primarySection = pathname.replace(/^\/+/, '').split('/')[0].toLowerCase();
+      if (['about', 'management', 'leadership', 'academics', 'admissions', 'facilities', 'gallery', 'notices', 'contact'].includes(primarySection)) {
         setTimeout(() => {
-          scrollToSection(path);
+          scrollToSection(primarySection);
         }, 300);
       }
     }

@@ -1,5 +1,6 @@
 [
   {
+    "_id": "6ab26734e45541c38ae6e72b",
     "id": "evt-1",
     "title": "Annual Sports Meet & Athletic Championship 2026",
     "description": "Two days of high-energy track and field competitions, inter-house relay races, march past, and award presentations on the school athletic grounds.",
@@ -14,6 +15,7 @@
     "createdAt": "2026-09-15T00:00:00.000Z"
   },
   {
+    "_id": "6ab26734e45541c38ae6e72c",
     "id": "evt-2",
     "title": "Science & Innovation Fair: Young Scientists Expo",
     "description": "Students from Class 4 to 10 exhibit working models, robotics prototypes, renewable energy setups, and environmental conservation projects.",
@@ -28,6 +30,7 @@
     "createdAt": "2026-09-16T00:00:00.000Z"
   },
   {
+    "_id": "6ab26734e45541c38ae6e72d",
     "id": "evt-3",
     "title": "Diwali & Cultural Fest: Deepotsav Celebration",
     "description": "Traditional rangoli making, musical performances by school choir, theatrical drama, and celebratory sweets distribution for day-scholars and hostel residents.",

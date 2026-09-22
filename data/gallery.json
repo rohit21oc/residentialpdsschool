@@ -1,5 +1,6 @@
 [
   {
+    "_id": "6ab2670bb57c8fef2eddbea3",
     "id": "gal-1",
     "title": "School Main Building & Campus Grounds",
     "category": "Campus",
@@ -11,6 +12,7 @@
     "createdAt": "2026-08-15"
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbea4",
     "id": "gal-2",
     "title": "Interactive Smart Classroom in Session",
     "category": "Classrooms",
@@ -22,6 +24,7 @@
     "createdAt": "2026-08-20"
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbea5",
     "id": "gal-3",
     "title": "Science Practical & Chemistry Experiments",
     "category": "Campus",
@@ -33,6 +36,7 @@
     "createdAt": "2026-08-22"
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbea6",
     "id": "gal-4",
     "title": "77th Independence Day Flag Hoisting & Parade",
     "category": "Celebrations",
@@ -44,6 +48,7 @@
     "createdAt": "2026-08-15"
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbea7",
     "id": "gal-5",
     "title": "Annual Inter-House Athletics & Sprint Races",
     "category": "Sports",
@@ -55,6 +60,7 @@
     "createdAt": "2026-02-10"
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbea8",
     "id": "gal-6",
     "title": "Annual Function & Classical Dance Performance",
     "category": "Cultural Activities",
@@ -66,6 +72,7 @@
     "createdAt": "2026-01-28"
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbea9",
     "id": "gal-7",
     "title": "Computer Lab Coding & Digital Literacy Session",
     "category": "Classrooms",
@@ -77,6 +84,7 @@
     "createdAt": "2026-07-14"
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbeaa",
     "id": "gal-8",
     "title": "Inter-School Science Exhibition & Working Models",
     "category": "Events",
@@ -88,6 +96,7 @@
     "createdAt": "2026-09-02"
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbeab",
     "id": "gal-9",
     "title": "Central Library Reading & Research Hour",
     "category": "Infrastructure",
@@ -99,6 +108,7 @@
     "createdAt": "2026-06-18"
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbeac",
     "id": "gal-10",
     "title": "Inter-House Cricket Championship Trophy",
     "category": "Sports",
@@ -110,6 +120,7 @@
     "createdAt": "2026-03-05"
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbead",
     "id": "gal-11",
     "title": "National Republic Day March Past",
     "category": "Celebrations",
@@ -121,6 +132,7 @@
     "createdAt": "2026-01-26"
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbeae",
     "id": "gal-12",
     "title": "Educational Field Trip & Ecological Study",
     "category": "Events",

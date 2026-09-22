@@ -1,0 +1,59 @@
+[
+  {
+    "_id": "6ab25e7f191ec7f9e8902ef1",
+    "id": "hr-101",
+    "hostelId": "hst-1",
+    "hostelName": "Vivekananda Boys Hostel",
+    "roomNumber": "101",
+    "floor": 1,
+    "capacityBeds": 2,
+    "beds": [
+      {
+        "bedNumber": "Bed-1",
+        "allocatedStudentId": "st-3",
+        "allocatedStudentName": "Devansh Singhania",
+        "allocatedAdmissionNo": "20260403"
+      },
+      {
+        "bedNumber": "Bed-2"
+      }
+    ]
+  },
+  {
+    "_id": "6ab25e7f191ec7f9e8902ef2",
+    "id": "hr-102",
+    "hostelId": "hst-1",
+    "hostelName": "Vivekananda Boys Hostel",
+    "roomNumber": "102",
+    "floor": 1,
+    "capacityBeds": 2,
+    "beds": [
+      {
+        "bedNumber": "Bed-1"
+      },
+      {
+        "bedNumber": "Bed-2"
+      }
+    ]
+  },
+  {
+    "_id": "6ab25e7f191ec7f9e8902ef3",
+    "id": "hr-201",
+    "hostelId": "hst-2",
+    "hostelName": "Gargi Girls Hostel",
+    "roomNumber": "201",
+    "floor": 2,
+    "capacityBeds": 2,
+    "beds": [
+      {
+        "bedNumber": "Bed-1",
+        "allocatedStudentId": "st-5",
+        "allocatedStudentName": "Kavya Nair",
+        "allocatedAdmissionNo": "20260405"
+      },
+      {
+        "bedNumber": "Bed-2"
+      }
+    ]
+  }
+]

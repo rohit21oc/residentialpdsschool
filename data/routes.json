@@ -1,0 +1,58 @@
+[
+  {
+    "_id": "6ab25e7f191ec7f9e8902ef6",
+    "id": "tr-1",
+    "routeName": "Route 1 - Rohini Sector 11, 13, 15 Express",
+    "vehicleId": "v-1",
+    "vehicleRegNumber": "DL-1PA-8841",
+    "stops": [
+      {
+        "stopName": "Rohini Sector 11 Metro",
+        "pickupTime": "06:55 AM",
+        "dropTime": "02:35 PM",
+        "fee": 1800
+      },
+      {
+        "stopName": "Rohini Sector 13 Crossing",
+        "pickupTime": "07:05 AM",
+        "dropTime": "02:25 PM",
+        "fee": 1800
+      },
+      {
+        "stopName": "Sector 15 Market",
+        "pickupTime": "07:15 AM",
+        "dropTime": "02:15 PM",
+        "fee": 1800
+      }
+    ],
+    "assignedStudentsCount": 2
+  },
+  {
+    "_id": "6ab25e7f191ec7f9e8902ef7",
+    "id": "tr-2",
+    "routeName": "Route 2 - Pitampura & Model Town Corridor",
+    "vehicleId": "v-2",
+    "vehicleRegNumber": "DL-1PA-9210",
+    "stops": [
+      {
+        "stopName": "Model Town Metro Station",
+        "pickupTime": "06:45 AM",
+        "dropTime": "02:40 PM",
+        "fee": 2200
+      },
+      {
+        "stopName": "Deepali Chowk Pitampura",
+        "pickupTime": "07:05 AM",
+        "dropTime": "02:25 PM",
+        "fee": 2000
+      },
+      {
+        "stopName": "Madhuban Chowk",
+        "pickupTime": "07:15 AM",
+        "dropTime": "02:15 PM",
+        "fee": 1800
+      }
+    ],
+    "assignedStudentsCount": 1
+  }
+]

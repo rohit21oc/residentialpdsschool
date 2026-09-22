@@ -1,0 +1,94 @@
+[
+  {
+    "_id": "6ab265d45873cc85ee99ff17",
+    "id": "att-1",
+    "date": "2026-09-12",
+    "classId": "c-10",
+    "section": "A",
+    "studentId": "st-1",
+    "studentName": "Aarav Gupta",
+    "rollNumber": "1",
+    "status": "PRESENT"
+  },
+  {
+    "_id": "6ab265d45873cc85ee99ff18",
+    "id": "att-2",
+    "date": "2026-09-12",
+    "classId": "c-10",
+    "section": "A",
+    "studentId": "st-2",
+    "studentName": "Ananya Sharma",
+    "rollNumber": "2",
+    "status": "PRESENT"
+  },
+  {
+    "_id": "6ab265d45873cc85ee99ff19",
+    "id": "att-3",
+    "date": "2026-09-12",
+    "classId": "c-10",
+    "section": "A",
+    "studentId": "st-3",
+    "studentName": "Devansh Singhania",
+    "rollNumber": "3",
+    "status": "ABSENT",
+    "remarks": "Medical Leave application submitted"
+  },
+  {
+    "_id": "6ab265d45873cc85ee99ff1a",
+    "id": "att-4",
+    "date": "2026-09-12",
+    "classId": "c-10",
+    "section": "A",
+    "studentId": "st-4",
+    "studentName": "Diya Patel",
+    "rollNumber": "4",
+    "status": "PRESENT"
+  },
+  {
+    "_id": "6ab265d45873cc85ee99ff1b",
+    "id": "att-5",
+    "date": "2026-09-12",
+    "classId": "c-10",
+    "section": "A",
+    "studentId": "st-5",
+    "studentName": "Kavya Nair",
+    "rollNumber": "5",
+    "status": "PRESENT"
+  },
+  {
+    "_id": "6ab265d45873cc85ee99ff1c",
+    "id": "att-1790074779458-caks2i",
+    "date": "2026-09-22",
+    "classId": "c-2",
+    "section": "A",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "rollNumber": "1",
+    "status": "PRESENT",
+    "remarks": "On time for morning assembly"
+  },
+  {
+    "_id": "6ab265d45873cc85ee99ff1d",
+    "id": "att-1790076372593-4m6qz",
+    "date": "2026-09-22",
+    "classId": "c-10",
+    "section": "A",
+    "studentId": "st-1",
+    "studentName": "Aarav Gupta",
+    "rollNumber": "1",
+    "status": "PRESENT",
+    "remarks": null
+  },
+  {
+    "_id": "6ab265d45873cc85ee99ff1e",
+    "id": "att-1790076372593-mmz8th",
+    "date": "2026-09-22",
+    "classId": "c-10",
+    "section": "A",
+    "studentId": "st-2",
+    "studentName": "Ananya Sharma",
+    "rollNumber": "2",
+    "status": "PRESENT",
+    "remarks": null
+  }
+]

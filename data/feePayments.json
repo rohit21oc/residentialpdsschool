@@ -1,6 +1,54 @@
 [
   {
-    "_id": "6aaf8177accd9b6f138f59eb",
+    "_id": "6ab265d45873cc85ee99ff1f",
+    "studentId": "st-1",
+    "studentName": "Aarav Gupta",
+    "admissionNumber": "64010001",
+    "classId": "c-10",
+    "section": "A",
+    "amount": 4500,
+    "paymentMode": "ONLINE",
+    "remarks": "Quarter 2 Tuition Fee",
+    "id": "fp-1790076372899",
+    "receiptNumber": "REC-2026-0044",
+    "className": "Class 10",
+    "paymentDate": "2026-09-22",
+    "collectedBy": "Vikram Sethi (Accounts)"
+  },
+  {
+    "_id": "6ab265d45873cc85ee99ff20",
+    "studentId": "st-1",
+    "studentName": "Aarav Gupta",
+    "admissionNumber": "64010001",
+    "classId": "c-10",
+    "section": "A",
+    "amount": 4500,
+    "paymentMode": "ONLINE",
+    "remarks": "Quarter 2 Tuition Fee",
+    "id": "fp-1790076194093",
+    "receiptNumber": "REC-2026-0044",
+    "className": "Class 10",
+    "paymentDate": "2026-09-22",
+    "collectedBy": "Vikram Sethi (Accounts)"
+  },
+  {
+    "_id": "6ab265d45873cc85ee99ff21",
+    "studentId": "st-1",
+    "studentName": "Aarav Gupta",
+    "admissionNumber": "64010001",
+    "classId": "c-10",
+    "section": "A",
+    "amount": 4500,
+    "paymentMode": "ONLINE",
+    "remarks": "Quarter 2 Tuition Fee",
+    "id": "fp-1790075659967",
+    "receiptNumber": "REC-2026-0044",
+    "className": "Class 10",
+    "paymentDate": "2026-09-22",
+    "collectedBy": "Vikram Sethi (Accounts)"
+  },
+  {
+    "_id": "6ab265d45873cc85ee99ff22",
     "id": "fp-1789886839355",
     "receiptNumber": "REC-2026-0044",
     "studentId": "st-2",
@@ -19,7 +67,7 @@
     "remarks": "Paid online by parent"
   },
   {
-    "_id": "6aaf8177accd9b6f138f59ec",
+    "_id": "6ab265d45873cc85ee99ff23",
     "id": "fp-1789886811315",
     "receiptNumber": "REC-2026-0044",
     "studentId": "st-1",
@@ -38,7 +86,7 @@
     "remarks": "Paid online by parent"
   },
   {
-    "_id": "6aaf8177accd9b6f138f59ed",
+    "_id": "6ab265d45873cc85ee99ff24",
     "id": "fp-1",
     "receiptNumber": "REC-2026-0041",
     "studentId": "st-1",
@@ -56,7 +104,7 @@
     "remarks": "Full payment received via school QR code"
   },
   {
-    "_id": "6aaf8177accd9b6f138f59ee",
+    "_id": "6ab265d45873cc85ee99ff25",
     "id": "fp-2",
     "receiptNumber": "REC-2026-0042",
     "studentId": "st-2",
@@ -73,7 +121,7 @@
     "discount": 0
   },
   {
-    "_id": "6aaf8177accd9b6f138f59ef",
+    "_id": "6ab265d45873cc85ee99ff26",
     "id": "fp-3",
     "receiptNumber": "REC-2026-0043",
     "studentId": "st-4",

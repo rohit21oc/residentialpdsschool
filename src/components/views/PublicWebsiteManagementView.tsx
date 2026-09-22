@@ -136,6 +136,20 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
 
   useEffect(() => {
     loadAllContent();
+
+    const handleRealtime = (e: any) => {
+      if (e.detail?.entity === 'WEBSITE' || e.detail?.type === 'WEBSITE') {
+        loadAllContent();
+      }
+    };
+
+    window.addEventListener('pradnya_entity_website', handleRealtime);
+    window.addEventListener('pradnya_realtime_event', handleRealtime);
+
+    return () => {
+      window.removeEventListener('pradnya_entity_website', handleRealtime);
+      window.removeEventListener('pradnya_realtime_event', handleRealtime);
+    };
   }, [loadAllContent]);
 
   // Access check

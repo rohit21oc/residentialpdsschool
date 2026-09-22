@@ -1,5 +1,6 @@
 [
   {
+    "_id": "6ab26734e45541c38ae6e724",
     "id": "slide-1",
     "badge": "Affiliation Code: 10030206405",
     "title": "LEARN. LEAD. GROW.",
@@ -16,6 +17,7 @@
     "createdAt": "2026-09-01T00:00:00.000Z"
   },
   {
+    "_id": "6ab26734e45541c38ae6e725",
     "id": "slide-2",
     "badge": "Admissions Open 2026-27",
     "title": "EXCELLENCE IN EDUCATION",
@@ -32,6 +34,7 @@
     "createdAt": "2026-09-02T00:00:00.000Z"
   },
   {
+    "_id": "6ab26734e45541c38ae6e726",
     "id": "slide-3",
     "badge": "Sheohar, Bihar",
     "title": "NURTURING FUTURE LEADERS",
@@ -48,6 +51,7 @@
     "createdAt": "2026-09-03T00:00:00.000Z"
   },
   {
+    "_id": "6ab26734e45541c38ae6e727",
     "id": "slide-4",
     "badge": "Safe Residential Facility",
     "title": "HOMELY BOARDING & HOSTEL",

@@ -1,5 +1,6 @@
 [
   {
+    "_id": "6ab2670bb57c8fef2eddbe96",
     "id": "fac-1",
     "title": "Smart Digital Classrooms",
     "description": "Interactive smart boards, multimedia projectors, and digitally enabled pedagogical tools enhancing audio-visual conceptual learning.",
@@ -12,6 +13,7 @@
     "details": "Every classroom is equipped with high-definition digital smart boards, ergonomic desks, adequate natural lighting, and audio-visual instructional technology aligned with modern curriculum standards."
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbe97",
     "id": "fac-2",
     "title": "Composite Science Laboratories",
     "description": "Fully equipped Physics, Chemistry, and Biology laboratory setup facilitating hands-on experiential scientific experiments.",
@@ -24,6 +26,7 @@
     "details": "State-of-the-art laboratory apparatus, chemical safety hoods, specimen collections, compound microscopes, and certified safety gear under expert faculty supervision."
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbe98",
     "id": "fac-3",
     "title": "High-Tech Computer Laboratory",
     "description": "Modern networked workstation terminal lab with broadband connectivity, programming environments, and cyber safety filters.",
@@ -36,6 +39,7 @@
     "details": "Equipped with latest hardware workstations, coding and office software suites, dedicated UPS power backup, and structured computer science instruction from primary through senior secondary."
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbe99",
     "id": "fac-4",
     "title": "Central Resource Library",
     "description": "Rich collection of academic reference books, fiction, competitive exam materials, journals, periodicals, and quiet reading spaces.",
@@ -48,6 +52,7 @@
     "details": "Extensive catalog covering CBSE textbooks, encyclopedias, national newspapers, educational periodicals, and a calm, scholarly ambiance for independent research."
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbe9a",
     "id": "fac-5",
     "title": "Playground & Sports Complex",
     "description": "Spacious sports grounds for cricket, football, volleyball, badminton, athletics, yoga, and physical education drills.",
@@ -60,6 +65,7 @@
     "details": "Dedicated sports coaches, standard running tracks, cricket pitches, badminton courts, and regular intramural and inter-school tournaments promoting physical fitness and sportsmanship."
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbe9b",
     "id": "fac-6",
     "title": "24/7 CCTV & Campus Security",
     "description": "Complete campus surveillance with perimeter security guards, visitor logging systems, and gated access controls.",
@@ -72,6 +78,7 @@
     "details": "Over 64 high-definition CCTV cameras covering all corridors, gates, grounds, and entry points, monitored continuously to ensure a safe, disciplined campus environment."
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbe9c",
     "id": "fac-7",
     "title": "Safe Transportation Fleet",
     "description": "Dedicated school buses and vans serving Sheohar urban and rural routes with speed governors and trained staff.",
@@ -84,6 +91,7 @@
     "details": "Regularly maintained transport vehicles operating on designated pickup and drop-off slabs across Sheohar, Shahpur Road, and adjoining villages with bus attendants and emergency first-aid."
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbe9d",
     "id": "fac-8",
     "title": "Co-Curricular & Activity Rooms",
     "description": "Creative studios for performing arts, music, dance, debates, fine arts, and skill development workshops.",
@@ -96,6 +104,7 @@
     "details": "Nurturing children's artistic and expressive talents with musical instruments, stage platforms, painting easels, and cultural club sessions."
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbe9e",
     "id": "fac-9",
     "title": "Purified RO Water & Hygienic Sanitation",
     "description": "Multi-stage Reverse Osmosis drinking water plants with continuous testing, and spotless, sanitized restrooms.",
@@ -108,6 +117,7 @@
     "details": "Clean drinking water dispensaries on every floor, modern washrooms with segregated facilities, and strict daily sanitization protocols."
   },
   {
+    "_id": "6ab2670bb57c8fef2eddbe9f",
     "id": "fac-10",
     "title": "Residential Hostel Facilities",
     "description": "Comfortable on-campus residential boarding with hygienic mess dining, study hours, and pastoral supervision.",
@@ -118,5 +128,32 @@
     "isActive": true,
     "category": "Residential",
     "details": "Spacious dorm rooms, round-the-clock wardens, structured evening remedial tuition, wholesome vegetarian meals, and residential healthcare support."
+  },
+  {
+    "_id": "6ab2670bb57c8fef2eddbea0",
+    "title": "Advanced Robotics Lab Sheohar",
+    "category": "STEM",
+    "description": "State of the art robotics and automation lab for experiential learning.",
+    "displayOrder": 99,
+    "isActive": true,
+    "id": "fac-1790075661802"
+  },
+  {
+    "_id": "6ab2670bb57c8fef2eddbea1",
+    "title": "Advanced Robotics Lab Sheohar",
+    "category": "STEM",
+    "description": "State of the art robotics and automation lab for experiential learning.",
+    "displayOrder": 99,
+    "isActive": true,
+    "id": "fac-1790076195923"
+  },
+  {
+    "_id": "6ab2670bb57c8fef2eddbea2",
+    "title": "Advanced Robotics Lab Sheohar",
+    "category": "STEM",
+    "description": "State of the art robotics and automation lab for experiential learning.",
+    "displayOrder": 99,
+    "isActive": true,
+    "id": "fac-1790076374727"
   }
 ]

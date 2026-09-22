@@ -2,11 +2,13 @@ export type RealtimeEntityType =
   | 'STUDENT'
   | 'PARENT'
   | 'TEACHER'
+  | 'STAFF'
   | 'CLASS'
   | 'SUBJECT'
   | 'TIMETABLE'
   | 'ATTENDANCE'
   | 'STAFF_ATTENDANCE'
+  | 'FEE'
   | 'FEE_PAYMENT'
   | 'FEE_STRUCTURE'
   | 'FEE_LEDGER'
@@ -21,7 +23,8 @@ export type RealtimeEntityType =
   | 'TRANSPORT'
   | 'SETTINGS'
   | 'SESSION'
-  | 'AUDIT_LOG';
+  | 'AUDIT_LOG'
+  | 'WEBSITE';
 
 export type RealtimeAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'ACTIVATE';
 

@@ -69,7 +69,18 @@ export const PublicManagementTeamSection: React.FC<PublicManagementTeamSectionPr
       }
 
       if (targetId && members.length > 0) {
-        const found = members.find((m) => m.id === targetId);
+        const found =
+          members.find(
+            (m) =>
+              m.id === targetId ||
+              m.id.toLowerCase() === targetId.toLowerCase() ||
+              m.id.toLowerCase() === `lead-${targetId.toLowerCase()}` ||
+              m.id.endsWith(`-${targetId}`)
+          ) ||
+          (() => {
+            const idx = parseInt(targetId, 10);
+            return !isNaN(idx) && idx >= 1 && idx <= members.length ? members[idx - 1] : null;
+          })();
         if (found) {
           setActiveProfile(found);
         }

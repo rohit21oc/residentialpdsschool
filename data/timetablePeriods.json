@@ -1,0 +1,67 @@
+[
+  {
+    "_id": "6ab25e7a191ec7f9e8902ed5",
+    "periodNumber": 1,
+    "name": "Period 1",
+    "startTime": "08:30",
+    "endTime": "09:15",
+    "isBreak": false
+  },
+  {
+    "_id": "6ab25e7a191ec7f9e8902ed6",
+    "periodNumber": 2,
+    "name": "Period 2",
+    "startTime": "09:15",
+    "endTime": "10:00",
+    "isBreak": false
+  },
+  {
+    "_id": "6ab25e7a191ec7f9e8902ed7",
+    "periodNumber": 3,
+    "name": "Period 3",
+    "startTime": "10:00",
+    "endTime": "10:45",
+    "isBreak": false
+  },
+  {
+    "_id": "6ab25e7a191ec7f9e8902ed8",
+    "periodNumber": 4,
+    "name": "Recess",
+    "startTime": "10:45",
+    "endTime": "11:15",
+    "isBreak": true,
+    "breakType": "RECESS"
+  },
+  {
+    "_id": "6ab25e7a191ec7f9e8902ed9",
+    "periodNumber": 5,
+    "name": "Period 4",
+    "startTime": "11:15",
+    "endTime": "12:00",
+    "isBreak": false
+  },
+  {
+    "_id": "6ab25e7a191ec7f9e8902eda",
+    "periodNumber": 6,
+    "name": "Period 5",
+    "startTime": "12:00",
+    "endTime": "12:45",
+    "isBreak": false
+  },
+  {
+    "_id": "6ab25e7a191ec7f9e8902edb",
+    "periodNumber": 7,
+    "name": "Period 6",
+    "startTime": "12:45",
+    "endTime": "13:30",
+    "isBreak": false
+  },
+  {
+    "_id": "6ab25e7a191ec7f9e8902edc",
+    "periodNumber": 8,
+    "name": "Period 7",
+    "startTime": "13:30",
+    "endTime": "14:15",
+    "isBreak": false
+  }
+]

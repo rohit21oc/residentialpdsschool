@@ -1,0 +1,47 @@
+[
+  {
+    "_id": "6ab25e7b191ec7f9e8902ee2",
+    "id": "sa-1",
+    "date": "2026-09-12",
+    "staffId": "t-1",
+    "staffName": "Dr. Rajeshwar Sharma",
+    "employeeId": "PDS0001",
+    "status": "PRESENT"
+  },
+  {
+    "_id": "6ab25e7b191ec7f9e8902ee3",
+    "id": "sa-2",
+    "date": "2026-09-12",
+    "staffId": "t-2",
+    "staffName": "Mrs. Sunita Verma",
+    "employeeId": "PDS0002",
+    "status": "PRESENT"
+  },
+  {
+    "_id": "6ab25e7b191ec7f9e8902ee4",
+    "id": "sa-3",
+    "date": "2026-09-12",
+    "staffId": "t-3",
+    "staffName": "Mr. Arvind Kulshrestha",
+    "employeeId": "PDS0003",
+    "status": "PRESENT"
+  },
+  {
+    "_id": "6ab25e7b191ec7f9e8902ee5",
+    "id": "sa-4",
+    "date": "2026-09-12",
+    "staffId": "t-4",
+    "staffName": "Mr. Vikram Sethi",
+    "employeeId": "PDS0004",
+    "status": "PRESENT"
+  },
+  {
+    "_id": "6ab25e7b191ec7f9e8902ee6",
+    "id": "sa-5",
+    "date": "2026-09-12",
+    "staffId": "t-5",
+    "staffName": "Ms. Meenakshi Nambiar",
+    "employeeId": "PDS0005",
+    "status": "PRESENT"
+  }
+]

@@ -1434,11 +1434,26 @@ class PersistentStorageManager {
   // --- Facilities Persistence ---
   public async loadFacilities(): Promise<any[]> {
     this.ensureDirectories();
+    if (mongoService.isConnected()) {
+      try {
+        const mongoFacilities = await mongoService.getFacilities();
+        if (Array.isArray(mongoFacilities) && mongoFacilities.length > 0) {
+          console.log(`[PersistentStorage] Loaded ${mongoFacilities.length} facilities from MongoDB.`);
+          this.saveFacilitiesToDisk(mongoFacilities);
+          return mongoFacilities;
+        }
+      } catch (err) {
+        console.warn('[PersistentStorage] Notice loading facilities from MongoDB:', err);
+      }
+    }
     try {
       if (fs.existsSync(FACILITIES_FILE)) {
         const raw = fs.readFileSync(FACILITIES_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          if (mongoService.isConnected()) {
+            mongoService.saveAllFacilities(parsed).catch(() => {});
+          }
           return parsed;
         }
       }
@@ -1452,6 +1467,11 @@ class PersistentStorageManager {
     try {
       this.ensureDirectories();
       fs.writeFileSync(FACILITIES_FILE, JSON.stringify(facilities, null, 2), 'utf-8');
+      if (mongoService.isConnected()) {
+        mongoService.saveAllFacilities(facilities).catch((err) => {
+          console.warn('[PersistentStorage] Notice saving facilities to MongoDB:', err);
+        });
+      }
     } catch (err) {
       console.error('[PersistentStorage] Error writing facilities.json:', err);
     }
@@ -1460,11 +1480,26 @@ class PersistentStorageManager {
   // --- Gallery Persistence ---
   public async loadGallery(): Promise<any[]> {
     this.ensureDirectories();
+    if (mongoService.isConnected()) {
+      try {
+        const mongoGallery = await mongoService.getGallery();
+        if (Array.isArray(mongoGallery) && mongoGallery.length > 0) {
+          console.log(`[PersistentStorage] Loaded ${mongoGallery.length} gallery items from MongoDB.`);
+          this.saveGalleryToDisk(mongoGallery);
+          return mongoGallery;
+        }
+      } catch (err) {
+        console.warn('[PersistentStorage] Notice loading gallery from MongoDB:', err);
+      }
+    }
     try {
       if (fs.existsSync(GALLERY_FILE)) {
         const raw = fs.readFileSync(GALLERY_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          if (mongoService.isConnected()) {
+            mongoService.saveAllGallery(parsed).catch(() => {});
+          }
           return parsed;
         }
       }
@@ -1478,6 +1513,11 @@ class PersistentStorageManager {
     try {
       this.ensureDirectories();
       fs.writeFileSync(GALLERY_FILE, JSON.stringify(gallery, null, 2), 'utf-8');
+      if (mongoService.isConnected()) {
+        mongoService.saveAllGallery(gallery).catch((err) => {
+          console.warn('[PersistentStorage] Notice saving gallery to MongoDB:', err);
+        });
+      }
     } catch (err) {
       console.error('[PersistentStorage] Error writing gallery.json:', err);
     }
@@ -1486,11 +1526,26 @@ class PersistentStorageManager {
   // --- Admission Enquiries Persistence ---
   public async loadAdmissionEnquiries(): Promise<any[]> {
     this.ensureDirectories();
+    if (mongoService.isConnected()) {
+      try {
+        const mongoEnquiries = await mongoService.getAdmissionEnquiries();
+        if (Array.isArray(mongoEnquiries) && mongoEnquiries.length > 0) {
+          console.log(`[PersistentStorage] Loaded ${mongoEnquiries.length} admission enquiries from MongoDB.`);
+          this.saveAdmissionEnquiriesToDisk(mongoEnquiries);
+          return mongoEnquiries;
+        }
+      } catch (err) {
+        console.warn('[PersistentStorage] Notice loading admission enquiries from MongoDB:', err);
+      }
+    }
     try {
       if (fs.existsSync(ADMISSION_ENQUIRIES_FILE)) {
         const raw = fs.readFileSync(ADMISSION_ENQUIRIES_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          if (mongoService.isConnected()) {
+            mongoService.saveAllAdmissionEnquiries(parsed).catch(() => {});
+          }
           return parsed;
         }
       }
@@ -1504,17 +1559,37 @@ class PersistentStorageManager {
     try {
       this.ensureDirectories();
       fs.writeFileSync(ADMISSION_ENQUIRIES_FILE, JSON.stringify(enquiries, null, 2), 'utf-8');
+      if (mongoService.isConnected()) {
+        mongoService.saveAllAdmissionEnquiries(enquiries).catch((err) => {
+          console.warn('[PersistentStorage] Notice saving admission enquiries to MongoDB:', err);
+        });
+      }
     } catch (err) {
       console.error('[PersistentStorage] Error writing admissionEnquiries.json:', err);
     }
   }
 
   public async loadHeroSlides(): Promise<any[]> {
+    if (mongoService.isConnected()) {
+      try {
+        const mongoSlides = await mongoService.getHeroSlides();
+        if (Array.isArray(mongoSlides) && mongoSlides.length > 0) {
+          console.log(`[PersistentStorage] Loaded ${mongoSlides.length} hero slides from MongoDB.`);
+          this.saveHeroSlidesToDisk(mongoSlides);
+          return mongoSlides;
+        }
+      } catch (err) {
+        console.warn('[PersistentStorage] Notice loading hero slides from MongoDB:', err);
+      }
+    }
     try {
       if (fs.existsSync(HERO_SLIDES_FILE)) {
         const raw = fs.readFileSync(HERO_SLIDES_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          if (mongoService.isConnected()) {
+            mongoService.saveAllHeroSlides(parsed).catch(() => {});
+          }
           return parsed;
         }
       }
@@ -1528,17 +1603,37 @@ class PersistentStorageManager {
     try {
       this.ensureDirectories();
       fs.writeFileSync(HERO_SLIDES_FILE, JSON.stringify(slides, null, 2), 'utf-8');
+      if (mongoService.isConnected()) {
+        mongoService.saveAllHeroSlides(slides).catch((err) => {
+          console.warn('[PersistentStorage] Notice saving hero slides to MongoDB:', err);
+        });
+      }
     } catch (err) {
       console.error('[PersistentStorage] Error writing heroSlides.json:', err);
     }
   }
 
   public async loadLeadership(): Promise<any[]> {
+    if (mongoService.isConnected()) {
+      try {
+        const mongoLeadership = await mongoService.getLeadership();
+        if (Array.isArray(mongoLeadership) && mongoLeadership.length > 0) {
+          console.log(`[PersistentStorage] Loaded ${mongoLeadership.length} leadership profiles from MongoDB.`);
+          this.saveLeadershipToDisk(mongoLeadership);
+          return mongoLeadership;
+        }
+      } catch (err) {
+        console.warn('[PersistentStorage] Notice loading leadership from MongoDB:', err);
+      }
+    }
     try {
       if (fs.existsSync(LEADERSHIP_FILE)) {
         const raw = fs.readFileSync(LEADERSHIP_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          if (mongoService.isConnected()) {
+            mongoService.saveAllLeadership(parsed).catch(() => {});
+          }
           return parsed;
         }
       }
@@ -1552,17 +1647,37 @@ class PersistentStorageManager {
     try {
       this.ensureDirectories();
       fs.writeFileSync(LEADERSHIP_FILE, JSON.stringify(leadership, null, 2), 'utf-8');
+      if (mongoService.isConnected()) {
+        mongoService.saveAllLeadership(leadership).catch((err) => {
+          console.warn('[PersistentStorage] Notice saving leadership to MongoDB:', err);
+        });
+      }
     } catch (err) {
       console.error('[PersistentStorage] Error writing leadership.json:', err);
     }
   }
 
   public async loadEvents(): Promise<any[]> {
+    if (mongoService.isConnected()) {
+      try {
+        const mongoEvents = await mongoService.getWebsiteEvents();
+        if (Array.isArray(mongoEvents) && mongoEvents.length > 0) {
+          console.log(`[PersistentStorage] Loaded ${mongoEvents.length} website events from MongoDB.`);
+          this.saveEventsToDisk(mongoEvents);
+          return mongoEvents;
+        }
+      } catch (err) {
+        console.warn('[PersistentStorage] Notice loading website events from MongoDB:', err);
+      }
+    }
     try {
       if (fs.existsSync(EVENTS_FILE)) {
         const raw = fs.readFileSync(EVENTS_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          if (mongoService.isConnected()) {
+            mongoService.saveAllWebsiteEvents(parsed).catch(() => {});
+          }
           return parsed;
         }
       }
@@ -1576,17 +1691,37 @@ class PersistentStorageManager {
     try {
       this.ensureDirectories();
       fs.writeFileSync(EVENTS_FILE, JSON.stringify(events, null, 2), 'utf-8');
+      if (mongoService.isConnected()) {
+        mongoService.saveAllWebsiteEvents(events).catch((err) => {
+          console.warn('[PersistentStorage] Notice saving website events to MongoDB:', err);
+        });
+      }
     } catch (err) {
       console.error('[PersistentStorage] Error writing events.json:', err);
     }
   }
 
   public async loadWebsiteContent(): Promise<any> {
+    if (mongoService.isConnected()) {
+      try {
+        const mongoContent = await mongoService.getWebsiteContent();
+        if (mongoContent && typeof mongoContent === 'object') {
+          console.log(`[PersistentStorage] Loaded website content from MongoDB.`);
+          this.saveWebsiteContentToDisk(mongoContent);
+          return mongoContent;
+        }
+      } catch (err) {
+        console.warn('[PersistentStorage] Notice loading website content from MongoDB:', err);
+      }
+    }
     try {
       if (fs.existsSync(WEBSITE_CONTENT_FILE)) {
         const raw = fs.readFileSync(WEBSITE_CONTENT_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
+          if (mongoService.isConnected()) {
+            mongoService.saveWebsiteContent(parsed).catch(() => {});
+          }
           return parsed;
         }
       }
@@ -1600,6 +1735,11 @@ class PersistentStorageManager {
     try {
       this.ensureDirectories();
       fs.writeFileSync(WEBSITE_CONTENT_FILE, JSON.stringify(content, null, 2), 'utf-8');
+      if (mongoService.isConnected() && content) {
+        mongoService.saveWebsiteContent(content).catch((err) => {
+          console.warn('[PersistentStorage] Notice saving website content to MongoDB:', err);
+        });
+      }
     } catch (err) {
       console.error('[PersistentStorage] Error writing websiteContent.json:', err);
     }

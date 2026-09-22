@@ -1,0 +1,40 @@
+[
+  {
+    "_id": "6ab25e7e191ec7f9e8902eeb",
+    "id": "ex-1",
+    "title": "Mid-Term Summative Assessment 2026",
+    "examType": "MID_TERM",
+    "classIds": [
+      "c-9",
+      "c-10"
+    ],
+    "startDate": "2026-09-22",
+    "endDate": "2026-09-30",
+    "academicSession": "2026-2027",
+    "isApprovedByPrincipal": true
+  },
+  {
+    "_id": "6ab25e7e191ec7f9e8902eec",
+    "id": "ex-2",
+    "title": "Periodic Unit Test II",
+    "examType": "UNIT_TEST",
+    "classIds": [
+      "c-1",
+      "c-2",
+      "c-3",
+      "c-4",
+      "c-5",
+      "c-6",
+      "c-7",
+      "c-8",
+      "c-9",
+      "c-10",
+      "c-11",
+      "c-12"
+    ],
+    "startDate": "2026-10-18",
+    "endDate": "2026-10-24",
+    "academicSession": "2026-2027",
+    "isApprovedByPrincipal": false
+  }
+]
