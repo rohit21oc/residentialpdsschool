@@ -807,6 +807,8 @@ export type StorageFolder =
   | 'public-website/leadership'
   | 'public-website/events'
   | 'public-website/notices'
+  | 'public-website/facilities'
+  | 'public-website/general'
   | 'school/hero'
   | 'school/gallery'
   | 'school/leadership';
@@ -963,9 +965,12 @@ export interface PublicWebsiteEvent {
   id: string;
   title: string;
   description: string;
-  eventDate: string;
+  eventDate?: string;
+  startDate?: string;
+  endDate?: string;
   time?: string;
   location?: string;
+  venue?: string;
   category: 'Academic' | 'Sports' | 'Cultural' | 'Celebration' | 'Examination' | 'Community' | string;
   image?: string;
   imageUrl?: string;

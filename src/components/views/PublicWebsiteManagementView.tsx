@@ -108,7 +108,7 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
         api.getGallery().catch(() => []),
         api.getLeadership().catch(() => []),
         api.getWebsiteEvents().catch(() => []),
-        api.getNotices().catch(() => []),
+        Promise.resolve(api.getNotices()).catch(() => []),
         api.getAdmissionEnquiries().catch(() => []),
         api.getFacilities().catch(() => []),
         api.getWebsiteContent().catch(() => ({})),
@@ -140,9 +140,10 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
 
   // Access check
   const isAuthorized =
-    userRole === UserRole.SUPER_ADMIN ||
-    userRole === UserRole.PRINCIPAL ||
-    userRole === UserRole.ADMIN;
+    userRole === 'SUPER_ADMIN' ||
+    userRole === 'PRINCIPAL' ||
+    userRole === 'SCHOOL_ADMIN' ||
+    userRole === 'ADMIN';
 
   if (!isAuthorized) {
     return (

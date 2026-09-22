@@ -23,6 +23,7 @@ export interface UploadResult {
   uploadedAt: string;
   previewUrl?: string;
   downloadUrl?: string;
+  publicUrl?: string;
 }
 
 export interface DirectUploadOptions {
@@ -120,7 +121,22 @@ class FileUploadService {
   /**
    * Direct browser upload to Cloudflare R2 (or simulation bucket) with progress tracking
    */
-  public async uploadDirectToR2(options: DirectUploadOptions): Promise<UploadResult> {
+  public async uploadDirectToR2(
+    fileOrOptions: File | DirectUploadOptions,
+    folderArg?: StorageFolder,
+    onProgressArg?: (progress: number | any) => void
+  ): Promise<UploadResult & { publicUrl: string }> {
+    let options: DirectUploadOptions;
+    if (fileOrOptions instanceof File) {
+      options = {
+        file: fileOrOptions,
+        folder: folderArg || 'public-website/hero',
+        onProgress: onProgressArg as any,
+      };
+    } else {
+      options = fileOrOptions;
+    }
+
     let { file, folder, onProgress, signal, compressPhoto = true } = options;
 
     // 1. Validation
@@ -180,7 +196,7 @@ class FileUploadService {
 
       // Notify backend of completion to confirm entity association
       const permanentUrl = getFileContentUrl(presign.fileKey);
-      const metadata: UploadResult = {
+      const metadata: UploadResult & { publicUrl: string } = {
         fileKey: presign.fileKey,
         originalFileName: file.name,
         contentType: file.type,
@@ -189,6 +205,7 @@ class FileUploadService {
         uploadedAt: new Date().toISOString(),
         downloadUrl: permanentUrl,
         previewUrl: permanentUrl,
+        publicUrl: permanentUrl,
       };
 
       return metadata;
@@ -199,6 +216,17 @@ class FileUploadService {
       console.error('[FileUploadService] Upload failed:', err);
       throw err;
     }
+  }
+
+  /**
+   * General upload helper returning publicUrl
+   */
+  public async uploadFile(
+    file: File,
+    folder: StorageFolder = 'public-website/hero',
+    onProgress?: (event: UploadProgressEvent) => void
+  ): Promise<UploadResult & { publicUrl: string }> {
+    return this.uploadDirectToR2(file, folder, onProgress);
   }
 
   /**
@@ -230,18 +258,30 @@ class FileUploadService {
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable && onProgress) {
           const percentage = Math.min(100, Math.round((e.loaded / e.total) * 100));
-          onProgress({
+          const progressEvent: any = Object.assign(new Number(percentage), {
             loaded: e.loaded,
             total: e.total,
             percentage,
+            valueOf() {
+              return percentage;
+            },
           });
+          onProgress(progressEvent);
         }
       };
 
       xhr.onload = () => {
         if (xhr.status >= 200 && xhr.status < 300) {
           if (onProgress) {
-            onProgress({ loaded: file.size, total: file.size, percentage: 100 });
+            const progressEvent: any = Object.assign(new Number(100), {
+              loaded: file.size,
+              total: file.size,
+              percentage: 100,
+              valueOf() {
+                return 100;
+              },
+            });
+            onProgress(progressEvent);
           }
           resolve();
         } else {

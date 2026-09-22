@@ -5746,6 +5746,54 @@ class SchoolApiService {
     }
   }
 
+  async createLeadership(profile: Partial<PublicLeadershipProfile>): Promise<PublicLeadershipProfile> {
+    return this.createLeadershipProfile(profile);
+  }
+
+  async updateLeadership(id: string, updates: Partial<PublicLeadershipProfile>): Promise<PublicLeadershipProfile> {
+    return this.updateLeadershipProfile(id, updates);
+  }
+
+  async deleteLeadership(id: string): Promise<boolean> {
+    return this.deleteLeadershipProfile(id);
+  }
+
+  async createNotice(notice: Partial<Notice>): Promise<Notice> {
+    const created: Notice = {
+      id: notice.id || `nt-${Date.now()}`,
+      title: notice.title || '',
+      content: notice.content || (notice as any).description || '',
+      category: (notice.category as any) || 'GENERAL',
+      targetAudience: notice.targetAudience || 'ALL',
+      publishedDate: notice.publishedDate || new Date().toISOString().substring(0, 10),
+      publishedBy: notice.publishedBy || this.cache.currentUser?.name || 'Administration',
+      expiryDate: notice.expiryDate,
+      priority: notice.priority || 'NORMAL',
+      isUrgent: notice.isUrgent || notice.priority === 'URGENT' || false,
+      attachmentUrl: notice.attachmentUrl,
+      attachmentFileKey: notice.attachmentFileKey,
+      showOnHomepage: notice.showOnHomepage !== false,
+      showInTicker: notice.showInTicker !== false,
+      isActive: notice.isActive !== false,
+    };
+    if (!this.cache.notices) this.cache.notices = [];
+    this.cache.notices.unshift(created);
+    this.persist();
+    try {
+      const res = await fetch(getApiUrl('/api/notices'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(created),
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (e) {
+      console.warn('Failed to persist notice to server:', e);
+    }
+    return created;
+  }
+
   // --- Media Library ---
   async getMediaLibrary(): Promise<PublicMediaItem[]> {
     try {
@@ -5758,6 +5806,25 @@ class SchoolApiService {
       console.warn('[api] Failed to get media library:', err);
     }
     return [];
+  }
+
+  async getPublicMediaLibrary(): Promise<{ items: PublicMediaItem[]; totalSizeBytes: number }> {
+    const items = await this.getMediaLibrary();
+    const totalSizeBytes = items.reduce((acc, curr) => acc + (curr.fileSize || 0), 0);
+    return { items, totalSizeBytes };
+  }
+
+  async deleteMediaItem(fileKey: string): Promise<boolean> {
+    try {
+      const res = await fetch(getApiUrl('/api/files'), {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileKey }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 }
 
