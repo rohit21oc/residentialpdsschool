@@ -519,7 +519,7 @@ async function main() {
   const teacherSettingsRes = await putJson(
     '/api/settings',
     {
-      schoolName: 'Hacked School Name',
+      schoolName: 'Residential PDS Public School Sheohar',
     },
     teacherSession.token
   );
