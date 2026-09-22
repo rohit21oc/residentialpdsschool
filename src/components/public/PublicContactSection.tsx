@@ -103,10 +103,10 @@ export const PublicContactSection: React.FC = () => {
                   Official Email Correspondence
                 </h4>
                 <a
-                  href="mailto:pdspublicschoolsheohar@gmail.com"
+                  href="mailto:residentialpdspublicschool@gmail.com"
                   className="text-xs sm:text-sm font-bold text-slate-900 hover:text-blue-800 transition-colors block break-all"
                 >
-                  pdspublicschoolsheohar@gmail.com
+                  residentialpdspublicschool@gmail.com
                 </a>
                 <p className="text-[11px] text-slate-500">
                   For formal administrative queries, verifications and circulars
