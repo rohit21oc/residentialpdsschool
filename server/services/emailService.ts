@@ -23,886 +23,219 @@ export interface EmailDispatchResult {
   provider?: string;
   messageId?: string;
   error?: string;
-  diagnostic?: Record<string, any>;
   timestamp: string;
 }
 
-export type EmailProviderType =
-  | 'HTTPS_RESEND'
-  | 'HTTPS_BREVO'
-  | 'HTTPS_SENDGRID'
-  | 'HTTPS_POSTMARK'
-  | 'HTTPS_MAILGUN'
-  | 'SMTP_DIRECT'
-  | 'RENDER_FREE_SMTP_BLOCKED'
-  | 'UNCONFIGURED';
-
 class EmailService {
-  private smtpTransporter: Transporter | null = null;
-  private smtpConfigured = false;
-  private currentHost = 'smtp.gmail.com';
-  private currentPort = 587;
-  private currentUser: string | null = null;
-  private currentPass: string | null = null;
+  private transporter: Transporter | null = null;
+  private configured = false;
+  private host = 'smtp.gmail.com';
+  private port = 587;
+  private user: string | null = null;
 
   constructor() {
-    this.initSmtpTransporter();
-    this.logActiveConfiguration();
-  }
-
-  // --- ENVIRONMENT & RENDER DETECTION ---
-
-  /**
-   * Detects if the service is running within the Render hosting platform.
-   */
-  public isRenderEnvironment(): boolean {
-    return Boolean(
-      process.env.RENDER === 'true' ||
-      process.env.RENDER_SERVICE_ID ||
-      process.env.RENDER_INSTANCE_TYPE ||
-      process.env.RENDER_PLAN ||
-      process.env.RENDER_EXTERNAL_URL?.includes('onrender.com') ||
-      process.env.RENDER_EXTERNAL_HOSTNAME?.includes('onrender.com')
-    );
+    this.initGmailSmtp();
   }
 
   /**
-   * Detects whether the service is running on the Render Free plan where
-   * outbound SMTP ports (25, 465, 587, 2525) are strictly blocked by the firewall.
+   * Initializes the single Gmail SMTP transporter using STARTTLS on port 587.
+   * Strictly avoids port 465 and all other external providers.
    */
-  public isRenderFreePlan(): boolean {
-    const instanceType = (process.env.RENDER_INSTANCE_TYPE || '').toLowerCase().trim();
-    const plan = (process.env.RENDER_PLAN || '').toLowerCase().trim();
+  private initGmailSmtp() {
+    // 1. Resolve host - strictly Gmail SMTP
+    const rawHost = (process.env.SMTP_HOST || '').trim();
+    this.host = rawHost && rawHost.includes('.') && rawHost.toLowerCase() !== 'localhost'
+      ? rawHost
+      : 'smtp.gmail.com';
 
-    if (instanceType === 'free' || plan === 'free') {
-      return true;
+    // 2. Resolve port - strictly force 587 (never allow 465)
+    const rawPort = parseInt((process.env.SMTP_PORT || '587').trim(), 10);
+    if (rawPort === 465) {
+      console.warn('[EmailService] Port 465 is blocked on Render. Re-routing to standard submission port 587 with STARTTLS.');
+      this.port = 587;
+    } else if (!isNaN(rawPort) && rawPort > 0) {
+      this.port = rawPort;
+    } else {
+      this.port = 587;
     }
 
-    // Default heuristic for Render web services when no paid instance type is set
-    if (this.isRenderEnvironment() && (!instanceType || instanceType === 'free')) {
-      return true;
-    }
-
-    return false;
-  }
-
-  /**
-   * Identifies the primary active email provider based on configured environment variables.
-   * Priority is given to HTTPS transactional APIs to prevent SMTP blocking on cloud platforms like Render.
-   */
-  public getActiveProvider(): {
-    type: EmailProviderType;
-    name: string;
-    protocol: 'HTTPS' | 'SMTP' | 'NONE';
-    configured: boolean;
-  } {
-    // 1. Resend (HTTPS API over port 443)
-    if (this.getCleanEnv('RESEND_API_KEY')) {
-      return {
-        type: 'HTTPS_RESEND',
-        name: 'Resend (HTTPS API)',
-        protocol: 'HTTPS',
-        configured: true,
-      };
-    }
-
-    // 2. Brevo / Sendinblue (HTTPS API over port 443)
-    if (this.getCleanEnv('BREVO_API_KEY') || this.getCleanEnv('SENDINBLUE_API_KEY')) {
-      return {
-        type: 'HTTPS_BREVO',
-        name: 'Brevo / Sendinblue (HTTPS API)',
-        protocol: 'HTTPS',
-        configured: true,
-      };
-    }
-
-    // 3. SendGrid (HTTPS API over port 443)
-    if (this.getCleanEnv('SENDGRID_API_KEY')) {
-      return {
-        type: 'HTTPS_SENDGRID',
-        name: 'SendGrid (HTTPS API)',
-        protocol: 'HTTPS',
-        configured: true,
-      };
-    }
-
-    // 4. Postmark (HTTPS API over port 443)
-    if (this.getCleanEnv('POSTMARK_SERVER_TOKEN') || this.getCleanEnv('POSTMARK_API_KEY')) {
-      return {
-        type: 'HTTPS_POSTMARK',
-        name: 'Postmark (HTTPS API)',
-        protocol: 'HTTPS',
-        configured: true,
-      };
-    }
-
-    // 5. Mailgun (HTTPS API over port 443)
-    if (this.getCleanEnv('MAILGUN_API_KEY') && this.getCleanEnv('MAILGUN_DOMAIN')) {
-      return {
-        type: 'HTTPS_MAILGUN',
-        name: 'Mailgun (HTTPS API)',
-        protocol: 'HTTPS',
-        configured: true,
-      };
-    }
-
-    // 6. Direct SMTP (Only if credentials exist)
-    const hasSmtpCreds = Boolean(this.currentUser && this.currentPass);
-    if (hasSmtpCreds) {
-      if (this.isRenderFreePlan()) {
-        return {
-          type: 'RENDER_FREE_SMTP_BLOCKED',
-          name: 'Render Free Tier (Outbound SMTP Blocked)',
-          protocol: 'NONE',
-          configured: false,
-        };
-      }
-      return {
-        type: 'SMTP_DIRECT',
-        name: `SMTP (${this.currentHost}:${this.currentPort})`,
-        protocol: 'SMTP',
-        configured: true,
-      };
-    }
-
-    return {
-      type: 'UNCONFIGURED',
-      name: 'Unconfigured',
-      protocol: 'NONE',
-      configured: false,
-    };
-  }
-
-  private getCleanEnv(key: string): string | null {
-    const raw = (process.env[key] || '').trim();
-    if (
-      !raw ||
-      raw.startsWith('your_') ||
-      raw.startsWith('YOUR_') ||
-      raw.includes('change_me') ||
-      raw.includes('example') ||
-      raw === 'placeholder' ||
-      raw.startsWith('${') ||
-      raw.startsWith('<')
-    ) {
-      return null;
-    }
-    return raw;
-  }
-
-  private cleanCredential(val: string | undefined, type: 'user' | 'pass'): string | null {
-    if (!val) return null;
-    const raw = val.trim();
-    const upper = raw.toUpperCase();
-    if (
-      !raw ||
-      upper === 'SMTP_USER' ||
-      upper === 'GMAIL_USER' ||
-      upper === 'SMTP_PASS' ||
-      upper === 'GMAIL_APP_PASSWORD' ||
-      upper === 'YOUR_EMAIL' ||
-      upper === 'YOUR_APP_PASSWORD' ||
-      upper === 'UNDEFINED' ||
-      upper === 'NULL' ||
-      raw.startsWith('${') ||
-      raw.startsWith('<')
-    ) {
-      return null;
-    }
-    if (type === 'user') {
-      if (!raw.includes('@')) return null;
-      return raw.toLowerCase();
-    }
-    if (type === 'pass') {
-      return raw.replace(/\s+/g, '');
-    }
-    return raw;
-  }
-
-  private cleanHost(host: string | undefined): string {
-    const raw = (host || '').trim();
-    if (!raw || !raw.includes('.') || raw.toUpperCase() === 'LOCALHOST') {
-      return 'smtp.gmail.com';
-    }
-    return raw;
-  }
-
-  private cleanPort(port: string | undefined): number {
-    const raw = (port || '').trim();
-    const parsed = parseInt(raw, 10);
-    // Never force 465. Default to standard submission port 587 (STARTTLS).
-    if (!isNaN(parsed) && parsed > 0 && parsed <= 65535) {
-      return parsed;
-    }
-    return 587;
-  }
-
-  private initSmtpTransporter() {
-    const rawUser =
-      process.env.GMAIL_USER ||
+    // 3. Resolve credentials from backend environment variables only
+    const rawUser = (
       process.env.SMTP_USER ||
-      process.env.EMAIL_USER ||
-      process.env.MAIL_USERNAME ||
-      process.env.SENDER_EMAIL;
-    const rawPass =
-      process.env.GMAIL_APP_PASSWORD ||
+      process.env.GMAIL_USER ||
+      ''
+    ).trim();
+
+    const rawPass = (
       process.env.SMTP_PASS ||
-      process.env.SMTP_PASSWORD ||
-      process.env.EMAIL_PASS ||
-      process.env.EMAIL_PASSWORD ||
-      process.env.MAIL_PASSWORD;
-    const rawHost = process.env.SMTP_HOST || process.env.MAIL_HOST;
-    const rawPort = process.env.SMTP_PORT || process.env.MAIL_PORT;
+      process.env.GMAIL_APP_PASSWORD ||
+      ''
+    ).trim().replace(/\s+/g, '');
 
-    this.currentUser = this.cleanCredential(rawUser, 'user');
-    this.currentPass = this.cleanCredential(rawPass, 'pass');
-    this.currentHost = this.cleanHost(rawHost);
-    this.currentPort = this.cleanPort(rawPort);
+    // Validate credentials
+    if (rawUser && rawUser.includes('@') && rawPass) {
+      this.user = rawUser.toLowerCase();
 
-    // If running on Render Free plan, outbound SMTP connections are blocked by the platform
-    if (this.isRenderFreePlan()) {
-      this.smtpTransporter = null;
-      this.smtpConfigured = false;
-      return;
-    }
-
-    if (this.currentUser && this.currentPass) {
-      const isSsl = this.currentPort === 465;
       try {
-        this.smtpTransporter = nodemailer.createTransport({
-          host: this.currentHost,
-          port: this.currentPort,
-          secure: isSsl,
-          requireTLS: !isSsl,
+        this.transporter = nodemailer.createTransport({
+          host: this.host,
+          port: this.port,
+          secure: false, // Port 587 uses STARTTLS (secure must be false)
+          requireTLS: true, // Enforce TLS upgrade
           auth: {
-            user: this.currentUser,
-            pass: this.currentPass,
+            user: this.user,
+            pass: rawPass,
           },
-          connectionTimeout: 5000,
-          greetingTimeout: 5000,
-          socketTimeout: 8000,
           tls: {
             rejectUnauthorized: false,
             minVersion: 'TLSv1.2',
           },
-        } as any);
-        this.smtpConfigured = true;
+          connectionTimeout: 10000,
+          greetingTimeout: 10000,
+          socketTimeout: 15000,
+        });
+
+        this.configured = true;
       } catch (err: any) {
-        console.warn(`[EmailService] Failed to initialize SMTP transporter: ${err?.message}`);
-        this.smtpTransporter = null;
-        this.smtpConfigured = false;
+        console.error('[EmailService] Failed to initialize Gmail SMTP transporter:', this.sanitizeError(err));
+        this.transporter = null;
+        this.configured = false;
       }
     } else {
-      this.smtpTransporter = null;
-      this.smtpConfigured = false;
+      this.transporter = null;
+      this.configured = false;
     }
+
+    // Safe startup logging as required
+    console.log('[EmailService] Provider: Gmail SMTP');
+    console.log(`[EmailService] Host: ${this.host}`);
+    console.log(`[EmailService] Port: ${this.port}`);
+    console.log('[EmailService] TLS: STARTTLS');
   }
 
-  private logActiveConfiguration() {
-    const active = this.getActiveProvider();
-    const isRender = this.isRenderEnvironment();
-    const isFree = this.isRenderFreePlan();
-
-    console.log(
-      `[EmailService] Initialization: Provider = ${active.name} | Protocol = ${active.protocol} | Render Environment = ${isRender} | Render Free Plan = ${isFree}`
-    );
-
-    if (isFree && active.type === 'RENDER_FREE_SMTP_BLOCKED') {
-      console.warn(
-        `[EmailService] [RENDER FREE TIER NOTICE] Outbound SMTP ports (25, 465, 587, 2525) are blocked on Render Free instances. To enable email delivery, add RESEND_API_KEY, BREVO_API_KEY, or SENDGRID_API_KEY to your Render environment variables.`
-      );
-    }
-  }
-
-  private sanitizeError(err: any): { message: string; code?: string; type: string } {
-    if (!err) {
-      return { message: 'Unknown email dispatch error', type: 'UNKNOWN_ERROR' };
-    }
+  /**
+   * Sanitizes error messages so credentials, passwords, and tokens are never logged.
+   */
+  private sanitizeError(err: any): string {
+    if (!err) return 'Unknown SMTP error';
     const msg = String(err.message || err || '');
-    const code = String(err.code || '');
-
-    // Never leak passwords, tokens, or private hashes
-    const sanitizedMsg = msg
+    return msg
       .replace(/[a-zA-Z0-9_-]{20,}/g, '***')
-      .replace(/(?:pass|password|key|token)=([^\s&]+)/gi, '$1=***');
-
-    if (code === 'ENETUNREACH' || /ENETUNREACH|EHOSTUNREACH/i.test(msg)) {
-      return {
-        message: 'Outbound network route unreachable (port blocked by hosting platform or firewall)',
-        code: 'ENETUNREACH',
-        type: 'NETWORK_PORT_BLOCKED',
-      };
-    }
-    if (code === 'ETIMEDOUT' || /timeout|ETIMEDOUT/i.test(msg)) {
-      return {
-        message: 'Connection timed out',
-        code: 'ETIMEDOUT',
-        type: 'CONNECTION_TIMEOUT',
-      };
-    }
-    if (code === 'ECONNREFUSED') {
-      return {
-        message: 'Connection refused by remote host',
-        code: 'ECONNREFUSED',
-        type: 'CONNECTION_REFUSED',
-      };
-    }
-
-    return {
-      message: sanitizedMsg || 'Email delivery failed',
-      code: code || undefined,
-      type: 'PROVIDER_ERROR',
-    };
-  }
-
-  // --- HTTPS TRANSACTIONAL PROVIDERS ---
-
-  /**
-   * Resend HTTP API over HTTPS (port 443)
-   */
-  private async sendViaResend(options: EmailSendOptions, apiKey: string): Promise<EmailDispatchResult> {
-    const timestamp = new Date().toISOString();
-    const fromAddress =
-      process.env.EMAIL_FROM ||
-      (this.currentUser
-        ? `Residential PDS Public School <${this.currentUser}>`
-        : 'Residential PDS Public School <onboarding@resend.dev>');
-
-    try {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [options.to],
-          subject: options.subject,
-          html: options.html,
-          text: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
-        }),
-      });
-
-      const data = (await response.json().catch(() => null)) as any;
-
-      if (!response.ok) {
-        const errorDetail = data?.message || data?.error || `HTTP status ${response.status}`;
-        console.error('[EmailService] [RESEND API ERROR]', {
-          status: response.status,
-          error: errorDetail,
-        });
-        return {
-          success: false,
-          provider: 'HTTPS_RESEND',
-          error: errorDetail,
-          diagnostic: { status: response.status, data },
-          timestamp,
-        };
-      }
-
-      console.log(`[EmailService] [RESEND DISPATCH SUCCESS] Delivered to ${options.to} (ID: ${data?.id})`);
-      return {
-        success: true,
-        provider: 'HTTPS_RESEND',
-        messageId: data?.id,
-        timestamp,
-      };
-    } catch (err: any) {
-      const sanitized = this.sanitizeError(err);
-      console.error('[EmailService] [RESEND NETWORK EXCEPTION]', sanitized);
-      return {
-        success: false,
-        provider: 'HTTPS_RESEND',
-        error: sanitized.message,
-        diagnostic: sanitized,
-        timestamp,
-      };
-    }
+      .replace(/(?:pass|password|app_password|key|token)=([^\s&]+)/gi, '$1=***');
   }
 
   /**
-   * Brevo (Sendinblue) HTTP API over HTTPS (port 443)
+   * Sends an email via Gmail SMTP over port 587 STARTTLS.
    */
-  private async sendViaBrevo(options: EmailSendOptions, apiKey: string): Promise<EmailDispatchResult> {
+  public async sendEmail(options: EmailSendOptions): Promise<EmailDispatchResult> {
     const timestamp = new Date().toISOString();
-    const senderEmail =
+
+    if (!this.transporter || !this.configured || !this.user) {
+      console.error('[EmailService] SMTP error: Gmail SMTP credentials (GMAIL_USER / GMAIL_APP_PASSWORD) are not configured.');
+      return {
+        success: false,
+        provider: 'Gmail SMTP',
+        error: 'Unable to send the email. Please try again later.',
+        timestamp,
+      };
+    }
+
+    console.log('[EmailService] Sending email...');
+
+    const rawFrom = (
       process.env.EMAIL_FROM ||
-      this.currentUser ||
-      'admin@residentialpdspublicschool.onrender.com';
+      this.user ||
+      'rohit21oc@gmail.com'
+    ).trim();
+
+    const fromAddress = rawFrom.includes('<')
+      ? rawFrom
+      : `RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR <${rawFrom}>`;
 
     try {
-      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'api-key': apiKey,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          sender: {
-            name: 'RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR',
-            email: senderEmail.includes('<')
-              ? senderEmail.split('<')[1].replace('>', '').trim()
-              : senderEmail,
-          },
-          to: [{ email: options.to }],
-          subject: options.subject,
-          htmlContent: options.html,
-          textContent: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
-        }),
+      const info = await this.transporter.sendMail({
+        from: fromAddress,
+        to: options.to,
+        subject: options.subject,
+        html: options.html,
+        text: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
       });
 
-      const data = (await response.json().catch(() => null)) as any;
+      console.log('[EmailService] Email sent successfully');
 
-      if (!response.ok) {
-        const errorDetail = data?.message || `HTTP status ${response.status}`;
-        console.error('[EmailService] [BREVO API ERROR]', {
-          status: response.status,
-          error: errorDetail,
-        });
-        return {
-          success: false,
-          provider: 'HTTPS_BREVO',
-          error: errorDetail,
-          diagnostic: { status: response.status, data },
-          timestamp,
-        };
-      }
-
-      console.log(`[EmailService] [BREVO DISPATCH SUCCESS] Delivered to ${options.to} (ID: ${data?.messageId})`);
       return {
         success: true,
-        provider: 'HTTPS_BREVO',
-        messageId: data?.messageId,
-        timestamp,
-      };
-    } catch (err: any) {
-      const sanitized = this.sanitizeError(err);
-      console.error('[EmailService] [BREVO NETWORK EXCEPTION]', sanitized);
-      return {
-        success: false,
-        provider: 'HTTPS_BREVO',
-        error: sanitized.message,
-        diagnostic: sanitized,
-        timestamp,
-      };
-    }
-  }
-
-  /**
-   * SendGrid HTTP API over HTTPS (port 443)
-   */
-  private async sendViaSendGrid(options: EmailSendOptions, apiKey: string): Promise<EmailDispatchResult> {
-    const timestamp = new Date().toISOString();
-    const senderEmail =
-      process.env.EMAIL_FROM ||
-      this.currentUser ||
-      'admin@residentialpdspublicschool.onrender.com';
-
-    try {
-      const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          personalizations: [{ to: [{ email: options.to }] }],
-          from: {
-            email: senderEmail.includes('<')
-              ? senderEmail.split('<')[1].replace('>', '').trim()
-              : senderEmail,
-            name: 'RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR',
-          },
-          subject: options.subject,
-          content: [
-            {
-              type: 'text/html',
-              value: options.html,
-            },
-            {
-              type: 'text/plain',
-              value: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
-            },
-          ],
-        }),
-      });
-
-      if (!response.ok) {
-        const data = (await response.json().catch(() => null)) as any;
-        const errorDetail =
-          data?.errors?.[0]?.message || data?.message || `HTTP status ${response.status}`;
-        console.error('[EmailService] [SENDGRID API ERROR]', {
-          status: response.status,
-          error: errorDetail,
-        });
-        return {
-          success: false,
-          provider: 'HTTPS_SENDGRID',
-          error: errorDetail,
-          diagnostic: { status: response.status, data },
-          timestamp,
-        };
-      }
-
-      const messageId = response.headers.get('x-message-id') || undefined;
-      console.log(`[EmailService] [SENDGRID DISPATCH SUCCESS] Delivered to ${options.to}`);
-      return {
-        success: true,
-        provider: 'HTTPS_SENDGRID',
-        messageId,
-        timestamp,
-      };
-    } catch (err: any) {
-      const sanitized = this.sanitizeError(err);
-      console.error('[EmailService] [SENDGRID NETWORK EXCEPTION]', sanitized);
-      return {
-        success: false,
-        provider: 'HTTPS_SENDGRID',
-        error: sanitized.message,
-        diagnostic: sanitized,
-        timestamp,
-      };
-    }
-  }
-
-  /**
-   * Postmark HTTP API over HTTPS (port 443)
-   */
-  private async sendViaPostmark(options: EmailSendOptions, token: string): Promise<EmailDispatchResult> {
-    const timestamp = new Date().toISOString();
-    const fromAddress =
-      process.env.EMAIL_FROM ||
-      this.currentUser ||
-      'admin@residentialpdspublicschool.onrender.com';
-
-    try {
-      const response = await fetch('https://api.postmarkapp.com/email', {
-        method: 'POST',
-        headers: {
-          'X-Postmark-Server-Token': token,
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          From: fromAddress,
-          To: options.to,
-          Subject: options.subject,
-          HtmlBody: options.html,
-          TextBody: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
-        }),
-      });
-
-      const data = (await response.json().catch(() => null)) as any;
-
-      if (!response.ok || (data && data.ErrorCode !== 0)) {
-        const errorDetail = data?.Message || `HTTP status ${response.status}`;
-        console.error('[EmailService] [POSTMARK API ERROR]', {
-          status: response.status,
-          error: errorDetail,
-        });
-        return {
-          success: false,
-          provider: 'HTTPS_POSTMARK',
-          error: errorDetail,
-          diagnostic: { status: response.status, data },
-          timestamp,
-        };
-      }
-
-      console.log(`[EmailService] [POSTMARK DISPATCH SUCCESS] Delivered to ${options.to} (ID: ${data?.MessageID})`);
-      return {
-        success: true,
-        provider: 'HTTPS_POSTMARK',
-        messageId: data?.MessageID,
-        timestamp,
-      };
-    } catch (err: any) {
-      const sanitized = this.sanitizeError(err);
-      console.error('[EmailService] [POSTMARK NETWORK EXCEPTION]', sanitized);
-      return {
-        success: false,
-        provider: 'HTTPS_POSTMARK',
-        error: sanitized.message,
-        diagnostic: sanitized,
-        timestamp,
-      };
-    }
-  }
-
-  // --- SMTP DISPATCH (Unblocked networks only, NO forced 465, NO 465 retry loop) ---
-
-  private async sendViaSmtp(options: EmailSendOptions): Promise<EmailDispatchResult> {
-    const timestamp = new Date().toISOString();
-
-    if (!this.smtpTransporter || !this.currentUser || !this.currentPass) {
-      this.initSmtpTransporter();
-    }
-
-    if (!this.smtpTransporter || !this.currentUser || !this.currentPass) {
-      return {
-        success: false,
-        provider: 'SMTP_DIRECT',
-        error: 'SMTP credentials are not configured or transporter failed to initialize.',
-        timestamp,
-      };
-    }
-
-    const fromAddress =
-      process.env.EMAIL_FROM ||
-      `"RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR" <${this.currentUser}>`;
-
-    const mailPayload = {
-      from: fromAddress,
-      to: options.to,
-      subject: options.subject,
-      html: options.html,
-      text: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
-      headers: {
-        'X-Priority': '1',
-        'X-MSMail-Priority': 'High',
-        Importance: 'high',
-      },
-    };
-
-    try {
-      console.log(
-        `[EmailService] [SMTP SENDING] Dispatching to ${options.to} via ${this.currentHost}:${this.currentPort}...`
-      );
-      const info = await this.smtpTransporter.sendMail(mailPayload);
-      console.log(
-        `[EmailService] [SMTP SUCCESS] Delivered to ${options.to} via ${this.currentHost}:${this.currentPort} (Message ID: ${info.messageId})`
-      );
-      return {
-        success: true,
-        provider: 'SMTP_DIRECT',
+        provider: 'Gmail SMTP',
         messageId: info.messageId,
         timestamp,
       };
     } catch (err: any) {
-      const sanitized = this.sanitizeError(err);
-      console.error(
-        `[EmailService] [SMTP ERROR] Failed to deliver email to ${options.to} via ${this.currentHost}:${this.currentPort}: ${sanitized.message}`,
-        {
-          code: sanitized.code,
-          type: sanitized.type,
-        }
-      );
+      console.error('[EmailService] SMTP error:', this.sanitizeError(err));
 
-      // Do NOT retry port 465 if connection fails or is blocked
       return {
         success: false,
-        provider: 'SMTP_DIRECT',
-        error: sanitized.message,
-        diagnostic: sanitized,
+        provider: 'Gmail SMTP',
+        error: 'Unable to send the email. Please try again later.',
         timestamp,
       };
     }
   }
 
-  // --- CORE SEND EMAIL DISPATCHER ---
-
-  public async sendEmail(options: EmailSendOptions): Promise<EmailDispatchResult> {
-    const timestamp = new Date().toISOString();
-
-    // 1. Resend
-    const resendKey = this.getCleanEnv('RESEND_API_KEY');
-    if (resendKey) {
-      return this.sendViaResend(options, resendKey);
-    }
-
-    // 2. Brevo (Sendinblue)
-    const brevoKey = this.getCleanEnv('BREVO_API_KEY') || this.getCleanEnv('SENDINBLUE_API_KEY');
-    if (brevoKey) {
-      return this.sendViaBrevo(options, brevoKey);
-    }
-
-    // 3. SendGrid
-    const sendGridKey = this.getCleanEnv('SENDGRID_API_KEY');
-    if (sendGridKey) {
-      return this.sendViaSendGrid(options, sendGridKey);
-    }
-
-    // 4. Postmark
-    const postmarkToken = this.getCleanEnv('POSTMARK_SERVER_TOKEN') || this.getCleanEnv('POSTMARK_API_KEY');
-    if (postmarkToken) {
-      return this.sendViaPostmark(options, postmarkToken);
-    }
-
-    // 5. Render Free Plan Check:
-    // If running on Render Free plan without an HTTPS API key, do NOT attempt direct SMTP
-    // (which triggers connect ENETUNREACH ...:465 / 587).
-    if (this.isRenderFreePlan()) {
-      console.error(
-        `[EmailService] [RENDER FREE SMTP BLOCKED] Cannot send email to ${options.to}: Outbound SMTP connections (ports 25, 465, 587, 2525) are blocked on Render Free instances. Add RESEND_API_KEY, BREVO_API_KEY, or SENDGRID_API_KEY in Render Environment variables to enable HTTPS delivery.`
-      );
-      return {
-        success: false,
-        provider: 'RENDER_FREE_SMTP_BLOCKED',
-        error:
-          'Outbound SMTP is blocked on the Render Free plan. Configure RESEND_API_KEY, BREVO_API_KEY, or SENDGRID_API_KEY in Render environment variables for HTTPS email delivery.',
-        diagnostic: {
-          renderEnvironment: true,
-          renderFreeTier: true,
-          outboundSmtpBlocked: true,
-          solution:
-            'Set RESEND_API_KEY, BREVO_API_KEY, or SENDGRID_API_KEY in Render environment variables.',
-        },
-        timestamp,
-      };
-    }
-
-    // 6. Direct SMTP (only on unblocked networks / paid plans)
-    if (this.currentUser && this.currentPass) {
-      return this.sendViaSmtp(options);
-    }
-
-    // 7. Unconfigured
-    console.error(
-      `[EmailService] [UNCONFIGURED] Cannot send email to ${options.to}: No HTTPS email provider (RESEND_API_KEY, BREVO_API_KEY, SENDGRID_API_KEY) or SMTP credentials configured.`
-    );
-    return {
-      success: false,
-      provider: 'UNCONFIGURED',
-      error: 'No email service credentials configured on the server.',
-      timestamp,
-    };
-  }
-
-  // --- DIAGNOSTICS & AUDIT ---
-
+  /**
+   * Status check for diagnostic endpoints
+   */
   public getStatus() {
-    const active = this.getActiveProvider();
     return {
-      configured: active.configured,
-      provider: active.name,
-      protocol: active.protocol,
-      renderEnvironment: this.isRenderEnvironment(),
-      renderFreePlan: this.isRenderFreePlan(),
-      outboundSmtpBlockedOnPlan: this.isRenderFreePlan(),
-      sender: process.env.EMAIL_FROM || this.currentUser || 'no-reply@residentialpdspublicschool.onrender.com',
-      smtpHost: this.currentHost,
-      smtpPort: this.currentPort,
+      configured: this.configured,
+      provider: 'Gmail SMTP',
+      host: this.host,
+      port: this.port,
+      tls: 'STARTTLS',
+      sender: process.env.EMAIL_FROM || this.user || 'rohit21oc@gmail.com',
     };
   }
 
+  /**
+   * Diagnostic environment audit
+   */
   public getEnvironmentAudit() {
-    const inspectVar = (key: string) => {
-      const val = process.env[key];
-      if (!val) {
-        return { set: false, length: 0, status: 'NOT_SET' };
-      }
-      const trimmed = val.trim();
-      const isPlaceholder =
-        trimmed.startsWith('your_') ||
-        trimmed.startsWith('YOUR_') ||
-        trimmed.includes('example.com') ||
-        trimmed.includes('change_me') ||
-        trimmed === 'placeholder';
-      return {
-        set: true,
-        length: trimmed.length,
-        status: isPlaceholder ? 'PLACEHOLDER' : 'CONFIGURED',
-        preview: `*** (${trimmed.length} chars)`,
-      };
-    };
-
     return {
-      activeProvider: this.getActiveProvider().name,
-      renderEnvironment: this.isRenderEnvironment(),
-      renderFreePlan: this.isRenderFreePlan(),
-      outboundSmtpBlocked: this.isRenderFreePlan(),
-      RESEND_API_KEY: inspectVar('RESEND_API_KEY'),
-      BREVO_API_KEY: inspectVar('BREVO_API_KEY'),
-      SENDGRID_API_KEY: inspectVar('SENDGRID_API_KEY'),
-      POSTMARK_SERVER_TOKEN: inspectVar('POSTMARK_SERVER_TOKEN'),
-      GMAIL_USER: inspectVar('GMAIL_USER'),
-      GMAIL_APP_PASSWORD: inspectVar('GMAIL_APP_PASSWORD'),
-      SMTP_HOST: inspectVar('SMTP_HOST'),
-      SMTP_PORT: inspectVar('SMTP_PORT'),
-      EMAIL_FROM: inspectVar('EMAIL_FROM'),
+      provider: 'Gmail SMTP',
+      host: this.host,
+      port: this.port,
+      tls: 'STARTTLS',
+      configured: this.configured,
+      sender: process.env.EMAIL_FROM || this.user || 'rohit21oc@gmail.com',
+      timestamp: new Date().toISOString(),
     };
   }
 
-  public async verifyActiveTransporter(): Promise<{
-    success: boolean;
-    config: {
-      provider: string;
-      protocol: string;
-      renderEnvironment: boolean;
-      renderFreePlan: boolean;
-      outboundSmtpBlocked: boolean;
-    };
-    error?: {
-      type: string;
-      message: string;
-    };
-    elapsedMs: number;
-  }> {
-    const start = Date.now();
-    const active = this.getActiveProvider();
+  /**
+   * Verifies the SMTP transporter connection
+   */
+  public async verifyActiveTransporter(): Promise<{ success: boolean; config: any; error?: string }> {
+    const config = this.getStatus();
+    if (!this.transporter || !this.configured) {
+      return {
+        success: false,
+        config,
+        error: 'Gmail SMTP transporter is not configured.',
+      };
+    }
 
-    const config = {
-      provider: active.name,
-      protocol: active.protocol,
-      renderEnvironment: this.isRenderEnvironment(),
-      renderFreePlan: this.isRenderFreePlan(),
-      outboundSmtpBlocked: this.isRenderFreePlan(),
-    };
-
-    if (active.protocol === 'HTTPS') {
+    try {
+      await this.transporter.verify();
       return {
         success: true,
         config,
-        elapsedMs: Date.now() - start,
       };
-    }
-
-    if (this.isRenderFreePlan()) {
+    } catch (err: any) {
       return {
         success: false,
         config,
-        error: {
-          type: 'RENDER_FREE_SMTP_BLOCKED',
-          message:
-            'Render Free plan blocks outbound SMTP connections. Please configure RESEND_API_KEY, BREVO_API_KEY, or SENDGRID_API_KEY in Render environment settings.',
-        },
-        elapsedMs: Date.now() - start,
+        error: this.sanitizeError(err),
       };
     }
-
-    if (this.smtpTransporter && this.currentUser && this.currentPass) {
-      try {
-        await this.smtpTransporter.verify();
-        return {
-          success: true,
-          config,
-          elapsedMs: Date.now() - start,
-        };
-      } catch (err: any) {
-        const sanitized = this.sanitizeError(err);
-        return {
-          success: false,
-          config,
-          error: {
-            type: sanitized.type,
-            message: sanitized.message,
-          },
-          elapsedMs: Date.now() - start,
-        };
-      }
-    }
-
-    return {
-      success: false,
-      config,
-      error: {
-        type: 'MISSING_CREDENTIALS',
-        message: 'No transactional HTTPS API key or SMTP credentials configured.',
-      },
-      elapsedMs: Date.now() - start,
-    };
   }
 
   // ==========================================

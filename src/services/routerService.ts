@@ -273,8 +273,27 @@ export function parseCurrentRoute(): ParsedRoute {
     };
   }
 
-  // 4. Landing Website route
-  if (normalizedPath === '/' || normalizedPath === '/home' || normalizedPath === '/website') {
+  // 4. Landing Website routes (Public pages)
+  const publicWebsitePaths = [
+    '/',
+    '/home',
+    '/website',
+    '/about',
+    '/about-us',
+    '/academics',
+    '/admissions',
+    '/admission',
+    '/facilities',
+    '/gallery',
+    '/campus',
+    '/notices',
+    '/contact',
+    '/contact-us',
+    '/enquiry',
+    '/mandatory-disclosure',
+  ];
+
+  if (publicWebsitePaths.includes(normalizedPath)) {
     return {
       pathname,
       search,
@@ -282,7 +301,7 @@ export function parseCurrentRoute(): ParsedRoute {
       queryParams,
       type: 'public',
       view: 'website',
-      module: 'dashboard',
+      module: normalizedPath.replace('/', '') || 'home',
     };
   }
 

@@ -1,0 +1,159 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Image as ImageIcon,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Calendar,
+  Layers,
+} from 'lucide-react';
+import { PublicGalleryItem } from '../../types';
+import { api } from '../../services/api';
+
+export const PublicGallerySection: React.FC = () => {
+  const [gallery, setGallery] = useState<PublicGalleryItem[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    api.getGallery().then((data) => {
+      if (isMounted && Array.isArray(data) && data.length > 0) {
+        setGallery(data);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const categories = ['All', 'Campus', 'Labs', 'Sports', 'Events', 'Hostel'];
+
+  const filteredItems = useMemo(() => {
+    if (selectedCategory === 'All') return gallery;
+    return gallery.filter((item) => item.category === selectedCategory);
+  }, [gallery, selectedCategory]);
+
+  const activePhoto = activePhotoIndex !== null ? filteredItems[activePhotoIndex] : null;
+
+  const handleNextPhoto = () => {
+    if (activePhotoIndex !== null) {
+      setActivePhotoIndex((activePhotoIndex + 1) % filteredItems.length);
+    }
+  };
+
+  const handlePrevPhoto = () => {
+    if (activePhotoIndex !== null) {
+      setActivePhotoIndex((activePhotoIndex - 1 + filteredItems.length) % filteredItems.length);
+    }
+  };
+
+  return (
+    <section id="gallery" className="py-16 sm:py-24 bg-white border-b border-slate-200">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6">
+        {/* Header */}
+        <div className="text-center max-w-3xl mx-auto mb-12 space-y-3">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 text-purple-900 border border-purple-200 text-xs font-bold uppercase tracking-wider">
+            <ImageIcon className="w-3.5 h-3.5 text-purple-700" />
+            <span>Campus Moments & Life</span>
+          </div>
+          <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
+            Photo Gallery & Campus Memories
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+            A visual glimpse into our vibrant school life, academic laboratories, annual sports meets, national celebrations, and student achievements in Sheohar.
+          </p>
+
+          {/* Filter Categories */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 pt-3">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  selectedCategory === cat
+                    ? 'bg-blue-900 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Gallery Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          {filteredItems.map((item, idx) => (
+            <div
+              key={item.id}
+              onClick={() => setActivePhotoIndex(idx)}
+              className="group relative rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 aspect-4/3 cursor-pointer shadow-xs hover:shadow-lg transition-all duration-200"
+            >
+              <img
+                src={item.imageUrl}
+                alt={item.title}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col justify-end p-4 text-white">
+                <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
+                  {item.category}
+                </span>
+                <h4 className="text-xs sm:text-sm font-bold text-white line-clamp-1">{item.title}</h4>
+                {item.caption && (
+                  <p className="text-[11px] text-slate-300 line-clamp-1 mt-0.5">{item.caption}</p>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Lightbox Modal */}
+      {activePhoto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
+          <button
+            type="button"
+            onClick={() => setActivePhotoIndex(null)}
+            className="absolute top-4 right-4 z-50 w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePrevPhoto}
+            className="absolute left-4 top-1/2 -translate-y-1/2 z-50 w-11 h-11 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <ChevronLeft className="w-6 h-6" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleNextPhoto}
+            className="absolute right-4 top-1/2 -translate-y-1/2 z-50 w-11 h-11 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer transition-colors"
+          >
+            <ChevronRight className="w-6 h-6" />
+          </button>
+
+          <div className="max-w-4xl w-full max-h-[85vh] flex flex-col items-center">
+            <img
+              src={activePhoto.imageUrl}
+              alt={activePhoto.title}
+              className="max-h-[70vh] w-auto max-w-full rounded-xl object-contain shadow-2xl"
+            />
+            <div className="text-center mt-4 text-white space-y-1 max-w-xl">
+              <span className="text-xs font-bold text-amber-400 uppercase tracking-widest">
+                {activePhoto.category}
+              </span>
+              <h3 className="text-base sm:text-lg font-bold">{activePhoto.title}</h3>
+              {activePhoto.caption && <p className="text-xs text-slate-300">{activePhoto.caption}</p>}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};

@@ -1,0 +1,122 @@
+[
+  {
+    "id": "gal-1",
+    "title": "School Main Building & Campus Grounds",
+    "category": "Campus",
+    "image": "school/gallery/campus-main.jpg",
+    "description": "Front elevation of Residential PDS Public School Sheohar campus on Shahpur Road with landscaped greens.",
+    "displayOrder": 1,
+    "isActive": true,
+    "createdAt": "2026-08-15"
+  },
+  {
+    "id": "gal-2",
+    "title": "Interactive Smart Classroom in Session",
+    "category": "Classrooms",
+    "image": "school/gallery/smart-class-session.jpg",
+    "description": "Secondary students engaged in audio-visual interactive concept visualization on digital smart boards.",
+    "displayOrder": 2,
+    "isActive": true,
+    "createdAt": "2026-08-20"
+  },
+  {
+    "id": "gal-3",
+    "title": "Science Practical & Chemistry Experiments",
+    "category": "Campus",
+    "image": "school/gallery/science-practical.jpg",
+    "description": "High school students conducting titration and scientific observations in the Composite Science Laboratory.",
+    "displayOrder": 3,
+    "isActive": true,
+    "createdAt": "2026-08-22"
+  },
+  {
+    "id": "gal-4",
+    "title": "77th Independence Day Flag Hoisting & Parade",
+    "category": "Celebrations",
+    "image": "school/gallery/independence-day.jpg",
+    "description": "Ceremonial flag hoisting, NCC parade drill, and patriotic cultural presentations by students.",
+    "displayOrder": 4,
+    "isActive": true,
+    "createdAt": "2026-08-15"
+  },
+  {
+    "id": "gal-5",
+    "title": "Annual Inter-House Athletics & Sprint Races",
+    "category": "Sports",
+    "image": "school/gallery/sports-day.jpg",
+    "description": "Track athletics, 100m sprint heats, and relay championships on the school sports grounds.",
+    "displayOrder": 5,
+    "isActive": true,
+    "createdAt": "2026-02-10"
+  },
+  {
+    "id": "gal-6",
+    "title": "Annual Function & Classical Dance Performance",
+    "category": "Cultural Activities",
+    "image": "school/gallery/annual-function.jpg",
+    "description": "Vibrant classical and folk dance presentation at the School Annual Day cultural gala.",
+    "displayOrder": 6,
+    "isActive": true,
+    "createdAt": "2026-01-28"
+  },
+  {
+    "id": "gal-7",
+    "title": "Computer Lab Coding & Digital Literacy Session",
+    "category": "Classrooms",
+    "image": "school/gallery/computer-lab-session.jpg",
+    "description": "Students practicing Python programming and digital productivity in the high-tech computer lab.",
+    "displayOrder": 7,
+    "isActive": true,
+    "createdAt": "2026-07-14"
+  },
+  {
+    "id": "gal-8",
+    "title": "Inter-School Science Exhibition & Working Models",
+    "category": "Events",
+    "image": "school/gallery/science-exhibition.jpg",
+    "description": "Young innovators presenting renewable energy models, robotics, and environmental science exhibits.",
+    "displayOrder": 8,
+    "isActive": true,
+    "createdAt": "2026-09-02"
+  },
+  {
+    "id": "gal-9",
+    "title": "Central Library Reading & Research Hour",
+    "category": "Infrastructure",
+    "image": "school/gallery/library-reading.jpg",
+    "description": "Quiet study and reference hours in the peaceful central school library.",
+    "displayOrder": 9,
+    "isActive": true,
+    "createdAt": "2026-06-18"
+  },
+  {
+    "id": "gal-10",
+    "title": "Inter-House Cricket Championship Trophy",
+    "category": "Sports",
+    "image": "school/gallery/cricket-tournament.jpg",
+    "description": "Winning team celebrating with the rolling championship trophy at the conclusion of house matches.",
+    "displayOrder": 10,
+    "isActive": true,
+    "createdAt": "2026-03-05"
+  },
+  {
+    "id": "gal-11",
+    "title": "National Republic Day March Past",
+    "category": "Celebrations",
+    "image": "school/gallery/republic-day.jpg",
+    "description": "March past squad saluting the tricolor amidst community leaders, parents, and faculty.",
+    "displayOrder": 11,
+    "isActive": true,
+    "createdAt": "2026-01-26"
+  },
+  {
+    "id": "gal-12",
+    "title": "Educational Field Trip & Ecological Study",
+    "category": "Events",
+    "image": "school/gallery/educational-trip.jpg",
+    "description": "Middle school students visiting regional biological parks and historical heritage sites.",
+    "displayOrder": 12,
+    "isActive": true,
+    "createdAt": "2026-02-24"
+  }
+]

@@ -164,6 +164,20 @@ let transportRoutes = [...initialRoutes];
 let notices = [...initialNotices];
 let studyMaterials: StudyMaterial[] = [...initialStudyMaterials];
 let auditLogs: AuditLog[] = [...initialAuditLogs];
+let facilities: any[] = [];
+let gallery: any[] = [];
+let admissionEnquiries: any[] = [];
+
+// Initialize CMS & Public Website Storage
+persistentStorage.loadFacilities().then((data) => {
+  facilities = data;
+});
+persistentStorage.loadGallery().then((data) => {
+  gallery = data;
+});
+persistentStorage.loadAdmissionEnquiries().then((data) => {
+  admissionEnquiries = data;
+});
 
 // ==========================================
 // Central Live Data Synchronization (SSE + Polling Buffer)
@@ -2063,7 +2077,7 @@ async function startServer() {
     });
   });
 
-  // Auth: Email Service & Diagnostic Endpoint (HTTPS Transactional Provider + SMTP Audit)
+  // Auth: Email Service & Diagnostic Endpoint (Gmail SMTP Audit)
   const handleEmailDiagnostic = async (req: Request, res: Response) => {
     try {
       const envAudit = emailService.getEnvironmentAudit();
@@ -2081,10 +2095,9 @@ async function startServer() {
           html: `
             <div style="font-family: Arial, sans-serif; padding: 20px; color: #1e293b;">
               <h2 style="color: #1e3a8a;">Email Service Diagnostic Test</h2>
-              <p>This is a real diagnostic email dispatched from the production backend.</p>
+              <p>This is a real diagnostic email dispatched from the production backend via Gmail SMTP.</p>
               <p><strong>Recipient:</strong> ${targetTo}</p>
-              <p><strong>Active Provider:</strong> ${verification.config.provider} (${verification.config.protocol})</p>
-              <p><strong>Render Environment:</strong> ${verification.config.renderEnvironment} (Free: ${verification.config.renderFreePlan})</p>
+              <p><strong>Active Provider:</strong> ${verification.config.provider} (${verification.config.host}:${verification.config.port} ${verification.config.tls})</p>
               <p><strong>Timestamp:</strong> ${new Date().toISOString()}</p>
             </div>
           `,
@@ -2681,7 +2694,7 @@ async function startServer() {
       });
     }
 
-    const portalBaseUrl = process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000';
+    const portalBaseUrl = resolveProductionFrontendUrl(req);
     const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR';
 
     let emailDispatched = false;
@@ -4153,7 +4166,7 @@ async function startServer() {
       let emailError: string | undefined = undefined;
 
       if (hasEmail) {
-        const portalBaseUrl = process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000';
+        const portalBaseUrl = resolveProductionFrontendUrl(req);
         const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR';
 
         try {
@@ -5776,6 +5789,177 @@ async function startServer() {
   // Audit Logs
   app.get('/api/audit-logs', (req: Request, res: Response) => {
     res.json(auditLogs);
+  });
+
+  // ==========================================
+  // Public Website CMS & Admissions REST API
+  // ==========================================
+
+  // --- Facilities ---
+  app.get('/api/facilities', (req: Request, res: Response) => {
+    res.json(facilities);
+  });
+
+  app.post('/api/facilities', (req: Request, res: Response) => {
+    const newFacility = {
+      ...req.body,
+      id: req.body.id || `fac-${Date.now()}`,
+      displayOrder: req.body.displayOrder || facilities.length + 1,
+      isActive: req.body.isActive !== false,
+    };
+    facilities.push(newFacility);
+    persistentStorage.saveFacilitiesToDisk(facilities);
+    res.status(201).json(newFacility);
+  });
+
+  app.put('/api/facilities/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = facilities.findIndex((f) => f.id === id);
+    if (idx !== -1) {
+      facilities[idx] = { ...facilities[idx], ...req.body };
+      persistentStorage.saveFacilitiesToDisk(facilities);
+      return res.json(facilities[idx]);
+    }
+    res.status(404).json({ error: 'Facility not found' });
+  });
+
+  app.delete('/api/facilities/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    facilities = facilities.filter((f) => f.id !== id);
+    persistentStorage.saveFacilitiesToDisk(facilities);
+    res.json({ success: true });
+  });
+
+  // --- Gallery ---
+  app.get('/api/gallery', (req: Request, res: Response) => {
+    const { category } = req.query;
+    if (category && category !== 'All') {
+      return res.json(gallery.filter((g) => g.category === category));
+    }
+    res.json(gallery);
+  });
+
+  app.post('/api/gallery', (req: Request, res: Response) => {
+    const newItem = {
+      ...req.body,
+      id: req.body.id || `gal-${Date.now()}`,
+      displayOrder: req.body.displayOrder || gallery.length + 1,
+      isActive: req.body.isActive !== false,
+      createdAt: req.body.createdAt || new Date().toISOString().substring(0, 10),
+    };
+    gallery.push(newItem);
+    persistentStorage.saveGalleryToDisk(gallery);
+    res.status(201).json(newItem);
+  });
+
+  app.put('/api/gallery/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = gallery.findIndex((g) => g.id === id);
+    if (idx !== -1) {
+      gallery[idx] = { ...gallery[idx], ...req.body };
+      persistentStorage.saveGalleryToDisk(gallery);
+      return res.json(gallery[idx]);
+    }
+    res.status(404).json({ error: 'Gallery item not found' });
+  });
+
+  app.delete('/api/gallery/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    gallery = gallery.filter((g) => g.id !== id);
+    persistentStorage.saveGalleryToDisk(gallery);
+    res.json({ success: true });
+  });
+
+  // --- Admission Enquiries (Public & Portal) ---
+  app.post('/api/public/enquiry', (req: Request, res: Response) => {
+    const { parentName, studentName, mobile, email, classApplying, currentSchool, message } = req.body;
+    if (!parentName || !studentName || !mobile || !classApplying) {
+      return res.status(400).json({ error: 'Parent Name, Student Name, Mobile Number, and Class are required.' });
+    }
+
+    const cleanPhone = normalizePhone(mobile);
+    if (cleanPhone.length < 10) {
+      return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
+    }
+
+    const referenceNumber = `ENQ-6405-${Math.floor(1000 + Math.random() * 9000)}`;
+    const enquiry = {
+      id: `enq-${Date.now()}`,
+      referenceNumber,
+      parentName: parentName.trim(),
+      studentName: studentName.trim(),
+      mobile: cleanPhone,
+      email: email ? email.trim() : undefined,
+      classApplying: classApplying.trim(),
+      currentSchool: currentSchool ? currentSchool.trim() : undefined,
+      message: message ? message.trim() : undefined,
+      status: 'SUBMITTED',
+      submittedAt: new Date().toISOString(),
+    };
+
+    admissionEnquiries.unshift(enquiry);
+    persistentStorage.saveAdmissionEnquiriesToDisk(admissionEnquiries);
+
+    logAudit(
+      parentName,
+      'PARENT',
+      'ENQUIRY_SUBMITTED',
+      'AdmissionEnquiry',
+      referenceNumber,
+      `New admission enquiry for ${studentName} (${classApplying})`
+    );
+
+    broadcastRealtimeEvent('NOTICE', 'CREATE', enquiry, {
+      description: `New admission enquiry ${referenceNumber} submitted for ${studentName}`,
+    });
+
+    res.status(201).json({
+      success: true,
+      referenceNumber,
+      enquiry,
+      message: 'Thank you. Your admission enquiry has been submitted successfully. Our school team will contact you shortly.',
+    });
+  });
+
+  app.get('/api/public/enquiry/status', (req: Request, res: Response) => {
+    const { referenceNumber, mobile } = req.query;
+    if (!referenceNumber && !mobile) {
+      return res.status(400).json({ error: 'Please provide either referenceNumber or mobile.' });
+    }
+
+    const refClean = String(referenceNumber || '').trim().toUpperCase();
+    const phoneClean = normalizePhone(String(mobile || ''));
+
+    const matches = admissionEnquiries.filter((e) => {
+      if (refClean && e.referenceNumber.toUpperCase() === refClean) return true;
+      if (phoneClean && normalizePhone(e.mobile) === phoneClean) return true;
+      return false;
+    });
+
+    if (matches.length === 0) {
+      return res.status(404).json({ error: 'No admission enquiry found with the provided details.' });
+    }
+
+    res.json({ success: true, count: matches.length, enquiries: matches });
+  });
+
+  app.get('/api/enquiries', (req: Request, res: Response) => {
+    res.json(admissionEnquiries);
+  });
+
+  app.put('/api/enquiries/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = admissionEnquiries.findIndex((e) => e.id === id);
+    if (idx !== -1) {
+      admissionEnquiries[idx] = {
+        ...admissionEnquiries[idx],
+        ...req.body,
+        updatedAt: new Date().toISOString(),
+      };
+      persistentStorage.saveAdmissionEnquiriesToDisk(admissionEnquiries);
+      return res.json(admissionEnquiries[idx]);
+    }
+    res.status(404).json({ error: 'Enquiry not found' });
   });
 
   // ==========================================

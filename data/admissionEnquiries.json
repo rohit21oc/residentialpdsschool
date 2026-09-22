@@ -1,0 +1,32 @@
+[
+  {
+    "id": "enq-1",
+    "referenceNumber": "ENQ-6405-1001",
+    "parentName": "Manoj Kumar Mishra",
+    "studentName": "Ayush Mishra",
+    "mobile": "9876543210",
+    "email": "manoj.mishra.sheohar@gmail.com",
+    "classApplying": "Class 6",
+    "currentSchool": "St. Xavier Academy Sheohar",
+    "message": "Interested in hostel accommodation and CBSE board curriculum for the 2026-27 session.",
+    "status": "UNDER_REVIEW",
+    "submittedAt": "2026-09-18T10:30:00.000Z",
+    "updatedAt": "2026-09-19T09:15:00.000Z",
+    "notes": "Spoke to father; invited for campus orientation and verification."
+  },
+  {
+    "id": "enq-2",
+    "referenceNumber": "ENQ-6405-1002",
+    "parentName": "Suresh Chandra Gupta",
+    "studentName": "Pooja Gupta",
+    "mobile": "9812345678",
+    "email": "suresh.gupta@sheohar.in",
+    "classApplying": "Class 9",
+    "currentSchool": "Sheohar Central Public School",
+    "message": "Enquiring about science lab facilities and bus transport on Shahpur Road route.",
+    "status": "CONTACTED",
+    "submittedAt": "2026-09-19T14:45:00.000Z",
+    "updatedAt": "2026-09-20T11:20:00.000Z",
+    "notes": "Transport route confirmed; syllabus shared."
+  }
+]

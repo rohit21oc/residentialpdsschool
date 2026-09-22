@@ -1,0 +1,312 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  GraduationCap,
+  Sparkles,
+  Award,
+  LogIn,
+  Building,
+} from 'lucide-react';
+import { PublicHeroSlide } from '../../types';
+
+interface PublicHeroCarouselProps {
+  onOpenEnquiry: () => void;
+  onGoToResults: () => void;
+  onGoToLogin: () => void;
+  onExploreFacilities: () => void;
+}
+
+const defaultSlides: PublicHeroSlide[] = [
+  {
+    id: 'slide-1',
+    badge: 'CBSE Affiliation Code: 10030206405',
+    title: 'LEARN. LEAD. GROW.',
+    subtitle:
+      'Residential PDS Public School provides holistic English-medium education, blending rigorous CBSE curriculum, moral values, and state-of-the-art infrastructure in Sheohar, Bihar.',
+    imageUrl:
+      'https://images.unsplash.com/photo-1580582932707-520aed937b7b?w=1600&auto=format&fit=crop&q=85',
+    primaryCtaText: 'ADMISSION ENQUIRY',
+    primaryCtaAction: 'enquiry',
+    secondaryCtaText: 'EXPLORE SCHOOL',
+    secondaryCtaAction: 'facilities',
+  },
+  {
+    id: 'slide-2',
+    badge: 'Modern Laboratories & Smart Classrooms',
+    title: 'INSPIRING SCIENTIFIC TEMPER & DIGITAL SKILLS',
+    subtitle:
+      'Fully equipped Physics, Chemistry, Biology, and Computer Science laboratories designed to nurture inquisitive intellect and real-world problem-solving.',
+    imageUrl:
+      'https://images.unsplash.com/photo-1562774053-701939374585?w=1600&auto=format&fit=crop&q=85',
+    primaryCtaText: 'ADMISSION ENQUIRY',
+    primaryCtaAction: 'enquiry',
+    secondaryCtaText: 'EXPLORE SCHOOL',
+    secondaryCtaAction: 'facilities',
+  },
+  {
+    id: 'slide-3',
+    badge: '24x7 Safe & Caring Residential Campus',
+    title: 'WHOLESOME LIVING & HOMELIKE DISCIPLINE',
+    subtitle:
+      'Dedicated residential boarding with hygienic dining, round-the-clock pastoral mentorship, supervised evening study hours, and complete security.',
+    imageUrl:
+      'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?w=1600&auto=format&fit=crop&q=85',
+    primaryCtaText: 'ADMISSION ENQUIRY',
+    primaryCtaAction: 'enquiry',
+    secondaryCtaText: 'CHECK RESULTS',
+    secondaryCtaAction: 'results',
+  },
+  {
+    id: 'slide-4',
+    badge: 'Sports, Athletics & Character Building',
+    title: 'NURTURING RESILIENT CHAMPIONS ON & OFF THE FIELD',
+    subtitle:
+      'Expansive sports playground with coaching for athletics, football, cricket, badminton, and yoga, instilling discipline, endurance, and sportsmanship.',
+    imageUrl:
+      'https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=1600&auto=format&fit=crop&q=85',
+    primaryCtaText: 'ADMISSION ENQUIRY',
+    primaryCtaAction: 'enquiry',
+    secondaryCtaText: 'EXPLORE SCHOOL',
+    secondaryCtaAction: 'facilities',
+  },
+];
+
+export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
+  onOpenEnquiry,
+  onGoToResults,
+  onGoToLogin,
+  onExploreFacilities,
+}) => {
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const timerRef = useRef<any>(null);
+  const touchStartXRef = useRef<number | null>(null);
+
+  const slides = defaultSlides;
+
+  const nextSlide = () => {
+    setCurrentIndex((prev) => (prev + 1) % slides.length);
+  };
+
+  const prevSlide = () => {
+    setCurrentIndex((prev) => (prev - 1 + slides.length) % slides.length);
+  };
+
+  useEffect(() => {
+    if (!isPaused) {
+      timerRef.current = setInterval(() => {
+        nextSlide();
+      }, 5500);
+    }
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [isPaused, currentIndex]);
+
+  // Keyboard navigation support
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') prevSlide();
+      else if (e.key === 'ArrowRight') nextSlide();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  // Touch swipe support for mobile
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartXRef.current = e.touches[0].clientX;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null) return;
+    const touchEndX = e.changedTouches[0].clientX;
+    const diff = touchStartXRef.current - touchEndX;
+    if (Math.abs(diff) > 40) {
+      if (diff > 0) nextSlide();
+      else prevSlide();
+    }
+    touchStartXRef.current = null;
+  };
+
+  const handleAction = (action?: string) => {
+    if (action === 'enquiry') onOpenEnquiry();
+    else if (action === 'results') onGoToResults();
+    else if (action === 'login') onGoToLogin();
+    else if (action === 'facilities') onExploreFacilities();
+  };
+
+  const currentSlide = slides[currentIndex];
+
+  return (
+    <section
+      className="relative overflow-hidden bg-[#051437] text-white w-full select-none"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+      onFocus={() => setIsPaused(true)}
+      onBlur={() => setIsPaused(false)}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      aria-label="Campus Hero Showcase"
+    >
+      {/* Container maintaining clean aspect ratio: 16:7 on desktop, 16:8 on tablet, 4:4.5 on mobile */}
+      <div className="relative min-h-[520px] sm:min-h-[580px] md:min-h-[620px] lg:min-h-[660px] flex items-center">
+        {/* Crisp Photographic Slides with subtle directional gradient keeping the photo visible */}
+        {slides.map((slide, idx) => (
+          <div
+            key={slide.id}
+            className={`absolute inset-0 transition-opacity duration-700 ease-in-out ${
+              idx === currentIndex ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+            }`}
+          >
+            {/* The photo itself: high clarity, zero blur, natural saturation */}
+            <img
+              src={slide.imageUrl}
+              alt={slide.title}
+              className="w-full h-full object-cover object-center"
+              loading={idx === 0 ? 'eager' : 'lazy'}
+            />
+
+            {/* Directional gradient overlay: Left readable, Right 50-60% clear and pristine */}
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background:
+                  'linear-gradient(to right, rgba(5, 20, 55, 0.78) 0%, rgba(5, 20, 55, 0.52) 38%, rgba(5, 20, 55, 0.20) 70%, rgba(5, 20, 55, 0.05) 100%)',
+              }}
+            />
+
+            {/* Subtle bottom vignette to transition smoothly to next section */}
+            <div
+              className="absolute inset-x-0 bottom-0 h-28 pointer-events-none"
+              style={{
+                background:
+                  'linear-gradient(to top, rgba(5, 20, 55, 0.70) 0%, transparent 100%)',
+              }}
+            />
+          </div>
+        ))}
+
+        {/* Content Container (High contrast, elegant typography, text shadow) */}
+        <div className="relative z-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 w-full">
+          <div className="max-w-2xl lg:max-w-3xl space-y-4 sm:space-y-5 text-left">
+            {/* Small Gold Eyebrow */}
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#0B1F4B]/80 border border-[#D9A441]/50 backdrop-blur-xs shadow-sm">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#D9A441] animate-pulse" />
+              <span className="text-[#F3D27A] text-[11px] sm:text-xs font-bold tracking-wider uppercase font-sans">
+                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+              </span>
+            </div>
+
+            {/* Main Slide Heading with subtle text shadow */}
+            <h1
+              className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-extrabold tracking-tight text-white leading-[1.1] font-heading"
+              style={{
+                textShadow: '0 2px 10px rgba(0,0,0,0.35)',
+              }}
+            >
+              {currentSlide.title}
+            </h1>
+
+            {/* Subheading: high contrast readable text */}
+            <p
+              className="text-sm sm:text-base md:text-lg text-slate-100/95 leading-relaxed max-w-xl font-normal"
+              style={{
+                textShadow: '0 1px 6px rgba(0,0,0,0.3)',
+              }}
+            >
+              {currentSlide.subtitle}
+            </p>
+
+            {/* CTAs with hover translation and shadow */}
+            <div className="flex flex-wrap items-center gap-3 pt-3 sm:pt-4">
+              {/* Primary Button */}
+              <button
+                type="button"
+                onClick={() => handleAction(currentSlide.primaryCtaAction)}
+                className="px-6 py-3.5 rounded-xl bg-gradient-to-r from-[#123B8C] via-[#1D5FD1] to-[#123B8C] hover:from-[#1D5FD1] hover:to-[#123B8C] text-white text-xs sm:text-sm font-bold tracking-wide shadow-md shadow-blue-900/40 border border-[#1D5FD1]/50 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg flex items-center gap-2 cursor-pointer uppercase"
+              >
+                <Sparkles className="w-4 h-4 text-[#F3D27A]" />
+                <span>{currentSlide.primaryCtaText}</span>
+              </button>
+
+              {/* Secondary Button: Outline with white border */}
+              <button
+                type="button"
+                onClick={() => handleAction(currentSlide.secondaryCtaAction)}
+                className="px-6 py-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-bold tracking-wide border border-white/60 hover:border-white backdrop-blur-xs transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md flex items-center gap-2 cursor-pointer uppercase"
+              >
+                {currentSlide.secondaryCtaAction === 'results' ? (
+                  <Award className="w-4 h-4 text-[#F3D27A]" />
+                ) : (
+                  <Building className="w-4 h-4 text-white" />
+                )}
+                <span>{currentSlide.secondaryCtaText}</span>
+              </button>
+            </div>
+
+            {/* Key Trust Pillars */}
+            <div className="pt-6 sm:pt-8 grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 border-t border-white/15">
+              <div>
+                <div className="text-xl sm:text-2xl font-black text-[#F3D27A] font-heading">
+                  100%
+                </div>
+                <div className="text-[11px] text-slate-200 font-medium">CBSE Pass Benchmark</div>
+              </div>
+              <div>
+                <div className="text-xl sm:text-2xl font-black text-white font-heading">1000+</div>
+                <div className="text-[11px] text-slate-200 font-medium">Students Enrolled</div>
+              </div>
+              <div>
+                <div className="text-xl sm:text-2xl font-black text-[#F3D27A] font-heading">50+</div>
+                <div className="text-[11px] text-slate-200 font-medium">Qualified Educators</div>
+              </div>
+              <div>
+                <div className="text-xl sm:text-2xl font-black text-white font-heading">24×7</div>
+                <div className="text-[11px] text-slate-200 font-medium">Hostel Care & Safety</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Previous Slide Button */}
+        <button
+          type="button"
+          onClick={prevSlide}
+          aria-label="Previous Slide"
+          className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#0B1F4B]/70 hover:bg-[#0B1F4B] text-white flex items-center justify-center border border-white/20 backdrop-blur-xs transition-all duration-200 hover:scale-105 cursor-pointer shadow-md"
+        >
+          <ChevronLeft className="w-5 h-5 text-white" />
+        </button>
+
+        {/* Next Slide Button */}
+        <button
+          type="button"
+          onClick={nextSlide}
+          aria-label="Next Slide"
+          className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#0B1F4B]/70 hover:bg-[#0B1F4B] text-white flex items-center justify-center border border-white/20 backdrop-blur-xs transition-all duration-200 hover:scale-105 cursor-pointer shadow-md"
+        >
+          <ChevronRight className="w-5 h-5 text-white" />
+        </button>
+
+        {/* Slide Indicators (Dots) */}
+        <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2">
+          {slides.map((_, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => setCurrentIndex(idx)}
+              aria-label={`Go to slide ${idx + 1}`}
+              className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                idx === currentIndex
+                  ? 'w-8 bg-[#D9A441] shadow-xs'
+                  : 'w-2.5 bg-white/40 hover:bg-white/70'
+              }`}
+            />
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+};

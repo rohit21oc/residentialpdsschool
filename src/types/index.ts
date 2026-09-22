@@ -840,5 +840,73 @@ export interface StudyMaterial {
   category: 'STUDY_MATERIAL' | 'HOMEWORK' | 'SYLLABUS' | 'CIRCULAR';
 }
 
+export interface PublicFacility {
+  id: string;
+  title: string;
+  description: string;
+  iconName?: string;
+  image?: string;
+  imageUrl?: string;
+  features?: string[];
+  displayOrder?: number;
+  isActive?: boolean;
+  category?: string;
+  details?: string;
+}
+
+export interface PublicGalleryItem {
+  id: string;
+  title: string;
+  category:
+    | 'Campus'
+    | 'Classrooms'
+    | 'Events'
+    | 'Sports'
+    | 'Cultural Activities'
+    | 'Celebrations'
+    | 'Infrastructure'
+    | 'Students'
+    | 'Labs'
+    | 'Hostel'
+    | string;
+  image?: string;
+  imageUrl?: string;
+  description?: string;
+  caption?: string;
+  displayOrder?: number;
+  isActive?: boolean;
+  createdAt?: string;
+}
+
+export interface AdmissionEnquiry {
+  id: string;
+  referenceNumber: string;
+  parentName: string;
+  studentName: string;
+  mobile: string;
+  email?: string;
+  classApplying: string;
+  currentSchool?: string;
+  message?: string;
+  status: 'SUBMITTED' | 'UNDER_REVIEW' | 'CONTACTED' | 'ADMITTED' | 'CLOSED' | 'REVIEWED' | 'ACCEPTED' | string;
+  submittedAt: string;
+  updatedAt?: string;
+  notes?: string;
+}
+
+export interface PublicHeroSlide {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge?: string;
+  primaryCtaText: string;
+  primaryCtaAction: string;
+  secondaryCtaText: string;
+  secondaryCtaAction: string;
+  bgGradient?: string;
+  image?: string;
+  imageUrl?: string;
+}
+
 export * from './realtime';
 

@@ -65,6 +65,9 @@ import {
   RealtimeEvent,
   RealtimeEntityType,
   RealtimeAction,
+  PublicFacility,
+  PublicGalleryItem,
+  AdmissionEnquiry,
 } from '../types';
 import { getApiUrl } from './apiConfig';
 import { saveCustomPassword } from './authService';
@@ -5374,6 +5377,103 @@ class SchoolApiService {
     } catch (err: any) {
       return { success: false, error: err.message || 'Server connection error' };
     }
+  }
+
+  // ==========================================
+  // Public Website CMS & Admissions
+  // ==========================================
+
+  async getFacilities(): Promise<PublicFacility[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/facilities'));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) return data;
+      }
+    } catch (err) {
+      console.warn('[api] Failed to fetch facilities from server:', err);
+    }
+    return [];
+  }
+
+  async getGallery(category?: string): Promise<PublicGalleryItem[]> {
+    try {
+      const query = category && category !== 'All' ? `?category=${encodeURIComponent(category)}` : '';
+      const res = await fetch(getApiUrl(`/api/gallery${query}`));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) return data;
+      }
+    } catch (err) {
+      console.warn('[api] Failed to fetch gallery from server:', err);
+    }
+    return [];
+  }
+
+  async submitAdmissionEnquiry(data: Partial<AdmissionEnquiry>): Promise<{
+    success: boolean;
+    referenceNumber?: string;
+    enquiry?: AdmissionEnquiry;
+    message?: string;
+    error?: string;
+  }> {
+    try {
+      const res = await fetch(getApiUrl('/api/public/enquiry'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      const result = await res.json();
+      if (!res.ok) {
+        return { success: false, error: result.error || 'Failed to submit admission enquiry' };
+      }
+      return result;
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error while submitting enquiry' };
+    }
+  }
+
+  async checkAdmissionEnquiryStatus(params: {
+    referenceNumber?: string;
+    mobile?: string;
+  }): Promise<{ success: boolean; count?: number; enquiries?: AdmissionEnquiry[]; error?: string }> {
+    try {
+      const query = new URLSearchParams();
+      if (params.referenceNumber) query.append('referenceNumber', params.referenceNumber);
+      if (params.mobile) query.append('mobile', params.mobile);
+      const res = await fetch(getApiUrl(`/api/public/enquiry/status?${query.toString()}`));
+      const result = await res.json();
+      if (!res.ok) {
+        return { success: false, error: result.error || 'No matching admission enquiry found' };
+      }
+      return result;
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error while checking enquiry status' };
+    }
+  }
+
+  async getAdmissionEnquiries(): Promise<AdmissionEnquiry[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/enquiries'));
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      console.warn('[api] Failed to get enquiries:', err);
+    }
+    return [];
+  }
+
+  async updateAdmissionEnquiry(id: string, updates: Partial<AdmissionEnquiry>): Promise<AdmissionEnquiry> {
+    const res = await fetch(getApiUrl(`/api/enquiries/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) {
+      throw new Error('Failed to update enquiry status');
+    }
+    return await res.json();
   }
 }
 

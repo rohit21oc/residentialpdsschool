@@ -1,5 +1,58 @@
 @import "tailwindcss";
 
+@layer base {
+  :root {
+    --primary: #0B1F4B;
+    --primary-dark: #051437;
+    --primary-royal: #123B8C;
+    --primary-bright: #1D5FD1;
+    --accent-gold: #D9A441;
+    --accent-gold-light: #F3D27A;
+    --surface: #FFFFFF;
+    --surface-soft: #F7F9FC;
+    --text-main: #101828;
+    --text-muted: #667085;
+    --border-color: #E4E7EC;
+    --success: #16803C;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    color: var(--text-main);
+    background-color: var(--surface-soft);
+  }
+
+  h1, h2, h3, h4, h5, h6, .font-heading {
+    font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+  }
+}
+
+/* Animations and Utilities */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 @media print {
   @page {
     size: A4 portrait;

@@ -1,0 +1,112 @@
+[
+  {
+    "id": "fac-1",
+    "title": "Smart Digital Classrooms",
+    "description": "Interactive smart boards, multimedia projectors, and digitally enabled pedagogical tools enhancing audio-visual conceptual learning.",
+    "iconName": "Laptop",
+    "image": "school/facilities/smart-classroom.jpg",
+    "displayOrder": 1,
+    "isActive": true,
+    "category": "Academic",
+    "details": "Every classroom is equipped with high-definition digital smart boards, ergonomic desks, adequate natural lighting, and audio-visual instructional technology aligned with modern curriculum standards."
+  },
+  {
+    "id": "fac-2",
+    "title": "Composite Science Laboratories",
+    "description": "Fully equipped Physics, Chemistry, and Biology laboratory setup facilitating hands-on experiential scientific experiments.",
+    "iconName": "FlaskConical",
+    "image": "school/facilities/science-lab.jpg",
+    "displayOrder": 2,
+    "isActive": true,
+    "category": "Academic",
+    "details": "State-of-the-art laboratory apparatus, chemical safety hoods, specimen collections, compound microscopes, and certified safety gear under expert faculty supervision."
+  },
+  {
+    "id": "fac-3",
+    "title": "High-Tech Computer Laboratory",
+    "description": "Modern networked workstation terminal lab with broadband connectivity, programming environments, and cyber safety filters.",
+    "iconName": "Monitor",
+    "image": "school/facilities/computer-lab.jpg",
+    "displayOrder": 3,
+    "isActive": true,
+    "category": "Technology",
+    "details": "Equipped with latest hardware workstations, coding and office software suites, dedicated UPS power backup, and structured computer science instruction from primary through senior secondary."
+  },
+  {
+    "id": "fac-4",
+    "title": "Central Resource Library",
+    "description": "Rich collection of academic reference books, fiction, competitive exam materials, journals, periodicals, and quiet reading spaces.",
+    "iconName": "BookOpen",
+    "image": "school/facilities/library.jpg",
+    "displayOrder": 4,
+    "isActive": true,
+    "category": "Academic",
+    "details": "Extensive catalog covering CBSE textbooks, encyclopedias, national newspapers, educational periodicals, and a calm, scholarly ambiance for independent research."
+  },
+  {
+    "id": "fac-5",
+    "title": "Playground & Sports Complex",
+    "description": "Spacious sports grounds for cricket, football, volleyball, badminton, athletics, yoga, and physical education drills.",
+    "iconName": "Dumbbell",
+    "image": "school/facilities/sports.jpg",
+    "displayOrder": 5,
+    "isActive": true,
+    "category": "Sports",
+    "details": "Dedicated sports coaches, standard running tracks, cricket pitches, badminton courts, and regular intramural and inter-school tournaments promoting physical fitness and sportsmanship."
+  },
+  {
+    "id": "fac-6",
+    "title": "24/7 CCTV & Campus Security",
+    "description": "Complete campus surveillance with perimeter security guards, visitor logging systems, and gated access controls.",
+    "iconName": "ShieldCheck",
+    "image": "school/facilities/security.jpg",
+    "displayOrder": 6,
+    "isActive": true,
+    "category": "Safety",
+    "details": "Over 64 high-definition CCTV cameras covering all corridors, gates, grounds, and entry points, monitored continuously to ensure a safe, disciplined campus environment."
+  },
+  {
+    "id": "fac-7",
+    "title": "Safe Transportation Fleet",
+    "description": "Dedicated school buses and vans serving Sheohar urban and rural routes with speed governors and trained staff.",
+    "iconName": "Bus",
+    "image": "school/facilities/transport.jpg",
+    "displayOrder": 7,
+    "isActive": true,
+    "category": "Logistics",
+    "details": "Regularly maintained transport vehicles operating on designated pickup and drop-off slabs across Sheohar, Shahpur Road, and adjoining villages with bus attendants and emergency first-aid."
+  },
+  {
+    "id": "fac-8",
+    "title": "Co-Curricular & Activity Rooms",
+    "description": "Creative studios for performing arts, music, dance, debates, fine arts, and skill development workshops.",
+    "iconName": "Sparkles",
+    "image": "school/facilities/activity.jpg",
+    "displayOrder": 8,
+    "isActive": true,
+    "category": "Arts",
+    "details": "Nurturing children's artistic and expressive talents with musical instruments, stage platforms, painting easels, and cultural club sessions."
+  },
+  {
+    "id": "fac-9",
+    "title": "Purified RO Water & Hygienic Sanitation",
+    "description": "Multi-stage Reverse Osmosis drinking water plants with continuous testing, and spotless, sanitized restrooms.",
+    "iconName": "Droplet",
+    "image": "school/facilities/sanitation.jpg",
+    "displayOrder": 9,
+    "isActive": true,
+    "category": "Health",
+    "details": "Clean drinking water dispensaries on every floor, modern washrooms with segregated facilities, and strict daily sanitization protocols."
+  },
+  {
+    "id": "fac-10",
+    "title": "Residential Hostel Facilities",
+    "description": "Comfortable on-campus residential boarding with hygienic mess dining, study hours, and pastoral supervision.",
+    "iconName": "Home",
+    "image": "school/facilities/hostel.jpg",
+    "displayOrder": 10,
+    "isActive": true,
+    "category": "Residential",
+    "details": "Spacious dorm rooms, round-the-clock wardens, structured evening remedial tuition, wholesome vegetarian meals, and residential healthcare support."
+  }
+]
