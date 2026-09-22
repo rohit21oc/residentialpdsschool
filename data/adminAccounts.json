@@ -9,12 +9,8 @@
     "status": "ACTIVE",
     "createdAt": "2026-01-05T08:00:00.000Z",
     "lastLoginAt": "2026-09-21T12:26:50.365Z",
-    "passwordHash": "$2b$10$8YlG1I3V3oWZVQvWu8oSZO0NMnntqdE1r1UEAiN0ig7xPN9kFtGB6",
-    "failedLoginAttempts": 0,
-    "passwordResetToken": "2bc6437fa15e2e525caed77122823067b83131e19c4e8a5b0f276467e2520a43",
-    "passwordResetTokenHash": "2bc6437fa15e2e525caed77122823067b83131e19c4e8a5b0f276467e2520a43",
-    "passwordResetExpires": 1790004564075,
-    "passwordResetEmail": "rohit21oc@gmail.com"
+    "passwordHash": "$2b$10$tR/t6KAuvJ76VMGvx5iJbu30NI.3y7f2jKFMVNOvk4Y.0BB9TV786",
+    "failedLoginAttempts": 0
   },
   {
     "id": "admin-2",

@@ -529,10 +529,7 @@ export function findAuthEntityByEmail(email: string): AuthEntityMatch | null {
 
 export function findAuthEntityByResetToken(token: string): AuthEntityMatch | null {
   let cleanToken = String(token || '').trim();
-  try {
-    cleanToken = decodeURIComponent(cleanToken);
-  } catch {}
-  cleanToken = cleanToken.trim().replace(/^["']|["']$/g, '').replace(/\/+$/, '');
+  cleanToken = cleanToken.replace(/^["'<(\[]+|["'>)\]]+$/g, '').replace(/[.,;:]+$/, '').replace(/\/+$/, '').trim();
   if (!cleanToken) return null;
   const tokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
 
@@ -582,66 +579,34 @@ export function findAuthEntityByResetToken(token: string): AuthEntityMatch | nul
  * STRICT REQUIREMENTS:
  * 1. NEVER returns 'localhost', '127.0.0.1', or internal ports.
  * 2. NEVER returns the backend API URL (residentialpdsschool.onrender.com).
- * 3. Prioritizes FRONTEND_URL or APP_URL env vars if they point to the frontend.
- * 4. Accepts valid browser client origin (e.g. from frontendUrl body or origin/referer headers) if not the backend.
- * 5. Canonical production frontend is: https://residentialpdspublicschool.onrender.com
+ * 3. NEVER returns development URLs (e.g. .run.app) or old Render domains.
+ * 4. Generates the email link dynamically from the production frontend URL:
+ *    https://residentialpdspublicschool.onrender.com
  */
-export function resolveProductionFrontendUrl(req: Request): string {
-  const isLocalOrInternal = (val: string) => {
-    if (!val) return true;
-    const stripped = val.replace(/^https?:\/\//i, '');
-    return /localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(stripped);
-  };
+export function resolveProductionFrontendUrl(req?: Request): string {
+  const CANONICAL_PROD_URL = 'https://residentialpdspublicschool.onrender.com';
 
-  // Helper to check if a URL belongs to the backend service
-  const isBackendUrl = (val: string) => {
-    if (!val) return false;
-    return val.toLowerCase().includes('residentialpdsschool.onrender.com');
+  const isDisallowedUrl = (val: string) => {
+    if (!val) return true;
+    const lower = val.toLowerCase();
+    // Do NOT use: localhost, old Render domain, backend URL, development URL
+    if (/localhost|127\.0\.0\.1|0\.0\.0\.0|::1/i.test(lower)) return true;
+    if (lower.includes('.run.app') || lower.includes('googleusercontent.com')) return true;
+    if (lower.includes('residentialpdsschool.onrender.com')) return true; // backend URL
+    if (lower.includes('pradnya') || lower.includes('pds-school')) return true; // old domains
+    return false;
   };
 
   const cleanUrl = (u: string) => u.trim().replace(/\/+$/, '');
 
-  // 1. Explicit FRONTEND_URL environment variable (highest authority)
+  // 1. Explicit FRONTEND_URL or APP_URL environment variable (if explicitly configured and valid)
   const envFrontend = process.env.FRONTEND_URL || process.env.APP_URL;
-  if (envFrontend && envFrontend.startsWith('http') && !isLocalOrInternal(envFrontend) && !isBackendUrl(envFrontend)) {
+  if (envFrontend && envFrontend.startsWith('http') && !isDisallowedUrl(envFrontend)) {
     return cleanUrl(envFrontend);
   }
 
-  // 2. Client-provided frontend origin from browser (window.location.origin sent in body)
-  const clientFrontendUrl = typeof req.body?.frontendUrl === 'string' ? cleanUrl(req.body.frontendUrl) : '';
-  if (clientFrontendUrl && clientFrontendUrl.startsWith('http') && !isBackendUrl(clientFrontendUrl)) {
-    return clientFrontendUrl;
-  }
-
-  // 3. Request Origin header (from frontend browser requests)
-  const originHeader = typeof req.headers.origin === 'string' ? cleanUrl(req.headers.origin) : '';
-  if (originHeader && originHeader.startsWith('http') && !isBackendUrl(originHeader)) {
-    return originHeader;
-  }
-
-  // 4. Request Referer header (from frontend browser page)
-  const refererHeader = typeof req.headers.referer === 'string' ? cleanUrl(req.headers.referer) : '';
-  if (refererHeader && refererHeader.startsWith('http') && !isBackendUrl(refererHeader)) {
-    try {
-      const parsed = new URL(refererHeader);
-      const origin = cleanUrl(parsed.origin);
-      if (!isBackendUrl(origin)) {
-        return origin;
-      }
-    } catch {}
-  }
-
-  // 5. In Cloud Run or local development (if not on Render production)
-  const forwardedHost = (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim();
-  const forwardedProto = ((req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim()) || 'https';
-  if (forwardedHost && !isBackendUrl(forwardedHost) && !forwardedHost.includes('render.com')) {
-    return cleanUrl(`${forwardedProto}://${forwardedHost}`);
-  }
-
-  // 6. Canonical Production Deployed Frontend URL
-  // The frontend SPA is exclusively deployed at:
-  // https://residentialpdspublicschool.onrender.com
-  return 'https://residentialpdspublicschool.onrender.com';
+  // 2. Always default to the canonical production deployed frontend URL
+  return CANONICAL_PROD_URL;
 }
 
 export function findAuthEntityById(id: string, role: UserRole): AuthEntityMatch | null {
@@ -1091,7 +1056,8 @@ async function startServer() {
 
   // Auth: Login - Authenticates directly against integrated domain entities (Admin, TeacherStaff, Student, Parent)
   app.post('/api/auth/login', (req: Request, res: Response) => {
-    const { identifier, password, dob, loginType, rememberMe } = req.body;
+    const { password, dob, loginType, rememberMe } = req.body;
+    const identifier = req.body.identifier || req.body.username || req.body.email || '';
 
     if (!identifier) {
       return res.status(400).json({ success: false, error: 'Login identifier is required.' });
@@ -1741,7 +1707,7 @@ async function startServer() {
   const inFlightPasswordResets = new Set<string>();
 
   app.post('/api/auth/forgot-password', async (req: Request, res: Response) => {
-    const rawInput = (req.body.email || req.body.identifier || req.body.username || '').trim();
+    const rawInput = (req.body.email || req.body.identifier || req.body.username || req.body.emailOrUsername || '').trim();
     if (!rawInput) {
       return res.status(400).json({ success: false, error: 'Please enter your registered email address or account username.' });
     }
@@ -1898,10 +1864,10 @@ async function startServer() {
 
         console.log(`[Server] [PASSWORD RESET SUCCESS] Email successfully delivered to ${targetEmail} for user ${userName}`);
 
-        // Requirement 8: Return clear success response only after email is accepted by SMTP
+        // Return clear success response only after email is accepted by provider
         return res.json({
           success: true,
-          message: 'Password reset link sent to your registered email address. Please check your inbox.',
+          message: 'Password reset link sent to your registered email address.',
         });
       }
 
@@ -1916,10 +1882,11 @@ async function startServer() {
       else if (match.type === 'PARENT') persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
       else if (match.type === 'ADMIN') persistentStorage.saveAdminAccountsToDisk(adminAccounts);
 
-      // Requirement 9: Log the REAL server-side SMTP error for debugging
+      // Log the real server-side provider error for debugging
       console.error(
-        `[Server] [REAL SMTP ERROR] Failed to deliver password reset email to ${targetEmail} for user ${userName}:`,
+        `[Server] [EMAIL DELIVERY FAILURE] Failed to deliver password reset email to ${targetEmail} for user ${userName}:`,
         {
+          provider: emailRes.provider,
           error: emailRes.error,
           diagnostic: emailRes.diagnostic,
         }
@@ -1928,7 +1895,7 @@ async function startServer() {
       // Return informative user-friendly message
       return res.status(500).json({
         success: false,
-        error: emailRes.error || 'Unable to send the reset email. Please try again later.',
+        error: 'Unable to send the email. Please try again later.',
       });
     } finally {
       inFlightPasswordResets.delete(cleanInput);
@@ -2096,8 +2063,8 @@ async function startServer() {
     });
   });
 
-  // Auth: Production Gmail SMTP Diagnostic Endpoint
-  app.all('/api/auth/smtp-diagnostic', async (req: Request, res: Response) => {
+  // Auth: Email Service & Diagnostic Endpoint (HTTPS Transactional Provider + SMTP Audit)
+  const handleEmailDiagnostic = async (req: Request, res: Response) => {
     try {
       const envAudit = emailService.getEnvironmentAudit();
       const verification = await emailService.verifyActiveTransporter();
@@ -2106,18 +2073,18 @@ async function startServer() {
       const shouldSend = req.method === 'POST' || req.query.sendTest === 'true';
 
       if (shouldSend) {
-        const targetTo = String(req.body?.to || req.query.to || process.env.GMAIL_USER || 'rohit21oc@gmail.com').trim();
+        const targetTo = String(req.body?.to || req.query.to || process.env.GMAIL_USER || 'admin@residentialpdspublicschool.onrender.com').trim();
         const startSend = Date.now();
         const sendResult = await emailService.sendEmail({
           to: targetTo,
-          subject: 'Gmail SMTP Diagnostic Verification - Residential PDS Public School',
+          subject: 'Email Service Diagnostic Verification - Residential PDS Public School',
           html: `
             <div style="font-family: Arial, sans-serif; padding: 20px; color: #1e293b;">
-              <h2 style="color: #1e3a8a;">Gmail SMTP Diagnostic Test</h2>
+              <h2 style="color: #1e3a8a;">Email Service Diagnostic Test</h2>
               <p>This is a real diagnostic email dispatched from the production backend.</p>
               <p><strong>Recipient:</strong> ${targetTo}</p>
-              <p><strong>SMTP Host:</strong> ${verification.config.host}:${verification.config.port} (${verification.config.tlsMode})</p>
-              <p><strong>Auth Username:</strong> ${verification.config.authUsername}</p>
+              <p><strong>Active Provider:</strong> ${verification.config.provider} (${verification.config.protocol})</p>
+              <p><strong>Render Environment:</strong> ${verification.config.renderEnvironment} (Free: ${verification.config.renderFreePlan})</p>
               <p><strong>Timestamp:</strong> ${new Date().toISOString()}</p>
             </div>
           `,
@@ -2131,21 +2098,24 @@ async function startServer() {
 
       return res.json({
         success: verification.success && (testDispatch ? testDispatch.success : true),
-        status: verification.success ? 'GMAIL_SMTP_HEALTHY' : 'GMAIL_SMTP_ERROR',
+        status: verification.success ? 'EMAIL_SERVICE_HEALTHY' : 'EMAIL_SERVICE_ATTENTION',
         environmentAudit: envAudit,
         activeConfiguration: verification.config,
         verification,
         testDispatch,
       });
     } catch (err: any) {
-      console.error('[Server] [SMTP DIAGNOSTIC ERROR]', err);
+      console.error('[Server] [EMAIL DIAGNOSTIC ERROR]', err);
       return res.status(500).json({
         success: false,
         status: 'DIAGNOSTIC_FAILURE',
         error: err?.message || 'Diagnostic failed',
       });
     }
-  });
+  };
+
+  app.all('/api/auth/email-diagnostic', handleEmailDiagnostic);
+  app.all('/api/auth/smtp-diagnostic', handleEmailDiagnostic);
 
   // Auth: Change Password (for authenticated users)
   app.post('/api/auth/change-password', requireAuth, async (req: Request, res: Response) => {
@@ -2753,7 +2723,7 @@ async function startServer() {
         email: staffMember.email,
         employeeId: staffMember.employeeId,
         portalUserId: staffMember.employeeId,
-        error: emailError || 'Failed to send credentials email. Please verify SMTP settings.',
+        error: 'Unable to send the email. Please try again later.',
         message: 'Staff registered successfully, but the credential email could not be sent. Please retry sending the credentials from the staff profile.',
       });
     }

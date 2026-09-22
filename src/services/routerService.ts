@@ -25,33 +25,45 @@ const ROUTE_CHANGE_EVENT = 'pds:route_change';
 
 export function cleanTokenString(token: string): string {
   let clean = String(token || '').trim();
-  try {
-    clean = decodeURIComponent(clean);
-  } catch {}
-  return clean.replace(/^["'<(\[]+|["'>)\]]+$/g, '').replace(/[.,;:]+$/, '').replace(/\/+$/, '').trim();
+  // Strip outer quotes, angle brackets or trailing punctuation commonly added by email clients
+  clean = clean.replace(/^["'<(\[]+|["'>)\]]+$/g, '');
+  clean = clean.replace(/[.,;:]+$/, '');
+  clean = clean.replace(/\/+$/, '');
+  return clean.trim();
 }
 
 /**
  * Extracts password reset token from URL (query string, hash, or path)
+ * Works robustly when opening directly from an email client:
+ * - /reset-password?token=...
+ * - /reset-password#?token=...
+ * - /reset-password/...
  */
 export function extractResetTokenFromUrl(): string | null {
   if (typeof window === 'undefined') return null;
 
   try {
+    // 1. Standard search query params: ?token=...
     const searchParams = new URLSearchParams(window.location.search);
     const qToken = searchParams.get('token') || searchParams.get('resetToken');
     if (qToken && qToken.trim()) return cleanTokenString(qToken);
 
-    if (window.location.hash.includes('?')) {
-      const hashQuery = window.location.hash.substring(window.location.hash.indexOf('?'));
-      const hashParams = new URLSearchParams(hashQuery);
-      const hToken = hashParams.get('token') || hashParams.get('resetToken');
-      if (hToken && hToken.trim()) return cleanTokenString(hToken);
+    // 2. Hash fragment query params (if router used hash): #/reset-password?token=...
+    if (window.location.hash) {
+      const hash = window.location.hash;
+      const qIndex = hash.indexOf('?');
+      if (qIndex !== -1) {
+        const hashParams = new URLSearchParams(hash.substring(qIndex));
+        const hToken = hashParams.get('token') || hashParams.get('resetToken');
+        if (hToken && hToken.trim()) return cleanTokenString(hToken);
+      }
     }
 
-    const match = window.location.href.match(/[?&](?:token|resetToken)=([a-zA-Z0-9_-]+)/i);
+    // 3. Fallback regex match on full href
+    const match = window.location.href.match(/[?&](?:token|resetToken)=([^&#\s]+)/i);
     if (match && match[1]) return cleanTokenString(match[1]);
 
+    // 4. Path parameter: /reset-password/:token
     const pathParts = window.location.pathname.split('/').filter(Boolean);
     const rpIndex = pathParts.findIndex((p) => p.toLowerCase() === 'reset-password');
     if (rpIndex !== -1 && pathParts[rpIndex + 1]) {

@@ -651,7 +651,7 @@ class AuthService {
           message: '',
           error: data?.error || (res.status === 404
             ? 'No registered account found with these details.'
-            : 'Unable to send the reset email. Please try again later.'),
+            : 'Unable to send the email. Please try again later.'),
         };
       }
       return {

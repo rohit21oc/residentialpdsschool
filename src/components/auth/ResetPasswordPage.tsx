@@ -65,7 +65,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
         if (res.userName) setUserName(res.userName);
       } else {
         setIsTokenValid(false);
-        setValidationError(res.error || 'This password reset link is invalid or has expired. Please request a new reset link.');
+        setValidationError('This password reset link is invalid or has expired. Please request a new reset link.');
       }
     }
 
@@ -100,10 +100,10 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
       if (res.success) {
         setIsResetSuccess(true);
       } else {
-        setErrorMessage(res.error || 'This password reset link is invalid or has expired. Please request a new reset link.');
+        setErrorMessage('This password reset link is invalid or has expired. Please request a new reset link.');
       }
     } catch {
-      setErrorMessage('Unable to reset password. Please try again later.');
+      setErrorMessage('This password reset link is invalid or has expired. Please request a new reset link.');
     } finally {
       setIsSubmitting(false);
     }
@@ -172,9 +172,9 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
                 <button
                   type="button"
                   onClick={onGoToLogin}
-                  className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-bold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2"
+                  className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-bold text-sm transition-all shadow-lg shadow-blue-600/30 flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span>Go to Login ({countdown}s)</span>
+                  <span>Go to Login</span>
                 </button>
                 <p className="text-center text-xs text-slate-400">
                   Redirecting to Login in {countdown} second{countdown !== 1 ? 's' : ''}...
@@ -189,8 +189,8 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
               </div>
               <div>
                 <h2 className="text-lg font-bold text-white mb-1.5">Reset Link Expired or Invalid</h2>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  {validationError || 'This password reset link is invalid or has expired. Please request a new reset link.'}
+                <p className="text-sm text-slate-300 leading-relaxed font-medium">
+                  This password reset link is invalid or has expired. Please request a new reset link.
                 </p>
               </div>
 

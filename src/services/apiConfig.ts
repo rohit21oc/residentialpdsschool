@@ -63,18 +63,15 @@ export function isStaticFrontendHost(): boolean {
 export function getApiBaseUrl(): string {
   if (typeof window === 'undefined') return '';
 
-  // 1. Manually configured URL from user/admin saved in localStorage
-  const savedUrl = localStorage.getItem(BACKEND_URL_STORAGE_KEY);
-  if (savedUrl) {
-    return normalizeUrl(savedUrl);
+  // 1. Production Render Deployment Mapping:
+  // Frontend: https://residentialpdspublicschool.onrender.com
+  // Backend API: https://residentialpdsschool.onrender.com
+  const hostname = window.location.hostname.toLowerCase();
+  if (hostname.includes('residentialpdspublicschool.onrender.com') || hostname === 'residentialpdspublicschool.onrender.com') {
+    return 'https://residentialpdsschool.onrender.com';
   }
 
-  // 2. Global runtime variable injected by server or deployment script
-  if (window.__PDS_API_URL__) {
-    return normalizeUrl(window.__PDS_API_URL__);
-  }
-
-  // 3. Vite environment variables
+  // 2. Vite environment variables (e.g. VITE_API_URL set in deployment)
   const envUrl =
     (import.meta as any).env?.VITE_API_URL ||
     (import.meta as any).env?.VITE_API_BASE_URL ||
@@ -83,12 +80,15 @@ export function getApiBaseUrl(): string {
     return normalizeUrl(envUrl);
   }
 
-  // 4. Production Render Deployment Mapping:
-  // Frontend: https://residentialpdspublicschool.onrender.com
-  // Backend API: https://residentialpdsschool.onrender.com
-  const hostname = window.location.hostname.toLowerCase();
-  if (hostname.includes('residentialpdspublicschool.onrender.com')) {
-    return 'https://residentialpdsschool.onrender.com';
+  // 3. Manually configured URL from user/admin saved in localStorage
+  const savedUrl = localStorage.getItem(BACKEND_URL_STORAGE_KEY);
+  if (savedUrl) {
+    return normalizeUrl(savedUrl);
+  }
+
+  // 4. Global runtime variable injected by server or deployment script
+  if (window.__PDS_API_URL__) {
+    return normalizeUrl(window.__PDS_API_URL__);
   }
 
   // 5. If running on a static hosting platform and no backend URL was supplied,

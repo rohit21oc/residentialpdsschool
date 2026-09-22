@@ -234,20 +234,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
       const res = await authService.forgotPassword(cleanInput);
       if (res.success) {
         setForgotSuccess({
-          message: res.message || 'Password reset link sent to your registered email address.',
+          message: 'Password reset link sent to your registered email address.',
         });
         showToast(
           'Password reset link sent to your registered email address.',
-          'success',
-          'Please check your inbox and spam folder.'
+          'success'
         );
       } else {
-        const errorMsg = res.error || 'Unable to send the reset email. Please try again later.';
+        const errorMsg = res.error || 'Unable to send the email. Please try again later.';
         setForgotError(errorMsg);
         showToast(errorMsg, 'error');
       }
     } catch (err: any) {
-      const errorMsg = err?.message || 'Unable to send the reset email. Please check your network connection and try again.';
+      const errorMsg = 'Unable to send the email. Please try again later.';
       setForgotError(errorMsg);
       showToast(errorMsg, 'error');
     } finally {
@@ -782,9 +781,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     <div className="w-12 h-12 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto shadow-inner">
                       <CheckCircle2 className="w-6 h-6" />
                     </div>
-                    <h4 className="text-sm font-bold text-white">Reset Link Sent</h4>
+                    <h4 className="text-sm font-bold text-white">Password reset link sent to your registered email address.</h4>
                     <p className="text-xs text-emerald-200 leading-relaxed">
-                      A password reset link has been dispatched to your registered email address. Please check your inbox and spam folder.
+                      Please check your inbox and spam folder. The link is secure and valid for 15 minutes.
                     </p>
                     <p className="text-[11px] text-slate-400">
                       The link is secure and valid for 15 minutes.
