@@ -617,26 +617,30 @@ export function resolveProductionFrontendUrl(req?: Request): string {
   return CANONICAL_PROD_URL;
 }
 
-export function findAuthEntityById(id: string, role: UserRole): AuthEntityMatch | null {
-  if (role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN') {
-    const admin = adminAccounts.find((a) => a.id === id);
+export function findAuthEntityById(id: string, role?: UserRole | string): AuthEntityMatch | null {
+  if (!role || role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN') {
+    const admin = adminAccounts.find(
+      (a) => a.id === id || a.username.toLowerCase() === id.toLowerCase() || (a.email && a.email.toLowerCase() === id.toLowerCase())
+    );
     if (admin) return { type: 'ADMIN', entity: admin, role: admin.role };
   }
 
-  if (['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(role)) {
-    const st = staff.find((s) => s.id === id || s.employeeId === id);
+  if (!role || ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(role as any)) {
+    const st = staff.find(
+      (s) => s.id === id || s.employeeId.toLowerCase() === id.toLowerCase() || (s.email && s.email.toLowerCase() === id.toLowerCase())
+    );
     if (st) {
-      const r = (st.systemRole || role) as UserRole;
+      const r = (st.systemRole || role || 'TEACHER') as UserRole;
       return { type: 'STAFF', entity: st as any, role: r };
     }
   }
 
-  if (role === 'STUDENT') {
-    const s = students.find((st) => st.id === id || st.admissionNumber === id);
+  if (!role || role === 'STUDENT') {
+    const s = students.find((st) => st.id === id || st.admissionNumber.toLowerCase() === id.toLowerCase());
     if (s) return { type: 'STUDENT', entity: s as any, role: 'STUDENT' };
   }
 
-  if (role === 'PARENT') {
+  if (role === 'PARENT' || !role) {
     syncParentAccounts();
     const cleanId = normalizePhone(id);
     for (const p of parentAccounts.values()) {
@@ -3428,16 +3432,27 @@ async function startServer() {
     res.json(schoolSettings);
   });
 
-  app.put('/api/settings', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN']), async (req: Request, res: Response) => {
-    schoolSettings = { ...schoolSettings, ...req.body };
+  const handleUpdateSettings = async (req: Request, res: Response) => {
+    const { _id, ...cleanBody } = req.body || {};
+    schoolSettings = { ...schoolSettings, ...cleanBody, singleSchool: true };
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     if (mongoService.isConnected()) {
-      mongoService.saveSchoolSettings(schoolSettings).catch(() => {});
+      try {
+        await mongoService.saveSchoolSettings(schoolSettings);
+      } catch (err) {
+        console.warn('[server] Error syncing settings to MongoDB:', err);
+      }
     }
-    logAudit('Administrator', 'SUPER_ADMIN', 'SETTINGS_UPDATED', 'SchoolSettings', 'config', 'Updated school profile and academic configurations');
+    const currentUser = (req as any).currentUser;
+    const actorName = currentUser?.name || 'Administrator';
+    const actorRole = currentUser?.role || 'SUPER_ADMIN';
+    logAudit(actorName, actorRole, 'SETTINGS_UPDATED', 'SchoolSettings', 'config', 'Updated school profile and academic configurations');
     broadcastRealtimeEvent('SETTINGS', 'UPDATE', schoolSettings, { description: 'Updated school configurations' });
     res.json(schoolSettings);
-  });
+  };
+
+  app.put('/api/settings', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
+  app.patch('/api/settings', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
 
   // Academic Sessions
   app.get('/api/academic-sessions', (req: Request, res: Response) => {

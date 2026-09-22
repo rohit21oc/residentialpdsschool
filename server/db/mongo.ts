@@ -396,9 +396,10 @@ class MongoService {
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection('school_settings');
+      const { _id, ...cleanSettings } = (settings || {}) as any;
       await collection.updateOne(
         { singleSchool: true },
-        { $set: { ...settings, singleSchool: true } },
+        { $set: { ...cleanSettings, singleSchool: true } },
         { upsert: true }
       );
       return true;
