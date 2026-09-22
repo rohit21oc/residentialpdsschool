@@ -6062,23 +6062,40 @@ async function startServer() {
   });
 
   // --- Public Website Leadership Profiles ---
-  app.get('/api/public/leadership', (req: Request, res: Response) => {
+  const handleGetLeadership = (req: Request, res: Response) => {
     const showAll = req.query.all === 'true' || req.query.all === '1';
     if (showAll) {
-      return res.json(leadership.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)));
+      return res.json([...leadership].sort((a, b) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0)));
     }
     const active = leadership
-      .filter((l) => l.isActive !== false)
-      .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
+      .filter((l) => l.isActive !== false && l.active !== false)
+      .sort((a, b) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0));
     res.json(active);
-  });
+  };
 
-  app.post('/api/public/leadership', (req: Request, res: Response) => {
+  const handleGetLeadershipById = (req: Request, res: Response) => {
+    const { id } = req.params;
+    const member = leadership.find((l) => l.id === id);
+    if (!member) {
+      return res.status(404).json({ error: 'Management member not found' });
+    }
+    res.json(member);
+  };
+
+  app.get('/api/public/leadership', handleGetLeadership);
+  app.get('/api/public-website/leadership', handleGetLeadership);
+
+  app.get('/api/public/leadership/:id', handleGetLeadershipById);
+  app.get('/api/public-website/leadership/:id', handleGetLeadershipById);
+
+  app.post(['/api/public/leadership', '/api/public-website/leadership'], (req: Request, res: Response) => {
     const newProfile = {
       ...req.body,
       id: req.body.id || `lead-${Date.now()}`,
       displayOrder: Number(req.body.displayOrder) || leadership.length + 1,
-      isActive: req.body.isActive !== false,
+      isActive: req.body.isActive !== false && req.body.active !== false,
+      showOnWebsite: req.body.showOnWebsite !== false,
+      showProfile: req.body.showProfile !== false,
       createdAt: new Date().toISOString(),
     };
     leadership.push(newProfile);
@@ -6086,10 +6103,22 @@ async function startServer() {
     res.status(201).json(newProfile);
   });
 
-  app.put('/api/public/leadership/:id', (req: Request, res: Response) => {
+  app.put(['/api/public/leadership/:id', '/api/public-website/leadership/:id'], async (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = leadership.findIndex((l) => l.id === id);
     if (idx !== -1) {
+      const oldPhotoFileKey = leadership[idx].photoFileKey;
+      const newPhotoFileKey = req.body.photoFileKey;
+
+      // Photo replacement lifecycle: if photo was replaced, remove old photo from storage
+      if (newPhotoFileKey && oldPhotoFileKey && newPhotoFileKey !== oldPhotoFileKey) {
+        try {
+          await persistentStorage.deleteFile(oldPhotoFileKey.replace(/^\/+/, ''));
+        } catch (err) {
+          console.warn('Could not delete old leadership photo file during replacement:', err);
+        }
+      }
+
       leadership[idx] = {
         ...leadership[idx],
         ...req.body,
@@ -6101,7 +6130,7 @@ async function startServer() {
     res.status(404).json({ error: 'Leadership profile not found' });
   });
 
-  app.delete('/api/public/leadership/:id', async (req: Request, res: Response) => {
+  app.delete(['/api/public/leadership/:id', '/api/public-website/leadership/:id'], async (req: Request, res: Response) => {
     const { id } = req.params;
     const profile = leadership.find((l) => l.id === id);
     if (!profile) {

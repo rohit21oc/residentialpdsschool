@@ -132,6 +132,15 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
               <li>
                 <button
                   type="button"
+                  onClick={() => onNavigateSection('management')}
+                  className="hover:text-white transition-colors cursor-pointer text-amber-400 font-semibold"
+                >
+                  Our Management Team
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
                   onClick={() => onNavigateSection('academics')}
                   className="hover:text-white transition-colors cursor-pointer"
                 >

@@ -88,11 +88,11 @@ export const WebsiteDashboardTab: React.FC<WebsiteDashboardTabProps> = ({
     },
     {
       id: 'leadership',
-      label: 'Leadership Desk',
-      count: `${activeLeadership.length} Profiles`,
-      total: 'Chairman & Principal',
+      label: 'Management Team',
+      count: `${activeLeadership.length} Active`,
+      total: `${leadership.length} Members`,
       icon: Users,
-      color: 'bg-purple-500/10 text-purple-700 border-purple-200',
+      color: 'bg-blue-600/10 text-blue-800 border-blue-200',
       action: () => onNavigateTab('leadership'),
     },
     {
@@ -224,19 +224,19 @@ export const WebsiteDashboardTab: React.FC<WebsiteDashboardTabProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <button
-              onClick={() => onNavigateTab('hero')}
-              className="p-3.5 rounded-xl border border-slate-200 hover:border-amber-400 hover:bg-amber-50/40 text-left transition flex items-center justify-between group cursor-pointer"
+              onClick={() => onNavigateTab('leadership')}
+              className="p-3.5 rounded-xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/40 text-left transition flex items-center justify-between group cursor-pointer"
             >
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
-                  <Sparkles className="w-4 h-4" />
+                <div className="w-9 h-9 rounded-lg bg-blue-100 text-blue-900 flex items-center justify-center font-bold">
+                  <Users className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-slate-900 group-hover:text-amber-900">Add Hero Slide</h4>
-                  <p className="text-xs text-slate-500">Upload high-res banner or announcement</p>
+                  <h4 className="text-sm font-bold text-slate-900 group-hover:text-blue-900">Management Team</h4>
+                  <p className="text-xs text-slate-500">Add profiles, replace photos, or reorder members</p>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-600" />
+              <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600" />
             </button>
 
             <button
@@ -297,10 +297,10 @@ export const WebsiteDashboardTab: React.FC<WebsiteDashboardTabProps> = ({
             <div className="flex items-center gap-2 text-slate-700">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
-                <strong>Cloudflare R2 Object Storage:</strong> Connected & Serving via <code>/api/files/content</code>
+                <strong>Media Storage & CDN:</strong> Connected & Serving Public Media
               </span>
             </div>
-            <span className="text-slate-500 font-medium">Single-School Architecture</span>
+            <span className="text-slate-500 font-medium">Residential PDS Public School Sheohar</span>
           </div>
         </div>
 

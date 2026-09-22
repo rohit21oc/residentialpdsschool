@@ -200,6 +200,14 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => handleLinkClick('management')}
+                    className="w-full text-left px-4 py-2 text-xs font-bold text-[#123B8C] bg-blue-50/50 hover:bg-blue-50 transition-colors flex items-center justify-between"
+                  >
+                    <span>Our Management Team</span>
+                    <span className="text-[10px] bg-blue-100 text-[#123B8C] px-1.5 py-0.2 rounded font-bold">Profiles</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => handleLinkClick('leadership')}
                     className="w-full text-left px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-[#123B8C] transition-colors"
                   >
@@ -549,6 +557,13 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
                         className="w-full text-left py-1.5 hover:text-[#123B8C]"
                       >
                         About School
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLinkClick('management')}
+                        className="w-full text-left py-1.5 font-bold text-[#123B8C]"
+                      >
+                        Our Management Team
                       </button>
                       <button
                         type="button"

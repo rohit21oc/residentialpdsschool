@@ -280,12 +280,29 @@ export function parseCurrentRoute(): ParsedRoute {
   }
 
   // 4. Landing Website routes (Public pages)
+  if (normalizedPath.startsWith('/management') || normalizedPath.startsWith('/leadership')) {
+    const parts = normalizedPath.split('/').filter(Boolean);
+    const memberId = parts.length > 1 ? parts[1] : undefined;
+    return {
+      pathname,
+      search,
+      fullPath,
+      queryParams,
+      type: 'public',
+      view: 'website',
+      module: 'management',
+      subTab: memberId,
+    };
+  }
+
   const publicWebsitePaths = [
     '/',
     '/home',
     '/website',
     '/about',
     '/about-us',
+    '/management',
+    '/leadership',
     '/academics',
     '/admissions',
     '/admission',

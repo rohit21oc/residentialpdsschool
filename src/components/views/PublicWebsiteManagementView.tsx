@@ -320,7 +320,7 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
     { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
     { id: 'hero', label: 'Hero Slider', icon: Sparkles, count: heroSlides.length },
     { id: 'gallery', label: 'Photo Gallery', icon: ImageIcon, count: gallery.length },
-    { id: 'leadership', label: 'Leadership Desk', icon: Users, count: leadership.length },
+    { id: 'leadership', label: 'Management Team', icon: Users, count: leadership.length },
     { id: 'notices', label: 'Circulars & Notices', icon: Bell, count: notices.length },
     {
       id: 'enquiries',
@@ -333,7 +333,7 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
     { id: 'events', label: 'Events Calendar', icon: Calendar, count: events.length },
     { id: 'facilities', label: 'Facilities Showcase', icon: Building, count: facilities.length },
     { id: 'contact', label: 'Campus Contact', icon: MapPin },
-    { id: 'media', label: 'Cloudflare Media', icon: HardDrive, count: mediaItems.length },
+    { id: 'media', label: 'Media Library', icon: HardDrive, count: mediaItems.length },
   ];
 
   return (

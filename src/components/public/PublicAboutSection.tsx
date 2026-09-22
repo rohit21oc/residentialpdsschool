@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Building2,
   Compass,
@@ -9,11 +9,33 @@ import {
   ShieldCheck,
   Quote,
   HeartHandshake,
+  ArrowRight,
 } from 'lucide-react';
+import { PublicLeadershipProfile } from '../../types';
+import { api } from '../../services/api';
 
 export const PublicAboutSection: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'overview' | 'vision' | 'leadership'>('overview');
   const [imageError, setImageError] = useState(false);
+  const [leadershipProfiles, setLeadershipProfiles] = useState<PublicLeadershipProfile[]>([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    api
+      .getLeadership()
+      .then((data) => {
+        if (isMounted && data) {
+          const active = data
+            .filter((m) => m.isActive !== false && m.active !== false)
+            .sort((a, b) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0));
+          setLeadershipProfiles(active);
+        }
+      })
+      .catch((err) => console.warn('Could not load leadership in about section:', err));
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   return (
     <section id="about" className="py-16 sm:py-24 bg-slate-50 border-b border-slate-200">
@@ -224,61 +246,102 @@ export const PublicAboutSection: React.FC = () => {
 
         {/* Tab 3: Leadership Messages */}
         {activeTab === 'leadership' && (
-          <div id="leadership" className="grid grid-cols-1 md:grid-cols-2 gap-8 animate-in fade-in duration-200">
-            {/* Secretary / Director Desk */}
-            <div className="p-6 sm:p-8 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-2.5 py-1 rounded">
-                    From the Director / Secretary Desk
-                  </span>
-                  <Quote className="w-6 h-6 text-slate-300" />
-                </div>
-                <h4 className="text-lg font-black text-slate-900">
-                  &quot;Education is the Most Potent Weapon to Transform Sheohar&quot;
-                </h4>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed italic">
-                  &quot;When we laid the foundation stone of Residential PDS Public School Sheohar, our vision was clear: to bring top-tier education right to the doorsteps of our children in Sheohar so they do not need to migrate to distant cities. We have invested tirelessly in smart infrastructure, experienced teachers, and disciplined residential boarding to make this institution a beacon of hope.&quot;
-                </p>
-              </div>
+          <div id="leadership" className="space-y-6 animate-in fade-in duration-200">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
+              {leadershipProfiles.slice(0, 2).map((prof) => {
+                const photoSrc = prof.photo || prof.photoUrl;
+                return (
+                  <div
+                    key={prof.id}
+                    className="p-6 sm:p-8 rounded-2xl sm:rounded-3xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between space-y-5"
+                  >
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-blue-900 bg-blue-50 px-2.5 py-1 rounded border border-blue-200">
+                          {prof.designation}
+                        </span>
+                        <Quote className="w-6 h-6 text-slate-300 shrink-0" />
+                      </div>
 
-              <div className="pt-6 mt-6 border-t border-slate-100 flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full bg-slate-900 text-amber-400 font-bold flex items-center justify-center text-sm shadow-xs">
-                  MD
+                      {prof.quote && (
+                        <h4 className="text-base sm:text-lg font-black text-slate-900 leading-snug">
+                          &quot;{prof.quote}&quot;
+                        </h4>
+                      )}
+
+                      <p className="text-xs sm:text-sm text-slate-600 leading-relaxed italic line-clamp-5">
+                        &quot;{prof.message || prof.shortBio || prof.fullBio}&quot;
+                      </p>
+                    </div>
+
+                    <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-full overflow-hidden bg-slate-100 border-2 border-blue-200 shrink-0 relative flex items-center justify-center">
+                          {photoSrc ? (
+                            <img
+                              src={photoSrc}
+                              alt={prof.name}
+                              className="w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <span className="text-xs font-black text-blue-900">
+                              {prof.name
+                                .split(' ')
+                                .map((n) => n[0])
+                                .join('')
+                                .substring(0, 2)
+                                .toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <h5 className="text-sm font-bold text-slate-900">{prof.name}</h5>
+                          <p className="text-[11px] text-slate-500 font-medium">{prof.designation}</p>
+                        </div>
+                      </div>
+
+                      <a
+                        href={`/management/${prof.id}`}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          const target = document.getElementById('management-team');
+                          if (target) {
+                            target.scrollIntoView({ behavior: 'smooth' });
+                          }
+                        }}
+                        className="text-xs font-bold text-blue-700 hover:text-blue-900 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>Profile</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {leadershipProfiles.length === 0 && (
+                <div className="col-span-full p-8 text-center bg-white rounded-2xl border border-slate-200 text-slate-500 text-xs">
+                  Leadership messages will display here once added in the management portal.
                 </div>
-                <div>
-                  <h5 className="text-sm font-bold text-slate-900">Management & Board of Directors</h5>
-                  <p className="text-xs text-slate-500">RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR</p>
-                </div>
-              </div>
+              )}
             </div>
 
-            {/* Principal Desk */}
-            <div className="p-6 sm:p-8 rounded-2xl bg-white border border-slate-200 shadow-sm flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-blue-800 bg-blue-100 px-2.5 py-1 rounded">
-                    From the Principal&apos;s Desk
-                  </span>
-                  <Quote className="w-6 h-6 text-slate-300" />
-                </div>
-                <h4 className="text-lg font-black text-slate-900">
-                  &quot;Every Child is a Unique Seed with Limitless Potential&quot;
-                </h4>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed italic">
-                  &quot;At Residential PDS Public School, we nurture not just academic aptitude, but character, resilience, and curiosity. Our faculty works hand-in-hand with parents to identify each student&apos;s strengths, whether in science, mathematics, literature, or athletic sports. I warmly welcome every parent to visit our campus and join our inspiring academic family.&quot;
-                </p>
-              </div>
-
-              <div className="pt-6 mt-6 border-t border-slate-100 flex items-center gap-3">
-                <div className="w-12 h-12 rounded-full bg-blue-900 text-white font-bold flex items-center justify-center text-sm shadow-xs">
-                  PR
-                </div>
-                <div>
-                  <h5 className="text-sm font-bold text-slate-900">Principal, Academic Head</h5>
-                  <p className="text-xs text-slate-500">RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR</p>
-                </div>
-              </div>
+            <div className="text-center pt-2">
+              <a
+                href="#management-team"
+                onClick={(e) => {
+                  e.preventDefault();
+                  const target = document.getElementById('management-team');
+                  if (target) {
+                    target.scrollIntoView({ behavior: 'smooth' });
+                  }
+                }}
+                className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-blue-700 hover:text-blue-900 transition-colors"
+              >
+                <span>View Full Management Team & Profile Cards</span>
+                <ArrowRight className="w-4 h-4" />
+              </a>
             </div>
           </div>
         )}

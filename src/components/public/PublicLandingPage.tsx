@@ -7,6 +7,7 @@ import { PublicHeroCarousel } from './PublicHeroCarousel';
 import { PublicQuickActions } from './PublicQuickActions';
 import { PublicNoticeBoard } from './PublicNoticeBoard';
 import { PublicAboutSection } from './PublicAboutSection';
+import { PublicManagementTeamSection } from './PublicManagementTeamSection';
 import { PublicStatsSection } from './PublicStatsSection';
 import { PublicAcademicsSection } from './PublicAcademicsSection';
 import { PublicFacilitiesSection } from './PublicFacilitiesSection';
@@ -51,6 +52,14 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
       return;
     }
 
+    if (sectionId === 'management' || sectionId === 'leadership') {
+      const targetEl = document.getElementById('management-team');
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+    }
+
     const targetEl = document.getElementById(sectionId);
     if (targetEl) {
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -66,7 +75,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
       }, 300);
     } else {
       const path = window.location.pathname.replace('/', '');
-      if (['about', 'academics', 'admissions', 'facilities', 'gallery', 'notices', 'contact'].includes(path)) {
+      if (['about', 'management', 'leadership', 'academics', 'admissions', 'facilities', 'gallery', 'notices', 'contact'].includes(path)) {
         setTimeout(() => {
           scrollToSection(path);
         }, 300);
@@ -119,7 +128,10 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         {/* 6. About Us & Leadership Messages */}
         <PublicAboutSection />
 
-        {/* 7. Key Statistical Numbers & Impact */}
+        {/* 7. Our Management Team (Dynamic Leadership Profiles) */}
+        <PublicManagementTeamSection />
+
+        {/* 8. Key Statistical Numbers & Impact */}
         <PublicStatsSection />
 
         {/* 8. Academics & Wings */}

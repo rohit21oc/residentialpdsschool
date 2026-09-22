@@ -946,17 +946,25 @@ export interface PublicLeadershipProfile {
   id: string;
   name: string;
   designation: string;
-  roleCategory: 'CHAIRMAN' | 'DIRECTOR' | 'PRINCIPAL' | 'ACADEMIC_HEAD' | 'MANAGEMENT' | 'OTHER';
+  roleCategory?: 'CHAIRMAN' | 'DIRECTOR' | 'PRINCIPAL' | 'ACADEMIC_HEAD' | 'MANAGEMENT' | 'OTHER' | string;
   photo?: string;
+  photoUrl?: string;
   photoFileKey?: string;
-  message: string;
+  message?: string;
+  fullBio?: string;
   quote?: string;
   shortBio?: string;
   qualification?: string;
+  education?: string;
+  experience?: string;
+  responsibilities?: string;
   email?: string;
   phone?: string;
   displayOrder: number;
   isActive: boolean;
+  active?: boolean;
+  showOnWebsite?: boolean;
+  showProfile?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }

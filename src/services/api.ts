@@ -5551,6 +5551,20 @@ class SchoolApiService {
     return [];
   }
 
+  async getLeadershipById(id: string): Promise<PublicLeadershipProfile | null> {
+    try {
+      const res = await fetch(getApiUrl(`/api/public/leadership/${encodeURIComponent(id)}`));
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      console.warn('[api] Failed to get leadership by id:', err);
+    }
+    // Fallback: search in getLeadership(true)
+    const list = await this.getLeadership(true);
+    return list.find((item) => item.id === id) || null;
+  }
+
   async createLeadershipProfile(profile: Partial<PublicLeadershipProfile>): Promise<PublicLeadershipProfile> {
     const res = await fetch(getApiUrl('/api/public/leadership'), {
       method: 'POST',
