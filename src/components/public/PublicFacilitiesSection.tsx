@@ -26,6 +26,7 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
   const [facilities, setFacilities] = useState<PublicFacility[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [activeFacility, setActiveFacility] = useState<PublicFacility | null>(null);
+  const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let isMounted = true;
@@ -38,6 +39,25 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
       isMounted = false;
     };
   }, []);
+
+  const getFacilityIcon = (fac: PublicFacility) => {
+    const cat = (fac.category || '').toUpperCase();
+    const title = (fac.title || '').toLowerCase();
+    if (cat.includes('LAB') || title.includes('science') || title.includes('chemistry') || title.includes('physics')) return FlaskConical;
+    if (title.includes('computer') || title.includes('smart') || title.includes('digital') || title.includes('tech')) return Laptop;
+    if (title.includes('library') || title.includes('book') || cat.includes('ACADEMIC')) return BookOpen;
+    if (cat.includes('RESIDENTIAL') || title.includes('hostel') || title.includes('board') || title.includes('dining')) return Home;
+    if (cat.includes('TRANSPORT') || title.includes('bus') || title.includes('van')) return Bus;
+    if (cat.includes('SPORTS') || title.includes('playground') || title.includes('athletic')) return Trophy;
+    return Building;
+  };
+
+  const getFacilityImageSrc = (fac: PublicFacility): string => {
+    const raw = fac.imageUrl || fac.image || '';
+    if (!raw) return '';
+    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw;
+    return `/api/files/content?key=${encodeURIComponent(raw)}`;
+  };
 
   const categories = ['ALL', 'RESIDENTIAL', 'LABORATORY', 'ACADEMIC', 'SPORTS', 'TRANSPORT'];
 
@@ -83,53 +103,71 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
 
         {/* Facilities Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredFacilities.map((fac) => (
-            <div
-              key={fac.id}
-              onClick={() => setActiveFacility(fac)}
-              className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-lg hover:border-blue-300 transition-all duration-200 flex flex-col justify-between cursor-pointer group"
-            >
-              <div>
-                <div className="relative h-48 overflow-hidden bg-slate-100">
-                  <img
-                    src={fac.imageUrl}
-                    alt={fac.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider bg-slate-900/80 text-white backdrop-blur-xs">
-                    {fac.category}
-                  </span>
-                </div>
+          {filteredFacilities.map((fac) => {
+            const Icon = getFacilityIcon(fac);
+            const imgSrc = getFacilityImageSrc(fac);
+            const isError = imageErrors[fac.id] || !imgSrc;
 
-                <div className="p-5 space-y-2.5">
-                  <h3 className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-blue-900 transition-colors">
-                    {fac.title}
-                  </h3>
-                  <p className="text-xs text-slate-600 line-clamp-3 leading-relaxed">
-                    {fac.description}
-                  </p>
+            return (
+              <div
+                key={fac.id}
+                onClick={() => setActiveFacility(fac)}
+                className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs hover:shadow-lg hover:border-blue-300 transition-all duration-200 flex flex-col justify-between cursor-pointer group"
+              >
+                <div>
+                  <div className="relative h-48 overflow-hidden bg-slate-100">
+                    {!isError ? (
+                      <img
+                        src={imgSrc}
+                        alt={fac.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        referrerPolicy="no-referrer"
+                        onError={() => setImageErrors((prev) => ({ ...prev, [fac.id]: true }))}
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-[#051437] via-[#0B1F4B] to-[#123B8C] flex flex-col items-center justify-center p-4 text-white text-center">
+                        <div className="w-12 h-12 rounded-xl bg-white/10 border border-[#D9A441]/40 flex items-center justify-center mb-2 shadow-inner">
+                          <Icon className="w-6 h-6 text-[#F3D27A]" />
+                        </div>
+                        <p className="text-xs font-bold text-white tracking-wide line-clamp-1">{fac.title}</p>
+                        <p className="text-[10px] text-slate-300 mt-0.5">RESIDENTIAL PDS PUBLIC SCHOOL</p>
+                      </div>
+                    )}
+                    <span className="absolute top-3 left-3 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider bg-slate-900/80 text-white backdrop-blur-xs shadow-sm">
+                      {fac.category}
+                    </span>
+                  </div>
 
-                  <div className="pt-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {fac.features?.slice(0, 3).map((feat, fIdx) => (
-                        <span
-                          key={fIdx}
-                          className="px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-medium text-slate-700"
-                        >
-                          {feat}
-                        </span>
-                      ))}
+                  <div className="p-5 space-y-2.5">
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-blue-900 transition-colors">
+                      {fac.title}
+                    </h3>
+                    <p className="text-xs text-slate-600 line-clamp-3 leading-relaxed">
+                      {fac.description}
+                    </p>
+
+                    <div className="pt-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {fac.features?.slice(0, 3).map((feat, fIdx) => (
+                          <span
+                            key={fIdx}
+                            className="px-2 py-0.5 rounded-md bg-slate-100 text-[11px] font-medium text-slate-700"
+                          >
+                            {feat}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="p-5 pt-0 border-t border-slate-100 mt-2 flex items-center justify-between text-xs text-blue-700 font-bold group-hover:text-blue-900">
-                <span>View Details & Amenities</span>
-                <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                <div className="p-5 pt-0 border-t border-slate-100 mt-2 flex items-center justify-between text-xs text-blue-700 font-bold group-hover:text-blue-900">
+                  <span>View Details & Amenities</span>
+                  <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Residential Highlight Banner */}
@@ -160,26 +198,43 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
       </div>
 
       {/* Facility Detail Modal */}
-      {activeFacility && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col">
-            <div className="relative h-60 bg-slate-100 shrink-0">
-              <img
-                src={activeFacility.imageUrl}
-                alt={activeFacility.title}
-                className="w-full h-full object-cover"
-              />
-              <button
-                type="button"
-                onClick={() => setActiveFacility(null)}
-                className="absolute top-3 right-3 w-8 h-8 rounded-full bg-slate-900/70 hover:bg-slate-900 text-white flex items-center justify-center cursor-pointer transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              <span className="absolute bottom-3 left-3 px-3 py-1 rounded-md text-xs font-bold bg-blue-900 text-white shadow-xs uppercase">
-                {activeFacility.category}
-              </span>
-            </div>
+      {activeFacility && (() => {
+        const ModalIcon = getFacilityIcon(activeFacility);
+        const modalImgSrc = getFacilityImageSrc(activeFacility);
+        const isModalImgError = imageErrors[activeFacility.id] || !modalImgSrc;
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+            <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-slate-200 max-h-[90vh] flex flex-col">
+              <div className="relative h-60 bg-slate-100 shrink-0">
+                {!isModalImgError ? (
+                  <img
+                    src={modalImgSrc}
+                    alt={activeFacility.title}
+                    className="w-full h-full object-cover"
+                    referrerPolicy="no-referrer"
+                    onError={() => setImageErrors((prev) => ({ ...prev, [activeFacility.id]: true }))}
+                  />
+                ) : (
+                  <div className="w-full h-full bg-gradient-to-br from-[#051437] via-[#0B1F4B] to-[#123B8C] flex flex-col items-center justify-center p-6 text-white text-center">
+                    <div className="w-16 h-16 rounded-2xl bg-white/10 border border-[#D9A441]/40 flex items-center justify-center mb-3 shadow-inner backdrop-blur-xs">
+                      <ModalIcon className="w-8 h-8 text-[#F3D27A]" />
+                    </div>
+                    <h4 className="text-lg font-bold text-white tracking-wide">{activeFacility.title}</h4>
+                    <p className="text-xs text-slate-300 mt-1">RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR</p>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveFacility(null)}
+                  className="absolute top-3 right-3 w-8 h-8 rounded-full bg-slate-900/70 hover:bg-slate-900 text-white flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+                <span className="absolute bottom-3 left-3 px-3 py-1 rounded-md text-xs font-bold bg-blue-900 text-white shadow-xs uppercase">
+                  {activeFacility.category}
+                </span>
+              </div>
 
             <div className="p-6 space-y-4 overflow-y-auto">
               <h3 className="text-xl font-black text-slate-900">{activeFacility.title}</h3>
@@ -229,7 +284,8 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </section>
   );
 };

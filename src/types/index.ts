@@ -99,6 +99,10 @@ export interface SchoolSettings {
   };
   workingDays: string[];
   gradingSystem: GradeDefinition[];
+  plusCode?: string;
+  latitude?: number;
+  longitude?: number;
+  googleMapsUrl?: string;
 }
 
 export interface AcademicSession {

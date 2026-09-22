@@ -13,6 +13,7 @@ import {
 
 export const PublicAboutSection: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'overview' | 'vision' | 'leadership'>('overview');
+  const [imageError, setImageError] = useState(false);
 
   return (
     <section id="about" className="py-16 sm:py-24 bg-slate-50 border-b border-slate-200">
@@ -135,11 +136,23 @@ export const PublicAboutSection: React.FC = () => {
 
             <div className="lg:col-span-5">
               <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-xl bg-white p-2">
-                <img
-                  src="https://images.unsplash.com/photo-1541829070764-84a7d30dd3f3?w=800&auto=format&fit=crop&q=80"
-                  alt="School Campus"
-                  className="rounded-xl w-full h-80 object-cover"
-                />
+                {!imageError ? (
+                  <img
+                    src="https://images.unsplash.com/photo-1541829070764-84a7d30dd3f3?w=800&auto=format&fit=crop&q=80"
+                    alt="School Campus"
+                    className="rounded-xl w-full h-80 object-cover"
+                    referrerPolicy="no-referrer"
+                    onError={() => setImageError(true)}
+                  />
+                ) : (
+                  <div className="rounded-xl w-full h-80 bg-gradient-to-br from-[#051437] via-[#0B1F4B] to-[#123B8C] flex flex-col items-center justify-center p-6 text-white text-center">
+                    <Building2 className="w-12 h-12 text-[#F3D27A] mb-3" />
+                    <h4 className="text-base font-bold text-white uppercase tracking-wider">Campus & Infrastructure</h4>
+                    <p className="text-xs text-slate-200 mt-1 max-w-xs">
+                      BRC Near Shahpur Road, Sheohar (Ward No. 14), Bihar - 843329
+                    </p>
+                  </div>
+                )}
                 <div className="p-4 bg-slate-900 text-white rounded-b-xl mt-2 space-y-2">
                   <div className="flex items-center justify-between text-xs text-amber-400 font-bold">
                     <span>RESIDENTIAL PDS PUBLIC SCHOOL</span>

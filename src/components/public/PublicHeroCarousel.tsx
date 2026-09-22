@@ -11,6 +11,7 @@ import {
 import { PublicHeroSlide } from '../../types';
 
 interface PublicHeroCarouselProps {
+  slides?: PublicHeroSlide[];
   onOpenEnquiry: () => void;
   onGoToResults: () => void;
   onGoToLogin: () => void;
@@ -73,17 +74,38 @@ const defaultSlides: PublicHeroSlide[] = [
 ];
 
 export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
+  slides: propSlides,
   onOpenEnquiry,
   onGoToResults,
   onGoToLogin,
   onExploreFacilities,
 }) => {
+  const slides = propSlides && propSlides.length > 0 ? propSlides : defaultSlides;
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
   const timerRef = useRef<any>(null);
   const touchStartXRef = useRef<number | null>(null);
 
-  const slides = defaultSlides;
+  // Helper to extract image URL safely from various schema possibilities
+  const getSlideImageUrl = (slide: PublicHeroSlide): string => {
+    return slide.imageUrl || slide.image || (slide as any).desktopImage || (slide as any).photo || '';
+  };
+
+  // Preload all slides eagerly to guarantee no white/blank frames during transition
+  useEffect(() => {
+    if (!slides || slides.length === 0) return;
+    slides.forEach((slide) => {
+      const src = getSlideImageUrl(slide);
+      if (src && !src.startsWith('data:')) {
+        const img = new Image();
+        img.src = src;
+      }
+    });
+  }, [slides]);
+
+  // Safe index validation
+  const safeIndex = currentIndex >= 0 && currentIndex < slides.length ? currentIndex : 0;
 
   const nextSlide = () => {
     setCurrentIndex((prev) => (prev + 1) % slides.length);
@@ -94,7 +116,7 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
   };
 
   useEffect(() => {
-    if (!isPaused) {
+    if (!isPaused && slides.length > 1) {
       timerRef.current = setInterval(() => {
         nextSlide();
       }, 5500);
@@ -102,7 +124,7 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isPaused, currentIndex]);
+  }, [isPaused, currentIndex, slides.length]);
 
   // Keyboard navigation support
   useEffect(() => {
@@ -112,7 +134,7 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [slides.length]);
 
   // Touch swipe support for mobile
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -137,7 +159,7 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
     else if (action === 'facilities') onExploreFacilities();
   };
 
-  const currentSlide = slides[currentIndex];
+  const currentSlide = slides[safeIndex] || defaultSlides[0];
 
   return (
     <section
@@ -153,40 +175,65 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
       {/* Container maintaining clean aspect ratio: 16:7 on desktop, 16:8 on tablet, 4:4.5 on mobile */}
       <div className="relative min-h-[520px] sm:min-h-[580px] md:min-h-[620px] lg:min-h-[660px] flex items-center">
         {/* Crisp Photographic Slides with subtle directional gradient keeping the photo visible */}
-        {slides.map((slide, idx) => (
-          <div
-            key={slide.id}
-            className={`absolute inset-0 transition-opacity duration-700 ease-in-out ${
-              idx === currentIndex ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
-            }`}
-          >
-            {/* The photo itself: high clarity, zero blur, natural saturation */}
-            <img
-              src={slide.imageUrl}
-              alt={slide.title}
-              className="w-full h-full object-cover object-center"
-              loading={idx === 0 ? 'eager' : 'lazy'}
-            />
+        {slides.map((slide, idx) => {
+          const isCurrent = idx === safeIndex;
+          const imageSrc = getSlideImageUrl(slide);
+          const hasError = imageErrors[slide.id];
 
-            {/* Directional gradient overlay: Left readable, Right 50-60% clear and pristine */}
+          return (
             <div
-              className="absolute inset-0 pointer-events-none"
-              style={{
-                background:
-                  'linear-gradient(to right, rgba(5, 20, 55, 0.78) 0%, rgba(5, 20, 55, 0.52) 38%, rgba(5, 20, 55, 0.20) 70%, rgba(5, 20, 55, 0.05) 100%)',
-              }}
-            />
+              key={slide.id}
+              aria-hidden={!isCurrent}
+              className={`absolute inset-0 transition-opacity duration-700 ease-in-out will-change-[opacity] ${
+                isCurrent ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+              }`}
+            >
+              {/* Slide photograph or clean school brand fallback */}
+              {!hasError && imageSrc ? (
+                <img
+                  src={imageSrc}
+                  alt={slide.title}
+                  className="w-full h-full object-cover object-center select-none"
+                  loading="eager"
+                  decoding="async"
+                  onError={() => {
+                    setImageErrors((prev) => ({ ...prev, [slide.id]: true }));
+                  }}
+                />
+              ) : (
+                <div className="w-full h-full bg-gradient-to-br from-[#051437] via-[#0B1F4B] to-[#051437] flex items-center justify-center">
+                  <div className="text-center p-6 max-w-md space-y-3 opacity-80">
+                    <div className="w-16 h-16 mx-auto rounded-2xl bg-white/10 border border-[#D9A441]/40 flex items-center justify-center backdrop-blur-xs">
+                      <GraduationCap className="w-8 h-8 text-[#F3D27A]" />
+                    </div>
+                    <p className="text-xs font-bold text-[#F3D27A] uppercase tracking-wider">
+                      {slide.badge || 'Residential PDS Public School Sheohar'}
+                    </p>
+                    <p className="text-sm font-semibold text-white/90">{slide.title}</p>
+                  </div>
+                </div>
+              )}
 
-            {/* Subtle bottom vignette to transition smoothly to next section */}
-            <div
-              className="absolute inset-x-0 bottom-0 h-28 pointer-events-none"
-              style={{
-                background:
-                  'linear-gradient(to top, rgba(5, 20, 55, 0.70) 0%, transparent 100%)',
-              }}
-            />
-          </div>
-        ))}
+              {/* Directional gradient overlay: Left readable, Right 50-60% clear and pristine */}
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  background:
+                    'linear-gradient(to right, rgba(5, 20, 55, 0.78) 0%, rgba(5, 20, 55, 0.52) 38%, rgba(5, 20, 55, 0.20) 70%, rgba(5, 20, 55, 0.05) 100%)',
+                }}
+              />
+
+              {/* Subtle bottom vignette to transition smoothly to next section */}
+              <div
+                className="absolute inset-x-0 bottom-0 h-28 pointer-events-none"
+                style={{
+                  background:
+                    'linear-gradient(to top, rgba(5, 20, 55, 0.70) 0%, transparent 100%)',
+                }}
+              />
+            </div>
+          );
+        })}
 
         {/* Content Container (High contrast, elegant typography, text shadow) */}
         <div className="relative z-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 w-full">
@@ -299,7 +346,7 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
               onClick={() => setCurrentIndex(idx)}
               aria-label={`Go to slide ${idx + 1}`}
               className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
-                idx === currentIndex
+                idx === safeIndex
                   ? 'w-8 bg-[#D9A441] shadow-xs'
                   : 'w-2.5 bg-white/40 hover:bg-white/70'
               }`}

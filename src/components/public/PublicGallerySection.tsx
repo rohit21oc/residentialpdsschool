@@ -7,6 +7,7 @@ import {
   Maximize2,
   Calendar,
   Layers,
+  GraduationCap,
 } from 'lucide-react';
 import { PublicGalleryItem } from '../../types';
 import { api } from '../../services/api';
@@ -15,6 +16,7 @@ export const PublicGallerySection: React.FC = () => {
   const [gallery, setGallery] = useState<PublicGalleryItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
+  const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let isMounted = true;
@@ -28,7 +30,14 @@ export const PublicGallerySection: React.FC = () => {
     };
   }, []);
 
-  const categories = ['All', 'Campus', 'Labs', 'Sports', 'Events', 'Hostel'];
+  const getGalleryImageSrc = (item: PublicGalleryItem): string => {
+    const raw = item.imageUrl || item.image || '';
+    if (!raw) return '';
+    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw;
+    return `/api/files/content?key=${encodeURIComponent(raw)}`;
+  };
+
+  const categories = ['All', 'Campus', 'Classrooms', 'Labs', 'Sports', 'Events', 'Cultural Activities', 'Hostel'];
 
   const filteredItems = useMemo(() => {
     if (selectedCategory === 'All') return gallery;
@@ -86,74 +95,115 @@ export const PublicGallerySection: React.FC = () => {
 
         {/* Gallery Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {filteredItems.map((item, idx) => (
-            <div
-              key={item.id}
-              onClick={() => setActivePhotoIndex(idx)}
-              className="group relative rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 aspect-4/3 cursor-pointer shadow-xs hover:shadow-lg transition-all duration-200"
-            >
-              <img
-                src={item.imageUrl}
-                alt={item.title}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col justify-end p-4 text-white">
-                <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
-                  {item.category}
-                </span>
-                <h4 className="text-xs sm:text-sm font-bold text-white line-clamp-1">{item.title}</h4>
-                {item.caption && (
-                  <p className="text-[11px] text-slate-300 line-clamp-1 mt-0.5">{item.caption}</p>
+          {filteredItems.map((item, idx) => {
+            const imgSrc = getGalleryImageSrc(item);
+            const isError = imageErrors[item.id] || !imgSrc;
+
+            return (
+              <div
+                key={item.id}
+                onClick={() => setActivePhotoIndex(idx)}
+                className="group relative rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 aspect-4/3 cursor-pointer shadow-xs hover:shadow-lg transition-all duration-200"
+              >
+                {!isError ? (
+                  <img
+                    src={imgSrc}
+                    alt={item.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    referrerPolicy="no-referrer"
+                    onError={() => setImageErrors((prev) => ({ ...prev, [item.id]: true }))}
+                  />
+                ) : (
+                  <div className="w-full h-full bg-gradient-to-br from-[#051437] via-[#0B1F4B] to-[#123B8C] flex flex-col items-center justify-center p-4 text-white text-center">
+                    <div className="w-10 h-10 rounded-xl bg-white/10 border border-[#D9A441]/40 flex items-center justify-center mb-2 shadow-inner">
+                      <GraduationCap className="w-5 h-5 text-[#F3D27A]" />
+                    </div>
+                    <span className="text-[10px] font-bold text-[#F3D27A] uppercase tracking-wider mb-1">
+                      {item.category}
+                    </span>
+                    <h4 className="text-xs font-bold text-white line-clamp-2 px-2">{item.title}</h4>
+                  </div>
                 )}
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col justify-end p-4 text-white">
+                  <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
+                    {item.category}
+                  </span>
+                  <h4 className="text-xs sm:text-sm font-bold text-white line-clamp-1">{item.title}</h4>
+                  {item.caption && (
+                    <p className="text-[11px] text-slate-300 line-clamp-1 mt-0.5">{item.caption}</p>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
       {/* Lightbox Modal */}
-      {activePhoto && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
-          <button
-            type="button"
-            onClick={() => setActivePhotoIndex(null)}
-            className="absolute top-4 right-4 z-50 w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+      {activePhoto && (() => {
+        const modalImgSrc = getGalleryImageSrc(activePhoto);
+        const isModalError = imageErrors[activePhoto.id] || !modalImgSrc;
 
-          <button
-            type="button"
-            onClick={handlePrevPhoto}
-            className="absolute left-4 top-1/2 -translate-y-1/2 z-50 w-11 h-11 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer transition-colors"
-          >
-            <ChevronLeft className="w-6 h-6" />
-          </button>
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
+            <button
+              type="button"
+              onClick={() => setActivePhotoIndex(null)}
+              className="absolute top-4 right-4 z-50 w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
 
-          <button
-            type="button"
-            onClick={handleNextPhoto}
-            className="absolute right-4 top-1/2 -translate-y-1/2 z-50 w-11 h-11 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer transition-colors"
-          >
-            <ChevronRight className="w-6 h-6" />
-          </button>
+            <button
+              type="button"
+              onClick={handlePrevPhoto}
+              className="absolute left-4 top-1/2 -translate-y-1/2 z-50 w-11 h-11 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <ChevronLeft className="w-6 h-6" />
+            </button>
 
-          <div className="max-w-4xl w-full max-h-[85vh] flex flex-col items-center">
-            <img
-              src={activePhoto.imageUrl}
-              alt={activePhoto.title}
-              className="max-h-[70vh] w-auto max-w-full rounded-xl object-contain shadow-2xl"
-            />
-            <div className="text-center mt-4 text-white space-y-1 max-w-xl">
-              <span className="text-xs font-bold text-amber-400 uppercase tracking-widest">
-                {activePhoto.category}
-              </span>
-              <h3 className="text-base sm:text-lg font-bold">{activePhoto.title}</h3>
-              {activePhoto.caption && <p className="text-xs text-slate-300">{activePhoto.caption}</p>}
+            <button
+              type="button"
+              onClick={handleNextPhoto}
+              className="absolute right-4 top-1/2 -translate-y-1/2 z-50 w-11 h-11 rounded-full bg-white/20 hover:bg-white/30 text-white flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <ChevronRight className="w-6 h-6" />
+            </button>
+
+            <div className="max-w-4xl w-full max-h-[85vh] flex flex-col items-center">
+              {!isModalError ? (
+                <img
+                  src={modalImgSrc}
+                  alt={activePhoto.title}
+                  className="max-h-[70vh] w-auto max-w-full rounded-xl object-contain shadow-2xl"
+                  referrerPolicy="no-referrer"
+                  onError={() => setImageErrors((prev) => ({ ...prev, [activePhoto.id]: true }))}
+                />
+              ) : (
+                <div className="w-full max-w-lg rounded-2xl bg-gradient-to-br from-[#051437] via-[#0B1F4B] to-[#123B8C] border border-white/20 p-8 text-center text-white space-y-3 shadow-2xl">
+                  <div className="w-16 h-16 mx-auto rounded-2xl bg-white/10 border border-[#D9A441]/40 flex items-center justify-center shadow-inner">
+                    <GraduationCap className="w-8 h-8 text-[#F3D27A]" />
+                  </div>
+                  <span className="text-xs font-bold text-[#F3D27A] uppercase tracking-widest block">
+                    {activePhoto.category}
+                  </span>
+                  <h3 className="text-lg font-bold text-white">{activePhoto.title}</h3>
+                  <p className="text-xs text-slate-200">
+                    {activePhoto.description || activePhoto.caption || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • Affiliation Code: 10030206405'}
+                  </p>
+                </div>
+              )}
+              <div className="text-center mt-4 text-white space-y-1 max-w-xl">
+                <span className="text-xs font-bold text-amber-400 uppercase tracking-widest">
+                  {activePhoto.category}
+                </span>
+                <h3 className="text-base sm:text-lg font-bold">{activePhoto.title}</h3>
+                {activePhoto.caption && <p className="text-xs text-slate-300">{activePhoto.caption}</p>}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </section>
   );
 };

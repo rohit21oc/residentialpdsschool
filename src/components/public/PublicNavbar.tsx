@@ -109,14 +109,17 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
               }`}
             >
               {settings.schoolLogo ? (
-                <img
-                  src={getSchoolLogoSrc(settings.schoolLogo)}
-                  alt="RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR Crest"
-                  className="w-full h-full object-contain"
-                  referrerPolicy="no-referrer"
-                  onError={handleLogoError}
-                  loading="eager"
-                />
+                <>
+                  <img
+                    src={getSchoolLogoSrc(settings.schoolLogo)}
+                    alt="RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR Crest"
+                    className="w-full h-full object-contain"
+                    referrerPolicy="no-referrer"
+                    onError={handleLogoError}
+                    loading="eager"
+                  />
+                  <GraduationCap className="w-5 h-5 text-[#0B1F4B] hidden [.logo-load-failed_&]:block" />
+                </>
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center bg-[#0B1F4B] text-[#F3D27A] font-bold text-[10px] text-center">
                   <GraduationCap className="w-5 h-5 text-[#D9A441]" />

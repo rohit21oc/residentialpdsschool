@@ -377,8 +377,19 @@ export class R2StorageService implements StorageService {
           buffer: Buffer.concat(chunks),
           contentType,
         };
-      } catch (err) {
-        console.warn(`[R2StorageService] Failed to get object buffer for ${cleanKey}:`, err);
+      } catch (err: any) {
+        const isNotFound =
+          err?.name === 'NoSuchKey' ||
+          err?.name === 'NotFound' ||
+          err?.Code === 'NoSuchKey' ||
+          err?.code === 'NoSuchKey' ||
+          err?.$metadata?.httpStatusCode === 404 ||
+          (typeof err?.message === 'string' &&
+            (err.message.includes('NoSuchKey') || err.message.includes('does not exist')));
+
+        if (!isNotFound) {
+          console.warn(`[R2StorageService] Notice reading ${cleanKey}:`, err?.message || err);
+        }
         return null;
       }
     }
@@ -397,8 +408,14 @@ export class R2StorageService implements StorageService {
         });
         await this.s3Client.send(command);
         return true;
-      } catch (err) {
-        console.warn(`[R2StorageService] Failed to delete object ${cleanKey} from R2:`, err);
+      } catch (err: any) {
+        const isNotFound =
+          err?.name === 'NoSuchKey' ||
+          err?.name === 'NotFound' ||
+          err?.$metadata?.httpStatusCode === 404;
+        if (!isNotFound) {
+          console.warn(`[R2StorageService] Notice deleting object ${cleanKey} from R2:`, err?.message || err);
+        }
         return false;
       }
     }
