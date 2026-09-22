@@ -22,7 +22,7 @@ export const PublicStatsSection: React.FC = () => {
       id: 'stat-2',
       number: '1,000+',
       label: 'Active Students Enrolled',
-      sub: 'From Nursery to Secondary Classes',
+      sub: 'From Nursery to Class 8th',
       icon: Users,
       color: 'text-blue-400',
     },

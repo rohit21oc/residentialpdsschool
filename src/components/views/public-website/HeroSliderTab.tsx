@@ -57,7 +57,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
     setEditingSlide(null);
     setTitle('');
     setSubtitle('');
-    setBadge('CBSE Affiliation Code: 10030206405');
+    setBadge('Affiliation Code: 10030206405');
     setDescription('');
     setPrimaryCtaText('ADMISSION ENQUIRY');
     setPrimaryCtaAction('enquiry');

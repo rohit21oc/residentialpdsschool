@@ -9,13 +9,27 @@ import {
   Building,
   Navigation,
   ExternalLink,
+  Headphones,
 } from 'lucide-react';
+import { SchoolSettings } from '../../types';
 
-export const PublicContactSection: React.FC = () => {
+interface PublicContactSectionProps {
+  settings?: SchoolSettings;
+}
+
+export const PublicContactSection: React.FC<PublicContactSectionProps> = ({ settings }) => {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [message, setMessage] = useState('');
   const [submitted, setSubmitted] = useState(false);
+
+  const address = settings?.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329';
+  const email = settings?.email || 'residentialpdspublicschool@gmail.com';
+  const helpline = settings?.helplineNumber || '06222796505';
+  const affiliationCode = settings?.affiliationCode || settings?.affiliationNumber || '10030206405';
+  const headerContacts = settings?.headerContacts && settings.headerContacts.length > 0
+    ? settings.headerContacts
+    : ['9507595491', '8271676713'];
 
   const handleQuickContact = (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,11 +76,11 @@ export const PublicContactSection: React.FC = () => {
                   RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
                 </p>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  BRC Near Shahpur Road, Sheohar (Ward No. 14), Bihar - 843329
+                  {address}
                 </p>
                 <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px]">
                   <span className="font-mono text-blue-700 font-semibold">
-                    CBSE Affiliation Code: 10030206405
+                    CBSE Affiliation Code: {affiliationCode}
                   </span>
                   <span className="text-slate-400">•</span>
                   <span className="font-mono text-emerald-700 font-medium">
@@ -83,16 +97,33 @@ export const PublicContactSection: React.FC = () => {
               </div>
               <div className="space-y-1">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Admission & General Enquiries
+                  Admission & Contact Numbers
                 </h4>
-                <a
-                  href="tel:9507595491"
-                  className="text-base font-black text-slate-900 hover:text-blue-800 transition-colors block"
-                >
-                  95075 95491
-                </a>
-                <p className="text-xs text-slate-500">
-                  Available Mon - Sat during regular school hours
+                <div className="flex flex-wrap items-center gap-2 text-base font-black text-slate-900">
+                  <a
+                    href={`tel:${headerContacts[0]}`}
+                    className="hover:text-blue-800 transition-colors"
+                  >
+                    {headerContacts[0]}
+                  </a>
+                  {headerContacts[1] && (
+                    <>
+                      <span className="text-slate-400 font-normal">|</span>
+                      <a
+                        href={`tel:${headerContacts[1]}`}
+                        className="hover:text-blue-800 transition-colors"
+                      >
+                        {headerContacts[1]}
+                      </a>
+                    </>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 text-xs text-slate-600 pt-0.5">
+                  <Headphones className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span>Helpline: <a href={`tel:${helpline}`} className="font-bold text-slate-800 hover:underline">{helpline}</a></span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Available Mon - Sat during regular school hours (7:30 AM – 4:30 PM)
                 </p>
               </div>
             </div>
@@ -107,13 +138,13 @@ export const PublicContactSection: React.FC = () => {
                   Official Email Correspondence
                 </h4>
                 <a
-                  href="mailto:residentialpdspublicschool@gmail.com"
+                  href={`mailto:${email}`}
                   className="text-xs sm:text-sm font-bold text-slate-900 hover:text-blue-800 transition-colors block break-all"
                 >
-                  residentialpdspublicschool@gmail.com
+                  {email}
                 </a>
                 <p className="text-[11px] text-slate-500">
-                  For formal administrative queries, verifications and circulars
+                  For official school enquiries, registrations and circulars
                 </p>
               </div>
             </div>
@@ -137,14 +168,14 @@ export const PublicContactSection: React.FC = () => {
             </div>
           </div>
 
-          {/* Right Column: Google Maps Embed & Quick Inquiry */}
+          {/* Right Column: Google Maps Embed (Satellite View) & Quick Callback */}
           <div className="lg:col-span-7 space-y-6">
             {/* Map Frame */}
             <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-sm bg-slate-100 relative">
               <div className="p-3 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between text-xs gap-2">
                 <div className="flex items-center gap-2">
                   <Navigation className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="font-bold">PDS PUBLIC SCHOOL • Sheohar, Bihar (G77Q+2J)</span>
+                  <span className="font-bold">RESIDENTIAL PDS PUBLIC SCHOOL • Sheohar, Bihar (G77Q+2J)</span>
                 </div>
                 <a
                   href="https://www.google.com/maps/place/PDS+PUBLIC+SCHOOL/@26.5125425,85.2865357,745m/data=!3m2!1e3!4b1!4m6!3m5!1s0x39ece71e1548a643:0x68ea7ac1528724d4!8m2!3d26.5125425!4d85.2891106!16s%2Fg%2F11rv6286td"
@@ -157,10 +188,11 @@ export const PublicContactSection: React.FC = () => {
                 </a>
               </div>
 
+              {/* Satellite view map iframe with t=k parameter */}
               <div className="w-full h-72 sm:h-80 bg-slate-200">
                 <iframe
-                  title="Residential PDS Public School Sheohar Location"
-                  src="https://maps.google.com/maps?q=26.5125425,85.2891106&hl=en&z=16&output=embed"
+                  title="Residential PDS Public School Sheohar Satellite Map"
+                  src="https://maps.google.com/maps?q=26.5125425,85.2891106&t=k&z=17&ie=UTF8&iwloc=&output=embed"
                   width="100%"
                   height="100%"
                   style={{ border: 0 }}
@@ -168,14 +200,14 @@ export const PublicContactSection: React.FC = () => {
                 />
               </div>
 
-              {/* Coordinates and Plus Code Bar */}
+              {/* Location Bar without displaying raw numeric coordinates */}
               <div className="p-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-                <span className="flex items-center gap-1.5 font-mono">
-                  <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-                  <strong>Coordinates:</strong> 26.5125425° N, 85.2891106° E
+                <span className="flex items-center gap-1.5 font-medium">
+                  <MapPin className="w-3.5 h-3.5 text-blue-700" />
+                  <span>BRC Near Shahpur Road, Sheohar, Bihar - 843329</span>
                 </span>
-                <span className="flex items-center gap-1.5 font-mono">
-                  <strong>Plus Code:</strong> G77Q+2J Sheohar, Bihar
+                <span className="flex items-center gap-1.5 font-mono text-emerald-700 font-semibold">
+                  <span>Plus Code: G77Q+2J Sheohar, Bihar</span>
                 </span>
               </div>
             </div>

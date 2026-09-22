@@ -1,17 +1,26 @@
 import React from 'react';
 import { ShieldCheck, Phone, Mail, Award, Clock, FileText, LogIn } from 'lucide-react';
+import { SchoolSettings } from '../../types';
 
 interface PublicTopBarProps {
+  settings?: SchoolSettings;
   onGoToResults: () => void;
   onOpenMandatoryDisclosure: () => void;
   onGoToLogin?: () => void;
 }
 
 export const PublicTopBar: React.FC<PublicTopBarProps> = ({
+  settings,
   onGoToResults,
   onOpenMandatoryDisclosure,
   onGoToLogin,
 }) => {
+  const headerContacts = settings?.headerContacts && settings.headerContacts.length > 0
+    ? settings.headerContacts
+    : ['9507595491', '8271676713'];
+  const email = settings?.email || 'residentialpdspublicschool@gmail.com';
+  const affiliationCode = settings?.affiliationCode || settings?.affiliationNumber || '10030206405';
+
   return (
     <div className="bg-[#0B1F4B] text-slate-200 text-xs py-2 px-3 sm:px-6 border-b border-[#123B8C]/60 select-none">
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-y-1.5 gap-x-4">
@@ -19,8 +28,8 @@ export const PublicTopBar: React.FC<PublicTopBarProps> = ({
         <div className="flex items-center gap-2 text-[11px] sm:text-xs">
           <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#123B8C]/80 border border-[#1D5FD1]/40 text-white font-medium shadow-2xs">
             <ShieldCheck className="w-3.5 h-3.5 text-[#D9A441] shrink-0" />
-            <span className="text-slate-300">CBSE Affiliation Code:</span>
-            <strong className="text-[#F3D27A] font-bold tracking-wide font-mono">10030206405</strong>
+            <span className="text-slate-300">Affiliation Code:</span>
+            <strong className="text-[#F3D27A] font-bold tracking-wide font-mono">{affiliationCode}</strong>
           </div>
           <div className="hidden lg:flex items-center gap-1 text-slate-400 text-[11px] ml-2">
             <Clock className="w-3 h-3 text-slate-400" />
@@ -28,24 +37,38 @@ export const PublicTopBar: React.FC<PublicTopBarProps> = ({
           </div>
         </div>
 
-        {/* Center/Right: Helpline & Email */}
+        {/* Center/Right: Header Contacts ONLY & Email */}
         <div className="flex items-center gap-3 sm:gap-4 text-[11px] sm:text-xs text-slate-300">
-          <a
-            href="tel:9507595491"
-            className="flex items-center gap-1.5 text-white hover:text-[#F3D27A] transition-colors font-medium"
-            title="Helpline: 95075 95491"
-          >
+          <div className="flex items-center gap-1.5 text-white font-medium">
             <Phone className="w-3.5 h-3.5 text-[#D9A441] shrink-0" />
-            <span className="font-semibold tracking-wide">95075 95491</span>
-          </a>
+            <a
+              href={`tel:${headerContacts[0]}`}
+              className="hover:text-[#F3D27A] transition-colors font-semibold tracking-wide"
+              title={`Call ${headerContacts[0]}`}
+            >
+              {headerContacts[0]}
+            </a>
+            {headerContacts[1] && (
+              <>
+                <span className="text-slate-500 font-normal">|</span>
+                <a
+                  href={`tel:${headerContacts[1]}`}
+                  className="hover:text-[#F3D27A] transition-colors font-semibold tracking-wide"
+                  title={`Call ${headerContacts[1]}`}
+                >
+                  {headerContacts[1]}
+                </a>
+              </>
+            )}
+          </div>
 
           <a
-            href="mailto:pdspublicschoolsheohar@gmail.com"
+            href={`mailto:${email}`}
             className="hidden md:flex items-center gap-1.5 text-slate-300 hover:text-white transition-colors"
-            title="Email: pdspublicschoolsheohar@gmail.com"
+            title={`Email: ${email}`}
           >
             <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <span className="truncate max-w-[210px]">pdspublicschoolsheohar@gmail.com</span>
+            <span className="truncate max-w-[240px]">{email}</span>
           </a>
 
           {/* Right Action Links */}

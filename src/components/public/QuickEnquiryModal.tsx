@@ -34,8 +34,6 @@ export const QuickEnquiryModal: React.FC<QuickEnquiryModalProps> = ({ isOpen, on
     'Class 6',
     'Class 7',
     'Class 8',
-    'Class 9',
-    'Class 10',
   ];
 
   const handleSubmit = async (e: React.FormEvent) => {

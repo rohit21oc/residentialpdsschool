@@ -109,14 +109,14 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
 
               <div className="p-2.5 rounded-lg bg-white border border-amber-100">
                 <span className="font-mono text-[10px] text-amber-600 font-bold block">JANUARY 2027</span>
-                <strong className="text-slate-900 block mt-0.5">Pre-Board Exams (Class 10)</strong>
-                <p className="text-[11px] text-slate-500">Full syllabus mock drills and personalized doubt clinics</p>
+                <strong className="text-slate-900 block mt-0.5">Term-2 Pre-Annual Evaluations (Classes 6th - 8th)</strong>
+                <p className="text-[11px] text-slate-500">Full syllabus revision mock drills and personalized doubt clinics</p>
               </div>
 
               <div className="p-2.5 rounded-lg bg-white border border-amber-100">
                 <span className="font-mono text-[10px] text-amber-600 font-bold block">FEBRUARY – MARCH 2027</span>
                 <strong className="text-slate-900 block mt-0.5">Annual Examination & Results</strong>
-                <p className="text-[11px] text-slate-500">Final board papers, report cards and promotions</p>
+                <p className="text-[11px] text-slate-500">Final annual examinations, report cards and new session promotions</p>
               </div>
             </div>
           </div>

@@ -150,7 +150,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         <PublicAdmissionSection />
 
         {/* 12. Contact Us & Campus Location */}
-        <PublicContactSection />
+        <PublicContactSection settings={settings} />
       </main>
 
       {/* 13. Comprehensive Footer */}

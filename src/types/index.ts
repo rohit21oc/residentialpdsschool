@@ -77,7 +77,11 @@ export interface SchoolSettings {
   schoolCode: string;
   affiliationNumber: string;
   affiliationCode?: string;
-  affiliatedBoard: 'CBSE' | 'ICSE' | 'STATE_BOARD' | 'IB';
+  affiliatedBoard: 'CBSE' | 'ICSE' | 'STATE_BOARD' | 'IB' | string;
+  classesOffered?: string;
+  headerContacts?: string[];
+  footerContacts?: string[];
+  helplineNumber?: string;
   schoolLogo: string;
   logoFileKey?: string;
   schoolAddress: string;

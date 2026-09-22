@@ -69,10 +69,10 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
             </div>
 
             <p className="text-xs text-slate-400 leading-relaxed">
-              Empowering students with CBSE curriculum, ethical grounding, computer education, and 24x7 caring residential hostels in Sheohar.
+              Empowering students from Nursery to Class 8 with CBSE curriculum, ethical grounding, computer education, and 24x7 caring residential hostels in Sheohar.
             </p>
 
-            <div className="space-y-1.5 pt-2 text-xs text-slate-300">
+            <div className="space-y-2 pt-2 text-xs text-slate-300">
               <div className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <a
@@ -82,27 +82,37 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
                   className="hover:text-amber-300 transition-colors underline-offset-2 hover:underline"
                   title="View PDS Public School on Google Maps (Plus Code: G77Q+2J)"
                 >
-                  BRC Near Shahpur Road, Sheohar, Bihar - 843329 (Plus Code: G77Q+2J)
+                  {settings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329'} (Plus Code: G77Q+2J)
                 </a>
               </div>
-              <div className="flex items-center gap-2">
-                <Phone className="w-4 h-4 text-emerald-400 shrink-0" />
-                <a href="tel:9507595491" className="hover:text-white transition-colors">
-                  95075 95491
-                </a>
+              <div className="flex items-start gap-2">
+                <Phone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <div>
+                  <span className="text-[11px] text-slate-400 block font-medium">Contact Numbers:</span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-white">
+                    <a href="tel:9507595491" className="hover:text-amber-400 transition-colors">9507595491</a>
+                    <span className="text-slate-600">,</span>
+                    <a href="tel:8271676713" className="hover:text-amber-400 transition-colors">8271676713</a>
+                    <span className="text-slate-600">,</span>
+                    <a href="tel:9939115492" className="hover:text-amber-400 transition-colors">9939115492</a>
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    Helpline: <a href="tel:06222796505" className="text-amber-400 font-bold hover:underline">06222796505</a>
+                  </div>
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-amber-400 shrink-0" />
                 <a
-                  href="mailto:pdspublicschoolsheohar@gmail.com"
+                  href={`mailto:${settings.email || 'residentialpdspublicschool@gmail.com'}`}
                   className="hover:text-white transition-colors break-all"
                 >
-                  pdspublicschoolsheohar@gmail.com
+                  {settings.email || 'residentialpdspublicschool@gmail.com'}
                 </a>
               </div>
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-indigo-400 shrink-0" />
-                <span>Affiliation Code: 10030206405</span>
+                <span>Affiliation Code: {settings.affiliationCode || settings.affiliationNumber || '10030206405'}</span>
               </div>
             </div>
           </div>

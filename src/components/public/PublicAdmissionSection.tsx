@@ -50,8 +50,6 @@ export const PublicAdmissionSection: React.FC = () => {
     'Class 6',
     'Class 7',
     'Class 8',
-    'Class 9',
-    'Class 10',
   ];
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -150,7 +148,7 @@ export const PublicAdmissionSection: React.FC = () => {
             Admissions & Online Enquiry
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-            Admissions are open for Pre-Primary to Class 10. Submit an enquiry online or track the status of an existing admission application.
+            Admissions are open for Nursery to Class 8. Submit an enquiry online or track the status of an existing admission application.
           </p>
 
           {/* Sub Navigation Tabs */}
@@ -229,7 +227,7 @@ export const PublicAdmissionSection: React.FC = () => {
 
                 <div className="text-xs text-slate-500 space-y-1">
                   <p>Our admissions counselor will call you on <strong>{submittedEnquiry.mobile}</strong> within 24 working hours.</p>
-                  <p>For urgent admission queries, contact the school office: <strong>95075 95491</strong></p>
+                  <p>For urgent admission queries, contact the school office: <strong>9507595491 | 8271676713</strong> (Helpline: <strong>06222796505</strong>)</p>
                 </div>
 
                 <div className="pt-4 flex justify-center gap-3">
@@ -465,7 +463,7 @@ export const PublicAdmissionSection: React.FC = () => {
 
                     <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                       <span>Submitted: {new Date(enq.submittedAt).toLocaleDateString()}</span>
-                      <span>Helpline: 95075 95491</span>
+                      <span>Helpline: 06222796505</span>
                     </div>
                   </div>
                 ))}

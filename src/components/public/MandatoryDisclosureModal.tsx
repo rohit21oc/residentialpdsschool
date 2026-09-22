@@ -64,7 +64,7 @@ export const MandatoryDisclosureModal: React.FC<MandatoryDisclosureModalProps> =
                   </tr>
                   <tr>
                     <td className="p-2.5 font-bold text-slate-700">Complete Address with PIN</td>
-                    <td className="p-2.5">BRC Near Shahpur Road, Sheohar, Ward No. 14, Bihar - 843329</td>
+                    <td className="p-2.5">BRC Near Shahpur Road, Sheohar, Bihar - 843329</td>
                   </tr>
                   <tr className="bg-slate-50">
                     <td className="p-2.5 font-bold text-slate-700">Principal Name & Qualification</td>
@@ -72,11 +72,13 @@ export const MandatoryDisclosureModal: React.FC<MandatoryDisclosureModalProps> =
                   </tr>
                   <tr>
                     <td className="p-2.5 font-bold text-slate-700">School Contact Email</td>
-                    <td className="p-2.5 font-mono text-blue-700">pdspublicschoolsheohar@gmail.com</td>
+                    <td className="p-2.5 font-mono text-blue-700">residentialpdspublicschool@gmail.com</td>
                   </tr>
                   <tr className="bg-slate-50">
-                    <td className="p-2.5 font-bold text-slate-700">Contact Helpline Number</td>
-                    <td className="p-2.5 font-mono font-bold text-slate-900">95075 95491</td>
+                    <td className="p-2.5 font-bold text-slate-700">Contact Numbers & Helpline</td>
+                    <td className="p-2.5 font-mono font-bold text-slate-900">
+                      9507595491 | 8271676713 (Helpline: 06222796505)
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -152,7 +154,7 @@ export const MandatoryDisclosureModal: React.FC<MandatoryDisclosureModalProps> =
         {/* Footer */}
         <div className="pt-4 border-t border-slate-200 flex items-center justify-between shrink-0">
           <span className="text-[11px] text-slate-500">
-            For inspection verification, contact the Principal&apos;s office: 95075 95491
+            For inspection verification, contact the school office: 9507595491 | 8271676713 (Helpline: 06222796505)
           </span>
           <button
             type="button"

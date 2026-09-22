@@ -317,7 +317,7 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
                     onClick={() => handleLinkClick('classes')}
                     className="w-full text-left px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-[#123B8C] transition-colors"
                   >
-                    Wings (Foundational to 10th)
+                    Wings (Nursery to 8th)
                   </button>
                   <button
                     type="button"
@@ -676,7 +676,7 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
                         onClick={() => handleLinkClick('classes')}
                         className="w-full text-left py-1.5 hover:text-[#123B8C]"
                       >
-                        Wings (Nursery to 10th)
+                        Wings (Nursery to 8th)
                       </button>
                       <button
                         type="button"
@@ -759,14 +759,17 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
                   <span>Portal Login</span>
                 </button>
 
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1.5">
                   <div className="flex items-center gap-1.5 font-bold text-[#0B1F4B]">
                     <Phone className="w-3.5 h-3.5 text-[#D9A441]" />
-                    <span>Helpline: 95075 95491</span>
+                    <span>Helpline: {settings?.helplineNumber || '06222796505'}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-600 pl-5">
+                    Contacts: <a href="tel:9507595491" className="font-semibold text-slate-800 hover:text-blue-800">9507595491</a> | <a href="tel:8271676713" className="font-semibold text-slate-800 hover:text-blue-800">8271676713</a>
                   </div>
                   <div className="flex items-center gap-1.5 text-slate-500">
                     <Mail className="w-3.5 h-3.5 text-slate-400" />
-                    <span className="truncate">pdspublicschoolsheohar@gmail.com</span>
+                    <span className="truncate">{settings?.email || 'residentialpdspublicschool@gmail.com'}</span>
                   </div>
                 </div>
               </div>

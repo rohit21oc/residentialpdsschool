@@ -20,7 +20,7 @@ export const PublicAcademicsSection: React.FC<PublicAcademicsSectionProps> = ({
   onOpenEnquiry,
   onOpenCalendarModal,
 }) => {
-  const [selectedWing, setSelectedWing] = useState<'all' | 'pre-primary' | 'primary' | 'middle' | 'secondary'>('all');
+  const [selectedWing, setSelectedWing] = useState<'all' | 'pre-primary' | 'primary' | 'middle'>('all');
 
   const wings = [
     {
@@ -53,16 +53,6 @@ export const PublicAcademicsSection: React.FC<PublicAcademicsSectionProps> = ({
       color: 'border-emerald-200 bg-emerald-50/40 text-emerald-900',
       badgeColor: 'bg-emerald-100 text-emerald-800',
     },
-    {
-      id: 'secondary',
-      title: 'Secondary Wing',
-      subtitle: 'Classes 9th & 10th',
-      age: 'Ages 14 to 16 Years',
-      desc: 'Rigorous CBSE board syllabus preparation, intensive science laboratory practicals, sample paper drills, doubt-solving clinics, and career guidance.',
-      subjects: ['Mathematics (Standard/Basic)', 'Science & Technology', 'Social Science', 'English Language & Lit.', 'Hindi Course A/B', 'Information Technology'],
-      color: 'border-amber-200 bg-amber-50/40 text-amber-900',
-      badgeColor: 'bg-amber-100 text-amber-800',
-    },
   ];
 
   const filteredWings = selectedWing === 'all' ? wings : wings.filter((w) => w.id === selectedWing);
@@ -77,10 +67,10 @@ export const PublicAcademicsSection: React.FC<PublicAcademicsSectionProps> = ({
             <span>Curriculum & Learning</span>
           </div>
           <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
-            Academic Wings & Curriculum
+            Academic Wings & Curriculum (Nursery to 8th)
           </h2>
           <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-            Following the national CBSE pedagogical framework, our curriculum is structured to ignite curiosity, critical reasoning, and academic distinction at every developmental stage.
+            Following the national CBSE pedagogical framework from Nursery to Class 8, our curriculum is structured to ignite curiosity, critical reasoning, and academic distinction at every developmental stage.
           </p>
 
           {/* Wing Filter Buttons */}
@@ -128,17 +118,6 @@ export const PublicAcademicsSection: React.FC<PublicAcademicsSectionProps> = ({
               }`}
             >
               Middle (6th-8th)
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedWing('secondary')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                selectedWing === 'secondary'
-                  ? 'bg-blue-900 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-              }`}
-            >
-              Secondary (9th-10th)
             </button>
           </div>
         </div>
@@ -201,7 +180,7 @@ export const PublicAcademicsSection: React.FC<PublicAcademicsSectionProps> = ({
               Academic Calendar, Examinations & Holidays
             </h3>
             <p className="text-xs sm:text-sm text-slate-300 max-w-xl">
-              View scheduled Unit Tests, Half-Yearly Assessments, Annual Pre-Boards, co-curricular sports events, and national holiday calendars.
+              View scheduled Unit Tests, Half-Yearly Assessments, Annual Evaluations, co-curricular sports events, and national holiday calendars.
             </p>
           </div>
 
