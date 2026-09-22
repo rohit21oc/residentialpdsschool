@@ -242,6 +242,10 @@ class MongoService {
     }
   }
 
+  public async saveAllStudents(list: Student[]): Promise<boolean> {
+    return this.saveAllCollectionItems('students', list);
+  }
+
   // User Directory & Auth methods for single school
   public async getUsers(filter: Record<string, any> = {}): Promise<UserWithAuth[] | null> {
     if (!this.isConnected() || !this.db) return null;

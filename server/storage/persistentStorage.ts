@@ -120,11 +120,18 @@ class PersistentStorageManager {
     if (this.initialized) return;
     this.ensureDirectories();
 
-    // Load File Metadata into memory cache
+    // 1. Authoritative MongoDB connection initialization
+    try {
+      await mongoService.init();
+    } catch (e: any) {
+      console.warn('[PersistentStorage] MongoDB initialization note:', e?.message);
+    }
+
+    // 2. Load File Metadata into memory cache
     await this.loadFileMetadata();
 
     this.initialized = true;
-    console.log(`[PersistentStorage] Initialized with ${this.fileMetadataMap.size} files tracked in metadata.`);
+    console.log(`[PersistentStorage] Initialized with ${this.fileMetadataMap.size} files tracked in metadata. MongoDB connected: ${mongoService.isConnected()}`);
   }
 
   // --- Binary File Storage (Disk + In-Memory + MongoDB + Cloudflare R2) ---
@@ -400,9 +407,7 @@ class PersistentStorageManager {
       this.ensureDirectories();
       fs.writeFileSync(STUDENTS_FILE, JSON.stringify(students, null, 2), 'utf-8');
       if (syncToMongo && mongoService.isConnected()) {
-        for (const st of students) {
-          mongoService.insertStudent(st).catch(() => {});
-        }
+        mongoService.saveAllStudents(students).catch(() => {});
       }
     } catch (err) {
       console.error('[PersistentStorage] Error writing students.json:', err);

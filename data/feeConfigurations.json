@@ -1,5 +1,28 @@
 [
   {
+    "_id": "6ab0d4b35aab9839ef516a41",
+    "id": "fc-class-9-sec-b-1789973667894",
+    "academicSession": "2026-2027",
+    "admissionFee": 8500,
+    "booksFee": 2300,
+    "booksStationeryFee": 2300,
+    "classId": "c-9",
+    "className": "Class 9",
+    "computerFee": 450,
+    "dressCodeFee": 2700,
+    "hostelFee": 6500,
+    "idCardFee": 250,
+    "isSectionOverride": true,
+    "messFee": 3500,
+    "monthlySchoolFee": 3100,
+    "monthlyTuitionFee": 3100,
+    "section": "B",
+    "sportsFee": 250,
+    "studentCategory": "GENERAL",
+    "updatedAt": "2026-09-21T06:54:43.728Z"
+  },
+  {
+    "_id": "6ab0d4b302848f51c5cd92d3",
     "id": "fc-c-1",
     "classId": "c-1",
     "className": "Class 1",
@@ -16,10 +39,10 @@
     "medicalFee": 100,
     "miscFee": 150,
     "hostelFee": 5500,
-    "messFee": 3000,
-    "_id": "6aafa3b886f46cd6f848f64e"
+    "messFee": 3000
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92d4",
     "id": "fc-c-2",
     "classId": "c-2",
     "className": "Class 2",
@@ -36,10 +59,10 @@
     "medicalFee": 100,
     "miscFee": 150,
     "hostelFee": 5500,
-    "messFee": 3000,
-    "_id": "6aafa3b886f46cd6f848f64f"
+    "messFee": 3000
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92d5",
     "id": "fc-c-3",
     "classId": "c-3",
     "className": "Class 3",
@@ -56,10 +79,10 @@
     "medicalFee": 100,
     "miscFee": 150,
     "hostelFee": 5500,
-    "messFee": 3000,
-    "_id": "6aafa3b886f46cd6f848f650"
+    "messFee": 3000
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92d6",
     "id": "fc-c-4",
     "classId": "c-4",
     "className": "Class 4",
@@ -76,10 +99,10 @@
     "medicalFee": 100,
     "miscFee": 150,
     "hostelFee": 5500,
-    "messFee": 3000,
-    "_id": "6aafa3b886f46cd6f848f651"
+    "messFee": 3000
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92d7",
     "id": "fc-c-5",
     "classId": "c-5",
     "className": "Class 5",
@@ -96,10 +119,10 @@
     "medicalFee": 100,
     "miscFee": 200,
     "hostelFee": 5500,
-    "messFee": 3000,
-    "_id": "6aafa3b886f46cd6f848f652"
+    "messFee": 3000
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92d8",
     "id": "fc-c-6",
     "classId": "c-6",
     "className": "Class 6",
@@ -116,10 +139,10 @@
     "medicalFee": 150,
     "miscFee": 200,
     "hostelFee": 6000,
-    "messFee": 3200,
-    "_id": "6aafa3b886f46cd6f848f653"
+    "messFee": 3200
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92d9",
     "id": "fc-c-7",
     "classId": "c-7",
     "className": "Class 7",
@@ -136,10 +159,10 @@
     "medicalFee": 150,
     "miscFee": 200,
     "hostelFee": 6000,
-    "messFee": 3200,
-    "_id": "6aafa3b886f46cd6f848f654"
+    "messFee": 3200
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92da",
     "id": "fc-c-8",
     "classId": "c-8",
     "className": "Class 8",
@@ -156,10 +179,10 @@
     "medicalFee": 150,
     "miscFee": 250,
     "hostelFee": 6000,
-    "messFee": 3200,
-    "_id": "6aafa3b886f46cd6f848f655"
+    "messFee": 3200
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92db",
     "id": "fc-c-9",
     "classId": "c-9",
     "className": "Class 9",
@@ -176,10 +199,10 @@
     "medicalFee": 150,
     "miscFee": 250,
     "hostelFee": 6500,
-    "messFee": 3500,
-    "_id": "6aafa3b886f46cd6f848f656"
+    "messFee": 3500
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92dc",
     "id": "fc-c-10",
     "classId": "class-10",
     "className": "Class 10",
@@ -200,10 +223,10 @@
     "section": "ALL",
     "isSectionOverride": false,
     "booksStationeryFee": 1900,
-    "updatedAt": "2026-09-21T06:54:08.756Z",
-    "_id": "6aafa3b886f46cd6f848f657"
+    "updatedAt": "2026-09-21T06:54:08.756Z"
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92dd",
     "id": "fc-c-11",
     "classId": "c-11",
     "className": "Class 11",
@@ -220,10 +243,10 @@
     "medicalFee": 200,
     "miscFee": 300,
     "hostelFee": 7000,
-    "messFee": 3800,
-    "_id": "6aafa3b886f46cd6f848f658"
+    "messFee": 3800
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92de",
     "id": "fc-c-12",
     "classId": "c-12",
     "className": "Class 12",
@@ -240,10 +263,10 @@
     "medicalFee": 200,
     "miscFee": 300,
     "hostelFee": 7000,
-    "messFee": 3800,
-    "_id": "6aafa3b886f46cd6f848f659"
+    "messFee": 3800
   },
   {
+    "_id": "6ab0d4b302848f51c5cd92df",
     "id": "fc-class-10-b-2026-2027",
     "classId": "class-10",
     "className": "Class 10",
@@ -261,51 +284,6 @@
     "sportsFee": 200,
     "hostelFee": 6500,
     "messFee": 3600,
-    "updatedAt": "2026-09-21T06:54:10.296Z",
-    "_id": "6aafa3b886f46cd6f848f65a"
-  },
-  {
-    "id": "fc-class-10-all-rte-2026-2027",
-    "classId": "class-10",
-    "className": "Class 10",
-    "academicSession": "2026-2027",
-    "section": "ALL",
-    "studentCategory": "RTE",
-    "isSectionOverride": false,
-    "admissionFee": 0,
-    "monthlySchoolFee": 500,
-    "monthlyTuitionFee": 500,
-    "dressCodeFee": 0,
-    "booksFee": 0,
-    "booksStationeryFee": 0,
-    "idCardFee": 0,
-    "computerFee": 0,
-    "sportsFee": 0,
-    "hostelFee": 0,
-    "messFee": 0,
-    "updatedAt": "2026-09-21T06:54:08.828Z",
-    "_id": "6aafa3b886f46cd6f848f65b"
-  },
-  {
-    "id": "fc-class-9-sec-b-1789973667894",
-    "classId": "c-9",
-    "className": "Class 9",
-    "academicSession": "2026-2027",
-    "section": "B",
-    "studentCategory": "GENERAL",
-    "isSectionOverride": true,
-    "admissionFee": 8500,
-    "monthlySchoolFee": 3100,
-    "monthlyTuitionFee": 3100,
-    "computerFee": 450,
-    "sportsFee": 250,
-    "dressCodeFee": 2700,
-    "booksFee": 2300,
-    "booksStationeryFee": 2300,
-    "idCardFee": 250,
-    "hostelFee": 6500,
-    "messFee": 3500,
-    "updatedAt": "2026-09-21T06:54:43.728Z",
-    "_id": "6ab0d4a402848f51c5cd92d2"
+    "updatedAt": "2026-09-21T06:54:10.296Z"
   }
 ]

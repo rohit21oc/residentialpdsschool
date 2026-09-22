@@ -321,6 +321,7 @@ export function parseAndValidateDob(dobStr: string): { valid: boolean; isoDate?:
 }
 
 interface InternalAdminAccount extends AdminAccount {
+  avatar?: string;
   passwordHash: string;
   failedLoginAttempts: number;
   lockoutUntil?: number;
@@ -1734,6 +1735,172 @@ async function startServer() {
   // Auth: Role switching is strictly prohibited
   app.post('/api/auth/switch-role', (req: Request, res: Response) => {
     return res.status(403).json({ success: false, error: 'Forbidden: Role switching has been disabled.' });
+  });
+
+  // User Profile: Fetch current user profile details
+  app.get('/api/auth/profile', requireAuth, (req: Request, res: Response) => {
+    const user = (req as any).currentUser as User;
+    const session = (req as any).currentSession as ServerSession;
+
+    let profileData: any = null;
+    if (session.role === 'TEACHER' || session.role === 'HOSTEL_WARDEN' || session.role === 'TRANSPORT_MANAGER' || session.role === 'ACCOUNTANT' || session.role === 'HR_STAFF') {
+      profileData = staff.find((s) => s.id === user.id || (s.employeeId && user.employeeId && s.employeeId.toLowerCase() === user.employeeId.toLowerCase()));
+    } else if (session.role === 'STUDENT') {
+      profileData = students.find((s) => s.id === user.studentId || s.id === user.id);
+    } else if (session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN' || session.role === 'PRINCIPAL') {
+      profileData = adminAccounts.find((a) => a.id === user.id || a.username.toLowerCase() === user.username.toLowerCase());
+    }
+
+    res.json({
+      success: true,
+      user,
+      profile: profileData || user,
+      role: session.role,
+    });
+  });
+
+  // User Profile: Update permitted personal information based on role
+  app.put(['/api/auth/profile', '/api/profile'], requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = (req as any).currentUser as User;
+      const session = (req as any).currentSession as ServerSession;
+      const updates = req.body || {};
+
+      if (session.role === 'TEACHER' || session.role === 'HOSTEL_WARDEN' || session.role === 'TRANSPORT_MANAGER' || session.role === 'ACCOUNTANT' || session.role === 'HR_STAFF') {
+        const staffIndex = staff.findIndex((s) => s.id === user.id || (s.employeeId && user.employeeId && s.employeeId.toLowerCase() === user.employeeId.toLowerCase()));
+        if (staffIndex === -1) {
+          return res.status(404).json({ success: false, error: 'Staff profile record not found' });
+        }
+
+        // Permitted editable fields:
+        // phone, email, photo, photoFileKey, address, emergencyContact, bloodGroup, qualification
+        // Protected fields: salary, designation, role, employeeId, joiningDate, subject assignments
+        const currentStaff = staff[staffIndex];
+        const updatedStaff: TeacherStaff = {
+          ...currentStaff,
+          phone: updates.phone !== undefined ? String(updates.phone).trim() : currentStaff.phone,
+          email: updates.email !== undefined ? String(updates.email).trim() : currentStaff.email,
+          photo: updates.photo || updates.avatar || currentStaff.photo,
+          photoFileKey: updates.photoFileKey || currentStaff.photoFileKey,
+          address: updates.address !== undefined ? updates.address : currentStaff.address,
+          emergencyContact: updates.emergencyContact !== undefined ? updates.emergencyContact : currentStaff.emergencyContact,
+          bloodGroup: updates.bloodGroup !== undefined ? updates.bloodGroup : currentStaff.bloodGroup,
+          qualification: updates.qualification !== undefined ? updates.qualification : currentStaff.qualification,
+        };
+
+        staff[staffIndex] = updatedStaff;
+        persistentStorage.saveStaffToDisk(staff);
+        if (mongoService.isConnected()) {
+          await mongoService.updateStaff(updatedStaff.id, updatedStaff);
+          await mongoService.updateUser(user.id, {
+            email: updatedStaff.email || '',
+            phone: updatedStaff.phone || '',
+            avatar: updatedStaff.photo,
+          });
+        }
+
+        user.email = updatedStaff.email || user.email;
+        user.phone = updatedStaff.phone || user.phone;
+        user.avatar = updatedStaff.photo || user.avatar;
+
+        logAudit(user.name, user.role, 'PROFILE_UPDATE', 'TeacherStaff', updatedStaff.id, 'Updated personal staff profile');
+        broadcastRealtimeEvent('TEACHER', 'UPDATE', updatedStaff, { description: `Updated staff profile for ${updatedStaff.name}` });
+
+        return res.json({ success: true, user, profile: updatedStaff, message: 'Teacher profile updated successfully' });
+      }
+
+      if (session.role === 'STUDENT') {
+        const studentIndex = students.findIndex((s) => s.id === user.studentId || s.id === user.id);
+        if (studentIndex === -1) {
+          return res.status(404).json({ success: false, error: 'Student record not found' });
+        }
+
+        // Permitted editable fields:
+        // photo, photoFileKey, phone, mobile, email, bloodGroup, address, emergencyContact
+        // Protected fields: admissionNumber, registrationNumber, rollNumber, classId, className, section, fees, academic records, status
+        const currentStudent = students[studentIndex];
+        const studentMobile = updates.mobile !== undefined ? String(updates.mobile).trim() : (updates.phone !== undefined ? String(updates.phone).trim() : currentStudent.mobile);
+        const updatedStudent: Student = {
+          ...currentStudent,
+          mobile: studentMobile,
+          email: updates.email !== undefined ? String(updates.email).trim() : currentStudent.email,
+          bloodGroup: updates.bloodGroup !== undefined ? updates.bloodGroup : currentStudent.bloodGroup,
+          address: updates.address !== undefined ? updates.address : currentStudent.address,
+          emergencyContact: updates.emergencyContact !== undefined ? updates.emergencyContact : currentStudent.emergencyContact,
+          photo: updates.photo || updates.avatar || currentStudent.photo,
+          photoFileKey: updates.photoFileKey || currentStudent.photoFileKey,
+        };
+
+        students[studentIndex] = updatedStudent;
+        persistentStorage.saveStudentsToDisk(students);
+        if (mongoService.isConnected()) {
+          await mongoService.updateStudent(updatedStudent.id, updatedStudent);
+          await mongoService.updateUser(user.id, {
+            email: updatedStudent.email || '',
+            phone: updatedStudent.mobile || '',
+            avatar: updatedStudent.photo,
+          });
+        }
+
+        user.email = updatedStudent.email || user.email;
+        user.phone = updatedStudent.mobile || user.phone;
+        user.avatar = updatedStudent.photo || user.avatar;
+
+        logAudit(user.name, user.role, 'PROFILE_UPDATE', 'Student', updatedStudent.id, 'Updated student personal profile');
+        broadcastRealtimeEvent('STUDENT', 'UPDATE', updatedStudent, {
+          studentId: updatedStudent.id,
+          classId: updatedStudent.classId,
+          section: updatedStudent.section,
+          description: `Updated student profile for ${updatedStudent.name}`,
+        });
+
+        return res.json({ success: true, user, profile: updatedStudent, message: 'Student profile updated successfully' });
+      }
+
+      if (session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN' || session.role === 'PRINCIPAL') {
+        const adminIndex = adminAccounts.findIndex((a) => a.id === user.id || a.username.toLowerCase() === user.username.toLowerCase());
+        const currentAdmin = adminIndex !== -1 ? adminAccounts[adminIndex] : null;
+
+        const newName = updates.name !== undefined ? String(updates.name).trim() : user.name;
+        const newEmail = updates.email !== undefined ? String(updates.email).trim() : user.email;
+        const newPhone = updates.phone !== undefined ? String(updates.phone).trim() : user.phone;
+        const newAvatar = updates.avatar || updates.photo || user.avatar;
+
+        if (currentAdmin) {
+          currentAdmin.name = newName;
+          currentAdmin.email = newEmail;
+          currentAdmin.phone = newPhone;
+          if (newAvatar) currentAdmin.avatar = newAvatar;
+          persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+        }
+
+        if (mongoService.isConnected()) {
+          await mongoService.updateUser(user.id, {
+            name: newName,
+            email: newEmail,
+            phone: newPhone,
+            avatar: newAvatar,
+          });
+        }
+
+        user.name = newName;
+        user.email = newEmail;
+        user.phone = newPhone;
+        user.avatar = newAvatar;
+
+        logAudit(user.name, user.role, 'PROFILE_UPDATE', 'User', user.id, 'Updated admin profile');
+        return res.json({ success: true, user, message: 'Admin profile updated successfully' });
+      }
+
+      // Default fallback
+      user.email = updates.email !== undefined ? String(updates.email).trim() : user.email;
+      user.phone = updates.phone !== undefined ? String(updates.phone).trim() : user.phone;
+      user.avatar = updates.avatar || updates.photo || user.avatar;
+      return res.json({ success: true, user, message: 'Profile updated successfully' });
+    } catch (err: any) {
+      console.error('[Profile] Error updating profile:', err);
+      res.status(500).json({ success: false, error: err.message || 'Failed to update profile' });
+    }
   });
 
   // Auth: Forgot Password Request (Generate Secure Reset Link via Email - NO OTP)
@@ -3567,19 +3734,12 @@ async function startServer() {
     const { user, session } = getAuthContext(req);
     const { classId, section, search, status, academicSession, page = '1', limit = '50' } = req.query;
 
-    // Sync from MongoDB if connected and DB has records
+    // MongoDB is single source of truth
     if (mongoService.isConnected()) {
       try {
         const dbStudents = await mongoService.getStudents();
         if (Array.isArray(dbStudents) && dbStudents.length > 0) {
-          for (const dbSt of dbStudents) {
-            const idx = students.findIndex((s) => s.id === dbSt.id);
-            if (idx === -1) {
-              students.push(dbSt);
-            } else {
-              students[idx] = { ...students[idx], ...dbSt };
-            }
-          }
+          students = dbStudents;
         }
       } catch (e) {}
     }
@@ -4066,7 +4226,7 @@ async function startServer() {
     res.json(students[index]);
   });
 
-  app.delete('/api/students/:id', (req: Request, res: Response) => {
+  app.delete('/api/students/:id', async (req: Request, res: Response) => {
     const { id } = req.params;
 
     const student = students.find((s) => s.id === id);
@@ -4074,7 +4234,9 @@ async function startServer() {
 
     if (student) {
       persistentStorage.saveStudentsToDisk(students);
-      mongoService.deleteStudent(id).catch(() => {});
+      if (mongoService.isConnected()) {
+        await mongoService.deleteStudent(id);
+      }
       logAudit('Administrator', 'SUPER_ADMIN', 'STUDENT_DELETE', 'Student', id, `Removed student ${student.name}`);
       broadcastRealtimeEvent('STUDENT', 'DELETE', { id, studentName: student.name }, {
         studentId: id,
@@ -4119,7 +4281,17 @@ async function startServer() {
   });
 
   // Teachers / Staff CRUD with Disk and MongoDB persistence
-  app.get('/api/teachers', (req: Request, res: Response) => {
+  app.get('/api/teachers', async (req: Request, res: Response) => {
+    if (mongoService.isConnected()) {
+      try {
+        const dbStaff = await mongoService.getStaff();
+        if (Array.isArray(dbStaff) && dbStaff.length > 0) {
+          staff = dbStaff;
+        }
+      } catch (e) {
+        console.warn('[Server] Error fetching staff from MongoDB:', e);
+      }
+    }
     res.json(staff);
   });
 
@@ -4284,7 +4456,15 @@ async function startServer() {
   });
 
   // Classes, Sections, Subjects
-  app.get('/api/classes', (req: Request, res: Response) => {
+  app.get('/api/classes', async (req: Request, res: Response) => {
+    if (mongoService.isConnected()) {
+      try {
+        const dbClasses = await mongoService.getClasses();
+        if (Array.isArray(dbClasses) && dbClasses.length > 0) {
+          classes = dbClasses;
+        }
+      } catch (e) {}
+    }
     res.json(classes);
   });
 
@@ -4325,7 +4505,15 @@ async function startServer() {
     res.json({ success: true, message: `Class ${id} deleted` });
   });
 
-  app.get('/api/subjects', (req: Request, res: Response) => {
+  app.get('/api/subjects', async (req: Request, res: Response) => {
+    if (mongoService.isConnected()) {
+      try {
+        const dbSubjects = await mongoService.getSubjects();
+        if (Array.isArray(dbSubjects) && dbSubjects.length > 0) {
+          subjects = dbSubjects;
+        }
+      } catch (e) {}
+    }
     res.json(subjects);
   });
 

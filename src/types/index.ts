@@ -1022,5 +1022,5 @@ export interface PublicMediaItem {
   usedIn?: string[];
 }
 
-export * from './realtime';
+export * from './realtime.ts';
 

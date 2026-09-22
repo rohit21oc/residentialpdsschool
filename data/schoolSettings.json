@@ -1,39 +1,13 @@
 {
-  "schoolName": "RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR",
-  "schoolCode": "PDS-SHR-6405",
-  "affiliationNumber": "10030206405",
-  "affiliationCode": "10030206405",
+  "_id": "6aa905e55aab9839ef50bbc3",
+  "singleSchool": true,
+  "additionalAddress": "BRC ROAD, SHEOHAR, WARD NO. 14",
   "affiliatedBoard": "CBSE",
-  "classesOffered": "Nursery to 8",
-  "headerContacts": ["9507595491", "8271676713"],
-  "footerContacts": ["9507595491", "8271676713", "9939115492"],
-  "helplineNumber": "06222796505",
-  "schoolLogo": "school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png",
-  "logoFileKey": "school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png",
-  "schoolAddress": "BRC Near Shahpur Road, Sheohar, Bihar - 843329",
-  "additionalAddress": "BRC Near Shahpur Road, Sheohar, Bihar - 843329",
-  "plusCode": "G77Q+2J Sheohar, Bihar",
-  "latitude": 26.5125425,
-  "longitude": 85.2891106,
-  "googleMapsUrl": "https://www.google.com/maps/place/PDS+PUBLIC+SCHOOL/@26.5125425,85.2865357,745m/data=!3m2!1e3!4b1!4m6!3m5!1s0x39ece71e1548a643:0x68ea7ac1528724d4!8m2!3d26.5125425!4d85.2891106!16s%2Fg%2F11rv6286td",
-  "principalName": "Dr. S. K. Sharma, Ph.D.",
-  "contactNumber": "9507595491",
-  "email": "residentialpdspublicschool@gmail.com",
-  "website": "https://residentialpdspublicschool.com",
-  "registrationNumber": "10030206405",
+  "affiliationCode": "10030206405",
+  "affiliationNumber": "10030206405",
+  "contactNumber": "95075 95491",
   "currentAcademicSession": "2026-2027",
-  "schoolTiming": {
-    "startTime": "07:30 AM",
-    "endTime": "01:30 PM"
-  },
-  "workingDays": [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday"
-  ],
+  "email": "contact@residentialpdssheohar.edu.in",
   "gradingSystem": [
     {
       "grade": "A1",
@@ -82,6 +56,61 @@
       "minPercentage": 0,
       "maxPercentage": 32,
       "description": "Essential Repeat"
+    }
+  ],
+  "logoFileKey": "school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png",
+  "principalName": "Dr. Rajeshwar Sharma, Ph.D.",
+  "registrationNumber": "10030206405",
+  "schoolAddress": "BRC Near Shahpur Road, Sheohar, Bihar - 843329",
+  "schoolCode": "PDS-SHR-6405",
+  "schoolLogo": "school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png",
+  "schoolName": "RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR",
+  "schoolTiming": {
+    "startTime": "07:30 AM",
+    "endTime": "01:30 PM"
+  },
+  "website": "https://residentialpdssheohar.edu.in",
+  "workingDays": [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday"
+  ],
+  "academicSessions": [
+    {
+      "id": "ses-3",
+      "name": "2027-2028",
+      "startDate": "2027-04-01",
+      "endDate": "2028-03-31",
+      "status": "INACTIVE",
+      "description": "Upcoming academic session (Planned)",
+      "isDefault": false,
+      "createdAt": "2026-06-01T00:00:00.000Z",
+      "updatedAt": "2026-09-17T13:23:30.218Z"
+    },
+    {
+      "id": "ses-1",
+      "name": "2026-2027",
+      "startDate": "2026-04-01",
+      "endDate": "2027-03-31",
+      "status": "ACTIVE",
+      "description": "Current regular academic session (Active)",
+      "isDefault": true,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-09-20T06:13:46.141Z"
+    },
+    {
+      "id": "ses-2",
+      "name": "2025-2026",
+      "startDate": "2025-04-01",
+      "endDate": "2026-03-31",
+      "status": "INACTIVE",
+      "description": "Preceding academic session (Archived)",
+      "isDefault": false,
+      "createdAt": "2025-01-01T00:00:00.000Z",
+      "updatedAt": "2026-09-20T06:13:41.020Z"
     }
   ]
 }

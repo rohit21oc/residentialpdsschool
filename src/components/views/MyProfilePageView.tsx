@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ArrowLeft,
   Calendar,
@@ -14,6 +14,14 @@ import {
   User as UserIcon,
   Camera,
   AlertCircle,
+  Edit2,
+  Save,
+  X,
+  MapPin,
+  GraduationCap,
+  HeartPulse,
+  PhoneCall,
+  Loader2,
 } from 'lucide-react';
 import { SchoolSettings, User } from '../../types';
 import { authService } from '../../services/authService';
@@ -35,6 +43,50 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'security'>('profile');
   const [isChangingPhoto, setIsChangingPhoto] = useState(false);
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [profileStatus, setProfileStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [profileData, setProfileData] = useState<any>(null);
+
+  // Form Fields for permitted personal info
+  const [formData, setFormData] = useState({
+    name: user.name || '',
+    email: user.email || '',
+    phone: user.phone || '',
+    mobile: user.phone || '',
+    address: '',
+    emergencyContact: '',
+    bloodGroup: '',
+    qualification: '',
+  });
+
+  useEffect(() => {
+    let isMounted = true;
+    const loadProfile = async () => {
+      try {
+        const res = await authService.getProfile();
+        if (isMounted && res.success && res.profile) {
+          setProfileData(res.profile);
+          setFormData({
+            name: res.user?.name || res.profile.name || user.name || '',
+            email: res.user?.email || res.profile.email || user.email || '',
+            phone: res.user?.phone || res.profile.phone || res.profile.mobile || user.phone || '',
+            mobile: res.profile.mobile || res.user?.phone || res.profile.phone || user.phone || '',
+            address: res.profile.address || '',
+            emergencyContact: res.profile.emergencyContact || '',
+            bloodGroup: res.profile.bloodGroup || '',
+            qualification: res.profile.qualification || '',
+          });
+        }
+      } catch (e) {
+        console.warn('Could not fetch server profile, using current user session', e);
+      }
+    };
+    loadProfile();
+    return () => {
+      isMounted = false;
+    };
+  }, [user]);
 
   // Password Change State
   const [currentPassword, setCurrentPassword] = useState('');
@@ -78,7 +130,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
     }
   };
 
-  const handlePhotoUpload = (res: { fileKey: string }) => {
+  const handlePhotoUpload = async (res: { fileKey: string }) => {
     const updatedUser: User = {
       ...user,
       avatar: res.fileKey,
@@ -86,7 +138,61 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
     if (onUpdateUser) {
       onUpdateUser(updatedUser);
     }
+    try {
+      await authService.updateProfile({ photo: res.fileKey, avatar: res.fileKey });
+    } catch (e) {
+      console.warn('Could not update avatar in profile backend:', e);
+    }
     setIsChangingPhoto(false);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingProfile(true);
+    setProfileStatus(null);
+    try {
+      const payload: any = {};
+      if (user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'PRINCIPAL') {
+        payload.name = formData.name;
+        payload.email = formData.email;
+        payload.phone = formData.phone;
+      } else if (user.role === 'TEACHER') {
+        payload.email = formData.email;
+        payload.phone = formData.phone;
+        payload.address = formData.address;
+        payload.emergencyContact = formData.emergencyContact;
+        payload.bloodGroup = formData.bloodGroup;
+        payload.qualification = formData.qualification;
+      } else if (user.role === 'STUDENT') {
+        payload.email = formData.email;
+        payload.phone = formData.phone;
+        payload.mobile = formData.mobile || formData.phone;
+        payload.address = formData.address;
+        payload.emergencyContact = formData.emergencyContact;
+        payload.bloodGroup = formData.bloodGroup;
+      } else {
+        payload.email = formData.email;
+        payload.phone = formData.phone;
+      }
+
+      const res = await authService.updateProfile(payload);
+      if (res.success) {
+        setProfileStatus({ type: 'success', message: res.message || 'Profile updated successfully!' });
+        if (res.user && onUpdateUser) {
+          onUpdateUser(res.user);
+        }
+        if (res.profile) {
+          setProfileData(res.profile);
+        }
+        setIsEditingProfile(false);
+      } else {
+        setProfileStatus({ type: 'error', message: res.error || 'Failed to update profile.' });
+      }
+    } catch (err: any) {
+      setProfileStatus({ type: 'error', message: err.message || 'Error updating profile' });
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   const roleBadgeStyle =
@@ -110,7 +216,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
           <button
             type="button"
             onClick={onBackToDashboard}
-            className="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-colors shadow-2xs"
+            className="p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 transition-colors shadow-2xs cursor-pointer"
             title="Return to Dashboard"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -129,7 +235,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('profile')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'profile'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -140,7 +246,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('security')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'security'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -170,7 +276,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
             <button
               type="button"
               onClick={() => setIsChangingPhoto(!isChangingPhoto)}
-              className="absolute -bottom-1 -right-1 p-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white shadow-md transition-transform hover:scale-105"
+              className="absolute -bottom-1 -right-1 p-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white shadow-md transition-transform hover:scale-105 cursor-pointer"
               title="Change Profile Photo"
             >
               <Camera className="w-3.5 h-3.5" />
@@ -192,6 +298,11 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
               {user.employeeId && (
                 <>
                   {' '}• Employee ID: <span className="font-mono font-bold text-amber-300">{user.employeeId}</span>
+                </>
+              )}
+              {profileData?.admissionNumber && (
+                <>
+                  {' '}• Admission No: <span className="font-mono font-bold text-amber-300">{profileData.admissionNumber}</span>
                 </>
               )}
             </p>
@@ -219,18 +330,43 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
             <button
               type="button"
               onClick={() => setIsChangingPhoto(false)}
-              className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+              className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
             >
               Cancel
             </button>
           </div>
           <FileUploadComponent
-            uploadType="teacher-photo"
+            uploadType={user.role === 'STUDENT' ? 'student-photo' : 'teacher-photo'}
             currentValue={user.avatar}
             onUploadComplete={handlePhotoUpload}
             acceptedTypes="image/jpeg,image/png,image/webp"
             limitMB={5}
           />
+        </div>
+      )}
+
+      {/* Status Alert */}
+      {profileStatus && (
+        <div
+          className={`p-4 rounded-xl text-xs flex items-start gap-3 border ${
+            profileStatus.type === 'success'
+              ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+              : 'bg-rose-50 text-rose-900 border-rose-200'
+          }`}
+        >
+          {profileStatus.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          )}
+          <div className="flex-1 font-semibold">{profileStatus.message}</div>
+          <button
+            type="button"
+            onClick={() => setProfileStatus(null)}
+            className="text-slate-400 hover:text-slate-600 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -240,66 +376,326 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
           {/* Main Column: Personal Details */}
           <div className="lg:col-span-2 space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-              <div className="border-b border-slate-100 pb-3">
-                <h3 className="text-sm font-bold text-slate-900">Account Credentials & Contact</h3>
-                <p className="text-xs text-slate-500">Official identification registered in the institutional ERP</p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-                  <span className="text-[11px] font-medium text-slate-500 block">Full Name</span>
-                  <span className="text-xs font-bold text-slate-900">{user.name}</span>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Personal & Contact Details</h3>
+                  <p className="text-xs text-slate-500">
+                    {isEditingProfile
+                      ? 'Update permitted personal fields below. Protected records remain authoritative.'
+                      : 'Official personal identification and contact information'}
+                  </p>
                 </div>
-
-                <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-                  <span className="text-[11px] font-medium text-slate-500 block">System Username</span>
-                  <span className="text-xs font-mono font-bold text-blue-900">{user.username}</span>
-                </div>
-
-                <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-                  <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-blue-600" />
-                    Official Email
-                  </span>
-                  <span className="text-xs font-semibold text-slate-800">{user.email || 'Not configured'}</span>
-                </div>
-
-                <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-                  <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
-                    <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                    Mobile Number
-                  </span>
-                  <span className="text-xs font-semibold text-slate-800">{user.phone || 'Not configured'}</span>
-                </div>
-
-                <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-                  <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
-                    System Role
-                  </span>
-                  <span className="text-xs font-bold text-slate-900">{roleNameFormatted}</span>
-                </div>
-
-                <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
-                  <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5 text-amber-600" />
-                    Account Status
-                  </span>
-                  <span className="text-xs font-bold text-emerald-700 flex items-center gap-1 mt-0.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Active & Verified
-                  </span>
+                <div>
+                  {!isEditingProfile ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingProfile(true)}
+                      className="px-3.5 py-1.5 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 text-xs font-bold flex items-center gap-1.5 transition-colors border border-blue-200 cursor-pointer"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      Edit Details
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingProfile(false)}
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Cancel
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {!isEditingProfile ? (
+                /* View Mode */
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">Full Name</span>
+                      <span className="text-xs font-bold text-slate-900">{formData.name || user.name}</span>
+                    </div>
+
+                    <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">System Username</span>
+                      <span className="text-xs font-mono font-bold text-blue-900">{user.username}</span>
+                    </div>
+
+                    <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                        <Mail className="w-3.5 h-3.5 text-blue-600" />
+                        Official Email
+                      </span>
+                      <span className="text-xs font-semibold text-slate-800">{formData.email || user.email || 'Not configured'}</span>
+                    </div>
+
+                    <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                        <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                        Mobile / Contact Phone
+                      </span>
+                      <span className="text-xs font-semibold text-slate-800">{formData.phone || formData.mobile || user.phone || 'Not configured'}</span>
+                    </div>
+
+                    {/* Role-specific personal details */}
+                    {(user.role === 'TEACHER' || user.role === 'STUDENT') && (
+                      <>
+                        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                          <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                            <HeartPulse className="w-3.5 h-3.5 text-rose-500" />
+                            Blood Group
+                          </span>
+                          <span className="text-xs font-bold text-slate-800">{formData.bloodGroup || profileData?.bloodGroup || 'Not provided'}</span>
+                        </div>
+
+                        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                          <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                            <PhoneCall className="w-3.5 h-3.5 text-amber-500" />
+                            Emergency Contact
+                          </span>
+                          <span className="text-xs font-semibold text-slate-800">{formData.emergencyContact || profileData?.emergencyContact || 'Not provided'}</span>
+                        </div>
+                      </>
+                    )}
+
+                    {user.role === 'TEACHER' && (
+                      <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 sm:col-span-2">
+                        <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                          <GraduationCap className="w-3.5 h-3.5 text-indigo-500" />
+                          Highest Educational Qualification
+                        </span>
+                        <span className="text-xs font-bold text-slate-800">{formData.qualification || profileData?.qualification || 'Not provided'}</span>
+                      </div>
+                    )}
+
+                    {(user.role === 'TEACHER' || user.role === 'STUDENT') && (
+                      <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 sm:col-span-2">
+                        <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-blue-500" />
+                          Residential Address
+                        </span>
+                        <span className="text-xs font-semibold text-slate-800">{formData.address || profileData?.address || 'Not provided'}</span>
+                      </div>
+                    )}
+
+                    <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
+                        System Role
+                      </span>
+                      <span className="text-xs font-bold text-slate-900">{roleNameFormatted}</span>
+                    </div>
+
+                    <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                        Account Status
+                      </span>
+                      <span className="text-xs font-bold text-emerald-700 flex items-center gap-1 mt-0.5">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Active & Verified
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* Edit Mode */
+                <form onSubmit={handleSaveProfile} className="space-y-4">
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
+                    <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>
+                      You can edit your personal contact and background details. Academic and administrative identifiers (admission numbers, employee IDs, salary, class assignments) are protected and maintained by administration.
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {/* Admin can edit display name */}
+                    {(user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'PRINCIPAL') && (
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Full Name *
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.name}
+                          onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
+                          required
+                        />
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Email Address
+                      </label>
+                      <input
+                        type="email"
+                        value={formData.email}
+                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                        placeholder="e.g. user@pradnyaschool.edu.in"
+                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Contact / Mobile Phone
+                      </label>
+                      <input
+                        type="tel"
+                        value={formData.phone}
+                        onChange={(e) => setFormData({ ...formData, phone: e.target.value, mobile: e.target.value })}
+                        placeholder="10-digit mobile number"
+                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
+                      />
+                    </div>
+
+                    {(user.role === 'TEACHER' || user.role === 'STUDENT') && (
+                      <>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Blood Group
+                          </label>
+                          <select
+                            value={formData.bloodGroup}
+                            onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
+                            className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
+                          >
+                            <option value="">Select Blood Group</option>
+                            <option value="A+">A+</option>
+                            <option value="A-">A-</option>
+                            <option value="B+">B+</option>
+                            <option value="B-">B-</option>
+                            <option value="O+">O+</option>
+                            <option value="O-">O-</option>
+                            <option value="AB+">AB+</option>
+                            <option value="AB-">AB-</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            Emergency Contact Number
+                          </label>
+                          <input
+                            type="tel"
+                            value={formData.emergencyContact}
+                            onChange={(e) => setFormData({ ...formData, emergencyContact: e.target.value })}
+                            placeholder="Emergency contact mobile"
+                            className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    {user.role === 'TEACHER' && (
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Educational Qualification
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.qualification}
+                          onChange={(e) => setFormData({ ...formData, qualification: e.target.value })}
+                          placeholder="e.g. M.Sc. Mathematics, B.Ed."
+                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
+                        />
+                      </div>
+                    )}
+
+                    {(user.role === 'TEACHER' || user.role === 'STUDENT') && (
+                      <div className="sm:col-span-2">
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Residential Address
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={formData.address}
+                          onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                          placeholder="Complete residential address"
+                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingProfile(false)}
+                      className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSavingProfile}
+                      className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs disabled:opacity-60 cursor-pointer"
+                    >
+                      {isSavingProfile ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                      Save Personal Details
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
 
-            {/* Institutional Information */}
+            {/* Protected Records & Institutional Information */}
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-              <div className="border-b border-slate-100 pb-3">
-                <h3 className="text-sm font-bold text-slate-900">Institutional Affiliation</h3>
-                <p className="text-xs text-slate-500">Campus and administrative details</p>
+              <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Protected Academic & Institutional Records</h3>
+                  <p className="text-xs text-slate-500">Authoritative school identifiers maintained by administration</p>
+                </div>
+                <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold flex items-center gap-1 border border-slate-200">
+                  <Lock className="w-3 h-3 text-slate-500" /> Read-Only
+                </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                {user.role === 'STUDENT' && (
+                  <>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">Admission Number</span>
+                      <span className="font-mono font-bold text-slate-900">{profileData?.admissionNumber || 'Assigned'}</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">Class & Section</span>
+                      <span className="font-bold text-slate-900">{profileData?.className || 'Assigned'} ({profileData?.section || 'A'})</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">Class Roll Number</span>
+                      <span className="font-mono font-bold text-slate-900">{profileData?.rollNumber || 'Assigned'}</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">Academic Session</span>
+                      <span className="font-bold text-blue-700">{profileData?.academicSession || settings.currentAcademicSession}</span>
+                    </div>
+                  </>
+                )}
+
+                {user.role === 'TEACHER' && (
+                  <>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">Employee ID</span>
+                      <span className="font-mono font-bold text-slate-900">{profileData?.employeeId || user.employeeId || 'Assigned'}</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">Designation</span>
+                      <span className="font-bold text-slate-900">{profileData?.designation || 'Teacher'}</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">Department</span>
+                      <span className="font-bold text-slate-900">{profileData?.department || 'Academic'}</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">Joining Date</span>
+                      <span className="font-bold text-slate-900">{profileData?.joiningDate || 'Recorded'}</span>
+                    </div>
+                  </>
+                )}
+
                 <div>
                   <span className="text-[11px] font-medium text-slate-500 block">Institution</span>
                   <span className="font-bold text-slate-900">{settings.schoolName}</span>
@@ -361,7 +757,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('security')}
-                className="w-full py-2 px-3 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 font-bold text-xs hover:bg-blue-100 transition-colors text-center"
+                className="w-full py-2 px-3 rounded-xl border border-blue-200 bg-blue-50 text-blue-700 font-bold text-xs hover:bg-blue-100 transition-colors text-center cursor-pointer"
               >
                 Change Account Password
               </button>
@@ -446,7 +842,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
               <button
                 type="submit"
                 disabled={isUpdatingPassword}
-                className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors shadow-xs disabled:opacity-60 flex items-center justify-center gap-2"
+                className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors shadow-xs disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5" />
                 <span>{isUpdatingPassword ? 'Updating Password...' : 'Save New Password'}</span>
@@ -458,3 +854,4 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
     </div>
   );
 };
+

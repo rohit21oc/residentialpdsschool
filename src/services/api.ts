@@ -423,34 +423,18 @@ class SchoolApiService {
         };
       }
 
-      // 2. Students (Server is source of truth - remove deleted, preserve uploaded photos)
+      // 2. Students (Server is authoritative source of truth)
       if (studentsRes.status === 'fulfilled' && studentsRes.value) {
         const stuData = studentsRes.value;
         const serverStudents: Student[] = Array.isArray(stuData) ? stuData : (stuData.data || []);
         if (Array.isArray(serverStudents)) {
-          const existingMap = new Map<string, Student>((this.cache.students || []).map((s) => [s.id, s]));
-          this.cache.students = serverStudents.map((srv) => {
-            const existing = existingMap.get(srv.id);
-            const photoFileKey = srv.photoFileKey || existing?.photoFileKey;
-            const photo = srv.photo || photoFileKey || existing?.photo;
-            return {
-              ...(existing || {}),
-              ...srv,
-              photo: photo && !photo.startsWith('blob:') ? photo : (photoFileKey || existing?.photo),
-              photoFileKey: photoFileKey,
-              documents: Array.isArray(srv.documents) && srv.documents.length > 0 ? srv.documents : (existing?.documents || []),
-            };
-          });
+          this.cache.students = serverStudents;
         }
       }
 
-      // 3. Teachers / Staff
+      // 3. Teachers / Staff (Server is authoritative source of truth)
       if (teachersRes.status === 'fulfilled' && Array.isArray(teachersRes.value)) {
-        const existingStaffMap = new Map<string, TeacherStaff>((this.cache.staff || []).map((s) => [s.id, s]));
-        this.cache.staff = teachersRes.value.map((srv: TeacherStaff) => {
-          const existing = existingStaffMap.get(srv.id);
-          return { ...(existing || {}), ...srv };
-        });
+        this.cache.staff = teachersRes.value;
       }
 
       // 4. Classes
@@ -583,19 +567,7 @@ class SchoolApiService {
         const data = await res.json();
         const serverStudents: Student[] = Array.isArray(data) ? data : (data.data || []);
         if (Array.isArray(serverStudents)) {
-          const existingMap = new Map<string, Student>((this.cache.students || []).map((s) => [s.id, s]));
-          this.cache.students = serverStudents.map((srv) => {
-            const existing = existingMap.get(srv.id);
-            const photoFileKey = srv.photoFileKey || existing?.photoFileKey;
-            const photo = srv.photo || photoFileKey || existing?.photo;
-            return {
-              ...(existing || {}),
-              ...srv,
-              photo: photo && !photo.startsWith('blob:') ? photo : (photoFileKey || existing?.photo),
-              photoFileKey,
-              documents: Array.isArray(srv.documents) && srv.documents.length > 0 ? srv.documents : (existing?.documents || []),
-            };
-          });
+          this.cache.students = serverStudents;
           this.persist();
         }
       }
@@ -611,8 +583,7 @@ class SchoolApiService {
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
-          const existingMap = new Map<string, TeacherStaff>((this.cache.staff || []).map((s) => [s.id, s]));
-          this.cache.staff = data.map((srv) => ({ ...(existingMap.get(srv.id) || {}), ...srv }));
+          this.cache.staff = data;
           this.persist();
         }
       }

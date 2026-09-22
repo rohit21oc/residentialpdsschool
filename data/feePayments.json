@@ -1,5 +1,6 @@
 [
   {
+    "_id": "6aaf8177accd9b6f138f59eb",
     "id": "fp-1789886839355",
     "receiptNumber": "REC-2026-0044",
     "studentId": "st-2",
@@ -18,6 +19,7 @@
     "remarks": "Paid online by parent"
   },
   {
+    "_id": "6aaf8177accd9b6f138f59ec",
     "id": "fp-1789886811315",
     "receiptNumber": "REC-2026-0044",
     "studentId": "st-1",
@@ -36,6 +38,7 @@
     "remarks": "Paid online by parent"
   },
   {
+    "_id": "6aaf8177accd9b6f138f59ed",
     "id": "fp-1",
     "receiptNumber": "REC-2026-0041",
     "studentId": "st-1",
@@ -53,6 +56,7 @@
     "remarks": "Full payment received via school QR code"
   },
   {
+    "_id": "6aaf8177accd9b6f138f59ee",
     "id": "fp-2",
     "receiptNumber": "REC-2026-0042",
     "studentId": "st-2",
@@ -69,6 +73,7 @@
     "discount": 0
   },
   {
+    "_id": "6aaf8177accd9b6f138f59ef",
     "id": "fp-3",
     "receiptNumber": "REC-2026-0043",
     "studentId": "st-4",

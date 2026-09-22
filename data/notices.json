@@ -1,16 +1,17 @@
 [
   {
+    "_id": "6aabf3242475ce633738c088",
     "id": "nt-1",
-    "title": "Annual Mid-Term Summative Assessment for Classes 1 to 8",
-    "content": "Parents of students from Classes 1 to 8 are requested to verify assessment schedules and admit slips before September 25, 2026.",
+    "title": "CBSE Board Examination Registration 2026-27 for Class 10 & 12",
+    "content": "Parents of Class 10 & 12 students are requested to verify student particulars, subject codes, and spelling of names as per Class 9/11 registration record before September 25, 2026.",
     "targetAudience": "ALL",
     "category": "EXAM",
     "publishedDate": "2026-09-10",
     "publishedBy": "Principal Secretariat",
-    "isUrgent": true,
-    "_id": "6aabf3242475ce633738c088"
+    "isUrgent": true
   },
   {
+    "_id": "6aabf3242475ce633738c089",
     "id": "nt-2",
     "title": "Mid-Term Summative Assessment Date Sheet Released",
     "content": "The detailed date sheet for Mid-Term Exams starting September 22, 2026 has been published. Timing: 08:30 AM to 11:30 AM.",
@@ -18,10 +19,10 @@
     "category": "EXAM",
     "publishedDate": "2026-09-08",
     "publishedBy": "Examination Committee",
-    "isUrgent": false,
-    "_id": "6aabf3242475ce633738c089"
+    "isUrgent": false
   },
   {
+    "_id": "6aabf3242475ce633738c08a",
     "id": "nt-3",
     "title": "Quarter 2 Fee Reminders and Online Receipt Generation",
     "content": "All outstanding Quarter 2 school fees must be cleared by September 30, 2026 to avoid late fee penalties. Instant computer-generated receipts are available on the parent portal.",
@@ -29,7 +30,6 @@
     "category": "FEE_REMINDER",
     "publishedDate": "2026-09-05",
     "publishedBy": "Accounts Section",
-    "isUrgent": false,
-    "_id": "6aabf3242475ce633738c08a"
+    "isUrgent": false
   }
 ]

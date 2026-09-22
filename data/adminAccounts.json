@@ -8,9 +8,10 @@
     "role": "SUPER_ADMIN",
     "status": "ACTIVE",
     "createdAt": "2026-01-05T08:00:00.000Z",
-    "lastLoginAt": "2026-09-21T12:26:50.365Z",
+    "lastLoginAt": "2026-09-22T10:06:20.611Z",
     "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE.",
-    "failedLoginAttempts": 0
+    "failedLoginAttempts": 0,
+    "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80"
   },
   {
     "id": "admin-2",

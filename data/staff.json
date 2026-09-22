@@ -1,5 +1,6 @@
 [
   {
+    "_id": "6ab11e74cc0be4ac07bed305",
     "name": "Manish Kumar",
     "phone": "9812345678",
     "designation": "Lab Assistant",
@@ -13,6 +14,7 @@
     "accountStatus": "ACTIVE"
   },
   {
+    "_id": "6ab11e74cc0be4ac07bed306",
     "name": "Rakesh Sharma",
     "email": "rakesh.sharma.test@gmail.com",
     "phone": "9823456789",
@@ -22,14 +24,18 @@
     "loginEnabled": true,
     "id": "t-1789975400045",
     "employeeId": "PDS0010",
-    "passwordHash": "$2b$10$cLDI7gBsaj8qYSUfGhki8ORjjN6AAObJEnHZL3NbBJBMPeLYKl40S",
+    "passwordHash": "$2b$10$lp2XRNk824J6RVU2o8WAfOn6B0rkNA0gSM8u21yyaoFSjOwncqadm",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
-    "_id": "6ab0db6800f731b3cd5ff3dc",
     "failedLoginAttempts": 0,
-    "lastLoginAt": "2026-09-21T07:23:29.857Z"
+    "lastLoginAt": "2026-09-21T12:09:24.586Z",
+    "passwordResetToken": null,
+    "passwordResetTokenHash": null,
+    "passwordResetExpires": null,
+    "lockoutUntil": null
   },
   {
+    "_id": "6ab11e74cc0be4ac07bed307",
     "name": "Sunita Verma",
     "email": "sunita.verma.school@gmail.com",
     "phone": "9811223344",
@@ -41,10 +47,10 @@
     "id": "t-1789975368118",
     "employeeId": "PDS0009",
     "status": "ACTIVE",
-    "accountStatus": "ACTIVE",
-    "_id": "6ab0db6800f731b3cd5ff3dd"
+    "accountStatus": "ACTIVE"
   },
   {
+    "_id": "6ab11e74cc0be4ac07bed308",
     "name": "Anil Kumar Mishra",
     "email": "anil.mishra.test@gmail.com",
     "phone": "9876543210",
@@ -56,10 +62,10 @@
     "employeeId": "PDS0008",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
-    "_id": "6ab0db094f0cf5a338724f4c",
     "failedLoginAttempts": 1
   },
   {
+    "_id": "6ab11e74cc0be4ac07bed309",
     "id": "t-1",
     "employeeId": "PDS0001",
     "name": "Dr. Rajeshwar Sharma",
@@ -90,10 +96,10 @@
     "systemRole": "PRINCIPAL",
     "accountStatus": "ACTIVE",
     "passwordHash": "$2b$10$pMD7DoxDKC1hZZiOAj0E5eruobE6q6swS.HAKzr7u6oMlPiJYo0o.",
-    "failedLoginAttempts": 0,
-    "_id": "6aad5c0e0dcd280c0a7f13ec"
+    "failedLoginAttempts": 0
   },
   {
+    "_id": "6ab11e74cc0be4ac07bed30a",
     "id": "t-2",
     "employeeId": "PDS0002",
     "name": "Mrs. Sunita Verma",
@@ -126,10 +132,10 @@
     "systemRole": "TEACHER",
     "accountStatus": "ACTIVE",
     "failedLoginAttempts": 0,
-    "lastLoginAt": "2026-09-18T15:42:04.178Z",
-    "_id": "6aad5c0e0dcd280c0a7f13ed"
+    "lastLoginAt": "2026-09-18T15:42:04.178Z"
   },
   {
+    "_id": "6ab11e74cc0be4ac07bed30b",
     "id": "t-3",
     "employeeId": "PDS0003",
     "name": "Mr. Arvind Kulshrestha",
@@ -160,10 +166,10 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "TEACHER",
-    "accountStatus": "ACTIVE",
-    "_id": "6aad5c0e0dcd280c0a7f13ee"
+    "accountStatus": "ACTIVE"
   },
   {
+    "_id": "6ab11e74cc0be4ac07bed30c",
     "id": "t-4",
     "employeeId": "PDS0004",
     "name": "Mr. Vikram Sethi",
@@ -188,10 +194,10 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "ACCOUNTANT",
-    "accountStatus": "ACTIVE",
-    "_id": "6aad5c0e0dcd280c0a7f13ef"
+    "accountStatus": "ACTIVE"
   },
   {
+    "_id": "6ab11e74cc0be4ac07bed30d",
     "id": "t-5",
     "employeeId": "PDS0005",
     "name": "Ms. Meenakshi Nambiar",
@@ -216,10 +222,10 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "HR_STAFF",
-    "accountStatus": "ACTIVE",
-    "_id": "6aad5c0e0dcd280c0a7f13f0"
+    "accountStatus": "ACTIVE"
   },
   {
+    "_id": "6ab11e74cc0be4ac07bed30e",
     "id": "t-6",
     "employeeId": "PDS0006",
     "name": "Col. Jagdish Narain (Retd.)",
@@ -244,10 +250,10 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "HOSTEL_WARDEN",
-    "accountStatus": "ACTIVE",
-    "_id": "6aad5c0e0dcd280c0a7f13f1"
+    "accountStatus": "ACTIVE"
   },
   {
+    "_id": "6ab11e74cc0be4ac07bed30f",
     "id": "t-7",
     "employeeId": "PDS0007",
     "name": "Mr. Harpreet Singh",
@@ -272,7 +278,6 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "TRANSPORT_MANAGER",
-    "accountStatus": "ACTIVE",
-    "_id": "6aad5c0e0dcd280c0a7f13f2"
+    "accountStatus": "ACTIVE"
   }
 ]

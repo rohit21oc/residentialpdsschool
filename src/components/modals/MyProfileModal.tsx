@@ -11,6 +11,10 @@ import {
   ShieldCheck,
   User as UserIcon,
   X,
+  Edit2,
+  Save,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import { SchoolSettings, User } from '../../types';
 import { authService } from '../../services/authService';
@@ -38,7 +42,44 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
   const [passwordStatus, setPasswordStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
+  // Edit details state
+  const [isEditing, setIsEditing] = useState(false);
+  const [editPhone, setEditPhone] = useState(user.phone || '');
+  const [editEmail, setEditEmail] = useState(user.email || '');
+  const [editName, setEditName] = useState(user.name || '');
+  const [isSavingDetails, setIsSavingDetails] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
   if (!isOpen) return null;
+
+  const handleSaveDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingDetails(true);
+    setSaveStatus(null);
+    try {
+      const payload: any = {
+        email: editEmail,
+        phone: editPhone,
+      };
+      if (user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'PRINCIPAL') {
+        payload.name = editName;
+      }
+      const res = await authService.updateProfile(payload);
+      if (res.success) {
+        setSaveStatus({ type: 'success', message: 'Details updated successfully!' });
+        if (res.user && onUpdateUser) {
+          onUpdateUser(res.user);
+        }
+        setIsEditing(false);
+      } else {
+        setSaveStatus({ type: 'error', message: res.error || 'Failed to update details' });
+      }
+    } catch (e: any) {
+      setSaveStatus({ type: 'error', message: e.message || 'Error updating details' });
+    } finally {
+      setIsSavingDetails(false);
+    }
+  };
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -169,62 +210,161 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                 </div>
               </div>
 
-              {/* Information Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-                  <div className="flex items-center gap-2 text-slate-400 mb-1">
-                    <Mail className="w-3.5 h-3.5 text-blue-600" />
-                    <span className="font-semibold uppercase tracking-wider text-[10px]">Email Address</span>
-                  </div>
-                  <div className="text-slate-900 font-medium truncate">{user.email || 'Not configured'}</div>
+              {/* Information Grid or Edit Form */}
+              {saveStatus && (
+                <div
+                  className={`p-3 rounded-xl text-xs font-medium flex items-center gap-2 ${
+                    saveStatus.type === 'success'
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      : 'bg-rose-50 text-rose-800 border border-rose-200'
+                  }`}
+                >
+                  {saveStatus.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  )}
+                  <span>{saveStatus.message}</span>
                 </div>
+              )}
 
-                <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-                  <div className="flex items-center gap-2 text-slate-400 mb-1">
-                    <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                    <span className="font-semibold uppercase tracking-wider text-[10px]">Contact Mobile</span>
+              {!isEditing ? (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Account Information</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing(true)}
+                      className="px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-200 flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                      Edit Details
+                    </button>
                   </div>
-                  <div className="text-slate-900 font-medium">{user.phone || 'Not configured'}</div>
-                </div>
 
-                <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-                  <div className="flex items-center gap-2 text-slate-400 mb-1">
-                    <Shield className="w-3.5 h-3.5 text-indigo-600" />
-                    <span className="font-semibold uppercase tracking-wider text-[10px]">Account Role</span>
-                  </div>
-                  <div className="text-slate-900 font-semibold">{user.role.replace('_', ' ')}</div>
-                </div>
-
-                <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-                  <div className="flex items-center gap-2 text-slate-400 mb-1">
-                    <Clock className="w-3.5 h-3.5 text-amber-600" />
-                    <span className="font-semibold uppercase tracking-wider text-[10px]">Last Login</span>
-                  </div>
-                  <div className="text-slate-900 font-medium">
-                    {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : 'Current Active Session'}
-                  </div>
-                </div>
-
-                {user.employeeId && (
-                  <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-                    <div className="flex items-center gap-2 text-slate-400 mb-1">
-                      <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                      <span className="font-semibold uppercase tracking-wider text-[10px]">Employee ID</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
+                      <div className="flex items-center gap-2 text-slate-400 mb-1">
+                        <Mail className="w-3.5 h-3.5 text-blue-600" />
+                        <span className="font-semibold uppercase tracking-wider text-[10px]">Email Address</span>
+                      </div>
+                      <div className="text-slate-900 font-medium truncate">{user.email || 'Not configured'}</div>
                     </div>
-                    <div className="text-slate-900 font-mono font-medium">{user.employeeId}</div>
-                  </div>
-                )}
 
-                {user.studentId && (
-                  <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-                    <div className="flex items-center gap-2 text-slate-400 mb-1">
-                      <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
-                      <span className="font-semibold uppercase tracking-wider text-[10px]">Student Record ID</span>
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
+                      <div className="flex items-center gap-2 text-slate-400 mb-1">
+                        <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                        <span className="font-semibold uppercase tracking-wider text-[10px]">Contact Mobile</span>
+                      </div>
+                      <div className="text-slate-900 font-medium">{user.phone || 'Not configured'}</div>
                     </div>
-                    <div className="text-slate-900 font-mono font-medium">{user.studentId}</div>
+
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
+                      <div className="flex items-center gap-2 text-slate-400 mb-1">
+                        <Shield className="w-3.5 h-3.5 text-indigo-600" />
+                        <span className="font-semibold uppercase tracking-wider text-[10px]">Account Role</span>
+                      </div>
+                      <div className="text-slate-900 font-semibold">{user.role.replace('_', ' ')}</div>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
+                      <div className="flex items-center gap-2 text-slate-400 mb-1">
+                        <Clock className="w-3.5 h-3.5 text-amber-600" />
+                        <span className="font-semibold uppercase tracking-wider text-[10px]">Last Login</span>
+                      </div>
+                      <div className="text-slate-900 font-medium">
+                        {user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : 'Current Active Session'}
+                      </div>
+                    </div>
+
+                    {user.employeeId && (
+                      <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
+                        <div className="flex items-center gap-2 text-slate-400 mb-1">
+                          <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                          <span className="font-semibold uppercase tracking-wider text-[10px]">Employee ID</span>
+                        </div>
+                        <div className="text-slate-900 font-mono font-medium">{user.employeeId}</div>
+                      </div>
+                    )}
+
+                    {user.studentId && (
+                      <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
+                        <div className="flex items-center gap-2 text-slate-400 mb-1">
+                          <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
+                          <span className="font-semibold uppercase tracking-wider text-[10px]">Student Record ID</span>
+                        </div>
+                        <div className="text-slate-900 font-mono font-medium">{user.studentId}</div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                </>
+              ) : (
+                <form onSubmit={handleSaveDetails} className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-800">Edit Personal Information</span>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing(false)}
+                      className="text-xs text-slate-500 hover:text-slate-700"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+
+                  {(user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'PRINCIPAL') && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Display Name</label>
+                      <input
+                        type="text"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                        required
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
+                    <input
+                      type="email"
+                      value={editEmail}
+                      onChange={(e) => setEditEmail(e.target.value)}
+                      placeholder="e.g. user@pradnyaschool.edu.in"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Contact Mobile</label>
+                    <input
+                      type="tel"
+                      value={editPhone}
+                      onChange={(e) => setEditPhone(e.target.value)}
+                      placeholder="10-digit mobile"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing(false)}
+                      className="px-3 py-1.5 text-xs text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSavingDetails}
+                      className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {isSavingDetails ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                      Save Details
+                    </button>
+                  </div>
+                </form>
+              )}
 
               <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-200 text-slate-700 text-xs flex items-start gap-2.5">
                 <ShieldCheck className="w-4 h-4 text-blue-700 mt-0.5 flex-shrink-0" />

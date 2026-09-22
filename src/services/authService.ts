@@ -769,6 +769,42 @@ class AuthService {
     }
   }
 
+  public async getProfile(): Promise<{ success: boolean; user?: User; profile?: any; error?: string }> {
+    const token = this.getToken();
+    try {
+      const res = await fetch(getApiUrl('/api/auth/profile'), {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      return data;
+    } catch (e: any) {
+      return { success: false, error: e.message || 'Failed to fetch profile' };
+    }
+  }
+
+  public async updateProfile(updates: any): Promise<{ success: boolean; user?: User; profile?: any; message?: string; error?: string }> {
+    const token = this.getToken();
+    try {
+      const res = await fetch(getApiUrl('/api/auth/profile'), {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(updates),
+      });
+      const data = await res.json();
+      if (data.success && data.user) {
+        this.updateStoredUser(data.user);
+      }
+      return data;
+    } catch (e: any) {
+      return { success: false, error: e.message || 'Failed to update profile' };
+    }
+  }
+
   public async getUsers(params: UserQueryParams = {}): Promise<UserListResponse> {
     const token = this.getToken();
     const query = new URLSearchParams();

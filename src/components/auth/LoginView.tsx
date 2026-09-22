@@ -218,6 +218,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   const handleSendResetLink = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (forgotLoading) return;
+
     const cleanInput = forgotEmail.trim();
     if (!cleanInput) {
       const msg = 'Please enter your registered email address, username, or ID.';
