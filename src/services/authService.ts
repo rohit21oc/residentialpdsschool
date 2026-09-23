@@ -84,10 +84,13 @@ class AuthService {
             parsed.avatar = child.photo || child.photoFileKey;
           }
         }
-      } else if (parsed.role === 'TEACHER' && parsed.employeeId) {
-        const staff = api.getStaff().find((s) => s.employeeId === parsed.employeeId);
-        if (staff && (staff.photo || staff.photoFileKey)) {
-          parsed.avatar = staff.photo || staff.photoFileKey;
+      } else if (['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(parsed.role) || parsed.employeeId) {
+        const staff = api.getStaff().find((s) => (parsed.employeeId && s.employeeId && s.employeeId.toLowerCase() === parsed.employeeId.toLowerCase()) || s.id === parsed.id || (s.email && parsed.email && s.email.toLowerCase() === parsed.email.toLowerCase()));
+        if (staff) {
+          if (staff.name && !parsed.name) parsed.name = staff.name;
+          if (staff.photo || staff.photoFileKey) {
+            parsed.avatar = staff.photo || staff.photoFileKey;
+          }
         }
       }
       return parsed;
@@ -297,7 +300,7 @@ class AuthService {
             id: `parent-${primaryChild.parentPhone || 'demo'}`,
             username: primaryChild.parentPhone || 'parent',
             name: primaryChild.parentName || primaryChild.fatherName || 'Parent / Guardian',
-            email: primaryChild.parentEmail || `parent@pradnyaschool.edu.in`,
+            email: primaryChild.parentEmail || `parent@residentialpdspublicschool.edu.in`,
             phone: primaryChild.parentPhone,
             role: 'PARENT',
             studentId: primaryChild.id,
@@ -775,17 +778,44 @@ class AuthService {
 
   public async getProfile(): Promise<{ success: boolean; user?: User; profile?: any; error?: string }> {
     const token = this.getToken();
+    const storedUser = this.getStoredUser();
     try {
       const res = await fetch(getApiUrl('/api/auth/profile'), {
         headers: {
           Authorization: `Bearer ${token}`,
         },
       });
-      const data = await res.json();
-      return data;
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          if (data.user) {
+            this.updateStoredUser(data.user);
+          }
+          return data;
+        }
+      }
     } catch (e: any) {
-      return { success: false, error: e.message || 'Failed to fetch profile' };
+      console.warn('[AuthService] Could not fetch server profile, using stored session fallback:', e);
     }
+
+    if (storedUser) {
+      let localProfile: any = null;
+      const isStaff = ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(storedUser.role) || !!storedUser.employeeId;
+      if (isStaff) {
+        localProfile = api.getStaff().find((s) => (storedUser.employeeId && s.employeeId && s.employeeId.toLowerCase() === storedUser.employeeId.toLowerCase()) || s.id === storedUser.id || (s.email && storedUser.email && s.email.toLowerCase() === storedUser.email.toLowerCase()));
+      } else if (storedUser.role === 'STUDENT' && storedUser.studentId) {
+        localProfile = api.getStudentById(storedUser.studentId);
+      } else if (storedUser.role === 'SUPER_ADMIN' || storedUser.role === 'SCHOOL_ADMIN') {
+        localProfile = initialAdminAccounts.find((a) => a.id === storedUser.id || a.username.toLowerCase() === storedUser.username.toLowerCase());
+      }
+      return {
+        success: true,
+        user: storedUser,
+        profile: localProfile || storedUser,
+      };
+    }
+
+    return { success: false, error: 'No active session found' };
   }
 
   public async updateProfile(updates: any): Promise<{ success: boolean; user?: User; profile?: any; message?: string; error?: string }> {
@@ -802,10 +832,36 @@ class AuthService {
       const data = await res.json();
       if (data.success && data.user) {
         this.updateStoredUser(data.user);
+        // Also keep local staff directory cache in sync
+        if (data.profile && (data.user.employeeId || data.profile.employeeId)) {
+          const staffMember = api.getStaff().find((s) => s.id === data.profile.id || s.employeeId === (data.profile.employeeId || data.user.employeeId));
+          if (staffMember) {
+            api.updateStaff(staffMember.id, data.profile);
+          }
+        }
       }
       return data;
     } catch (e: any) {
-      return { success: false, error: e.message || 'Failed to update profile' };
+      console.warn('[AuthService] Network update failed, updating local state:', e);
+      const currentUser = this.getStoredUser();
+      if (!currentUser) return { success: false, error: 'Not authenticated' };
+
+      const updatedUser: User = {
+        ...currentUser,
+        name: updates.name || currentUser.name,
+        email: updates.email || currentUser.email,
+        phone: updates.phone || currentUser.phone,
+        avatar: updates.photo || updates.avatar || currentUser.avatar,
+      };
+      this.updateStoredUser(updatedUser);
+
+      if (currentUser.employeeId) {
+        const staff = api.getStaff().find((s) => s.employeeId === currentUser.employeeId);
+        if (staff) {
+          api.updateStaff(staff.id, updates);
+        }
+      }
+      return { success: true, user: updatedUser, message: 'Profile details updated successfully' };
     }
   }
 

@@ -1,6 +1,6 @@
 [
   {
-    "_id": "6ab293c9b86ea6e193654e8a",
+    "_id": "6ab3e187e8ffa815616c3d30",
     "id": "t-1790083831473",
     "employeeId": "PDS0013",
     "name": "Nandini Raut",
@@ -77,7 +77,7 @@
     "role": "PRINCIPAL"
   },
   {
-    "_id": "6ab293c9b86ea6e193654e8b",
+    "_id": "6ab3e187e8ffa815616c3d31",
     "name": "Sunita Verma",
     "email": "sunita.verma.school@gmail.com",
     "phone": "9811223344",
@@ -92,7 +92,7 @@
     "accountStatus": "ACTIVE"
   },
   {
-    "_id": "6ab293c9b86ea6e193654e8c",
+    "_id": "6ab3e187e8ffa815616c3d32",
     "name": "Anil Kumar Mishra",
     "email": "anil.mishra.test@gmail.com",
     "phone": "9876543210",
@@ -107,7 +107,7 @@
     "failedLoginAttempts": 1
   },
   {
-    "_id": "6ab293c9b86ea6e193654e8d",
+    "_id": "6ab3e187e8ffa815616c3d33",
     "id": "t-1",
     "employeeId": "PDS0001",
     "name": "Ram Vinay Yadav",
@@ -158,7 +158,7 @@
     "passwordResetExpires": null
   },
   {
-    "_id": "6ab293c9b86ea6e193654e8e",
+    "_id": "6ab3e187e8ffa815616c3d34",
     "id": "t-2",
     "employeeId": "PDS0002",
     "name": "Mrs. Sunita Verma",
@@ -192,6 +192,7 @@
     "accountStatus": "ACTIVE",
     "failedLoginAttempts": 0,
     "lastLoginAt": "2026-09-23T14:26:13.775Z",
+    "lockoutUntil": null,
     "bloodGroup": "B+",
     "city": "Sheohar",
     "state": "Bihar",
@@ -208,14 +209,14 @@
     "photoFileKey": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png"
   },
   {
-    "_id": "6ab293c9b86ea6e193654e8f",
+    "_id": "6ab3e187e8ffa815616c3d35",
     "id": "t-3",
     "employeeId": "PDS0003",
     "name": "Mr. Arvind Kulshrestha",
     "gender": "MALE",
     "dob": "1988-11-04",
     "phone": "9810098712",
-    "email": "arvind.k@pradnyaschool.edu.in",
+    "email": "arvind.k@residentialpdspublicschool.edu.in",
     "address": "Pocket 5, Sector 24, Rohini, Delhi",
     "qualification": "M.Sc. Chemistry, B.Ed.",
     "experienceYears": 9,
@@ -242,14 +243,14 @@
     "accountStatus": "ACTIVE"
   },
   {
-    "_id": "6ab293c9b86ea6e193654e90",
+    "_id": "6ab3e187e8ffa815616c3d36",
     "id": "t-4",
     "employeeId": "PDS0004",
     "name": "Mr. Vikram Sethi",
     "gender": "MALE",
     "dob": "1980-03-18",
     "phone": "9810034567",
-    "email": "accounts@pradnyaschool.edu.in",
+    "email": "accounts@residentialpdspublicschool.edu.in",
     "address": "C-21, Prashant Vihar, Outer Ring Road, Delhi",
     "qualification": "M.Com, CA Inter",
     "experienceYears": 16,
@@ -270,14 +271,14 @@
     "accountStatus": "ACTIVE"
   },
   {
-    "_id": "6ab293c9b86ea6e193654e91",
+    "_id": "6ab3e187e8ffa815616c3d37",
     "id": "t-5",
     "employeeId": "PDS0005",
     "name": "Ms. Meenakshi Nambiar",
     "gender": "FEMALE",
     "dob": "1989-09-14",
     "phone": "9810078901",
-    "email": "hr@pradnyaschool.edu.in",
+    "email": "hr@residentialpdspublicschool.edu.in",
     "address": "D-90, Ashok Vihar Phase 1, Delhi",
     "qualification": "MBA HR",
     "experienceYears": 10,
@@ -298,14 +299,14 @@
     "accountStatus": "ACTIVE"
   },
   {
-    "_id": "6ab293c9b86ea6e193654e92",
+    "_id": "6ab3e187e8ffa815616c3d38",
     "id": "t-6",
     "employeeId": "PDS0006",
     "name": "Col. Jagdish Narain (Retd.)",
     "gender": "MALE",
     "dob": "1965-01-20",
     "phone": "9810056789",
-    "email": "hostel@pradnyaschool.edu.in",
+    "email": "hostel@residentialpdspublicschool.edu.in",
     "address": "Hostel Campus Staff Quarters, Rohini, Delhi",
     "qualification": "B.Sc., PGD in Campus Administration",
     "experienceYears": 30,
@@ -326,14 +327,14 @@
     "accountStatus": "ACTIVE"
   },
   {
-    "_id": "6ab293c9b86ea6e193654e93",
+    "_id": "6ab3e187e8ffa815616c3d39",
     "id": "t-7",
     "employeeId": "PDS0007",
     "name": "Mr. Harpreet Singh",
     "gender": "MALE",
     "dob": "1982-06-30",
     "phone": "9810067890",
-    "email": "transport@pradnyaschool.edu.in",
+    "email": "transport@residentialpdspublicschool.edu.in",
     "address": "A-12, Shalimar Bagh, Delhi",
     "qualification": "Diploma in Automobile Logistics",
     "experienceYears": 15,

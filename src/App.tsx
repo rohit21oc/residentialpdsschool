@@ -165,12 +165,14 @@ export default function App() {
           };
         }
       }
-    } else if (currentUser.role === 'TEACHER' && currentUser.employeeId) {
-      const staff = api.getStaff().find((s) => s.employeeId === currentUser.employeeId);
-      if (staff && (staff.photo || staff.photoFileKey)) {
+    } else if (['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(currentUser.role) || currentUser.employeeId) {
+      const staff = api.getStaff().find((s) => (currentUser.employeeId && s.employeeId && s.employeeId.toLowerCase() === currentUser.employeeId.toLowerCase()) || s.id === currentUser.id || (s.email && currentUser.email && s.email.toLowerCase() === currentUser.email.toLowerCase()));
+      if (staff) {
         return {
           ...currentUser,
-          avatar: staff.photo || staff.photoFileKey,
+          name: staff.name || currentUser.name,
+          employeeId: staff.employeeId || currentUser.employeeId,
+          avatar: staff.photo || staff.photoFileKey || currentUser.avatar,
         };
       }
     }

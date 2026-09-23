@@ -130,7 +130,7 @@ export const ApiDocsView: React.FC = () => {
         </div>
 
         <div className="text-xs font-mono bg-slate-900 text-white px-3 py-1.5 rounded-lg">
-          Base URL: <strong>https://pradnyaschool.edu.in/api/v1</strong>
+          Base URL: <strong>https://residentialpdspublicschool.edu.in/api/v1</strong>
         </div>
       </div>
 

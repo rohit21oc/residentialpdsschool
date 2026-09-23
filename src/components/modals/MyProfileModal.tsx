@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Calendar,
   CheckCircle2,
@@ -15,6 +15,8 @@ import {
   Save,
   Loader2,
   AlertCircle,
+  MapPin,
+  GraduationCap,
 } from 'lucide-react';
 import { SchoolSettings, User } from '../../types';
 import { authService } from '../../services/authService';
@@ -42,13 +44,52 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
   const [passwordStatus, setPasswordStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
+  // Dynamic server profile data
+  const [profileData, setProfileData] = useState<any>(null);
+
   // Edit details state
   const [isEditing, setIsEditing] = useState(false);
   const [editPhone, setEditPhone] = useState(user.phone || '');
   const [editEmail, setEditEmail] = useState(user.email || '');
   const [editName, setEditName] = useState(user.name || '');
+  const [editAddress, setEditAddress] = useState((user as any).address || '');
   const [isSavingDetails, setIsSavingDetails] = useState(false);
   const [saveStatus, setSaveStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const isStaffRole = [
+    'TEACHER',
+    'PRINCIPAL',
+    'ACCOUNTANT',
+    'HOSTEL_WARDEN',
+    'TRANSPORT_MANAGER',
+    'HR_STAFF',
+    'ACADEMIC_COORDINATOR',
+  ].includes(user.role) || !!user.employeeId;
+
+  const isAdminRole = user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN';
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let isMounted = true;
+    const fetchProfile = async () => {
+      try {
+        const res = await authService.getProfile();
+        if (isMounted && res.success && res.profile) {
+          setProfileData(res.profile);
+          setEditName(res.user?.name || res.profile.name || user.name || '');
+          setEditEmail(res.user?.email || res.profile.email || user.email || '');
+          setEditPhone(res.user?.phone || res.profile.phone || res.profile.mobile || user.phone || '');
+          setEditAddress(res.profile.address || (res.user as any)?.address || (user as any).address || '');
+        }
+      } catch (err) {
+        console.warn('Could not fetch server profile in modal:', err);
+      }
+    };
+    fetchProfile();
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, user]);
 
   if (!isOpen) return null;
 
@@ -58,17 +99,24 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
     setSaveStatus(null);
     try {
       const payload: any = {
-        email: editEmail,
-        phone: editPhone,
+        email: editEmail.trim(),
+        phone: editPhone.trim(),
+        address: editAddress.trim(),
       };
-      if (user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'PRINCIPAL') {
-        payload.name = editName;
+      if (isAdminRole || user.role === 'PRINCIPAL') {
+        payload.name = editName.trim();
+      }
+      if (isStaffRole) {
+        payload.mobile = editPhone.trim();
       }
       const res = await authService.updateProfile(payload);
       if (res.success) {
         setSaveStatus({ type: 'success', message: 'Details updated successfully!' });
         if (res.user && onUpdateUser) {
           onUpdateUser(res.user);
+        }
+        if (res.profile) {
+          setProfileData(res.profile);
         }
         setIsEditing(false);
       } else {
@@ -248,7 +296,7 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                         <Mail className="w-3.5 h-3.5 text-blue-600" />
                         <span className="font-semibold uppercase tracking-wider text-[10px]">Email Address</span>
                       </div>
-                      <div className="text-slate-900 font-medium truncate">{user.email || 'Not configured'}</div>
+                      <div className="text-slate-900 font-medium truncate">{profileData?.email || user.email || 'Not configured'}</div>
                     </div>
 
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
@@ -256,7 +304,7 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                         <Phone className="w-3.5 h-3.5 text-emerald-600" />
                         <span className="font-semibold uppercase tracking-wider text-[10px]">Contact Mobile</span>
                       </div>
-                      <div className="text-slate-900 font-medium">{user.phone || 'Not configured'}</div>
+                      <div className="text-slate-900 font-medium">{profileData?.phone || profileData?.mobile || user.phone || 'Not configured'}</div>
                     </div>
 
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
@@ -277,14 +325,34 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                       </div>
                     </div>
 
-                    {user.employeeId && (
-                      <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
-                        <div className="flex items-center gap-2 text-slate-400 mb-1">
-                          <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                          <span className="font-semibold uppercase tracking-wider text-[10px]">Employee ID</span>
+                    {isStaffRole && (
+                      <>
+                        <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
+                          <div className="flex items-center gap-2 text-slate-400 mb-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                            <span className="font-semibold uppercase tracking-wider text-[10px]">Employee ID</span>
+                          </div>
+                          <div className="text-slate-900 font-mono font-medium">{profileData?.employeeId || user.employeeId || 'Assigned'}</div>
                         </div>
-                        <div className="text-slate-900 font-mono font-medium">{user.employeeId}</div>
-                      </div>
+
+                        <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
+                          <div className="flex items-center gap-2 text-slate-400 mb-1">
+                            <UserIcon className="w-3.5 h-3.5 text-indigo-600" />
+                            <span className="font-semibold uppercase tracking-wider text-[10px]">Designation</span>
+                          </div>
+                          <div className="text-slate-900 font-medium">{profileData?.designation || (user.role === 'PRINCIPAL' ? 'Principal' : 'Staff Member')}</div>
+                        </div>
+
+                        {profileData?.qualification && (
+                          <div className="p-3.5 rounded-xl border border-slate-200 bg-white">
+                            <div className="flex items-center gap-2 text-slate-400 mb-1">
+                              <GraduationCap className="w-3.5 h-3.5 text-purple-600" />
+                              <span className="font-semibold uppercase tracking-wider text-[10px]">Qualification</span>
+                            </div>
+                            <div className="text-slate-900 font-medium">{profileData.qualification}</div>
+                          </div>
+                        )}
+                      </>
                     )}
 
                     {user.studentId && (
@@ -296,6 +364,14 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                         <div className="text-slate-900 font-mono font-medium">{user.studentId}</div>
                       </div>
                     )}
+
+                    <div className="p-3.5 rounded-xl border border-slate-200 bg-white sm:col-span-2">
+                      <div className="flex items-center gap-2 text-slate-400 mb-1">
+                        <MapPin className="w-3.5 h-3.5 text-rose-600" />
+                        <span className="font-semibold uppercase tracking-wider text-[10px]">Residential / Official Address</span>
+                      </div>
+                      <div className="text-slate-900 font-medium">{profileData?.address || (user as any).address || 'Not configured'}</div>
+                    </div>
                   </div>
                 </>
               ) : (
@@ -311,9 +387,9 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                     </button>
                   </div>
 
-                  {(user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'PRINCIPAL') && (
+                  {isAdminRole && (
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Display Name</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
                       <input
                         type="text"
                         value={editName}
@@ -330,7 +406,7 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                       type="email"
                       value={editEmail}
                       onChange={(e) => setEditEmail(e.target.value)}
-                      placeholder="e.g. user@pradnyaschool.edu.in"
+                      placeholder="e.g. user@residentialpdspublicschool.edu.in"
                       className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                     />
                   </div>
@@ -346,18 +422,29 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                     />
                   </div>
 
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Residential Address</label>
+                    <textarea
+                      rows={2}
+                      value={editAddress}
+                      onChange={(e) => setEditAddress(e.target.value)}
+                      placeholder="Complete address"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    />
+                  </div>
+
                   <div className="flex justify-end gap-2 pt-2">
                     <button
                       type="button"
                       onClick={() => setIsEditing(false)}
-                      className="px-3 py-1.5 text-xs text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                      className="px-3 py-1.5 text-xs text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
                       disabled={isSavingDetails}
-                      className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg flex items-center gap-1.5 disabled:opacity-50"
+                      className="px-4 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
                       {isSavingDetails ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                       Save Details

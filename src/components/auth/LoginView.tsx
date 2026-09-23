@@ -634,7 +634,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           type="text"
                           value={adminIdentifier}
                           onChange={(e) => setAdminIdentifier(e.target.value)}
-                          placeholder="e.g. admin or admin@pradnyaschool.edu.in"
+                          placeholder="e.g. admin or residentialpdspublicschool@gmail.com"
                           autoComplete="username"
                           disabled={isLoading}
                           className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all"

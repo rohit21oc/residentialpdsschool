@@ -198,7 +198,7 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
               {settings.schoolAddress || 'Shahpur Road, Sheohar, Bihar - 843329'}
             </p>
             <p className="text-[10px] text-slate-500 font-mono mt-0.5">
-              Affiliation / Reg: CBSE/BSEB Pattern • Phone: {settings.contactNumber || '9431822222'} • Email: {settings.email || 'info@pdsschool.edu.in'}
+              Affiliation Code: {settings.affiliationCode || settings.affiliationNumber || '10030206405'} ({settings.affiliatedBoard || 'CBSE'}) • Phone: {(settings.headerContacts && settings.headerContacts.join(', ')) || settings.contactNumber || '9507595491, 8271676713'} • Email: {settings.email || 'residentialpdspublicschool@gmail.com'}
             </p>
           </div>
         </div>

@@ -366,6 +366,7 @@ export interface ServerSession {
   linkedStudentIds?: string[];
   expiresAt: number;
   rememberMe: boolean;
+  user?: Partial<User>;
 }
 
 const activeSessions = new Map<string, ServerSession>();
@@ -482,7 +483,8 @@ export function findAuthEntityByEmail(email: string): AuthEntityMatch | null {
       (a.email && a.email.toLowerCase() === cleanEmail) ||
       (cleanEmail === 'webwraptechnology@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (cleanEmail === 'dscet310521205043@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
-      (cleanEmail === 'admin@pradnyaschool.edu.in' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
+      (cleanEmail === 'residentialpdspublicschool@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
+      (cleanEmail === 'admin@residentialpdspublicschool.edu.in' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (process.env.GMAIL_USER && cleanEmail === process.env.GMAIL_USER.toLowerCase() && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (process.env.SMTP_USER && cleanEmail === process.env.SMTP_USER.toLowerCase() && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (process.env.EMAIL_FROM && cleanEmail === process.env.EMAIL_FROM.toLowerCase().replace(/.*<([^>]+)>.*/, '$1') && (a.username === 'admin' || a.role === 'SUPER_ADMIN'))
@@ -664,7 +666,8 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
       phone: a.phone,
       role: a.role,
       status: a.status,
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80',
+      address: a.address || '',
+      avatar: a.avatar || a.photo || a.photoFileKey || '',
       createdAt: a.createdAt,
     };
   }
@@ -680,7 +683,7 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
       employeeId: s.employeeId,
       role: match.role,
       status: (s.accountStatus === 'LEFT_SCHOOL' ? 'INACTIVE' : (s.accountStatus || 'ACTIVE')) as 'ACTIVE' | 'INACTIVE' | 'SUSPENDED',
-      avatar: s.photo || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=120&auto=format&fit=crop&q=80',
+      avatar: s.photo || s.photoFileKey || '',
       createdAt: s.joiningDate,
     };
   }
@@ -697,7 +700,7 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
       studentId: s.id,
       role: 'STUDENT',
       status: s.accountStatus || 'ACTIVE',
-      avatar: studentPhoto || 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=120&auto=format&fit=crop&q=80',
+      avatar: studentPhoto || '',
       createdAt: s.admissionDate,
     };
   }
@@ -718,7 +721,7 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
     studentId: activeStudentId,
     activeStudentId,
     linkedStudentIds: p.studentIds,
-    avatar: activeStudentPhoto || 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=120&auto=format&fit=crop&q=80',
+    avatar: activeStudentPhoto || '',
     createdAt: new Date().toISOString(),
   };
 }
@@ -1732,11 +1735,13 @@ async function startServer() {
     const session = (req as any).currentSession as ServerSession;
 
     let profileData: any = null;
-    if (session.role === 'TEACHER' || session.role === 'HOSTEL_WARDEN' || session.role === 'TRANSPORT_MANAGER' || session.role === 'ACCOUNTANT' || session.role === 'HR_STAFF') {
-      profileData = staff.find((s) => s.id === user.id || (s.employeeId && user.employeeId && s.employeeId.toLowerCase() === user.employeeId.toLowerCase()));
+    const isStaff = ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(session.role) || !!user.employeeId;
+
+    if (isStaff) {
+      profileData = staff.find((s) => (user.employeeId && s.employeeId && s.employeeId.toLowerCase() === user.employeeId.toLowerCase()) || s.id === user.id || (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()));
     } else if (session.role === 'STUDENT') {
       profileData = students.find((s) => s.id === user.studentId || s.id === user.id);
-    } else if (session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN' || session.role === 'PRINCIPAL') {
+    } else if (session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN') {
       profileData = adminAccounts.find((a) => a.id === user.id || a.username.toLowerCase() === user.username.toLowerCase());
     }
 
@@ -1755,26 +1760,29 @@ async function startServer() {
       const session = (req as any).currentSession as ServerSession;
       const updates = req.body || {};
 
-      if (session.role === 'TEACHER' || session.role === 'HOSTEL_WARDEN' || session.role === 'TRANSPORT_MANAGER' || session.role === 'ACCOUNTANT' || session.role === 'HR_STAFF') {
-        const staffIndex = staff.findIndex((s) => s.id === user.id || (s.employeeId && user.employeeId && s.employeeId.toLowerCase() === user.employeeId.toLowerCase()));
+      const isStaff = ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(session.role) || !!user.employeeId;
+
+      if (isStaff) {
+        const staffIndex = staff.findIndex((s) => (user.employeeId && s.employeeId && s.employeeId.toLowerCase() === user.employeeId.toLowerCase()) || s.id === user.id || (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()));
         if (staffIndex === -1) {
-          return res.status(404).json({ success: false, error: 'Staff profile record not found' });
+          return res.status(404).json({ success: false, error: 'Staff profile record not found in Faculty & Staff directory' });
         }
 
         // Permitted editable fields:
         // phone, email, photo, photoFileKey, address, emergencyContact, bloodGroup, qualification
         // Protected fields: salary, designation, role, employeeId, joiningDate, subject assignments
         const currentStaff = staff[staffIndex];
+        const newPhoto = updates.photo || updates.avatar || updates.photoFileKey || currentStaff.photo;
         const updatedStaff: TeacherStaff = {
           ...currentStaff,
-          phone: updates.phone !== undefined ? String(updates.phone).trim() : currentStaff.phone,
+          phone: updates.phone !== undefined ? String(updates.phone).trim() : (updates.mobile !== undefined ? String(updates.mobile).trim() : currentStaff.phone),
           email: updates.email !== undefined ? String(updates.email).trim() : currentStaff.email,
-          photo: updates.photo || updates.avatar || currentStaff.photo,
-          photoFileKey: updates.photoFileKey || currentStaff.photoFileKey,
-          address: updates.address !== undefined ? updates.address : currentStaff.address,
-          emergencyContact: updates.emergencyContact !== undefined ? updates.emergencyContact : currentStaff.emergencyContact,
-          bloodGroup: updates.bloodGroup !== undefined ? updates.bloodGroup : currentStaff.bloodGroup,
-          qualification: updates.qualification !== undefined ? updates.qualification : currentStaff.qualification,
+          photo: newPhoto,
+          photoFileKey: updates.photoFileKey || (newPhoto && !newPhoto.startsWith('http') ? newPhoto : currentStaff.photoFileKey),
+          address: updates.address !== undefined ? String(updates.address).trim() : currentStaff.address,
+          emergencyContact: updates.emergencyContact !== undefined ? String(updates.emergencyContact).trim() : currentStaff.emergencyContact,
+          bloodGroup: updates.bloodGroup !== undefined ? String(updates.bloodGroup).trim() : currentStaff.bloodGroup,
+          qualification: updates.qualification !== undefined ? String(updates.qualification).trim() : currentStaff.qualification,
         };
 
         staff[staffIndex] = updatedStaff;
@@ -1788,14 +1796,21 @@ async function startServer() {
           });
         }
 
+        user.name = updatedStaff.name || user.name;
         user.email = updatedStaff.email || user.email;
         user.phone = updatedStaff.phone || user.phone;
         user.avatar = updatedStaff.photo || user.avatar;
+        if (session.user) {
+          session.user.name = user.name;
+          session.user.email = user.email;
+          session.user.phone = user.phone;
+          session.user.avatar = user.avatar;
+        }
 
         logAudit(user.name, user.role, 'PROFILE_UPDATE', 'TeacherStaff', updatedStaff.id, 'Updated personal staff profile');
         broadcastRealtimeEvent('TEACHER', 'UPDATE', updatedStaff, { description: `Updated staff profile for ${updatedStaff.name}` });
 
-        return res.json({ success: true, user, profile: updatedStaff, message: 'Teacher profile updated successfully' });
+        return res.json({ success: true, user, profile: updatedStaff, message: 'Faculty & staff profile updated successfully' });
       }
 
       if (session.role === 'STUDENT') {
@@ -1809,6 +1824,7 @@ async function startServer() {
         // Protected fields: admissionNumber, registrationNumber, rollNumber, classId, className, section, fees, academic records, status
         const currentStudent = students[studentIndex];
         const studentMobile = updates.mobile !== undefined ? String(updates.mobile).trim() : (updates.phone !== undefined ? String(updates.phone).trim() : currentStudent.mobile);
+        const newPhoto = updates.photo || updates.avatar || currentStudent.photo;
         const updatedStudent: Student = {
           ...currentStudent,
           mobile: studentMobile,
@@ -1816,8 +1832,8 @@ async function startServer() {
           bloodGroup: updates.bloodGroup !== undefined ? updates.bloodGroup : currentStudent.bloodGroup,
           address: updates.address !== undefined ? updates.address : currentStudent.address,
           emergencyContact: updates.emergencyContact !== undefined ? updates.emergencyContact : currentStudent.emergencyContact,
-          photo: updates.photo || updates.avatar || currentStudent.photo,
-          photoFileKey: updates.photoFileKey || currentStudent.photoFileKey,
+          photo: newPhoto,
+          photoFileKey: updates.photoFileKey || (newPhoto && !newPhoto.startsWith('http') ? newPhoto : currentStudent.photoFileKey),
         };
 
         students[studentIndex] = updatedStudent;
@@ -1834,6 +1850,11 @@ async function startServer() {
         user.email = updatedStudent.email || user.email;
         user.phone = updatedStudent.mobile || user.phone;
         user.avatar = updatedStudent.photo || user.avatar;
+        if (session.user) {
+          session.user.email = user.email;
+          session.user.phone = user.phone;
+          session.user.avatar = user.avatar;
+        }
 
         logAudit(user.name, user.role, 'PROFILE_UPDATE', 'Student', updatedStudent.id, 'Updated student personal profile');
         broadcastRealtimeEvent('STUDENT', 'UPDATE', updatedStudent, {
@@ -1846,20 +1867,27 @@ async function startServer() {
         return res.json({ success: true, user, profile: updatedStudent, message: 'Student profile updated successfully' });
       }
 
-      if (session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN' || session.role === 'PRINCIPAL') {
+      if (session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN') {
         const adminIndex = adminAccounts.findIndex((a) => a.id === user.id || a.username.toLowerCase() === user.username.toLowerCase());
         const currentAdmin = adminIndex !== -1 ? adminAccounts[adminIndex] : null;
 
+        // Controlled Profile Editing:
+        // Allowed personal fields: name, email, phone, address, avatar
+        // Protected fields: username, role, id, passwordHash (password changed only via security flow)
+        // Disallow School Admin from escalating role
         const newName = updates.name !== undefined ? String(updates.name).trim() : user.name;
         const newEmail = updates.email !== undefined ? String(updates.email).trim() : user.email;
         const newPhone = updates.phone !== undefined ? String(updates.phone).trim() : user.phone;
-        const newAvatar = updates.avatar || updates.photo || user.avatar;
+        const newAddress = updates.address !== undefined ? String(updates.address).trim() : (currentAdmin?.address || '');
+        const newAvatar = updates.avatar || updates.photo || updates.photoFileKey || user.avatar;
 
         if (currentAdmin) {
           currentAdmin.name = newName;
           currentAdmin.email = newEmail;
           currentAdmin.phone = newPhone;
-          if (newAvatar) currentAdmin.avatar = newAvatar;
+          currentAdmin.address = newAddress;
+          currentAdmin.avatar = newAvatar;
+          currentAdmin.photo = newAvatar;
           persistentStorage.saveAdminAccountsToDisk(adminAccounts);
         }
 
@@ -1876,9 +1904,17 @@ async function startServer() {
         user.email = newEmail;
         user.phone = newPhone;
         user.avatar = newAvatar;
+        (user as any).address = newAddress;
+        if (session.user) {
+          session.user.name = user.name;
+          session.user.email = user.email;
+          session.user.phone = user.phone;
+          session.user.avatar = user.avatar;
+          (session.user as any).address = newAddress;
+        }
 
-        logAudit(user.name, user.role, 'PROFILE_UPDATE', 'User', user.id, 'Updated admin profile');
-        return res.json({ success: true, user, message: 'Admin profile updated successfully' });
+        logAudit(user.name, user.role, 'PROFILE_UPDATE', 'AdminAccount', user.id, `Updated ${user.role} profile`);
+        return res.json({ success: true, user, profile: currentAdmin || user, message: `${user.role === 'SUPER_ADMIN' ? 'Super Admin' : 'School Admin'} profile updated successfully` });
       }
 
       // Default fallback
@@ -1972,9 +2008,9 @@ async function startServer() {
         targetEmail = cleanInput;
       } else {
         targetEmail = entity.email || entity.parentEmail || entity.fatherEmail;
-        // If admin and entity.email is default/mock, fallback to GMAIL_USER or webwraptechnology@gmail.com
-        if (match.type === 'ADMIN' && (!targetEmail || targetEmail.includes('@pradnyaschool.edu.in'))) {
-          targetEmail = process.env.GMAIL_USER || 'webwraptechnology@gmail.com';
+        // If admin and entity.email is default/mock, fallback to GMAIL_USER or residentialpdspublicschool@gmail.com
+        if (match.type === 'ADMIN' && (!targetEmail || targetEmail.includes('example.com') || !targetEmail.includes('@'))) {
+          targetEmail = process.env.GMAIL_USER || 'residentialpdspublicschool@gmail.com';
         }
       }
 
@@ -3336,7 +3372,7 @@ async function startServer() {
             identifier: target.username,
             temporaryPassword: cleanPass,
             portalUrl: portalBaseUrl,
-            schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+            schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
           });
           emailDispatched = emailRes.success;
         } else {
@@ -3344,7 +3380,7 @@ async function startServer() {
             to: target.email,
             userName: target.name,
             identifier: target.username,
-            schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+            schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
             portalUrl: portalBaseUrl,
           });
           emailDispatched = emailRes.success;
@@ -3365,6 +3401,37 @@ async function startServer() {
 
   app.post('/api/admin/accounts/:id/reset-password', handleAdminResetPassword);
   app.post('/api/admin/admins/:id/reset-password', handleAdminResetPassword);
+
+  // Update Admin Account (Super Admin can manage other admin accounts)
+  app.put('/api/admin/accounts/:id', (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+    const { id } = req.params;
+    const updates = req.body || {};
+
+    if (currentUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: 'Only Super Admin can manage administrator accounts' });
+    }
+
+    const target = adminAccounts.find((a) => a.id === id || a.username.toLowerCase() === id.toLowerCase());
+    if (!target) return res.status(404).json({ success: false, error: 'Admin account not found' });
+
+    if (updates.name !== undefined) target.name = String(updates.name).trim();
+    if (updates.email !== undefined) target.email = String(updates.email).trim().toLowerCase();
+    if (updates.phone !== undefined) target.phone = String(updates.phone).trim();
+    if (updates.address !== undefined) target.address = String(updates.address).trim();
+    if (updates.avatar !== undefined || updates.photo !== undefined) {
+      target.avatar = updates.avatar || updates.photo;
+      target.photo = target.avatar;
+    }
+    if (updates.status !== undefined && ['ACTIVE', 'INACTIVE'].includes(updates.status)) {
+      if (target.username !== 'admin') target.status = updates.status;
+    }
+
+    persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+    logAudit(currentUser.name, currentUser.role as UserRole, 'ADMIN_ACCOUNT_UPDATED', 'AdminAccount', target.id, `Updated admin account ${target.username}`);
+    const { passwordHash, ...safe } = target;
+    res.json({ success: true, account: safe, message: 'Admin account updated successfully' });
+  });
 
   // Delete Admin Account
   app.delete('/api/admin/accounts/:id', (req: Request, res: Response) => {

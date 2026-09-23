@@ -4,26 +4,29 @@
     "username": "admin",
     "name": "Shri Ramakant Saxena",
     "email": "webwraptechnology@gmail.com",
-    "phone": "9810012345",
+    "phone": "9507595491",
+    "address": "BRC Near Shahpur Road, Sheohar, Bihar - 843329",
     "role": "SUPER_ADMIN",
     "status": "ACTIVE",
     "createdAt": "2026-01-05T08:00:00.000Z",
     "lastLoginAt": "2026-09-22T10:06:20.611Z",
     "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE.",
     "failedLoginAttempts": 0,
-    "avatar": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80"
+    "avatar": ""
   },
   {
     "id": "admin-2",
     "username": "schooladmin",
-    "name": "Mrs. Rekha Bansal",
-    "email": "schooladmin@pradnyaschool.edu.in",
-    "phone": "9810089012",
+    "name": "School Administrator",
+    "email": "residentialpdspublicschool@gmail.com",
+    "phone": "8271676713",
+    "address": "BRC Near Shahpur Road, Sheohar, Bihar - 843329",
     "role": "SCHOOL_ADMIN",
     "status": "ACTIVE",
     "createdAt": "2026-01-10T10:00:00.000Z",
     "lastLoginAt": "2026-09-18T15:42:27.562Z",
     "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE.",
-    "failedLoginAttempts": 0
+    "failedLoginAttempts": 0,
+    "avatar": ""
   }
 ]

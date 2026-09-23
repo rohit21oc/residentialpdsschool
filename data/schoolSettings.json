@@ -2,12 +2,12 @@
   "_id": "6aa905e55aab9839ef50bbc3",
   "singleSchool": true,
   "additionalAddress": "BRC ROAD, SHEOHAR, WARD NO. 14",
-  "affiliatedBoard": "BSEB",
+  "affiliatedBoard": "CBSE",
   "affiliationCode": "10030206405",
   "affiliationNumber": "10030206405",
-  "contactNumber": "95075 95491",
+  "contactNumber": "9507595491",
   "currentAcademicSession": "2026-27",
-  "email": "contact@residentialpdssheohar.edu.in",
+  "email": "residentialpdspublicschool@gmail.com",
   "gradingSystem": [
     {
       "grade": "A1",
@@ -59,9 +59,7 @@
     }
   ],
   "logoFileKey": "school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png",
-  "principalName": "Dr. Rajeshwar Sharma, Ph.D.",
-  "principalSignature": "",
-  "principalSignatureFileKey": "",
+  "principalName": "Nilam Devi",
   "registrationNumber": "10030206405",
   "schoolAddress": "BRC Near Shahpur Road, Sheohar, Bihar - 843329",
   "schoolCode": "PDS-SHR-6405",
@@ -129,5 +127,7 @@
   "helplineNumber": "06222796505",
   "latitude": 26.5125425,
   "longitude": 85.2891106,
-  "plusCode": "G77Q+2J Sheohar, Bihar"
+  "plusCode": "G77Q+2J Sheohar, Bihar",
+  "principalSignature": "school/school-logo/4f810c82-2cc5-4300-a78d-94597ee47bca.png",
+  "principalSignatureFileKey": "school/school-logo/4f810c82-2cc5-4300-a78d-94597ee47bca.png"
 }

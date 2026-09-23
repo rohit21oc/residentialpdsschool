@@ -22,6 +22,7 @@ export interface User {
   linkedStudentIds?: string[]; // For Parent role: array of children student IDs
   activeStudentId?: string; // Currently active child viewed in parent session
   avatar?: string;
+  address?: string;
   status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
   createdAt?: string;
   lastLoginAt?: string;
@@ -34,6 +35,10 @@ export interface AdminAccount {
   name: string;
   email: string;
   phone: string;
+  address?: string;
+  avatar?: string;
+  photo?: string;
+  photoFileKey?: string;
   role: 'SUPER_ADMIN' | 'SCHOOL_ADMIN';
   status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
   accountStatus?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';

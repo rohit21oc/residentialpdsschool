@@ -54,11 +54,23 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
     email: user.email || '',
     phone: user.phone || '',
     mobile: user.phone || '',
-    address: '',
+    address: (user as any).address || '',
     emergencyContact: '',
     bloodGroup: '',
     qualification: '',
   });
+
+  const isStaffRole = [
+    'TEACHER',
+    'PRINCIPAL',
+    'ACCOUNTANT',
+    'HOSTEL_WARDEN',
+    'TRANSPORT_MANAGER',
+    'HR_STAFF',
+    'ACADEMIC_COORDINATOR',
+  ].includes(user.role) || !!user.employeeId;
+
+  const isAdminRole = user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN';
 
   useEffect(() => {
     let isMounted = true;
@@ -72,7 +84,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
             email: res.user?.email || res.profile.email || user.email || '',
             phone: res.user?.phone || res.profile.phone || res.profile.mobile || user.phone || '',
             mobile: res.profile.mobile || res.user?.phone || res.profile.phone || user.phone || '',
-            address: res.profile.address || '',
+            address: res.profile.address || (res.user as any)?.address || (user as any).address || '',
             emergencyContact: res.profile.emergencyContact || '',
             bloodGroup: res.profile.bloodGroup || '',
             qualification: res.profile.qualification || '',
@@ -152,27 +164,30 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
     setProfileStatus(null);
     try {
       const payload: any = {};
-      if (user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'PRINCIPAL') {
-        payload.name = formData.name;
-        payload.email = formData.email;
-        payload.phone = formData.phone;
-      } else if (user.role === 'TEACHER') {
-        payload.email = formData.email;
-        payload.phone = formData.phone;
-        payload.address = formData.address;
-        payload.emergencyContact = formData.emergencyContact;
+      if (isAdminRole) {
+        payload.name = formData.name.trim();
+        payload.email = formData.email.trim();
+        payload.phone = formData.phone.trim();
+        payload.address = formData.address.trim();
+      } else if (isStaffRole) {
+        payload.email = formData.email.trim();
+        payload.phone = formData.phone.trim();
+        payload.mobile = formData.phone.trim();
+        payload.address = formData.address.trim();
+        payload.emergencyContact = formData.emergencyContact.trim();
         payload.bloodGroup = formData.bloodGroup;
-        payload.qualification = formData.qualification;
+        payload.qualification = formData.qualification.trim();
       } else if (user.role === 'STUDENT') {
-        payload.email = formData.email;
-        payload.phone = formData.phone;
+        payload.email = formData.email.trim();
+        payload.phone = formData.phone.trim();
         payload.mobile = formData.mobile || formData.phone;
-        payload.address = formData.address;
-        payload.emergencyContact = formData.emergencyContact;
+        payload.address = formData.address.trim();
+        payload.emergencyContact = formData.emergencyContact.trim();
         payload.bloodGroup = formData.bloodGroup;
       } else {
-        payload.email = formData.email;
-        payload.phone = formData.phone;
+        payload.email = formData.email.trim();
+        payload.phone = formData.phone.trim();
+        payload.address = formData.address.trim();
       }
 
       const res = await authService.updateProfile(payload);
@@ -313,9 +328,13 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
         </div>
 
         <div className="px-4 py-3 rounded-xl bg-white/10 border border-white/15 backdrop-blur-xs text-left md:text-right shrink-0">
-          <span className="text-[11px] text-blue-200 block font-medium">Institution Code</span>
-          <span className="text-sm font-mono font-bold text-white">PATEL-MEMORIAL-PDS</span>
-          <span className="text-[10px] text-slate-300 block mt-0.5">Sheohar, Bihar</span>
+          <span className="text-[11px] text-blue-200 block font-medium">Affiliation / School Code</span>
+          <span className="text-sm font-mono font-bold text-white">
+            {settings.affiliationCode || settings.affiliationNumber || '10030206405'}
+          </span>
+          <span className="text-[10px] text-slate-300 block mt-0.5">
+            {settings.affiliatedBoard || 'CBSE'} Board • {settings.city || 'Sheohar'}, {settings.state || 'Bihar'}
+          </span>
         </div>
       </div>
 
@@ -414,7 +433,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
                       <span className="text-[11px] font-medium text-slate-500 block">Full Name</span>
-                      <span className="text-xs font-bold text-slate-900">{formData.name || user.name}</span>
+                      <span className="text-xs font-bold text-slate-900">{profileData?.name || formData.name || user.name}</span>
                     </div>
 
                     <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
@@ -427,7 +446,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                         <Mail className="w-3.5 h-3.5 text-blue-600" />
                         Official Email
                       </span>
-                      <span className="text-xs font-semibold text-slate-800">{formData.email || user.email || 'Not configured'}</span>
+                      <span className="text-xs font-semibold text-slate-800">{profileData?.email || formData.email || user.email || 'Not configured'}</span>
                     </div>
 
                     <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
@@ -435,11 +454,82 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                         <Phone className="w-3.5 h-3.5 text-emerald-600" />
                         Mobile / Contact Phone
                       </span>
-                      <span className="text-xs font-semibold text-slate-800">{formData.phone || formData.mobile || user.phone || 'Not configured'}</span>
+                      <span className="text-xs font-semibold text-slate-800">{profileData?.phone || profileData?.mobile || formData.phone || formData.mobile || user.phone || 'Not configured'}</span>
                     </div>
 
-                    {/* Role-specific personal details */}
-                    {(user.role === 'TEACHER' || user.role === 'STUDENT') && (
+                    {/* Staff Directory Details */}
+                    {isStaffRole && (
+                      <>
+                        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                          <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                            <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                            Official Employee ID
+                          </span>
+                          <span className="text-xs font-mono font-bold text-slate-900">{profileData?.employeeId || user.employeeId || 'Assigned'}</span>
+                        </div>
+
+                        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                          <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                            <UserIcon className="w-3.5 h-3.5 text-indigo-600" />
+                            Designation
+                          </span>
+                          <span className="text-xs font-bold text-slate-900">{profileData?.designation || (user.role === 'PRINCIPAL' ? 'Principal' : user.role === 'ACCOUNTANT' ? 'Accounts Officer' : 'Faculty Member')}</span>
+                        </div>
+
+                        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                          <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                            <GraduationCap className="w-3.5 h-3.5 text-purple-600" />
+                            Department & Subject
+                          </span>
+                          <span className="text-xs font-semibold text-slate-900">
+                            {profileData?.department || 'ACADEMICS'} {profileData?.assignedSubjects?.length ? `• ${profileData.assignedSubjects.join(', ')}` : ''}
+                          </span>
+                        </div>
+
+                        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                          <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                            <GraduationCap className="w-3.5 h-3.5 text-indigo-500" />
+                            Highest Qualification
+                          </span>
+                          <span className="text-xs font-bold text-slate-800">{formData.qualification || profileData?.qualification || 'Recorded'}</span>
+                        </div>
+
+                        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                          <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                            <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                            Joining Date
+                          </span>
+                          <span className="text-xs font-semibold text-slate-800">{profileData?.joiningDate || 'Recorded'}</span>
+                        </div>
+
+                        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                          <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                            <HeartPulse className="w-3.5 h-3.5 text-rose-500" />
+                            Blood Group
+                          </span>
+                          <span className="text-xs font-bold text-slate-800">{formData.bloodGroup || profileData?.bloodGroup || 'Not provided'}</span>
+                        </div>
+
+                        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                          <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                            <PhoneCall className="w-3.5 h-3.5 text-amber-500" />
+                            Emergency Contact
+                          </span>
+                          <span className="text-xs font-semibold text-slate-800">{formData.emergencyContact || profileData?.emergencyContact || 'Not provided'}</span>
+                        </div>
+
+                        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
+                          <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            Employment Status
+                          </span>
+                          <span className="text-xs font-bold text-emerald-700">{profileData?.accountStatus || profileData?.status || user.status || 'ACTIVE'}</span>
+                        </div>
+                      </>
+                    )}
+
+                    {/* Student Directory Details */}
+                    {user.role === 'STUDENT' && (
                       <>
                         <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
                           <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
@@ -459,25 +549,16 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                       </>
                     )}
 
-                    {user.role === 'TEACHER' && (
-                      <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 sm:col-span-2">
-                        <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
-                          <GraduationCap className="w-3.5 h-3.5 text-indigo-500" />
-                          Highest Educational Qualification
-                        </span>
-                        <span className="text-xs font-bold text-slate-800">{formData.qualification || profileData?.qualification || 'Not provided'}</span>
-                      </div>
-                    )}
-
-                    {(user.role === 'TEACHER' || user.role === 'STUDENT') && (
-                      <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 sm:col-span-2">
-                        <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-blue-500" />
-                          Residential Address
-                        </span>
-                        <span className="text-xs font-semibold text-slate-800">{formData.address || profileData?.address || 'Not provided'}</span>
-                      </div>
-                    )}
+                    {/* Address for all users */}
+                    <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 sm:col-span-2">
+                      <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-blue-500" />
+                        {isAdminRole ? 'Official / Residential Address' : 'Residential Address'}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-800">
+                        {formData.address || profileData?.address || (user as any).address || 'Not provided'}
+                      </span>
+                    </div>
 
                     <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200">
                       <span className="text-[11px] font-medium text-slate-500 block flex items-center gap-1.5">
@@ -504,13 +585,15 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
                     <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <span>
-                      You can edit your personal contact and background details. Academic and administrative identifiers (admission numbers, employee IDs, salary, class assignments) are protected and maintained by administration.
+                      {isAdminRole
+                        ? 'You can update your personal contact, display name, and address. System credentials, administrative roles, and institutional configurations are protected.'
+                        : 'You can update your personal contact, background, and address details. Academic identifiers (employee IDs, salary, class assignments) remain authoritative and managed by school administration.'}
                     </span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Admin can edit display name */}
-                    {(user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'PRINCIPAL') && (
+                    {isAdminRole && (
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1">
                           Full Name *
@@ -527,13 +610,13 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Email Address
+                        Official Email Address
                       </label>
                       <input
                         type="email"
                         value={formData.email}
                         onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                        placeholder="e.g. user@pradnyaschool.edu.in"
+                        placeholder="e.g. user@residentialpdspublicschool.edu.in"
                         className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
                       />
                     </div>
@@ -551,7 +634,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                       />
                     </div>
 
-                    {(user.role === 'TEACHER' || user.role === 'STUDENT') && (
+                    {(isStaffRole || user.role === 'STUDENT') && (
                       <>
                         <div>
                           <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -589,7 +672,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                       </>
                     )}
 
-                    {user.role === 'TEACHER' && (
+                    {isStaffRole && (
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-bold text-slate-700 mb-1">
                           Educational Qualification
@@ -604,20 +687,18 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                       </div>
                     )}
 
-                    {(user.role === 'TEACHER' || user.role === 'STUDENT') && (
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Residential Address
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={formData.address}
-                          onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                          placeholder="Complete residential address"
-                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
-                        />
-                      </div>
-                    )}
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        {isAdminRole ? 'Official / Residential Address' : 'Residential Address'}
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={formData.address}
+                        onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                        placeholder="Complete residential or office address"
+                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
+                      />
+                    </div>
                   </div>
 
                   <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
@@ -675,7 +756,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   </>
                 )}
 
-                {user.role === 'TEACHER' && (
+                {isStaffRole && (
                   <>
                     <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                       <span className="text-[11px] font-medium text-slate-500 block">Employee ID</span>
@@ -683,7 +764,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                     </div>
                     <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                       <span className="text-[11px] font-medium text-slate-500 block">Designation</span>
-                      <span className="font-bold text-slate-900">{profileData?.designation || 'Teacher'}</span>
+                      <span className="font-bold text-slate-900">{profileData?.designation || (user.role === 'PRINCIPAL' ? 'Principal' : user.role === 'ACCOUNTANT' ? 'Accounts Officer' : 'Staff Member')}</span>
                     </div>
                     <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                       <span className="text-[11px] font-medium text-slate-500 block">Department</span>
@@ -696,21 +777,46 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   </>
                 )}
 
+                {isAdminRole && (
+                  <>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">Administrative Role</span>
+                      <span className="font-bold text-slate-900">{roleNameFormatted}</span>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-[11px] font-medium text-slate-500 block">Administrator Username</span>
+                      <span className="font-mono font-bold text-blue-900">{user.username}</span>
+                    </div>
+                  </>
+                )}
+
                 <div>
-                  <span className="text-[11px] font-medium text-slate-500 block">Institution</span>
-                  <span className="font-bold text-slate-900">{settings.schoolName}</span>
+                  <span className="text-[11px] font-medium text-slate-500 block">School</span>
+                  <span className="font-bold text-slate-900">{settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}</span>
                 </div>
                 <div>
                   <span className="text-[11px] font-medium text-slate-500 block">Affiliated Board</span>
-                  <span className="font-bold text-slate-900">{settings.affiliatedBoard} Board</span>
+                  <span className="font-bold text-slate-900">{settings.affiliatedBoard || 'CBSE'} Board</span>
                 </div>
                 <div>
-                  <span className="text-[11px] font-medium text-slate-500 block">Campus Location</span>
-                  <span className="font-bold text-slate-900">{settings.city || 'Sheohar'}, {settings.state || 'Bihar'}</span>
+                  <span className="text-[11px] font-medium text-slate-500 block">Affiliation Code</span>
+                  <span className="font-mono font-bold text-slate-900">{settings.affiliationCode || settings.affiliationNumber || '10030206405'}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] font-medium text-slate-500 block">Campus Address</span>
+                  <span className="font-bold text-slate-900">{settings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329'}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] font-medium text-slate-500 block">School Email</span>
+                  <span className="font-bold text-slate-900">{settings.email || 'residentialpdspublicschool@gmail.com'}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] font-medium text-slate-500 block">School Phone / Contact</span>
+                  <span className="font-bold text-slate-900">{(settings.headerContacts && settings.headerContacts.join(', ')) || settings.contactNumber || '9507595491, 8271676713'}</span>
                 </div>
                 <div>
                   <span className="text-[11px] font-medium text-slate-500 block">Current Academic Session</span>
-                  <span className="font-bold text-blue-700">{settings.currentAcademicSession}</span>
+                  <span className="font-bold text-blue-700">{settings.currentAcademicSession || '2026-2027'}</span>
                 </div>
               </div>
             </div>
