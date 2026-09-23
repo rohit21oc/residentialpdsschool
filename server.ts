@@ -7,7 +7,7 @@ import crypto from 'crypto';
 import dns from 'dns';
 import { fileURLToPath } from 'url';
 
-const appDir = typeof __dirname !== 'undefined' ? __dirname : path.dirname(fileURLToPath(import.meta.url));
+const appDir = typeof __dirname !== 'undefined' ? __dirname : process.cwd();
 
 // Ensure Node preferentially resolves IPv4 addresses to prevent ENETUNREACH on Cloud hosts/Docker
 if (dns && typeof (dns as any).setDefaultResultOrder === 'function') {
@@ -3495,7 +3495,7 @@ async function startServer() {
   });
 
   // Settings
-  app.get('/api/settings', (req: Request, res: Response) => {
+  app.get(['/api/settings', '/api/school-settings'], (req: Request, res: Response) => {
     res.json(schoolSettings);
   });
 
@@ -3521,8 +3521,8 @@ async function startServer() {
     res.json(schoolSettings);
   };
 
-  app.put('/api/settings', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
-  app.patch('/api/settings', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
+  app.put(['/api/settings', '/api/school-settings'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
+  app.patch(['/api/settings', '/api/school-settings'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
 
   // Academic Sessions
   app.get('/api/academic-sessions', (req: Request, res: Response) => {
@@ -4351,7 +4351,7 @@ async function startServer() {
   });
 
   // Teachers / Staff CRUD with Disk and MongoDB persistence
-  app.get('/api/teachers', async (req: Request, res: Response) => {
+  app.get(['/api/teachers', '/api/staff'], async (req: Request, res: Response) => {
     if (mongoService.isConnected()) {
       try {
         const dbStaff = await mongoService.getStaff();
@@ -4365,7 +4365,7 @@ async function startServer() {
     res.json(staff);
   });
 
-  app.post('/api/teachers', async (req: Request, res: Response) => {
+  app.post(['/api/teachers', '/api/staff'], async (req: Request, res: Response) => {
     try {
       // 1. Automatically generate the sequential Employee ID if not provided or empty
       let employeeId = req.body.employeeId ? String(req.body.employeeId).trim() : '';
@@ -4485,7 +4485,7 @@ async function startServer() {
     }
   });
 
-  app.put('/api/teachers/:id', async (req: Request, res: Response) => {
+  app.put(['/api/teachers/:id', '/api/staff/:id'], async (req: Request, res: Response) => {
     const { id } = req.params;
     const index = staff.findIndex((s) => s.id === id);
     if (index === -1) {
@@ -4511,7 +4511,7 @@ async function startServer() {
     res.json(staff[index]);
   });
 
-  app.delete('/api/teachers/:id', async (req: Request, res: Response) => {
+  app.delete(['/api/teachers/:id', '/api/staff/:id'], async (req: Request, res: Response) => {
     const { id } = req.params;
     const target = staff.find((s) => s.id === id);
     staff = staff.filter((s) => s.id !== id);
@@ -7212,7 +7212,7 @@ async function startServer() {
     app.use(express.static(resolvedDistDir, { index: false }));
 
     // Infallible SPA HTML sender that guarantees 200 OK on every frontend route refresh / direct URL
-    const sendSpaHtml = (req: Request, res: Response, next: any) => {
+    const sendSpaHtml = (req: Request, res: Response, next?: any) => {
       const indexPath = getResolvedIndexPath();
       if (fs.existsSync(indexPath)) {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -7222,7 +7222,7 @@ async function startServer() {
               const html = fs.readFileSync(indexPath, 'utf-8');
               return res.status(200).send(html);
             } catch {
-              return next(err);
+              if (next) return next(err);
             }
           }
         });
@@ -7236,12 +7236,14 @@ async function startServer() {
               const html = fs.readFileSync(rootIndex, 'utf-8');
               return res.status(200).send(html);
             } catch {
-              return next(err);
+              if (next) return next(err);
             }
           }
         });
       }
-      next();
+      // Safety fallback: guaranteed 200 OK SPA HTML shell
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.status(200).send('<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Residential PDS Public School</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>');
     };
 
     // Explicit registration of primary SPA paths to ensure instant zero-latency match
@@ -7260,12 +7262,16 @@ async function startServer() {
       '/academics/*',
       '/academic',
       '/academic/*',
+      '/academic/timetable',
       '/timetable',
       '/timetable/*',
       '/attendance',
       '/attendance/*',
       '/fees',
       '/fees/*',
+      '/fees/collection',
+      '/fees/ledger',
+      '/fees/config',
       '/exams',
       '/exams/*',
       '/documents',

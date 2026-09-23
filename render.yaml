@@ -2,12 +2,24 @@ services:
   # ---------------------------------------------------------------------------
   # Frontend React SPA Deployment on Render (Static Site)
   # Fixes Render 404 "Not Found" on browser refresh (F5), direct entry, and bookmarks
+  # Exact service name matching URL: https://residentialpdspublicschool.onrender.com
   # Source: /* -> Destination: /index.html (Action: Rewrite)
   # ---------------------------------------------------------------------------
   - type: web
+    name: residentialpdspublicschool
+    runtime: static
+    buildCommand: npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  # Alias configuration if service was provisioned with hyphenated name
+  - type: web
     name: residential-pds-public-school
     runtime: static
-    buildCommand: npm install && npm run build
+    buildCommand: npm run build
     staticPublishPath: ./dist
     routes:
       - type: rewrite
@@ -21,9 +33,8 @@ services:
     name: residentialpdsschool
     runtime: node
     plan: free
-    buildCommand: npm install && npm run build
+    buildCommand: npm run build
     startCommand: npm start
     envVars:
       - key: NODE_ENV
         value: production
-

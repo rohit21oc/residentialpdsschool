@@ -303,7 +303,8 @@ export function isJwtTokenExpired(token?: string | null): boolean {
     }
     return false;
   } catch {
-    return true;
+    // If decoding or parsing failed unexpectedly, do not prematurely expire the token; let the server validate
+    return false;
   }
 }
 

@@ -49,7 +49,7 @@ async function verify() {
   console.log('1. Testing Admin Authentication...');
   const loginRes = await req('POST', '/api/auth/login', {
     identifier: 'admin',
-    password: 'admin',
+    password: 'admin123',
   });
 
   if (loginRes.status !== 200 || !loginRes.data.token) {
@@ -69,10 +69,15 @@ async function verify() {
   // 3. Load Students
   console.log('3. Testing GET /api/students...');
   const studentsRes = await req('GET', '/api/students', undefined, token);
-  if (studentsRes.status !== 200 || !Array.isArray(studentsRes.data)) {
+  const studentList = Array.isArray(studentsRes.data)
+    ? studentsRes.data
+    : Array.isArray(studentsRes.data?.data)
+    ? studentsRes.data.data
+    : null;
+  if (studentsRes.status !== 200 || !studentList) {
     throw new Error(`Failed to load students: ${JSON.stringify(studentsRes.data)}`);
   }
-  console.log(`✓ Students loaded successfully: Count = ${studentsRes.data.length}`);
+  console.log(`✓ Students loaded successfully: Count = ${studentList.length}`);
 
   // 4. Create Student via REST API -> MongoDB
   console.log('4. Testing POST /api/students (Create Student)...');

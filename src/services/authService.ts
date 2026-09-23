@@ -71,27 +71,31 @@ class AuthService {
     try {
       const parsed: User = JSON.parse(raw);
       // Ensure student or parent avatar stays current with persistent student record
-      if (parsed.role === 'STUDENT' && parsed.studentId) {
-        const student = api.getStudentById(parsed.studentId);
-        if (student && (student.photo || student.photoFileKey)) {
-          parsed.avatar = student.photo || student.photoFileKey;
-        }
-      } else if (parsed.role === 'PARENT') {
-        const childId = parsed.studentId || parsed.activeStudentId;
-        if (childId) {
-          const child = api.getStudentById(childId);
-          if (child && (child.photo || child.photoFileKey)) {
-            parsed.avatar = child.photo || child.photoFileKey;
+      try {
+        if (parsed.role === 'STUDENT' && parsed.studentId) {
+          const student = api.getStudentById(parsed.studentId);
+          if (student && (student.photo || student.photoFileKey)) {
+            parsed.avatar = student.photo || student.photoFileKey;
+          }
+        } else if (parsed.role === 'PARENT') {
+          const childId = parsed.studentId || parsed.activeStudentId;
+          if (childId) {
+            const child = api.getStudentById(childId);
+            if (child && (child.photo || child.photoFileKey)) {
+              parsed.avatar = child.photo || child.photoFileKey;
+            }
+          }
+        } else if (['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(parsed.role) || parsed.employeeId) {
+          const staff = api.getStaff().find((s) => (parsed.employeeId && s.employeeId && s.employeeId.toLowerCase() === parsed.employeeId.toLowerCase()) || s.id === parsed.id || (s.email && parsed.email && s.email.toLowerCase() === parsed.email.toLowerCase()));
+          if (staff) {
+            if (staff.name && !parsed.name) parsed.name = staff.name;
+            if (staff.photo || staff.photoFileKey) {
+              parsed.avatar = staff.photo || staff.photoFileKey;
+            }
           }
         }
-      } else if (['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(parsed.role) || parsed.employeeId) {
-        const staff = api.getStaff().find((s) => (parsed.employeeId && s.employeeId && s.employeeId.toLowerCase() === parsed.employeeId.toLowerCase()) || s.id === parsed.id || (s.email && parsed.email && s.email.toLowerCase() === parsed.email.toLowerCase()));
-        if (staff) {
-          if (staff.name && !parsed.name) parsed.name = staff.name;
-          if (staff.photo || staff.photoFileKey) {
-            parsed.avatar = staff.photo || staff.photoFileKey;
-          }
-        }
+      } catch {
+        // Suppress avatar sync error during bootstrap so user object is always restored
       }
       return parsed;
     } catch {
