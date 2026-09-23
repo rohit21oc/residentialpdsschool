@@ -1,11 +1,27 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
+
+function spaFallbackPlugin(): Plugin {
+  return {
+    name: 'spa-404-fallback',
+    closeBundle() {
+      const distDir = path.resolve(__dirname, 'dist');
+      const indexFile = path.join(distDir, 'index.html');
+      const fallback404 = path.join(distDir, '404.html');
+      if (fs.existsSync(indexFile)) {
+        fs.copyFileSync(indexFile, fallback404);
+        console.log('[Build] Generated dist/404.html fallback from dist/index.html for static hosts');
+      }
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), spaFallbackPlugin()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
