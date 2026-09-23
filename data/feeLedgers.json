@@ -1,5 +1,47 @@
 [
   {
+    "id": "fl-1790173574962-vezo6",
+    "studentId": "st-1790173574804",
+    "admissionNumber": "64018047",
+    "studentName": "Rohan Sharma",
+    "className": "Class 10",
+    "section": "A",
+    "academicSession": "2026-27",
+    "feeMonth": "Admission 2026",
+    "feeType": "Admission & Initial Charges",
+    "breakdown": [
+      {
+        "head": "Admission Fee",
+        "amount": 6500,
+        "isOneTime": true
+      },
+      {
+        "head": "Monthly School Fee (Initial Month)",
+        "amount": 2800
+      },
+      {
+        "head": "Uniform / Dress Code",
+        "amount": 2400,
+        "isOneTime": true
+      },
+      {
+        "head": "ID Card & Student Diary",
+        "amount": 250,
+        "isOneTime": true
+      }
+    ],
+    "amount": 11950,
+    "discount": 0,
+    "fine": 0,
+    "total": 11950,
+    "paidAmount": 0,
+    "pendingAmount": 11950,
+    "status": "PENDING",
+    "dueDate": "2026-10-08",
+    "createdAt": "2026-09-23T14:26:14.962Z",
+    "updatedAt": "2026-09-23T14:26:14.962Z"
+  },
+  {
     "_id": "6ab265d35873cc85ee99fed7",
     "id": "fl-105",
     "studentId": "st-3",

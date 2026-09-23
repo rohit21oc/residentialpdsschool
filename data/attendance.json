@@ -90,5 +90,25 @@
     "rollNumber": "2",
     "status": "PRESENT",
     "remarks": null
+  },
+  {
+    "id": "att-1790173575872-hmehkm",
+    "date": "2026-09-23",
+    "classId": "c-10",
+    "section": "A",
+    "studentId": "st-1",
+    "studentName": "Aarav Gupta",
+    "rollNumber": "1",
+    "status": "PRESENT"
+  },
+  {
+    "id": "att-1790173575872-fk2fes",
+    "date": "2026-09-23",
+    "classId": "c-10",
+    "section": "A",
+    "studentId": "st-2",
+    "studentName": "Ananya Sharma",
+    "rollNumber": "2",
+    "status": "PRESENT"
   }
 ]

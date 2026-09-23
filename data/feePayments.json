@@ -1,5 +1,20 @@
 [
   {
+    "studentId": "st-1",
+    "studentName": "Aarav Gupta",
+    "admissionNumber": "64010001",
+    "classId": "c-10",
+    "section": "A",
+    "amount": 4500,
+    "paymentMode": "ONLINE",
+    "remarks": "Quarter 2 Tuition Fee",
+    "id": "fp-1790173576179",
+    "receiptNumber": "REC-2026-0044",
+    "className": "Class 10",
+    "paymentDate": "2026-09-23",
+    "collectedBy": "Vikram Sethi (Accounts)"
+  },
+  {
     "_id": "6ab265d45873cc85ee99ff1f",
     "studentId": "st-1",
     "studentName": "Aarav Gupta",

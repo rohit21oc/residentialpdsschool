@@ -1,5 +1,27 @@
 [
   {
+    "title": "Authoritative DB Verification Notice - 1790173578902",
+    "content": "This notice confirms MongoDB persistent storage is authoritative.",
+    "category": "ACADEMIC",
+    "targetAudience": "ALL",
+    "priority": "MEDIUM",
+    "publishDate": "2026-09-23",
+    "id": "nt-1790173578902",
+    "publishedDate": "2026-09-23",
+    "publishedBy": "Principal Secretariat"
+  },
+  {
+    "title": "Annual Sports Meet 2026 Scheduled",
+    "content": "The school annual sports day will be celebrated on October 15th, 2026. All houses must submit athlete lists.",
+    "category": "GENERAL",
+    "targetAudience": "ALL",
+    "priority": "HIGH",
+    "publishDate": "2026-09-23",
+    "id": "nt-1790173577393",
+    "publishedDate": "2026-09-23",
+    "publishedBy": "Principal Secretariat"
+  },
+  {
     "_id": "6ab265d75873cc85ee99ff78",
     "title": "Authoritative DB Verification Notice - 1790076375302",
     "content": "This notice confirms MongoDB persistent storage is authoritative.",

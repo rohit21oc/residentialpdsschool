@@ -47,5 +47,18 @@
     "teacherName": "Sunita Verma",
     "roomNumber": "Room 10",
     "academicSession": "2026-2027"
+  },
+  {
+    "id": "tt-slot-1790173576789",
+    "dayOfWeek": "Monday",
+    "periodNumber": 1,
+    "subjectId": "s-1",
+    "subjectName": "Mathematics",
+    "teacherId": "t-2",
+    "teacherName": "Mrs. Sunita Verma",
+    "roomNumber": "Room 201",
+    "classId": "c-10",
+    "section": "A",
+    "academicSession": "2026-27"
   }
 ]

@@ -89,8 +89,7 @@
     "id": "t-1789975368118",
     "employeeId": "PDS0009",
     "status": "ACTIVE",
-    "accountStatus": "ACTIVE",
-    "bloodGroup": "O+"
+    "accountStatus": "ACTIVE"
   },
   {
     "_id": "6ab293c9b86ea6e193654e8c",
@@ -105,8 +104,7 @@
     "employeeId": "PDS0008",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
-    "failedLoginAttempts": 1,
-    "bloodGroup": "A+"
+    "failedLoginAttempts": 1
   },
   {
     "_id": "6ab293c9b86ea6e193654e8d",
@@ -193,8 +191,7 @@
     "systemRole": "TEACHER",
     "accountStatus": "ACTIVE",
     "failedLoginAttempts": 0,
-    "lastLoginAt": "2026-09-22T11:26:10.714Z",
-    "lockoutUntil": null,
+    "lastLoginAt": "2026-09-23T14:26:13.775Z",
     "bloodGroup": "B+",
     "city": "Sheohar",
     "state": "Bihar",
@@ -242,8 +239,7 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "TEACHER",
-    "accountStatus": "ACTIVE",
-    "bloodGroup": "O+"
+    "accountStatus": "ACTIVE"
   },
   {
     "_id": "6ab293c9b86ea6e193654e90",
@@ -271,8 +267,7 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "ACCOUNTANT",
-    "accountStatus": "ACTIVE",
-    "bloodGroup": "A+"
+    "accountStatus": "ACTIVE"
   },
   {
     "_id": "6ab293c9b86ea6e193654e91",
@@ -300,8 +295,7 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "HR_STAFF",
-    "accountStatus": "ACTIVE",
-    "bloodGroup": "B+"
+    "accountStatus": "ACTIVE"
   },
   {
     "_id": "6ab293c9b86ea6e193654e92",
@@ -329,8 +323,7 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "HOSTEL_WARDEN",
-    "accountStatus": "ACTIVE",
-    "bloodGroup": "O+"
+    "accountStatus": "ACTIVE"
   },
   {
     "_id": "6ab293c9b86ea6e193654e93",
@@ -358,7 +351,6 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "TRANSPORT_MANAGER",
-    "accountStatus": "ACTIVE",
-    "bloodGroup": "AB+"
+    "accountStatus": "ACTIVE"
   }
 ]

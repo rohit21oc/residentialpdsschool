@@ -274,5 +274,20 @@
     "practicalMarks": 60,
     "credits": 4,
     "id": "s-1790076374422"
+  },
+  {
+    "name": "Robotics & AI",
+    "code": "ROB-101",
+    "type": "ELECTIVE",
+    "classIds": [
+      "c-9",
+      "c-10"
+    ],
+    "maxMarks": 100,
+    "passMarks": 33,
+    "theoryMarks": 40,
+    "practicalMarks": 60,
+    "credits": 4,
+    "id": "s-1790173578002"
   }
 ]
