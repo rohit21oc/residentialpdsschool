@@ -597,7 +597,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center overflow-hidden shrink-0 shadow-2xs font-bold text-blue-900 text-sm">
-                          {s.photo ? (
+                          {s.photo && fileUploadService.getFileUrl(s.photo) ? (
                             <img
                               src={fileUploadService.getFileUrl(s.photo)}
                               alt={s.name}

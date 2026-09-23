@@ -179,7 +179,7 @@ export const EventsManagementTab: React.FC<EventsManagementTabProps> = ({
           >
             <div className="space-y-3">
               {/* Image banner */}
-              {ev.image && (
+              {ev.image && ev.image.trim() ? (
                 <div className="h-36 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 relative">
                   <img
                     src={ev.image}
@@ -194,7 +194,7 @@ export const EventsManagementTab: React.FC<EventsManagementTabProps> = ({
                     </span>
                   )}
                 </div>
-              )}
+              ) : null}
 
               <div className="flex items-center justify-between">
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">

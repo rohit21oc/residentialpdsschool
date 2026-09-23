@@ -245,20 +245,27 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
                 : 'border-slate-300 hover:border-blue-500 bg-slate-50'
             }`}
           >
-            {preview ? (
-              <img
-                src={uploadType === 'school-logo' ? getSchoolLogoSrc(preview) : fileUploadService.getFileUrl(preview)}
-                alt="Upload Preview"
-                className={`w-full h-full ${uploadType === 'school-logo' ? 'object-contain p-0 bg-white' : 'object-cover'}`}
-                referrerPolicy="no-referrer"
-                onError={uploadType === 'school-logo' ? handleLogoError : undefined}
-              />
-            ) : (
-              <div className="p-2 text-center text-slate-400 group-hover:text-blue-600">
-                <ImageIcon className="w-6 h-6 mx-auto mb-1 text-slate-400" />
-                <span className="text-[10px] block font-medium">Choose Photo</span>
-              </div>
-            )}
+            {(() => {
+              const previewSrc = preview
+                ? uploadType === 'school-logo'
+                  ? getSchoolLogoSrc(preview)
+                  : fileUploadService.getFileUrl(preview)
+                : '';
+              return previewSrc ? (
+                <img
+                  src={previewSrc}
+                  alt="Upload Preview"
+                  className={`w-full h-full ${uploadType === 'school-logo' ? 'object-contain p-0 bg-white' : 'object-cover'}`}
+                  referrerPolicy="no-referrer"
+                  onError={uploadType === 'school-logo' ? handleLogoError : undefined}
+                />
+              ) : (
+                <div className="p-2 text-center text-slate-400 group-hover:text-blue-600">
+                  <ImageIcon className="w-6 h-6 mx-auto mb-1 text-slate-400" />
+                  <span className="text-[10px] block font-medium">Choose Photo</span>
+                </div>
+              );
+            })()}
 
             {/* Hover overlay for changing */}
             {preview && uploadState !== 'uploading' && (

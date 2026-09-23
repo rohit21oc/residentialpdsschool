@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Phone, MapPin, Globe, Shield, AlertTriangle } from 'lucide-react';
+import { Phone, MapPin, Globe, Shield, AlertTriangle, GraduationCap } from 'lucide-react';
 import { SchoolSettings, Student, TeacherStaff } from '../../types';
 import { generateStudentQRCode } from '../../utils/qrcodeHelper';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -78,13 +78,19 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
       {/* Top School Header */}
       <div className="bg-gradient-to-b from-blue-950 via-blue-900 to-blue-950 text-white pt-3 pb-2.5 px-3 text-center relative border-b-2 border-amber-400">
         <div className="flex items-center justify-center gap-2 mb-1">
-          <img
-            src={getSchoolLogoSrc(settings.schoolLogo)}
-            alt="School Logo"
-            className="w-8 h-8 rounded-full border border-amber-300 object-contain p-0.5 shrink-0 bg-white"
-            referrerPolicy="no-referrer"
-            onError={handleLogoError}
-          />
+          {getSchoolLogoSrc(settings.schoolLogo) ? (
+            <img
+              src={getSchoolLogoSrc(settings.schoolLogo)}
+              alt="School Logo"
+              className="w-8 h-8 rounded-full border border-amber-300 object-contain p-0.5 shrink-0 bg-white"
+              referrerPolicy="no-referrer"
+              onError={handleLogoError}
+            />
+          ) : (
+            <div className="w-8 h-8 rounded-full bg-blue-900 border border-amber-300 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-4 h-4 text-amber-400" />
+            </div>
+          )}
           <div className="flex-1 min-w-0">
             <h2 className="text-[12.5px] font-black uppercase tracking-tight text-white leading-tight truncate">
               {settings.schoolName}
@@ -116,7 +122,7 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
         {/* Photo Box */}
         <div className="relative mt-1">
           <div className="w-24 h-28 rounded-xl border-2 border-blue-900 overflow-hidden shadow-md bg-slate-100 flex items-center justify-center">
-            {target.photo && !imgError ? (
+            {target.photo && fileUploadService.getFileUrl(target.photo) && !imgError ? (
               <img
                 src={fileUploadService.getFileUrl(target.photo)}
                 alt={target.name}
@@ -253,13 +259,19 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
       {/* Top Header Ribbon */}
       <div className="bg-gradient-to-b from-blue-950 to-blue-900 text-white p-2.5 text-center border-b-2 border-amber-400">
         <div className="flex items-center justify-center gap-2">
-          <img
-            src={getSchoolLogoSrc(settings.schoolLogo)}
-            alt="School Logo"
-            className="w-5 h-5 rounded-full border border-amber-300 object-contain p-0.5 shrink-0 bg-white"
-            referrerPolicy="no-referrer"
-            onError={handleLogoError}
-          />
+          {getSchoolLogoSrc(settings.schoolLogo) ? (
+            <img
+              src={getSchoolLogoSrc(settings.schoolLogo)}
+              alt="School Logo"
+              className="w-5 h-5 rounded-full border border-amber-300 object-contain p-0.5 shrink-0 bg-white"
+              referrerPolicy="no-referrer"
+              onError={handleLogoError}
+            />
+          ) : (
+            <div className="w-5 h-5 rounded-full bg-blue-900 border border-amber-300 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-3 h-3 text-amber-400" />
+            </div>
+          )}
           <h4 className="text-[11px] font-black uppercase tracking-tight text-white truncate">
             {settings.schoolName}
           </h4>
@@ -273,7 +285,7 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
       <div className="p-3 flex-1 flex flex-col items-center justify-between space-y-2">
         {/* Dynamic QR Code */}
         <div className="flex flex-col items-center justify-center p-2 rounded-xl bg-slate-50 border border-slate-200 w-full shadow-2xs">
-          {qrCodeUrl ? (
+          {qrCodeUrl && qrCodeUrl.trim() !== '' ? (
             <img
               src={qrCodeUrl}
               alt="Student QR Code"

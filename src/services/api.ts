@@ -74,7 +74,7 @@ import {
   PublicWebsiteContent,
   PublicMediaItem,
 } from '../types';
-import { getApiUrl } from './apiConfig';
+import { getApiUrl, getAuthHeaders, getAuthToken } from './apiConfig';
 import { saveCustomPassword } from './authService';
 
 class SchoolApiService {
@@ -1277,9 +1277,21 @@ class SchoolApiService {
     // Async sync to server
     fetch(getApiUrl('/api/settings'), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(this.cache.settings),
-    }).catch(() => {});
+    }).then(async (res) => {
+      if (res.ok) {
+        const saved = await res.json();
+        if (saved && saved.schoolName) {
+          this.cache.settings = { ...this.cache.settings, ...saved };
+          this.persist();
+        }
+      } else {
+        console.warn(`[api] Background settings sync returned HTTP ${res.status}`);
+      }
+    }).catch((err) => {
+      console.warn('[api] Background settings sync network error:', err);
+    });
 
     return this.cache.settings;
   }
@@ -1296,21 +1308,30 @@ class SchoolApiService {
     this.addAudit('SETTINGS_UPDATED', 'SchoolSettings', 'config', 'Updated school configuration');
     this.persist();
 
-    try {
-      const res = await fetch(getApiUrl('/api/settings'), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(this.cache.settings),
-      });
-      if (res.ok) {
-        const saved = await res.json();
-        if (saved && saved.schoolName) {
-          this.cache.settings = { ...this.cache.settings, ...saved };
-          this.persist();
-        }
-      }
-    } catch (err) {
-      console.warn('[api] Failed to sync settings to server:', err);
+    const token = getAuthToken();
+    if (!token) {
+      throw new Error('Authentication required: Admin login token is missing or expired. Please log in again.');
+    }
+
+    const res = await fetch(getApiUrl('/api/settings'), {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(this.cache.settings),
+    });
+
+    if (!res.ok) {
+      let errMsg = `Failed to update settings (HTTP ${res.status})`;
+      try {
+        const errJson = await res.json();
+        errMsg = errJson.error || errJson.message || errMsg;
+      } catch {}
+      throw new Error(errMsg);
+    }
+
+    const saved = await res.json();
+    if (saved && saved.schoolName) {
+      this.cache.settings = { ...this.cache.settings, ...saved };
+      this.persist();
     }
 
     return this.cache.settings;
@@ -1400,7 +1421,7 @@ class SchoolApiService {
     // Async sync to backend
     fetch(getApiUrl('/api/settings'), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(this.cache.settings),
     }).catch(() => {});
 
@@ -1478,7 +1499,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/settings'), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(this.cache.settings),
     }).catch(() => {});
 
@@ -1519,7 +1540,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/settings'), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(this.cache.settings),
     }).catch(() => {});
 
@@ -1583,7 +1604,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/settings'), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(this.cache.settings),
     }).catch(() => {});
 
@@ -3309,7 +3330,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/settings'), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(this.cache.settings),
     }).catch(() => {});
 
@@ -3328,7 +3349,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/settings'), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(this.cache.settings),
     }).catch(() => {});
 
@@ -3348,7 +3369,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/settings'), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(this.cache.settings),
     }).catch(() => {});
 
@@ -3366,7 +3387,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/settings'), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(this.cache.settings),
     }).catch(() => {});
 

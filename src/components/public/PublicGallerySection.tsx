@@ -97,7 +97,7 @@ export const PublicGallerySection: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {filteredItems.map((item, idx) => {
             const imgSrc = getGalleryImageSrc(item);
-            const isError = imageErrors[item.id] || !imgSrc;
+            const isError = imageErrors[item.id] || !imgSrc || imgSrc.trim() === '';
 
             return (
               <div
@@ -142,7 +142,7 @@ export const PublicGallerySection: React.FC = () => {
       {/* Lightbox Modal */}
       {activePhoto && (() => {
         const modalImgSrc = getGalleryImageSrc(activePhoto);
-        const isModalError = imageErrors[activePhoto.id] || !modalImgSrc;
+        const isModalError = imageErrors[activePhoto.id] || !modalImgSrc || modalImgSrc.trim() === '';
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">

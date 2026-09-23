@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Printer, X } from 'lucide-react';
+import { Download, Printer, X, GraduationCap } from 'lucide-react';
 import { SchoolSettings, Student } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -58,13 +58,19 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
           {/* School Header */}
           <div className="text-center border-b-2 border-slate-900 pb-4 mb-4">
             <div className="flex items-center justify-center gap-4 mb-2">
-              <img
-                src={getSchoolLogoSrc(settings.schoolLogo)}
-                alt={settings.schoolName}
-                className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-contain border border-slate-300 p-0"
-                referrerPolicy="no-referrer"
-                onError={handleLogoError}
-              />
+              {getSchoolLogoSrc(settings.schoolLogo) ? (
+                <img
+                  src={getSchoolLogoSrc(settings.schoolLogo)}
+                  alt={settings.schoolName}
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl object-contain border border-slate-300 p-0"
+                  referrerPolicy="no-referrer"
+                  onError={handleLogoError}
+                />
+              ) : (
+                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-blue-900 text-amber-300 flex items-center justify-center border border-slate-300 shrink-0">
+                  <GraduationCap className="w-10 h-10 text-amber-400" />
+                </div>
+              )}
               <div>
                 <h2 className="text-xl font-bold uppercase tracking-wide text-slate-900">
                   {settings.schoolName}
@@ -84,7 +90,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
 
           {/* Student Particulars */}
           <div className="flex items-center gap-4 border border-slate-300 p-4 mb-6 bg-slate-50/50">
-            {student.photo ? (
+            {student.photo && fileUploadService.getFileUrl(student.photo) ? (
               <img
                 src={fileUploadService.getFileUrl(student.photo)}
                 alt={student.name}

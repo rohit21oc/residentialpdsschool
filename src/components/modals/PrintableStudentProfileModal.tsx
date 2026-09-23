@@ -1,5 +1,5 @@
 import React from 'react';
-import { Download, Printer, X, ShieldCheck, Award, FileText, UserCheck, Phone, Mail, MapPin, Calendar, HeartPulse } from 'lucide-react';
+import { Download, Printer, X, ShieldCheck, Award, FileText, UserCheck, Phone, Mail, MapPin, Calendar, HeartPulse, GraduationCap } from 'lucide-react';
 import { SchoolSettings, Student } from '../../types';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
@@ -76,13 +76,19 @@ export const PrintableStudentProfileModal: React.FC<PrintableStudentProfileModal
             {/* School Header */}
             <div className="border-b-2 border-slate-900 pb-5 mb-6 text-center">
               <div className="flex items-center justify-center gap-4 mb-2">
-                <img
-                  src={getSchoolLogoSrc(settings.schoolLogo)}
-                  alt={settings.schoolName}
-                  className="w-16 h-16 object-contain rounded-lg"
-                  referrerPolicy="no-referrer"
-                  onError={handleLogoError}
-                />
+                {getSchoolLogoSrc(settings.schoolLogo) ? (
+                  <img
+                    src={getSchoolLogoSrc(settings.schoolLogo)}
+                    alt={settings.schoolName}
+                    className="w-16 h-16 object-contain rounded-lg"
+                    referrerPolicy="no-referrer"
+                    onError={handleLogoError}
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-lg bg-blue-900 text-amber-300 flex items-center justify-center shrink-0">
+                    <GraduationCap className="w-8 h-8 text-amber-400" />
+                  </div>
+                )}
                 <div>
                   <h1 className="text-xl sm:text-2xl font-black tracking-tight text-slate-950 uppercase font-serif">
                     {settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}
@@ -103,7 +109,7 @@ export const PrintableStudentProfileModal: React.FC<PrintableStudentProfileModal
             {/* Student Header Summary Box */}
             <div className="bg-slate-50 border border-slate-300 rounded-lg p-4 mb-6 flex flex-col sm:flex-row gap-5 items-center sm:items-start">
               <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-lg bg-slate-200 border-2 border-slate-400 overflow-hidden shrink-0 flex items-center justify-center">
-                {student.photo ? (
+                {student.photo && fileUploadService.getFileUrl(student.photo) ? (
                   <img
                     src={fileUploadService.getFileUrl(student.photo)}
                     alt={student.name}

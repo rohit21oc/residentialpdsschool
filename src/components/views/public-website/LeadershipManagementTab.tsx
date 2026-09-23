@@ -465,7 +465,7 @@ export const LeadershipManagementTab: React.FC<LeadershipManagementTabProps> = (
           </thead>
           <tbody className="divide-y divide-slate-100">
             {filteredMembers.map((member, index) => {
-              const photoSrc = member.photo || member.photoUrl;
+              const photoSrc = (member.photo?.trim() || member.photoUrl?.trim()) || null;
               const isMemberActive = member.isActive !== false && member.active !== false;
 
               return (
@@ -632,7 +632,7 @@ export const LeadershipManagementTab: React.FC<LeadershipManagementTabProps> = (
       {/* Mobile & Tablet Responsive Cards (< 1024px) */}
       <div className="lg:hidden space-y-4">
         {filteredMembers.map((member, index) => {
-          const photoSrc = member.photo || member.photoUrl;
+          const photoSrc = (member.photo?.trim() || member.photoUrl?.trim()) || null;
           const isMemberActive = member.isActive !== false && member.active !== false;
 
           return (
@@ -791,7 +791,7 @@ export const LeadershipManagementTab: React.FC<LeadershipManagementTabProps> = (
                 </label>
                 <div className="flex flex-col sm:flex-row items-center gap-4">
                   <div className="w-24 h-30 rounded-xl overflow-hidden bg-slate-200 border-2 border-slate-300 shadow-2xs shrink-0 flex items-center justify-center">
-                    {photo ? (
+                    {photo && photo.trim() ? (
                       <img
                         src={photo}
                         alt="Preview"

@@ -1,7 +1,7 @@
 import { User, UserRole } from '../types';
 import { initialAdminAccounts, initialStaff, initialStudents } from '../data/mockDatabase';
 import { api } from './api';
-import { getApiUrl } from './apiConfig';
+import { getApiUrl, getAuthToken, getAuthHeaders } from './apiConfig';
 
 const TOKEN_KEY = 'pradnya_auth_token';
 const USER_KEY = 'pradnya_auth_user';
@@ -58,10 +58,14 @@ class AuthService {
   }
 
   public getToken(): string | null {
-    return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
+    return getAuthToken();
   }
 
   public getStoredUser(): User | null {
+    // Ensure active token exists and is valid before returning stored user
+    if (!this.getToken()) {
+      return null;
+    }
     const raw = localStorage.getItem(USER_KEY) || sessionStorage.getItem(USER_KEY);
     if (!raw) return null;
     try {

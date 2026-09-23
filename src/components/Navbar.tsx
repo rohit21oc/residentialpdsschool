@@ -116,7 +116,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* School Crest Logo */}
           <div className="flex items-center justify-center w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-white text-white font-bold tracking-wider shadow-2xs border border-slate-200 overflow-hidden shrink-0">
-            {settings.schoolLogo ? (
+            {getSchoolLogoSrc(settings.schoolLogo) ? (
               <img
                 src={getSchoolLogoSrc(settings.schoolLogo)}
                 alt="Logo"
@@ -271,7 +271,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               title={`${user.name} (${identitySubtitle})`}
               aria-label="User Account Menu"
             >
-              {user.avatar ? (
+              {user.avatar && fileUploadService.getFileUrl(user.avatar) ? (
                 <img
                   src={fileUploadService.getFileUrl(user.avatar)}
                   alt={user.name}
@@ -302,7 +302,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <div className="absolute right-0 mt-2 w-64 sm:w-72 bg-white rounded-2xl shadow-2xl border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95 duration-150">
                 {/* User Identity Header */}
                 <div className="px-4 py-3 border-b border-slate-100 flex items-center gap-3 bg-slate-50/70">
-                  {user.avatar ? (
+                  {user.avatar && fileUploadService.getFileUrl(user.avatar) ? (
                     <img
                       src={fileUploadService.getFileUrl(user.avatar)}
                       alt={user.name}

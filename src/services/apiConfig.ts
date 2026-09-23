@@ -9,7 +9,7 @@
 
 // Storage keys
 const BACKEND_URL_STORAGE_KEY = 'PDS_BACKEND_API_URL';
-const DEFAULT_CLOUD_RUN_URL = 'https://ais-pre-v4awkku7tjuhs2apewlger-909799153143.asia-southeast1.run.app';
+const DEFAULT_CLOUD_RUN_URL = 'https://ais-pre-wudecenbbbvhri5kxxolxi-479726375336.asia-southeast1.run.app';
 
 declare global {
   interface Window {
@@ -158,22 +158,23 @@ export function getApiUrl(endpoint: string): string {
  * Automatically prepends the active backend API URL if needed.
  */
 export function getFileContentUrl(fileKeyOrUrl?: string): string {
-  if (!fileKeyOrUrl) return '';
+  if (!fileKeyOrUrl || typeof fileKeyOrUrl !== 'string' || !fileKeyOrUrl.trim()) return '';
+  const clean = fileKeyOrUrl.trim();
   if (
-    fileKeyOrUrl.startsWith('http://') ||
-    fileKeyOrUrl.startsWith('https://') ||
-    fileKeyOrUrl.startsWith('blob:') ||
-    fileKeyOrUrl.startsWith('data:')
+    clean.startsWith('http://') ||
+    clean.startsWith('https://') ||
+    clean.startsWith('blob:') ||
+    clean.startsWith('data:')
   ) {
-    return fileKeyOrUrl;
+    return clean;
   }
 
   // If already formatted as /api/files/content?key=..., ensure it points to backend
-  if (fileKeyOrUrl.startsWith('/api/files/content')) {
-    return getApiUrl(fileKeyOrUrl);
+  if (clean.startsWith('/api/files/content')) {
+    return getApiUrl(clean);
   }
 
-  const cleanKey = fileKeyOrUrl.replace(/^\/+/, '');
+  const cleanKey = clean.replace(/^\/+/, '');
   return `${getApiUrl('/api/files/content')}?key=${encodeURIComponent(cleanKey)}`;
 }
 
@@ -272,9 +273,72 @@ export async function testBackendConnection(
 
 export const AUTH_TOKEN_KEY = 'pradnya_auth_token';
 
+/**
+ * Validates if a JWT token has expired or is structurally invalid.
+ */
+export function isJwtTokenExpired(token?: string | null): boolean {
+  if (!token || typeof token !== 'string') return true;
+  const clean = token.trim();
+  if (!clean || clean === 'undefined' || clean === 'null') return true;
+
+  const parts = clean.split('.');
+  if (parts.length !== 3) {
+    // Non-JWT token, fallback to not expiring locally
+    return false;
+  }
+
+  try {
+    const payloadBase64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = payloadBase64.padEnd(payloadBase64.length + ((4 - (payloadBase64.length % 4)) % 4), '=');
+    const decodedStr = typeof atob === 'function'
+      ? atob(padded)
+      : Buffer.from(padded, 'base64').toString('utf-8');
+    const payload = JSON.parse(decodedStr);
+    if (payload && typeof payload.exp === 'number') {
+      const nowSeconds = Math.floor(Date.now() / 1000);
+      // Expired if current time exceeds or equals exp (with 5 seconds safety margin)
+      if (payload.exp <= nowSeconds + 5) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export function getAuthToken(): string | null {
   if (typeof window === 'undefined') return null;
-  return localStorage.getItem(AUTH_TOKEN_KEY) || sessionStorage.getItem(AUTH_TOKEN_KEY) || null;
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(AUTH_TOKEN_KEY) || sessionStorage.getItem(AUTH_TOKEN_KEY) || null;
+  } catch {
+    return null;
+  }
+
+  if (!raw) return null;
+  let clean = raw.trim();
+  if (clean.startsWith('Bearer ')) {
+    clean = clean.substring(7).trim();
+  }
+
+  if (!clean || clean === 'undefined' || clean === 'null') {
+    try {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      sessionStorage.removeItem(AUTH_TOKEN_KEY);
+    } catch {}
+    return null;
+  }
+
+  if (isJwtTokenExpired(clean)) {
+    try {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+      sessionStorage.removeItem(AUTH_TOKEN_KEY);
+    } catch {}
+    return null;
+  }
+
+  return clean;
 }
 
 export function getAuthHeaders(extraHeaders: Record<string, string> = {}): Record<string, string> {

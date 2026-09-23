@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
+  AlertTriangle,
   Building,
   CheckCircle2,
   Clock,
@@ -7,6 +8,7 @@ import {
   Database,
   Globe,
   HardDrive,
+  Loader2,
   Mail,
   Phone,
   Save,
@@ -31,6 +33,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const [formData, setFormData] = useState<SchoolSettings>({ ...settings });
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [storageStatus, setStorageStatus] = useState<any>(null);
   const [showBackendModal, setShowBackendModal] = useState(false);
 
@@ -40,12 +44,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     });
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const updated = api.updateSettings(formData);
-    onUpdateSettings(updated);
-    setSuccessMsg('Central school profile settings updated successfully!');
-    setTimeout(() => setSuccessMsg(null), 3500);
+    if (isSaving) return;
+    setIsSaving(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    try {
+      const updated = await api.updateSettingsAsync(formData);
+      onUpdateSettings(updated);
+      setSuccessMsg('Central school profile settings updated and persisted successfully!');
+      setTimeout(() => setSuccessMsg(null), 4000);
+    } catch (err: any) {
+      console.error('[SettingsView] Failed to save settings:', err);
+      setErrorMsg(err.message || 'Failed to update settings. Please check your admin login session.');
+      setTimeout(() => setErrorMsg(null), 6000);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleLogoUploaded = async (res: UploadResult) => {
@@ -60,10 +77,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       type: 'SCHOOL_LOGO',
       id: 'school-main',
     });
-    const updated = await api.updateSettingsAsync(updatedData);
-    onUpdateSettings(updated);
-    setSuccessMsg('School logo uploaded to Cloudflare R2 and saved successfully!');
-    setTimeout(() => setSuccessMsg(null), 3500);
+    try {
+      const updated = await api.updateSettingsAsync(updatedData);
+      onUpdateSettings(updated);
+      setSuccessMsg('School logo uploaded to Cloudflare R2 and saved successfully!');
+      setTimeout(() => setSuccessMsg(null), 3500);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Logo uploaded but failed to update settings.');
+    }
   };
 
   const handleLogoRemoved = async () => {
@@ -76,8 +97,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       logoFileKey: undefined,
     };
     setFormData(updatedData);
-    const updated = await api.updateSettingsAsync(updatedData);
-    onUpdateSettings(updated);
+    try {
+      const updated = await api.updateSettingsAsync(updatedData);
+      onUpdateSettings(updated);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to update settings after removing logo.');
+    }
   };
 
   return (
@@ -107,14 +132,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </button>
 
           <button
+            type="button"
             onClick={handleSubmit}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-xs transition-colors"
+            disabled={isSaving}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-xs transition-colors"
           >
-            <Save className="w-3.5 h-3.5" />
-            <span>Save Changes</span>
+            {isSaving ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Saving...</span>
+              </>
+            ) : (
+              <>
+                <Save className="w-3.5 h-3.5" />
+                <span>Save Changes</span>
+              </>
+            )}
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+          <span className="font-medium">{errorMsg}</span>
+        </div>
+      )}
 
       {successMsg && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">

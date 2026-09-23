@@ -42,6 +42,7 @@ const VALID_MODULES = new Set([
   'students',
   'teachers',
   'academics',
+  'academic',
   'timetable',
   'attendance',
   'fees',
@@ -336,7 +337,9 @@ export default function App() {
               <TeachersView userRole={effectiveUser.role} settings={settings} />
             )}
 
-            {activeModule === 'academics' && <AcademicsView />}
+            {(activeModule === 'academics' || activeModule === 'academic') && (
+              <AcademicsView userRole={effectiveUser.role} />
+            )}
 
             {activeModule === 'timetable' && <TimetableView />}
 

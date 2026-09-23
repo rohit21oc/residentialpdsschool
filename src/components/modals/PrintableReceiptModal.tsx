@@ -1,5 +1,5 @@
 import React from 'react';
-import { Printer, X, Scissors } from 'lucide-react';
+import { Printer, X, Scissors, GraduationCap } from 'lucide-react';
 import { FeePayment, SchoolSettings, Student, FeeLedgerEntry } from '../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { api } from '../../services/api';
@@ -126,13 +126,19 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
       {/* Header */}
       <div className="flex items-start justify-between border-b-2 border-slate-800 pb-2 mb-2">
         <div className="flex items-center gap-2.5">
-          <img
-            src={getSchoolLogoSrc(settings.schoolLogo)}
-            alt={settings.schoolName}
-            className="w-12 h-12 object-contain border border-slate-200 rounded p-0.5 bg-white shrink-0"
-            referrerPolicy="no-referrer"
-            onError={handleLogoError}
-          />
+          {getSchoolLogoSrc(settings.schoolLogo) ? (
+            <img
+              src={getSchoolLogoSrc(settings.schoolLogo)}
+              alt={settings.schoolName}
+              className="w-12 h-12 object-contain border border-slate-200 rounded p-0.5 bg-white shrink-0"
+              referrerPolicy="no-referrer"
+              onError={handleLogoError}
+            />
+          ) : (
+            <div className="w-12 h-12 rounded bg-blue-900 text-amber-300 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-6 h-6 text-amber-400" />
+            </div>
+          )}
           <div>
             <h3 className="text-sm font-black uppercase tracking-wide text-slate-900 leading-tight">
               {settings.schoolName}

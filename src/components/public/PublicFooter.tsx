@@ -45,7 +45,7 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
           <div className="lg:col-span-4 space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-xl bg-white p-1 shrink-0 flex items-center justify-center border border-white/20">
-                {settings.schoolLogo ? (
+                {getSchoolLogoSrc(settings.schoolLogo) ? (
                   <>
                     <img
                       src={getSchoolLogoSrc(settings.schoolLogo)}

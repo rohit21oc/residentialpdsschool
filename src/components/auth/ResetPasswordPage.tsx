@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { KeyRound, Lock, CheckCircle2, AlertCircle, ArrowLeft, ShieldCheck, Eye, EyeOff, MailCheck } from 'lucide-react';
 import { authService } from '../../services/authService';
 import { SchoolSettings } from '../../types';
+import { getSchoolLogoSrc } from '../../constants/schoolLogo';
 
 interface ResetPasswordPageProps {
   token: string;
@@ -121,9 +122,9 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
         {/* School Branding Card */}
         <div className="text-center mb-6">
           <div className="inline-flex items-center justify-center p-3 rounded-2xl bg-slate-800/80 border border-slate-700/80 shadow-xl mb-3">
-            {settings?.schoolLogo ? (
+            {getSchoolLogoSrc(settings?.schoolLogo) ? (
               <img
-                src={settings.schoolLogo}
+                src={getSchoolLogoSrc(settings?.schoolLogo)}
                 alt="School Logo"
                 className="w-12 h-12 rounded-xl object-contain"
                 referrerPolicy="no-referrer"

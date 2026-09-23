@@ -639,7 +639,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                       {/* 1. Photo */}
                       <td className="py-3 px-4 text-center">
                         <div className="w-10 h-10 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shadow-2xs mx-auto flex items-center justify-center">
-                          {staff.photo ? (
+                          {staff.photo && fileUploadService.getFileUrl(staff.photo) ? (
                             <img
                               src={fileUploadService.getFileUrl(staff.photo)}
                               alt={staff.name}

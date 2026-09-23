@@ -184,7 +184,7 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
             >
               {/* Thumbnail Container */}
               <div className="aspect-square bg-slate-100 relative overflow-hidden flex items-center justify-center">
-                {isImage ? (
+                {isImage && item.url && item.url.trim() ? (
                   <img
                     src={item.url}
                     alt={item.name}
@@ -287,7 +287,7 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
       </div>
 
       {/* Lightbox */}
-      {previewUrl && (
+      {previewUrl && previewUrl.trim() && (
         <div
           onClick={() => setPreviewUrl(null)}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md cursor-pointer animate-in fade-in"

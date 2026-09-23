@@ -108,7 +108,7 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
                 isScrolled ? 'w-10 h-10 sm:w-11 sm:h-11' : 'w-11 h-11 sm:w-13 sm:h-13'
               }`}
             >
-              {settings.schoolLogo ? (
+              {getSchoolLogoSrc(settings.schoolLogo) ? (
                 <>
                   <img
                     src={getSchoolLogoSrc(settings.schoolLogo)}
@@ -466,7 +466,7 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
             <div className="p-4 border-b border-slate-200 bg-[#0B1F4B] text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-lg bg-white p-0.5 shrink-0 flex items-center justify-center">
-                  {settings.schoolLogo ? (
+                  {getSchoolLogoSrc(settings.schoolLogo) ? (
                     <img
                       src={getSchoolLogoSrc(settings.schoolLogo)}
                       alt="Logo"

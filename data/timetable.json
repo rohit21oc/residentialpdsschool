@@ -1,6 +1,6 @@
 [
   {
-    "_id": "6ab2882a34bab4a4c558e67a",
+    "_id": "6ab2ba3dc3d3249f14da16b2",
     "id": "tt-slot-1790076373508",
     "dayOfWeek": "Monday",
     "periodNumber": 1,
@@ -15,7 +15,7 @@
     "className": "Class 10"
   },
   {
-    "_id": "6ab2882a34bab4a4c558e67b",
+    "_id": "6ab2ba3dc3d3249f14da16b3",
     "id": "tt-1790085090844-1",
     "classId": "c-10",
     "className": "Class 10",
@@ -28,6 +28,23 @@
     "subjectName": "Mathematics",
     "teacherId": "t-1790083831473",
     "teacherName": "Nandini Raut",
+    "roomNumber": "Room 10",
+    "academicSession": "2026-2027"
+  },
+  {
+    "_id": "6ab2ba3dc3d3249f14da16b4",
+    "id": "tt-1790097978276-2",
+    "classId": "c-10",
+    "className": "Class 10",
+    "section": "A",
+    "dayOfWeek": "Monday",
+    "periodNumber": 3,
+    "startTime": "10:00",
+    "endTime": "10:45",
+    "subjectId": "s-7",
+    "subjectName": "Physics",
+    "teacherId": "t-1789975368118",
+    "teacherName": "Sunita Verma",
     "roomNumber": "Room 10",
     "academicSession": "2026-2027"
   }

@@ -204,7 +204,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
       {/* Slides list */}
       <div className="space-y-4">
         {slides.map((slide, idx) => {
-          const img = slide.desktopImage || slide.imageUrl || slide.image;
+          const img = (slide.desktopImage?.trim() || slide.imageUrl?.trim() || slide.image?.trim()) || null;
           return (
             <div
               key={slide.id}
@@ -362,7 +362,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
                 </label>
                 <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/50">
                   <div className="w-full sm:w-44 h-24 rounded-lg bg-slate-200 overflow-hidden shrink-0 relative flex items-center justify-center border border-slate-200">
-                    {imageUrl ? (
+                    {imageUrl && imageUrl.trim() ? (
                       <img
                         src={imageUrl}
                         alt="Preview"

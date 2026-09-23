@@ -442,7 +442,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
             {/* Student Photo with Cloudflare R2 Upload Controls */}
             <div className="relative group shrink-0">
               <div className="w-32 h-36 lg:w-36 lg:h-44 rounded-2xl bg-slate-100 border-2 border-slate-200 shadow-md overflow-hidden flex items-center justify-center font-bold text-4xl text-slate-400">
-                {student.photo ? (
+                {student.photo && fileUploadService.getFileUrl(student.photo) ? (
                   <img
                     src={fileUploadService.getFileUrl(student.photo)}
                     alt={student.name}
@@ -1182,7 +1182,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 {/* Current Student Tile */}
                 <div className="p-3.5 bg-blue-50 rounded-lg border-2 border-blue-300 flex items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-blue-200 border border-blue-400 overflow-hidden shrink-0 flex items-center justify-center font-bold text-blue-900">
-                    {student.photo ? (
+                    {student.photo && fileUploadService.getFileUrl(student.photo) ? (
                       <img src={fileUploadService.getFileUrl(student.photo)} alt={student.name} className="w-full h-full object-cover" />
                     ) : (
                       student.name.charAt(0)
@@ -1205,7 +1205,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-10 h-10 rounded-full bg-slate-200 border border-slate-300 overflow-hidden shrink-0 flex items-center justify-center font-bold text-slate-700">
-                        {sibling.photo ? (
+                        {sibling.photo && fileUploadService.getFileUrl(sibling.photo) ? (
                           <img src={fileUploadService.getFileUrl(sibling.photo)} alt={sibling.name} className="w-full h-full object-cover" />
                         ) : (
                           sibling.name.charAt(0)

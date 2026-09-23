@@ -5,25 +5,34 @@ import { fileUploadService } from '../services/fileUploadService';
  * Dynamically resolves the school logo URL from Cloudflare R2 / Server storage.
  * Strictly avoids any static fallback SVG.
  */
-export function getSchoolLogoSrc(schoolLogo?: string): string {
-  if (!schoolLogo || typeof schoolLogo !== 'string' || schoolLogo.trim() === '') {
+export function getSchoolLogoSrc(schoolLogo?: any): string {
+  if (!schoolLogo) {
     return '';
   }
 
-  const cleanLogo = schoolLogo.trim();
+  let logoString = '';
+  if (typeof schoolLogo === 'string') {
+    logoString = schoolLogo.trim();
+  } else if (typeof schoolLogo === 'object' && schoolLogo !== null) {
+    logoString = (schoolLogo.schoolLogo || schoolLogo.logoFileKey || '').toString().trim();
+  }
+
+  if (!logoString) {
+    return '';
+  }
 
   // If already a full URL or blob
   if (
-    cleanLogo.startsWith('http://') ||
-    cleanLogo.startsWith('https://') ||
-    cleanLogo.startsWith('data:') ||
-    cleanLogo.startsWith('blob:')
+    logoString.startsWith('http://') ||
+    logoString.startsWith('https://') ||
+    logoString.startsWith('data:') ||
+    logoString.startsWith('blob:')
   ) {
-    return cleanLogo;
+    return logoString;
   }
 
   // Dynamic resolution via fileUploadService -> Cloudflare R2 / backend gateway
-  return fileUploadService.getFileUrl(cleanLogo);
+  return fileUploadService.getFileUrl(logoString) || '';
 }
 
 /**

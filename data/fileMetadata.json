@@ -442,5 +442,161 @@
     "originalFileName": "ROHITKUMAR__1_-removebg-preview.png",
     "storageProvider": "CLOUDFLARE_R2",
     "uploadedAt": "2026-09-22T11:09:05.324Z"
+  },
+  {
+    "_id": "6ab27f505aab9839ef519cbf",
+    "fileKey": "school/teachers/photos/2026/09/a6a87160-5741-451e-9569-21fb72234fcc.png",
+    "contentType": "image/png",
+    "fileSize": 1697877,
+    "folder": "teachers/photos",
+    "isTemporary": false,
+    "originalFileName": "ChatGPT Image Sep 15, 2026, 07_46_59 AM.png",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T13:14:56.366Z",
+    "associatedEntity": {
+      "type": "STAFF",
+      "id": "t-1"
+    }
+  },
+  {
+    "_id": "6ab280c75aab9839ef519cdc",
+    "fileKey": "school/teachers/photos/2026/09/fd6e1740-5dba-4f3b-baea-93d0c9235d07.jpg",
+    "contentType": "image/jpeg",
+    "fileSize": 49132,
+    "folder": "teachers/photos",
+    "isTemporary": false,
+    "originalFileName": "SAVE_20260922_110632 - Nandani raut.jpg",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T13:21:10.935Z",
+    "associatedEntity": {
+      "type": "STAFF",
+      "id": "t-1790083831473"
+    }
+  },
+  {
+    "_id": "6ab283215aab9839ef519d52",
+    "fileKey": "school/study-materials/2026/639d5be0-603d-4fc9-b86f-037c3136adf7.jpg",
+    "contentType": "image/jpeg",
+    "fileSize": 57619,
+    "folder": "study-materials",
+    "isTemporary": false,
+    "originalFileName": "IMG-20260922-WA0001 - Nandani raut.jpg",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T13:31:13.665Z",
+    "associatedEntity": {
+      "type": "STAFF",
+      "id": "t-1790083831473"
+    }
+  },
+  {
+    "_id": "6ab284645aab9839ef519d89",
+    "fileKey": "school/teachers/photos/2026/09/d2e34022-dbe9-4bfc-bd86-5388ecc633f1.jpg",
+    "contentType": "image/jpeg",
+    "fileSize": 49132,
+    "folder": "teachers/photos",
+    "isTemporary": false,
+    "originalFileName": "SAVE_20260922_110632 - Nandani raut.jpg",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T13:36:36.839Z"
+  },
+  {
+    "_id": "6ab285245aab9839ef519dac",
+    "fileKey": "school/teachers/photos/2026/09/db818afc-0fa6-45f4-859f-bdd83bad7bbe.jpg",
+    "contentType": "image/jpeg",
+    "fileSize": 49132,
+    "folder": "teachers/photos",
+    "isTemporary": false,
+    "originalFileName": "SAVE_20260922_110632 - Nandani raut.jpg",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T13:39:48.148Z",
+    "associatedEntity": {
+      "type": "STAFF",
+      "id": "t-1790083831473"
+    }
+  },
+  {
+    "_id": "6ab287035aab9839ef519e3b",
+    "fileKey": "school/teachers/photos/2026/09/037f2bb3-83e8-4ef8-a6db-5add5563d129.png",
+    "contentType": "image/png",
+    "fileSize": 1697877,
+    "folder": "teachers/photos",
+    "isTemporary": false,
+    "originalFileName": "ChatGPT Image Sep 15, 2026, 07_46_59 AM.png",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T13:47:47.142Z"
+  },
+  {
+    "_id": "6ab287255aab9839ef519e3d",
+    "fileKey": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
+    "contentType": "image/png",
+    "fileSize": 1697877,
+    "folder": "teachers/photos",
+    "isTemporary": false,
+    "originalFileName": "ChatGPT Image Sep 15, 2026, 07_46_59 AM.png",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T13:48:21.886Z",
+    "associatedEntity": {
+      "type": "STAFF",
+      "id": "t-2"
+    }
+  },
+  {
+    "_id": "6ab2879c5aab9839ef519e47",
+    "fileKey": "school/teachers/photos/2026/09/33b31808-3860-43e1-908d-a97b013ffc9b.png",
+    "contentType": "image/png",
+    "fileSize": 1697877,
+    "folder": "teachers/photos",
+    "isTemporary": false,
+    "originalFileName": "ChatGPT Image Sep 15, 2026, 07_46_59 AM.png",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T13:50:20.101Z"
+  },
+  {
+    "_id": "6ab287ab5aab9839ef519e49",
+    "fileKey": "school/teachers/photos/2026/09/41521f1e-17e4-4c30-900b-a112a4f8a475.png",
+    "contentType": "image/png",
+    "fileSize": 1697877,
+    "folder": "teachers/photos",
+    "isTemporary": false,
+    "originalFileName": "ChatGPT Image Sep 15, 2026, 07_46_59 AM.png",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T13:50:35.350Z"
+  },
+  {
+    "_id": "6ab2891c5aab9839ef519e63",
+    "fileKey": "school/students/photos/2026/09/4db3df4f-bc9b-4e93-bb8f-57f05fabc7fd.png",
+    "contentType": "image/png",
+    "fileSize": 167706,
+    "folder": "students/photos",
+    "isTemporary": false,
+    "originalFileName": "ROHITKUMAR__1_-removebg-preview.png",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T13:56:43.989Z",
+    "associatedEntity": {
+      "type": "STUDENT_PHOTO",
+      "id": "st-1789555727192"
+    }
+  },
+  {
+    "_id": "6ab28eee5aab9839ef519ea4",
+    "fileKey": "school/teachers/photos/2026/09/b9f4a56e-9c34-4e04-a233-7c659ed054dc.png",
+    "contentType": "image/png",
+    "fileSize": 1697877,
+    "folder": "teachers/photos",
+    "isTemporary": false,
+    "originalFileName": "ChatGPT Image Sep 15, 2026, 07_46_59 AM.png",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T14:21:34.730Z"
+  },
+  {
+    "_id": "6ab290975aab9839ef519ed1",
+    "fileKey": "school/public-website/leadership/2026/b01b86b8-53c2-49ff-a60b-58bd9bd3f5ea.png",
+    "contentType": "image/png",
+    "fileSize": 127718,
+    "folder": "public-website/leadership",
+    "isTemporary": false,
+    "originalFileName": "ROHITKUMAR.png",
+    "storageProvider": "CLOUDFLARE_R2",
+    "uploadedAt": "2026-09-22T14:28:39.496Z"
   }
 ]

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Printer, X, Award, FileCheck, CheckCircle2 } from 'lucide-react';
+import { Download, Printer, X, Award, FileCheck, CheckCircle2, GraduationCap } from 'lucide-react';
 import { SchoolSettings, Student, CertificateType } from '../../types';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
@@ -181,13 +181,19 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
           {/* School Header */}
           <div className="text-center border-b-2 border-slate-600 pb-5 mb-6">
             <div className="flex justify-center mb-2">
-              <img
-                src={getSchoolLogoSrc(settings.schoolLogo)}
-                alt={settings.schoolName}
-                className="h-16 w-16 object-contain border border-slate-200 rounded-lg p-0.5"
-                referrerPolicy="no-referrer"
-                onError={handleLogoError}
-              />
+              {getSchoolLogoSrc(settings.schoolLogo) ? (
+                <img
+                  src={getSchoolLogoSrc(settings.schoolLogo)}
+                  alt={settings.schoolName}
+                  className="h-16 w-16 object-contain border border-slate-200 rounded-lg p-0.5"
+                  referrerPolicy="no-referrer"
+                  onError={handleLogoError}
+                />
+              ) : (
+                <div className="h-16 w-16 rounded-lg bg-blue-900 text-amber-300 flex items-center justify-center border border-slate-200 p-0.5">
+                  <GraduationCap className="w-8 h-8 text-amber-400" />
+                </div>
+              )}
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold uppercase tracking-wider text-slate-900">
               {settings.schoolName}
@@ -218,14 +224,14 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
                 Date of Issue: <strong className="text-slate-900">{new Date().toLocaleDateString('en-GB')}</strong>
               </p>
             </div>
-            {student.photo && (
+            {student.photo && fileUploadService.getFileUrl(student.photo) ? (
               <img
                 src={fileUploadService.getFileUrl(student.photo)}
                 alt={student.name}
                 className="w-16 h-20 object-cover border border-slate-400 rounded shadow-2xs"
                 referrerPolicy="no-referrer"
               />
-            )}
+            ) : null}
           </div>
 
           {/* Certificate Body */}

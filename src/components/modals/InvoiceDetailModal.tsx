@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Printer, Calendar, FileText, CheckCircle2, AlertTriangle, Clock } from 'lucide-react';
+import { X, Printer, Calendar, FileText, CheckCircle2, AlertTriangle, Clock, GraduationCap } from 'lucide-react';
 import { FeeLedgerEntry, FeePayment, SchoolSettings, Student } from '../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { numberToIndianWords } from './PrintableReceiptModal';
@@ -80,13 +80,19 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
           <div className="border-b border-slate-200 pb-5">
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-3">
-                <img
-                  src={getSchoolLogoSrc(settings)}
-                  onError={handleLogoError}
-                  alt="School Logo"
-                  className="w-14 h-14 object-contain rounded-lg border border-slate-100 p-1"
-                  referrerPolicy="no-referrer"
-                />
+                {getSchoolLogoSrc(settings?.schoolLogo) ? (
+                  <img
+                    src={getSchoolLogoSrc(settings?.schoolLogo)}
+                    onError={handleLogoError}
+                    alt="School Logo"
+                    className="w-14 h-14 object-contain rounded-lg border border-slate-100 p-1"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="w-14 h-14 rounded-lg bg-blue-900 text-amber-300 flex items-center justify-center font-bold text-xs p-1">
+                    <GraduationCap className="w-6 h-6 text-amber-400" />
+                  </div>
+                )}
                 <div>
                   <h1 className="text-lg font-black text-slate-900 tracking-tight">
                     {settings.schoolName || 'DELHI PUBLIC ACADEMY'}

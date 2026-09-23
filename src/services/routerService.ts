@@ -107,8 +107,12 @@ export function pathToModuleInfo(pathname: string): { module: string; subTab?: s
     return { module: 'fees', subTab: 'STUDENT_LEDGER' };
   }
 
-  if (primary === 'academic' && secondary === 'timetable') {
+  if ((primary === 'academic' || primary === 'academics') && secondary === 'timetable') {
     return { module: 'timetable' };
+  }
+
+  if ((primary === 'academic' || primary === 'academics') && (secondary === 'structure' || secondary === 'setup')) {
+    return { module: 'academics' };
   }
 
   // Primary single-segment routes
@@ -177,6 +181,7 @@ export function moduleToPath(moduleId: string, subTab?: string): string {
     case 'teachers':
       return '/staff';
     case 'academics':
+    case 'academic':
       return '/academics';
     case 'timetable':
       return '/academic/timetable';
@@ -303,7 +308,6 @@ export function parseCurrentRoute(): ParsedRoute {
     '/about-us',
     '/management',
     '/leadership',
-    '/academics',
     '/admissions',
     '/admission',
     '/facilities',

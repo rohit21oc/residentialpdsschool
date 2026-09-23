@@ -178,12 +178,18 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
       >
         {/* School Header */}
         <div className="flex items-center gap-4 pb-4 border-b-2 border-slate-800">
-          <img
-            src={getSchoolLogoSrc(settings.schoolLogo)}
-            alt="School Logo"
-            className="w-16 h-16 object-contain"
-            onError={handleLogoError}
-          />
+          {getSchoolLogoSrc(settings.schoolLogo) ? (
+            <img
+              src={getSchoolLogoSrc(settings.schoolLogo)}
+              alt="School Logo"
+              className="w-16 h-16 object-contain"
+              onError={handleLogoError}
+            />
+          ) : (
+            <div className="w-16 h-16 rounded bg-blue-900 text-amber-300 flex items-center justify-center shrink-0">
+              <School className="w-8 h-8 text-amber-400" />
+            </div>
+          )}
           <div className="flex-1 text-center">
             <h1 className="text-xl font-black uppercase tracking-tight text-slate-950">
               {settings.schoolName || 'Residential PDS Public School'}

@@ -27,6 +27,7 @@ import {
   AcademicSession,
   Subject,
   TeacherStaff,
+  UserRole,
 } from '../../types';
 import { api } from '../../services/api';
 import {
@@ -41,7 +42,11 @@ import { GradingSystemModal } from '../academics/GradingSystemModal';
 import { AcademicSessionsManager } from '../academics/AcademicSessionsManager';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 
-export const AcademicsView: React.FC = () => {
+interface AcademicsViewProps {
+  userRole?: UserRole;
+}
+
+export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_ADMIN' }) => {
   // Session State
   const schoolSettings = api.getSettings();
   const [sessions, setSessions] = useState<AcademicSession[]>(() => api.getAcademicSessions());
@@ -118,6 +123,18 @@ export const AcademicsView: React.FC = () => {
     setStudents(api.getStudents());
     setSessions(api.getAcademicSessions());
   };
+
+  // Initial mount data load
+  useEffect(() => {
+    refreshData();
+  }, []);
+
+  // Ensure default class selection when classes are loaded
+  useEffect(() => {
+    if (!selectedClassId && classes.length > 0) {
+      setSelectedClassId(classes[0].id);
+    }
+  }, [classes, selectedClassId]);
 
   // Real-time synchronization for Academics, Classes, Subjects, Sessions
   useRealtimeListener(['CLASS', 'SUBJECT', 'TEACHER', 'STUDENT', 'SESSION', 'SETTINGS'], () => {

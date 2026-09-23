@@ -186,7 +186,7 @@ export const FacilitiesManagementTab: React.FC<FacilitiesManagementTabProps> = (
       {/* Facilities Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {facilities.map((fac) => {
-          const img = fac.imageUrl || fac.image;
+          const img = (fac.imageUrl?.trim() || fac.image?.trim()) || null;
           return (
             <div
               key={fac.id}

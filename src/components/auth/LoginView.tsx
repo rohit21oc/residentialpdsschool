@@ -307,7 +307,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         {/* School Branding Card Header */}
         <div className="text-center mb-6">
           <div className="inline-flex items-center justify-center w-36 h-36 sm:w-44 sm:h-44 md:w-48 md:h-48 rounded-2xl bg-white shadow-2xl shadow-blue-500/20 mb-4 border border-slate-200/80 p-0 overflow-hidden relative">
-            {settings.schoolLogo ? (
+            {getSchoolLogoSrc(settings.schoolLogo) ? (
               <img
                 src={getSchoolLogoSrc(settings.schoolLogo)}
                 alt={settings.schoolName}

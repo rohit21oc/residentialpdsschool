@@ -1002,8 +1002,8 @@ async function startServer() {
   // Authentication Context Helper & Middlewares
   function getAuthContext(req: Request): { user: User | null; session: ServerSession | null; match: AuthEntityMatch | null } {
     const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.substring(7) : (req.headers['x-auth-token'] as string);
-    if (!token) return { user: null, session: null, match: null };
+    let token = authHeader.startsWith('Bearer ') ? authHeader.substring(7).trim() : ((req.headers['x-auth-token'] as string) || '').trim();
+    if (!token || token === 'undefined' || token === 'null') return { user: null, session: null, match: null };
 
     let session = activeSessions.get(token);
     if (!session) {
@@ -3433,6 +3433,9 @@ async function startServer() {
   });
 
   const handleUpdateSettings = async (req: Request, res: Response) => {
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      return res.status(400).json({ success: false, error: 'Invalid settings payload.' });
+    }
     const { _id, ...cleanBody } = req.body || {};
     schoolSettings = { ...schoolSettings, ...cleanBody, singleSchool: true };
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);

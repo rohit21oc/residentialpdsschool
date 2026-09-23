@@ -65,7 +65,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     id: 'academics',
-    label: 'Academics',
+    label: 'Academic',
     icon: BookOpen,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER'],
   },
@@ -235,7 +235,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <nav className="space-y-1">
       {allowedItems.map((item) => {
         const Icon = item.icon;
-        const isActive = activeModule === item.id;
+        const isActive = activeModule === item.id || (item.id === 'academics' && activeModule === 'academic');
         return (
           <button
             key={item.id}
@@ -283,7 +283,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       >
         {/* Profile Avatar */}
         <div className="relative shrink-0">
-          {user.avatar ? (
+          {user.avatar && fileUploadService.getFileUrl(user.avatar) ? (
             <img
               src={fileUploadService.getFileUrl(user.avatar)}
               alt={user.name}

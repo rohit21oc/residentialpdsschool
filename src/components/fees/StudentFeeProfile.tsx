@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { Student, FeeLedgerEntry, FeePayment, SchoolSettings } from '../../types';
 import { api } from '../../services/api';
+import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { InvoiceDetailModal } from '../modals/InvoiceDetailModal';
 import { AddBillModal } from '../modals/AddBillModal';
@@ -327,9 +328,9 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
           {/* Student Identity Block */}
           <div className="flex items-start gap-4">
-            {student.photo ? (
+            {student.photo && fileUploadService.getFileUrl(student.photo) ? (
               <img
-                src={student.photo}
+                src={fileUploadService.getFileUrl(student.photo)}
                 alt={student.name}
                 className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-emerald-100 shadow-xs shrink-0"
                 referrerPolicy="no-referrer"

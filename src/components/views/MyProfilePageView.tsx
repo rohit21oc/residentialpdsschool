@@ -261,7 +261,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
       <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 rounded-2xl p-6 sm:p-8 text-white shadow-md border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
           <div className="relative group shrink-0">
-            {user.avatar ? (
+            {user.avatar && fileUploadService.getFileUrl(user.avatar) ? (
               <img
                 src={fileUploadService.getFileUrl(user.avatar)}
                 alt={user.name}

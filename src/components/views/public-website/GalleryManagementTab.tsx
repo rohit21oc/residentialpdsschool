@@ -210,27 +210,35 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
             >
               {/* Image Container */}
               <div className="relative aspect-4/3 bg-slate-100 overflow-hidden">
-                <img
-                  src={img}
-                  alt={item.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                  referrerPolicy="no-referrer"
-                  onError={(e) => {
-                    (e.target as HTMLElement).style.display = 'none';
-                  }}
-                />
+                {img && img.trim() ? (
+                  <img
+                    src={img}
+                    alt={item.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.target as HTMLElement).style.display = 'none';
+                    }}
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-slate-300">
+                    <ImageIcon className="w-10 h-10" />
+                  </div>
+                )}
                 <span className="absolute top-2 left-2 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-900/70 text-white backdrop-blur-xs">
                   {item.category}
                 </span>
 
                 {/* Lightbox Quick View */}
-                <button
-                  onClick={() => setPreviewLightboxUrl(img || null)}
-                  className="absolute top-2 right-2 p-1.5 rounded-lg bg-slate-900/70 text-white opacity-0 group-hover:opacity-100 transition hover:bg-slate-900 cursor-pointer"
-                  title="View full image"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                </button>
+                {img && img.trim() && (
+                  <button
+                    onClick={() => setPreviewLightboxUrl(img || null)}
+                    className="absolute top-2 right-2 p-1.5 rounded-lg bg-slate-900/70 text-white opacity-0 group-hover:opacity-100 transition hover:bg-slate-900 cursor-pointer"
+                    title="View full image"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               {/* Card Footer */}
@@ -311,7 +319,7 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
               <div className="space-y-2">
                 <label className="font-bold text-slate-700 block">Photo (Cloudflare R2 Storage)</label>
                 <div className="aspect-16/10 rounded-xl border border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center p-4 text-center overflow-hidden relative">
-                  {imageUrl ? (
+                  {imageUrl && imageUrl.trim() ? (
                     <img
                       src={imageUrl}
                       alt="Preview"
@@ -415,7 +423,7 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
       )}
 
       {/* Lightbox Modal */}
-      {previewLightboxUrl && (
+      {previewLightboxUrl && previewLightboxUrl.trim() && (
         <div
           onClick={() => setPreviewLightboxUrl(null)}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md cursor-pointer animate-in fade-in"

@@ -161,13 +161,19 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
           </button>
 
           <div className="flex items-center gap-3">
-            <img
-              src={getSchoolLogoSrc(settings.schoolLogo)}
-              alt={settings.schoolName}
-              className="w-16 h-16 sm:w-18 sm:h-18 rounded-xl object-contain bg-white border border-slate-200 shadow-xs shrink-0 p-0"
-              referrerPolicy="no-referrer"
-              onError={handleLogoError}
-            />
+            {getSchoolLogoSrc(settings.schoolLogo) ? (
+              <img
+                src={getSchoolLogoSrc(settings.schoolLogo)}
+                alt={settings.schoolName}
+                className="w-16 h-16 sm:w-18 sm:h-18 rounded-xl object-contain bg-white border border-slate-200 shadow-xs shrink-0 p-0"
+                referrerPolicy="no-referrer"
+                onError={handleLogoError}
+              />
+            ) : (
+              <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-xl bg-blue-900 text-amber-300 flex items-center justify-center shrink-0">
+                <GraduationCap className="w-8 h-8 text-amber-400" />
+              </div>
+            )}
             <div className="text-right sm:text-left">
               <h1 className="text-sm sm:text-base font-black text-slate-900 leading-tight">
                 {settings.schoolName}
@@ -322,13 +328,19 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
             {/* Official Institutional Marksheet Header */}
             <div className="text-center pb-4 border-b-2 border-slate-900">
               <div className="flex items-center justify-center mb-2">
-                <img
-                  src={getSchoolLogoSrc(settings.schoolLogo)}
-                  alt={settings.schoolName}
-                  className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl object-contain bg-white p-0 shadow-sm border border-slate-200"
-                  referrerPolicy="no-referrer"
-                  onError={handleLogoError}
-                />
+                {getSchoolLogoSrc(settings.schoolLogo) ? (
+                  <img
+                    src={getSchoolLogoSrc(settings.schoolLogo)}
+                    alt={settings.schoolName}
+                    className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl object-contain bg-white p-0 shadow-sm border border-slate-200"
+                    referrerPolicy="no-referrer"
+                    onError={handleLogoError}
+                  />
+                ) : (
+                  <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl bg-blue-900 text-amber-300 flex items-center justify-center shadow-sm border border-slate-200">
+                    <GraduationCap className="w-12 h-12 text-amber-400" />
+                  </div>
+                )}
               </div>
               <h2 className="text-xl sm:text-2xl font-black tracking-tight text-slate-900 uppercase">
                 {settings.schoolName}
@@ -350,7 +362,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
 
             {/* Student Biodata Table with Student Photo */}
             <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
-              {foundStudent.photo ? (
+              {foundStudent.photo && fileUploadService.getFileUrl(foundStudent.photo) ? (
                 <img
                   src={fileUploadService.getFileUrl(foundStudent.photo)}
                   alt={foundStudent.name}

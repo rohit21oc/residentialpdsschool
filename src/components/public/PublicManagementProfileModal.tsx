@@ -44,7 +44,7 @@ export const PublicManagementProfileModal: React.FC<PublicManagementProfileModal
 
   if (!isOpen || !member) return null;
 
-  const photoSrc = member.photo || member.photoUrl;
+  const photoSrc = (member.photo?.trim() || member.photoUrl?.trim()) || null;
   const qualification = member.education || member.qualification;
   const experience = member.experience;
   const responsibilities = member.responsibilities;
