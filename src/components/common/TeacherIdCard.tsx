@@ -10,6 +10,7 @@ import {
   Briefcase,
   Award,
   UserCheck,
+  Droplet,
 } from 'lucide-react';
 import { SchoolSettings, TeacherStaff } from '../../types';
 import { generateStaffQRCode } from '../../utils/qrcodeHelper';
@@ -173,10 +174,20 @@ export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
               )}
             </div>
           </div>
+
+          {/* Blood Group Badge matching reference design */}
+          {staff.bloodGroup && (
+            <div className="absolute -bottom-2 -right-2.5 z-20 flex items-center gap-1 bg-[#c8102e] text-white px-2.5 py-0.5 rounded-full border-2 border-white shadow-md">
+              <Droplet className="w-2.5 h-3 shrink-0" fill="#ffffff" color="#ffffff" />
+              <span className="text-[10px] font-black tracking-wide leading-none pt-0.5">
+                {staff.bloodGroup}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Staff Name & Designation */}
-        <div className="text-center w-full mt-1">
+        <div className="text-center w-full mt-1.5">
           <h3 className="text-[14.5px] font-black uppercase text-white tracking-wide leading-tight drop-shadow-sm truncate">
             {staff.name}
           </h3>

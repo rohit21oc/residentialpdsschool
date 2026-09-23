@@ -89,7 +89,8 @@
     "id": "t-1789975368118",
     "employeeId": "PDS0009",
     "status": "ACTIVE",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "bloodGroup": "O+"
   },
   {
     "_id": "6ab293c9b86ea6e193654e8c",
@@ -104,7 +105,8 @@
     "employeeId": "PDS0008",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
-    "failedLoginAttempts": 1
+    "failedLoginAttempts": 1,
+    "bloodGroup": "A+"
   },
   {
     "_id": "6ab293c9b86ea6e193654e8d",
@@ -240,7 +242,8 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "TEACHER",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "bloodGroup": "O+"
   },
   {
     "_id": "6ab293c9b86ea6e193654e90",
@@ -268,7 +271,8 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "ACCOUNTANT",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "bloodGroup": "A+"
   },
   {
     "_id": "6ab293c9b86ea6e193654e91",
@@ -296,7 +300,8 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "HR_STAFF",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "bloodGroup": "B+"
   },
   {
     "_id": "6ab293c9b86ea6e193654e92",
@@ -324,7 +329,8 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "HOSTEL_WARDEN",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "bloodGroup": "O+"
   },
   {
     "_id": "6ab293c9b86ea6e193654e93",
@@ -352,6 +358,7 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "TRANSPORT_MANAGER",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "bloodGroup": "AB+"
   }
 ]
