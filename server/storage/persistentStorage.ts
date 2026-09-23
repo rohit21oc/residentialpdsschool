@@ -1,5 +1,4 @@
-import fs from 'fs';
-import path from 'path';
+import mongoose from 'mongoose';
 import {
   R2FileMetadata,
   SchoolSettings,
@@ -26,112 +25,92 @@ import {
   TransportVehicle,
   TransportRoute,
   AuditLog,
+  AdminAccount,
+  ParentAccount,
 } from '../../src/types/index.ts';
-import {
-  initialClasses,
-  initialExamMarks,
-  initialExams,
-  initialFeePayments,
-  initialFeeStructures,
-  initialHomework,
-  initialHostelRooms,
-  initialHostels,
-  initialNotices,
-  initialRoutes,
-  initialSchoolSettings,
-  initialStaff,
-  initialAttendance,
-  initialStaffAttendance,
-  initialStudents,
-  initialStudyMaterials,
-  initialSubjects,
-  initialTimetable,
-  initialVehicles,
-  initialAuditLogs,
-  initialAdminAccounts,
-  initialFeeConfigurations,
-  initialTransportSlabs,
-  initialFeeLedgers,
-} from '../../src/data/mockDatabase.ts';
-import { mongoService } from '../db/mongo.ts';
+import { sanitizeMongoUri, mongoService } from '../db/mongo.ts';
 import { r2StorageService } from './R2StorageService.ts';
-
-const DATA_DIR = path.join(process.cwd(), 'data');
-const STORAGE_DIR = path.join(DATA_DIR, 'storage');
-const STUDENTS_FILE = path.join(DATA_DIR, 'students.json');
-const SETTINGS_FILE = path.join(DATA_DIR, 'schoolSettings.json');
-const METADATA_FILE = path.join(DATA_DIR, 'fileMetadata.json');
-const STUDY_MATERIALS_FILE = path.join(DATA_DIR, 'studyMaterials.json');
-
-const STAFF_FILE = path.join(DATA_DIR, 'staff.json');
-const CLASSES_FILE = path.join(DATA_DIR, 'classes.json');
-const SUBJECTS_FILE = path.join(DATA_DIR, 'subjects.json');
-const TIMETABLE_FILE = path.join(DATA_DIR, 'timetable.json');
-const TIMETABLE_PERIODS_FILE = path.join(DATA_DIR, 'timetablePeriods.json');
-const ATTENDANCE_FILE = path.join(DATA_DIR, 'attendance.json');
-const STAFF_ATTENDANCE_FILE = path.join(DATA_DIR, 'staffAttendance.json');
-const FEE_STRUCTURES_FILE = path.join(DATA_DIR, 'feeStructures.json');
-const FEE_PAYMENTS_FILE = path.join(DATA_DIR, 'feePayments.json');
-const FEE_CONFIGURATIONS_FILE = path.join(DATA_DIR, 'feeConfigurations.json');
-const TRANSPORT_SLABS_FILE = path.join(DATA_DIR, 'transportSlabs.json');
-const FEE_LEDGERS_FILE = path.join(DATA_DIR, 'feeLedgers.json');
-const EXAMS_FILE = path.join(DATA_DIR, 'exams.json');
-const EXAM_MARKS_FILE = path.join(DATA_DIR, 'examMarks.json');
-const NOTICES_FILE = path.join(DATA_DIR, 'notices.json');
-const HOMEWORK_FILE = path.join(DATA_DIR, 'homework.json');
-const HOSTELS_FILE = path.join(DATA_DIR, 'hostels.json');
-const HOSTEL_ROOMS_FILE = path.join(DATA_DIR, 'hostelRooms.json');
-const VEHICLES_FILE = path.join(DATA_DIR, 'vehicles.json');
-const ROUTES_FILE = path.join(DATA_DIR, 'routes.json');
-const AUDIT_LOGS_FILE = path.join(DATA_DIR, 'auditLogs.json');
-const ADMIN_ACCOUNTS_FILE = path.join(DATA_DIR, 'adminAccounts.json');
-const PARENT_ACCOUNTS_FILE = path.join(DATA_DIR, 'parentAccounts.json');
-const FACILITIES_FILE = path.join(DATA_DIR, 'facilities.json');
-const GALLERY_FILE = path.join(DATA_DIR, 'gallery.json');
-const ADMISSION_ENQUIRIES_FILE = path.join(DATA_DIR, 'admissionEnquiries.json');
-const HERO_SLIDES_FILE = path.join(DATA_DIR, 'heroSlides.json');
-const LEADERSHIP_FILE = path.join(DATA_DIR, 'leadership.json');
-const EVENTS_FILE = path.join(DATA_DIR, 'events.json');
-const WEBSITE_CONTENT_FILE = path.join(DATA_DIR, 'websiteContent.json');
+import {
+  SchoolSettingsModel,
+  UserModel,
+  ClassModel,
+  SubjectModel,
+  StudentModel,
+  StaffModel,
+  TimetableSlotModel,
+  TimetablePeriodModel,
+  AttendanceModel,
+  StaffAttendanceModel,
+  FeeStructureModel,
+  ClassFeeConfigModel,
+  FeePaymentModel,
+  FeeLedgerModel,
+  TransportVehicleModel,
+  TransportRouteModel,
+  TransportSlabModel,
+  HostelModel,
+  HostelRoomModel,
+  ExamModel,
+  ExamMarkModel,
+  HomeworkModel,
+  NoticeModel,
+  StudyMaterialModel,
+  FacilityModel,
+  GalleryItemModel,
+  HeroSlideModel,
+  LeadershipProfileModel,
+  WebsiteEventModel,
+  AdmissionEnquiryModel,
+  WebsiteContentModel,
+  AuditLogModel,
+  FileMetadataModel,
+} from '../models/index.ts';
 
 class PersistentStorageManager {
   private inMemoryCache = new Map<string, { data: Buffer; contentType: string }>();
   private fileMetadataMap = new Map<string, R2FileMetadata>();
   private initialized = false;
 
-  constructor() {
-    this.ensureDirectories();
-  }
-
-  private ensureDirectories() {
-    try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-      }
-      if (!fs.existsSync(STORAGE_DIR)) {
-        fs.mkdirSync(STORAGE_DIR, { recursive: true });
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice creating storage directories:', err);
-    }
-  }
-
   public async initialize(): Promise<void> {
     if (this.initialized) return;
-    this.ensureDirectories();
 
-    // 1. Authoritative MongoDB connection initialization
+    // Connect to MongoDB Atlas via Mongoose
+    const rawUri = process.env.MONGODB_URI;
+    if (!rawUri) {
+      throw new Error('[PersistentStorage] MONGODB_URI environment variable is not defined');
+    }
+
+    const cleanUri = sanitizeMongoUri(rawUri);
+    if (mongoose.connection.readyState !== 1) {
+      await mongoose.connect(cleanUri, {
+        dbName: 'pds_school_erp',
+        serverSelectionTimeoutMS: 8000,
+      });
+      console.log('[PersistentStorage] Mongoose connected successfully to database:', mongoose.connection.name);
+    }
+
+    // Connect native MongoService
     try {
       await mongoService.init();
     } catch (e: any) {
-      console.warn('[PersistentStorage] MongoDB initialization note:', e?.message);
+      console.warn('[PersistentStorage] Native MongoService init notice:', e?.message);
     }
 
-    // 2. Load File Metadata into memory cache
-    await this.loadFileMetadata();
+    // Preload file metadata cache from MongoDB
+    try {
+      const metas = await FileMetadataModel.find().lean();
+      metas.forEach((m) => {
+        const { _id, __v, ...clean } = m as any;
+        this.fileMetadataMap.set(clean.fileKey, clean as R2FileMetadata);
+      });
+    } catch (err: any) {
+      console.warn('[PersistentStorage] Notice loading file metadata from MongoDB:', err?.message);
+    }
 
     this.initialized = true;
-    console.log(`[PersistentStorage] Initialized with ${this.fileMetadataMap.size} files tracked in metadata. MongoDB connected: ${mongoService.isConnected()}`);
+    console.log(
+      `[PersistentStorage] MongoDB-backed architecture active with ${this.fileMetadataMap.size} files tracked. Single source of truth: MongoDB Atlas.`
+    );
   }
 
   public deduplicateById<T>(items: T[]): T[] {
@@ -150,211 +129,102 @@ class PersistentStorageManager {
     return result;
   }
 
-  // --- Binary File Storage (Disk + In-Memory + MongoDB + Cloudflare R2) ---
+  private cleanDoc<T>(doc: any): T {
+    if (!doc) return doc;
+    const { _id, __v, ...clean } = doc;
+    return clean as T;
+  }
+
+  // --- Binary File Storage (Cloudflare R2 + In-Memory Cache) ---
 
   public async saveFile(
     fileKey: string,
     buffer: Buffer,
     contentType: string
   ): Promise<{ success: boolean; filePath: string }> {
-    this.ensureDirectories();
     const sanitizedKey = fileKey.replace(/^\/+/, '');
-    const diskPath = path.join(STORAGE_DIR, sanitizedKey);
-    const diskDir = path.dirname(diskPath);
 
-    // 1. In-memory fast cache
-    this.inMemoryCache.set(fileKey, { data: buffer, contentType });
+    // In-memory fast cache for recent requests
+    this.inMemoryCache.set(sanitizedKey, { data: buffer, contentType });
 
-    // 2. Persist to local disk
-    try {
-      if (!fs.existsSync(diskDir)) {
-        fs.mkdirSync(diskDir, { recursive: true });
-      }
-      fs.writeFileSync(diskPath, buffer);
-    } catch (err) {
-      console.error(`[PersistentStorage] Error writing file to disk (${diskPath}):`, err);
-    }
-
-    // 3. Persist to MongoDB if connected
-    if (mongoService.isConnected()) {
-      mongoService.saveFileBinary(fileKey, buffer, contentType).catch((e) => {
-        console.warn(`[PersistentStorage] Async MongoDB binary save note for ${fileKey}:`, e?.message);
-      });
-    }
-
-    // 4. Also upload to live Cloudflare R2 if configured
+    // Upload to live Cloudflare R2 if configured
     if (r2StorageService.isConfigured) {
       try {
-        await r2StorageService.uploadObjectBuffer(fileKey, buffer, contentType);
+        await r2StorageService.uploadObjectBuffer(sanitizedKey, buffer, contentType);
       } catch (e: any) {
-        console.warn(`[PersistentStorage] Notice uploading to Cloudflare R2 for ${fileKey}:`, e?.message);
+        console.warn(`[PersistentStorage] Live R2 upload notice for ${sanitizedKey}:`, e?.message);
       }
     }
 
-    return { success: true, filePath: diskPath };
+    return { success: true, filePath: sanitizedKey };
   }
 
   public async getFile(
     fileKey: string
   ): Promise<{ data: Buffer; contentType: string } | null> {
     if (!fileKey || typeof fileKey !== 'string') return null;
+    const sanitizedKey = fileKey.replace(/^\/+/, '');
 
     // 1. Check in-memory fast cache
-    const mem = this.inMemoryCache.get(fileKey);
-    if (mem) {
-      return mem;
+    if (this.inMemoryCache.has(sanitizedKey)) {
+      return this.inMemoryCache.get(sanitizedKey)!;
     }
 
-    // 2. If live Cloudflare R2 is configured, try fetching directly
+    // 2. Fetch from live Cloudflare R2 if configured
     if (r2StorageService.isConfigured) {
       try {
-        const r2Item = await r2StorageService.getObjectBuffer(fileKey);
-        if (r2Item && r2Item.buffer && r2Item.buffer.length > 0) {
-          this.inMemoryCache.set(fileKey, { data: r2Item.buffer, contentType: r2Item.contentType });
-          // Save a copy to local disk for fast subsequent serving
-          const sanitizedKey = fileKey.replace(/^\/+/, '');
-          const diskPath = path.join(STORAGE_DIR, sanitizedKey);
-          const diskDir = path.dirname(diskPath);
-          if (!fs.existsSync(diskDir)) fs.mkdirSync(diskDir, { recursive: true });
-          fs.writeFileSync(diskPath, r2Item.buffer);
-          return { data: r2Item.buffer, contentType: r2Item.contentType };
+        const r2Item = await r2StorageService.getObjectBuffer(sanitizedKey);
+        if (r2Item && r2Item.buffer) {
+          const result = { data: r2Item.buffer, contentType: r2Item.contentType || 'application/octet-stream' };
+          this.inMemoryCache.set(sanitizedKey, result);
+          return result;
         }
-      } catch (err) {
-        // Fall through to disk / MongoDB
+      } catch {
+        // Fall through
       }
     }
 
-    // 3. Check local disk storage
+    // 3. Check MongoDB binary store if present
     try {
-      const sanitizedKey = fileKey.replace(/^\/+/, '');
-      const diskPath = path.join(STORAGE_DIR, sanitizedKey);
-      if (fs.existsSync(diskPath)) {
-        const data = fs.readFileSync(diskPath);
-        // Determine content type from metadata or extension
-        const meta = this.fileMetadataMap.get(fileKey);
-        let contentType = meta?.contentType;
-        if (!contentType) {
-          if (fileKey.endsWith('.png')) contentType = 'image/png';
-          else if (fileKey.endsWith('.jpg') || fileKey.endsWith('.jpeg')) contentType = 'image/jpeg';
-          else if (fileKey.endsWith('.webp')) contentType = 'image/webp';
-          else if (fileKey.endsWith('.svg')) contentType = 'image/svg+xml';
-          else if (fileKey.endsWith('.pdf')) contentType = 'application/pdf';
-          else contentType = 'application/octet-stream';
-        }
-        this.inMemoryCache.set(fileKey, { data, contentType });
-        return { data, contentType };
+      const mongoBinary = await mongoService.getFileBinary(sanitizedKey);
+      if (mongoBinary && mongoBinary.buffer) {
+        const result = { data: mongoBinary.buffer, contentType: mongoBinary.contentType || 'application/octet-stream' };
+        this.inMemoryCache.set(sanitizedKey, result);
+        return result;
       }
-    } catch (err) {
-      console.warn(`[PersistentStorage] Notice reading file from disk (${fileKey}):`, err);
-    }
-
-    // 4. Check MongoDB binary collection
-    if (mongoService.isConnected()) {
-      try {
-        const mongoBin = await mongoService.getFileBinary(fileKey);
-        if (mongoBin && mongoBin.buffer) {
-          this.inMemoryCache.set(fileKey, { data: mongoBin.buffer, contentType: mongoBin.contentType });
-          return { data: mongoBin.buffer, contentType: mongoBin.contentType };
-        }
-      } catch (err) {
-        // Continue
-      }
+    } catch {
+      // ignore
     }
 
     return null;
   }
 
   public async deleteFile(fileKey: string): Promise<boolean> {
-    // 1. Remove from in-memory cache
-    this.inMemoryCache.delete(fileKey);
-
-    // 2. Remove from local disk
-    try {
-      const sanitizedKey = fileKey.replace(/^\/+/, '');
-      const diskPath = path.join(STORAGE_DIR, sanitizedKey);
-      if (fs.existsSync(diskPath)) {
-        fs.unlinkSync(diskPath);
-      }
-    } catch (err) {
-      console.warn(`[PersistentStorage] Notice deleting file from disk:`, err);
-    }
-
-    // 3. Remove from MongoDB
-    if (mongoService.isConnected()) {
-      mongoService.deleteFileBinary(fileKey).catch(() => {});
-      mongoService.deleteFileMetadata(fileKey).catch(() => {});
-    }
-
-    // 4. Remove from file metadata map & file
-    await this.deleteFileMetadata(fileKey);
-
-    // 5. Delete from Cloudflare R2
+    const sanitizedKey = fileKey.replace(/^\/+/, '');
+    this.inMemoryCache.delete(sanitizedKey);
     if (r2StorageService.isConfigured) {
-      r2StorageService.deleteObject(fileKey).catch(() => {});
+      await r2StorageService.deleteObject(sanitizedKey).catch(() => {});
     }
-
+    await this.deleteFileMetadata(sanitizedKey).catch(() => {});
     return true;
   }
 
-  // --- File Metadata Management ---
-
-  private async loadFileMetadata(): Promise<void> {
-    // Try MongoDB first if connected
-    if (mongoService.isConnected()) {
-      try {
-        const mongoList = await mongoService.getAllFileMetadata();
-        if (Array.isArray(mongoList) && mongoList.length > 0) {
-          mongoList.forEach((m) => this.fileMetadataMap.set(m.fileKey, m));
-          this.saveMetadataToDisk();
-          return;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying MongoDB file metadata:', err);
-      }
-    }
-
-    // Otherwise load from local JSON file
-    try {
-      if (fs.existsSync(METADATA_FILE)) {
-        const raw = fs.readFileSync(METADATA_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          parsed.forEach((m: R2FileMetadata) => this.fileMetadataMap.set(m.fileKey, m));
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading fileMetadata.json:', err);
-    }
-  }
-
-  private saveMetadataToDisk(): void {
-    try {
-      const list = Array.from(this.fileMetadataMap.values());
-      fs.writeFileSync(METADATA_FILE, JSON.stringify(list, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing fileMetadata.json:', err);
-    }
-  }
+  // --- File Metadata (MongoDB FileMetadata collection) ---
 
   public async saveFileMetadata(meta: R2FileMetadata): Promise<void> {
     this.fileMetadataMap.set(meta.fileKey, meta);
-    this.saveMetadataToDisk();
-
-    if (mongoService.isConnected()) {
-      mongoService.saveFileMetadata(meta).catch((e) => {
-        console.warn('[PersistentStorage] Async MongoDB metadata save note:', e?.message);
-      });
-    }
+    const { _id, ...clean } = meta as any;
+    await FileMetadataModel.findOneAndUpdate(
+      { fileKey: clean.fileKey },
+      { $set: clean },
+      { upsert: true, returnDocument: 'after' }
+    );
   }
 
   public async deleteFileMetadata(fileKey: string): Promise<boolean> {
-    const removed = this.fileMetadataMap.delete(fileKey);
-    this.saveMetadataToDisk();
-
-    if (mongoService.isConnected()) {
-      mongoService.deleteFileMetadata(fileKey).catch(() => {});
-    }
-    return removed;
+    this.fileMetadataMap.delete(fileKey);
+    const res = await FileMetadataModel.deleteOne({ fileKey });
+    return res.deletedCount > 0;
   }
 
   public getFileMetadata(fileKey: string): R2FileMetadata | null {
@@ -369,1437 +239,922 @@ class PersistentStorageManager {
     return all;
   }
 
-  // --- Student Records Persistence ---
+  // --- Students ---
 
   public async loadStudents(): Promise<Student[]> {
-    this.ensureDirectories();
-
-    // 1. Try MongoDB first if connected
-    if (mongoService.isConnected()) {
-      try {
-        const mongoStudents = await mongoService.getStudents();
-        if (Array.isArray(mongoStudents)) {
-          if (mongoStudents.length > 0) {
-            console.log(`[PersistentStorage] Loaded ${mongoStudents.length} students from MongoDB.`);
-            this.saveStudentsToDisk(mongoStudents, false);
-            return mongoStudents;
-          }
-          if (fs.existsSync(STUDENTS_FILE)) {
-            const raw = fs.readFileSync(STUDENTS_FILE, 'utf-8');
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed)) {
-              if (parsed.length > 0) {
-                mongoService.saveAllStudents(parsed).catch(() => {});
-              }
-              return parsed;
-            }
-          }
-          return [];
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice loading students from MongoDB:', err);
-      }
-    }
-
-    // 2. Try local disk students.json
-    try {
-      if (fs.existsSync(STUDENTS_FILE)) {
-        const raw = fs.readFileSync(STUDENTS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          console.log(`[PersistentStorage] Loaded ${parsed.length} students from local disk.`);
-          if (mongoService.isConnected() && parsed.length > 0) {
-            mongoService.saveAllStudents(parsed).catch(() => {});
-          }
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading students.json:', err);
-    }
-
-    // 3. Fallback to initial students & seed disk (fresh bootstrap only)
-    console.log(`[PersistentStorage] Initializing ${initialStudents.length} students from seed data.`);
-    this.saveStudentsToDisk(initialStudents, true);
-    return [...initialStudents];
+    const docs = await StudentModel.find().lean();
+    return docs.map((d) => this.cleanDoc<Student>(d));
   }
 
-  public saveStudentsToDisk(students: Student[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(STUDENTS_FILE, JSON.stringify(students, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllStudents(students).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing students.json:', err);
-    }
+  public async saveStudents(students: Student[]): Promise<void> {
+    if (!Array.isArray(students) || students.length === 0) return;
+    const ops = students.map((s) => {
+      const { _id, ...clean } = s as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await StudentModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- School Settings Persistence ---
+  public saveStudentsToDisk(students: Student[], _syncToMongo = true): void {
+    this.saveStudents(students).catch((err) => {
+      console.error('[PersistentStorage] Error saving students to MongoDB:', err);
+    });
+  }
+
+  // --- School Settings ---
 
   public async loadSchoolSettings(): Promise<SchoolSettings> {
-    this.ensureDirectories();
-
-    // 1. Try MongoDB first
-    if (mongoService.isConnected()) {
-      try {
-        const dbSettings = await mongoService.getSchoolSettings();
-        if (dbSettings && dbSettings.schoolName) {
-          if (dbSettings.schoolName === 'Hacked School Name') {
-            dbSettings.schoolName = 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
-            mongoService.saveSchoolSettings(dbSettings).catch(() => {});
-          }
-          console.log(`[PersistentStorage] Loaded school settings from MongoDB (${dbSettings.schoolName}).`);
-          this.saveSchoolSettingsToDisk(dbSettings);
-          return dbSettings;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice loading school settings from MongoDB:', err);
-      }
+    const doc = await SchoolSettingsModel.findOne({ singleSchool: true }).lean();
+    if (doc) {
+      return this.cleanDoc<SchoolSettings>(doc);
     }
+    const newDoc = await SchoolSettingsModel.create({
+      singleSchool: true,
+      schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+      schoolCode: 'PDS-7821',
+      affiliationNumber: 'CBSE-AFF-2026-8901',
+      affiliatedBoard: 'CBSE',
+      principalName: 'Dr. Ramesh Chandra Sharma',
+      contactNumber: '+91 94312 87650',
+      email: 'principal@pdsresidential.edu.in',
+      schoolAddress: 'Campus-1, Vidya Vihar, Sheohar, Bihar - 843329',
+      currentAcademicSession: '2026-2027',
+    });
+    return this.cleanDoc<SchoolSettings>(newDoc);
+  }
 
-    // 2. Try local disk schoolSettings.json
-    try {
-      if (fs.existsSync(SETTINGS_FILE)) {
-        const raw = fs.readFileSync(SETTINGS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.schoolName) {
-          console.log(`[PersistentStorage] Loaded school settings from local disk.`);
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading schoolSettings.json:', err);
-    }
-
-    // 3. Fallback to initial settings & save
-    this.saveSchoolSettingsToDisk(initialSchoolSettings);
-    if (mongoService.isConnected()) {
-      mongoService.saveSchoolSettings(initialSchoolSettings).catch(() => {});
-    }
-    return { ...initialSchoolSettings };
+  public async saveSchoolSettings(settings: SchoolSettings): Promise<void> {
+    const { _id, ...clean } = settings as any;
+    await SchoolSettingsModel.findOneAndUpdate(
+      { singleSchool: true },
+      { $set: { ...clean, singleSchool: true } },
+      { upsert: true, returnDocument: 'after' }
+    );
   }
 
   public saveSchoolSettingsToDisk(settings: SchoolSettings): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing schoolSettings.json:', err);
-    }
+    this.saveSchoolSettings(settings).catch((err) => {
+      console.error('[PersistentStorage] Error saving school settings to MongoDB:', err);
+    });
   }
 
-  // --- Study Materials Persistence ---
+  // --- Study Materials ---
 
   public async loadStudyMaterials(): Promise<StudyMaterial[]> {
-    this.ensureDirectories();
+    const docs = await StudyMaterialModel.find().lean();
+    return docs.map((d) => this.cleanDoc<StudyMaterial>(d));
+  }
 
-    if (mongoService.isConnected()) {
-      try {
-        const dbMaterials = await mongoService.getStudyMaterials();
-        if (Array.isArray(dbMaterials) && dbMaterials.length > 0) {
-          this.saveStudyMaterialsToDisk(dbMaterials);
-          return dbMaterials;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying study materials from MongoDB:', err);
-      }
-    }
-
-    try {
-      if (fs.existsSync(STUDY_MATERIALS_FILE)) {
-        const raw = fs.readFileSync(STUDY_MATERIALS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading studyMaterials.json:', err);
-    }
-
-    this.saveStudyMaterialsToDisk(initialStudyMaterials);
-    return [...initialStudyMaterials];
+  public async saveStudyMaterials(materials: StudyMaterial[]): Promise<void> {
+    if (!Array.isArray(materials) || materials.length === 0) return;
+    const ops = materials.map((m) => {
+      const { _id, ...clean } = m as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await StudyMaterialModel.bulkWrite(ops, { ordered: false });
   }
 
   public saveStudyMaterialsToDisk(materials: StudyMaterial[]): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(STUDY_MATERIALS_FILE, JSON.stringify(materials, null, 2), 'utf-8');
-      if (mongoService.isConnected()) {
-        mongoService.saveAllStudyMaterials(materials).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing studyMaterials.json:', err);
-    }
+    this.saveStudyMaterials(materials).catch((err) => {
+      console.error('[PersistentStorage] Error saving study materials to MongoDB:', err);
+    });
   }
 
-  // --- Teachers & Staff Persistence ---
+  // --- Staff ---
+
   public async loadStaff(): Promise<TeacherStaff[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbStaff = await mongoService.getStaff();
-        if (Array.isArray(dbStaff) && dbStaff.length > 0) {
-          this.saveStaffToDisk(dbStaff, false);
-          return dbStaff;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying staff from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(STAFF_FILE)) {
-        const raw = fs.readFileSync(STAFF_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading staff.json:', err);
-    }
-    this.saveStaffToDisk(initialStaff);
-    return [...initialStaff];
+    const docs = await StaffModel.find().lean();
+    return docs.map((d) => this.cleanDoc<TeacherStaff>(d));
   }
 
-  public saveStaffToDisk(staffList: TeacherStaff[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(STAFF_FILE, JSON.stringify(staffList, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllStaff(staffList).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing staff.json:', err);
-    }
+  public async saveStaff(staffList: TeacherStaff[]): Promise<void> {
+    if (!Array.isArray(staffList) || staffList.length === 0) return;
+    const ops = staffList.map((s) => {
+      const { _id, ...clean } = s as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await StaffModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Classes & Sections Persistence ---
+  public saveStaffToDisk(staffList: TeacherStaff[]): void {
+    this.saveStaff(staffList).catch((err) => {
+      console.error('[PersistentStorage] Error saving staff to MongoDB:', err);
+    });
+  }
+
+  // --- Classes ---
+
   public async loadClasses(): Promise<AcademicClass[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbClasses = await mongoService.getClasses();
-        if (Array.isArray(dbClasses) && dbClasses.length > 0) {
-          this.saveClassesToDisk(dbClasses, false);
-          return dbClasses;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying classes from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(CLASSES_FILE)) {
-        const raw = fs.readFileSync(CLASSES_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading classes.json:', err);
-    }
-    this.saveClassesToDisk(initialClasses);
-    return [...initialClasses];
+    const docs = await ClassModel.find().sort({ numericOrder: 1 }).lean();
+    return docs.map((d) => this.cleanDoc<AcademicClass>(d));
   }
 
-  public saveClassesToDisk(classesList: AcademicClass[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(CLASSES_FILE, JSON.stringify(classesList, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllClasses(classesList).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing classes.json:', err);
-    }
+  public async saveClasses(classesList: AcademicClass[]): Promise<void> {
+    if (!Array.isArray(classesList) || classesList.length === 0) return;
+    const ops = classesList.map((c) => {
+      const { _id, ...clean } = c as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await ClassModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Subjects Persistence ---
+  public saveClassesToDisk(classesList: AcademicClass[]): void {
+    this.saveClasses(classesList).catch((err) => {
+      console.error('[PersistentStorage] Error saving classes to MongoDB:', err);
+    });
+  }
+
+  // --- Subjects ---
+
   public async loadSubjects(): Promise<Subject[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbSubjects = await mongoService.getSubjects();
-        if (Array.isArray(dbSubjects) && dbSubjects.length > 0) {
-          this.saveSubjectsToDisk(dbSubjects, false);
-          return dbSubjects;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying subjects from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(SUBJECTS_FILE)) {
-        const raw = fs.readFileSync(SUBJECTS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading subjects.json:', err);
-    }
-    this.saveSubjectsToDisk(initialSubjects);
-    return [...initialSubjects];
+    const docs = await SubjectModel.find().lean();
+    return docs.map((d) => this.cleanDoc<Subject>(d));
   }
 
-  public saveSubjectsToDisk(subjectsList: Subject[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(SUBJECTS_FILE, JSON.stringify(subjectsList, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllSubjects(subjectsList).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing subjects.json:', err);
-    }
+  public async saveSubjects(subjectsList: Subject[]): Promise<void> {
+    if (!Array.isArray(subjectsList) || subjectsList.length === 0) return;
+    const ops = subjectsList.map((s) => {
+      const { _id, ...clean } = s as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await SubjectModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Timetable Persistence ---
+  public saveSubjectsToDisk(subjectsList: Subject[]): void {
+    this.saveSubjects(subjectsList).catch((err) => {
+      console.error('[PersistentStorage] Error saving subjects to MongoDB:', err);
+    });
+  }
+
+  // --- Timetable ---
+
   public async loadTimetable(): Promise<TimetableSlot[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbTimetable = await mongoService.getTimetable();
-        if (Array.isArray(dbTimetable)) {
-          if (dbTimetable.length > 0) {
-            this.saveTimetableToDisk(dbTimetable, false);
-            return dbTimetable;
-          }
-          if (fs.existsSync(TIMETABLE_FILE)) {
-            const raw = fs.readFileSync(TIMETABLE_FILE, 'utf-8');
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed)) {
-              if (parsed.length > 0) {
-                mongoService.saveAllTimetable(parsed).catch(() => {});
-              }
-              return parsed;
-            }
-          }
-          return [];
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying timetable from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(TIMETABLE_FILE)) {
-        const raw = fs.readFileSync(TIMETABLE_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading timetable.json:', err);
-    }
-    this.saveTimetableToDisk(initialTimetable, true);
-    return [...initialTimetable];
+    const docs = await TimetableSlotModel.find().lean();
+    return docs.map((d) => this.cleanDoc<TimetableSlot>(d));
   }
 
-  public saveTimetableToDisk(slots: TimetableSlot[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(TIMETABLE_FILE, JSON.stringify(slots, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllTimetable(slots).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing timetable.json:', err);
+  public async saveTimetable(slots: TimetableSlot[]): Promise<void> {
+    if (!Array.isArray(slots)) return;
+    await TimetableSlotModel.deleteMany({});
+    if (slots.length > 0) {
+      const ops = slots.map((s) => {
+        const { _id, ...clean } = s as any;
+        return {
+          updateOne: {
+            filter: { id: clean.id },
+            update: { $set: clean },
+            upsert: true,
+          },
+        };
+      });
+      await TimetableSlotModel.bulkWrite(ops, { ordered: false });
     }
   }
 
-  public async saveTimetableAsync(slots: TimetableSlot[], syncToMongo = true): Promise<boolean> {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(TIMETABLE_FILE, JSON.stringify(slots, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        return await mongoService.saveAllTimetable(slots);
-      }
-      return true;
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing timetable.json:', err);
-      return false;
-    }
+  public async saveTimetableAsync(slots: TimetableSlot[]): Promise<void> {
+    return this.saveTimetable(slots);
   }
 
-  // --- Timetable Periods Persistence ---
+  public saveTimetableToDisk(slots: TimetableSlot[]): void {
+    this.saveTimetable(slots).catch((err) => {
+      console.error('[PersistentStorage] Error saving timetable to MongoDB:', err);
+    });
+  }
+
   public async loadTimetablePeriods(): Promise<TimetablePeriodConfig[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbPeriods = await mongoService.getTimetablePeriods();
-        if (Array.isArray(dbPeriods) && dbPeriods.length > 0) {
-          this.saveTimetablePeriodsToDisk(dbPeriods, false);
-          return dbPeriods;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying timetable periods from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(TIMETABLE_PERIODS_FILE)) {
-        const raw = fs.readFileSync(TIMETABLE_PERIODS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading timetablePeriods.json:', err);
-    }
-    const defaultPeriods: TimetablePeriodConfig[] = [
-      { periodNumber: 1, name: 'Period 1', startTime: '08:30', endTime: '09:15', isBreak: false },
-      { periodNumber: 2, name: 'Period 2', startTime: '09:15', endTime: '10:00', isBreak: false },
-      { periodNumber: 3, name: 'Period 3', startTime: '10:00', endTime: '10:45', isBreak: false },
-      { periodNumber: 4, name: 'Recess', startTime: '10:45', endTime: '11:15', isBreak: true, breakType: 'RECESS' },
-      { periodNumber: 5, name: 'Period 4', startTime: '11:15', endTime: '12:00', isBreak: false },
-      { periodNumber: 6, name: 'Period 5', startTime: '12:00', endTime: '12:45', isBreak: false },
-      { periodNumber: 7, name: 'Period 6', startTime: '12:45', endTime: '13:30', isBreak: false },
-      { periodNumber: 8, name: 'Period 7', startTime: '13:30', endTime: '14:15', isBreak: false },
-    ];
-    this.saveTimetablePeriodsToDisk(defaultPeriods);
-    return defaultPeriods;
+    const docs = await TimetablePeriodModel.find().sort({ periodNumber: 1 }).lean();
+    return docs.map((d) => this.cleanDoc<TimetablePeriodConfig>(d));
   }
 
-  public saveTimetablePeriodsToDisk(periods: TimetablePeriodConfig[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(TIMETABLE_PERIODS_FILE, JSON.stringify(periods, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllTimetablePeriods(periods).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing timetablePeriods.json:', err);
-    }
+  public async saveTimetablePeriods(periods: TimetablePeriodConfig[]): Promise<void> {
+    if (!Array.isArray(periods) || periods.length === 0) return;
+    const ops = periods.map((p) => {
+      const { _id, ...clean } = p as any;
+      return {
+        updateOne: {
+          filter: { periodNumber: clean.periodNumber },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await TimetablePeriodModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Student Attendance Persistence ---
+  public saveTimetablePeriodsToDisk(periods: TimetablePeriodConfig[]): void {
+    this.saveTimetablePeriods(periods).catch((err) => {
+      console.error('[PersistentStorage] Error saving timetable periods to MongoDB:', err);
+    });
+  }
+
+  // --- Attendance ---
+
   public async loadAttendance(): Promise<AttendanceRecord[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbAttendance = await mongoService.getAttendance();
-        if (Array.isArray(dbAttendance) && dbAttendance.length > 0) {
-          this.saveAttendanceToDisk(dbAttendance, false);
-          return dbAttendance;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying attendance from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(ATTENDANCE_FILE)) {
-        const raw = fs.readFileSync(ATTENDANCE_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading attendance.json:', err);
-    }
-    this.saveAttendanceToDisk(initialAttendance);
-    return [...initialAttendance];
+    const docs = await AttendanceModel.find().lean();
+    return docs.map((d) => this.cleanDoc<AttendanceRecord>(d));
   }
 
-  public saveAttendanceToDisk(records: AttendanceRecord[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(ATTENDANCE_FILE, JSON.stringify(records, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllAttendance(records).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing attendance.json:', err);
-    }
+  public async saveAttendance(records: AttendanceRecord[]): Promise<void> {
+    if (!Array.isArray(records) || records.length === 0) return;
+    const ops = records.map((r) => {
+      const { _id, ...clean } = r as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await AttendanceModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Staff Attendance Persistence ---
+  public saveAttendanceToDisk(records: AttendanceRecord[]): void {
+    this.saveAttendance(records).catch((err) => {
+      console.error('[PersistentStorage] Error saving attendance to MongoDB:', err);
+    });
+  }
+
   public async loadStaffAttendance(): Promise<StaffAttendanceRecord[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbStaffAtt = await mongoService.getStaffAttendance();
-        if (Array.isArray(dbStaffAtt) && dbStaffAtt.length > 0) {
-          this.saveStaffAttendanceToDisk(dbStaffAtt, false);
-          return dbStaffAtt;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying staff attendance from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(STAFF_ATTENDANCE_FILE)) {
-        const raw = fs.readFileSync(STAFF_ATTENDANCE_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading staffAttendance.json:', err);
-    }
-    this.saveStaffAttendanceToDisk(initialStaffAttendance);
-    return [...initialStaffAttendance];
+    const docs = await StaffAttendanceModel.find().lean();
+    return docs.map((d) => this.cleanDoc<StaffAttendanceRecord>(d));
   }
 
-  public saveStaffAttendanceToDisk(records: StaffAttendanceRecord[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(STAFF_ATTENDANCE_FILE, JSON.stringify(records, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllStaffAttendance(records).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing staffAttendance.json:', err);
-    }
+  public async saveStaffAttendance(records: StaffAttendanceRecord[]): Promise<void> {
+    if (!Array.isArray(records) || records.length === 0) return;
+    const ops = records.map((r) => {
+      const { _id, ...clean } = r as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await StaffAttendanceModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Fee Structures Persistence ---
+  public saveStaffAttendanceToDisk(records: StaffAttendanceRecord[]): void {
+    this.saveStaffAttendance(records).catch((err) => {
+      console.error('[PersistentStorage] Error saving staff attendance to MongoDB:', err);
+    });
+  }
+
+  // --- Fees ---
+
   public async loadFeeStructures(): Promise<FeeStructure[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbFees = await mongoService.getFeeStructures();
-        if (Array.isArray(dbFees) && dbFees.length > 0) {
-          this.saveFeeStructuresToDisk(dbFees, false);
-          return dbFees;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying fee structures from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(FEE_STRUCTURES_FILE)) {
-        const raw = fs.readFileSync(FEE_STRUCTURES_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading feeStructures.json:', err);
-    }
-    this.saveFeeStructuresToDisk(initialFeeStructures);
-    return [...initialFeeStructures];
+    const docs = await FeeStructureModel.find().lean();
+    return docs.map((d) => this.cleanDoc<FeeStructure>(d));
   }
 
-  public saveFeeStructuresToDisk(structures: FeeStructure[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(FEE_STRUCTURES_FILE, JSON.stringify(structures, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllFeeStructures(structures).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing feeStructures.json:', err);
-    }
+  public async saveFeeStructures(structures: FeeStructure[]): Promise<void> {
+    if (!Array.isArray(structures) || structures.length === 0) return;
+    const ops = structures.map((s) => {
+      const { _id, ...clean } = s as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await FeeStructureModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Fee Payments Persistence ---
+  public saveFeeStructuresToDisk(structures: FeeStructure[]): void {
+    this.saveFeeStructures(structures).catch((err) => {
+      console.error('[PersistentStorage] Error saving fee structures to MongoDB:', err);
+    });
+  }
+
   public async loadFeePayments(): Promise<FeePayment[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbPayments = await mongoService.getFeePayments();
-        if (Array.isArray(dbPayments) && dbPayments.length > 0) {
-          this.saveFeePaymentsToDisk(dbPayments, false);
-          return dbPayments;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying fee payments from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(FEE_PAYMENTS_FILE)) {
-        const raw = fs.readFileSync(FEE_PAYMENTS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading feePayments.json:', err);
-    }
-    this.saveFeePaymentsToDisk(initialFeePayments);
-    return [...initialFeePayments];
+    const docs = await FeePaymentModel.find().lean();
+    return docs.map((d) => this.cleanDoc<FeePayment>(d));
   }
 
-  public saveFeePaymentsToDisk(payments: FeePayment[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(FEE_PAYMENTS_FILE, JSON.stringify(payments, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllFeePayments(payments).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing feePayments.json:', err);
-    }
+  public async saveFeePayments(payments: FeePayment[]): Promise<void> {
+    if (!Array.isArray(payments) || payments.length === 0) return;
+    const ops = payments.map((p) => {
+      const { _id, ...clean } = p as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await FeePaymentModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Class Fee Configurations Persistence ---
+  public saveFeePaymentsToDisk(payments: FeePayment[]): void {
+    this.saveFeePayments(payments).catch((err) => {
+      console.error('[PersistentStorage] Error saving fee payments to MongoDB:', err);
+    });
+  }
+
   public async loadFeeConfigurations(): Promise<ClassFeeConfiguration[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbConfigs = await mongoService.getFeeConfigurations();
-        if (Array.isArray(dbConfigs) && dbConfigs.length > 0) {
-          this.saveFeeConfigurationsToDisk(dbConfigs, false);
-          return dbConfigs;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying fee configurations from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(FEE_CONFIGURATIONS_FILE)) {
-        const raw = fs.readFileSync(FEE_CONFIGURATIONS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading feeConfigurations.json:', err);
-    }
-    this.saveFeeConfigurationsToDisk(initialFeeConfigurations);
-    return [...initialFeeConfigurations];
+    const docs = await ClassFeeConfigModel.find().lean();
+    return docs.map((d) => this.cleanDoc<ClassFeeConfiguration>(d));
   }
 
-  public saveFeeConfigurationsToDisk(configs: ClassFeeConfiguration[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(FEE_CONFIGURATIONS_FILE, JSON.stringify(configs, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllFeeConfigurations(configs).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing feeConfigurations.json:', err);
-    }
+  public async saveFeeConfigurations(configs: ClassFeeConfiguration[]): Promise<void> {
+    if (!Array.isArray(configs) || configs.length === 0) return;
+    const ops = configs.map((c) => {
+      const { _id, ...clean } = c as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await ClassFeeConfigModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Transport Slabs Persistence ---
+  public saveFeeConfigurationsToDisk(configs: ClassFeeConfiguration[]): void {
+    this.saveFeeConfigurations(configs).catch((err) => {
+      console.error('[PersistentStorage] Error saving fee configurations to MongoDB:', err);
+    });
+  }
+
   public async loadTransportSlabs(): Promise<TransportSlab[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbSlabs = await mongoService.getTransportSlabs();
-        if (Array.isArray(dbSlabs) && dbSlabs.length > 0) {
-          this.saveTransportSlabsToDisk(dbSlabs, false);
-          return dbSlabs;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying transport slabs from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(TRANSPORT_SLABS_FILE)) {
-        const raw = fs.readFileSync(TRANSPORT_SLABS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading transportSlabs.json:', err);
-    }
-    this.saveTransportSlabsToDisk(initialTransportSlabs);
-    return [...initialTransportSlabs];
+    const docs = await TransportSlabModel.find().lean();
+    return docs.map((d) => this.cleanDoc<TransportSlab>(d));
   }
 
-  public saveTransportSlabsToDisk(slabs: TransportSlab[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(TRANSPORT_SLABS_FILE, JSON.stringify(slabs, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllTransportSlabs(slabs).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing transportSlabs.json:', err);
-    }
+  public async saveTransportSlabs(slabs: TransportSlab[]): Promise<void> {
+    if (!Array.isArray(slabs) || slabs.length === 0) return;
+    const ops = slabs.map((s) => {
+      const { _id, ...clean } = s as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await TransportSlabModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Fee Ledgers Persistence ---
+  public saveTransportSlabsToDisk(slabs: TransportSlab[]): void {
+    this.saveTransportSlabs(slabs).catch((err) => {
+      console.error('[PersistentStorage] Error saving transport slabs to MongoDB:', err);
+    });
+  }
+
   public async loadFeeLedgers(): Promise<FeeLedgerEntry[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbLedgers = await mongoService.getFeeLedgers();
-        if (Array.isArray(dbLedgers) && dbLedgers.length > 0) {
-          const cleanLedgers = this.deduplicateById(dbLedgers);
-          this.saveFeeLedgersToDisk(cleanLedgers, false);
-          return cleanLedgers;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying fee ledgers from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(FEE_LEDGERS_FILE)) {
-        const raw = fs.readFileSync(FEE_LEDGERS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return this.deduplicateById(parsed);
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading feeLedgers.json:', err);
-    }
-    this.saveFeeLedgersToDisk(initialFeeLedgers);
-    return [...initialFeeLedgers];
+    const docs = await FeeLedgerModel.find().lean();
+    return docs.map((d) => this.cleanDoc<FeeLedgerEntry>(d));
   }
 
-  public saveFeeLedgersToDisk(ledgers: FeeLedgerEntry[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      const cleanLedgers = this.deduplicateById(ledgers);
-      fs.writeFileSync(FEE_LEDGERS_FILE, JSON.stringify(cleanLedgers, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllFeeLedgers(cleanLedgers).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing feeLedgers.json:', err);
-    }
+  public async saveFeeLedgers(ledgers: FeeLedgerEntry[]): Promise<void> {
+    if (!Array.isArray(ledgers) || ledgers.length === 0) return;
+    const ops = ledgers.map((l) => {
+      const { _id, ...clean } = l as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await FeeLedgerModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Exams Persistence ---
+  public saveFeeLedgersToDisk(ledgers: FeeLedgerEntry[]): void {
+    this.saveFeeLedgers(ledgers).catch((err) => {
+      console.error('[PersistentStorage] Error saving fee ledgers to MongoDB:', err);
+    });
+  }
+
+  // --- Exams ---
+
   public async loadExams(): Promise<Exam[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbExams = await mongoService.getExams();
-        if (Array.isArray(dbExams) && dbExams.length > 0) {
-          this.saveExamsToDisk(dbExams, false);
-          return dbExams;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying exams from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(EXAMS_FILE)) {
-        const raw = fs.readFileSync(EXAMS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading exams.json:', err);
-    }
-    this.saveExamsToDisk(initialExams);
-    return [...initialExams];
+    const docs = await ExamModel.find().lean();
+    return docs.map((d) => this.cleanDoc<Exam>(d));
   }
 
-  public saveExamsToDisk(examsList: Exam[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(EXAMS_FILE, JSON.stringify(examsList, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllExams(examsList).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing exams.json:', err);
-    }
+  public async saveExams(examsList: Exam[]): Promise<void> {
+    if (!Array.isArray(examsList) || examsList.length === 0) return;
+    const ops = examsList.map((e) => {
+      const { _id, ...clean } = e as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await ExamModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Exam Marks Results Persistence ---
+  public saveExamsToDisk(examsList: Exam[]): void {
+    this.saveExams(examsList).catch((err) => {
+      console.error('[PersistentStorage] Error saving exams to MongoDB:', err);
+    });
+  }
+
   public async loadExamMarks(): Promise<ExamMark[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbMarks = await mongoService.getExamMarks();
-        if (Array.isArray(dbMarks) && dbMarks.length > 0) {
-          this.saveExamMarksToDisk(dbMarks, false);
-          return dbMarks;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying exam marks from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(EXAM_MARKS_FILE)) {
-        const raw = fs.readFileSync(EXAM_MARKS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading examMarks.json:', err);
-    }
-    this.saveExamMarksToDisk(initialExamMarks);
-    return [...initialExamMarks];
+    const docs = await ExamMarkModel.find().lean();
+    return docs.map((d) => this.cleanDoc<ExamMark>(d));
   }
 
-  public saveExamMarksToDisk(marks: ExamMark[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(EXAM_MARKS_FILE, JSON.stringify(marks, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllExamMarks(marks).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing examMarks.json:', err);
-    }
+  public async saveExamMarks(marks: ExamMark[]): Promise<void> {
+    if (!Array.isArray(marks) || marks.length === 0) return;
+    const ops = marks.map((m) => {
+      const { _id, ...clean } = m as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await ExamMarkModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Notices Persistence ---
+  public saveExamMarksToDisk(marks: ExamMark[]): void {
+    this.saveExamMarks(marks).catch((err) => {
+      console.error('[PersistentStorage] Error saving exam marks to MongoDB:', err);
+    });
+  }
+
+  // --- Notices ---
+
   public async loadNotices(): Promise<Notice[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbNotices = await mongoService.getNotices();
-        if (Array.isArray(dbNotices) && dbNotices.length > 0) {
-          const cleanNotices = this.deduplicateById(dbNotices);
-          this.saveNoticesToDisk(cleanNotices, false);
-          return cleanNotices;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying notices from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(NOTICES_FILE)) {
-        const raw = fs.readFileSync(NOTICES_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return this.deduplicateById(parsed);
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading notices.json:', err);
-    }
-    this.saveNoticesToDisk(initialNotices);
-    return [...initialNotices];
+    const docs = await NoticeModel.find().lean();
+    return docs.map((d) => this.cleanDoc<Notice>(d));
   }
 
-  public saveNoticesToDisk(noticesList: Notice[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      const cleanNotices = this.deduplicateById(noticesList);
-      fs.writeFileSync(NOTICES_FILE, JSON.stringify(cleanNotices, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllNotices(cleanNotices).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing notices.json:', err);
-    }
+  public async saveNotices(noticesList: Notice[]): Promise<void> {
+    if (!Array.isArray(noticesList) || noticesList.length === 0) return;
+    const ops = noticesList.map((n) => {
+      const { _id, ...clean } = n as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await NoticeModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Homework Persistence ---
+  public saveNoticesToDisk(noticesList: Notice[]): void {
+    this.saveNotices(noticesList).catch((err) => {
+      console.error('[PersistentStorage] Error saving notices to MongoDB:', err);
+    });
+  }
+
+  // --- Homework ---
+
   public async loadHomework(): Promise<Homework[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbHomework = await mongoService.getHomework();
-        if (Array.isArray(dbHomework) && dbHomework.length > 0) {
-          this.saveHomeworkToDisk(dbHomework, false);
-          return dbHomework;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying homework from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(HOMEWORK_FILE)) {
-        const raw = fs.readFileSync(HOMEWORK_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading homework.json:', err);
-    }
-    this.saveHomeworkToDisk(initialHomework);
-    return [...initialHomework];
+    const docs = await HomeworkModel.find().lean();
+    return docs.map((d) => this.cleanDoc<Homework>(d));
   }
 
-  public saveHomeworkToDisk(hwList: Homework[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(HOMEWORK_FILE, JSON.stringify(hwList, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllHomework(hwList).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing homework.json:', err);
-    }
+  public async saveHomework(hwList: Homework[]): Promise<void> {
+    if (!Array.isArray(hwList) || hwList.length === 0) return;
+    const ops = hwList.map((h) => {
+      const { _id, ...clean } = h as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await HomeworkModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Hostels & Rooms Persistence ---
+  public saveHomeworkToDisk(hwList: Homework[]): void {
+    this.saveHomework(hwList).catch((err) => {
+      console.error('[PersistentStorage] Error saving homework to MongoDB:', err);
+    });
+  }
+
+  // --- Hostels ---
+
   public async loadHostels(): Promise<Hostel[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbHostels = await mongoService.getHostels();
-        if (Array.isArray(dbHostels) && dbHostels.length > 0) {
-          this.saveHostelsToDisk(dbHostels, false);
-          return dbHostels;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying hostels from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(HOSTELS_FILE)) {
-        const raw = fs.readFileSync(HOSTELS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading hostels.json:', err);
-    }
-    this.saveHostelsToDisk(initialHostels);
-    return [...initialHostels];
+    const docs = await HostelModel.find().lean();
+    return docs.map((d) => this.cleanDoc<Hostel>(d));
   }
 
-  public saveHostelsToDisk(list: Hostel[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(HOSTELS_FILE, JSON.stringify(list, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllHostels(list).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing hostels.json:', err);
-    }
+  public async saveHostels(list: Hostel[]): Promise<void> {
+    if (!Array.isArray(list) || list.length === 0) return;
+    const ops = list.map((h) => {
+      const { _id, ...clean } = h as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await HostelModel.bulkWrite(ops, { ordered: false });
+  }
+
+  public saveHostelsToDisk(list: Hostel[]): void {
+    this.saveHostels(list).catch((err) => {
+      console.error('[PersistentStorage] Error saving hostels to MongoDB:', err);
+    });
   }
 
   public async loadHostelRooms(): Promise<HostelRoom[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbRooms = await mongoService.getHostelRooms();
-        if (Array.isArray(dbRooms) && dbRooms.length > 0) {
-          this.saveHostelRoomsToDisk(dbRooms, false);
-          return dbRooms;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying hostel rooms from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(HOSTEL_ROOMS_FILE)) {
-        const raw = fs.readFileSync(HOSTEL_ROOMS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading hostelRooms.json:', err);
-    }
-    this.saveHostelRoomsToDisk(initialHostelRooms);
-    return [...initialHostelRooms];
+    const docs = await HostelRoomModel.find().lean();
+    return docs.map((d) => this.cleanDoc<HostelRoom>(d));
   }
 
-  public saveHostelRoomsToDisk(list: HostelRoom[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(HOSTEL_ROOMS_FILE, JSON.stringify(list, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllHostelRooms(list).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing hostelRooms.json:', err);
-    }
+  public async saveHostelRooms(list: HostelRoom[]): Promise<void> {
+    if (!Array.isArray(list) || list.length === 0) return;
+    const ops = list.map((r) => {
+      const { _id, ...clean } = r as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await HostelRoomModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Transport (Vehicles & Routes) Persistence ---
+  public saveHostelRoomsToDisk(list: HostelRoom[]): void {
+    this.saveHostelRooms(list).catch((err) => {
+      console.error('[PersistentStorage] Error saving hostel rooms to MongoDB:', err);
+    });
+  }
+
+  // --- Transport Vehicles & Routes ---
+
   public async loadVehicles(): Promise<TransportVehicle[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbVehicles = await mongoService.getVehicles();
-        if (Array.isArray(dbVehicles) && dbVehicles.length > 0) {
-          this.saveVehiclesToDisk(dbVehicles, false);
-          return dbVehicles;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying vehicles from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(VEHICLES_FILE)) {
-        const raw = fs.readFileSync(VEHICLES_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading vehicles.json:', err);
-    }
-    this.saveVehiclesToDisk(initialVehicles);
-    return [...initialVehicles];
+    const docs = await TransportVehicleModel.find().lean();
+    return docs.map((d) => this.cleanDoc<TransportVehicle>(d));
   }
 
-  public saveVehiclesToDisk(list: TransportVehicle[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(VEHICLES_FILE, JSON.stringify(list, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllVehicles(list).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing vehicles.json:', err);
-    }
+  public async saveVehicles(list: TransportVehicle[]): Promise<void> {
+    if (!Array.isArray(list) || list.length === 0) return;
+    const ops = list.map((v) => {
+      const { _id, ...clean } = v as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await TransportVehicleModel.bulkWrite(ops, { ordered: false });
+  }
+
+  public saveVehiclesToDisk(list: TransportVehicle[]): void {
+    this.saveVehicles(list).catch((err) => {
+      console.error('[PersistentStorage] Error saving vehicles to MongoDB:', err);
+    });
   }
 
   public async loadRoutes(): Promise<TransportRoute[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbRoutes = await mongoService.getRoutes();
-        if (Array.isArray(dbRoutes) && dbRoutes.length > 0) {
-          this.saveRoutesToDisk(dbRoutes, false);
-          return dbRoutes;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying routes from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(ROUTES_FILE)) {
-        const raw = fs.readFileSync(ROUTES_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading routes.json:', err);
-    }
-    this.saveRoutesToDisk(initialRoutes);
-    return [...initialRoutes];
+    const docs = await TransportRouteModel.find().lean();
+    return docs.map((d) => this.cleanDoc<TransportRoute>(d));
   }
 
-  public saveRoutesToDisk(list: TransportRoute[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(ROUTES_FILE, JSON.stringify(list, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllRoutes(list).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing routes.json:', err);
-    }
+  public async saveRoutes(list: TransportRoute[]): Promise<void> {
+    if (!Array.isArray(list) || list.length === 0) return;
+    const ops = list.map((r) => {
+      const { _id, ...clean } = r as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await TransportRouteModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Audit Logs Persistence ---
+  public saveRoutesToDisk(list: TransportRoute[]): void {
+    this.saveRoutes(list).catch((err) => {
+      console.error('[PersistentStorage] Error saving routes to MongoDB:', err);
+    });
+  }
+
+  // --- Audit Logs ---
+
   public async loadAuditLogs(): Promise<AuditLog[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const dbLogs = await mongoService.getAuditLogs();
-        if (Array.isArray(dbLogs) && dbLogs.length > 0) {
-          this.saveAuditLogsToDisk(dbLogs, false);
-          return dbLogs;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice querying audit logs from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(AUDIT_LOGS_FILE)) {
-        const raw = fs.readFileSync(AUDIT_LOGS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading auditLogs.json:', err);
-    }
-    this.saveAuditLogsToDisk(initialAuditLogs || []);
-    return [...(initialAuditLogs || [])];
+    const docs = await AuditLogModel.find().sort({ timestamp: -1 }).limit(500).lean();
+    return docs.map((d) => this.cleanDoc<AuditLog>(d));
   }
 
-  public saveAuditLogsToDisk(logs: AuditLog[], syncToMongo = true): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(AUDIT_LOGS_FILE, JSON.stringify(logs, null, 2), 'utf-8');
-      if (syncToMongo && mongoService.isConnected()) {
-        mongoService.saveAllAuditLogs(logs).catch(() => {});
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing auditLogs.json:', err);
-    }
+  public async saveAuditLogs(logs: AuditLog[]): Promise<void> {
+    if (!Array.isArray(logs) || logs.length === 0) return;
+    const ops = logs.map((l) => {
+      const { _id, ...clean } = l as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await AuditLogModel.bulkWrite(ops, { ordered: false });
   }
 
-  // --- Admin Accounts Persistence ---
-  public async loadAdminAccounts(): Promise<any[]> {
-    this.ensureDirectories();
-    try {
-      if (fs.existsSync(ADMIN_ACCOUNTS_FILE)) {
-        const raw = fs.readFileSync(ADMIN_ACCOUNTS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading adminAccounts.json:', err);
-    }
-    this.saveAdminAccountsToDisk(initialAdminAccounts || []);
-    return [...(initialAdminAccounts || [])];
+  public saveAuditLogsToDisk(logs: AuditLog[]): void {
+    this.saveAuditLogs(logs).catch((err) => {
+      console.error('[PersistentStorage] Error saving audit logs to MongoDB:', err);
+    });
   }
 
-  public saveAdminAccountsToDisk(admins: any[]): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(ADMIN_ACCOUNTS_FILE, JSON.stringify(admins, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing adminAccounts.json:', err);
-    }
+  // --- Admin & Parent Accounts ---
+
+  public async loadAdminAccounts(): Promise<AdminAccount[]> {
+    const docs = await UserModel.find({ userType: 'ADMIN' }).lean();
+    return docs.map((d) => this.cleanDoc<AdminAccount>(d));
   }
 
-  // --- Parent Accounts Persistence ---
-  public async loadParentAccounts(): Promise<any[]> {
-    this.ensureDirectories();
-    try {
-      if (fs.existsSync(PARENT_ACCOUNTS_FILE)) {
-        const raw = fs.readFileSync(PARENT_ACCOUNTS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading parentAccounts.json:', err);
-    }
-    return [];
+  public async saveAdminAccounts(admins: AdminAccount[]): Promise<void> {
+    if (!Array.isArray(admins) || admins.length === 0) return;
+    const ops = admins.map((a) => {
+      const { _id, ...clean } = a as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: {
+            $set: {
+              ...clean,
+              userType: 'ADMIN',
+              status: clean.status || 'ACTIVE',
+              loginEnabled: clean.loginEnabled !== false,
+            },
+          },
+          upsert: true,
+        },
+      };
+    });
+    await UserModel.bulkWrite(ops, { ordered: false });
   }
 
-  public saveParentAccountsToDisk(parents: any[]): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(PARENT_ACCOUNTS_FILE, JSON.stringify(parents, null, 2), 'utf-8');
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing parentAccounts.json:', err);
-    }
+  public saveAdminAccountsToDisk(admins: AdminAccount[]): void {
+    this.saveAdminAccounts(admins).catch((err) => {
+      console.error('[PersistentStorage] Error saving admin accounts to MongoDB:', err);
+    });
   }
 
-  // --- Facilities Persistence ---
+  public async loadParentAccounts(): Promise<ParentAccount[]> {
+    const docs = await UserModel.find({ userType: 'PARENT' }).lean();
+    return docs.map((d) => this.cleanDoc<ParentAccount>(d));
+  }
+
+  public async saveParentAccounts(parents: ParentAccount[]): Promise<void> {
+    if (!Array.isArray(parents) || parents.length === 0) return;
+    const ops = parents.map((p) => {
+      const { _id, ...clean } = p as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: { ...clean, userType: 'PARENT' } },
+          upsert: true,
+        },
+      };
+    });
+    await UserModel.bulkWrite(ops, { ordered: false });
+  }
+
+  public saveParentAccountsToDisk(parents: ParentAccount[]): void {
+    this.saveParentAccounts(parents).catch((err) => {
+      console.error('[PersistentStorage] Error saving parent accounts to MongoDB:', err);
+    });
+  }
+
+  // --- Public Website Models ---
+
   public async loadFacilities(): Promise<any[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const mongoFacilities = await mongoService.getFacilities();
-        if (Array.isArray(mongoFacilities) && mongoFacilities.length > 0) {
-          console.log(`[PersistentStorage] Loaded ${mongoFacilities.length} facilities from MongoDB.`);
-          this.saveFacilitiesToDisk(mongoFacilities);
-          return mongoFacilities;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice loading facilities from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(FACILITIES_FILE)) {
-        const raw = fs.readFileSync(FACILITIES_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          if (mongoService.isConnected()) {
-            mongoService.saveAllFacilities(parsed).catch(() => {});
-          }
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading facilities.json:', err);
-    }
-    return [];
+    const docs = await FacilityModel.find().sort({ displayOrder: 1 }).lean();
+    return docs.map((d) => this.cleanDoc(d));
+  }
+
+  public async saveFacilities(facilities: any[]): Promise<void> {
+    if (!Array.isArray(facilities) || facilities.length === 0) return;
+    const ops = facilities.map((f) => {
+      const { _id, ...clean } = f as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await FacilityModel.bulkWrite(ops, { ordered: false });
   }
 
   public saveFacilitiesToDisk(facilities: any[]): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(FACILITIES_FILE, JSON.stringify(facilities, null, 2), 'utf-8');
-      if (mongoService.isConnected()) {
-        mongoService.saveAllFacilities(facilities).catch((err) => {
-          console.warn('[PersistentStorage] Notice saving facilities to MongoDB:', err);
-        });
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing facilities.json:', err);
-    }
+    this.saveFacilities(facilities).catch((err) => {
+      console.error('[PersistentStorage] Error saving facilities to MongoDB:', err);
+    });
   }
 
-  // --- Gallery Persistence ---
   public async loadGallery(): Promise<any[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const mongoGallery = await mongoService.getGallery();
-        if (Array.isArray(mongoGallery) && mongoGallery.length > 0) {
-          console.log(`[PersistentStorage] Loaded ${mongoGallery.length} gallery items from MongoDB.`);
-          this.saveGalleryToDisk(mongoGallery);
-          return mongoGallery;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice loading gallery from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(GALLERY_FILE)) {
-        const raw = fs.readFileSync(GALLERY_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          if (mongoService.isConnected()) {
-            mongoService.saveAllGallery(parsed).catch(() => {});
-          }
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading gallery.json:', err);
-    }
-    return [];
+    const docs = await GalleryItemModel.find().sort({ displayOrder: 1 }).lean();
+    return docs.map((d) => this.cleanDoc(d));
+  }
+
+  public async saveGallery(gallery: any[]): Promise<void> {
+    if (!Array.isArray(gallery) || gallery.length === 0) return;
+    const ops = gallery.map((g) => {
+      const { _id, ...clean } = g as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await GalleryItemModel.bulkWrite(ops, { ordered: false });
   }
 
   public saveGalleryToDisk(gallery: any[]): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(GALLERY_FILE, JSON.stringify(gallery, null, 2), 'utf-8');
-      if (mongoService.isConnected()) {
-        mongoService.saveAllGallery(gallery).catch((err) => {
-          console.warn('[PersistentStorage] Notice saving gallery to MongoDB:', err);
-        });
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing gallery.json:', err);
-    }
+    this.saveGallery(gallery).catch((err) => {
+      console.error('[PersistentStorage] Error saving gallery to MongoDB:', err);
+    });
   }
 
-  // --- Admission Enquiries Persistence ---
   public async loadAdmissionEnquiries(): Promise<any[]> {
-    this.ensureDirectories();
-    if (mongoService.isConnected()) {
-      try {
-        const mongoEnquiries = await mongoService.getAdmissionEnquiries();
-        if (Array.isArray(mongoEnquiries) && mongoEnquiries.length > 0) {
-          console.log(`[PersistentStorage] Loaded ${mongoEnquiries.length} admission enquiries from MongoDB.`);
-          this.saveAdmissionEnquiriesToDisk(mongoEnquiries);
-          return mongoEnquiries;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice loading admission enquiries from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(ADMISSION_ENQUIRIES_FILE)) {
-        const raw = fs.readFileSync(ADMISSION_ENQUIRIES_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          if (mongoService.isConnected()) {
-            mongoService.saveAllAdmissionEnquiries(parsed).catch(() => {});
-          }
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading admissionEnquiries.json:', err);
-    }
-    return [];
+    const docs = await AdmissionEnquiryModel.find().sort({ submittedAt: -1 }).lean();
+    return docs.map((d) => this.cleanDoc(d));
+  }
+
+  public async saveAdmissionEnquiries(enquiries: any[]): Promise<void> {
+    if (!Array.isArray(enquiries) || enquiries.length === 0) return;
+    const ops = enquiries.map((e) => {
+      const { _id, ...clean } = e as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await AdmissionEnquiryModel.bulkWrite(ops, { ordered: false });
   }
 
   public saveAdmissionEnquiriesToDisk(enquiries: any[]): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(ADMISSION_ENQUIRIES_FILE, JSON.stringify(enquiries, null, 2), 'utf-8');
-      if (mongoService.isConnected()) {
-        mongoService.saveAllAdmissionEnquiries(enquiries).catch((err) => {
-          console.warn('[PersistentStorage] Notice saving admission enquiries to MongoDB:', err);
-        });
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing admissionEnquiries.json:', err);
-    }
+    this.saveAdmissionEnquiries(enquiries).catch((err) => {
+      console.error('[PersistentStorage] Error saving admission enquiries to MongoDB:', err);
+    });
   }
 
   public async loadHeroSlides(): Promise<any[]> {
-    if (mongoService.isConnected()) {
-      try {
-        const mongoSlides = await mongoService.getHeroSlides();
-        if (Array.isArray(mongoSlides) && mongoSlides.length > 0) {
-          console.log(`[PersistentStorage] Loaded ${mongoSlides.length} hero slides from MongoDB.`);
-          this.saveHeroSlidesToDisk(mongoSlides);
-          return mongoSlides;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice loading hero slides from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(HERO_SLIDES_FILE)) {
-        const raw = fs.readFileSync(HERO_SLIDES_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          if (mongoService.isConnected()) {
-            mongoService.saveAllHeroSlides(parsed).catch(() => {});
-          }
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading heroSlides.json:', err);
-    }
-    return [];
+    const docs = await HeroSlideModel.find().sort({ displayOrder: 1 }).lean();
+    return docs.map((d) => this.cleanDoc(d));
+  }
+
+  public async saveHeroSlides(slides: any[]): Promise<void> {
+    if (!Array.isArray(slides) || slides.length === 0) return;
+    const ops = slides.map((s) => {
+      const { _id, ...clean } = s as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await HeroSlideModel.bulkWrite(ops, { ordered: false });
   }
 
   public saveHeroSlidesToDisk(slides: any[]): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(HERO_SLIDES_FILE, JSON.stringify(slides, null, 2), 'utf-8');
-      if (mongoService.isConnected()) {
-        mongoService.saveAllHeroSlides(slides).catch((err) => {
-          console.warn('[PersistentStorage] Notice saving hero slides to MongoDB:', err);
-        });
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing heroSlides.json:', err);
-    }
+    this.saveHeroSlides(slides).catch((err) => {
+      console.error('[PersistentStorage] Error saving hero slides to MongoDB:', err);
+    });
   }
 
   public async loadLeadership(): Promise<any[]> {
-    if (mongoService.isConnected()) {
-      try {
-        const mongoLeadership = await mongoService.getLeadership();
-        if (Array.isArray(mongoLeadership) && mongoLeadership.length > 0) {
-          console.log(`[PersistentStorage] Loaded ${mongoLeadership.length} leadership profiles from MongoDB.`);
-          this.saveLeadershipToDisk(mongoLeadership);
-          return mongoLeadership;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice loading leadership from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(LEADERSHIP_FILE)) {
-        const raw = fs.readFileSync(LEADERSHIP_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          if (mongoService.isConnected()) {
-            mongoService.saveAllLeadership(parsed).catch(() => {});
-          }
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading leadership.json:', err);
-    }
-    return [];
+    const docs = await LeadershipProfileModel.find().sort({ displayOrder: 1 }).lean();
+    return docs.map((d) => this.cleanDoc(d));
+  }
+
+  public async saveLeadership(leadership: any[]): Promise<void> {
+    if (!Array.isArray(leadership) || leadership.length === 0) return;
+    const ops = leadership.map((l) => {
+      const { _id, ...clean } = l as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await LeadershipProfileModel.bulkWrite(ops, { ordered: false });
   }
 
   public saveLeadershipToDisk(leadership: any[]): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(LEADERSHIP_FILE, JSON.stringify(leadership, null, 2), 'utf-8');
-      if (mongoService.isConnected()) {
-        mongoService.saveAllLeadership(leadership).catch((err) => {
-          console.warn('[PersistentStorage] Notice saving leadership to MongoDB:', err);
-        });
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing leadership.json:', err);
-    }
+    this.saveLeadership(leadership).catch((err) => {
+      console.error('[PersistentStorage] Error saving leadership to MongoDB:', err);
+    });
   }
 
   public async loadEvents(): Promise<any[]> {
-    if (mongoService.isConnected()) {
-      try {
-        const mongoEvents = await mongoService.getWebsiteEvents();
-        if (Array.isArray(mongoEvents) && mongoEvents.length > 0) {
-          console.log(`[PersistentStorage] Loaded ${mongoEvents.length} website events from MongoDB.`);
-          this.saveEventsToDisk(mongoEvents);
-          return mongoEvents;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice loading website events from MongoDB:', err);
-      }
-    }
-    try {
-      if (fs.existsSync(EVENTS_FILE)) {
-        const raw = fs.readFileSync(EVENTS_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          if (mongoService.isConnected()) {
-            mongoService.saveAllWebsiteEvents(parsed).catch(() => {});
-          }
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading events.json:', err);
-    }
-    return [];
+    const docs = await WebsiteEventModel.find().sort({ displayOrder: 1 }).lean();
+    return docs.map((d) => this.cleanDoc(d));
+  }
+
+  public async saveEvents(events: any[]): Promise<void> {
+    if (!Array.isArray(events) || events.length === 0) return;
+    const ops = events.map((e) => {
+      const { _id, ...clean } = e as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await WebsiteEventModel.bulkWrite(ops, { ordered: false });
   }
 
   public saveEventsToDisk(events: any[]): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(EVENTS_FILE, JSON.stringify(events, null, 2), 'utf-8');
-      if (mongoService.isConnected()) {
-        mongoService.saveAllWebsiteEvents(events).catch((err) => {
-          console.warn('[PersistentStorage] Notice saving website events to MongoDB:', err);
-        });
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing events.json:', err);
-    }
+    this.saveEvents(events).catch((err) => {
+      console.error('[PersistentStorage] Error saving events to MongoDB:', err);
+    });
   }
 
   public async loadWebsiteContent(): Promise<any> {
-    if (mongoService.isConnected()) {
-      try {
-        const mongoContent = await mongoService.getWebsiteContent();
-        if (mongoContent && typeof mongoContent === 'object') {
-          console.log(`[PersistentStorage] Loaded website content from MongoDB.`);
-          this.saveWebsiteContentToDisk(mongoContent);
-          return mongoContent;
-        }
-      } catch (err) {
-        console.warn('[PersistentStorage] Notice loading website content from MongoDB:', err);
-      }
+    const doc = await WebsiteContentModel.findOne({ singleRecord: true }).lean();
+    if (doc) {
+      return this.cleanDoc(doc);
     }
-    try {
-      if (fs.existsSync(WEBSITE_CONTENT_FILE)) {
-        const raw = fs.readFileSync(WEBSITE_CONTENT_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          if (mongoService.isConnected()) {
-            mongoService.saveWebsiteContent(parsed).catch(() => {});
-          }
-          return parsed;
-        }
-      }
-    } catch (err) {
-      console.warn('[PersistentStorage] Notice reading websiteContent.json:', err);
-    }
-    return null;
+    const created = await WebsiteContentModel.create({
+      singleRecord: true,
+      aboutSchool: 'A premier educational institution dedicated to excellence in academics, character, and leadership.',
+      vision: 'To foster visionary leaders grounded in values, curiosity, and global perspective.',
+      mission: 'To empower students through holistic education and rigorous scholarship.',
+    });
+    return this.cleanDoc(created);
+  }
+
+  public async saveWebsiteContent(content: any): Promise<void> {
+    const { _id, ...clean } = content as any;
+    await WebsiteContentModel.findOneAndUpdate(
+      { singleRecord: true },
+      { $set: { ...clean, singleRecord: true } },
+      { upsert: true, returnDocument: 'after' }
+    );
   }
 
   public saveWebsiteContentToDisk(content: any): void {
-    try {
-      this.ensureDirectories();
-      fs.writeFileSync(WEBSITE_CONTENT_FILE, JSON.stringify(content, null, 2), 'utf-8');
-      if (mongoService.isConnected() && content) {
-        mongoService.saveWebsiteContent(content).catch((err) => {
-          console.warn('[PersistentStorage] Notice saving website content to MongoDB:', err);
-        });
-      }
-    } catch (err) {
-      console.error('[PersistentStorage] Error writing websiteContent.json:', err);
-    }
+    this.saveWebsiteContent(content).catch((err) => {
+      console.error('[PersistentStorage] Error saving website content to MongoDB:', err);
+    });
   }
 }
 

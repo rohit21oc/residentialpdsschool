@@ -161,6 +161,15 @@ class MongoService {
     return this.status.connected && !!this.db;
   }
 
+  public async close(): Promise<void> {
+    if (this.client) {
+      await this.client.close();
+      this.client = null;
+      this.db = null;
+      this.status.connected = false;
+    }
+  }
+
   public async getStudents(filter: Record<string, any> = {}): Promise<Student[] | null> {
     if (!this.isConnected() || !this.db) return null;
     try {
