@@ -23,6 +23,7 @@ import {
   X,
   Check,
   CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import { AcademicClass, CertificateType, SchoolSettings, Student, StudentStatus, UserRole } from '../../types';
 import { api } from '../../services/api';
@@ -75,6 +76,9 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     type: CertificateType;
   } | null>(null);
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Quick status dropdown menu per row
   const [activeStatusMenuId, setActiveStatusMenuId] = useState<string | null>(null);
@@ -192,6 +196,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     if (selectedStudentForProfile?.id === updated.id) {
       setSelectedStudentForProfile(updated);
     }
+    setToastMessage({
+      type: 'success',
+      text: `Student record for "${updated.name}" updated successfully.`,
+    });
+    setTimeout(() => setToastMessage(null), 4000);
   };
 
   const handleQuickStatusChange = (studentId: string, newStatus: StudentStatus) => {
@@ -200,11 +209,26 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setActiveStatusMenuId(null);
   };
 
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     if (!studentToDelete) return;
-    api.deleteStudent(studentToDelete.id);
-    setStudents(api.getStudents());
-    setStudentToDelete(null);
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      const studentName = studentToDelete.name;
+      await api.deleteStudentAsync(studentToDelete.id);
+      setStudents(api.getStudents());
+      setToastMessage({
+        type: 'success',
+        text: `Student record for "${studentName}" deleted successfully.`,
+      });
+      setTimeout(() => setToastMessage(null), 4000);
+      setStudentToDelete(null);
+    } catch (err: any) {
+      console.error('[StudentsView] Delete student failed:', err);
+      setDeleteError(err.message || 'Failed to delete student record from server.');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const handleExportCSV = () => {
@@ -367,6 +391,28 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Toast Notification Banner */}
+      {toastMessage && (
+        <div
+          className={`p-3.5 rounded-xl border flex items-center justify-between text-xs font-semibold shadow-xs animate-in fade-in duration-200 ${
+            toastMessage.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-rose-50 border-rose-200 text-rose-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className={`w-4 h-4 ${toastMessage.type === 'success' ? 'text-emerald-600' : 'text-rose-600'}`} />
+            <span>{toastMessage.text}</span>
+          </div>
+          <button
+            onClick={() => setToastMessage(null)}
+            className="text-slate-400 hover:text-slate-600 p-0.5 rounded"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* 1. Dashboard Metrics Summary Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -839,7 +885,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </div>
               <div>
                 <h3 className="text-base font-bold text-slate-900">Delete Student Record?</h3>
-                <p className="text-xs text-slate-500">This action will remove all student data permanently.</p>
+                <p className="text-xs text-slate-500">This action will remove all student data permanently from MongoDB.</p>
               </div>
             </div>
 
@@ -849,20 +895,38 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               <div>Class & Section: <strong className="text-slate-900">{studentToDelete.className}-{studentToDelete.section}</strong></div>
             </div>
 
+            {deleteError && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800">
+                <strong>Error:</strong> {deleteError}
+              </div>
+            )}
+
             <div className="flex items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
-                onClick={() => setStudentToDelete(null)}
-                className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                disabled={isDeleting}
+                onClick={() => {
+                  setStudentToDelete(null);
+                  setDeleteError(null);
+                }}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={isDeleting}
                 onClick={handleDeleteConfirm}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors"
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors disabled:opacity-50 flex items-center gap-1.5"
               >
-                Confirm Delete
+                {isDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <span>Confirm Delete</span>
+                )}
               </button>
             </div>
           </div>

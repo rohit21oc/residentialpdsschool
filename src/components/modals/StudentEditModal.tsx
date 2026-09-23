@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, CheckCircle2, AlertCircle, ShieldAlert, FileText, Lock } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle, ShieldAlert, FileText, Lock, Loader2 } from 'lucide-react';
 import { AcademicClass, Student, AttachedDocument, StudentStatus } from '../../types';
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
@@ -23,6 +23,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
   const [formData, setFormData] = useState<Partial<Student>>({});
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (student) {
@@ -97,6 +98,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
     }
 
     try {
+      setIsSubmitting(true);
       const currentClass = classes.find((c) => c.id === targetClassId);
 
       const photoToSave = formData.photo || student.photo;
@@ -105,7 +107,9 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
         ? formData.documents
         : (student.documents || []);
 
-      const updated = await api.updateStudentAsync(student.id, {
+      const targetStudentId = student.id || (student as any)._id || student.admissionNumber;
+
+      const updated = await api.updateStudentAsync(targetStudentId, {
         ...formData,
         photo: photoToSave,
         photoFileKey: photoFileKeyToSave,
@@ -119,7 +123,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
       if (formData.photoFileKey && formData.photoFileKey !== student.photoFileKey) {
         await fileUploadService.confirmFileAssociation(formData.photoFileKey, {
           type: 'STUDENT_PHOTO',
-          id: student.id,
+          id: targetStudentId,
         });
       }
 
@@ -129,7 +133,10 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
         onClose();
       }, 500);
     } catch (err: any) {
-      setValidationError(err.message || 'Failed to update student record.');
+      console.error('[StudentEditModal] Update error:', err);
+      setValidationError(err.message || 'Failed to update student record on server.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -600,17 +607,28 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 shrink-0">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
-              className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-6 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-colors"
+              disabled={isSubmitting}
+              className="px-6 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 active:bg-blue-900 text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
-              <CheckCircle2 className="w-4 h-4" />
-              Save Student Changes
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Saving Changes...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Save Student Changes</span>
+                </>
+              )}
             </button>
           </div>
         </form>

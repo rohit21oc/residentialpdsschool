@@ -1,4 +1,4 @@
-import { MongoClient, Db, Collection, Binary } from 'mongodb';
+import { MongoClient, Db, Collection, Binary, ObjectId } from 'mongodb';
 import { Student, UserWithAuth, R2FileMetadata, SchoolSettings, StudyMaterial } from '../../src/types/index.ts';
 
 export interface MongoConnectionStatus {
@@ -189,8 +189,12 @@ class MongoService {
     if (!this.isConnected() || !this.db) return null;
     try {
       const collection = this.db.collection<Student>('students');
+      const conditions: any[] = [{ id }, { admissionNumber: id }];
+      if (ObjectId.isValid(id) && id.length === 24) {
+        conditions.push({ _id: new ObjectId(id) });
+      }
       const doc = await collection.findOne({
-        $or: [{ id }, { admissionNumber: id }]
+        $or: conditions
       } as any);
       if (doc) {
         const { _id, ...clean } = doc as any;
@@ -229,6 +233,9 @@ class MongoService {
       if (res.matchedCount === 0) {
         res = await collection.updateOne({ admissionNumber: id }, { $set: cleanUpdates });
       }
+      if (res.matchedCount === 0 && ObjectId.isValid(id) && id.length === 24) {
+        res = await collection.updateOne({ _id: new ObjectId(id) }, { $set: cleanUpdates });
+      }
       if (res.matchedCount === 0) {
         await collection.updateOne({ id }, { $set: { ...cleanUpdates, id } }, { upsert: true });
       }
@@ -243,7 +250,11 @@ class MongoService {
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection('students');
-      const res = await collection.deleteOne({ $or: [{ id }, { admissionNumber: id }] } as any);
+      const conditions: any[] = [{ id }, { admissionNumber: id }];
+      if (ObjectId.isValid(id) && id.length === 24) {
+        conditions.push({ _id: new ObjectId(id) });
+      }
+      const res = await collection.deleteOne({ $or: conditions } as any);
       return res.deletedCount > 0;
     } catch (err) {
       console.warn('[MongoDB] Error deleting student:', err);

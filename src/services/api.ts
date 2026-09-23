@@ -2127,11 +2127,13 @@ class SchoolApiService {
       this.persist();
 
       // Async sync with server
-      fetch(getApiUrl(`/api/students/${id}`), {
+      fetch(getApiUrl(`/api/students/${encodeURIComponent(id)}`), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(merged),
-      }).catch(() => {});
+      }).catch((err) => {
+        console.warn('[API] updateStudent background sync error:', err);
+      });
 
       return this.cache.students[idx];
     }
@@ -2141,29 +2143,35 @@ class SchoolApiService {
   async updateStudentAsync(id: string, updates: Partial<Student>): Promise<Student> {
     const local = this.updateStudent(id, updates);
     try {
-      const res = await fetch(getApiUrl(`/api/students/${id}`), {
+      const res = await fetch(getApiUrl(`/api/students/${encodeURIComponent(id)}`), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(local),
       });
+
       if (res.ok) {
         const serverUpdated: Student = await res.json();
-        const idx = this.cache.students.findIndex((s) => s.id === id);
+        const idx = this.cache.students.findIndex((s) => s.id === id || s.id === serverUpdated.id);
         if (idx !== -1) {
           this.cache.students[idx] = { ...this.cache.students[idx], ...serverUpdated };
         }
         this.persist();
         return serverUpdated;
+      } else {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || `Server update failed with HTTP ${res.status}`);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.warn('[API] Server sync error during student update:', err);
+      throw err;
     }
-    return local;
   }
 
   async fetchStudentDirect(id: string): Promise<Student | null> {
     try {
-      const res = await fetch(getApiUrl(`/api/students/${id}`));
+      const res = await fetch(getApiUrl(`/api/students/${encodeURIComponent(id)}`), {
+        headers: getAuthHeaders(),
+      });
       if (res.ok) {
         const serverStudent: Student = await res.json();
         const idx = this.cache.students.findIndex((s) => s.id === serverStudent.id);
@@ -2202,6 +2210,13 @@ class SchoolApiService {
 
     const updatedHistory = [newActivity, ...(student.activityHistory || [])];
 
+    // Background sync status to server
+    fetch(getApiUrl(`/api/students/${encodeURIComponent(student.id)}/status`), {
+      method: 'PATCH',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ status }),
+    }).catch(() => {});
+
     return this.updateStudent(id, {
       status,
       activityHistory: updatedHistory,
@@ -2209,19 +2224,45 @@ class SchoolApiService {
   }
 
   deleteStudent(id: string): boolean {
-    const target = this.cache.students.find((s) => s.id === id);
+    const target = this.cache.students.find((s) => s.id === id || (s as any)._id === id || s.admissionNumber === id);
     if (target) {
-      this.cache.students = this.cache.students.filter((s) => s.id !== id);
-      this.addAudit('STUDENT_DELETED', 'Student', id, `Deleted student ${target.name}`);
+      const targetId = target.id;
+      this.cache.students = this.cache.students.filter((s) => s.id !== targetId && s.admissionNumber !== target.admissionNumber);
+      this.addAudit('STUDENT_DELETED', 'Student', targetId, `Deleted student ${target.name}`);
       this.persist();
 
-      fetch(getApiUrl(`/api/students/${id}`), {
+      fetch(getApiUrl(`/api/students/${encodeURIComponent(targetId)}`), {
         method: 'DELETE',
-      }).catch(() => {});
+        headers: getAuthHeaders(),
+      }).catch((err) => {
+        console.warn('[API] deleteStudent background sync error:', err);
+      });
 
       return true;
     }
     return false;
+  }
+
+  async deleteStudentAsync(id: string): Promise<boolean> {
+    const target = this.cache.students.find((s) => s.id === id || (s as any)._id === id || s.admissionNumber === id);
+    const targetId = target ? target.id : id;
+
+    const res = await fetch(getApiUrl(`/api/students/${encodeURIComponent(targetId)}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.error || `Server failed to delete student with HTTP ${res.status}`);
+    }
+
+    if (target) {
+      this.cache.students = this.cache.students.filter((s) => s.id !== target.id && s.admissionNumber !== target.admissionNumber);
+      this.addAudit('STUDENT_DELETED', 'Student', target.id, `Deleted student ${target.name}`);
+      this.persist();
+    }
+    return true;
   }
 
   promoteStudent(
