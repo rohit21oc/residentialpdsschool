@@ -21,6 +21,10 @@ export async function exportIdCardToPdf(
       backgroundColor: null,
       logging: false,
       onclone: (clonedDoc) => {
+        const zoomWrapper = clonedDoc.getElementById('printable-card-zoom-wrapper');
+        if (zoomWrapper) {
+          zoomWrapper.style.transform = 'none';
+        }
         const clonedElement = clonedDoc.getElementById(elementId);
         if (clonedElement) {
           clonedElement.style.backgroundColor = 'transparent';
@@ -28,6 +32,10 @@ export async function exportIdCardToPdf(
           clonedElement.style.boxShadow = 'none';
           clonedElement.style.padding = '0px';
           clonedElement.style.margin = '0px';
+          clonedElement.style.width = 'max-content';
+          clonedElement.style.maxWidth = 'none';
+          clonedElement.style.overflow = 'visible';
+          clonedElement.style.transform = 'none';
         }
       },
     });
@@ -91,6 +99,7 @@ export async function exportMultipleCardsToPdf(
             clonedElement.style.boxShadow = 'none';
             clonedElement.style.padding = '0px';
             clonedElement.style.margin = '0px';
+            clonedElement.style.transform = 'none';
           }
         },
       });

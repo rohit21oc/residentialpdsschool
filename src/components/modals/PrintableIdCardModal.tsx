@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Download,
   Printer,
@@ -8,12 +8,15 @@ import {
   ChevronRight,
   Layers,
   CheckCircle2,
-  AlertCircle,
   Loader2,
-  Eye,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  Maximize2,
 } from 'lucide-react';
 import { SchoolSettings, Student, TeacherStaff } from '../../types';
 import { StudentIdCard } from '../common/StudentIdCard';
+import { TeacherIdCard } from '../common/TeacherIdCard';
 import { exportIdCardToPdf, exportMultipleCardsToPdf } from '../../utils/idCardPdfExporter';
 
 interface PrintableIdCardModalProps {
@@ -41,6 +44,34 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [pdfProgress, setPdfProgress] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<number>(1);
+
+  // Prevent background scroll and manage print isolation
+  useEffect(() => {
+    if (isOpen) {
+      document.body.classList.add('id-card-modal-active');
+      const originalOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+      return () => {
+        document.body.classList.remove('id-card-modal-active');
+        document.body.style.overflow = originalOverflow;
+      };
+    }
+  }, [isOpen]);
+
+  // Adjust default zoom on mobile / narrow screens
+  useEffect(() => {
+    if (isOpen && typeof window !== 'undefined') {
+      const width = window.innerWidth;
+      if (width < 640) {
+        setZoom(activeSide === 'both' ? 0.48 : 0.85);
+      } else if (width < 1024) {
+        setZoom(activeSide === 'both' ? 0.75 : 1);
+      } else {
+        setZoom(1);
+      }
+    }
+  }, [isOpen, activeSide]);
 
   if (!isOpen) return null;
 
@@ -57,6 +88,31 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
     window.print();
   };
 
+  const handleZoomIn = () => {
+    setZoom((prev) => Math.min(1.5, +(prev + 0.1).toFixed(2)));
+  };
+
+  const handleZoomOut = () => {
+    setZoom((prev) => Math.max(0.4, +(prev - 0.1).toFixed(2)));
+  };
+
+  const handleZoomReset = () => {
+    setZoom(1);
+  };
+
+  const handleZoomFit = () => {
+    if (typeof window !== 'undefined') {
+      const width = window.innerWidth;
+      if (width < 640) {
+        setZoom(activeSide === 'both' ? 0.48 : 0.85);
+      } else if (width < 1024) {
+        setZoom(activeSide === 'both' ? 0.75 : 1);
+      } else {
+        setZoom(1);
+      }
+    }
+  };
+
   const handleDownloadSinglePdf = async () => {
     if (!currentTarget) return;
     setIsGeneratingPdf(true);
@@ -64,7 +120,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
 
     const adm = isStudent ? (currentStudent?.admissionNumber || 'ADM') : (staff?.employeeId || 'EMP');
     const name = currentTarget.name.replace(/\s+/g, '_');
-    const filename = `StudentID_${adm}_${name}.pdf`;
+    const filename = isStudent ? `StudentID_${adm}_${name}.pdf` : `Staff_ID_${adm}_${name}.pdf`;
 
     const success = await exportIdCardToPdf('printable-id-card-view', filename);
     setIsGeneratingPdf(false);
@@ -83,7 +139,6 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
     setIsGeneratingPdf(true);
     setPdfProgress(`0 / ${studentList.length}`);
 
-    // If currently viewing all, use their rendered IDs
     const ids = studentList.map((_, i) => `bulk-card-${i}`);
     
     // Ensure all cards are visible in DOM during bulk capture
@@ -111,47 +166,67 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto print:p-0 print:bg-white print:static print:overflow-visible">
-      {/* Container Dialog */}
-      <div className="bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-800 w-full max-w-4xl my-4 overflow-hidden flex flex-col print:border-none print:shadow-none print:max-w-none print:w-full print:m-0 print:bg-white print:text-black">
-        {/* Top Control Bar */}
-        <div className="px-6 py-4 bg-slate-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 print:hidden">
-          <div className="flex items-center gap-3">
-            {onBackToProfile && (
+    <div className="id-card-modal-root fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-0 sm:p-3 md:p-6 overflow-hidden print:p-0 print:bg-white print:static print:overflow-visible">
+      {/* Container Dialog - Strictly bounded height to ensure top toolbar never gets pushed off-screen */}
+      <div className="bg-slate-900 text-white w-full h-[100dvh] sm:h-[94vh] sm:max-h-[94vh] max-w-6xl rounded-none sm:rounded-2xl shadow-2xl border-0 sm:border border-slate-800 flex flex-col overflow-hidden print:border-none print:shadow-none print:max-w-none print:w-full print:h-auto print:m-0 print:bg-white print:text-black">
+        
+        {/* ========================================================================= */}
+        {/* FIXED / STICKY PREVIEW TOOLBAR (Top) */}
+        {/* ========================================================================= */}
+
+        {/* 1. Desktop & Tablet Toolbar (>= 640px) */}
+        <div className="hidden sm:flex items-center justify-between px-4 sm:px-6 py-3.5 bg-slate-950 border-b border-slate-800 shrink-0 sticky top-0 z-30 print:hidden gap-3">
+          {/* Left: Back / Title */}
+          <div className="flex items-center gap-3 min-w-0">
+            {onBackToProfile ? (
               <button
+                type="button"
                 onClick={onBackToProfile}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center gap-1.5"
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors border border-slate-700"
                 title="Return to Student Profile"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 <span>Profile</span>
               </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors border border-slate-700"
+                title="Close ID Card Preview"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                <span>Back</span>
+              </button>
             )}
 
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-blue-400" />
-              <div>
-                <h3 className="text-sm font-bold text-white leading-tight">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck className="w-5 h-5 text-blue-400 shrink-0" />
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-white leading-tight truncate">
                   {isBulk
                     ? `Bulk Student ID Cards (${studentList.length} Selected)`
                     : isStudent
                     ? `Student ID Card: ${currentTarget?.name}`
-                    : `Faculty ID Card: ${staff?.name}`}
+                    : `Staff / Faculty ID Card: ${staff?.name} (${staff?.employeeId})`}
                 </h3>
-                <p className="text-[11px] text-slate-400">
-                  CR80 High-HD Standard • Dynamic QR Code & School Directives
+                <p className="text-[11px] text-slate-400 truncate">
+                  {isStudent
+                    ? 'CR80 High-HD Standard • Dynamic QR Code & School Directives'
+                    : 'CR80 Standard • Official Faculty Identity & Verification'}
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Right Controls: View Side, Zoom, Print, Download, Close */}
+          <div className="flex items-center gap-2 shrink-0">
             {/* View Side Selector */}
-            <div className="flex rounded-lg bg-slate-800 p-0.5 text-xs font-semibold">
+            <div className="flex rounded-lg bg-slate-800 p-0.5 text-xs font-semibold border border-slate-700">
               <button
                 type="button"
                 onClick={() => setActiveSide('both')}
-                className={`px-3 py-1.5 rounded-md transition-colors ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-md transition-colors ${
                   activeSide === 'both' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -160,7 +235,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveSide('front')}
-                className={`px-3 py-1.5 rounded-md transition-colors ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-md transition-colors ${
                   activeSide === 'front' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -169,7 +244,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveSide('back')}
-                className={`px-3 py-1.5 rounded-md transition-colors ${
+                className={`px-2.5 sm:px-3 py-1.5 rounded-md transition-colors ${
                   activeSide === 'back' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -177,10 +252,49 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
               </button>
             </div>
 
-            {/* Print button */}
+            {/* Zoom Controls */}
+            <div className="flex items-center rounded-lg bg-slate-800 p-0.5 text-xs border border-slate-700">
+              <button
+                type="button"
+                onClick={handleZoomOut}
+                disabled={zoom <= 0.4}
+                className="p-1.5 rounded text-slate-400 hover:text-white disabled:opacity-30 transition-colors"
+                title="Zoom Out"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleZoomReset}
+                className="px-1.5 py-1 text-[11px] font-mono font-bold text-slate-300 hover:text-white"
+                title="Reset to 100%"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={handleZoomIn}
+                disabled={zoom >= 1.5}
+                className="p-1.5 rounded text-slate-400 hover:text-white disabled:opacity-30 transition-colors"
+                title="Zoom In"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleZoomFit}
+                className="p-1.5 rounded text-slate-400 hover:text-amber-300 transition-colors border-l border-slate-700 ml-0.5"
+                title="Fit to Screen"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Print Button */}
             <button
+              type="button"
               onClick={handlePrint}
-              className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs flex items-center gap-1.5 border border-slate-700 transition-colors"
+              className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs flex items-center gap-1.5 border border-slate-700 transition-colors shadow-xs"
               title="Print directly to physical card printer"
             >
               <Printer className="w-4 h-4 text-blue-400" />
@@ -190,6 +304,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
             {/* Download PDF button */}
             {isBulk ? (
               <button
+                type="button"
                 onClick={handleDownloadAllPdf}
                 disabled={isGeneratingPdf}
                 className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-xs transition-colors"
@@ -209,6 +324,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
               </button>
             ) : (
               <button
+                type="button"
                 onClick={handleDownloadSinglePdf}
                 disabled={isGeneratingPdf}
                 className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-xs transition-colors"
@@ -228,26 +344,167 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
               </button>
             )}
 
+            {/* Close (X) button */}
             <button
+              type="button"
               onClick={onClose}
-              className="text-slate-400 hover:text-white p-1 rounded-md transition-colors ml-1"
+              className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors ml-1"
+              title="Close Preview"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
+        {/* 2. Mobile Responsive Toolbar (< 640px) */}
+        <div className="flex sm:hidden flex-col bg-slate-950 border-b border-slate-800 shrink-0 sticky top-0 z-30 print:hidden">
+          {/* Mobile Top Row: Identity & Close/Back */}
+          <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-900">
+            <div className="flex items-center gap-2 min-w-0">
+              {onBackToProfile ? (
+                <button
+                  type="button"
+                  onClick={onBackToProfile}
+                  className="px-2 py-1 rounded-md bg-slate-800 text-slate-300 text-xs font-semibold flex items-center gap-1 shrink-0"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Profile</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-2 py-1 rounded-md bg-slate-800 text-slate-300 text-xs font-semibold flex items-center gap-1 shrink-0"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Back</span>
+                </button>
+              )}
+
+              <div className="min-w-0 flex items-center gap-1.5">
+                <span className="font-bold text-xs text-white truncate max-w-[130px]">
+                  {currentTarget?.name}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-blue-950 border border-blue-800 text-[10px] text-blue-300 font-mono font-bold shrink-0">
+                  {staff?.employeeId || currentStudent?.admissionNumber || 'ID'}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+              title="Close"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Mobile Bottom Row: View Side Switcher, Zoom, Print, Download */}
+          <div className="flex items-center justify-between px-3 py-2 gap-2 bg-slate-950/90">
+            {/* View Side Selector */}
+            <div className="flex rounded-md bg-slate-800 p-0.5 text-[11px] font-semibold border border-slate-700">
+              <button
+                type="button"
+                onClick={() => setActiveSide('both')}
+                className={`px-2 py-1 rounded transition-colors ${
+                  activeSide === 'both' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-400'
+                }`}
+              >
+                Both
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSide('front')}
+                className={`px-2 py-1 rounded transition-colors ${
+                  activeSide === 'front' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-400'
+                }`}
+              >
+                Front
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSide('back')}
+                className={`px-2 py-1 rounded transition-colors ${
+                  activeSide === 'back' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-400'
+                }`}
+              >
+                Back
+              </button>
+            </div>
+
+            {/* Mobile Zoom */}
+            <div className="flex items-center rounded-md bg-slate-800 p-0.5 text-xs border border-slate-700">
+              <button
+                type="button"
+                onClick={handleZoomOut}
+                disabled={zoom <= 0.4}
+                className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30"
+                title="Zoom Out"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleZoomFit}
+                className="px-1 text-[10px] font-mono text-slate-300 font-bold"
+                title="Auto Fit"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={handleZoomIn}
+                disabled={zoom >= 1.5}
+                className="p-1 rounded text-slate-400 hover:text-white disabled:opacity-30"
+                title="Zoom In"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Mobile Actions: Print & Download */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700 hover:bg-slate-700 text-slate-200 font-semibold text-xs flex items-center gap-1 transition-colors"
+                title="Print Card"
+              >
+                <Printer className="w-3.5 h-3.5 text-blue-400" />
+                <span>Print</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={isBulk ? handleDownloadAllPdf : handleDownloadSinglePdf}
+                disabled={isGeneratingPdf}
+                className="px-2.5 py-1 rounded-md bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1 shadow-xs transition-colors"
+                title="Download PDF"
+              >
+                {isGeneratingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>PDF</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
         {/* Feedback Banner if any */}
         {feedback && (
-          <div className="px-6 py-2 bg-blue-950 border-b border-blue-800 text-xs text-blue-200 flex items-center gap-2 print:hidden">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <span>{feedback}</span>
+          <div className="px-4 sm:px-6 py-2 bg-blue-950 border-b border-blue-800 text-xs text-blue-200 flex items-center gap-2 print:hidden shrink-0">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="truncate">{feedback}</span>
           </div>
         )}
 
         {/* Bulk Pager or Grid Switcher if multiple students */}
         {isBulk && (
-          <div className="px-6 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs print:hidden">
+          <div className="px-4 sm:px-6 py-2 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs print:hidden shrink-0">
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -259,7 +516,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
-                <span>{isBulkViewAll ? 'View Single Card' : 'View All Selected Cards Grid'}</span>
+                <span>{isBulkViewAll ? 'View Single Card' : 'View All Grid'}</span>
               </button>
             </div>
 
@@ -270,6 +527,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                 </span>
                 <div className="flex items-center gap-1">
                   <button
+                    type="button"
                     onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
                     disabled={currentIndex === 0}
                     className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30"
@@ -277,6 +535,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                     <ChevronLeft className="w-4 h-4" />
                   </button>
                   <button
+                    type="button"
                     onClick={() => setCurrentIndex((prev) => Math.min(studentList.length - 1, prev + 1))}
                     disabled={currentIndex === studentList.length - 1}
                     className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30"
@@ -289,55 +548,87 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
           </div>
         )}
 
-        {/* Card Stage / Canvas Area */}
-        <div className="p-6 sm:p-10 bg-slate-950 flex flex-col items-center justify-center min-h-[560px] overflow-y-auto print:bg-white print:p-0 print:min-h-0">
-          {isBulk && isBulkViewAll ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-5xl justify-items-center print:block print:w-full">
-              {studentList.map((stu, idx) => (
+        {/* ========================================================================= */}
+        {/* CARD STAGE / CANVAS AREA: Centered with 2D Smooth Scroll & Safe Spacing */}
+        {/* ========================================================================= */}
+        <div className="flex-1 min-h-0 overflow-x-auto overflow-y-auto bg-slate-950/95 flex touch-pan-x touch-pan-y relative print:bg-white print:p-0 print:min-h-0 print:overflow-visible">
+          {/* Centering wrapper with margin: auto to prevent negative-coordinate clipping */}
+          <div className="m-auto flex flex-col items-center justify-center py-6 px-4 shrink-0 min-w-min">
+            {isBulk && isBulkViewAll ? (
+              <div
+                id="bulk-cards-print-stage"
+                className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-5xl justify-items-center print:block print:w-full"
+              >
+                {studentList.map((stu, idx) => (
+                  <div
+                    key={stu.id}
+                    id={`bulk-card-${idx}`}
+                    className="flex flex-col items-center gap-2 p-3 sm:p-4 bg-slate-900/60 rounded-2xl border border-slate-800 print:border-none print:p-0 print:break-after-page"
+                  >
+                    <span className="text-[11px] font-bold text-slate-400 print:hidden">
+                      #{idx + 1} • {stu.name} ({stu.className}-{stu.section})
+                    </span>
+                    <StudentIdCard
+                      student={stu}
+                      settings={settings}
+                      side={activeSide}
+                      idPrefix={`bulk-card-${idx}`}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div
+                id="printable-card-zoom-wrapper"
+                style={{
+                  transform: `scale(${zoom})`,
+                  transformOrigin: 'center center',
+                  transition: 'transform 0.15s ease-out',
+                }}
+                className="flex items-center justify-center shrink-0"
+              >
                 <div
-                  key={stu.id}
-                  id={`bulk-card-${idx}`}
-                  className="flex flex-col items-center gap-2 p-4 bg-slate-900/60 rounded-2xl border border-slate-800 print:border-none print:p-0 print:break-after-page"
+                  id="printable-id-card-view"
+                  className="p-3 sm:p-5 bg-slate-900/40 rounded-3xl border border-slate-800/80 shadow-2xl flex items-center justify-center shrink-0 print:bg-white print:p-0 print:border-none print:shadow-none"
                 >
-                  <span className="text-[11px] font-bold text-slate-400 print:hidden">
-                    #{idx + 1} • {stu.name} ({stu.className}-{stu.section})
-                  </span>
-                  <StudentIdCard
-                    student={stu}
-                    settings={settings}
-                    side={activeSide}
-                    idPrefix={`bulk-card-${idx}`}
-                  />
+                  {staff && !currentStudent ? (
+                    <TeacherIdCard
+                      staff={staff}
+                      settings={settings}
+                      side={activeSide}
+                      idPrefix="active-card"
+                    />
+                  ) : (
+                    <StudentIdCard
+                      student={currentStudent}
+                      staff={staff}
+                      settings={settings}
+                      side={activeSide}
+                      idPrefix="active-card"
+                    />
+                  )}
                 </div>
-              ))}
-            </div>
-          ) : (
-            <div
-              id="printable-id-card-view"
-              className="p-4 bg-slate-900/40 rounded-3xl border border-slate-800/80 shadow-2xl print:bg-white print:p-0 print:border-none print:shadow-none"
-            >
-              <StudentIdCard
-                student={currentStudent}
-                staff={staff}
-                settings={settings}
-                side={activeSide}
-                idPrefix="active-card"
-              />
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Footer info bar */}
-        <div className="px-6 py-3 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between text-[11px] text-slate-400 print:hidden">
+        {/* ========================================================================= */}
+        {/* FOOTER INFO BAR (Fixed at bottom) */}
+        {/* ========================================================================= */}
+        <div className="shrink-0 px-4 sm:px-6 py-2.5 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between text-[11px] text-slate-400 print:hidden">
           <div className="flex items-center gap-2">
-            <span>Dimensions: 54mm × 85.6mm (CR80 PVC / Lamination Standard)</span>
-            <span>•</span>
-            <span>Resolution: 300 DPI High-Definition</span>
+            <span>Dimensions: 54mm × 85.6mm (CR80 Standard)</span>
+            <span className="hidden sm:inline">•</span>
+            <span className="hidden sm:inline">300 DPI High-Definition</span>
           </div>
-          <div>
-            <span>School Code: <strong className="text-slate-200">{settings.schoolCode}</strong></span>
+          <div className="flex items-center gap-2">
+            <span>School Code: <strong className="text-slate-200">{settings.schoolCode || 'PDS-SHR-6405'}</strong></span>
+            <span>•</span>
+            <span>Affiliation: <strong className="text-amber-400">{settings.affiliationCode || settings.affiliationNumber || '10030206405'}</strong></span>
           </div>
         </div>
+
       </div>
     </div>
   );

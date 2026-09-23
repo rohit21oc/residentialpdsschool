@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Download, Printer, X, GraduationCap } from 'lucide-react';
 import { SchoolSettings, Student } from '../../types';
 import { api } from '../../services/api';
@@ -18,6 +18,15 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
   onClose,
   settings,
 }) => {
+  useEffect(() => {
+    if (isOpen) {
+      document.body.classList.add('report-card-modal-active');
+      return () => {
+        document.body.classList.remove('report-card-modal-active');
+      };
+    }
+  }, [isOpen]);
+
   if (!isOpen || !student) return null;
 
   const marks = api.getExamMarks('ex-1').filter((m) => m.studentId === student.id);
@@ -32,7 +41,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto print:p-0 print:bg-white print:static">
+    <div className="report-card-modal-root fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto print:p-0 print:bg-white print:static">
       <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-3xl my-6 overflow-hidden flex flex-col print:border-none print:shadow-none print:max-w-none print:w-full print:m-0">
         {/* Modal Controls (Hidden in Print) */}
         <div className="px-6 py-3 bg-slate-900 text-white flex items-center justify-between print:hidden">
@@ -54,9 +63,10 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
         </div>
 
         {/* Printable Report Card Sheet */}
-        <div className="p-8 font-serif text-slate-900 bg-white">
-          {/* School Header */}
-          <div className="text-center border-b-2 border-slate-900 pb-4 mb-4">
+        <div className="overflow-x-auto p-4 sm:p-8 font-serif text-slate-900 bg-white">
+          <div className="min-w-[620px] print:min-w-0">
+            {/* School Header */}
+            <div className="text-center border-b-2 border-slate-900 pb-4 mb-4">
             <div className="flex items-center justify-center gap-4 mb-2">
               {getSchoolLogoSrc(settings.schoolLogo) ? (
                 <img
@@ -213,12 +223,21 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
               <span className="font-semibold block mt-2 text-slate-700">Parent / Guardian</span>
             </div>
             <div>
-              <div className="h-10 border-b border-dashed border-slate-500 mx-8"></div>
+              <div className="h-10 border-b border-dashed border-slate-500 mx-8 flex items-center justify-center">
+                {settings.principalSignature ? (
+                  <img
+                    src={fileUploadService.getFileUrl(settings.principalSignature)}
+                    alt="Principal Signature"
+                    className="max-h-9 max-w-[120px] object-contain"
+                  />
+                ) : null}
+              </div>
               <span className="font-bold block mt-2 text-slate-900">{settings.principalName}</span>
               <span className="text-[10px] text-slate-500 block">Principal</span>
             </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

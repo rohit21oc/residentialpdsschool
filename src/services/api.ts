@@ -1270,6 +1270,12 @@ class SchoolApiService {
     if (updated.schoolLogo && !updated.logoFileKey && !updated.schoolLogo.startsWith('http') && !updated.schoolLogo.startsWith('blob:')) {
       updated.logoFileKey = updated.schoolLogo;
     }
+    if (updated.principalSignatureFileKey && !updated.principalSignature) {
+      updated.principalSignature = updated.principalSignatureFileKey;
+    }
+    if (updated.principalSignature && !updated.principalSignatureFileKey && !updated.principalSignature.startsWith('http') && !updated.principalSignature.startsWith('blob:')) {
+      updated.principalSignatureFileKey = updated.principalSignature;
+    }
     this.cache.settings = updated;
     this.addAudit('SETTINGS_UPDATED', 'SchoolSettings', 'config', 'Updated school configuration');
     this.persist();
@@ -1303,6 +1309,12 @@ class SchoolApiService {
     }
     if (updated.schoolLogo && !updated.logoFileKey && !updated.schoolLogo.startsWith('http') && !updated.schoolLogo.startsWith('blob:')) {
       updated.logoFileKey = updated.schoolLogo;
+    }
+    if (updated.principalSignatureFileKey && !updated.principalSignature) {
+      updated.principalSignature = updated.principalSignatureFileKey;
+    }
+    if (updated.principalSignature && !updated.principalSignatureFileKey && !updated.principalSignature.startsWith('http') && !updated.principalSignature.startsWith('blob:')) {
+      updated.principalSignatureFileKey = updated.principalSignature;
     }
     this.cache.settings = updated;
     this.addAudit('SETTINGS_UPDATED', 'SchoolSettings', 'config', 'Updated school configuration');

@@ -84,6 +84,8 @@ export interface SchoolSettings {
   helplineNumber?: string;
   schoolLogo: string;
   logoFileKey?: string;
+  principalSignature?: string;
+  principalSignatureFileKey?: string;
   schoolAddress: string;
   additionalAddress?: string;
   principalName: string;
@@ -815,7 +817,8 @@ export type StorageFolder =
   | 'public-website/general'
   | 'school/hero'
   | 'school/gallery'
-  | 'school/leadership';
+  | 'school/leadership'
+  | 'school/signatures';
 
 export interface R2FileMetadata {
   fileKey: string;
@@ -827,7 +830,7 @@ export interface R2FileMetadata {
   folder: string;
   isTemporary?: boolean;
   associatedEntity?: {
-    type: 'STUDENT' | 'STAFF' | 'SCHOOL_LOGO' | 'STUDENT_DOC' | 'STUDY_MATERIAL' | 'HOMEWORK';
+    type: 'STUDENT' | 'STAFF' | 'SCHOOL_LOGO' | 'PRINCIPAL_SIGNATURE' | 'STUDENT_DOC' | 'STUDY_MATERIAL' | 'HOMEWORK';
     id: string;
   };
 }

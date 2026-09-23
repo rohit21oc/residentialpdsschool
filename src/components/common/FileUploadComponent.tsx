@@ -19,6 +19,7 @@ export type UploadVariant =
   | 'staff-photo'
   | 'teacher-photo'
   | 'school-logo'
+  | 'principal-signature'
   | 'student-document'
   | 'staff-document'
   | 'study-material'
@@ -54,7 +55,8 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
     uploadType === 'student-photo' ||
     uploadType === 'staff-photo' ||
     uploadType === 'teacher-photo' ||
-    uploadType === 'school-logo';
+    uploadType === 'school-logo' ||
+    uploadType === 'principal-signature';
 
   const defaultAccept = isPhotoOrLogo
     ? 'image/jpeg,image/png,image/webp,image/jpg,.jpg,.jpeg,.png,.webp,image/*'
@@ -71,6 +73,8 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
       case 'teacher-photo':
         return 'teachers/photos';
       case 'school-logo':
+        return 'school-logo';
+      case 'principal-signature':
         return 'school-logo';
       case 'student-document':
         return 'students/documents';
@@ -238,7 +242,11 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
             onDragLeave={() => setIsDragOver(false)}
             onDrop={onDrop}
             className={`relative group flex flex-col items-center justify-center cursor-pointer transition-all border-2 border-dashed rounded-xl overflow-hidden ${
-              uploadType === 'school-logo' ? 'w-28 h-28' : 'w-24 h-28'
+              uploadType === 'school-logo'
+                ? 'w-28 h-28'
+                : uploadType === 'principal-signature'
+                ? 'w-36 h-20'
+                : 'w-24 h-28'
             } ${
               isDragOver
                 ? 'border-blue-600 bg-blue-50/60'
@@ -255,14 +263,20 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
                 <img
                   src={previewSrc}
                   alt="Upload Preview"
-                  className={`w-full h-full ${uploadType === 'school-logo' ? 'object-contain p-0 bg-white' : 'object-cover'}`}
+                  className={`w-full h-full ${
+                    uploadType === 'school-logo' || uploadType === 'principal-signature'
+                      ? 'object-contain p-1 bg-white'
+                      : 'object-cover'
+                  }`}
                   referrerPolicy="no-referrer"
                   onError={uploadType === 'school-logo' ? handleLogoError : undefined}
                 />
               ) : (
                 <div className="p-2 text-center text-slate-400 group-hover:text-blue-600">
                   <ImageIcon className="w-6 h-6 mx-auto mb-1 text-slate-400" />
-                  <span className="text-[10px] block font-medium">Choose Photo</span>
+                  <span className="text-[10px] block font-medium">
+                    {uploadType === 'principal-signature' ? 'Upload Signature' : 'Choose Photo'}
+                  </span>
                 </div>
               );
             })()}

@@ -105,6 +105,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const handleSignatureUploaded = async (res: UploadResult) => {
+    const fileKey = res.fileKey || res.previewUrl;
+    const updatedData = {
+      ...formData,
+      principalSignature: fileKey,
+      principalSignatureFileKey: res.fileKey,
+    };
+    setFormData(updatedData);
+    await fileUploadService.confirmFileAssociation(res.fileKey, {
+      type: 'PRINCIPAL_SIGNATURE',
+      id: 'school-main',
+    });
+    try {
+      const updated = await api.updateSettingsAsync(updatedData);
+      onUpdateSettings(updated);
+      setSuccessMsg('Principal signature uploaded and persisted! Newly generated ID cards will use this signature.');
+      setTimeout(() => setSuccessMsg(null), 3500);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Signature uploaded but failed to update settings.');
+    }
+  };
+
+  const handleSignatureRemoved = async () => {
+    if (formData.principalSignatureFileKey) {
+      await fileUploadService.deleteFile(formData.principalSignatureFileKey);
+    }
+    const updatedData = {
+      ...formData,
+      principalSignature: '',
+      principalSignatureFileKey: undefined,
+    };
+    setFormData(updatedData);
+    try {
+      const updated = await api.updateSettingsAsync(updatedData);
+      onUpdateSettings(updated);
+      setSuccessMsg('Principal signature removed.');
+      setTimeout(() => setSuccessMsg(null), 3000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to update settings after removing signature.');
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -265,6 +307,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 pb-2 border-b border-slate-100">
             2. Leadership, Contact & Operations
           </h3>
+
+          {/* Official Principal Signature Upload */}
+          <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+            <div>
+              <label className="block font-bold text-slate-800 text-xs">
+                Official Principal / Authorized Signatory Signature
+              </label>
+              <p className="text-[11px] text-slate-500">
+                Uploaded signature is dynamically rendered across Teacher/Staff ID cards, Student ID cards, report cards, and certificates.
+              </p>
+            </div>
+
+            <FileUploadComponent
+              uploadType="principal-signature"
+              currentValue={formData.principalSignature}
+              currentFileKey={formData.principalSignatureFileKey}
+              onUploadComplete={handleSignatureUploaded}
+              onRemove={handleSignatureRemoved}
+              hint="PNG with transparent background (or JPG/WEBP) up to 5MB."
+            />
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
             <div>

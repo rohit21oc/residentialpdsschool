@@ -40,3 +40,44 @@ export async function generateStudentQRCode(data: {
     return '';
   }
 }
+
+export async function generateStaffQRCode(data: {
+  id: string;
+  employeeId: string;
+  name: string;
+  designation: string;
+  department?: string;
+  joiningDate?: string;
+  emergencyContact?: string;
+  schoolName: string;
+  affiliationCode?: string;
+}): Promise<string> {
+  try {
+    // Only non-sensitive public institutional verification metadata
+    const payload = JSON.stringify({
+      type: 'OFFICIAL_STAFF_ID',
+      school: data.schoolName,
+      affiliationCode: data.affiliationCode || '10030206405',
+      empId: data.employeeId,
+      name: data.name,
+      designation: data.designation,
+      department: data.department || 'ACADEMICS',
+      joiningDate: data.joiningDate || '',
+      verified: true,
+    });
+
+    return await QRCode.toDataURL(payload, {
+      errorCorrectionLevel: 'M',
+      margin: 1,
+      width: 256,
+      color: {
+        dark: '#091b2c',
+        light: '#ffffff',
+      },
+    });
+  } catch (err) {
+    console.error('Failed to generate Staff QR code', err);
+    return '';
+  }
+}
+

@@ -6832,6 +6832,17 @@ async function startServer() {
       broadcastRealtimeEvent('SETTINGS', 'UPDATE', schoolSettings, { description: 'Updated school logo' });
     }
 
+    // If linked to principal signature, update school settings in memory, disk, and DB
+    if (associatedEntity?.type === 'PRINCIPAL_SIGNATURE') {
+      schoolSettings.principalSignature = cleanKey;
+      schoolSettings.principalSignatureFileKey = cleanKey;
+      persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+      if (mongoService.isConnected()) {
+        mongoService.saveSchoolSettings(schoolSettings).catch(() => {});
+      }
+      broadcastRealtimeEvent('SETTINGS', 'UPDATE', schoolSettings, { description: 'Updated principal signature' });
+    }
+
     broadcastRealtimeEvent('DOCUMENT', 'CREATE', record, { description: `Uploaded file ${record.originalFileName}` });
     res.json({ success: true, record });
   });

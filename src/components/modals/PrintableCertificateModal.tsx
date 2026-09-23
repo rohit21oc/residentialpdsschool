@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Download, Printer, X, Award, FileCheck, CheckCircle2, GraduationCap } from 'lucide-react';
 import { SchoolSettings, Student, CertificateType } from '../../types';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -20,6 +20,15 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
   settings,
 }) => {
   const [currentCertType, setCurrentCertType] = useState<CertificateType>(initialCertType || 'BONAFIDE');
+
+  useEffect(() => {
+    if (isOpen) {
+      document.body.classList.add('certificate-modal-active');
+      return () => {
+        document.body.classList.remove('certificate-modal-active');
+      };
+    }
+  }, [isOpen]);
 
   if (!isOpen || !student) return null;
 
@@ -107,7 +116,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto print:p-0 print:bg-white print:static">
+    <div className="certificate-modal-root fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto print:p-0 print:bg-white print:static">
       <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-3xl my-6 overflow-hidden flex flex-col print:border-none print:shadow-none print:max-w-none print:w-full print:m-0">
         {/* Controls Ribbon */}
         <div className="px-6 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 print:hidden">
@@ -176,10 +185,11 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
           </div>
         </div>
 
-        {/* Printable Certificate Sheet */}
-        <div className="p-10 font-serif text-slate-900 bg-white border-8 border-double border-slate-800 m-4 print:m-0 shadow-xs">
-          {/* School Header */}
-          <div className="text-center border-b-2 border-slate-600 pb-5 mb-6">
+        {/* Printable Certificate Sheet with Responsive Horizontal Scroll Container */}
+        <div className="overflow-x-auto p-2 sm:p-4">
+          <div className="min-w-[620px] print:min-w-0 p-6 sm:p-10 font-serif text-slate-900 bg-white border-8 border-double border-slate-800 m-2 sm:m-4 print:m-0 shadow-xs">
+            {/* School Header */}
+            <div className="text-center border-b-2 border-slate-600 pb-5 mb-6">
             <div className="flex justify-center mb-2">
               {getSchoolLogoSrc(settings.schoolLogo) ? (
                 <img
@@ -367,11 +377,20 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
               <span className="font-semibold block mt-1 text-slate-700">Checked by Academic Registrar</span>
             </div>
             <div>
-              <div className="h-8 border-b border-dashed border-slate-400 mx-6"></div>
+              <div className="h-8 border-b border-dashed border-slate-400 mx-6 flex items-center justify-center">
+                {settings.principalSignature ? (
+                  <img
+                    src={fileUploadService.getFileUrl(settings.principalSignature)}
+                    alt="Principal Signature"
+                    className="max-h-8 max-w-[120px] object-contain"
+                  />
+                ) : null}
+              </div>
               <span className="font-bold block mt-1 text-slate-900">{settings.principalName}</span>
               <span className="text-[10px] text-slate-500 block">Principal / Head of Institution</span>
             </div>
           </div>
+        </div>
         </div>
       </div>
     </div>

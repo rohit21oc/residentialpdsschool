@@ -4,6 +4,7 @@ import { SchoolSettings, Student, TeacherStaff } from '../../types';
 import { generateStudentQRCode } from '../../utils/qrcodeHelper';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
+import { TeacherIdCard } from './TeacherIdCard';
 
 interface StudentIdCardProps {
   student?: Student | null;
@@ -21,8 +22,21 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
   side = 'both',
   idPrefix = 'card',
 }) => {
+  // If staff is provided without student, delegate to dedicated TeacherIdCard
+  if (staff && !student) {
+    return (
+      <TeacherIdCard
+        staff={staff}
+        settings={settings}
+        side={side}
+        idPrefix={idPrefix}
+      />
+    );
+  }
+
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const [imgError, setImgError] = useState(false);
+
 
   const isStudent = !!student;
   const target = student || staff;
@@ -227,13 +241,21 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
 
         {/* Principal Signature */}
         <div className="text-center">
-          <div className="w-24 border-b border-slate-700 pb-0.5 mb-0.5">
-            <span
-              style={{ fontFamily: 'cursive' }}
-              className="text-[11px] font-bold text-blue-900 italic tracking-wider block"
-            >
-              R. Sharma
-            </span>
+          <div className="w-24 border-b border-slate-700 pb-0.5 mb-0.5 min-h-[22px] flex items-center justify-center">
+            {settings.principalSignature ? (
+              <img
+                src={fileUploadService.getFileUrl(settings.principalSignature)}
+                alt="Principal Signature"
+                className="max-h-5 max-w-[90px] object-contain"
+              />
+            ) : (
+              <span
+                style={{ fontFamily: 'cursive' }}
+                className="text-[11px] font-bold text-blue-900 italic tracking-wider block"
+              >
+                {settings.principalName || 'R. Sharma'}
+              </span>
+            )}
           </div>
           <span className="text-[7.5px] font-bold text-slate-600 uppercase tracking-tight block">
             Principal / Auth. Signatory
