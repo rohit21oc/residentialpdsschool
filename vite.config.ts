@@ -4,24 +4,96 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig, type Plugin} from 'vite';
 
-function spaFallbackPlugin(): Plugin {
+const ALL_SPA_ROUTES = [
+  'dashboard',
+  'settings',
+  'students',
+  'staff',
+  'teachers',
+  'academics',
+  'academic',
+  'academic/timetable',
+  'timetable',
+  'attendance',
+  'fees',
+  'fees/collection',
+  'fees/ledger',
+  'fees/config',
+  'fees/transactions',
+  'fees/defaulters',
+  'exams',
+  'documents',
+  'hostel',
+  'transport',
+  'communication',
+  'reports',
+  'audit-logs',
+  'public-website-management',
+  'profile',
+  'results',
+  'login',
+  'reset-password',
+  'website',
+  'home',
+  'about',
+  'about-us',
+  'management',
+  'leadership',
+  'admissions',
+  'admission',
+  'facilities',
+  'gallery',
+  'campus',
+  'notices',
+  'contact',
+  'contact-us',
+  'enquiry',
+  'mandatory-disclosure',
+  'portal',
+];
+
+function staticSpaRouteGeneratorPlugin(): Plugin {
   return {
-    name: 'spa-404-fallback',
+    name: 'static-spa-route-generator',
     closeBundle() {
       const distDir = path.resolve(__dirname, 'dist');
       const indexFile = path.join(distDir, 'index.html');
+      if (!fs.existsSync(indexFile)) return;
+
+      const indexContent = fs.readFileSync(indexFile, 'utf-8');
+
+      // 1. Generate 404.html fallback for static CDN edge
       const fallback404 = path.join(distDir, '404.html');
-      if (fs.existsSync(indexFile)) {
-        fs.copyFileSync(indexFile, fallback404);
-        console.log('[Build] Generated dist/404.html fallback from dist/index.html for static hosts');
+      fs.writeFileSync(fallback404, indexContent, 'utf-8');
+
+      // 2. Generate physical static files and directories for every known route
+      // This guarantees HTTP 200 on Render Static Sites without depending on dashboard rewrite rules
+      for (const route of ALL_SPA_ROUTES) {
+        // e.g., dist/dashboard.html
+        const directHtmlPath = path.join(distDir, `${route}.html`);
+        const parentDir = path.dirname(directHtmlPath);
+        if (!fs.existsSync(parentDir)) {
+          fs.mkdirSync(parentDir, { recursive: true });
+        }
+        fs.writeFileSync(directHtmlPath, indexContent, 'utf-8');
+
+        // e.g., dist/dashboard/index.html
+        const nestedDir = path.join(distDir, route);
+        if (!fs.existsSync(nestedDir)) {
+          fs.mkdirSync(nestedDir, { recursive: true });
+        }
+        const nestedIndexPath = path.join(nestedDir, 'index.html');
+        fs.writeFileSync(nestedIndexPath, indexContent, 'utf-8');
       }
+
+      console.log(`[Build] Successfully pre-generated static entry points for ${ALL_SPA_ROUTES.length} routes + 404.html in dist/`);
     },
   };
 }
 
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss(), spaFallbackPlugin()],
+    plugins: [react(), tailwindcss(), staticSpaRouteGeneratorPlugin()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
