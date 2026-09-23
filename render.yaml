@@ -1,6 +1,24 @@
 services:
+  # ---------------------------------------------------------------------------
+  # Frontend React SPA Deployment on Render (Static Site)
+  # Fixes Render 404 "Not Found" on browser refresh (F5), direct entry, and bookmarks
+  # Source: /* -> Destination: /index.html (Action: Rewrite)
+  # ---------------------------------------------------------------------------
   - type: web
     name: residential-pds-public-school
+    runtime: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  # ---------------------------------------------------------------------------
+  # Central School ERP Backend API (Node.js Web Service)
+  # ---------------------------------------------------------------------------
+  - type: web
+    name: residentialpdsschool
     runtime: node
     plan: free
     buildCommand: npm install && npm run build
@@ -8,7 +26,4 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
+
