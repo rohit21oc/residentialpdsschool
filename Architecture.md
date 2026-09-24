@@ -1,0 +1,506 @@
+# System Architecture Documentation
+
+## RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+**Single-School Institutional ERP & Digital Campus Platform**
+
+---
+
+### 1. High-Level Architectural Overview
+
+The application is structured as a full-stack, decoupled-capable, single-school enterprise system. 
+* **Frontend:** A high-performance React 19 Single Page Application (SPA) built with TypeScript and Vite, styled using Tailwind CSS v4.
+* **Backend:** An Express.js Node.js server providing RESTful endpoints, Server-Sent Events (SSE) for live synchronization, JWT-based RBAC authentication, and integration gateways.
+* **Database (Primary Single Source of Truth):** MongoDB Atlas cloud cluster hosting all institutional data collections.
+* **Object Storage:** Cloudflare R2 (S3-compatible API) for persistent binary media, student photographs, faculty documents, and public website assets.
+* **Email Subsystem:** Nodemailer configured with Gmail SMTP utilizing port 587 with mandatory STARTTLS.
+* **Production Deployment:** Hosted on Render with separate optimized services:
+  - Frontend SPA: Static Web Service (`https://residentialpdspublicschool.onrender.com`) with `/* -> /index.html` rewrite rules.
+  - Backend API: Node.js Web Service (`https://residentialpdsschool.onrender.com`) running bundled `dist/server.cjs`.
+
+```
+                                    +-----------------------------------------+
+                                    |               End Users                 |
+                                    | (Admins, Teachers, Parents, Students)   |
+                                    +--------------------+--------------------+
+                                                         |
+                                                         v
+                                    +-----------------------------------------+
+                                    |         React 19 SPA (Render)           |
+                                    |  residentialpdspublicschool.onrender.com|
+                                    +--------------------+--------------------+
+                                                         |
+                                  HTTPS REST API Calls   |  Live SSE Stream
+                                  Authorization: Bearer  |  /api/realtime/events
+                                                         v
+                                    +-----------------------------------------+
+                                    |        Node.js / Express Backend        |
+                                    |      residentialpdsschool.onrender.com  |
+                                    +--------+------------------+-------------+
+                                             |                  |
+                       Mongoose 9 / MongoClient                 | AWS S3 SDK (v3)
+                                             |                  | Presigned URLs & Gateway
+                                             v                  v
+                          +-------------------------+  +-------------------------+
+                          |   MongoDB Atlas Cloud   |  |      Cloudflare R2      |
+                          | (Single Source of Truth)|  |     (Object Storage)    |
+                          |  Database: pds_school_erp| |  Bucket: school-documents|
+                          +-------------------------+  +-------------------------+
+                                             |
+                                             v Gmail SMTP (Port 587 STARTTLS)
+                                  +--------------------+
+                                  |    Google SMTP     |
+                                  | Password Resets &  |
+                                  | Credential Alerts  |
+                                  +--------------------+
+```
+
+---
+
+### 2. Frontend Architecture
+
+#### 2.1 Technology Stack
+* **Framework:** React 19 (`react` ^19.0.1, `react-dom` ^19.0.1)
+* **Language:** TypeScript (~5.8.2)
+* **Build Tool:** Vite 6 (`vite` ^6.2.3, `@vitejs/plugin-react` ^5.0.4)
+* **Styling:** Tailwind CSS v4 (`@tailwindcss/vite` ^4.1.14, `@import "tailwindcss";`)
+* **Icons:** Lucide React (`lucide-react` ^0.546.0)
+* **Document & PDF Generation:** `jspdf` (^4.2.1), `jspdf-autotable` (^5.0.8), `html2canvas-pro` (^2.4.2), `qrcode` (^1.5.4)
+* **Animation & Motion:** `motion` (^12.23.24)
+
+#### 2.2 Application Structure & Component Hierarchy
+The entry point `src/main.tsx` mounts `<App />` from `src/App.tsx`. The component layout adapts dynamically according to route classification (`public`, `auth`, or `portal`):
+
+1. **Public Website Route (`/`, `/website`, `/home`):**
+   - Renders `src/components/public/PublicLandingPage.tsx`.
+   - Sub-sections: `PublicTopBar`, `PublicNavbar`, `PublicHeroCarousel`, `PublicAboutSection`, `PublicAcademicsSection`, `PublicFacilitiesSection`, `PublicManagementTeamSection`, `PublicNoticeBoard`, `PublicGallerySection`, `PublicContactSection`, `PublicFooter`.
+   - Modals: `QuickEnquiryModal`, `MandatoryDisclosureModal`, `AcademicCalendarModal`, `PublicManagementProfileModal`.
+   - Public Results Check: `src/components/public/PublicResultCheckPage.tsx` (`/results`).
+
+2. **Authentication Routes (`/login`, `/reset-password`):**
+   - `src/components/auth/LoginView.tsx`: Multi-role login screen with direct tab for password recovery request.
+   - `src/components/auth/ResetPasswordPage.tsx`: Dedicated password change form triggered by token link (`/reset-password?token=...`).
+
+3. **Protected ERP Portal Workspace (`/dashboard`, `/students`, `/fees`, etc.):**
+   - Guarded by `authService.getStoredUser()` and route listener. Unauthenticated users are redirected to `/login?redirect=...`.
+   - Top Bar: `src/components/Navbar.tsx` displaying school branding, current academic session, quick navigation, notifications bell, and user avatar dropdown.
+   - Navigation Drawer / Sidebar: `src/components/Sidebar.tsx` with responsive collapse state, role-filtered navigation items, and mobile drawer overlay.
+   - Dynamic Main Workspace (`<main>`): Renders active view component matching `currentRoute.module`.
+   - Floating Modals: `MyProfileModal` for account security and profile editing.
+
+#### 2.3 Custom SPA Router Service (`src/services/routerService.ts`)
+Instead of heavy external routing libraries, the ERP uses a purpose-built, high-performance HTML5 History API router:
+* **Deep Linking & Refresh Preservation:** Listens to `popstate` and dispatches custom `pds:route_change` events.
+* **URL Structure:**
+  - `/` or `/website`: Public school landing page.
+  - `/login`: Portal authentication.
+  - `/reset-password?token=...`: Secure password reset view.
+  - `/results`: Public board/term exam result verification.
+  - `/dashboard`: Role-based analytical dashboard.
+  - `/{module}`: Module views (`/students`, `/teachers`, `/academics`, `/timetable`, `/attendance`, `/hostel`, `/transport`, `/exams`, `/documents`, `/communication`, `/reports`, `/settings`, `/audit-logs`, `/api-docs`, `/profile`).
+  - `/{module}/{subTab}`: Sub-navigation mapping (e.g., `/fees/collection` -> module `fees`, subTab `STUDENT_LEDGER`; `/fees/ledger` -> subTab `LEDGER`; `/fees/config` -> subTab `CONFIG`).
+* **Route Normalization:** Automatically strips malformed characters and trailing slashes.
+
+#### 2.4 Data Layer, State & Real-Time Sync
+1. **Central Service Cache & LocalStorage Boundary (`src/services/api.ts`):**
+   - Maintains an in-memory reactive cache of all ERP collections.
+   - Frontend `localStorage` (key `'pds_school_erp'`) is utilized **exclusively as an optimistic, read-only, and offline-draft cache** to ensure instant initial UI hydration and prevent data loss during network hiccups. It is **never** the backend production source of truth.
+   - On application mount, `api.syncWithServer()` issues parallel `fetch` calls to `/api/*` endpoints to hydrate cache directly from the authoritative MongoDB Atlas database.
+   - Emits custom window events (`pradnya_entity_*`, `academic-session-changed`) to trigger instantaneous UI re-renders.
+2. **Real-time Push Stream (`src/services/realtimeService.ts`):**
+   - Establishes a native `EventSource` connection to `/api/realtime/events`.
+   - Server maintains an in-memory 250-event circular buffer (`recentEventsBuffer`) and dispatches a keepalive heartbeat every 15 seconds (`: heartbeat\n\n`) to prevent proxy/load-balancer connection drops.
+   - Listens for server broadcasts (`STUDENT_CREATED`, `ATTENDANCE_MARKED`, `FEE_PAYMENT_RECORDED`, `NOTICE_PUBLISHED`, etc.).
+   - Updates local cache in real time without requiring manual page reloads.
+   - Graceful Degradation: If SSE is closed by an aggressive firewall, falls back to lightweight polling (`/api/realtime/poll?since=...`).
+3. **API Configuration & Remote Backend Auto-Detection (`src/services/apiConfig.ts`):**
+   - Detects whether the app is running on Render production frontend (`residentialpdspublicschool.onrender.com`), static preview hosting, or local full-stack server.
+   - Routes requests to `https://residentialpdsschool.onrender.com` when running on the production frontend domain.
+   - Injects `Authorization: Bearer <token>` automatically on all protected requests via `getAuthHeaders()`.
+   - Validates client JWT token expiration client-side via `isJwtTokenExpired()`.
+
+---
+
+### 3. Backend Architecture
+
+#### 3.1 Server Entry Point (`server.ts`)
+* **Runtime:** Node.js with Express 4 (`express` ^4.21.2).
+* **Development Mode:** `tsx server.ts` starts Express on port 3000 and mounts `vite.middlewares` for instant Vite development.
+* **Production Build:** `npm run build` runs:
+  1. `vite build` -> generates static assets in `./dist`.
+  2. `esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs` -> compiles single backend executable.
+* **Production Execution:** `npm start` executes `node dist/server.cjs`. Express serves the compiled static files from `./dist` and catches all unmatched GET routes (`/*`) to send `./dist/index.html`.
+
+#### 3.2 Security, Middleware & Networking
+* **IPv4 Resolution Order:** Explicitly enforces `dns.setDefaultResultOrder('ipv4first')` to prevent IPv6 route deadlocks on cloud hosting environments.
+* **CORS & Body Parsing:** Express handles JSON and URL-encoded bodies up to 50MB. Preflight OPTIONS requests are handled with proper headers.
+* **Authentication Middleware:**
+  - `requireAuth`: Verifies `Authorization: Bearer <jwt>` against `JWT_SECRET`. Resolves session user.
+  - `requireRole(allowedRoles: UserRole[])`: Rejects unauthorized roles with HTTP 403 Forbidden.
+* **Audit Logging:** Administrative operations automatically log audit records to MongoDB via `AuditLogModel`.
+
+---
+
+### 4. Database Architecture (MongoDB Atlas)
+
+#### 4.1 Persistence Philosophy
+**MongoDB Atlas is the sole, authoritative production source of truth for the entire application across all 33 institutional collections.**
+* Static JSON files in `/data/*.json` are one-time historical migration seeds. They are **never** written to by server operations.
+* Every create, update, and delete operation executed through `/api/*` persists directly to MongoDB Atlas via Mongoose models or native MongoDB collections.
+* **Development & Preview Fallback:** If `MONGODB_URI` is not configured or unavailable during local development or isolated preview environments, the server gracefully activates its non-crashing in-memory fallback mode (`IN_MEMORY_FALLBACK`), pre-seeded from initial system defaults. On production Render deployments, `MONGODB_URI` is strictly required.
+
+#### 4.2 Database Connection & Resiliency (`server/db/mongo.ts`)
+* **Environment Variable:** `MONGODB_URI` (must be a valid MongoDB Atlas connection string, e.g. `mongodb+srv://...`).
+* **URI Sanitization (`sanitizeMongoUri`):** Automatically decodes, trims, and cleans accidentally URL-encoded or quoted credentials.
+* **Connection Pooling:** MongoClient with `serverSelectionTimeoutMS: 5000` and `connectTimeoutMS: 5000`.
+* **Database Name:** Defaults to `pds_school_erp`.
+* **Index Configuration:**
+  - `students`: `{ id: 1 }` (unique), `{ admissionNumber: 1 }` (unique), `{ classId: 1, section: 1, rollNumber: 1 }`.
+  - `users`: `{ username: 1 }` (unique), `{ email: 1 }`, `{ role: 1 }`, `{ email: 1, userType: 1 }`.
+  - `file_metadata`: `{ fileKey: 1 }` (unique), `{ folder: 1 }`, `{ 'associatedEntity.id': 1 }`.
+  - `study_materials`: `{ id: 1 }` (unique), `{ fileKey: 1 }`.
+  - `file_binaries`: `{ fileKey: 1 }` (unique).
+
+#### 4.3 Mongoose Models Registry (`server/models/`)
+The repository maintains strict Mongoose models in `server/models/index.ts`:
+
+| Model Name | Source File | Collection Name | Purpose |
+| :--- | :--- | :--- | :--- |
+| `SchoolSettingsModel` | `SchoolSettings.ts` | `school_settings` | Institutional identity, CBSE code, address, active session |
+| `UserModel` | `User.ts` | `users` | Multi-role user accounts, bcrypt hashes, lockout, reset tokens |
+| `StudentModel` | `Student.ts` | `students` | Student demographic, admission, parent, and academic data |
+| `StaffModel` | `Staff.ts` | `staff` | Faculty directory, designation, salary, department |
+| `ClassModel` | `Class.ts` | `classes` | Class levels (Nursery to 12) and sections |
+| `SubjectModel` | `Subject.ts` | `subjects` | Subjects, codes, theory/practical breakdown |
+| `TimetableSlotModel` | `Timetable.ts` | `timetable` | Weekly classroom period slots |
+| `TimetablePeriodModel`| `Timetable.ts` | `timetable_periods` | Period timing definitions |
+| `AttendanceModel` | `Attendance.ts` | `attendance` | Daily student attendance logs |
+| `StaffAttendanceModel`| `Attendance.ts` | `staff_attendance` | Daily faculty attendance logs |
+| `FeeStructureModel` | `Fee.ts` | `fee_structures` | Class-wise fee templates |
+| `ClassFeeConfigModel` | `Fee.ts` | `fee_configurations` | Fee component definitions per grade |
+| `FeePaymentModel` | `Fee.ts` | `fee_payments` | Fee transaction receipts |
+| `FeeLedgerModel` | `Fee.ts` | `fee_ledgers` | Student monthly dues and ledger accounts |
+| `TransportSlabModel` | `Transport.ts` | `transport_slabs` | Distance-based transport fee rates |
+| `TransportVehicleModel`| `Transport.ts`| `vehicles` | School bus/van registry |
+| `TransportRouteModel` | `Transport.ts` | `routes` | Transit routes and pickup stops |
+| `HostelModel` | `Hostel.ts` | `hostels` | Hostel buildings |
+| `HostelRoomModel` | `Hostel.ts` | `hostel_rooms` | Hostel rooms and bed inventory |
+| `ExamModel` | `Exam.ts` | `exams` | Assessment schedules and terms |
+| `ExamMarkModel` | `Exam.ts` | `exam_marks` | Student marks records |
+| `HomeworkModel` | `Homework.ts` | `homework` | Daily assignments |
+| `NoticeModel` | `Notice.ts` | `notices` | Institutional circulars |
+| `StudyMaterialModel` | `StudyMaterial.ts` | `study_materials` | Downloadable syllabus & notes |
+| `FacilityModel` | `PublicWebsite.ts` | `facilities` | Public campus facilities |
+| `GalleryItemModel` | `PublicWebsite.ts` | `gallery` | Photo and event gallery |
+| `HeroSlideModel` | `PublicWebsite.ts` | `hero_slides` | Public landing page banners |
+| `LeadershipProfileModel`| `PublicWebsite.ts`| `leadership` | Management and leadership team profiles |
+| `WebsiteEventModel` | `PublicWebsite.ts` | `website_events` | Public school calendar events |
+| `AdmissionEnquiryModel`| `PublicWebsite.ts` | `admission_enquiries` | Inbound parent admission queries |
+| `WebsiteContentModel`| `PublicWebsite.ts` | `website_content` | Landing page editorial content |
+| `AuditLogModel` | `AuditLog.ts` | `audit_logs` | Security and change audit logs |
+| `FileMetadataModel` | `FileMetadata.ts` | `file_metadata` | Cloudflare R2 file tracking and metadata |
+
+#### 4.4 Persistent Storage Manager (`server/storage/persistentStorage.ts`)
+Acts as a unified service coordinating MongoDB read/writes with Mongoose bulk operations (`bulkWrite`), pre-loading file metadata into an in-memory lookup cache, and executing clean data transforms.
+
+---
+
+### 5. Cloudflare R2 Object Storage Architecture
+
+#### 5.1 Storage Implementation (`server/storage/R2StorageService.ts`)
+* **Protocol:** S3-compatible API using `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`.
+* **Configuration:**
+  - `R2_ENDPOINT`: Cloudflare S3 endpoint URL (`https://<account_id>.r2.cloudflarestorage.com`).
+  - `R2_ACCESS_KEY`: S3 API Access Key ID.
+  - `R2_SECRET_KEY`: S3 API Secret Access Key.
+  - `R2_BUCKET`: Bucket name (`school-documents`).
+  - `R2_REGION`: S3 region (`auto`).
+
+#### 5.2 Key Generation & Security
+* **Hierarchical Key Paths:**
+  - School Logo: `school/school-logo/{uuid}.{ext}`
+  - Student/Staff Photos: `school/{folder}/{year}/{month}/{uuid}.{ext}`
+  - Documents & Study Materials: `school/{folder}/{year}/{uuid}.{ext}`
+* **Validation & Constraints:**
+  - Profile Photos & Logos: Allowed MIME types: `image/jpeg`, `image/png`, `image/webp`. Maximum size: 5 MB.
+  - Documents: Allowed MIME types: `application/pdf`, `image/*`, DOCX, XLSX. Maximum size: 25 MB.
+  - Path traversal protection: Rejects paths containing `..`, `//`, or leading slashes.
+
+#### 5.3 Cloudflare R2 Dual Upload Architecture & Serving Flows
+1. **Dual Upload Paths (Direct Presigned vs. Server Stream Gateway):**
+   - **Path A: Direct Presigned R2 Upload (`DIRECT_R2`):**
+     - Client calls `POST /api/files/presign-upload` with file metadata (`fileName`, `contentType`, `fileSize`, `folder`).
+     - If R2 S3 credentials and bucket CORS are verified via preflight check, the backend returns an AWS S3 presigned PUT URL (`uploadMode: 'DIRECT_R2'`, `expiresIn: 300`).
+     - Browser directly streams the binary payload via HTTP PUT to Cloudflare R2 with standard `XMLHttpRequest` or `fetch` upload progress reporting.
+   - **Path B: Server Stream Gateway Fallback (`SERVER_GATEWAY`):**
+     - If bucket CORS is not configured, preflight fails, or in local development simulation, the backend automatically issues a streaming gateway route (`uploadUrl: '/api/files/stream-upload/:fileKey'`, `uploadMode: 'SERVER_GATEWAY'`).
+     - Browser PUTs to this endpoint; the server pipes the raw incoming request stream directly to Cloudflare R2 using backend credentials, guaranteeing zero CORS blocking and zero client upload failures.
+2. **Permanent Content Gateway (`GET /api/files/content?key=...`):**
+   - Public and protected images/documents are served through a permanent backend gateway.
+   - High-performance caching: Uses an in-memory fast cache (`Map<string, Buffer>`) for instant repeated downloads.
+   - MongoDB Binary Backup: As a catastrophic failover mechanism, files can also be stored in the `file_binaries` collection in MongoDB.
+4. **Metadata Recording:**
+   - Upon upload completion, client calls `POST /api/files/confirm`.
+   - Saves record to MongoDB `file_metadata` collection with original file name, size, MIME type, folder, and associated entity ID.
+
+---
+
+### 6. Email Subsystem Architecture (`server/services/emailService.ts`)
+
+* **Provider:** Gmail SMTP via Nodemailer (`nodemailer` ^10.0.10).
+* **Port & Security Standards:**
+  - Strictly operates on **Port 587 with STARTTLS** (`secure: false`, `requireTLS: true`).
+  - **Port 465 is explicitly forbidden:** Cloud platforms like Render block port 465 outbound connections, causing connection hangs. The service automatically re-routes any port 465 configuration to port 587.
+  - **IPv4-First Resolution:** Enforces Node DNS resolution order to prevent IPv6 timeouts.
+* **Credentials:** Read exclusively on the backend from `GMAIL_USER` and `GMAIL_APP_PASSWORD` (or `SMTP_USER` and `SMTP_PASS`). Never exposed to the frontend.
+* **Logging Sanitization:** All error messages and logs strip passwords, tokens, and authorization hashes before writing to stdout.
+* **Dynamic Production Link Resolution:**
+  - Password reset links are dynamically anchored to the canonical production frontend domain:
+    `https://residentialpdspublicschool.onrender.com/reset-password?token={cleanToken}`
+  - Never falls back to `localhost`, internal ports, backend API domains, or temporary development URLs.
+
+---
+
+### 7. End-to-End Data Flows
+
+#### 7.1 Frontend -> Backend -> MongoDB (Standard Entity Mutation)
+
+```
+[User Action in React UI]
+           |
+           v
+[src/services/api.ts Call]
+   e.g. api.collectFeePayment(paymentData)
+           |
+           v
+[HTTP Request via fetch]
+   POST https://residentialpdsschool.onrender.com/api/fee-ledgers/:id/collect
+   Headers: { "Content-Type": "application/json", "Authorization": "Bearer <jwt>" }
+           |
+           v
+[Express Route Handler (server.ts)]
+   1. Validates JWT via requireAuth
+   2. Validates user role via requireRole(['SUPER_ADMIN', 'ACCOUNTANT', ...])
+   3. Validates request body fields (amount, paymentMode, transactionId)
+           |
+           v
+[Database Persistence]
+   1. FeeLedgerModel.updateOne({ id }, { $set: { status: 'PAID', paidAmount, ... } })
+   2. FeePaymentModel.create({ invoiceNumber, amount, date, studentId, ... })
+   3. AuditLogModel.create({ action: 'FEE_COLLECTION', performedBy, ... })
+           |
+           v
+[Live Real-time Broadcast]
+   broadcastRealtimeEvent('FEE_PAYMENT', 'CREATED', paymentDoc)
+   -> Dispatched to all active SSE client streams (/api/realtime/events)
+           |
+           v
+[HTTP Response]
+   Returns HTTP 200 OK with { success: true, payment: paymentDoc }
+           |
+           v
+[Client UI Reaction]
+   1. Updates local api.ts cache
+   2. Displays PrintableReceiptModal with receipt details
+   3. All other open tabs update their balances via SSE
+```
+
+#### 7.2 Frontend -> Backend -> Cloudflare R2 (Document / Photo Upload)
+
+```
+[User selects file in FileUploadComponent.tsx]
+           |
+           v
+[Step 1: Request Presigned URL]
+   POST /api/files/presign-upload
+   Body: { fileName: "photo.jpg", contentType: "image/jpeg", fileSize: 184200, folder: "students/photos" }
+           |
+           v
+[R2StorageService.ts]
+   1. Validates MIME type and size (<= 5MB for photos)
+   2. Generates sanitized key: school/students/photos/2026/09/{uuid}.jpg
+   3. Checks CORS or selects direct/gateway mode
+   4. Returns { uploadUrl, fileKey, uploadMode }
+           |
+           v
+[Step 2: Direct Binary Upload]
+   If DIRECT_R2:
+      HTTP PUT to uploadUrl (Cloudflare R2 pre-signed S3 endpoint)
+   If SERVER_GATEWAY:
+      HTTP PUT to /api/files/stream-upload/{fileKey} (Backend streams to R2)
+           |
+           v
+[Step 3: Confirm & Record Metadata]
+   POST /api/files/confirm
+   Body: { fileKey, fileName, fileSize, contentType, folder, associatedEntity: { type: 'STUDENT', id: 'st-101' } }
+           |
+           v
+[Backend Updates]
+   1. Writes to FileMetadataModel in MongoDB
+   2. Updates StudentModel: { photoFileKey: fileKey, photo: `/api/files/content?key=${fileKey}` }
+           |
+           v
+[Step 4: Image Served via Permanent Gateway]
+   <img src="/api/files/content?key=school/students/photos/2026/09/{uuid}.jpg" />
+   Served with ETag, Cache-Control, and in-memory buffer acceleration
+```
+
+---
+
+### 8. Environment Variables Reference
+
+Defined in `/.env.example` and configured in production:
+
+| Variable Name | Environment | Purpose | Security Classification |
+| :--- | :--- | :--- | :--- |
+| `MONGODB_URI` | Backend | MongoDB Atlas connection string (includes cluster, user, password) | **CRITICAL SECRET** (Never expose to client) |
+| `JWT_SECRET` | Backend | Cryptographic secret for signing and verifying auth tokens | **CRITICAL SECRET** (Never expose to client) |
+| `R2_ENDPOINT` | Backend | Cloudflare S3 endpoint URL | Backend Secret |
+| `R2_ACCESS_KEY`| Backend | Cloudflare R2 S3 Access Key | Backend Secret |
+| `R2_SECRET_KEY`| Backend | Cloudflare R2 S3 Secret Key | **CRITICAL SECRET** |
+| `R2_BUCKET` | Backend | S3 Bucket name (`school-documents`) | Backend Config |
+| `R2_REGION` | Backend | Cloudflare S3 region (`auto`) | Backend Config |
+| `GMAIL_USER` / `SMTP_USER` | Backend | Google account email address for SMTP | Backend Secret |
+| `GMAIL_APP_PASSWORD` / `SMTP_PASS`| Backend| Google 16-character App Password | **CRITICAL SECRET** |
+| `SMTP_HOST` | Backend | SMTP Host (default `smtp.gmail.com`) | Backend Config |
+| `SMTP_PORT` | Backend | SMTP Port (strictly `587`) | Backend Config |
+| `EMAIL_FROM` | Backend | Display sender header (e.g., `RESIDENTIAL PDS PUBLIC SCHOOL <no-reply@...>`) | Backend Config |
+| `FRONTEND_URL` | Backend | Canonical frontend URL (`https://residentialpdspublicschool.onrender.com`)| Backend Config |
+| `APP_URL` | Backend | General application domain reference | Backend Config |
+| `VITE_API_URL` | Frontend | Remote backend API URL for static frontend builds | Public Config |
+| `GEMINI_API_KEY` | Backend | Server-side Gemini AI key (reserved for server capabilities) | Backend Secret |
+
+---
+
+### 9. Render Deployment Architecture
+
+The production environment on Render is configured via `/render.yaml`:
+
+#### 9.1 Frontend Service (Static Site)
+* **Service Name:** `residentialpdspublicschool`
+* **Live Domain:** `https://residentialpdspublicschool.onrender.com`
+* **Type:** Static Site (`runtime: static`)
+* **Build Command:** `npm run build`
+* **Publish Directory:** `./dist`
+* **SPA Rewrite Rule:**
+  ```yaml
+  routes:
+    - type: rewrite
+      source: /*
+      destination: /index.html
+  ```
+  *Crucial:* Guarantees that refreshing the page on deep routes (`/students`, `/fees/collection`, `/reset-password?token=...`) serves `index.html` instead of returning a Render 404 error.
+
+#### 9.2 Backend Service (Node.js Web Service)
+* **Service Name:** `residentialpdsschool`
+* **Live Domain:** `https://residentialpdsschool.onrender.com`
+* **Type:** Web Service (`runtime: node`, `plan: free`)
+* **Build Command:** `npm run build`
+* **Start Command:** `npm start` (executes `node dist/server.cjs`)
+* **Environment Variables:** `NODE_ENV=production`, along with MongoDB, R2, JWT, and Gmail SMTP secrets.
+
+---
+
+### 10. Actual Repository File Structure
+
+```
+/
+├── .env.example                               # Production environment variable blueprint
+├── .gitignore                                 # Git exclusions (node_modules, dist, .env)
+├── Architecture.md                            # SYSTEM ARCHITECTURE DOCUMENTATION (this file)
+├── Design.md                                  # DESIGN SYSTEM & BRANDING MANUAL
+├── index.html                                 # HTML5 entry with Outfit & Plus Jakarta Sans fonts
+├── Memory.md                                  # LIVING PROJECT MEMORY & AUDIT LOG
+├── metadata.json                              # Applet identity and major capabilities
+├── package.json                               # npm dependencies and build scripts
+├── Phases.md                                  # PHASED DEVELOPMENT ROADMAP
+├── PRD.md                                     # PRODUCT REQUIREMENTS DOCUMENT
+├── render.yaml                                # Render multi-service deployment configuration
+├── tsconfig.json                              # TypeScript strict configuration
+├── vite.config.ts                             # Vite configuration with Tailwind CSS v4
+├── data/                                      # Historical JSON seeds (migrated to MongoDB)
+│   ├── adminAccounts.json
+│   ├── admissionEnquiries.json
+│   ├── attendance.json
+│   ├── classes.json
+│   ├── feeConfigurations.json
+│   ├── feeLedgers.json
+│   ├── feePayments.json
+│   ├── feeStructures.json
+│   ├── notices.json
+│   ├── schoolSettings.json
+│   ├── staff.json
+│   ├── students.json
+│   ├── subjects.json
+│   └── websiteContent.json
+├── scripts/                                   # Verification & Migration Scripts
+│   ├── e2e-verification.ts                    # End-to-end multi-role HTTP & SSE tester
+│   ├── migrate-json-to-mongodb.ts             # Migration script from JSON to MongoDB Atlas
+│   └── verify-mongodb-crud.ts                 # Real MongoDB CRUD verification test
+├── server.ts                                  # Primary Express application & REST API server
+├── server/
+│   ├── db/
+│   │   └── mongo.ts                           # Native MongoDB driver service & URI sanitizer
+│   ├── models/                                # 33 Mongoose database models
+│   │   ├── Attendance.ts
+│   │   ├── AuditLog.ts
+│   │   ├── Class.ts
+│   │   ├── Exam.ts
+│   │   ├── Fee.ts
+│   │   ├── FileMetadata.ts
+│   │   ├── Homework.ts
+│   │   ├── Hostel.ts
+│   │   ├── index.ts                           # Barrel export of all Mongoose models
+│   │   ├── Notice.ts
+│   │   ├── PublicWebsite.ts
+│   │   ├── SchoolSettings.ts
+│   │   ├── Staff.ts
+│   │   ├── Student.ts
+│   │   ├── StudyMaterial.ts
+│   │   ├── Subject.ts
+│   │   ├── Timetable.ts
+│   │   ├── Transport.ts
+│   │   └── User.ts
+│   ├── services/
+│   │   └── emailService.ts                    # Gmail SMTP (port 587 STARTTLS) service
+│   └── storage/
+│       ├── persistentStorage.ts               # Centralized Mongoose storage manager
+│       ├── R2StorageService.ts                # Cloudflare R2 S3 SDK client & streaming
+│       └── StorageService.ts                  # Storage interfaces and contracts
+└── src/
+    ├── App.tsx                                # Root application router and layout shell
+    ├── index.css                              # Tailwind v4 import, color tokens & print CSS
+    ├── main.tsx                               # React DOM bootstrapping
+    ├── components/
+    │   ├── Navbar.tsx                         # Header with identity, session, and profile
+    │   ├── Sidebar.tsx                        # Role-based collapsible navigation drawer
+    │   ├── academics/                         # Academic sessions, sections, and grading
+    │   ├── auth/                              # LoginView and ResetPasswordPage
+    │   ├── common/                            # Reusable file upload, status modals, ID cards
+    │   ├── fees/                              # Ledgers, category tabs, transport slabs
+    │   ├── modals/                            # Admission, payments, bills, certificates, receipts
+    │   │   └── admission/                     # Multi-step admission wizard
+    │   ├── public/                            # Public website sections, carousels, result checker
+    │   ├── teachers/                          # Faculty directory, onboarding, staff profiles
+    │   └── views/                             # Primary module view containers (Students, Fees, etc.)
+    │       └── public-website/                # CMS tabs for hero slider, leadership, gallery, etc.
+    ├── constants/                             # Admission constants and school logo
+    ├── data/
+    │   └── mockDatabase.ts                    # Fallback default objects
+    ├── hooks/
+    │   └── useRealtime.ts                     # React hook for real-time SSE subscriptions
+    ├── services/
+    │   ├── api.ts                             # Client-side API service with in-memory caching
+    │   ├── apiConfig.ts                       # Backend URL resolution & JWT header injection
+    │   ├── authService.ts                     # Client authentication and session manager
+    │   ├── fileUploadService.ts               # File compression & R2 upload coordinator
+    │   ├── imageCompressionService.ts         # Client-side canvas image downsampling
+    │   ├── realtimeService.ts                 # SSE stream client with polling fallback
+    │   └── routerService.ts                   # Custom HTML5 History SPA router
+    ├── types/
+    │   ├── index.ts                           # Comprehensive TypeScript type definitions
+    │   └── realtime.ts                        # Realtime event types and payloads
+    └── utils/
+        ├── idCardPdfExporter.ts               # Multi-card batch PDF generator
+        ├── qrcodeHelper.ts                    # QR code data URL generator
+        └── timetablePdf.ts                    # Master timetable PDF generator
+```

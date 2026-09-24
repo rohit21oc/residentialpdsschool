@@ -1,0 +1,294 @@
+# Phased Development Roadmap & Implementation Matrix
+
+## RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+**Institutional ERP & Digital Campus Platform**
+
+---
+
+### Executive Baseline Audit
+
+| Module / Subsystem | Current Implementation Status | Production Readyness | Primary Backing Model | Key Notes & Next Steps |
+| :--- | :--- | :--- | :--- | :--- |
+| **Authentication & RBAC** | ✅ Implemented & Working | High | `UserModel` | Multi-role login, JWT, bcrypt, account lockout, parent student switcher. |
+| **Password Reset (SMTP)** | ✅ Implemented & Working | High | `UserModel`, Gmail SMTP | Port 587 STARTTLS, canonical frontend reset link generation. |
+| **School Settings** | ✅ Implemented & Working | High | `SchoolSettingsModel` | Campus profile, CBSE affiliation code 10030206405, logo in R2. |
+| **Academic Sessions** | ✅ Implemented & Working | High | `SchoolSettingsModel` | Session activation, context switching across portal views. |
+| **Student Admission** | ✅ Implemented & Working | High | `StudentModel`, `UserModel` | Multi-step wizard, photo upload, preview, auto-parent credentials. |
+| **Student Directory** | ✅ Implemented & Working | High | `StudentModel` | Filter by class/section/status, profile view, modal edit. |
+| **Faculty & Staff** | ✅ Implemented & Working | High | `StaffModel`, `UserModel` | Onboarding, role assignment, portal credentials, ID cards. |
+| **Classes & Sections** | ✅ Implemented & Working | High | `ClassModel` | Nursery to 12th, class teachers, section capacities. |
+| **Subjects & Grading** | ✅ Implemented & Working | High | `SubjectModel`, `SchoolSettings` | Subject codes, theory/practical, 9-point grading scale. |
+| **Master Timetable** | ✅ Implemented & Working | High | `TimetableSlotModel`, `TimetablePeriodModel` | 6-day matrix, period configs, teacher clash detection, PDF export. |
+| **Attendance (Student)** | ✅ Implemented & Working | High | `AttendanceModel` | Class roster marking, Present/Absent/Late, SSE sync. |
+| **Attendance (Staff)** | ✅ Implemented & Working | High | `StaffAttendanceModel` | Faculty presence logging, time-in/out, leave records. |
+| **Fee Structures & Config** | ✅ Implemented & Working | High | `FeeStructureModel`, `ClassFeeConfigModel` | Monthly, yearly, general, exam, hostel, transport slabs, clone modal. |
+| **Fee Ledgers & Billing** | ✅ Implemented & Working | High | `FeeLedgerModel` | Automated monthly dues generation, custom billing, balance tracking. |
+| **Payment Collection** | ✅ Implemented & Working | High | `FeePaymentModel`, `FeeLedgerModel` | UPI, cash, cheque, discount, printable thermal/A4 receipt modal. |
+| **Transport Management** | ✅ Implemented & Working | High | `TransportVehicleModel`, `TransportRouteModel`, `TransportSlabModel` | Vehicle registry, route mapping, student transit allocation. |
+| **Hostel Management** | ✅ Implemented & Working | High | `HostelModel`, `HostelRoomModel` | Dormitory buildings, room capacity, bed allotment, hostel fee link. |
+| **Exams & Marks Entry** | ✅ Implemented & Working | High | `ExamModel`, `ExamMarkModel` | Exam scheduling, roster marks entry, principal approval lock. |
+| **Report Cards** | ✅ Implemented & Working | High | `ExamMarkModel`, `StudentModel` | CBSE scholastic & co-scholastic format, print isolation CSS. |
+| **Communication / Notices** | ✅ Implemented & Working | High | `NoticeModel` | Targeted audience broadcast, priority tags, R2 attachments. |
+| **Homework** | ✅ Implemented & Working | High | `HomeworkModel` | Daily homework assignment by class, subject, due dates. |
+| **Study Materials** | ✅ Implemented & Working | High | `StudyMaterialModel` | Cloudflare R2 file uploads up to 25MB, subject-wise repository. |
+| **ID Cards & Certificates** | ✅ Implemented & Working | High | Dynamic / Print Engine | Student ID cards with QR, Teacher ID cards, TC, Character certificates. |
+| **Public Website CMS** | ✅ Implemented & Working | High | `PublicWebsite.ts` (7 models) | Hero slides, leadership, facilities, gallery, notices, events, content. |
+| **Admission Enquiries** | ✅ Implemented & Working | High | `AdmissionEnquiryModel` | Public enquiry form on website, administrative enquiry tracker. |
+| **Public Result Checker** | ✅ Implemented & Working | High | `ExamMarkModel`, `StudentModel` | Online public result check by admission number / roll number. |
+| **Cloudflare R2 Storage** | ✅ Implemented & Working | High | `R2StorageService`, `FileMetadataModel` | Dual upload mode: Direct S3 presigned PUT with server stream gateway CORS fallback. |
+| **Audit Logs** | ✅ Implemented & Working | High | `AuditLogModel` | Timestamped action logging across administrative mutations. |
+| **Realtime Sync (SSE)** | ✅ Implemented & Working | High | Express SSE & `realtimeService` | Server-Sent Events with 250-event circular buffer, 15s keepalive heartbeat, and polling fallback. |
+| **Render Production Deploy** | ✅ Implemented & Working | High | `render.yaml` | Static frontend + Node backend, rewrite `/* -> /index.html`. |
+
+---
+
+### Phase-by-Phase Roadmap
+
+---
+
+#### Phase 0: Existing System Audit & Baseline Verification
+* **Objective:** Verify and document repository health, build pipelines, and production connectivity.
+* **Status:** ✅ **COMPLETED**
+* **Tasks:**
+  1. Inspect complete codebase, routes, server middlewares, and database models.
+  2. Run `compile_applet` to verify Vite and esbuild server bundling.
+  3. Run `lint_applet` (`tsc --noEmit`) to verify zero TypeScript errors.
+  4. Formulate authoritative project documentation (`PRD.md`, `Architecture.md`, `Rules.md`, `Phases.md`, `Design.md`, `Memory.md`).
+* **Dependencies:** None.
+* **Completion Criteria:** All six core markdown documentation files committed to root; zero compilation or lint errors.
+
+---
+
+#### Phase 1: Authentication, RBAC & Session Security Hardening
+* **Objective:** Ensure ironclad session security, multi-role access control, and seamless password recovery.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Planned Maintenance Tasks:**
+  1. Maintain 10-role permission filters in `src/components/Sidebar.tsx` and `src/components/Navbar.tsx`.
+  2. Ensure token refresh and expiry warnings operate reliably on client sessions.
+  3. Maintain Gmail SMTP port 587 STARTTLS configuration and prevent any reversion to port 465.
+  4. Ensure canonical frontend domain resolution for reset links (`https://residentialpdspublicschool.onrender.com/reset-password?token=...`).
+* **APIs Involved:**
+  - `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/logout`, `POST /api/auth/switch-child`
+  - `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `POST /api/auth/change-password`
+  - `POST /api/admin/reset-password-direct`, `POST /api/admin/send-reset-link`
+* **Database Impact:** `users` collection in MongoDB.
+* **Testing Requirements:** Verify login across all roles; verify parent child-switching; verify password reset link generation and redemption.
+
+---
+
+#### Phase 2: School Settings, Institutional Profile & Session Management
+* **Objective:** Provide master institutional configuration and multi-year academic session context.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Ensure official school metadata (CBSE affiliation code 10030206405, Sheohar address, contacts) is populated across all report templates.
+  2. Maintain academic session activation (`POST /api/academic-sessions/:id/activate`) and event broadcasting (`academic-session-changed`).
+  3. Ensure school logo uploads persist to Cloudflare R2 (`school/school-logo/{uuid}.png`) and update portal brand headers.
+* **APIs Involved:**
+  - `GET /api/school-settings`, `PUT /api/school-settings`
+  - `GET /api/academic-sessions`, `POST /api/academic-sessions`, `POST /api/academic-sessions/:id/activate`
+* **Database Impact:** `school_settings` collection.
+* **Testing Requirements:** Update school phone number and verify immediate change in top bar and public footer.
+
+---
+
+#### Phase 3: Student Admission & Student Management Lifecycle
+* **Objective:** End-to-end student administration from intake to graduation.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Maintain multi-step admission wizard (`StudentAdmissionModal.tsx`) with real-time field validation (strict date-of-birth format `DD-MM-YYYY`).
+  2. Maintain auto-generation of sequential Admission Numbers (e.g. `PDS-2026-0001`) via `/api/students/next-numbers`.
+  3. Ensure linked parent portal account creation upon student admission.
+  4. Verify student photo upload with client-side downsampling and Cloudflare R2 persistence.
+  5. Provide detailed student profile inspection and editing with audit trail.
+* **APIs Involved:**
+  - `GET /api/students`, `POST /api/students`, `GET /api/students/:id`, `PUT /api/students/:id`, `PATCH /api/students/:id/status`, `DELETE /api/students/:id`
+  - `GET /api/students/next-numbers`, `GET /api/students/stats`
+* **Database Impact:** `students`, `users`, and `file_metadata` collections.
+* **Testing Requirements:** Create a new student with photo upload; confirm parent credentials generated; verify presence in student roster.
+
+---
+
+#### Phase 4: Faculty & Staff Directory, Biometrics & Payroll Preparation
+* **Objective:** Personnel management for educators, administrators, and operational staff.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Maintain employee directory with designation, department, qualification, salary, and contact information.
+  2. Manage staff portal credentials (`/api/teachers/:id/portal-status`, `/api/teachers/:id/reset-password`).
+  3. Generate official Staff ID Cards (`TeacherIdCard.tsx`).
+  4. Record daily faculty attendance and leave balances (`StaffAttendanceModel`).
+* **APIs Involved:**
+  - `GET /api/staff`, `POST /api/staff`, `PUT /api/staff/:id`, `DELETE /api/staff/:id`
+  - `GET /api/staff-attendance`, `POST /api/staff-attendance`
+* **Database Impact:** `staff`, `staff_attendance`, and `users` collections.
+* **Testing Requirements:** Onboard a new teacher; verify credential generation and portal login; test staff attendance logging.
+
+---
+
+#### Phase 5: Academic Structure (Classes, Sections, Subjects & Grading)
+* **Objective:** Grade hierarchy, classroom sections, subject curricula, and CBSE grading thresholds.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Configure classes from Nursery to Grade 12 with numeric ordering.
+  2. Configure sections with room numbers, capacities, and assigned Class Teachers.
+  3. Maintain subject catalog with subject codes, credit hours, and Theory/Practical breakdown.
+  4. Maintain CBSE 9-point grading scale (A1 to E2) via `GradingSystemModal.tsx`.
+* **APIs Involved:**
+  - `GET /api/classes`, `POST /api/classes`, `PUT /api/classes/:id`, `DELETE /api/classes/:id`
+  - `GET /api/subjects`, `POST /api/subjects`, `PUT /api/subjects/:id`, `DELETE /api/subjects/:id`
+* **Database Impact:** `classes` and `subjects` collections.
+* **Testing Requirements:** Add a new subject; assign it to a class; verify availability in marks entry roster.
+
+---
+
+#### Phase 6: Student & Staff Attendance Tracking
+* **Objective:** Daily roster attendance recording, monthly percentage computation, and attendance alerts.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Quick class roster attendance entry with bulk "Mark All Present" toggle.
+  2. Support status values: `PRESENT`, `ABSENT`, `LATE`, `HALF_DAY`, `EXCUSED_LEAVE`.
+  3. Broadcast attendance marking events via SSE to update dashboard statistics instantly.
+  4. Provide attendance summary statistics on student report cards and parent portals.
+* **APIs Involved:**
+  - `GET /api/attendance`, `POST /api/attendance`
+  - `GET /api/staff-attendance`, `POST /api/staff-attendance`
+* **Database Impact:** `attendance` and `staff_attendance` collections.
+* **Testing Requirements:** Mark attendance for a section; verify monthly attendance percentage calculation for enrolled students.
+
+---
+
+#### Phase 7: Weekly Master Timetable & Scheduling Engine
+* **Objective:** Six-day classroom period scheduling with conflict prevention and PDF export.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Standard period timing configuration (Period 1-8, Assembly, Lunch) via `timetable_periods`.
+  2. Grid-based schedule editor with teacher conflict validation.
+  3. Class-wise and Teacher-wise timetable views.
+  4. Printable and downloadable PDF timetable matrix via `timetablePdf.ts`.
+* **APIs Involved:**
+  - `GET /api/timetables`, `POST /api/timetables`, `PUT /api/timetables/:id`, `DELETE /api/timetables/:id`, `POST /api/timetables/bulk`
+  - `GET /api/timetables/periods`, `POST /api/timetables/periods`
+* **Database Impact:** `timetable` and `timetable_periods` collections.
+* **Testing Requirements:** Schedule two periods; verify collision warning if the same teacher is scheduled concurrently; test PDF export.
+
+---
+
+#### Phase 8: Fees & Fee Collection, Invoicing, Receipting & Ledgers
+* **Objective:** Institutional financial management, automated monthly dues, payment gateway/counter collection, and thermal receipts.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Class-wise fee structure templates (Tuition, Exam, Lab, Library, Sports).
+  2. Distance-based transport fee slabs manager (`TransportSlabsManager.tsx`).
+  3. Copy Fee Config Modal: Clone fee settings from one class to all classes.
+  4. Automated monthly fee ledger batch generation (`/api/fee-ledgers/generate-monthly`).
+  5. Counter payment collection supporting partial payments, waivers, and multiple payment modes (`CollectPaymentModal.tsx`).
+  6. Instant generation of standardized printable receipts (`PrintableReceiptModal.tsx`).
+* **APIs Involved:**
+  - `GET /api/fees/structures`, `POST /api/fees/structures`, `PUT /api/fees/structures/:id`, `DELETE /api/fees/structures/:id`
+  - `GET /api/fee-configurations`, `POST /api/fee-configurations`, `PUT /api/fee-configurations/:id`
+  - `GET /api/transport-slabs`, `POST /api/transport-slabs`, `PUT /api/transport-slabs`
+  - `GET /api/fee-ledgers`, `POST /api/fee-ledgers/generate-monthly`, `POST /api/fee-ledgers/:id/collect`, `POST /api/fee-ledgers/bill`
+  - `GET /api/fees/payments`
+* **Database Impact:** `fee_structures`, `fee_configurations`, `transport_slabs`, `fee_ledgers`, `fee_payments` collections.
+* **Testing Requirements:** Generate monthly ledgers; record a partial cash payment; verify receipt rendering; inspect updated balance.
+
+---
+
+#### Phase 9: Transport & Hostel Management
+* **Objective:** School fleet route coordination and residential hall administration.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Maintain vehicle registry (buses, vans, driver and conductor credentials, fitness dates).
+  2. Map route stops with pickup times and bind distance slabs.
+  3. Manage hostel buildings, room inventory, dorm capacities, and bed allotments.
+  4. Automatically link transport slab fees and hostel room fees to the student's monthly fee ledger.
+* **APIs Involved:**
+  - `GET /api/transport`, `POST /api/transport/allocate`
+  - `GET /api/hostels`, `POST /api/hostels/allocate`
+* **Database Impact:** `vehicles`, `routes`, `transport_slabs`, `hostels`, `hostel_rooms` collections.
+* **Testing Requirements:** Allocate a student to a bus route and a hostel room; verify dues reflected on their fee profile.
+
+---
+
+#### Phase 10: Exams, Marks Entry & CBSE-Compliant Report Cards
+* **Objective:** Assessment scheduling, marks tabulations, principal approvals, and high-fidelity report cards.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Schedule exams with session, class, and date boundaries.
+  2. Tabular marks entry interface with maximum mark validation and teacher remarks.
+  3. Principal marks approval locking (`PUT /api/exams/:id/approve`).
+  4. Printable CBSE Report Card Modal (`PrintableReportCardModal.tsx`) featuring scholastic grades, co-scholastic assessments, discipline, attendance %, and digital signature placeholders.
+* **APIs Involved:**
+  - `GET /api/exams`, `POST /api/exams`, `PUT /api/exams/:id`, `PUT /api/exams/:id/approve`, `DELETE /api/exams/:id`
+  - `GET /api/marks`, `POST /api/marks`
+* **Database Impact:** `exams` and `exam_marks` collections.
+* **Testing Requirements:** Enter marks for an exam; approve exam; open report card; verify grade calculations and print preview.
+
+---
+
+#### Phase 11: Communication, Notices, Homework & Digital Study Materials
+* **Objective:** Multi-channel circulars, daily assignments, and cloud-backed study material downloads.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Publish institutional notices with target audience filters and urgency tags.
+  2. Assign homework by subject, class, and due date.
+  3. Upload study materials (PDF, DOCX, XLSX up to 25MB) directly to Cloudflare R2 with metadata indexed in MongoDB.
+  4. Render notices on both the public website and the private portal dashboard.
+* **APIs Involved:**
+  - `GET /api/notices`, `POST /api/notices`, `PUT /api/notices/:id`, `DELETE /api/notices/:id`
+  - `GET /api/homework`, `POST /api/homework`, `PUT /api/homework/:id`, `DELETE /api/homework/:id`
+  - `GET /api/study-materials`, `POST /api/study-materials`, `DELETE /api/study-materials/:id`
+* **Database Impact:** `notices`, `homework`, `study_materials`, `file_metadata` collections.
+* **Testing Requirements:** Upload a study material PDF; verify file streaming via `/api/files/content?key=...`; confirm deletion removes metadata.
+
+---
+
+#### Phase 12: Public Website CMS, SEO & Admission Enquiries Portal
+* **Objective:** CBSE-compliant public web presence, online enquiry intake, and public board result checker.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Maintain public landing page components (Hero carousel, About, Academics, Facilities, Management, Gallery, Contact, Footer).
+  2. Admin CMS view (`PublicWebsiteManagementView.tsx`) allowing full editing of hero slides, leadership team, facilities, and photo gallery.
+  3. Online Admission Enquiry Desk (`QuickEnquiryModal.tsx`) logging directly to `admission_enquiries` collection with administrative status tracking (`NEW`, `CONTACTED`, `ADMITTED`, `REJECTED`).
+  4. Public Result Verification Portal (`/results`) allowing roll number / admission number lookup.
+  5. CBSE Mandatory Public Disclosure modal displaying legal affiliation documents.
+* **APIs Involved:**
+  - `GET /api/public/content`, `PUT /api/public/content`
+  - `GET /api/public/hero-slides`, `POST /api/public/hero-slides`, `PUT /api/public/hero-slides/:id`, `DELETE /api/public/hero-slides/:id`
+  - `GET /api/public/leadership`, `POST /api/public/leadership`, `PUT /api/public/leadership/:id`, `DELETE /api/public/leadership/:id`
+  - `GET /api/facilities`, `POST /api/facilities`, `PUT /api/facilities/:id`, `DELETE /api/facilities/:id`
+  - `GET /api/gallery`, `POST /api/gallery`, `PUT /api/gallery/:id`, `DELETE /api/gallery/:id`
+  - `POST /api/public/enquiry`, `GET /api/enquiries`, `PUT /api/enquiries/:id`
+* **Database Impact:** 7 public website collections in MongoDB.
+* **Testing Requirements:** Submit an enquiry on public website; verify it appears in admin enquiry queue; verify CMS slide updates.
+
+---
+
+#### Phase 13: Documents, ID Cards, Certificates & PDF Generation
+* **Objective:** Official institutional documents with QR verification and print isolation.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. Student ID Cards: Double-sided layout with student photo, barcode/QR code, blood group, address, and principal signature.
+  2. Batch Student ID Card Export: Generate printable sheet or multi-page PDF for entire class via `idCardPdfExporter.ts`.
+  3. Teacher ID Cards: Staff credentials format with employee ID.
+  4. Official Certificates (`PrintableCertificateModal.tsx`):
+     - Transfer Certificate (TC)
+     - Character Certificate
+     - Bonafide / Enrolment Certificate
+  5. Print isolation styling: CSS rules in `src/index.css` hiding application navigation chrome during browser print (`Ctrl+P`).
+* **APIs Involved:** Utilizes existing Student, Staff, and School Settings endpoints.
+* **Database Impact:** None (dynamic document compilation).
+* **Testing Requirements:** Trigger batch ID card print; verify print preview isolates cards; scan generated QR code to verify student data.
+
+---
+
+#### Phase 14: Production Hardening, Audit Logging, Render CI/CD & Performance
+* **Objective:** Production reliability, audit compliance, security safeguards, and sub-second response times.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Continuous Hardening Tasks:**
+  1. Maintain Render multi-service configuration in `render.yaml`.
+  2. Audit all database mutation routes to verify that audit records are written to `audit_logs`.
+  3. Monitor MongoDB Atlas index coverage for high-throughput queries (`students`, `users`, `fee_ledgers`).
+  4. Maintain in-memory buffer caching on `/api/files/content` to maximize image delivery speed.
+  5. Preserve strict SPA rewrite rules (`/* -> /index.html`) on Render static frontend.
+* **APIs Involved:** `GET /api/audit-logs`, `GET /api/health`, `GET /api/files/storage-status`.
+* **Testing Requirements:** Run `scripts/e2e-verification.ts` and `scripts/verify-mongodb-crud.ts` to ensure 100% test pass rate.

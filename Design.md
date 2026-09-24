@@ -1,0 +1,220 @@
+# Design System & Institutional Branding Manual
+
+## RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+**Institutional Design Language, Visual Tokens & Component Architecture**
+
+---
+
+### 1. Institutional Identity & Official Brand Assets
+
+* **Official Institution Name:** RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+* **Campus Address:** BRC Near Shahpur Road, Sheohar, Bihar - 843329
+* **CBSE Affiliation Code:** 10030206405
+* **School Code:** PDS-7821
+* **Affiliated Board:** Central Board of Secondary Education (CBSE), New Delhi
+* **Institutional Email:** residentialpdspublicschool@gmail.com
+* **Primary Mobile Contacts:** +91 9507595491, +91 8271676713
+* **Office & Landline Contacts:** +91 9939115492, 06222-796505
+* **Official Crest / Logo Key in Cloudflare R2:** `school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png`
+
+---
+
+### 2. Design Philosophy & Tone
+
+The application delivers two harmonious yet distinct experiences:
+1. **The Public Digital Campus (Marketing & Community Showcase):**
+   - Welcoming, prestigious, trustworthy, and inspirational.
+   - Rich editorial typography, hero photography, warm gold accents, high-contrast dark navy footers, and intuitive mobile enquiry access.
+2. **The ERP Administrative Portal (High-Density Operational Workspace):**
+   - Precise, clean, modern, and uncluttered.
+   - High information density, clear visual hierarchy, accessible contrast, scannable data tables, responsive modal dialogues, and print-isolated document workflows.
+   - **Zero-Pill Discipline:** Avoids cartoonish SaaS aesthetics, floating pill menus, or gratuitous neon gradients in favor of structured cards with subtle borders (`border-slate-200`) and rounded radii (`rounded-xl` / `rounded-2xl`).
+
+---
+
+### 3. Color Token System
+
+Configured via CSS custom properties in `src/index.css` and Tailwind CSS v4:
+
+```css
+:root {
+  --primary: #0B1F4B;          /* Deep Institutional Navy */
+  --primary-dark: #051437;     /* Midnight Navy (Top bars, deep headers) */
+  --primary-royal: #123B8C;    /* Royal Academic Blue (Active states, brand accents) */
+  --primary-bright: #1D5FD1;   /* Vibrant Blue (Primary buttons, link interactions) */
+  --accent-gold: #D9A441;      /* Heritage Gold (CBSE insignia, honors, highlights) */
+  --accent-gold-light: #F3D27A;/* Soft Gold Tint (Badges, sub-headings) */
+  --surface: #FFFFFF;          /* Pure White (Cards, modals, data tables) */
+  --surface-soft: #F7F9FC;     /* Off-White Slate (Application background) */
+  --text-main: #101828;        /* Slate 900 (High contrast primary text) */
+  --text-muted: #667085;       /* Slate 500 (Labels, timestamps, secondary copy) */
+  --border-color: #E4E7EC;     /* Slate 200 (Clean divider lines) */
+  --success: #16803C;          /* Forest Emerald (Paid status, present attendance) */
+}
+```
+
+#### Functional Palette & Semantic Tokens
+* **Primary Actions:** `bg-blue-600 hover:bg-blue-700 text-white shadow-xs`
+* **Destructive Actions:** `bg-red-50 text-red-700 hover:bg-red-100 border border-red-200`
+* **Success / Paid Badges:** `bg-emerald-50 text-emerald-700 border border-emerald-200`
+* **Warning / Overdue Badges:** `bg-amber-50 text-amber-700 border border-amber-200`
+* **Neutral / Draft Badges:** `bg-slate-100 text-slate-700 border border-slate-200`
+* **Institutional Badges:** `bg-blue-50 text-blue-900 border border-blue-200`
+
+---
+
+### 4. Typography Standards
+
+Loaded via Google Fonts in `/index.html`:
+
+```html
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600&display=swap" rel="stylesheet" />
+```
+
+| Element | Font Family | Tailwind Class | Weight | Letter Spacing |
+| :--- | :--- | :--- | :--- | :--- |
+| **Institutional Titles (H1, H2)** | `Outfit`, sans-serif | `font-heading font-bold` | 700 / 800 | `-0.02em` (Tight) |
+| **Section Headings (H3, H4)** | `Outfit`, sans-serif | `font-heading font-semibold` | 600 | `-0.01em` |
+| **Modal / Card Titles** | `Outfit`, sans-serif | `font-heading font-semibold` | 600 | Normal |
+| **Body & UI Text** | `Plus Jakarta Sans`, sans-serif | `font-sans` | 400 (Regular) | Normal |
+| **Form Labels & Table Headers** | `Plus Jakarta Sans`, sans-serif | `font-sans font-medium text-xs` | 500 / 600 | `0.02em` (Uppercase) |
+| **Numeric Data / IDs / Codes** | System Monospace | `font-mono` | 500 | Normal |
+
+---
+
+### 5. UI Component Hierarchy & Patterns
+
+#### 5.1 Top Navigation (`src/components/Navbar.tsx`)
+* **Height:** 64px (`h-16`).
+* **Background:** Dark Navy (`bg-slate-900` / `#051437`) with bottom border `border-slate-800`.
+* **Left Section:** School logo image, school name in Outfit (`font-heading font-bold text-white text-base`), and active academic session chip (`bg-slate-800 text-blue-300`).
+* **Right Section:** Quick action buttons (View Public Website, API Docs, Settings), notification bell, and user profile pill with avatar and role chip.
+
+#### 5.2 Responsive Navigation Drawer (`src/components/Sidebar.tsx`)
+* **Desktop Expanded:** Width `w-64` (256px), background `bg-slate-900 text-slate-300 border-r border-slate-800`.
+* **Desktop Collapsed:** Width `w-20` (80px) displaying centered Lucide icons with instant hover tooltips. Toggleable via chevron button or `Ctrl+B` shortcut.
+* **Mobile Drawer:** Fixed drawer with backdrop overlay (`fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs`), slide-in transition from left, and close touch button (`X`).
+* **Nav Item Styling:**
+  - Active: `bg-blue-600 text-white font-semibold shadow-xs`
+  - Inactive: `text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors`
+
+#### 5.3 Data Tables
+* **Wrapper:** `bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-2xs`
+* **Table Element:** Full width with horizontal scroll container (`overflow-x-auto min-w-full`).
+* **Header (`<thead>`):** `bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-500 uppercase tracking-wider`.
+* **Row (`<tr>`):** `hover:bg-slate-50/75 transition-colors border-b border-slate-100 last:border-b-0`.
+* **Cell Padding:** `px-4 py-3.5 text-sm text-slate-800`.
+
+#### 5.4 Form Controls & Input Fields
+* **Input Box:** `w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all placeholder:text-slate-400`
+* **Select Dropdown:** Styled native `<select>` with matching border and custom chevron.
+* **Label:** `block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5`
+* **Error Message:** `text-xs text-red-600 mt-1 flex items-center gap-1`
+
+#### 5.5 Modals & Dialogues
+* **Backdrop:** `fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 md:p-6 overflow-y-auto`
+* **Modal Card:** `bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl my-auto overflow-hidden`
+* **Modal Header:** `px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50`
+* **Modal Body:** `p-6 max-h-[80vh] overflow-y-auto`
+* **Modal Footer:** `px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-end gap-3`
+
+---
+
+### 6. Official Printable Documents & Print Isolation Standards
+
+Standardized printable documents are configured in `src/index.css` under `@media print`:
+
+```css
+@media print {
+  @page {
+    size: auto;
+    margin: 6mm;
+  }
+  
+  html, body, #root, #root > div, main {
+    height: auto !important;
+    min-height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* When an ID card modal is active during print: isolate it completely */
+  body.id-card-modal-active * {
+    visibility: hidden !important;
+  }
+  body.id-card-modal-active #printable-id-card-view,
+  body.id-card-modal-active #printable-id-card-view *,
+  body.id-card-modal-active #bulk-cards-print-stage,
+  body.id-card-modal-active #bulk-cards-print-stage * {
+    visibility: visible !important;
+  }
+
+  /* When report card modal is active during print */
+  body.report-card-modal-active * {
+    visibility: hidden;
+  }
+  body.report-card-modal-active .report-card-modal-root,
+  body.report-card-modal-active .report-card-modal-root * {
+    visibility: visible;
+  }
+
+  .print\:hidden {
+    display: none !important;
+  }
+}
+```
+
+#### 6.1 Standard Printable Formats
+
+1. **Student & Teacher ID Cards:**
+   - Standard ID-1 Form Factor: 85.6mm x 54mm (CR80 standard).
+   - Card Front: School crest, school name, photo, student name, admission number, class & section, roll number, blood group, emergency contact.
+   - Card Back: Permanent address, bus route stop / hostel room, institutional rules, principal's authorized signature, and dynamic verification QR code.
+   - Batch Print Grid: 8 cards per A4 sheet (2 columns x 4 rows) with crisp cutting guides.
+
+2. **Official Fee Payment Receipts (`PrintableReceiptModal.tsx`):**
+   - Format: A4 portrait or A5 voucher.
+   - Header: School name, CBSE Affiliation Code 10030206405, campus address, receipt number, date, payment mode, transaction ID.
+   - Table: Itemized fee ledger heads (Tuition, Transport, Hostel, Late Fine, Discount).
+   - Footer: Total Amount Received in words, outstanding balance, cashier signature, authorized stamp.
+
+3. **CBSE Academic Report Cards (`PrintableReportCardModal.tsx`):**
+   - Format: Formal A4 Portrait with double border.
+   - Top Header: School crest, full institutional title, affiliation code, student demographic matrix (DOB, Mother's Name, Father's Name, Roll No).
+   - Scholastic Assessment Table: Periodic Test, Multiple Assessment, Portfolio, Subject Enrichment, Half-Yearly/Annual Marks, Total Marks, Letter Grade.
+   - Co-Scholastic & Discipline Table: 3-point grading (A, B, C) for Work Education, Art Education, Health & Physical Education, Discipline.
+   - Attendance Summary & Class Teacher Remarks.
+   - Signatures: Class Teacher, Examination Controller, Principal.
+
+4. **Transfer & Character Certificates (`PrintableCertificateModal.tsx`):**
+   - Format: Official institutional certificate with watermarked school seal background.
+   - Sequential Certificate Number, date of issue, student enrollment history, conduct remarks, and official signatures.
+
+---
+
+### 7. Responsive Breakpoints & Viewport Presence
+
+| Breakpoint | Width | Behavior & Layout Adaptations |
+| :--- | :--- | :--- |
+| **Mobile (`< 640px`)** | Small phone screens | Top bar collapses details into hamburger icon; sidebar becomes full slide-out drawer; data tables scroll horizontally with sticky first columns; action buttons stack vertically. |
+| **Tablet (`640px - 1024px`)** | iPads & Tablets | Sidebar collapses to icon rail (`w-20`); cards reflow to 2-column grids; modals maintain `max-w-2xl`. |
+| **Desktop (`> 1024px`)** | Standard Monitors | Sidebar expands to `w-64`; multi-column dashboard analytics cards; large modal viewports. |
+| **High-Res (`> 1440px`)** | Large displays | Main workspace centers inside `max-w-7xl mx-auto` to prevent excessive visual stretching. |
+
+---
+
+### 8. Visual Inconsistencies Normalization Guidelines
+
+To maintain visual purity across the codebase, adhere to these normalization rules:
+1. **Never use non-institutional primary blues:** Always use `bg-blue-600` or `bg-[#0B1F4B]`, not cyan, teal, or indigo.
+2. **Never hardcode school name variations:** Always use `RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR` or bind dynamically to `settings.schoolName`.
+3. **Modal Z-Index Uniformity:** Backdrops use `z-50`; nested tooltips or dropdowns use `z-60`. Never introduce arbitrary `z-[9999]`.
+4. **Card Padding Uniformity:** Standard cards use `p-6`; compact list items use `p-4`.
+5. **Border Consistency:** Standard card borders use `border border-slate-200`; dark theme top bars use `border-b border-slate-800`.

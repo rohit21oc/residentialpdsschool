@@ -111,7 +111,7 @@ class SchoolApiService {
 
   constructor() {
     // Initialize with local storage if present, otherwise initial database
-    const saved = localStorage.getItem('pradnya_school_erp_data');
+    const saved = localStorage.getItem('pds_school_erp');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -1080,7 +1080,7 @@ class SchoolApiService {
 
   private persist() {
     try {
-      localStorage.setItem('pradnya_school_erp_data', JSON.stringify(this.cache));
+      localStorage.setItem('pds_school_erp', JSON.stringify(this.cache));
     } catch (e) {
       console.warn('Storage quota exceeded, state kept in memory', e);
     }

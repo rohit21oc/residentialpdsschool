@@ -1,0 +1,178 @@
+# AI Development Rules & Operational Directives
+
+## RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+**Strict Instructions for Future AI Coding Sessions**
+
+---
+
+### 1. Fundamental Principles (Non-Negotiable Invariants)
+
+1. **ALWAYS Inspect Before Modifying:**
+   - Every modification, enhancement, or bug fix must begin with a thorough inspection of the relevant existing files using `view_file` or `list_dir`. Never write assumptions or code blindly without reading current file implementations.
+
+2. **NEVER Rebuild from Scratch:**
+   - The application is an established, production-grade ERP with 20+ functional modules, 33 Mongoose schemas, and dozens of UI components.
+   - Do not rebuild, re-architect, or swap foundational frameworks (e.g., do not replace React with Next.js, do not swap Tailwind with CSS modules, do not replace the custom SPA router with another routing framework unless explicitly instructed).
+
+3. **NEVER Remove Working Modules:**
+   - Never deprecate, comment out, or delete any existing module, tab, or modal (Students, Teachers, Academics, Timetable, Attendance, Fees, Exams, Documents, Hostel, Transport, Communication, Reports, Audit Logs, Settings, Website CMS, API Docs) without explicit user instructions.
+
+4. **MongoDB Atlas is the SOLE Production Source of Truth:**
+   - All dynamic records MUST persist in MongoDB Atlas across all 33 collections.
+   - **Development & Preview Fallback:** When running in local development or preview mode without a configured `MONGODB_URI`, the server gracefully falls back to an in-memory storage mode. In production deployments, MongoDB Atlas is mandatory.
+   - **Frontend Cache Boundary:** Frontend `localStorage` (key `'pds_school_erp'`) is **strictly an optimistic, read-only, and offline-draft cache** for instantaneous UI responsiveness and offline resilience. It is **NEVER** the backend production source of truth.
+   - **NEVER** write backend mutations to JSON files in `/data` or treat `localStorage` as authoritative. The JSON files in `/data` are one-time migration seeds and static fallbacks, NOT a runtime write target.
+   - Any API route performing mutations (POST, PUT, PATCH, DELETE) must write directly to the appropriate Mongoose model in `server/models/`.
+
+5. **Strictly Single-School ERP (NO Multi-Tenancy):**
+   - The institutional identity is RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR.
+   - Do NOT introduce multi-tenant paradigms, `schoolId` routing, tenant isolation middleware, or organization switches. All data belongs exclusively to this single campus.
+
+6. **NEVER Introduce Mock / Fake Production Data:**
+   - Do not populate student names, fee receipts, or teacher records with hardcoded dummy constants in UI components.
+   - All tables, rosters, fee entries, and profile cards must bind dynamically to data retrieved from `src/services/api.ts` and the backend endpoints.
+
+7. **Do NOT Expose Secrets to the Client:**
+   - `MONGODB_URI`, `JWT_SECRET`, `R2_SECRET_KEY`, `R2_ACCESS_KEY`, `GMAIL_APP_PASSWORD`, `SMTP_PASS`, and `GEMINI_API_KEY` must remain strictly on the backend inside environment variables.
+   - Never inject database connection strings or SMTP credentials into client-side code, `.env` files committed to Git, or `src/` files.
+
+---
+
+### 2. API Contract & Backend Rules
+
+1. **Preserve Existing API Signatures:**
+   - Do not rename or remove existing API endpoints (e.g., `/api/students`, `/api/fee-ledgers/:id/collect`, `/api/auth/login`, `/api/timetables`).
+   - If extending an endpoint, ensure backward compatibility by making new request parameters optional and maintaining the existing response envelope (`{ success: true, ... }` or JSON arrays).
+
+2. **Dual Route Compatibility:**
+   - Maintain established dual-route aliases already present in `server.ts`:
+     - Both `/api/timetable` and `/api/timetables`
+     - Both `/api/staff` and `/api/teachers`
+     - Both `/api/school-settings` and `/api/settings`
+     - Both `/api/public/leadership` and `/api/public-website/leadership`
+
+3. **Strict RBAC Enforcement on All Mutation Routes:**
+   - Any endpoint altering data must use `requireAuth` and `requireRole(...)`.
+   - Never allow unauthenticated or unauthorized role execution on administrative tasks (e.g., fee collection, marks approval, student deletion, user password resets).
+
+4. **Real-time Event Broadcasting (SSE):**
+   - Whenever an entity is created, updated, or deleted on the backend, call `broadcastRealtimeEvent(entity, action, data, meta)` so all active client sessions update automatically via Server-Sent Events (SSE).
+   - Backend maintains an in-memory 250-event circular buffer (`recentEventsBuffer`) and dispatches a 15-second keepalive heartbeat (`: heartbeat\n\n`) to preserve connection health across proxies and firewalls. Clients fall back to `/api/realtime/poll` if SSE is interrupted.
+
+5. **Safe Server Process Restart:**
+   - Server runs via `tsx server.ts` in dev and `node dist/server.cjs` in production. Always test compilation using `compile_applet` before requesting or expecting server reloads.
+
+---
+
+### 3. Database & Mongoose Model Rules
+
+1. **Keep Schema Definitions in `server/models/`:**
+   - All Mongoose schema files live in `server/models/` and are re-exported in `server/models/index.ts`.
+   - When adding fields to an entity, update the TypeScript interface in `src/types/index.ts` AND the Mongoose schema in `server/models/{Entity}.ts` in lockstep.
+
+2. **Always Use Unique Business Identifiers:**
+   - Students must have unique `id` and unique `admissionNumber`.
+   - Users must have unique `id` and unique `username`.
+   - Timetable slots are indexed by `{ dayOfWeek, periodNumber, classId, section }`.
+   - File metadata is keyed on `fileKey`.
+
+3. **Never Drop Existing Collections in Normal Workflows:**
+   - Do NOT execute `deleteMany({})` on core operational collections like `students`, `users`, `fee_ledgers`, or `staff` during regular CRUD operations. Use targeted updates (`updateOne`, `findOneAndUpdate`, or selective `bulkWrite`).
+   - For collection-replacement workflows (e.g., timetable period reconfiguration), ensure atomic operations.
+
+4. **Maintain Schema Resiliency:**
+   - Mongoose schemas must use `lean()` on read operations when modifying or serializing responses to prevent circular references and mongoose overhead.
+   - Clean documents by removing MongoDB internal metadata (`_id`, `__v`) before sending to clients.
+
+---
+
+### 4. UI, Component & Styling Rules
+
+1. **Design System Adherence (Institutional Brand):**
+   - Palette: Deep Navy (`#0B1F4B`), Royal Blue (`#123B8C`), Gold Accent (`#D9A441`), Soft Off-White Background (`#F7F9FC`).
+   - Headings: Use `font-family: 'Outfit', sans-serif` via `font-heading` or `<h1-h6>`.
+   - Body & UI: Use `font-family: 'Plus Jakarta Sans', sans-serif`.
+   - Styling Framework: Tailwind CSS v4. Do NOT introduce separate `.module.css` or arbitrary custom stylesheet files. Keep styles utility-first in Tailwind.
+
+2. **Reuse Existing Components & Modals:**
+   - Before creating a new modal or form, check `src/components/modals/` and `src/components/common/`.
+   - Use `FileUploadComponent.tsx` for all photo and document attachment interactions.
+   - Use `PrintableReceiptModal.tsx` for fee receipts.
+   - Use `PrintableIdCardModal.tsx` for student ID cards.
+   - Use `PrintableReportCardModal.tsx` for report cards.
+
+3. **Responsive Viewport Support:**
+   - All interfaces must remain fully responsive and clean across mobile (< 640px), tablet (640px - 1024px), and desktop (> 1024px).
+   - Sidebar must support mobile drawer overlay (`isMobileOpen`) and desktop collapsible state (`isCollapsed`).
+
+4. **Zero-Pill Discipline & Institutional Elegance:**
+   - Avoid garish or neon gradients, over-rounded "pill" shapes, or toy-like SaaS buttons.
+   - Maintain crisp rounded corners (`rounded-xl` or `rounded-2xl`), subtle borders (`border-slate-200`), professional slate text tones (`text-slate-800`, `text-slate-500`), and accessible contrast ratios.
+
+---
+
+### 5. File Uploads & Cloudflare R2 Storage Rules
+
+1. **Cloudflare R2 Dual Upload Architecture:**
+   - **Direct Presigned Upload (`DIRECT_R2`):** Obtain presigned PUT URL via `POST /api/files/presign-upload` and upload binary data directly from browser to Cloudflare R2 when credentials and bucket CORS are verified.
+   - **Server Stream Gateway Fallback (`SERVER_GATEWAY`):** If bucket CORS is unconfigured or blocked by browser preflight, seamlessly route the upload via the server streaming gateway (`PUT /api/files/stream-upload/:fileKey(*)`) to prevent upload disruptions.
+
+2. **Permanent Content Retrieval:**
+   - Store and serve file assets using permanent gateway URLs: `/api/files/content?key=${encodeURIComponent(fileKey)}`.
+   - Never generate temporary presigned URLs in persistent database records, as they expire after 300 seconds.
+
+3. **Client-Side Image Downsampling:**
+   - Utilize `src/services/imageCompressionService.ts` before uploading student or staff profile photos to downsample files > 2MB and convert them to standard JPEG/WebP.
+
+4. **File Metadata Persistence:**
+   - Every file uploaded must be finalized with a `POST /api/files/confirm` call to persist metadata (`fileKey`, `folder`, `contentType`, `fileSize`, `associatedEntity`) into the `file_metadata` collection in MongoDB Atlas.
+
+---
+
+### 6. Email Subsystem & Password Reset Rules
+
+1. **Port 587 STARTTLS Only (Never Port 465):**
+   - Gmail SMTP connections on Render must exclusively use **Port 587 with STARTTLS** (`secure: false`, `requireTLS: true`).
+   - Never revert to port 465, as outbound SSL connections on port 465 are filtered or blocked on Render's network, causing request timeouts.
+
+2. **Dynamic Production Links:**
+   - Reset links generated in emails must resolve strictly to the production frontend domain:
+     `https://residentialpdspublicschool.onrender.com/reset-password?token=...`
+   - Never output `localhost`, `127.0.0.1`, internal container hosts, or backend API domains (`residentialpdsschool.onrender.com`) in email links.
+
+3. **Sanitized Error Logging:**
+   - If an email dispatch fails, sanitize stdout logs. Never print raw authorization strings or passwords.
+
+---
+
+### 7. Router, SPA & Navigation Rules
+
+1. **Browser Refresh (F5) Support:**
+   - All portal and public routes must handle browser refresh without returning 404 errors.
+   - On Render, the rewrite rule `/* -> /index.html` is enforced in `render.yaml`. Any new public entry point must be accommodated by the router.
+
+2. **Query Parameter & Token Preservation:**
+   - Password reset tokens can arrive in URL search params (`?token=...`), hash fragments (`#?token=...`), or path params (`/reset-password/...`). Always sanitize tokens using `cleanTokenString()` to strip accidental email client brackets or trailing punctuation.
+
+3. **Sub-Tab Synchronization:**
+   - When navigating nested modules (e.g. Fees module tabs: `STUDENT_LEDGER`, `LEDGER`, `CONFIG`), ensure both the component state and the URL pathname (`/fees/collection`, `/fees/ledger`, `/fees/config`) are updated synchronously via `moduleToPath()` and `pathToModuleInfo()`.
+
+---
+
+### 8. Error Handling & Verification Rules
+
+1. **No Silent Failures:**
+   - Catch all asynchronous API errors and surface clean, human-readable notifications in the UI.
+   - Never suppress `catch (err)` blocks without logging an appropriate error message or presenting feedback to the user.
+
+2. **Validate Changes Across Both Tiers:**
+   - If modifying an API endpoint or request payload in `server.ts`, immediately update the corresponding frontend caller in `src/services/api.ts` or `src/services/authService.ts`.
+
+3. **Verification Command Sequence:**
+   - Before finishing any AI session, execute:
+     1. `compile_applet` to guarantee that the Vite build and esbuild server bundle succeed without syntax or import errors.
+     2. `lint_applet` (`tsc --noEmit`) to verify TypeScript type consistency.
+     3. Verify MongoDB data persistence and API endpoints if backend code was modified.
+
+4. **Never Claim Completion Without Verification:**
+   - Do not tell the user a task is completed until the build passes with zero errors and the code matches the requirements specified above.

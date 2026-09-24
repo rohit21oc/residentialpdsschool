@@ -1,0 +1,411 @@
+# Product Requirements Document (PRD)
+
+## RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+**Single-School Institutional ERP & Public Digital Campus Portal**
+
+---
+
+### 1. Document Overview & School Identity
+
+* **Product Name:** Residential PDS Public School ERP & Digital Campus
+* **School Name:** RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+* **Campus Address:** BRC Near Shahpur Road, Sheohar, Bihar - 843329
+* **CBSE Affiliation Code:** 10030206405
+* **School Code:** PDS-7821
+* **Affiliated Board:** Central Board of Secondary Education (CBSE), New Delhi
+* **Institutional Email:** residentialpdspublicschool@gmail.com
+* **Primary Telephone:** +91 9507595491, +91 8271676713
+* **Office & Landline Contacts:** +91 9939115492, 06222-796505
+* **Current Academic Session:** 2026-2027
+
+---
+
+### 2. Architectural Scope & Product Philosophy
+
+#### 2.1 Single-School Architecture (Non-Negotiable)
+This system is engineered strictly as a **Single-School Enterprise Resource Planning (ERP) platform**. 
+* **NOT Multi-Tenant:** There are no school IDs, tenant partitions, or multi-tenant database routing.
+* **Centralized Single Campus:** All 33 database collections in MongoDB Atlas belong to RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR.
+* **Database as Sole Production Source of Truth:** MongoDB Atlas is the single production source of truth. The backend maintains an existing in-memory fallback strictly for development or preview environments when MongoDB is unavailable.
+* **Frontend Cache Boundary:** Frontend `localStorage` is strictly an optimistic, read, and offline-draft cache for instantaneous UI rendering; it is NEVER the backend production source of truth.
+* **Institutional Ownership:** The branding, configuration, fee categories, academic sessions, and portal settings are dedicated solely to this campus.
+
+#### 2.2 Core Product Mission
+To provide an end-to-end institutional operating system that connects administrative leadership, teachers, accountants, hostel wardens, transport coordinators, students, and parents into a single, cohesive, high-performance platform. It pairs an internal administrative ERP with a public-facing CBSE-compliant school website, real-time enquiry desk, and public result verification system.
+
+---
+
+### 3. User Personas & Role-Based Access Control (RBAC)
+
+The ERP enforces granular permissions across ten user roles:
+
+| Role ID | Role Label | Description & Responsibilities | Key Permissions |
+| :--- | :--- | :--- | :--- |
+| `SUPER_ADMIN` | Super Administrator | Executive technical administrator, developer, or chairman with unrestricted access. | Full CRUD on all ERP data, user accounts, system configuration, audit logs, and API docs. |
+| `SCHOOL_ADMIN` | School Administrator | Head administrative manager handling day-to-day campus operations and records. | Management of students, staff, fees, classes, timetables, website CMS, and settings. |
+| `PRINCIPAL` | Principal / Head of School | Academic head supervising faculty, approvals, report cards, notices, and institutional metrics. | Full visibility across student records, academic performance, exam approvals, staff attendance, and reports. |
+| `ACCOUNTANT` | Accounts Officer | Financial manager overseeing billing, payments, fee heads, waivers, and collection ledgers. | Fee configurations, invoicing, payment collection, fee ledgers, receipts, and financial reports. |
+| `TEACHER` | Faculty Member | Class teachers and subject educators managing classroom operations. | Student attendance marking, homework publishing, study material uploads, marks entry, and notice broadcasting. |
+| `HOSTEL_WARDEN`| Hostel Warden | In-charge of student residential quarters, room allocations, and hostel amenities. | Hostel building setup, room capacity management, student allocation, and residential records. |
+| `TRANSPORT_MANAGER` | Transport Officer | Fleet manager handling bus routes, stops, vehicle maintenance, and transit allocations. | Vehicle registry, route definitions, transport slab pricing, and student route allocation. |
+| `HR_STAFF` | HR / Staff Manager | Personnel officer managing staff directory, onboarding, staff attendance, leaves, and payroll. | Staff profiles, teacher attendance logging, biometric/leave records, and staff ID cards. |
+| `PARENT` | Parent / Guardian | Father, mother, or legal guardian monitoring their enrolled child/children. | View child's academic reports, daily attendance, fee ledger, fee payment status, timetables, and homework. |
+| `STUDENT` | Enrolled Student | Admitted student accessing learning materials, assignments, and exam cards. | View personal timetable, homework tasks, downloadable study materials, exam dates, report cards, and notices. |
+
+---
+
+### 4. Functional ERP Modules
+
+#### 4.1 Student Admission & Student Management
+* **Module Identifier:** `students`
+* **Purpose:** Complete lifecycle management of students from admission enquiry to alumni status.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `TEACHER`, `ACCOUNTANT`, `PARENT`.
+* **Core Workflows:**
+  1. *New Student Admission:* Multi-step admission wizard capturing comprehensive biodata:
+     - Admission No (auto-generated e.g., `PDS-2026-0001` or custom), Registration No, Roll No.
+     - Full Name, Gender, Date of Birth (strict DD-MM-YYYY validation with leap year check), Blood Group, Category (General/OBC/SC/ST), Religion, Mother Tongue.
+     - Academic Enrollment: Class, Section, Academic Session, Admission Date, Enrollment Status (`ACTIVE`, `INACTIVE`, `PROMOTED`, `PASSED_OUT`, `TRANSFERRED`, `SUSPENDED`).
+     - Family Information: Father's Name, Father's Mobile, Father's Email, Father's Occupation; Mother's Name, Mother's Mobile, Mother's Occupation; Guardian details.
+     - Contact & Address: Permanent Address, Current Address, City, District, State, Pincode.
+     - Medical & Special Needs: Allergies, chronic conditions, emergency contact numbers.
+     - Facility Opt-Ins: Hostel requirement (Yes/No), Bus Transport requirement (Yes/No, Route & Slab).
+     - Document & Photo Attachment: Profile photo uploaded directly to Cloudflare R2 with immediate preview; previous school transfer certificate (TC), birth certificate, and mark sheets.
+  2. *Admission Confirmation & Success Page:* Dedicated confirmation screen displaying student summary, auto-generated registration details, and instant printable admission slip.
+  3. *Student Directory & Filtering:* Searchable by student name, admission number, roll number, class, section, status, and gender.
+  4. *Student Profile View:* Detailed 360-degree view displaying personal details, academic history, attendance percentage, fee payment status, linked parent accounts, and issued documents.
+  5. *Student Edit & Status Updates:* Inline or modal editing of student data with audit logging. Ability to promote students or transfer them out.
+* **Data Entities:** `Student` (schema defined in `server/models/Student.ts`).
+* **Existing APIs:**
+  - `GET /api/students` (supports pagination, filtering by class, section, status)
+  - `GET /api/students/:id`
+  - `POST /api/students` (creates student record and automatically generates linked parent login account)
+  - `PUT /api/students/:id` / `PATCH /api/students/:id`
+  - `PATCH /api/students/:id/status`
+  - `DELETE /api/students/:id`
+  - `GET /api/students/next-numbers` (retrieves next sequential admission and roll number)
+  - `GET /api/students/stats` (class-wise and gender-wise demographic distribution)
+* **Persistence:** MongoDB Atlas `students` collection. Binary photos stored in Cloudflare R2 via `/api/files/presign-upload` or `/api/files/stream-upload`.
+
+---
+
+#### 4.2 Faculty & Staff Management
+* **Module Identifier:** `teachers`
+* **Purpose:** Personnel administration for teaching faculty, administrative personnel, and support staff.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `HR_STAFF`.
+* **Core Workflows:**
+  1. *Staff Onboarding:* Adding teachers/staff with Employee ID (e.g., `EMP-101`), full name, email, phone, system role (`TEACHER`, `PRINCIPAL`, `ACCOUNTANT`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`), designation, department, qualification, joining date, salary grade, and address.
+  2. *Portal Access Management:* Creating staff portal credentials, resetting passwords, and toggling portal login permission.
+  3. *Staff Directory:* Filterable by department (Science, Mathematics, Humanities, Sports, Administration), role, and employment status.
+  4. *Faculty Full Profile & ID Card:* Dedicated view of qualifications, allocated subjects, assigned class teacher roles, and one-click printable staff ID card.
+* **Data Entities:** `TeacherStaff` (`server/models/Staff.ts`), `User` (`server/models/User.ts`).
+* **Existing APIs:**
+  - `GET /api/staff` / `GET /api/teachers`
+  - `POST /api/staff` / `POST /api/teachers`
+  - `PUT /api/staff/:id` / `PUT /api/teachers/:id`
+  - `DELETE /api/staff/:id` / `DELETE /api/teachers/:id`
+  - `PATCH /api/teachers/:id/portal-status`
+  - `POST /api/teachers/:id/reset-password`
+  - `POST /api/teachers/:id/resend-credentials`
+* **Persistence:** MongoDB Atlas `staff` collection and synchronized with `users` collection.
+
+---
+
+#### 4.3 Academic Structure (Classes, Sections, Subjects & Grading)
+* **Module Identifier:** `academics` (or `academic`)
+* **Purpose:** Institutional hierarchy defining academic sessions, grade levels, sections, subjects, and grading systems.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `TEACHER`.
+* **Core Workflows:**
+  1. *Academic Sessions:* Creation and activation of institutional sessions (e.g., `2025-2026`, `2026-2027`, `2027-2028`) with start and end dates. Changing active session updates global ERP context.
+  2. *Classes & Sections:* Managing classes (e.g., Nursery to Grade 12) with numeric order, standard sections (A, B, C), room assignments, capacity limits, and assigned Class Teachers.
+  3. *Subject Management:* Defining subjects (e.g., English, Mathematics, Science, Social Studies, Hindi, Sanskrit, Computer Science), subject codes (e.g., `MATH-101`), subject types (Theory, Practical, Co-Curricular), and maximum marks.
+  4. *Grading System Modal:* CBSE 9-point or percentage-based grading configuration (A1, A2, B1, B2, C1, C2, D, E1, E2) with min/max percentage thresholds.
+* **Data Entities:** `AcademicClass` (`server/models/Class.ts`), `Subject` (`server/models/Subject.ts`), `SchoolSettings` (`server/models/SchoolSettings.ts`).
+* **Existing APIs:**
+  - `GET /api/classes`, `POST /api/classes`, `PUT /api/classes/:id`, `DELETE /api/classes/:id`
+  - `GET /api/subjects`, `POST /api/subjects`, `PUT /api/subjects/:id`, `DELETE /api/subjects/:id`
+  - `GET /api/academic-sessions`, `POST /api/academic-sessions`, `PUT /api/academic-sessions/:id`, `POST /api/academic-sessions/:id/activate`, `DELETE /api/academic-sessions/:id`
+* **Persistence:** MongoDB Atlas `classes`, `subjects`, and `school_settings` collections.
+
+---
+
+#### 4.4 Attendance Management
+* **Module Identifier:** `attendance`
+* **Purpose:** Daily attendance capture and tracking for both students and staff members.
+* **Target Users:** `TEACHER`, `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `HR_STAFF`, `PARENT`.
+* **Core Workflows:**
+  1. *Student Daily Attendance Marking:*
+     - Select Class, Section, and Date.
+     - View student roster populated automatically.
+     - Mark status: `PRESENT`, `ABSENT`, `LATE`, `HALF_DAY`, `EXCUSED_LEAVE`.
+     - Quick "Mark All Present" toggle.
+     - Add remarks (e.g., "Medical Leave", "Family Function").
+     - Bulk submission with real-time SSE notification broadcast.
+  2. *Staff Daily Attendance:*
+     - Daily presence logging for faculty and administration.
+     - Time-in, time-out recording, leave balance adjustments, and payroll linkage.
+  3. *Attendance Analytics:* Monthly attendance percentage per student, class-level attendance averages, and absentee lists.
+* **Data Entities:** `AttendanceRecord` (`server/models/Attendance.ts`), `StaffAttendanceRecord` (`server/models/Attendance.ts`).
+* **Existing APIs:**
+  - `GET /api/attendance` (filter by date, classId, section, studentId)
+  - `POST /api/attendance` (bulk upsert for class roster)
+  - `GET /api/staff-attendance`
+  - `POST /api/staff-attendance`
+* **Persistence:** MongoDB Atlas `attendance` and `staff_attendance` collections.
+
+---
+
+#### 4.5 Weekly Master Timetable
+* **Module Identifier:** `timetable`
+* **Purpose:** Grid-based scheduling of classroom periods across all six academic days (Monday through Saturday).
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `TEACHER`, `STUDENT`, `PARENT`.
+* **Core Workflows:**
+  1. *Period Configuration:* Setting standard daily periods (e.g., Period 1 to Period 8, Morning Assembly, Zero Period, Lunch Recess) with exact start and end times.
+  2. *Timetable Matrix Editor:*
+     - Interactive grid: Days of the week as rows, periods as columns.
+     - Class-wise view and Teacher-wise view.
+     - Assign subject, teacher, and classroom room number to each slot.
+     - Teacher Conflict Detection: Prevents double-booking a teacher in two different classes during the same period.
+  3. *PDF Export:* High-resolution printable timetable matrix for classroom display and teacher schedules via `src/utils/timetablePdf.ts`.
+* **Data Entities:** `TimetableSlot` (`server/models/Timetable.ts`), `TimetablePeriodConfig` (`server/models/Timetable.ts`).
+* **Existing APIs:**
+  - `GET /api/timetables` / `GET /api/timetable` (filter by classId, section, teacherId, dayOfWeek)
+  - `POST /api/timetables` / `POST /api/timetable`
+  - `PUT /api/timetables/:id`
+  - `DELETE /api/timetables/:id`
+  - `POST /api/timetables/bulk`
+  - `GET /api/timetables/periods`, `POST /api/timetables/periods`
+* **Persistence:** MongoDB Atlas `timetable` and `timetable_periods` collections.
+
+---
+
+#### 4.6 Fees & Financial Accounts Management
+* **Module Identifier:** `fees`
+* **Purpose:** Institutional fee lifecycle management including category configuration, class fee structures, student fee ledgers, automated monthly billing, payment collection, invoicing, and thermal/A4 receipts.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `ACCOUNTANT`, `PRINCIPAL`, `PARENT`, `STUDENT`.
+* **Core Workflows:**
+  1. *Fee Structure & Category Setup:*
+     - Class-wise fee templates: Tuition Fee, Admission Fee, Examination Fee, Laboratory Fee, Library Fee, Sports Fee, Computer Fee.
+     - Frequency: Monthly, Quarterly, Half-Yearly, Yearly, One-Time.
+     - Category Tabs: Monthly Fees, Yearly Fees, General Fees, Exam Fees, Hostel Fees, Transport Slabs.
+     - Copy Fee Config Modal: Clone complete fee setup from one class to other classes in one click.
+  2. *Transport Slabs Manager:*
+     - Distance-based slab configuration (e.g., 0-3 km: ₹500, 3-6 km: ₹800, 6-10 km: ₹1200, 10+ km: ₹1500).
+     - Automatically applied to students enrolled in school bus transit.
+  3. *Monthly Ledger Generation:*
+     - Bulk generation: Generates monthly dues for an entire class or the entire school for a selected billing cycle (e.g., September 2026).
+     - Individual student generation: On-demand generation of billing for a single student.
+     - Dynamic calculation: Tuition + Applicable Transport Slab + Hostel Room Charge + Late Fine - Concession/Scholarship.
+  4. *Payment Collection:*
+     - Search student by Admission No, Name, or Mobile.
+     - View outstanding balance, past payments, and itemized ledger entries.
+     - Payment modes: Cash, Online/UPI, Bank Transfer, Cheque, Demand Draft.
+     - Supports Partial Payment, Excess/Advance Payment, Fine Waiver, and Discount.
+     - Instant generation of Printable Receipt (`PrintableReceiptModal`) with institutional header, student details, itemized breakdown, and authorized signature stamp.
+  5. *Invoicing & Custom Bills:*
+     - `AddBillModal`: Add ad-hoc fee charges (e.g., Annual Sports Kit, Field Trip, Lost ID Card replacement).
+     - `GenerateInvoiceModal` & `InvoiceDetailModal`: Official tax/fee invoice generation with invoice number, GSTIN (if applicable), and due dates.
+* **Data Entities:** `FeeStructure`, `ClassFeeConfiguration`, `TransportSlab`, `FeePayment`, `FeeLedgerEntry` (`server/models/Fee.ts`, `server/models/Transport.ts`).
+* **Existing APIs:**
+  - `GET /api/fees/structures`, `POST /api/fees/structures`, `PUT /api/fees/structures/:id`, `DELETE /api/fees/structures/:id`
+  - `GET /api/fee-configurations`, `POST /api/fee-configurations`, `PUT /api/fee-configurations/:id`, `DELETE /api/fee-configurations/:id`
+  - `GET /api/transport-slabs`, `POST /api/transport-slabs`, `PUT /api/transport-slabs`, `DELETE /api/transport-slabs/:id`
+  - `GET /api/fees/payments`, `POST /api/fees/payments`
+  - `GET /api/fee-ledgers`, `GET /api/fee-ledgers/student/:studentId`
+  - `POST /api/fee-ledgers/generate-monthly` (batch)
+  - `POST /api/fee-ledgers/student/:studentId/generate-monthly`
+  - `POST /api/fee-ledgers/:id/collect` (single ledger payment)
+  - `POST /api/fee-ledgers/student/:studentId/pay-full` (lump-sum clearing)
+  - `POST /api/fee-ledgers/bill` (custom bill)
+* **Persistence:** MongoDB Atlas collections: `fee_structures`, `fee_configurations`, `transport_slabs`, `fee_payments`, `fee_ledgers`.
+
+---
+
+#### 4.7 Transport Management
+* **Module Identifier:** `transport`
+* **Purpose:** Fleet administration, school bus route mapping, stop definitions, and student transport allocation.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `TRANSPORT_MANAGER`, `PRINCIPAL`.
+* **Core Workflows:**
+  1. *Vehicle Registry:* Bus/Van number, vehicle model, capacity (seats), driver name, driver mobile number, helper/conductor name, insurance & fitness expiry dates.
+  2. *Route Management:* Route title (e.g., Route 1: Sheohar BRC to Piprahi), vehicle assignment, list of stops with pick-up/drop-off times and distance slabs.
+  3. *Student Transport Allocation:* Assign student to a vehicle and route stop. Automatically binds the corresponding transport slab fee to the student's monthly fee ledger.
+* **Data Entities:** `TransportVehicle` (`server/models/Transport.ts`), `TransportRoute` (`server/models/Transport.ts`).
+* **Existing APIs:**
+  - `GET /api/transport` (returns vehicles and routes)
+  - `POST /api/transport/allocate` (binds student to route and stop)
+* **Persistence:** MongoDB Atlas `vehicles` and `routes` collections.
+
+---
+
+#### 4.8 Hostel & Residential Life
+* **Module Identifier:** `hostel`
+* **Purpose:** Management of residential students, hostel buildings, room inventory, bed allotments, and warden supervision.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `HOSTEL_WARDEN`, `PRINCIPAL`.
+* **Core Workflows:**
+  1. *Hostel Building Setup:* Hostel name (e.g., Boys Senior Hostel, Girls Junior Hostel), hostel type (Boys/Girls/Combined), warden in charge, contact details, total room capacity.
+  2. *Room Inventory:* Room numbers, floor levels, room types (Single, Double, 4-Bed Dormitory, 8-Bed Hall), total bed capacity, monthly hostel fee per occupant.
+  3. *Student Bed Allocation:* Assign student to an available room and bed. Updates student's residential status (`isHostel: true`) and links the monthly hostel fee to billing ledgers.
+* **Data Entities:** `Hostel` (`server/models/Hostel.ts`), `HostelRoom` (`server/models/Hostel.ts`).
+* **Existing APIs:**
+  - `GET /api/hostels` (returns hostels and rooms)
+  - `POST /api/hostels/allocate` (allocates student to room/bed)
+* **Persistence:** MongoDB Atlas `hostels` and `hostel_rooms` collections.
+
+---
+
+#### 4.9 Examinations, Marks & Report Cards
+* **Module Identifier:** `exams`
+* **Purpose:** Assessment cycle management from exam scheduling to subject-wise marks entry, tabulations, approval workflows, and CBSE-compliant printable report cards.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `TEACHER`, `STUDENT`, `PARENT`.
+* **Core Workflows:**
+  1. *Exam Creation:* Setting up exams (e.g., Term 1 Examination, Half-Yearly, Pre-Board, Annual Examination 2026) with start/end dates, academic session, applicable classes, and passing criteria.
+  2. *Marks Entry Roster:*
+     - Select Exam, Class, Section, and Subject.
+     - Tabular marks roster populated with all enrolled students.
+     - Entry of Theory marks, Practical/Internal Assessment marks, and teacher remarks.
+     - Validation: Flags marks exceeding maximum allowed limits.
+  3. *Approval Workflow:* Teachers submit marks; Principal reviews and approves (`PUT /api/exams/:id/approve`), locking records against unauthorized tampering.
+  4. *CBSE-Compliant Report Card:* High-fidelity printable modal (`PrintableReportCardModal`) featuring institutional emblem, student demographic details, term-wise scholastic marks, co-scholastic grades (Work Education, Art, Health & Physical Education), discipline grade, class attendance percentage, teacher remarks, and principal's signature box.
+* **Data Entities:** `Exam` (`server/models/Exam.ts`), `ExamMark` (`server/models/Exam.ts`).
+* **Existing APIs:**
+  - `GET /api/exams`, `POST /api/exams`, `PUT /api/exams/:id`, `DELETE /api/exams/:id`
+  - `PUT /api/exams/:id/approve`
+  - `GET /api/marks` (filter by examId, classId, section, studentId)
+  - `POST /api/marks` / `POST /api/exams/marks`
+* **Persistence:** MongoDB Atlas `exams` and `exam_marks` collections.
+
+---
+
+#### 4.10 Communication, Notices, Homework & Digital Study Materials
+* **Module Identifier:** `communication`
+* **Purpose:** Multi-channel broadcast of institutional announcements, classroom homework assignments, and downloadable learning resources.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `TEACHER`, `STUDENT`, `PARENT`.
+* **Core Workflows:**
+  1. *Notice Board:*
+     - Create institutional notices with title, detailed description, target audience (`ALL`, `TEACHERS`, `STUDENTS`, `PARENTS`, or specific Class), priority tag (`NORMAL`, `URGENT`, `HIGH_PRIORITY`), and optional PDF/image attachment stored in Cloudflare R2.
+     - Public display on website and private broadcast inside the portal.
+  2. *Homework Assignments:*
+     - Subject teachers publish homework specifying Class, Section, Subject, Due Date, instructions, and reference attachments.
+     - Students and parents view pending and completed assignments with due date badges.
+  3. *Study Materials & Syllabus:*
+     - Upload chapter notes, revision packages, question banks, and syllabus documents (PDF, DOCX, XLSX, Images up to 25MB).
+     - Direct presigned upload to Cloudflare R2 (`DIRECT_R2`) when R2 credentials and bucket CORS are configured, with automatic fallback to high-speed backend server stream gateway (`PUT /api/files/stream-upload/:fileKey(*)`, `SERVER_GATEWAY`) for CORS resilience. File metadata is finalized via `POST /api/files/confirm` and indexed in MongoDB `file_metadata`.
+* **Data Entities:** `Notice` (`server/models/Notice.ts`), `Homework` (`server/models/Homework.ts`), `StudyMaterial` (`server/models/StudyMaterial.ts`), `R2FileMetadata` (`server/models/FileMetadata.ts`).
+* **Existing APIs:**
+  - `GET /api/notices`, `POST /api/notices`, `PUT /api/notices/:id`, `DELETE /api/notices/:id`
+  - `GET /api/homework`, `POST /api/homework`, `PUT /api/homework/:id`, `DELETE /api/homework/:id`
+  - `GET /api/study-materials`, `POST /api/study-materials`, `DELETE /api/study-materials/:id`
+* **Persistence:** MongoDB Atlas `notices`, `homework`, `study_materials`, `file_metadata`. Binary assets in Cloudflare R2.
+
+---
+
+#### 4.11 Documents, ID Cards & Certificates
+* **Module Identifier:** `documents`
+* **Purpose:** Issuance of standardized, institutional student ID cards, teacher ID cards, and official administrative certificates.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `TEACHER`, `STUDENT`.
+* **Core Workflows:**
+  1. *Student ID Card Generation:*
+     - Single student or batch generation by Class and Section.
+     - Dual-sided card design (Front: School emblem, student photo from R2, full name, class, section, roll no, blood group, emergency contact; Back: Terms, transport route, campus address, principal's signature).
+     - QR Code containing student verification payload.
+     - Printable modal with print-isolation CSS (`@media print` isolation in `src/index.css`).
+     - Batch PDF Export via `idCardPdfExporter.ts` and `jspdf`.
+  2. *Teacher & Staff ID Cards:* Standard institutional ID cards for employees with employee ID, designation, and blood group.
+  3. *Official Certificates (`PrintableCertificateModal`):*
+     - Transfer Certificate (TC) with serial number, admission date, leaving date, conduct, and reason.
+     - Character Certificate.
+     - Bonafide / Enrolment Certificate.
+* **Data Entities:** Dynamic rendering based on `Student`, `TeacherStaff`, and `SchoolSettings`.
+* **Persistence:** Real-time generation from MongoDB records.
+
+---
+
+#### 4.12 Public Website, Landing Page & CMS
+* **Module Identifiers:** Public Website (`/`, `/website`), Public CMS (`public-website-management`), Online Results (`/results`)
+* **Purpose:** Public-facing institutional presence, CBSE mandatory public disclosures, online admission enquiries, and public result verification.
+* **Target Users:** General public, prospective parents, current parents, inspecting authorities, and ERP administrators.
+* **Core Sections & CMS Tabs:**
+  1. *Hero Carousel:* High-impact banner slides with title, subtitle, call-to-action buttons, and background images managed via CMS.
+  2. *About Institutional Profile:* School history, vision, mission, and principal's message.
+  3. *Academic Programs:* Overview of curriculum from Pre-Primary, Primary, Middle, to Secondary/Senior Secondary.
+  4. *Facilities Showcase:* Smart classrooms, computer laboratories, composite science labs, sports grounds, digital library, and transport fleet.
+  5. *Leadership & Management Team:* Profiles of Chairman, Director, Principal, and Advisory Board with photographs and biographies.
+  6. *Public Notice Board:* Real-time ticker and bulletin board of active circulars and CBSE announcements.
+  7. *Photo & Video Gallery:* Event categories (Annual Day, Sports Meet, Science Exhibition, Independence Day).
+  8. *Admission Enquiry Desk (`QuickEnquiryModal`):* Prospective parent enquiry form capturing parent name, email, phone, child name, target class, and query. Real-time logging into `admission_enquiries` for administrative follow-up.
+  9. *CBSE Mandatory Public Disclosure Modal:* Documents including affiliation letter, trust deed, building safety certificate, fire safety certificate, and academic calendar.
+  10. *Public Online Result Checking (`/results`):* Direct portal enabling students and parents to enter Admission Number/Roll Number and view verified term results.
+* **Data Entities:** `FacilityModel`, `GalleryItemModel`, `HeroSlideModel`, `LeadershipProfileModel`, `WebsiteEventModel`, `AdmissionEnquiryModel`, `WebsiteContentModel` (`server/models/PublicWebsite.ts`).
+* **Existing APIs:**
+  - `GET /api/public/content`, `PUT /api/public/content`
+  - `GET /api/public/hero-slides`, `POST /api/public/hero-slides`, `PUT /api/public/hero-slides/:id`, `DELETE /api/public/hero-slides/:id`
+  - `GET /api/public/leadership`, `POST /api/public/leadership`, `PUT /api/public/leadership/:id`, `DELETE /api/public/leadership/:id`
+  - `GET /api/public/events`, `POST /api/public/events`, `PUT /api/public/events/:id`, `DELETE /api/public/events/:id`
+  - `GET /api/facilities`, `POST /api/facilities`, `PUT /api/facilities/:id`, `DELETE /api/facilities/:id`
+  - `GET /api/gallery`, `POST /api/gallery`, `PUT /api/gallery/:id`, `DELETE /api/gallery/:id`
+  - `POST /api/public/enquiry`, `GET /api/public/enquiry/status`, `GET /api/enquiries`, `PUT /api/enquiries/:id`, `DELETE /api/enquiries/:id`
+* **Persistence:** MongoDB Atlas collections: `website_content`, `hero_slides`, `leadership`, `website_events`, `facilities`, `gallery`, `admission_enquiries`.
+
+---
+
+#### 4.13 Authentication, User Accounts & Password Reset
+* **Module Identifier:** `login`, `reset-password`, `profile`
+* **Purpose:** Secure multi-role authentication, password security, session persistence, and Gmail SMTP password recovery.
+* **Target Users:** All user personas.
+* **Core Workflows:**
+  1. *Unified Multi-Role Login:*
+     - Identifier input accepts: Username, Email, Normalized Mobile Phone (10 digits), Employee ID (e.g., `EMP-101`), Student Admission Number (e.g., `PDS-2026-0001`), or Registration Number.
+     - Password verification using `bcrypt` (10 salt rounds).
+     - Account lockout protection: 5 consecutive failed login attempts trigger a 15-minute temporary lockout.
+     - "Remember Me" toggle creates a 7-day JWT token; standard session creates a 12-hour JWT token.
+  2. *Parent Multi-Student Switching:* Parents with multiple enrolled children can seamlessly toggle between children (`/api/auth/switch-child`) without logging out.
+  3. *Password Reset via Email:*
+     - User enters registered email or phone on `/login?forgot=true`.
+     - Backend verifies identity, generates a cryptographically secure 32-byte hex token, hashes it via SHA-256 for database storage, and sets a 1-hour expiration timestamp.
+     - Dispatches an institutional email via **Gmail SMTP over port 587 STARTTLS** (`server/services/emailService.ts`).
+     - Email contains a direct one-click link resolving to the production frontend domain (`https://residentialpdspublicschool.onrender.com/reset-password?token=...`).
+     - The user enters a new password on `/reset-password`, which is validated, hashed with bcrypt, and saved to MongoDB.
+  4. *Direct Admin Password Management:* Administrators can reset user passwords directly or trigger automated credential re-sends from user detail panels.
+* **Data Entities:** `UserDoc` (`server/models/User.ts`), `AdminAccount`, `ParentAccount`.
+* **Existing APIs:**
+  - `POST /api/auth/login`
+  - `GET /api/auth/me` (requires Bearer token)
+  - `POST /api/auth/logout`
+  - `POST /api/auth/switch-child`
+  - `POST /api/auth/forgot-password`
+  - `POST /api/auth/reset-password`
+  - `POST /api/auth/change-password`
+  - `POST /api/admin/reset-password-direct`
+  - `POST /api/admin/send-reset-link`
+  - `POST /api/admin/send-login-details`
+* **Persistence:** MongoDB Atlas `users` collection.
+
+---
+
+#### 4.14 School Settings & Institutional Configuration
+* **Module Identifier:** `settings`
+* **Purpose:** Global campus metadata, affiliation numbers, official branding logos, academic year configuration, and admin account management.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`.
+* **Core Workflows:**
+  1. *Institutional Identity:* School Name, School Code, CBSE Affiliation Number, Board, Address, Official Email, Primary Telephones, Principal Name.
+  2. *Official Logo Management:* Direct upload of official school crest/logo to Cloudflare R2 (`school/school-logo/{uuid}.png`) with immediate update across the portal navbar, report cards, ID cards, and receipts.
+  3. *Admin Accounts Registry:* Create and manage administrative user accounts with specific roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`).
+* **Data Entities:** `SchoolSettings` (`server/models/SchoolSettings.ts`).
+* **Existing APIs:**
+  - `GET /api/school-settings` / `GET /api/settings`
+  - `PUT /api/school-settings` / `PUT /api/settings`
+  - `GET /api/admin/accounts`, `POST /api/admin/accounts`, `PUT /api/admin/accounts/:id`, `DELETE /api/admin/accounts/:id`
+* **Persistence:** MongoDB Atlas `school_settings` and `users` collections.
+
+---
+
+#### 4.15 Real-time Synchronization & System Audit Logs
+* **Module Identifiers:** `realtime`, `audit-logs`
+* **Purpose:** Live multi-user synchronization and immutable audit trail of administrative modifications.
+* **Workflows:**
+  1. *Server-Sent Events (SSE):* Endpoint `/api/realtime/events` streams live events to active browser tabs with an in-memory 250-event buffer (`recentEventsBuffer`) and a 15-second keepalive heartbeat (`: heartbeat\n\n`). Falls back to polling buffer `/api/realtime/poll` if SSE is interrupted by client network conditions.
+  2. *Audit Trail:* Every critical action (student admissions, fee payments, grade updates, configuration edits) writes an entry with timestamp, user ID, user role, action type, entity type, and detailed description to the `audit_logs` collection.
+* **Existing APIs:**
+  - `GET /api/realtime/events` (SSE stream)
+  - `GET /api/realtime/poll`
+  - `GET /api/audit-logs`
+* **Persistence:** MongoDB Atlas `audit_logs` collection.

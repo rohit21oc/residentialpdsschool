@@ -1,0 +1,130 @@
+# AI Project Memory & Living Operational Ledger
+
+## RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+**Single-School Institutional ERP & Digital Campus Platform**
+
+---
+
+### 1. Current Project State
+
+* **System Status:** Production Ready & Operational
+* **Institutional Context:** Single-School Campus ERP for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR (CBSE Affiliation Code: 10030206405).
+* **Current Core Frameworks:**
+  - Frontend: React 19, TypeScript ~5.8.2, Vite 6, Tailwind CSS v4.
+  - Backend: Node.js Express 4 bundled with esbuild into `dist/server.cjs`.
+  - Database: MongoDB Atlas (Database: `pds_school_erp`, Single Source of Truth).
+  - Storage: Cloudflare R2 (`@aws-sdk/client-s3`).
+  - Email: Nodemailer with Gmail SMTP on Port 587 with STARTTLS.
+  - Deployment: Render (Frontend static site `residentialpdspublicschool`, Backend web service `residentialpdsschool`).
+* **Active Verification State:**
+  - Build: PASS (`compile_applet` succeeds cleanly).
+  - Types: PASS (`lint_applet` / `tsc --noEmit` reports 0 errors).
+  - Runtime: Dev server running on port 3000.
+
+---
+
+### 2. Current Architecture Summary
+
+1. **Frontend Architecture:**
+   - Single Page Application with custom HTML5 History API Router (`src/services/routerService.ts`).
+   - Deep linking supported for all modules and sub-tabs (`/fees/collection`, `/students`, `/timetable`, `/reset-password?token=...`).
+   - Central in-memory reactive cache (`src/services/api.ts`) synchronized with backend via `api.syncWithServer()`.
+   - Live multi-client synchronization via Server-Sent Events (`src/services/realtimeService.ts` -> `/api/realtime/events`) with polling fallback.
+   - Intelligent backend URL detection (`src/services/apiConfig.ts`) automatically targeting `https://residentialpdsschool.onrender.com` in production.
+
+2. **Backend Architecture:**
+   - Monolithic Express application in `server.ts`.
+   - Dual execution modes: Development with Vite middlewares (`tsx server.ts`), Production serving pre-built SPA (`node dist/server.cjs`).
+   - Central Data Access Layer (`server/storage/persistentStorage.ts`) wrapping Mongoose models and atomic operations.
+   - Cloudflare R2 Dual Upload Architecture: Direct presigned S3 PUT upload (`uploadMode: 'DIRECT_R2'`) for high-throughput browser uploads, paired with an automatic server streaming gateway fallback (`uploadMode: 'SERVER_GATEWAY'`, `PUT /api/files/stream-upload/:fileKey(*)`) to guarantee 100% upload reliability against browser CORS restrictions.
+   - Real-Time Event Engine: Native SSE endpoint (`/api/realtime/events`) with an in-memory 250-event circular buffer (`recentEventsBuffer`) and 15-second keepalive heartbeats (`: heartbeat\n\n`), supplemented by a polling fallback (`/api/realtime/poll`).
+   - Gmail SMTP service on port 587 with STARTTLS and IPv4 DNS prioritization.
+
+3. **Database Architecture:**
+   - MongoDB Atlas holds 33 collections mapped by strict Mongoose models in `server/models/`.
+   - MongoDB Atlas is the single production source of truth. For local development and preview environments where `MONGODB_URI` is not configured, the backend provides a non-crashing in-memory fallback (`IN_MEMORY_FALLBACK`).
+   - Frontend `localStorage` (key `'pds_school_erp'`) functions exclusively as an optimistic visual and offline-draft cache; it is NEVER the backend production source of truth.
+   - Collections (33 total): `school_settings`, `users`, `students`, `staff`, `classes`, `subjects`, `timetable`, `timetable_periods`, `attendance`, `staff_attendance`, `fee_structures`, `fee_configurations`, `fee_payments`, `fee_ledgers`, `transport_slabs`, `vehicles`, `routes`, `hostels`, `hostel_rooms`, `exams`, `exam_marks`, `homework`, `notices`, `study_materials`, `facilities`, `gallery`, `hero_slides`, `leadership`, `website_events`, `admission_enquiries`, `website_content`, `audit_logs`, `file_metadata`.
+
+---
+
+### 3. Completed Features (Production Operational)
+
+* ✅ **Unified Multi-Role Authentication:** Login via Username, Email, Phone, Employee ID, or Student Admission Number. Password hashing with bcrypt (10 rounds). 15-minute brute-force lockout after 5 failed attempts.
+* ✅ **Password Recovery via Gmail SMTP:** Request reset link on `/login?forgot=true`, receive email via port 587 STARTTLS, redeem token on `/reset-password?token=...`, update password securely.
+* ✅ **Parent Multi-Student Switcher:** One-click switching between siblings without session re-authentication.
+* ✅ **Student Admission Wizard:** Multi-step intake form with validation, sequential admission number generation, photo upload, and instant parent credential creation.
+* ✅ **Student Directory & Profile:** Full directory filtering, 360-degree student profile modal, inline edit, and status management.
+* ✅ **Faculty & Staff Management:** Staff directory, onboarding, designation, qualification, portal access toggles, and staff ID cards.
+* ✅ **Academic Sessions & Structure:** Multi-year academic session manager, active session switcher, classes (Nursery to 12), sections, subjects, and CBSE 9-point grading scale.
+* ✅ **Classroom Daily Attendance:** Student roster attendance marking with quick "Mark All Present" toggle; faculty attendance logging with leave tracking.
+* ✅ **Weekly Master Timetable:** 6-day period matrix with teacher collision avoidance and high-resolution PDF export.
+* ✅ **Fees & Financial Accounts:** Class fee configuration templates, distance transport slabs, copy-config clone modal, monthly dues auto-generation, counter payment collection (Cash/UPI/Cheque), custom bill generation, and printable fee receipts.
+* ✅ **Transport & Hostel Management:** Bus routes, stops, vehicle registry, hostel buildings, room inventory, and automatic fee ledger binding.
+* ✅ **Examinations & Report Cards:** Assessment schedules, roster marks entry with max mark enforcement, principal approval locking, and CBSE-compliant printable report cards.
+* ✅ **Communication & Study Materials:** Notices with target filters and urgency tags, daily homework assignments, and R2 study material uploads up to 25MB.
+* ✅ **Official Document Printing:** Student ID cards (single and batch A4 grid) with dynamic QR codes, Teacher ID cards, Transfer Certificates (TC), Character Certificates, and Bonafide Certificates with `@media print` isolation.
+* ✅ **Public Website & CMS:** Responsive public landing page with Hero carousel, About, Academics, Facilities, Leadership, Gallery, Notice ticker, and Contact. Full CMS editing in ERP.
+* ✅ **Admission Enquiry Desk:** Public website enquiry form logging directly to database for administrative follow-up.
+* ✅ **Online Board Result Verification:** Public `/results` page enabling students and parents to look up official results by roll number or admission number.
+* ✅ **Cloudflare R2 Object Storage:** S3 SDK presigned upload URL generation, fallback streaming gateway, and permanent `/api/files/content?key=...` accelerated delivery.
+* ✅ **System Audit Logging:** Real-time immutable tracking of administrative modifications in `audit_logs`.
+
+---
+
+### 4. Known Technical Debt & Optimization Opportunities
+
+1. **Monolithic `server.ts`:**
+   - `server.ts` currently houses most REST route handlers. While fully functional, stable, and tested, splitting routes into modular Express routers (`server/routes/students.ts`, `server/routes/fees.ts`, etc.) will improve long-term modularity in future iterations without altering API contracts.
+2. **Mock Database Seed Independence:**
+   - While MongoDB Atlas is the sole runtime source of truth, `src/data/mockDatabase.ts` remains as a static fallback in case the backend is completely offline. This fallback should remain strictly read-only and never be written to.
+3. **Automated End-to-End Regression Suite:**
+   - Regression scripts (`scripts/e2e-verification.ts` and `scripts/verify-mongodb-crud.ts`) should be run before any major release to Render.
+
+---
+
+### 5. Important Architectural Decisions (ADRs)
+
+* **ADR 01: Single-School ERP Scope:**
+  - *Decision:* Rejection of multi-tenant SaaS architecture.
+  - *Rationale:* The school is an independent institution (RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR) requiring dedicated operational stability, institutional branding, and direct data integrity without tenant overhead.
+* **ADR 02: MongoDB Atlas as Sole Production Source of Truth:**
+  - *Decision:* MongoDB Atlas is the authoritative production database for all 33 collections. Deprecated runtime write reliance on static JSON files in `/data`. The server maintains a graceful in-memory fallback (`IN_MEMORY_FALLBACK`) strictly for local development or preview environments when `MONGODB_URI` is unconfigured. Frontend `localStorage` serves exclusively as an optimistic/read/offline-draft cache for visual responsiveness.
+  - *Rationale:* Concurrent multi-user write safety, relational index performance, ACID transaction capability, and cloud reliability on Render.
+* **ADR 03: Cloudflare R2 Dual Upload Architecture for File Assets:**
+  - *Decision:* Implement dual upload pathways for photographs, certificates, and study materials: Direct AWS S3 presigned PUT (`DIRECT_R2`) for high speed, backed by an automatic server stream gateway (`SERVER_GATEWAY`, `PUT /api/files/stream-upload/:fileKey(*)`) to resolve browser CORS preflight restrictions, with file metadata indexed in MongoDB `file_metadata`.
+  - *Rationale:* Zero egress bandwidth charges, high durability, server offloading, and 100% upload reliability across varied client browser environments.
+* **ADR 04: Gmail SMTP Port 587 STARTTLS (Port 465 Prohibition):**
+  - *Decision:* Force port 587 with STARTTLS on all SMTP connections; automatically rewrite any port 465 configuration.
+  - *Rationale:* Render hosting blocks outbound TCP connections on port 465, causing silent connection timeouts. Port 587 STARTTLS is universally supported and reliable.
+* **ADR 05: SPA History API Router with Render Rewrite:**
+  - *Decision:* Lightweight custom HTML5 router coupled with `/* -> /index.html` rewrite rule in `render.yaml`.
+  - *Rationale:* Guarantees deep linking and browser refresh persistence without 404 errors.
+
+---
+
+### 6. Critical Invariants (DO NOT CHANGE)
+
+1. **Do NOT rebuild or re-architect the application.**
+2. **Do NOT remove any existing module, tab, modal, or functional view.**
+3. **Do NOT replace MongoDB Atlas with JSON files or `localStorage`.** (Frontend `localStorage` is strictly an optimistic/offline-draft cache; backend mutations must always persist directly to MongoDB Atlas).
+4. **Do NOT introduce multi-tenancy, `schoolId` headers, or tenant routing.**
+5. **Do NOT change the SMTP submission port to 465.**
+6. **Do NOT alter existing API signatures or route aliases.**
+7. **Do NOT hardcode school, student, or staff mock data in UI templates.**
+8. **Do NOT expose backend secrets (`MONGODB_URI`, `JWT_SECRET`, `R2_SECRET_KEY`, `GMAIL_APP_PASSWORD`) to the frontend.**
+
+---
+
+### 7. Verification & Build Status Log
+
+* **Compilation:** `compile_applet` PASSED.
+* **Linting / Typecheck:** `tsc --noEmit` PASSED with 0 errors.
+* **Port Configuration:** Dev server listening on port 3000.
+* **Documentation System Status:** All six core documents generated:
+  1. `PRD.md` - Complete Product Requirements Document.
+  2. `Architecture.md` - Comprehensive Technical System Architecture.
+  3. `Rules.md` - Strict AI Development Rules & Operational Directives.
+  4. `Phases.md` - Implementation Matrix & Phased Roadmap (Phases 0-14).
+  5. `Design.md` - Design System & Institutional Branding Manual.
+  6. `Memory.md` - Living Operational Ledger & Invariants (this file).
