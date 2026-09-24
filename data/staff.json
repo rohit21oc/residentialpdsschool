@@ -87,7 +87,7 @@
     "loginEnabled": true,
     "initialPassword": "PdsTeacher@123",
     "id": "t-1789975368118",
-    "employeeId": "PDS0009",
+    "employeeId": "PDS0011",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE"
   },
@@ -101,7 +101,7 @@
     "systemRole": "TEACHER",
     "loginEnabled": true,
     "id": "t-1789975305012",
-    "employeeId": "PDS0008",
+    "employeeId": "PDS0010",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
     "failedLoginAttempts": 1
@@ -353,5 +353,70 @@
     "loginEnabled": true,
     "systemRole": "TRANSPORT_MANAGER",
     "accountStatus": "ACTIVE"
+  },
+  {
+    "id": "t-8",
+    "employeeId": "PDS0008",
+    "name": "Dr. Rajeshwari Joshi",
+    "gender": "FEMALE",
+    "dob": "1981-05-18",
+    "phone": "9810078912",
+    "email": "coordinator@residentialpdspublicschool.edu.in",
+    "address": "Faculty Residence, Sheohar, Bihar",
+    "qualification": "M.A., M.Ed., Ph.D. Education Management",
+    "experienceYears": 18,
+    "joiningDate": "2015-08-01",
+    "designation": "Academic Coordinator & Curriculum Head",
+    "department": "ACADEMICS",
+    "assignedClasses": [
+      "Class 10-A"
+    ],
+    "assignedSubjects": [
+      "English"
+    ],
+    "salary": {
+      "basic": 68000,
+      "allowances": 24000,
+      "deductions": 7500,
+      "net": 84500
+    },
+    "status": "ACTIVE",
+    "loginEnabled": true,
+    "systemRole": "ACADEMIC_COORDINATOR",
+    "accountStatus": "ACTIVE",
+    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE."
+  },
+  {
+    "id": "t-9",
+    "employeeId": "PDS0009",
+    "name": "Prof. Anirudh Sharma",
+    "gender": "MALE",
+    "dob": "1976-10-12",
+    "phone": "9810089023",
+    "email": "viceprincipal@residentialpdspublicschool.edu.in",
+    "address": "Campus Administrative Quarters, Sheohar, Bihar",
+    "qualification": "M.Sc., M.Phil., B.Ed.",
+    "experienceYears": 21,
+    "joiningDate": "2014-03-15",
+    "designation": "Vice Principal & Discipline Head",
+    "department": "ADMINISTRATION",
+    "assignedClasses": [
+      "Class 11-A",
+      "Class 12-A"
+    ],
+    "assignedSubjects": [
+      "Mathematics"
+    ],
+    "salary": {
+      "basic": 85000,
+      "allowances": 32000,
+      "deductions": 10500,
+      "net": 106500
+    },
+    "status": "ACTIVE",
+    "loginEnabled": true,
+    "systemRole": "VICE_PRINCIPAL",
+    "accountStatus": "ACTIVE",
+    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE."
   }
 ]

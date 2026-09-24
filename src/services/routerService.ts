@@ -174,6 +174,9 @@ export function pathToModuleInfo(pathname: string): { module: string; subTab?: s
  */
 export function moduleToPath(moduleId: string, subTab?: string): string {
   switch (moduleId) {
+    case 'login':
+      if (subTab === 'staff' || subTab === 'student' || subTab === 'parent') return `/login/${subTab}`;
+      return '/login';
     case 'dashboard':
       return '/dashboard';
     case 'students':
@@ -258,8 +261,10 @@ export function parseCurrentRoute(): ParsedRoute {
     };
   }
 
-  // 2. Login route
-  if (normalizedPath === '/login') {
+  // 2. Login route (supports /login, /login/staff, /login/student, /login/parent)
+  if (normalizedPath === '/login' || normalizedPath.startsWith('/login/')) {
+    const parts = normalizedPath.split('/').filter(Boolean);
+    const subTab = parts[1];
     return {
       pathname,
       search,
@@ -268,6 +273,7 @@ export function parseCurrentRoute(): ParsedRoute {
       type: 'auth',
       view: 'login',
       module: 'login',
+      subTab: (subTab === 'staff' || subTab === 'student' || subTab === 'parent') ? subTab : undefined,
     };
   }
 

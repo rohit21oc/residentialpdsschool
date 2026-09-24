@@ -116,12 +116,78 @@
 
 ---
 
-### 7. Verification & Build Status Log
+### 7. Authentication, Login & Password Management Module (Detailed Ledger)
+
+#### 7.1 Files Changed
+* `src/components/auth/LoginView.tsx`:
+  - Enforced exactly three login experiences (Staff/Admin, Student, Parent).
+  - Staff / Admin tab serves as the ONE common login page for all 10 roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`).
+  - Completely omitted any role selection UI — backend securely determines role upon authentication.
+  - Student Login: Admission / Registration Number + Date of Birth.
+  - Parent Login: Registered Mobile + Child's Date of Birth.
+  - Forgot password flow: Secure single-use token request via email; clean confirmation card with zero token leakage.
+  - Corrected `handleLogoError` signature (single event argument).
+* `server.ts`:
+  - Added `import { UserModel } from './server/models/index.ts';`.
+  - Added `'VICE_PRINCIPAL'` to all staff checks and profile endpoints (`findAuthEntityById`, `GET /api/auth/profile`, `PUT /api/auth/profile`).
+  - Added startup staff reconciliation: Reconciles duplicate legacy IDs (`t-1789975305012` -> `PDS0010`, `t-1789975368118` -> `PDS0011`), ensuring all 10 initial staff roles (`PDS0001` - `PDS0009`) are present and persist.
+  - Maintained RBAC rules in `/api/admin/reset-password-direct`: Super Admin only can reset Principal and Admin accounts; unauthorized attempts return HTTP 403.
+  - Token redemption clears reset tokens, expiration, and revokes all active sessions for the user.
+* `src/services/authService.ts`:
+  - Added `VICE_PRINCIPAL` to `isStaff` checks across session profile restoration and offline fallbacks.
+  - Streamlined `login()` to send `loginType: 'STAFF_ADMIN'` for staff tab, never sending or choosing explicit roles from the client.
+* `src/services/routerService.ts`:
+  - Added routing support for `/login/staff`, `/login/student`, `/login/parent`, and query parameter `?tab=staff|student|parent`.
+* `src/App.tsx`:
+  - Passed `initialTab` to `LoginView` based on URL sub-path or query parameter.
+  - Added `VICE_PRINCIPAL` to `effectiveUser` staff avatar and profile reconciliation.
+* `src/components/Sidebar.tsx`:
+  - Added `VICE_PRINCIPAL` and `ACADEMIC_COORDINATOR` to appropriate navigation items (`dashboard`, `students`, `teachers`, `academics`, `timetable`, `attendance`, `exams`, `documents`, `communication`, `reports`).
+* `src/components/modals/MyProfileModal.tsx` & `src/components/views/MyProfilePageView.tsx`:
+  - Added `VICE_PRINCIPAL` to `isStaffRole` array.
+* `src/components/views/DashboardView.tsx`:
+  - Added `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `HR_STAFF`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER` to `isAdmin` administrative dashboard metrics filter.
+* `data/staff.json`:
+  - Reconciled duplicate employee IDs so `PDS0008` is `Dr. Rajeshwari Joshi` (`ACADEMIC_COORDINATOR`) and `PDS0009` is `Prof. Anirudh Sharma` (`VICE_PRINCIPAL`), with `PDS0004` `Mr. Vikram Sethi` (`ACCOUNTANT`) properly indexed.
+* `scripts/verify-auth-suite.ts`:
+  - Created 15-test automated verification test suite verifying all 10 roles, Student login, Parent login, Forgot Password, Logged-in password change, and Admin RBAC reset.
+
+#### 7.2 APIs Verified
+* `POST /api/auth/login`:
+  - Staff / Admin common login (tested and verified across all 10 roles).
+  - Student login (verified with Admission Number + DOB).
+  - Parent login (verified with Mobile + Child DOB).
+* `POST /api/auth/forgot-password`: Verified email link request; response returns success message with zero token/URL leakage.
+* `POST /api/auth/verify-reset-token`: Token validation endpoint with expiry verification.
+* `POST /api/auth/reset-password`: Single-use token redemption, password hashing with bcrypt, session revocation.
+* `POST /api/auth/change-password`: Current password check, bcrypt hash update, session revocation.
+* `POST /api/admin/reset-password-direct`: Strict RBAC validation (Super Admin only can reset Admins/Principal; School Admin forbidden from resetting Super Admin or Principal).
+
+#### 7.3 Database & Storage Changes
+* `staff` collection & `data/staff.json`: Added `PDS0008` (Academic Coordinator) and `PDS0009` (Vice Principal) with bcrypt password hashes; reconciled legacy duplicates.
+* Verified zero plaintext passwords stored across all collections.
+
+#### 7.4 Security Architecture Verified
+* **No Frontend Role Injection:** Role is determined strictly by the server after matching credentials.
+* **Bcrypt Hashing:** 10 salt rounds used for all stored passwords.
+* **Token Security:** SHA-256 hashed 32-byte reset tokens, 15-minute expiry, immediate invalidation upon use.
+* **Session Revocation:** Password update revokes relevant active sessions across the system.
+* **RBAC Enforcement:** Sub-admins blocked from privilege escalation or resetting higher-tier accounts.
+
+#### 7.5 Verification Suite Results
+* `verify-auth-suite.ts`: 15 / 15 Tests PASSED (100%).
+* `e2e-verification.ts`: All 5 modules and SSE tests PASSED (100%).
+* `tsc --noEmit` (`lint_applet`): 0 errors.
+* `compile_applet`: Clean successful build.
+
+---
+
+### 8. Verification & Build Status Log
 
 * **Compilation:** `compile_applet` PASSED.
 * **Linting / Typecheck:** `tsc --noEmit` PASSED with 0 errors.
 * **Port Configuration:** Dev server listening on port 3000.
-* **Documentation System Status:** All six core documents generated:
+* **Documentation System Status:** All six core documents updated:
   1. `PRD.md` - Complete Product Requirements Document.
   2. `Architecture.md` - Comprehensive Technical System Architecture.
   3. `Rules.md` - Strict AI Development Rules & Operational Directives.

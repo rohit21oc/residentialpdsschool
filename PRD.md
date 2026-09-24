@@ -37,13 +37,15 @@ To provide an end-to-end institutional operating system that connects administra
 
 ### 3. User Personas & Role-Based Access Control (RBAC)
 
-The ERP enforces granular permissions across ten user roles:
+The ERP enforces granular permissions across twelve institutional user roles (10 Staff/Admin roles + Student + Parent):
 
 | Role ID | Role Label | Description & Responsibilities | Key Permissions |
 | :--- | :--- | :--- | :--- |
 | `SUPER_ADMIN` | Super Administrator | Executive technical administrator, developer, or chairman with unrestricted access. | Full CRUD on all ERP data, user accounts, system configuration, audit logs, and API docs. |
 | `SCHOOL_ADMIN` | School Administrator | Head administrative manager handling day-to-day campus operations and records. | Management of students, staff, fees, classes, timetables, website CMS, and settings. |
 | `PRINCIPAL` | Principal / Head of School | Academic head supervising faculty, approvals, report cards, notices, and institutional metrics. | Full visibility across student records, academic performance, exam approvals, staff attendance, and reports. |
+| `VICE_PRINCIPAL` | Vice Principal | Senior administrator supervising discipline, secondary academics, and faculty coordination. | Oversight of student records, exams, discipline, timetable clashing, attendance, and faculty support. |
+| `ACADEMIC_COORDINATOR` | Academic Coordinator | Curriculum lead managing subject allocations, pedagogical plans, and lesson evaluations. | Subject schedules, timetable assignments, marks roster review, academic materials, and teacher reviews. |
 | `ACCOUNTANT` | Accounts Officer | Financial manager overseeing billing, payments, fee heads, waivers, and collection ledgers. | Fee configurations, invoicing, payment collection, fee ledgers, receipts, and financial reports. |
 | `TEACHER` | Faculty Member | Class teachers and subject educators managing classroom operations. | Student attendance marking, homework publishing, study material uploads, marks entry, and notice broadcasting. |
 | `HOSTEL_WARDEN`| Hostel Warden | In-charge of student residential quarters, room allocations, and hostel amenities. | Hostel building setup, room capacity management, student allocation, and residential records. |
@@ -51,6 +53,33 @@ The ERP enforces granular permissions across ten user roles:
 | `HR_STAFF` | HR / Staff Manager | Personnel officer managing staff directory, onboarding, staff attendance, leaves, and payroll. | Staff profiles, teacher attendance logging, biometric/leave records, and staff ID cards. |
 | `PARENT` | Parent / Guardian | Father, mother, or legal guardian monitoring their enrolled child/children. | View child's academic reports, daily attendance, fee ledger, fee payment status, timetables, and homework. |
 | `STUDENT` | Enrolled Student | Admitted student accessing learning materials, assignments, and exam cards. | View personal timetable, homework tasks, downloadable study materials, exam dates, report cards, and notices. |
+
+---
+
+### 3.1 Authentication & Password Management Specification (Strict Architecture)
+
+#### 3.1.1 Exactly Three Login Experiences
+The system provides exactly three distinct login experiences:
+1. **STAFF / ADMIN LOGIN (One Common Login Page):**
+   - Single unified authentication entry point supporting all 10 administrative and faculty roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`).
+   - Strictly NO separate login pages for Teacher, Admin, Principal, Accountant, etc.
+   - User inputs User ID, Employee ID (e.g. `PDS0001` - `PDS0010`), Email, or Phone + Password.
+   - **Backend Authorization Mandate:** Role is determined exclusively and securely on the backend from authoritative database records upon verification. The frontend NEVER chooses, switches, or submits a user role.
+2. **STUDENT LOGIN:**
+   - Case-insensitive 8-digit Admission Number (e.g., `64010001`) or Registration Number (`PDS2026100001`).
+   - Verified securely against student's Date of Birth (DD-MM-YYYY format with leap year validation) or custom portal password.
+3. **PARENT LOGIN:**
+   - 10-digit registered parent mobile number.
+   - Verified securely against linked child's Date of Birth (DD-MM-YYYY) or portal password. Automatically associates all enrolled siblings to the parent session with live child-switching.
+
+#### 3.1.2 Password Management Architecture
+- **Forgot Password Flow:** Users submit their registered email address or identifier. A cryptographically random 32-byte token is generated, hashed with SHA-256, stored with a strict 15-minute expiration, and sent via Gmail SMTP STARTTLS. Tokens and raw reset URLs are never exposed in UI or API responses.
+- **Token Redemption (`/reset-password?token=...`):** Single-use, validated, immediate invalidation of token upon password update, and session revocation across existing sessions.
+- **Logged-In Password Change (`POST /api/auth/change-password`):** Authenticated users can update their password by confirming their current password and providing a new password (min 6 chars, bcrypt 10 rounds). Other active sessions are invalidated.
+- **Admin Password Management & RBAC:**
+  - `SUPER_ADMIN` can reset passwords for any account (Admins, Principal, Faculty, Students, Parents).
+  - `SCHOOL_ADMIN` and `PRINCIPAL` can reset passwords for Faculty, Staff, Students, and Parents, but are strictly forbidden by backend RBAC from resetting `SUPER_ADMIN` or each other's credentials (HTTP 403 Forbidden).
+  - All passwords are securely hashed using bcrypt (10 salt rounds); plaintext passwords are never stored or logged.
 
 ---
 

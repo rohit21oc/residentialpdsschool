@@ -133,9 +133,12 @@ Instead of heavy external routing libraries, the ERP uses a purpose-built, high-
 #### 3.2 Security, Middleware & Networking
 * **IPv4 Resolution Order:** Explicitly enforces `dns.setDefaultResultOrder('ipv4first')` to prevent IPv6 route deadlocks on cloud hosting environments.
 * **CORS & Body Parsing:** Express handles JSON and URL-encoded bodies up to 50MB. Preflight OPTIONS requests are handled with proper headers.
-* **Authentication Middleware:**
+* **Authentication Middleware & Core Identity Architecture:**
+  - **Three Consolidated Login Experiences:** Exactly three dedicated entry points: (1) Staff / Admin common portal, (2) Student portal, (3) Parent portal.
+  - **Single Common Staff/Admin Login:** Unified login for all 10 administrative and staff roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`). No individual role-specific login views exist. Role is determined strictly by backend authentication; the frontend never submits or chooses a role.
+  - **Password & Token Cryptography:** Passwords hashed with bcrypt (10 rounds). Single-use password reset tokens (32 random bytes) hashed with SHA-256 with 15-minute expiration. No tokens or plaintext credentials exposed to client. Sessions revoked upon password update.
   - `requireAuth`: Verifies `Authorization: Bearer <jwt>` against `JWT_SECRET`. Resolves session user.
-  - `requireRole(allowedRoles: UserRole[])`: Rejects unauthorized roles with HTTP 403 Forbidden.
+  - `requireRole(allowedRoles: UserRole[])`: Rejects unauthorized roles with HTTP 403 Forbidden. Strict RBAC ensures non-super-admins cannot reset Principal or Administrator credentials.
 * **Audit Logging:** Administrative operations automatically log audit records to MongoDB via `AuditLogModel`.
 
 ---

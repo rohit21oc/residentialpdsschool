@@ -291,7 +291,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <img
               src={getSchoolLogoSrc(settings)}
               alt={`${settings.name || 'School'} Logo`}
-              onError={(e) => handleLogoError(e, settings)}
+              onError={handleLogoError}
               className="w-16 h-16 rounded-xl object-contain bg-white p-1"
             />
           </div>

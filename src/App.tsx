@@ -165,7 +165,7 @@ export default function App() {
           };
         }
       }
-    } else if (['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(currentUser.role) || currentUser.employeeId) {
+    } else if (['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'].includes(currentUser.role) || currentUser.employeeId) {
       const staff = api.getStaff().find((s) => (currentUser.employeeId && s.employeeId && s.employeeId.toLowerCase() === currentUser.employeeId.toLowerCase()) || s.id === currentUser.id || (s.email && currentUser.email && s.email.toLowerCase() === currentUser.email.toLowerCase()));
       if (staff) {
         return {
@@ -220,9 +220,15 @@ export default function App() {
 
   // 3. Login Page (/login)
   if (currentRoute.view === 'login') {
+    const requestedTab = currentRoute.queryParams.get('tab') || currentRoute.subTab;
+    const initialTab = (requestedTab === 'student' || requestedTab === 'parent' || requestedTab === 'staff')
+      ? (requestedTab as 'staff' | 'student' | 'parent')
+      : 'staff';
+
     return (
       <LoginView
         settings={settings}
+        initialTab={initialTab}
         initialForgotMode={openForgotInLogin}
         onOpenResetToken={(token) => {
           navigate(`/reset-password?token=${encodeURIComponent(token)}`);

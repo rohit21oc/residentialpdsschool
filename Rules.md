@@ -36,6 +36,15 @@
    - `MONGODB_URI`, `JWT_SECRET`, `R2_SECRET_KEY`, `R2_ACCESS_KEY`, `GMAIL_APP_PASSWORD`, `SMTP_PASS`, and `GEMINI_API_KEY` must remain strictly on the backend inside environment variables.
    - Never inject database connection strings or SMTP credentials into client-side code, `.env` files committed to Git, or `src/` files.
 
+8. **Strict Authentication & Login Invariants:**
+   - Exactly THREE login experiences: (1) Staff / Admin common login, (2) Student login, (3) Parent login.
+   - Strictly ONE common login page for all 10 staff/admin roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`).
+   - NEVER create separate login pages for Teacher, Admin, Principal, Accountant, or any individual staff role.
+   - Role MUST be determined securely by the backend after authentication. The frontend must NEVER submit or choose a role.
+   - Never store or expose plaintext passwords, reset tokens, or reset URLs in UI or `localStorage`.
+   - Passwords must always be hashed with bcrypt (10 rounds).
+   - Password reset/change operations must invalidate relevant active sessions.
+
 ---
 
 ### 2. API Contract & Backend Rules

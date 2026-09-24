@@ -119,6 +119,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     user.role === 'SUPER_ADMIN' ||
     user.role === 'SCHOOL_ADMIN' ||
     user.role === 'PRINCIPAL' ||
+    user.role === 'VICE_PRINCIPAL' ||
+    user.role === 'ACADEMIC_COORDINATOR' ||
+    user.role === 'HR_STAFF' ||
+    user.role === 'HOSTEL_WARDEN' ||
+    user.role === 'TRANSPORT_MANAGER' ||
     user.role === 'ACCOUNTANT';
 
   // Parent linked student management

@@ -74,7 +74,7 @@ class AuthService {
               parsed.avatar = child.photo || child.photoFileKey;
             }
           }
-        } else if (['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(parsed.role) || parsed.employeeId) {
+        } else if (['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'].includes(parsed.role) || parsed.employeeId) {
           const staff = api.getStaff().find((s) => (parsed.employeeId && s.employeeId && s.employeeId.toLowerCase() === parsed.employeeId.toLowerCase()) || s.id === parsed.id || (s.email && parsed.email && s.email.toLowerCase() === parsed.email.toLowerCase()));
           if (staff) {
             if (staff.name && !parsed.name) parsed.name = staff.name;
@@ -794,7 +794,7 @@ class AuthService {
 
     if (storedUser) {
       let localProfile: any = null;
-      const isStaff = ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(storedUser.role) || !!storedUser.employeeId;
+      const isStaff = ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'].includes(storedUser.role) || !!storedUser.employeeId;
       if (isStaff) {
         localProfile = api.getStaff().find((s) => (storedUser.employeeId && s.employeeId && s.employeeId.toLowerCase() === storedUser.employeeId.toLowerCase()) || s.id === storedUser.id || (s.email && storedUser.email && s.email.toLowerCase() === storedUser.email.toLowerCase()));
       } else if (storedUser.role === 'STUDENT' && storedUser.studentId) {

@@ -118,6 +118,17 @@ Loaded via Google Fonts in `/index.html`:
 * **Modal Body:** `p-6 max-h-[80vh] overflow-y-auto`
 * **Modal Footer:** `px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-end gap-3`
 
+#### 5.6 Authentication & Login Experience (`src/components/auth/LoginView.tsx`)
+* **Layout:** Centered card over deep institutional gradient (`from-slate-900 via-slate-800 to-indigo-950`) with subtle ambient radial glow accents.
+* **Header Branding:** Official school crest / logo (`w-16 h-16 rounded-xl`), school name in Outfit (`font-heading font-bold text-2xl text-white`), CBSE affiliation tag.
+* **Three Consolidated Experiences (Tabs):**
+  - **Staff / Admin Tab:** Purple brand accent (`bg-purple-600`), icon `ShieldCheck`. Single common login for all 10 roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`). No role picker.
+  - **Student Tab:** Royal Blue brand accent (`bg-blue-600`), icon `GraduationCap`. Inputs: Admission / Registration Number + Date of Birth (`font-mono`).
+  - **Parent Tab:** Warm Amber brand accent (`bg-amber-600`), icon `Users`. Inputs: Registered Mobile Number + Child's Date of Birth.
+* **Password Field:** Integrated Lucide `Eye`/`EyeOff` visibility toggle button.
+* **Forgot Password Flow:** Inline transition to single-input reset request; on success, renders clean confirmation card with zero token/link exposure.
+* **Public Registration:** Strictly omitted; zero "Register / Create Account" CTAs.
+
 ---
 
 ### 6. Official Printable Documents & Print Isolation Standards

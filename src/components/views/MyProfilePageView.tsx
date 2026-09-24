@@ -68,6 +68,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
     'TRANSPORT_MANAGER',
     'HR_STAFF',
     'ACADEMIC_COORDINATOR',
+    'VICE_PRINCIPAL',
   ].includes(user.role) || !!user.employeeId;
 
   const isAdminRole = user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN';

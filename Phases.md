@@ -60,19 +60,24 @@
 ---
 
 #### Phase 1: Authentication, RBAC & Session Security Hardening
-* **Objective:** Ensure ironclad session security, multi-role access control, and seamless password recovery.
-* **Status:** ✅ **COMPLETED & OPERATIONAL**
-* **Planned Maintenance Tasks:**
-  1. Maintain 10-role permission filters in `src/components/Sidebar.tsx` and `src/components/Navbar.tsx`.
-  2. Ensure token refresh and expiry warnings operate reliably on client sessions.
-  3. Maintain Gmail SMTP port 587 STARTTLS configuration and prevent any reversion to port 465.
-  4. Ensure canonical frontend domain resolution for reset links (`https://residentialpdspublicschool.onrender.com/reset-password?token=...`).
+* **Objective:** Ensure ironclad session security, multi-role access control, exactly three login experiences, and seamless password lifecycle management.
+* **Status:** ✅ **COMPLETED & OPERATIONAL (VERIFIED 15/15 SUITE TESTS)**
+* **Delivered Architecture:**
+  1. **Three Dedicated Login Experiences:** (1) Staff / Admin common login, (2) Student portal login, (3) Parent portal login.
+  2. **Common Staff / Admin Login:** One common login page authenticated by backend for all 10 roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`). No individual role login pages exist; frontend role selection is strictly forbidden.
+  3. **Student Login:** Case-insensitive Admission / Registration Number + Date of Birth verification.
+  4. **Parent Login:** Registered 10-digit mobile number + Child's Date of Birth, with instant multi-child session linking.
+  5. **Password Management Lifecycle:**
+     - Forgot Password flow with single-use SHA-256 hashed expiring token via Gmail SMTP port 587 STARTTLS. No tokens or URLs leaked to client.
+     - Authenticated user password change with current password verification and concurrent session invalidation.
+     - Admin direct password reset with strict RBAC (Super Admin only can reset Principal/Admins; unauthorized resets rejected with HTTP 403).
+     - Bcrypt 10 salt rounds hashing; zero plaintext password exposure.
 * **APIs Involved:**
   - `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/logout`, `POST /api/auth/switch-child`
-  - `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `POST /api/auth/change-password`
-  - `POST /api/admin/reset-password-direct`, `POST /api/admin/send-reset-link`
-* **Database Impact:** `users` collection in MongoDB.
-* **Testing Requirements:** Verify login across all roles; verify parent child-switching; verify password reset link generation and redemption.
+  - `POST /api/auth/forgot-password`, `POST /api/auth/verify-reset-token`, `POST /api/auth/reset-password`, `POST /api/auth/change-password`
+  - `POST /api/admin/reset-password-direct`, `POST /api/admin/send-login-details`, `POST /api/teachers/:id/reset-password`, `POST /api/students/:id/reset-password`
+* **Database Impact:** `users`, `staff`, `students`, `parentAccounts` in MongoDB.
+* **Testing Requirements:** Verified with `scripts/verify-auth-suite.ts` (15/15 tests passing) and `scripts/e2e-verification.ts`.
 
 ---
 

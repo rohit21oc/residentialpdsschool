@@ -87,6 +87,7 @@ import { r2StorageService } from './server/storage/R2StorageService.ts';
 import { mongoService } from './server/db/mongo.ts';
 import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
+import { UserModel } from './server/models/index.ts';
 
 // Central in-memory state for the single school
 let schoolSettings = { ...initialSchoolSettings };
@@ -650,7 +651,7 @@ export function findAuthEntityById(id: string, role?: UserRole | string): AuthEn
     if (admin) return { type: 'ADMIN', entity: admin, role: admin.role };
   }
 
-  if (!role || ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(role as any)) {
+  if (!role || ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'].includes(role as any)) {
     const st = staff.find(
       (s) => s.id === id || s.employeeId.toLowerCase() === id.toLowerCase() || (s.email && s.email.toLowerCase() === id.toLowerCase())
     );
@@ -783,6 +784,29 @@ async function startServer() {
     students = await persistentStorage.loadStudents();
     schoolSettings = await persistentStorage.loadSchoolSettings();
     staff = await persistentStorage.loadStaff();
+    if (staff && staff.length > 0) {
+      // Reconcile duplicate legacy test IDs so initialStaff accounts map accurately
+      for (const s of staff) {
+        if (s.id === 't-1789975305012' && s.employeeId === 'PDS0008') {
+          s.employeeId = 'PDS0010';
+        }
+        if (s.id === 't-1789975368118' && s.employeeId === 'PDS0009') {
+          s.employeeId = 'PDS0011';
+        }
+      }
+      // Ensure all 10 roles from initialStaff exist
+      for (const initS of initialStaff) {
+        const existingIdx = staff.findIndex((s) => s.id === initS.id);
+        if (existingIdx === -1) {
+          staff.push(initS);
+        } else if (initS.systemRole && staff[existingIdx].systemRole !== initS.systemRole) {
+          staff[existingIdx].systemRole = initS.systemRole;
+        }
+      }
+      persistentStorage.saveStaffToDisk(staff);
+    } else {
+      staff = [...initialStaff];
+    }
     classes = await persistentStorage.loadClasses();
     subjects = await persistentStorage.loadSubjects();
     timetable = await persistentStorage.loadTimetable();
@@ -1755,7 +1779,7 @@ async function startServer() {
     const session = (req as any).currentSession as ServerSession;
 
     let profileData: any = null;
-    const isStaff = ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(session.role) || !!user.employeeId;
+    const isStaff = ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'].includes(session.role) || !!user.employeeId;
 
     if (isStaff) {
       profileData = staff.find((s) => (user.employeeId && s.employeeId && s.employeeId.toLowerCase() === user.employeeId.toLowerCase()) || s.id === user.id || (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()));
@@ -1780,7 +1804,7 @@ async function startServer() {
       const session = (req as any).currentSession as ServerSession;
       const updates = req.body || {};
 
-      const isStaff = ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR'].includes(session.role) || !!user.employeeId;
+      const isStaff = ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'].includes(session.role) || !!user.employeeId;
 
       if (isStaff) {
         const staffIndex = staff.findIndex((s) => (user.employeeId && s.employeeId && s.employeeId.toLowerCase() === user.employeeId.toLowerCase()) || s.id === user.id || (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()));
