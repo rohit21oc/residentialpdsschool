@@ -458,7 +458,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 type="button"
                 onClick={() => setIsUpdatingPhoto(!isUpdatingPhoto)}
                 className="absolute -bottom-2 -right-2 p-2 bg-blue-600 hover:bg-blue-700 rounded-full text-white shadow-md transition-transform hover:scale-110 cursor-pointer"
-                title="Update Photo (Cloudflare R2)"
+                title="Update Photo"
               >
                 <Camera className="w-4 h-4" />
               </button>
@@ -533,7 +533,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
             <div className="mt-6 p-5 bg-slate-900 rounded-xl text-white space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-200">
-                  Upload Student Passport Photo (Direct Cloudflare R2 Integration)
+                  Upload Student Passport Photo
                 </span>
                 <button
                   type="button"
@@ -1457,7 +1457,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
             <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
               <div>
                 <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                  Cloudflare R2 Digital Document Vault & Verification Center
+                  Digital Document Vault & Verification Center
                 </h4>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Birth certificates, marksheets, and transfer certificates with admin verification audit trail

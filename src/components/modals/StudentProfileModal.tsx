@@ -248,7 +248,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                 type="button"
                 onClick={() => setIsUpdatingPhoto(!isUpdatingPhoto)}
                 className="absolute -bottom-1 -right-1 bg-blue-600 hover:bg-blue-500 text-white p-1 rounded-full shadow-md text-xs"
-                title="Change Photo (Cloudflare R2)"
+                title="Change Photo"
               >
                 <Camera className="w-3.5 h-3.5" />
               </button>
@@ -315,7 +315,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
           <div className="p-4 bg-slate-800 border-b border-slate-700 text-white">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-bold text-slate-200">
-                Update Student Photo (Direct Upload to Cloudflare R2)
+                Update Student Photo
               </span>
               <button
                 type="button"
@@ -677,27 +677,27 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
               <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h5 className="font-bold text-slate-800 text-sm">Student Document Repository (Cloudflare R2)</h5>
+                    <h5 className="font-bold text-slate-800 text-sm">Student Document Repository</h5>
                     <p className="text-[11px] text-slate-500">
-                      Upload verified student documents directly to Cloudflare R2 bucket with secure presigned access.
+                      Upload verified student documents stored securely in school digital records.
                     </p>
                   </div>
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
-                    Direct R2 Storage
+                    Digital Storage
                   </span>
                 </div>
 
                 <FileUploadComponent
                   uploadType="student-document"
                   label="Attach Verification Document (TC, Birth Certificate, Aadhaar, Medical)"
-                  hint="PDF, JPEG, PNG, or WEBP up to 25MB. Streamed directly to Cloudflare R2."
+                  hint="PDF, JPEG, PNG, or WEBP up to 25MB supported."
                   onUploadComplete={handleDocumentUploaded}
                 />
 
                 {/* Stored Documents List */}
                 <div className="mt-3">
                   <h6 className="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-2">
-                    Attached Files in Cloudflare R2 ({student.documents?.length || 0})
+                    Attached Verification Documents ({student.documents?.length || 0})
                   </h6>
                   {student.documents && student.documents.length > 0 ? (
                     <div className="space-y-2">

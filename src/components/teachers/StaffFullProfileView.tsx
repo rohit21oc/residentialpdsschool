@@ -53,6 +53,7 @@ import {
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
+import { StaffPhotoUploader } from './form/StaffPhotoUploader';
 
 interface StaffFullProfileViewProps {
   staff: TeacherStaff;
@@ -568,10 +569,10 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
 
         {/* Photo Upload Drawer (Super Admin only) */}
         {isUpdatingPhoto && isSuperAdmin && (
-          <div className="mt-6 p-4 rounded-2xl bg-white/10 border border-white/20 backdrop-blur-md">
+          <div className="mt-6 p-4 rounded-2xl bg-slate-900/90 border border-slate-700 shadow-xl backdrop-blur-md">
             <div className="flex items-center justify-between mb-3">
               <span className="text-xs font-bold text-white">
-                Faculty Photo Upload
+                Faculty Photo Upload & Instant Preview
               </span>
               <button
                 type="button"
@@ -581,12 +582,18 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                 ✕ Close
               </button>
             </div>
-            <FileUploadComponent
-              uploadType="teacher-photo"
-              currentValue={staff.photo}
-              currentFileKey={staff.photoFileKey}
-              onUploadComplete={handlePhotoUpdated}
-            />
+            <div className="bg-white rounded-xl p-3 text-slate-900">
+              <StaffPhotoUploader
+                photo={staff.photo}
+                photoFileKey={staff.photoFileKey}
+                onChange={(newPhoto, newFileKey) => {
+                  if (newFileKey) {
+                    handlePhotoUpdated({ fileKey: newFileKey, previewUrl: newPhoto });
+                  }
+                }}
+                label="Staff Photograph"
+              />
+            </div>
           </div>
         )}
       </div>
@@ -833,27 +840,51 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                 <span className="font-semibold text-slate-800">{staff.email || 'N/A'}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
-                <span className="text-slate-500">Emergency Contact Number</span>
+                <span className="text-slate-500">Emergency Contact</span>
                 <span className="font-semibold text-slate-800">{staff.emergencyContact || staff.phone}</span>
-              </div>
-              <div className="flex justify-between py-2 border-b border-slate-50">
-                <span className="text-slate-500">City / District</span>
-                <span className="font-semibold text-slate-800">{staff.city || 'Sheohar'}</span>
-              </div>
-              <div className="flex justify-between py-2 border-b border-slate-50">
-                <span className="text-slate-500">State</span>
-                <span className="font-semibold text-slate-800">{staff.state || 'Bihar'}</span>
-              </div>
-              <div className="flex justify-between py-2 border-b border-slate-50">
-                <span className="text-slate-500">PIN Code</span>
-                <span className="font-mono font-bold text-slate-800">{staff.pincode || '843329'}</span>
               </div>
             </div>
 
-            <div className="pt-2">
-              <span className="text-slate-500 block mb-1 font-medium">Full Residential Address:</span>
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 font-medium">
-                {staff.address || 'Resident Campus, PDS Residential Public School, Sheohar, Bihar'}
+            {/* Residential / Permanent vs Current Address */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-900">Residential / Permanent Address</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800">Permanent</span>
+                </div>
+                <p className="text-xs text-slate-700 font-medium">
+                  {staff.permanentAddress || staff.address || 'Resident Campus, PDS Residential Public School, Sheohar'}
+                </p>
+                <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 pt-1 border-t border-slate-200/60">
+                  <span>District: <strong className="text-slate-800">{staff.permanentCity || staff.city || 'Sheohar'}</strong></span>
+                  <span>State: <strong className="text-slate-800">{staff.permanentState || staff.state || 'Bihar'}</strong></span>
+                  <span>PIN: <strong className="font-mono text-slate-800">{staff.permanentPincode || staff.pincode || '843329'}</strong></span>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-900">Current Address</span>
+                  {staff.sameAsPermanentAddress !== false ? (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                      Same as Residential
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                      Correspondence
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-700 font-medium">
+                  {staff.sameAsPermanentAddress !== false
+                    ? (staff.permanentAddress || staff.address || 'Resident Campus, PDS Residential Public School, Sheohar')
+                    : (staff.currentAddress || staff.permanentAddress || staff.address || 'Resident Campus, PDS Residential Public School, Sheohar')}
+                </p>
+                <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 pt-1 border-t border-slate-200/60">
+                  <span>District: <strong className="text-slate-800">{staff.currentCity || staff.permanentCity || staff.city || 'Sheohar'}</strong></span>
+                  <span>State: <strong className="text-slate-800">{staff.currentState || staff.permanentState || staff.state || 'Bihar'}</strong></span>
+                  <span>PIN: <strong className="font-mono text-slate-800">{staff.currentPincode || staff.permanentPincode || staff.pincode || '843329'}</strong></span>
+                </div>
               </div>
             </div>
           </div>
@@ -887,12 +918,20 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                 <strong className="text-slate-900">{staff.designation}</strong>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
-                <span className="text-slate-500">Department</span>
-                <span className="font-semibold text-slate-800">{staff.department || 'Academics'}</span>
+                <span className="text-slate-500">Department / Wing</span>
+                <span className="font-semibold text-slate-800">
+                  {staff.department === 'Other' && staff.customDepartment
+                    ? `${staff.customDepartment} (Custom)`
+                    : (staff.department || 'Academics')}
+                </span>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
                 <span className="text-slate-500">Highest Academic Qualification</span>
-                <span className="font-semibold text-slate-800">{staff.qualification}</span>
+                <span className="font-semibold text-slate-800">
+                  {staff.qualification === 'Other' && staff.customQualification
+                    ? `${staff.customQualification} (Other)`
+                    : (staff.qualification || 'Not specified')}
+                </span>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
                 <span className="text-slate-500">Date of Joining</span>
@@ -909,12 +948,30 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                 <span className="font-semibold text-slate-800">{staff.totalExperience || `${staff.experienceYears || 0} Years`}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
+                <span className="text-slate-500">Teaching Workload</span>
+                <span className="font-semibold text-slate-800">
+                  {staff.teachingWorkload !== undefined ? `${staff.teachingWorkload} periods / week` : 'Standard'}
+                </span>
+              </div>
+              <div className="flex justify-between py-2 border-b border-slate-50">
                 <span className="text-slate-500">Grades / Classes Qualified to Teach</span>
                 <span className="font-semibold text-slate-800">{staff.classesQualifiedToTeach || 'Class 6 - 12'}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
                 <span className="text-slate-500">Professional Certifications</span>
-                <span className="font-semibold text-slate-800">{staff.certifications || 'B.Ed, CTET Qualified'}</span>
+                <span className="font-semibold text-slate-800">
+                  {(staff.certificationsList && staff.certificationsList.length > 0)
+                    ? staff.certificationsList.map(c => c === 'Other' && staff.customCertification ? staff.customCertification : c).join(', ')
+                    : (staff.certifications || 'None')}
+                </span>
+              </div>
+              <div className="flex justify-between py-2 border-b border-slate-50">
+                <span className="text-slate-500">House / Club Responsibility</span>
+                <span className="font-semibold text-slate-800">
+                  {(staff.houseClubResponsibilities && staff.houseClubResponsibilities.length > 0)
+                    ? staff.houseClubResponsibilities.map(h => h === 'Other' && staff.customHouseClub ? staff.customHouseClub : h).join(', ')
+                    : (staff.houseClubResponsibility || 'None')}
+                </span>
               </div>
             </div>
           </div>

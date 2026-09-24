@@ -57,6 +57,16 @@ import {
   shouldShowTeachingFields,
   getDefaultDesignationForRole,
 } from '../../constants/staffRoles';
+import {
+  HIGHEST_ACADEMIC_QUALIFICATIONS,
+  DEPARTMENT_WING_OPTIONS,
+  getDefaultDepartmentForRole,
+} from '../../constants/staffFormConstants';
+import { StaffAddressSection, AddressState } from './form/StaffAddressSection';
+import { StaffCertificationsSelector } from './form/StaffCertificationsSelector';
+import { StaffHouseClubSelector } from './form/StaffHouseClubSelector';
+import { StaffDocumentManager } from './form/StaffDocumentManager';
+import { StaffPhotoUploader } from './form/StaffPhotoUploader';
 
 interface AddStaffPageViewProps {
   onBack: () => void;
@@ -134,24 +144,34 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [mobileNumber, setMobileNumber] = useState('');
   const [emailAddress, setEmailAddress] = useState('');
   const [alternateMobile, setAlternateMobile] = useState('');
-  const [residentialAddress, setResidentialAddress] = useState('');
-  const [city, setCity] = useState('Sheohar');
-  const [state, setState] = useState('Bihar');
-  const [pincode, setPincode] = useState('843329');
+  const [addressState, setAddressState] = useState<AddressState>({
+    permanentAddress: '',
+    permanentState: 'Bihar',
+    permanentCity: 'Sheohar',
+    permanentPincode: '843329',
+    currentAddress: '',
+    currentState: 'Bihar',
+    currentCity: 'Sheohar',
+    currentPincode: '843329',
+    sameAsPermanentAddress: true,
+  });
   const [emergencyContact, setEmergencyContact] = useState('');
 
   // 2. Professional Information & Portal Role
   const [portalRole, setPortalRole] = useState<PortalStaffRole>('TEACHER');
   const [designation, setDesignation] = useState<string>('PGT Teacher');
-  const [highestQualification, setHighestQualification] = useState('');
+  const [highestQualification, setHighestQualification] = useState<string>('BEd');
+  const [customQualification, setCustomQualification] = useState<string>('');
   const [dateOfJoining, setDateOfJoining] = useState(new Date().toISOString().substring(0, 10));
   const [employmentType, setEmploymentType] = useState('Full Time');
   const [totalExperience, setTotalExperience] = useState('3 Years');
   const [selectedSubjectExpertise, setSelectedSubjectExpertise] = useState<string[]>([]);
   const [classesQualified, setClassesQualified] = useState<string[]>([]);
-  const [certifications, setCertifications] = useState('');
+  const [certificationsList, setCertificationsList] = useState<string[]>([]);
+  const [customCertification, setCustomCertification] = useState<string>('');
   const [alsoPerformsTeaching, setAlsoPerformsTeaching] = useState(false);
-  const [academicDepartment, setAcademicDepartment] = useState('Academics');
+  const [departmentWing, setDepartmentWing] = useState<string>('Senior Wing');
+  const [customDepartment, setCustomDepartment] = useState<string>('');
 
   // Role-specific assignment details
   const [assignedClassId, setAssignedClassId] = useState('');
@@ -160,7 +180,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [additionalSubjects, setAdditionalSubjects] = useState<string[]>([]);
   const [teachingWorkload, setTeachingWorkload] = useState<number>(24);
   const [isClassTeacher, setIsClassTeacher] = useState(false);
-  const [houseClubResponsibility, setHouseClubResponsibility] = useState('');
+  const [houseClubResponsibilities, setHouseClubResponsibilities] = useState<string[]>([]);
+  const [customHouseClub, setCustomHouseClub] = useState<string>('');
 
   // Non-teaching specific fields
   const [accountingResponsibilities, setAccountingResponsibilities] = useState('');
@@ -220,21 +241,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
     setPortalRole(newRole);
     const defaultDes = getDefaultDesignationForRole(newRole);
     setDesignation(defaultDes);
-
-    // Set standard default department
-    if (newRole === 'ACCOUNTANT') {
-      setAcademicDepartment('Accounts & Finance');
-    } else if (newRole === 'HR_STAFF') {
-      setAcademicDepartment('Human Resources');
-    } else if (newRole === 'HOSTEL_WARDEN') {
-      setAcademicDepartment('Hostel Administration');
-    } else if (newRole === 'TRANSPORT_MANAGER') {
-      setAcademicDepartment('Transport & Logistics');
-    } else if (newRole === 'SUPER_ADMIN' || newRole === 'SCHOOL_ADMIN') {
-      setAcademicDepartment('Administration');
-    } else {
-      setAcademicDepartment('Academics');
-    }
+    setDepartmentWing(getDefaultDepartmentForRole(newRole));
 
     // Reset optional teaching toggle for warden / academic coordinator
     if (newRole !== 'ACADEMIC_COORDINATOR' && newRole !== 'HOSTEL_WARDEN') {
@@ -343,6 +350,40 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
       setErrorMessage('Designation is required.');
       return;
     }
+    if (!addressState.permanentAddress.trim()) {
+      setErrorMessage('Residential / Permanent Address is required.');
+      return;
+    }
+    if (!addressState.permanentPincode.trim() || addressState.permanentPincode.trim().length !== 6) {
+      setErrorMessage('A valid 6-digit PIN Code is required for Residential Address.');
+      return;
+    }
+    if (!addressState.sameAsPermanentAddress) {
+      if (!addressState.currentAddress.trim()) {
+        setErrorMessage('Current Address is required when not same as Residential Address.');
+        return;
+      }
+      if (!addressState.currentPincode.trim() || addressState.currentPincode.trim().length !== 6) {
+        setErrorMessage('A valid 6-digit PIN Code is required for Current Address.');
+        return;
+      }
+    }
+    if (highestQualification === 'Other' && !customQualification.trim()) {
+      setErrorMessage('Please specify your custom Highest Academic Qualification.');
+      return;
+    }
+    if (departmentWing === 'Other' && !customDepartment.trim()) {
+      setErrorMessage('Please specify your custom Department / Wing.');
+      return;
+    }
+    if (certificationsList.includes('Other') && !customCertification.trim()) {
+      setErrorMessage('Please specify your custom Certification.');
+      return;
+    }
+    if (houseClubResponsibilities.includes('Other') && !customHouseClub.trim()) {
+      setErrorMessage('Please specify your custom House / Club responsibility.');
+      return;
+    }
 
     setIsSubmitting(true);
 
@@ -361,6 +402,19 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
 
       const selectedHostelObj = hostelsList.find((h) => h.id === hostelId);
 
+      const finalQualification = highestQualification === 'Other' ? 'Other' : highestQualification;
+      const finalDepartment = departmentWing === 'Other' ? 'Other' : departmentWing;
+
+      const combinedCertificationsStr = [
+        ...certificationsList.filter((c) => c !== 'Other'),
+        ...(certificationsList.includes('Other') && customCertification.trim() ? [`Other: ${customCertification.trim()}`] : []),
+      ].join(', ');
+
+      const combinedHouseClubStr = [
+        ...houseClubResponsibilities.filter((h) => h !== 'Other'),
+        ...(houseClubResponsibilities.includes('Other') && customHouseClub.trim() ? [`Other: ${customHouseClub.trim()}`] : []),
+      ].join(', ');
+
       const staffData: Partial<TeacherStaff> & any = {
         name: fullName.trim(),
         employeeId: employeeId || api.getNextStaffEmployeeId(),
@@ -375,10 +429,27 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         phone: mobileNumber.trim(),
         email: emailAddress.trim() || undefined,
         alternatePhone: alternateMobile.trim() || undefined,
-        address: residentialAddress.trim() || 'Staff Quarters, PDS Campus',
-        city: city.trim() || 'Sheohar',
-        state: state.trim() || 'Bihar',
-        pincode: pincode.trim() || '843329',
+        address: addressState.permanentAddress.trim() || 'Staff Quarters, PDS Campus',
+        city: addressState.permanentCity || 'Sheohar',
+        state: addressState.permanentState || 'Bihar',
+        pincode: addressState.permanentPincode || '843329',
+        permanentAddress: addressState.permanentAddress.trim(),
+        permanentCity: addressState.permanentCity || 'Sheohar',
+        permanentState: addressState.permanentState || 'Bihar',
+        permanentPincode: addressState.permanentPincode || '843329',
+        currentAddress: addressState.sameAsPermanentAddress
+          ? addressState.permanentAddress.trim()
+          : (addressState.currentAddress.trim() || addressState.permanentAddress.trim()),
+        currentCity: addressState.sameAsPermanentAddress
+          ? addressState.permanentCity
+          : (addressState.currentCity || 'Sheohar'),
+        currentState: addressState.sameAsPermanentAddress
+          ? addressState.permanentState
+          : (addressState.currentState || 'Bihar'),
+        currentPincode: addressState.sameAsPermanentAddress
+          ? addressState.permanentPincode
+          : (addressState.currentPincode || '843329'),
+        sameAsPermanentAddress: addressState.sameAsPermanentAddress,
         emergencyContact: emergencyContact.trim() || mobileNumber.trim(),
 
         // Role & Designation Separation
@@ -386,13 +457,18 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         systemRole: portalRole,
         role: portalRole,
         designation,
-        department: academicDepartment || 'Academics',
-        qualification: highestQualification.trim() || 'Graduate / Professional',
+        department: finalDepartment,
+        customDepartment: departmentWing === 'Other' ? customDepartment.trim() : undefined,
+        academicDepartment: finalDepartment,
+        qualification: finalQualification,
+        customQualification: highestQualification === 'Other' ? customQualification.trim() : undefined,
         joiningDate: dateOfJoining,
         employmentType,
         totalExperience,
         experienceYears: parseInt(totalExperience) || 0,
-        certifications: certifications.trim() || undefined,
+        certifications: combinedCertificationsStr || undefined,
+        certificationsList,
+        customCertification: customCertification.trim() || undefined,
         alsoPerformsTeaching,
 
         // Academic fields
@@ -404,14 +480,16 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         assignedSubjects: assignedSubjectsList,
         assignedPrimarySubject: assignedPrimarySubject || undefined,
         additionalSubjects: additionalSubjects.length > 0 ? additionalSubjects : undefined,
-        teachingWorkload: isTeachingVisible ? Number(teachingWorkload) || 0 : undefined,
+        teachingWorkload: isTeachingVisible ? Math.min(50, Math.max(0, Number(teachingWorkload) || 0)) : undefined,
         classTeacherOf:
           isClassTeacher && assignedClassId
             ? assignedSection
               ? `${selectedClassObj?.name || assignedClassId}-${assignedSection}`
               : selectedClassObj?.name || assignedClassId
             : undefined,
-        houseClubResponsibility: houseClubResponsibility.trim() || undefined,
+        houseClubResponsibility: combinedHouseClubStr || undefined,
+        houseClubResponsibilities,
+        customHouseClub: customHouseClub.trim() || undefined,
         academicResponsibilities: academicResponsibilities.trim() || undefined,
         administrativeResponsibilities: administrativeResponsibilities.trim() || undefined,
 
@@ -443,13 +521,13 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               assignedPrimarySubject,
               additionalSubjects,
               teachingWorkloadPeriods: Number(teachingWorkload) || 0,
-              academicDepartment,
+              academicDepartment: finalDepartment,
               isClassTeacher,
-              houseClubResponsibility,
+              houseClubResponsibility: combinedHouseClubStr || undefined,
             }
           : undefined,
         departmentAssignment: {
-          departmentName: academicDepartment,
+          departmentName: finalDepartment,
           responsibilities: administrativeResponsibilities || academicResponsibilities,
         },
         hostelAssignment:
@@ -888,88 +966,24 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Residential Address
-              </label>
-              <input
-                type="text"
-                placeholder="Street address, colony, landmark"
-                value={residentialAddress}
-                onChange={(e) => setResidentialAddress(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              <StaffAddressSection
+                value={addressState}
+                onChange={setAddressState}
               />
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">City</label>
-                <input
-                  type="text"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">State</label>
-                <input
-                  type="text"
-                  value={state}
-                  onChange={(e) => setState(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">PIN Code</label>
-                <input
-                  type="text"
-                  value={pincode}
-                  onChange={(e) => setPincode(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs"
-                />
-              </div>
             </div>
           </div>
 
-          {/* Cloudflare R2 Staff Photo Upload */}
+          {/* Staff Photo Upload */}
           <div className="pt-3 border-t border-slate-100">
-            <label className="block text-xs font-bold text-slate-700 mb-2">
-              Staff Photograph <span className="text-slate-400 font-normal">(Cloudflare R2 Direct Upload)</span>
-            </label>
-            <div className="flex flex-col sm:flex-row items-center gap-4">
-              {photo ? (
-                <div className="relative w-20 h-20 rounded-2xl overflow-hidden border-2 border-blue-200 bg-slate-100 shrink-0">
-                  <img src={photo} alt="Preview" className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPhoto('');
-                      setPhotoFileKey('');
-                    }}
-                    className="absolute top-1 right-1 p-1 bg-rose-600 text-white rounded-lg shadow-xs"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              ) : (
-                <div className="w-20 h-20 rounded-2xl bg-slate-100 border-2 border-dashed border-slate-200 flex flex-col items-center justify-center text-slate-400 shrink-0">
-                  <User className="w-7 h-7" />
-                  <span className="text-[9px] font-semibold mt-1">No Photo</span>
-                </div>
-              )}
-              <div className="flex-1 w-full">
-                <FileUploadComponent
-                  category="STAFF_PHOTO"
-                  label="Upload Staff Passport Photo (JPG/PNG)"
-                  acceptedFileTypes="image/jpeg,image/png,image/webp"
-                  maxSizeMB={5}
-                  onUploadComplete={(res) => {
-                    setPhoto(res.url);
-                    setPhotoFileKey(res.fileKey);
-                  }}
-                />
-              </div>
-            </div>
+            <StaffPhotoUploader
+              photo={photo}
+              photoFileKey={photoFileKey}
+              onChange={(newPhoto, newFileKey) => {
+                setPhoto(newPhoto);
+                setPhotoFileKey(newFileKey);
+              }}
+              label="Staff Photograph"
+            />
           </div>
         </div>
 
@@ -1066,13 +1080,17 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Highest Academic Qualification <span className="text-rose-600">*</span>
               </label>
-              <input
-                type="text"
-                placeholder="e.g. M.Sc (Physics), B.Ed / MBA"
+              <select
                 value={highestQualification}
                 onChange={(e) => setHighestQualification(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
-              />
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white font-medium focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              >
+                {HIGHEST_ACADEMIC_QUALIFICATIONS.map((q) => (
+                  <option key={q} value={q}>
+                    {q}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -1102,33 +1120,70 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             </div>
           </div>
 
-          {/* Department */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Department / Wing
+          {/* Conditional Custom Qualification input */}
+          {highestQualification === 'Other' && (
+            <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200 space-y-1 animate-in fade-in">
+              <label className="block text-xs font-bold text-amber-950">
+                Specify Qualification <span className="text-rose-600">*</span>
               </label>
               <input
                 type="text"
-                value={academicDepartment}
-                onChange={(e) => setAcademicDepartment(e.target.value)}
-                placeholder="e.g. Science, Mathematics, Administration"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                required
+                placeholder="Enter specific academic qualification or doctoral degree"
+                value={customQualification}
+                onChange={(e) => setCustomQualification(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-lg border border-amber-300 text-xs focus:ring-2 focus:ring-amber-600 focus:outline-hidden bg-white"
               />
+            </div>
+          )}
+
+          {/* Department / Wing & Certifications */}
+          <div className="space-y-4 pt-1 border-t border-slate-100">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Department / Wing <span className="text-rose-600">*</span>
+                </label>
+                <select
+                  value={departmentWing}
+                  onChange={(e) => setDepartmentWing(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white font-medium focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                >
+                  {DEPARTMENT_WING_OPTIONS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {departmentWing === 'Other' ? (
+                <div>
+                  <label className="block text-xs font-bold text-amber-950 mb-1">
+                    Specify Department / Wing <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter custom department or specialized unit"
+                    value={customDepartment}
+                    onChange={(e) => setCustomDepartment(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-amber-300 text-xs bg-white focus:ring-2 focus:ring-amber-600 focus:outline-hidden"
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center text-xs text-slate-500 pt-6">
+                  <span>Standard school division aligned with staff role</span>
+                </div>
+              )}
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Certifications / Additional Credentials
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. CTET Qualified, CBSE Master Trainer"
-                value={certifications}
-                onChange={(e) => setCertifications(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
-              />
-            </div>
+            <StaffCertificationsSelector
+              selectedCertifications={certificationsList}
+              onChange={setCertificationsList}
+              customCertification={customCertification}
+              onCustomCertificationChange={setCustomCertification}
+            />
           </div>
 
           {/* Dynamic "Also performs teaching duties" for ACADEMIC_COORDINATOR and HOSTEL_WARDEN */}
@@ -1297,31 +1352,39 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Teaching Workload (Periods Per Week)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={50}
-                    value={teachingWorkload}
-                    onChange={(e) => setTeachingWorkload(Number(e.target.value) || 0)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
-                  />
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      step={1}
+                      value={teachingWorkload}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setTeachingWorkload(Math.min(50, Math.max(0, val)));
+                      }}
+                      className="w-full pl-3.5 pr-28 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                    />
+                    <div className="absolute inset-y-0 right-3 flex items-center pointer-events-none text-xs font-semibold text-slate-500">
+                      periods / week
+                    </div>
+                  </div>
+                  <span className="text-[10px] text-slate-400 mt-1 block">
+                    Weekly teaching schedule allocation (0 - 50 periods/week)
+                  </span>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    House / Club Responsibility
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Tagore House Master, Eco Club In-charge"
-                    value={houseClubResponsibility}
-                    onChange={(e) => setHouseClubResponsibility(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                <div className="sm:col-span-2">
+                  <StaffHouseClubSelector
+                    selectedResponsibilities={houseClubResponsibilities}
+                    onChange={setHouseClubResponsibilities}
+                    customHouseClub={customHouseClub}
+                    onCustomHouseClubChange={setCustomHouseClub}
                   />
                 </div>
               </div>
@@ -1792,87 +1855,15 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             <div>
               <h2 className="text-sm font-bold text-slate-900">Documents & Certificates</h2>
               <p className="text-[11px] text-slate-500">
-                Employee verification documents uploaded directly to Cloudflare R2
+                Official employee verification records and certificates stored securely in school digital vault
               </p>
             </div>
           </div>
 
-          {/* Document Upload Control */}
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Document Type
-                </label>
-                <select
-                  value={currentDocType}
-                  onChange={(e) => setCurrentDocType(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white"
-                >
-                  {DOCUMENT_TYPES.map((dt) => (
-                    <option key={dt.id} value={dt.id}>
-                      {dt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Custom Title / Note (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. B.Ed Degree Certificate - Patna Univ"
-                  value={docCustomTitle}
-                  onChange={(e) => setDocCustomTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs"
-                />
-              </div>
-            </div>
-
-            <FileUploadComponent
-              category="STAFF_DOCUMENT"
-              label="Select Document (PDF, PNG, JPG - max 10MB)"
-              acceptedFileTypes="application/pdf,image/jpeg,image/png"
-              maxSizeMB={10}
-              onUploadComplete={handleDocumentUploaded}
-            />
-          </div>
-
-          {/* Uploaded Documents List */}
-          {documents.length > 0 && (
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-slate-700 block">
-                Attached Documents ({documents.length})
-              </span>
-              <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">
-                {documents.map((doc) => (
-                  <div key={doc.id} className="p-3 flex items-center justify-between gap-3 text-xs">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
-                        <FileText className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <span className="font-bold text-slate-900 block">{doc.title}</span>
-                        <span className="text-[10px] text-slate-400">
-                          {doc.fileName} • {doc.type} • {Math.round((doc.fileSize || 0) / 1024)} KB
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveDocument(doc.id, doc.fileKey)}
-                      className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg shrink-0"
-                      title="Delete document"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <StaffDocumentManager
+            documents={documents}
+            onChange={setDocuments}
+          />
         </div>
 
         {/* ======================================================== */}

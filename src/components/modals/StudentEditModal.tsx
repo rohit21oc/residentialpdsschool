@@ -199,12 +199,12 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
               1. Personal Particulars & Photo
             </h4>
 
-            {/* Cloudflare R2 Photo Upload */}
+            {/* Student Photo Upload */}
             <div className="mb-4 bg-white p-3.5 rounded-lg border border-slate-200">
               <FileUploadComponent
                 uploadType="student-photo"
-                label="Update Student Photo (Cloudflare R2)"
-                hint="Upload a new photo to replace current avatar. Direct to R2 bucket."
+                label="Update Student Photograph"
+                hint="Upload a new photo to replace current avatar (JPG, PNG, or WEBP, max 5MB)."
                 currentValue={formData.photo}
                 currentFileKey={formData.photoFileKey}
                 onUploadComplete={(res) => {
@@ -548,13 +548,13 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
           {/* Section 4: Attached Verification Documents */}
           <div className="bg-slate-50/50 p-4 rounded-xl border border-slate-200">
             <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider pb-2 mb-3 border-b border-slate-200">
-              4. Attached Verification Documents (Cloudflare R2)
+              4. Attached Verification Documents
             </h4>
             <div className="bg-white p-3.5 rounded-lg border border-slate-200">
               <FileUploadComponent
                 uploadType="student-document"
                 label="Upload Additional Document"
-                hint="Store birth certificates, transfer certificates, or medical documents in Cloudflare R2."
+                hint="Store birth certificates, transfer certificates, or medical documents securely in school records."
                 onUploadComplete={(res) => {
                   const newDoc: AttachedDocument = {
                     id: `doc-${Date.now()}`,

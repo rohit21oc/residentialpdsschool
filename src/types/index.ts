@@ -190,7 +190,10 @@ export interface AttachedDocument {
   contentType: string;
   fileSize: number;
   uploadedAt: string;
-  documentType?: 'BIRTH_CERTIFICATE' | 'AADHAAR' | 'TRANSFER_CERTIFICATE' | 'CHARACTER_CERTIFICATE' | 'MIGRATION' | 'BONAFIDE' | 'PREVIOUS_MARKSHEET' | 'OTHER';
+  url?: string;
+  type?: string;
+  fileName?: string;
+  documentType?: 'BIRTH_CERTIFICATE' | 'AADHAAR' | 'TRANSFER_CERTIFICATE' | 'CHARACTER_CERTIFICATE' | 'MIGRATION' | 'BONAFIDE' | 'PREVIOUS_MARKSHEET' | 'OTHER' | string;
   verificationStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED';
   verifiedBy?: string;
   verifiedAt?: string;
@@ -396,22 +399,39 @@ export interface TeacherStaff {
   city?: string;
   state?: string;
   pincode?: string;
+  // Detailed Permanent & Current Address
+  permanentAddress?: string;
+  permanentState?: string;
+  permanentCity?: string;
+  permanentPincode?: string;
+  currentAddress?: string;
+  currentState?: string;
+  currentCity?: string;
+  currentPincode?: string;
+  sameAsPermanentAddress?: boolean;
   previousSchool?: string;
   employmentType?: 'Full Time' | 'Part Time' | 'Contract' | 'Temporary' | 'PERMANENT' | 'PROBATION' | 'VISITING' | string;
   qualification: string;
+  customQualification?: string;
   experienceYears?: number;
   totalExperience?: string;
   joiningDate: string;
   designation: string;
   department?: 'ACADEMICS' | 'ADMINISTRATION' | 'ACCOUNTS' | 'SPORTS' | 'HOSTEL' | 'TRANSPORT' | string;
+  customDepartment?: string;
   subjectExpertise?: string[]; // Dynamic from Academic Structure subjects
   specializationSubjects?: string[]; // Kept for backward compatibility
   classesQualifiedToTeach?: string;
   qualifiedClasses?: string[];
   certifications?: string;
+  certificationsList?: string[];
+  customCertification?: string;
   assignedClasses: string[]; // e.g. ["Class 10-A", "Class 9-B"]
   assignedSubjects: string[]; // e.g. ["Mathematics", "Physics"]
   classTeacherOf?: string;
+  houseClubResponsibility?: string;
+  houseClubResponsibilities?: string[];
+  customHouseClub?: string;
   salary: {
     basic: number;
     allowances: number;
@@ -432,7 +452,6 @@ export interface TeacherStaff {
   additionalSubjects?: string[];
   teachingWorkload?: number;
   academicDepartment?: string;
-  houseClubResponsibility?: string;
   academicResponsibilities?: string;
   administrativeResponsibilities?: string;
   accountingResponsibilities?: string;

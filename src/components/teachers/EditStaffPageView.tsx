@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   AcademicClass,
+  AttachedDocument,
   Subject,
   TeacherStaff,
   UserRole,
@@ -32,6 +33,16 @@ import {
   shouldShowTeachingFields,
   getDefaultDesignationForRole,
 } from '../../constants/staffRoles';
+import {
+  HIGHEST_ACADEMIC_QUALIFICATIONS,
+  DEPARTMENT_WING_OPTIONS,
+  getDefaultDepartmentForRole,
+} from '../../constants/staffFormConstants';
+import { StaffAddressSection, AddressState } from './form/StaffAddressSection';
+import { StaffCertificationsSelector } from './form/StaffCertificationsSelector';
+import { StaffHouseClubSelector } from './form/StaffHouseClubSelector';
+import { StaffDocumentManager } from './form/StaffDocumentManager';
+import { StaffPhotoUploader } from './form/StaffPhotoUploader';
 
 interface EditStaffPageViewProps {
   staff: TeacherStaff;
@@ -122,10 +133,39 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   const [mobileNumber, setMobileNumber] = useState(staff.phone || '');
   const [emailAddress, setEmailAddress] = useState(staff.email || '');
   const [alternateMobile, setAlternateMobile] = useState(staff.alternatePhone || '');
-  const [residentialAddress, setResidentialAddress] = useState(staff.address || '');
-  const [city, setCity] = useState(staff.city || 'Sheohar');
-  const [state, setState] = useState(staff.state || 'Bihar');
-  const [pincode, setPincode] = useState(staff.pincode || '843329');
+
+  // Address State Initialization
+  const initialPermanentAddress = staff.permanentAddress || staff.address || '';
+  const initialPermanentState = staff.permanentState || staff.state || 'Bihar';
+  const initialPermanentCity = staff.permanentCity || staff.city || 'Sheohar';
+  const initialPermanentPincode = staff.permanentPincode || staff.pincode || '843329';
+  const initialSameAsPermanent = staff.sameAsPermanentAddress !== undefined
+    ? staff.sameAsPermanentAddress
+    : (!staff.currentAddress || staff.currentAddress === initialPermanentAddress);
+  const initialCurrentAddress = initialSameAsPermanent
+    ? initialPermanentAddress
+    : (staff.currentAddress || initialPermanentAddress);
+  const initialCurrentState = initialSameAsPermanent
+    ? initialPermanentState
+    : (staff.currentState || initialPermanentState);
+  const initialCurrentCity = initialSameAsPermanent
+    ? initialPermanentCity
+    : (staff.currentCity || initialPermanentCity);
+  const initialCurrentPincode = initialSameAsPermanent
+    ? initialPermanentPincode
+    : (staff.currentPincode || initialPermanentPincode);
+
+  const [addressState, setAddressState] = useState<AddressState>({
+    permanentAddress: initialPermanentAddress,
+    permanentState: initialPermanentState,
+    permanentCity: initialPermanentCity,
+    permanentPincode: initialPermanentPincode,
+    currentAddress: initialCurrentAddress,
+    currentState: initialCurrentState,
+    currentCity: initialCurrentCity,
+    currentPincode: initialCurrentPincode,
+    sameAsPermanentAddress: initialSameAsPermanent,
+  });
   const [emergencyContact, setEmergencyContact] = useState(staff.emergencyContact || '');
 
   // 2. Portal Role & Designation State
@@ -144,7 +184,14 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   }
   const [designation, setDesignation] = useState<string>(initialDes);
 
-  const [highestQualification, setHighestQualification] = useState(staff.qualification || '');
+  // Qualification State Initialization
+  const rawQual = staff.qualification || '';
+  const isStandardQual = HIGHEST_ACADEMIC_QUALIFICATIONS.includes(rawQual as any);
+  const initialQual = isStandardQual ? rawQual : (rawQual ? 'Other' : 'BEd');
+  const initialCustomQual = isStandardQual ? '' : (staff.customQualification || rawQual || '');
+  const [highestQualification, setHighestQualification] = useState<string>(initialQual);
+  const [customQualification, setCustomQualification] = useState<string>(initialCustomQual);
+
   const [dateOfJoining, setDateOfJoining] = useState(
     staff.joiningDate || new Date().toISOString().substring(0, 10)
   );
@@ -158,7 +205,22 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   const [classesQualified, setClassesQualified] = useState<string[]>(
     staff.classesQualifiedToTeach ? staff.classesQualifiedToTeach.split(',').map((s) => s.trim()) : []
   );
-  const [certifications, setCertifications] = useState(staff.certifications || '');
+
+  // Department State Initialization
+  const rawDept = staff.department || staff.academicDepartment || '';
+  const isStandardDept = DEPARTMENT_WING_OPTIONS.includes(rawDept as any);
+  const initialDept = isStandardDept ? rawDept : (rawDept ? 'Other' : 'Senior Wing');
+  const initialCustomDept = isStandardDept ? '' : (staff.customDepartment || rawDept || '');
+  const [departmentWing, setDepartmentWing] = useState<string>(initialDept);
+  const [customDepartment, setCustomDepartment] = useState<string>(initialCustomDept);
+
+  // Certifications State Initialization
+  const initialCertsList = staff.certificationsList && staff.certificationsList.length > 0
+    ? staff.certificationsList
+    : (staff.certifications ? staff.certifications.split(',').map((c) => c.trim()).filter(Boolean) : []);
+  const [certificationsList, setCertificationsList] = useState<string[]>(initialCertsList);
+  const [customCertification, setCustomCertification] = useState<string>(staff.customCertification || '');
+
   const [alsoPerformsTeaching, setAlsoPerformsTeaching] = useState(
     Boolean(staff.alsoPerformsTeaching)
   );
@@ -171,10 +233,17 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   const [assignedPrimarySubject, setAssignedPrimarySubject] = useState(
     staff.assignedPrimarySubject || ''
   );
-  const [teachingWorkload, setTeachingWorkload] = useState<number>(staff.teachingWorkload || 24);
-  const [houseClubResponsibility, setHouseClubResponsibility] = useState(
-    staff.houseClubResponsibility || ''
-  );
+  const [teachingWorkload, setTeachingWorkload] = useState<number>(staff.teachingWorkload ?? 24);
+
+  // House & Club State Initialization
+  const initialHouseClubList = staff.houseClubResponsibilities && staff.houseClubResponsibilities.length > 0
+    ? staff.houseClubResponsibilities
+    : (staff.houseClubResponsibility ? staff.houseClubResponsibility.split(',').map((h) => h.trim()).filter(Boolean) : []);
+  const [houseClubResponsibilities, setHouseClubResponsibilities] = useState<string[]>(initialHouseClubList);
+  const [customHouseClub, setCustomHouseClub] = useState<string>(staff.customHouseClub || '');
+
+  // 5. Attached Documents State
+  const [documents, setDocuments] = useState<AttachedDocument[]>(staff.documents || []);
 
   // Non-teaching fields
   const [accountingResponsibilities, setAccountingResponsibilities] = useState(
@@ -255,10 +324,57 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
       setErrorMessage('Mobile Number is required.');
       return;
     }
+    if (!addressState.permanentAddress.trim()) {
+      setErrorMessage('Residential / Permanent Address is required.');
+      return;
+    }
+    if (!addressState.permanentPincode.trim() || addressState.permanentPincode.trim().length !== 6) {
+      setErrorMessage('A valid 6-digit PIN Code is required for Residential Address.');
+      return;
+    }
+    if (!addressState.sameAsPermanentAddress) {
+      if (!addressState.currentAddress.trim()) {
+        setErrorMessage('Current Address is required when not same as Residential Address.');
+        return;
+      }
+      if (!addressState.currentPincode.trim() || addressState.currentPincode.trim().length !== 6) {
+        setErrorMessage('A valid 6-digit PIN Code is required for Current Address.');
+        return;
+      }
+    }
+    if (highestQualification === 'Other' && !customQualification.trim()) {
+      setErrorMessage('Please specify your custom Highest Academic Qualification.');
+      return;
+    }
+    if (departmentWing === 'Other' && !customDepartment.trim()) {
+      setErrorMessage('Please specify your custom Department / Wing.');
+      return;
+    }
+    if (certificationsList.includes('Other') && !customCertification.trim()) {
+      setErrorMessage('Please specify your custom Certification.');
+      return;
+    }
+    if (houseClubResponsibilities.includes('Other') && !customHouseClub.trim()) {
+      setErrorMessage('Please specify your custom House / Club responsibility.');
+      return;
+    }
 
     setIsSubmitting(true);
 
     try {
+      const finalQualification = highestQualification === 'Other' ? 'Other' : highestQualification;
+      const finalDepartment = departmentWing === 'Other' ? 'Other' : departmentWing;
+
+      const combinedCertificationsStr = [
+        ...certificationsList.filter((c) => c !== 'Other'),
+        ...(certificationsList.includes('Other') && customCertification.trim() ? [`Other: ${customCertification.trim()}`] : []),
+      ].join(', ');
+
+      const combinedHouseClubStr = [
+        ...houseClubResponsibilities.filter((h) => h !== 'Other'),
+        ...(houseClubResponsibilities.includes('Other') && customHouseClub.trim() ? [`Other: ${customHouseClub.trim()}`] : []),
+      ].join(', ');
+
       const updates: Partial<TeacherStaff> = {
         name: fullName.trim(),
         photo: photo || staff.photo,
@@ -271,10 +387,27 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         phone: mobileNumber.trim(),
         email: emailAddress.trim() || undefined,
         alternatePhone: alternateMobile.trim() || undefined,
-        address: residentialAddress.trim(),
-        city: city.trim(),
-        state: state.trim(),
-        pincode: pincode.trim(),
+        address: addressState.permanentAddress.trim() || 'Staff Quarters, PDS Campus',
+        city: addressState.permanentCity || 'Sheohar',
+        state: addressState.permanentState || 'Bihar',
+        pincode: addressState.permanentPincode || '843329',
+        permanentAddress: addressState.permanentAddress.trim(),
+        permanentCity: addressState.permanentCity || 'Sheohar',
+        permanentState: addressState.permanentState || 'Bihar',
+        permanentPincode: addressState.permanentPincode || '843329',
+        currentAddress: addressState.sameAsPermanentAddress
+          ? addressState.permanentAddress.trim()
+          : (addressState.currentAddress.trim() || addressState.permanentAddress.trim()),
+        currentCity: addressState.sameAsPermanentAddress
+          ? addressState.permanentCity
+          : (addressState.currentCity || 'Sheohar'),
+        currentState: addressState.sameAsPermanentAddress
+          ? addressState.permanentState
+          : (addressState.currentState || 'Bihar'),
+        currentPincode: addressState.sameAsPermanentAddress
+          ? addressState.permanentPincode
+          : (addressState.currentPincode || '843329'),
+        sameAsPermanentAddress: addressState.sameAsPermanentAddress,
         emergencyContact: emergencyContact.trim() || mobileNumber.trim(),
 
         // Role & Designation
@@ -282,14 +415,18 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         systemRole: portalRole,
         role: portalRole,
         designation,
-        department: academicDepartment || 'Academics',
-        academicDepartment,
-        qualification: highestQualification.trim(),
+        department: finalDepartment,
+        customDepartment: departmentWing === 'Other' ? customDepartment.trim() : undefined,
+        academicDepartment: finalDepartment,
+        qualification: finalQualification,
+        customQualification: highestQualification === 'Other' ? customQualification.trim() : undefined,
         joiningDate: dateOfJoining,
         employmentType,
         totalExperience,
         experienceYears: parseInt(totalExperience) || 0,
-        certifications: certifications.trim() || undefined,
+        certifications: combinedCertificationsStr || undefined,
+        certificationsList,
+        customCertification: customCertification.trim() || undefined,
         alsoPerformsTeaching,
 
         // Teaching fields
@@ -298,8 +435,11 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         classesQualifiedToTeach: classesQualified.join(', '),
         classTeacherOf: assignedClassTeacherOf.trim() || undefined,
         assignedPrimarySubject: assignedPrimarySubject.trim() || undefined,
-        teachingWorkload: isTeachingVisible ? Number(teachingWorkload) || 0 : undefined,
-        houseClubResponsibility: houseClubResponsibility.trim() || undefined,
+        teachingWorkload: isTeachingVisible ? Math.min(50, Math.max(0, Number(teachingWorkload) || 0)) : undefined,
+        houseClubResponsibility: combinedHouseClubStr || undefined,
+        houseClubResponsibilities,
+        customHouseClub: customHouseClub.trim() || undefined,
+        documents,
 
         // Non-teaching fields
         accountingResponsibilities: accountingResponsibilities.trim() || undefined,
@@ -516,44 +656,23 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               />
             </div>
 
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 mb-1">Residential Address</label>
-              <input
-                type="text"
-                value={residentialAddress}
-                onChange={(e) => setResidentialAddress(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
+            <div className="sm:col-span-3">
+              <StaffAddressSection
+                value={addressState}
+                onChange={setAddressState}
               />
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">City</label>
-                <input
-                  type="text"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">State</label>
-                <input
-                  type="text"
-                  value={state}
-                  onChange={(e) => setState(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">PIN</label>
-                <input
-                  type="text"
-                  value={pincode}
-                  onChange={(e) => setPincode(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs"
-                />
-              </div>
+            <div className="sm:col-span-3 pt-3 border-t border-slate-100">
+              <StaffPhotoUploader
+                photo={photo}
+                photoFileKey={photoFileKey}
+                onChange={(newPhoto, newFileKey) => {
+                  setPhoto(newPhoto);
+                  setPhotoFileKey(newFileKey);
+                }}
+                label="Staff Photograph"
+              />
             </div>
           </div>
         </div>
@@ -646,13 +765,20 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Highest Qualification</label>
-              <input
-                type="text"
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Highest Qualification <span className="text-rose-600">*</span>
+              </label>
+              <select
                 value={highestQualification}
                 onChange={(e) => setHighestQualification(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
-              />
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white font-medium"
+              >
+                {HIGHEST_ACADEMIC_QUALIFICATIONS.map((q) => (
+                  <option key={q} value={q}>
+                    {q}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -666,13 +792,20 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Department</label>
-              <input
-                type="text"
-                value={academicDepartment}
-                onChange={(e) => setAcademicDepartment(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
-              />
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Department / Wing <span className="text-rose-600">*</span>
+              </label>
+              <select
+                value={departmentWing}
+                onChange={(e) => setDepartmentWing(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white font-medium"
+              >
+                {DEPARTMENT_WING_OPTIONS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -688,6 +821,50 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               </select>
             </div>
           </div>
+
+          {/* Conditional Custom Inputs for Qualification and Department */}
+          {(highestQualification === 'Other' || departmentWing === 'Other') && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-3.5 bg-amber-50/70 border border-amber-200 rounded-xl">
+              {highestQualification === 'Other' && (
+                <div>
+                  <label className="block text-xs font-bold text-amber-950 mb-1">
+                    Specify Qualification <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter academic qualification"
+                    value={customQualification}
+                    onChange={(e) => setCustomQualification(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-lg border border-amber-300 text-xs bg-white"
+                  />
+                </div>
+              )}
+              {departmentWing === 'Other' && (
+                <div>
+                  <label className="block text-xs font-bold text-amber-950 mb-1">
+                    Specify Department / Wing <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter custom department or unit"
+                    value={customDepartment}
+                    onChange={(e) => setCustomDepartment(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-lg border border-amber-300 text-xs bg-white"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Certifications Multi-select */}
+          <StaffCertificationsSelector
+            selectedCertifications={certificationsList}
+            onChange={setCertificationsList}
+            customCertification={customCertification}
+            onCustomCertificationChange={setCustomCertification}
+          />
 
           {/* Optional teaching duties toggle for ACADEMIC_COORDINATOR and HOSTEL_WARDEN */}
           {(portalRole === 'ACADEMIC_COORDINATOR' || portalRole === 'HOSTEL_WARDEN') && (
@@ -746,27 +923,32 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Workload (Periods / Week)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={50}
-                    value={teachingWorkload}
-                    onChange={(e) => setTeachingWorkload(Number(e.target.value) || 0)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
-                  />
+                  <div className="relative">
+                    <input
+                      type="number"
+                      min={0}
+                      max={50}
+                      step={1}
+                      value={teachingWorkload}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setTeachingWorkload(Math.min(50, Math.max(0, val)));
+                      }}
+                      className="w-full pl-3.5 pr-28 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-900"
+                    />
+                    <div className="absolute inset-y-0 right-3 flex items-center pointer-events-none text-xs font-semibold text-slate-500">
+                      periods / week
+                    </div>
+                  </div>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  House / Club Responsibility
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Tagore House Master, Eco Club Mentor"
-                  value={houseClubResponsibility}
-                  onChange={(e) => setHouseClubResponsibility(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
+                <StaffHouseClubSelector
+                  selectedResponsibilities={houseClubResponsibilities}
+                  onChange={setHouseClubResponsibilities}
+                  customHouseClub={customHouseClub}
+                  onCustomHouseClubChange={setCustomHouseClub}
                 />
               </div>
 
@@ -952,6 +1134,21 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
             </label>
           </div>
+        </div>
+
+        {/* Section 5: Documents & Certificates */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+          <div className="border-b border-slate-100 pb-3">
+            <h3 className="text-sm font-bold text-slate-900">Documents & Verification Records</h3>
+            <p className="text-[11px] text-slate-500">
+              Official employee certificates and verification documents stored securely in school digital vault
+            </p>
+          </div>
+
+          <StaffDocumentManager
+            documents={documents}
+            onChange={setDocuments}
+          />
         </div>
 
         {/* Action Bar */}

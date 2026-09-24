@@ -44,6 +44,7 @@ import {
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
+import { StaffPhotoUploader } from './form/StaffPhotoUploader';
 import {
   STAFF_PORTAL_ROLES,
   STAFF_ROLE_DESIGNATIONS,
@@ -685,34 +686,15 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
 
             {/* Photo Upload */}
             <div className="p-4 bg-slate-50/70 rounded-xl border border-slate-200">
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                  <Camera className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Profile Photo *</span>
-                  <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                    Faculty Photo Upload
-                  </span>
-                </label>
-                {photo ? (
-                  <span className="text-[11px] text-emerald-700 font-bold flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Photo Attached
-                  </span>
-                ) : (
-                  <span className="text-[11px] text-amber-700 font-semibold">Photo required</span>
-                )}
-              </div>
-              <FileUploadComponent
-                uploadType="teacher-photo"
-                currentValue={photo}
-                currentFileKey={photoFileKey}
-                onUploadComplete={(res) => {
-                  setPhoto(res.fileKey);
-                  setPhotoFileKey(res.fileKey);
+              <StaffPhotoUploader
+                photo={photo}
+                photoFileKey={photoFileKey}
+                onChange={(newPhoto, newFileKey) => {
+                  setPhoto(newPhoto);
+                  setPhotoFileKey(newFileKey);
                 }}
-                onRemove={() => {
-                  setPhoto('');
-                  setPhotoFileKey('');
-                }}
+                label="Profile Photograph"
+                required={true}
               />
               {formTouched && !photo && (
                 <p className="text-xs text-red-600 font-medium mt-1">

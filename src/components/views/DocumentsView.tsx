@@ -170,7 +170,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
         <div>
           <h2 className="text-lg font-bold text-slate-900">Institutional Documents & Digital Repository</h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Official QR-verified credentials, report cards, and Cloudflare R2 storage repository for study materials and circulars.
+            Official QR-verified credentials, report cards, and secure storage repository for study materials and circulars.
           </p>
         </div>
 
@@ -181,7 +181,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-xs transition-colors"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>Upload to Cloudflare R2</span>
+              <span>Upload Document</span>
             </button>
           ) : (
             <button
@@ -246,7 +246,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
           }`}
         >
           <Cloud className="w-3.5 h-3.5 text-blue-600" />
-          <span>Cloudflare R2 Digital Repository</span>
+          <span>Institutional Digital Repository</span>
         </button>
       </div>
 
@@ -440,10 +440,10 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
             </div>
             <div className="text-xs">
               <h4 className="font-bold text-slate-900">
-                Cloudflare R2 Direct Upload Architecture
+                Secure Cloud Document Vault & Digital Library
               </h4>
               <p className="text-slate-600 mt-0.5 leading-relaxed">
-                All study materials, syllabus files, circulars, and student documents are streamed directly between your browser and Cloudflare R2 via secure presigned PUT URLs. No large file payloads pass through the web server, ensuring zero proxy bottlenecks and unlimited scale.
+                All study materials, syllabus files, circulars, and student documents are stored in a secure cloud repository with high availability, encrypted transfers, and instant access across all devices.
               </p>
             </div>
           </div>
@@ -455,7 +455,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
                 <FolderOpen className="w-10 h-10 text-slate-300 mx-auto mb-2" />
                 <h4 className="text-sm font-bold text-slate-700">No documents found</h4>
                 <p className="text-xs text-slate-500 mt-1">
-                  Upload PDF guides, assignments, or circulars directly to the Cloudflare R2 bucket.
+                  Upload PDF guides, assignments, or circulars to the digital library.
                 </p>
                 <button
                   onClick={() => setIsUploadModalOpen(true)}
@@ -568,10 +568,10 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
-                    Direct Cloudflare R2 Upload
+                    Upload Institutional Document
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Upload study materials, syllabus guides, or circulars directly to R2 bucket.
+                    Upload study materials, syllabus guides, or circulars to the school library.
                   </p>
                 </div>
               </div>
@@ -671,7 +671,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
               {/* R2 Direct Upload Drag-and-drop Component */}
               <div className="pt-2">
                 <label className="block font-semibold text-slate-700 mb-1.5">
-                  Select File for Cloudflare R2 Upload <span className="text-red-500">*</span>
+                  Select File for Upload <span className="text-red-500">*</span>
                 </label>
                 <FileUploadComponent
                   uploadType={
@@ -690,7 +690,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
                     }))
                   }
                   label="Drop document here or click to browse"
-                  hint="PDF, DOCX, XLSX, or Images up to 25MB. Directly uploads to Cloudflare R2 bucket."
+                  hint="PDF, DOCX, XLSX, or Images up to 25MB supported."
                 />
               </div>
 

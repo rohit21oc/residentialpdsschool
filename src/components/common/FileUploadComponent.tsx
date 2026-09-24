@@ -26,8 +26,10 @@ export type UploadVariant =
   | 'homework';
 
 interface FileUploadComponentProps {
-  uploadType: UploadVariant;
+  uploadType?: UploadVariant;
+  category?: string;
   accept?: string;
+  acceptedFileTypes?: string;
   maxSizeMB?: number;
   currentValue?: string; // existing photo URL or fileKey
   currentFileKey?: string;
@@ -40,8 +42,10 @@ interface FileUploadComponentProps {
 }
 
 export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
-  uploadType,
+  uploadType: rawUploadType,
+  category,
   accept,
+  acceptedFileTypes,
   maxSizeMB,
   currentValue,
   currentFileKey,
@@ -51,6 +55,20 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
   onRemove,
   className = '',
 }) => {
+  const uploadType: UploadVariant =
+    rawUploadType ||
+    (category === 'STAFF_PHOTO'
+      ? 'staff-photo'
+      : category === 'STAFF_DOCUMENT'
+      ? 'staff-document'
+      : category === 'STUDENT_PHOTO'
+      ? 'student-photo'
+      : category === 'STUDENT_DOCUMENT'
+      ? 'student-document'
+      : category === 'SCHOOL_LOGO'
+      ? 'school-logo'
+      : 'study-material');
+
   const isPhotoOrLogo =
     uploadType === 'student-photo' ||
     uploadType === 'staff-photo' ||
@@ -61,7 +79,7 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
   const defaultAccept = isPhotoOrLogo
     ? 'image/jpeg,image/png,image/webp,image/jpg,.jpg,.jpeg,.png,.webp,image/*'
     : '.pdf,.docx,.xlsx,.jpg,.png,application/pdf';
-  const acceptedTypes = accept || defaultAccept;
+  const acceptedTypes = accept || acceptedFileTypes || defaultAccept;
   const limitMB = maxSizeMB || (isPhotoOrLogo ? 10 : 25);
 
   const mapFolder = (): StorageFolder => {

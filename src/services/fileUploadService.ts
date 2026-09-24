@@ -24,6 +24,7 @@ export interface UploadResult {
   previewUrl?: string;
   downloadUrl?: string;
   publicUrl?: string;
+  url?: string;
 }
 
 export interface DirectUploadOptions {
@@ -196,7 +197,7 @@ class FileUploadService {
 
       // Notify backend of completion to confirm entity association
       const permanentUrl = getFileContentUrl(presign.fileKey);
-      const metadata: UploadResult & { publicUrl: string } = {
+      const metadata: UploadResult & { publicUrl: string; url: string } = {
         fileKey: presign.fileKey,
         originalFileName: file.name,
         contentType: file.type,
@@ -206,6 +207,7 @@ class FileUploadService {
         downloadUrl: permanentUrl,
         previewUrl: permanentUrl,
         publicUrl: permanentUrl,
+        url: permanentUrl,
       };
 
       return metadata;
