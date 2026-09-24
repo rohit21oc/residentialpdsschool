@@ -51,7 +51,9 @@ import {
   UserRole,
 } from '../../types';
 import { api } from '../../services/api';
+import { getFileContentUrl } from '../../services/apiConfig';
 import { FileUploadComponent } from '../common/FileUploadComponent';
+import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { fileUploadService } from '../../services/fileUploadService';
 import { StaffPhotoUploader } from './form/StaffPhotoUploader';
 
@@ -94,6 +96,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
 
   // Photo update state (Super Admin only)
   const [isUpdatingPhoto, setIsUpdatingPhoto] = useState(false);
+  const [selectedPreviewDoc, setSelectedPreviewDoc] = useState<AttachedDocument | null>(null);
 
   // Status Change State (Super Admin only)
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
@@ -188,8 +191,9 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
 
   const handlePhotoUpdated = async (res: { fileKey: string; previewUrl?: string }) => {
     if (!isSuperAdmin) return;
-    const updated = api.updateStaff(staff.id, {
-      photo: res.fileKey,
+    const permanentUrl = getFileContentUrl(res.fileKey) || res.previewUrl;
+    const updated = await api.updateStaffAsync(staff.id, {
+      photo: permanentUrl,
       photoFileKey: res.fileKey,
     });
     await fileUploadService.confirmFileAssociation(res.fileKey, {
@@ -480,9 +484,13 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
             <div className="relative group shrink-0">
-              {staff.photo ? (
+              {staff.photo || staff.photoFileKey ? (
                 <img
-                  src={fileUploadService.getFileUrl(staff.photo)}
+                  src={
+                    staff.photoFileKey
+                      ? (getFileContentUrl(staff.photoFileKey) || fileUploadService.getFileUrl(staff.photoFileKey))
+                      : (fileUploadService.getFileUrl(staff.photo || ''))
+                  }
                   alt={staff.name}
                   referrerPolicy="no-referrer"
                   className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover border-4 border-white/20 shadow-xl bg-slate-800"
@@ -1642,14 +1650,34 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {/* View / Eye Icon button */}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPreviewDoc(doc)}
+                        className="p-2 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 text-blue-700 transition-colors"
+                        title="View Document Preview"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+
+                      {/* Download button */}
                       <button
                         type="button"
                         onClick={async () => {
                           const url = await fileUploadService.getDownloadUrl(doc.fileKey);
-                          window.open(url, '_blank');
+                          if (url) {
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.target = '_blank';
+                            a.rel = 'noopener noreferrer';
+                            a.download = doc.originalFileName || 'document';
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                          }
                         }}
-                        className="p-2 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 text-blue-700 transition-colors"
-                        title="Download / View Document"
+                        className="p-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 transition-colors"
+                        title="Download Document"
                       >
                         <Download className="w-4 h-4" />
                       </button>
@@ -2036,6 +2064,13 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Document Preview Modal */}
+      <DocumentPreviewModal
+        isOpen={Boolean(selectedPreviewDoc)}
+        onClose={() => setSelectedPreviewDoc(null)}
+        document={selectedPreviewDoc}
+      />
     </div>
   );
 };

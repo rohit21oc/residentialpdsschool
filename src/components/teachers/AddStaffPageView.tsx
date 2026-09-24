@@ -137,6 +137,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [fullName, setFullName] = useState('');
   const [photo, setPhoto] = useState('');
   const [photoFileKey, setPhotoFileKey] = useState('');
+  const [isPhotoUploading, setIsPhotoUploading] = useState(false);
   const [fatherOrMotherName, setFatherOrMotherName] = useState('');
   const [dob, setDob] = useState('1990-01-01');
   const [gender, setGender] = useState<'MALE' | 'FEMALE' | 'OTHER'>('MALE');
@@ -337,6 +338,11 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
+
+    if (isPhotoUploading) {
+      setErrorMessage('Staff photograph is currently uploading to Cloudflare R2. Please wait for upload to complete before saving.');
+      return;
+    }
 
     if (!fullName.trim()) {
       setErrorMessage('Full Name is required.');
@@ -978,6 +984,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             <StaffPhotoUploader
               photo={photo}
               photoFileKey={photoFileKey}
+              onUploadingChange={setIsPhotoUploading}
               onChange={(newPhoto, newFileKey) => {
                 setPhoto(newPhoto);
                 setPhotoFileKey(newFileKey);
@@ -1966,13 +1973,18 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isPhotoUploading}
             className="w-full sm:w-auto px-7 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-md flex items-center justify-center gap-2"
           >
             {isSubmitting ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Saving Staff Record...</span>
+              </>
+            ) : isPhotoUploading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Uploading Photograph to R2...</span>
               </>
             ) : (
               <>

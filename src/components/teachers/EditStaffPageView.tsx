@@ -288,6 +288,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
 
   // UI State
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPhotoUploading, setIsPhotoUploading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
@@ -315,6 +316,11 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
     e.preventDefault();
     setErrorMessage(null);
     setSaveSuccess(false);
+
+    if (isPhotoUploading) {
+      setErrorMessage('Staff photograph is currently uploading to Cloudflare R2. Please wait for upload to complete before saving.');
+      return;
+    }
 
     if (!fullName.trim()) {
       setErrorMessage('Full Name is required.');
@@ -473,7 +479,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         accountStatus: status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
       };
 
-      const updated = await api.updateStaff(staff.id, updates);
+      const updated = await api.updateStaffAsync(staff.id, updates);
 
       // Confirm photo file if updated
       if (photoFileKey && photoFileKey !== staff.photoFileKey) {
@@ -667,6 +673,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <StaffPhotoUploader
                 photo={photo}
                 photoFileKey={photoFileKey}
+                onUploadingChange={setIsPhotoUploading}
                 onChange={(newPhoto, newFileKey) => {
                   setPhoto(newPhoto);
                   setPhotoFileKey(newFileKey);
@@ -1163,11 +1170,13 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || isPhotoUploading}
             className="w-full sm:w-auto px-7 py-2.5 rounded-xl bg-purple-700 hover:bg-purple-800 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-md flex items-center justify-center gap-2"
           >
             {isSubmitting ? (
               <span>Saving Changes...</span>
+            ) : isPhotoUploading ? (
+              <span>Uploading Photograph to R2...</span>
             ) : (
               <>
                 <Save className="w-4 h-4" />

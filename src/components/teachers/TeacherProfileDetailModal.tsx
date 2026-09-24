@@ -46,7 +46,9 @@ import {
   TimetableSlot,
 } from '../../types';
 import { api } from '../../services/api';
+import { getFileContentUrl } from '../../services/apiConfig';
 import { FileUploadComponent } from '../common/FileUploadComponent';
+import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { fileUploadService } from '../../services/fileUploadService';
 
 interface TeacherProfileDetailModalProps {
@@ -82,6 +84,7 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
 
   // Photo update state
   const [isUpdatingPhoto, setIsUpdatingPhoto] = useState(false);
+  const [selectedPreviewDoc, setSelectedPreviewDoc] = useState<AttachedDocument | null>(null);
 
   // Portal & Password state
   const [newPassword, setNewPassword] = useState('');
@@ -128,8 +131,9 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
 
   // Photo upload
   const handlePhotoUpdated = async (res: { fileKey: string; previewUrl?: string }) => {
-    const updated = api.updateStaff(staff.id, {
-      photo: res.fileKey,
+    const permanentUrl = getFileContentUrl(res.fileKey) || res.previewUrl;
+    const updated = await api.updateStaffAsync(staff.id, {
+      photo: permanentUrl,
       photoFileKey: res.fileKey,
     });
     await fileUploadService.confirmFileAssociation(res.fileKey, {
@@ -258,9 +262,13 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
         <div className="px-6 py-5 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-4">
             <div className="relative group shrink-0">
-              {staff.photo ? (
+              {staff.photo || staff.photoFileKey ? (
                 <img
-                  src={fileUploadService.getFileUrl(staff.photo)}
+                  src={
+                    staff.photoFileKey
+                      ? (getFileContentUrl(staff.photoFileKey) || fileUploadService.getFileUrl(staff.photoFileKey))
+                      : (fileUploadService.getFileUrl(staff.photo || ''))
+                  }
                   alt={staff.name}
                   referrerPolicy="no-referrer"
                   className="w-16 h-16 rounded-2xl object-cover border-2 border-white/20 shadow-md"
@@ -1114,17 +1122,40 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
                         </div>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const url = fileUploadService.getFileUrl(doc.fileKey);
-                        window.open(url, '_blank');
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] flex items-center gap-1"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download</span>
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {/* View / Eye Icon Preview */}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPreviewDoc(doc)}
+                        className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] flex items-center gap-1"
+                        title="Preview Document"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>View</span>
+                      </button>
+
+                      {/* Download */}
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const url = await fileUploadService.getDownloadUrl(doc.fileKey);
+                          if (url) {
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.target = '_blank';
+                            a.rel = 'noopener noreferrer';
+                            a.download = doc.originalFileName || 'document';
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                          }
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] flex items-center gap-1"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download</span>
+                      </button>
+                    </div>
                   </div>
                 ))}
                 {(!staff.documents || staff.documents.length === 0) && (
@@ -1301,6 +1332,13 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
           </button>
         </div>
       </div>
+
+      {/* Document Preview Modal */}
+      <DocumentPreviewModal
+        isOpen={Boolean(selectedPreviewDoc)}
+        onClose={() => setSelectedPreviewDoc(null)}
+        document={selectedPreviewDoc}
+      />
     </div>
   );
 };

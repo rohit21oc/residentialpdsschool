@@ -1,11 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Camera, Upload, Trash2, CheckCircle2, AlertCircle, Loader2, User } from 'lucide-react';
+import { Camera, Upload, Trash2, CheckCircle2, AlertCircle, Loader2, User, RefreshCw } from 'lucide-react';
 import { fileUploadService } from '../../../services/fileUploadService';
+import { getFileContentUrl } from '../../../services/apiConfig';
 
-interface StaffPhotoUploaderProps {
+export interface StaffPhotoUploaderProps {
   photo?: string;
   photoFileKey?: string;
   onChange: (photoUrl: string, fileKey: string) => void;
+  onUploadingChange?: (isUploading: boolean) => void;
   label?: string;
   required?: boolean;
 }
@@ -14,6 +16,7 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
   photo = '',
   photoFileKey = '',
   onChange,
+  onUploadingChange,
   label = 'Staff Photograph',
   required = false,
 }) => {
@@ -24,24 +27,36 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
   const [isDragOver, setIsDragOver] = useState(false);
   const [imgError, setImgError] = useState(false);
 
-  // Local immediate preview state (for zero-latency visual feedback)
+  // Stash failed file to enable instant one-click retry
+  const [pendingRetryFile, setPendingRetryFile] = useState<File | null>(null);
+
+  // Local immediate preview state
   const [previewSrc, setPreviewSrc] = useState<string>('');
 
-  // Sync external photo changes into preview
+  // Sync incoming external photo into preview
   useEffect(() => {
-    if (photo) {
+    if (photo || photoFileKey) {
       setImgError(false);
-      // Resolve through getFileUrl if it's a fileKey or relative path
-      const resolved = photo.startsWith('blob:') || photo.startsWith('data:')
-        ? photo
-        : fileUploadService.getFileUrl(photo);
-      setPreviewSrc(resolved);
+      // Prioritize confirmed key or full URL
+      const sourceKey = photoFileKey || photo;
+      if (sourceKey.startsWith('blob:') || sourceKey.startsWith('data:')) {
+        setPreviewSrc(sourceKey);
+      } else {
+        const resolved = getFileContentUrl(sourceKey) || fileUploadService.getFileUrl(sourceKey);
+        setPreviewSrc(resolved);
+      }
     } else {
       setPreviewSrc('');
     }
-  }, [photo]);
+  }, [photo, photoFileKey]);
 
-  const handleFile = async (file: File) => {
+  // Notify parent of uploading state changes
+  const updateUploadingState = (uploading: boolean) => {
+    setIsUploading(uploading);
+    onUploadingChange?.(uploading);
+  };
+
+  const uploadFileToR2 = async (file: File) => {
     // Basic validation
     if (!file.type.startsWith('image/')) {
       setErrorMessage('Please choose a valid image file (JPG, PNG, or WEBP).');
@@ -55,62 +70,84 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
 
     setErrorMessage(null);
     setImgError(false);
+    setPendingRetryFile(file);
 
-    // 1. Instant local preview
-    const objectUrl = URL.createObjectURL(file);
-    setPreviewSrc(objectUrl);
+    // Instant local preview for immediate visual feedback
+    const localBlobUrl = URL.createObjectURL(file);
+    setPreviewSrc(localBlobUrl);
 
-    // 2. Perform background cloud upload
-    setIsUploading(true);
-    setUploadProgress(10);
+    updateUploadingState(true);
+    setUploadProgress(15);
 
     try {
+      // Direct R2 presigned PUT with Server-Gateway streaming fallback
       const result = await fileUploadService.uploadDirectToR2({
         file,
         folder: 'staff/photos',
         onProgress: (evt) => {
-          setUploadProgress(Math.max(10, Math.min(95, evt.percentage)));
+          setUploadProgress(Math.max(15, Math.min(95, evt.percentage)));
         },
       });
 
       setUploadProgress(100);
-      setIsUploading(false);
+      updateUploadingState(false);
+      setPendingRetryFile(null);
 
-      // Prefer permanent public/download URL, fallback to fileKey
-      const permanentUrl = result.publicUrl || result.downloadUrl || result.fileKey;
+      // Construct permanent content URL that streams from R2 with caching
+      const permanentUrl = getFileContentUrl(result.fileKey) || result.publicUrl || result.downloadUrl || result.fileKey;
+
+      // Clean up previous photo from R2 if replacing an existing file
+      if (photoFileKey && photoFileKey !== result.fileKey) {
+        fileUploadService.deleteFile(photoFileKey).catch((e) => {
+          console.warn('[StaffPhotoUploader] Could not delete replaced staff photo:', e);
+        });
+      }
+
+      // CRITICAL: Only notify parent with confirmed R2 permanent URL and fileKey
       onChange(permanentUrl, result.fileKey);
     } catch (err: any) {
       console.error('[StaffPhotoUploader] Upload error:', err);
-      setIsUploading(false);
-      setErrorMessage(err.message || 'Failed to upload photo. Please try again.');
-      // Keep local preview if user wants to retry, but notify parent
-      onChange(objectUrl, '');
+      updateUploadingState(false);
+      setErrorMessage(
+        err.message || 'Failed to upload photo to Cloudflare R2 storage. Please click Retry.'
+      );
+      // Notice: We do NOT call onChange here with a blob or empty key, preventing unpersisted photo saves!
     }
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      handleFile(file);
+      uploadFileToR2(file);
     }
-    // Reset input so re-selecting same file triggers onChange
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
-  const handleRemove = (e: React.MouseEvent) => {
+  const handleRetry = () => {
+    if (pendingRetryFile) {
+      uploadFileToR2(pendingRetryFile);
+    } else {
+      fileInputRef.current?.click();
+    }
+  };
+
+  const handleRemove = async (e: React.MouseEvent) => {
     e.stopPropagation();
     setPreviewSrc('');
     setImgError(false);
     setErrorMessage(null);
+    setPendingRetryFile(null);
     setUploadProgress(0);
-    setIsUploading(false);
+    updateUploadingState(false);
 
     if (photoFileKey) {
-      fileUploadService.deleteFile(photoFileKey).catch((e) => {
-        console.warn('Could not delete old staff photo:', e);
-      });
+      try {
+        await fileUploadService.deleteFile(photoFileKey);
+      } catch (e) {
+        console.warn('[StaffPhotoUploader] Could not delete staff photo from R2:', e);
+      }
     }
 
     onChange('', '');
@@ -120,20 +157,22 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
     e.preventDefault();
     setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) {
-      handleFile(file);
+    if (file && !isUploading) {
+      uploadFileToR2(file);
     }
   };
 
+  const isPhotoConfirmed = Boolean(photoFileKey && !isUploading && !errorMessage);
+
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between">
         <label className="block text-xs font-bold text-slate-700">
           {label} {required && <span className="text-rose-600">*</span>}
         </label>
-        {previewSrc && !isUploading && (
+        {isPhotoConfirmed && (
           <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Photo Attached
+            <CheckCircle2 className="w-3.5 h-3.5" /> Uploaded to R2 & Attached
           </span>
         )}
       </div>
@@ -145,6 +184,7 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
         accept="image/jpeg,image/png,image/webp,image/jpg"
         className="hidden"
         onChange={handleInputChange}
+        disabled={isUploading}
       />
 
       <div className="flex flex-col sm:flex-row items-center gap-4">
@@ -153,14 +193,16 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
           onClick={() => !isUploading && fileInputRef.current?.click()}
           onDragOver={(e) => {
             e.preventDefault();
-            setIsDragOver(true);
+            if (!isUploading) setIsDragOver(true);
           }}
           onDragLeave={() => setIsDragOver(false)}
           onDrop={handleDrop}
-          title={previewSrc ? 'Click to change photo' : 'Click to upload photo'}
+          title={previewSrc ? 'Click to change photograph' : 'Click to select photograph'}
           className={`relative group w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden cursor-pointer shrink-0 transition-all shadow-2xs ${
             isDragOver
               ? 'border-2 border-blue-600 ring-4 ring-blue-100 bg-blue-50'
+              : errorMessage
+              ? 'border-2 border-rose-400 bg-rose-50/30'
               : previewSrc && !imgError
               ? 'border-2 border-blue-200 bg-slate-900'
               : 'border-2 border-dashed border-slate-300 hover:border-blue-500 bg-slate-50 hover:bg-blue-50/40'
@@ -197,16 +239,16 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
 
           {/* Uploading Spinner Overlay */}
           {isUploading && (
-            <div className="absolute inset-0 bg-slate-900/80 flex flex-col items-center justify-center p-2 text-white text-center">
+            <div className="absolute inset-0 bg-slate-900/85 flex flex-col items-center justify-center p-2 text-white text-center animate-in fade-in duration-100">
               <Loader2 className="w-6 h-6 animate-spin text-blue-400 mb-1" />
               <span className="text-[11px] font-bold">{uploadProgress}%</span>
-              <span className="text-[9px] text-slate-300">Uploading...</span>
+              <span className="text-[9px] text-slate-300">Uploading to R2...</span>
             </div>
           )}
         </div>
 
         {/* Action Controls & Guidance */}
-        <div className="flex-1 w-full space-y-2">
+        <div className="flex-1 w-full space-y-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -229,13 +271,28 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
                 Remove
               </button>
             )}
+
+            {errorMessage && !isUploading && (
+              <button
+                type="button"
+                onClick={handleRetry}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors"
+                title="Retry Upload"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry Upload
+              </button>
+            )}
           </div>
 
           {/* Upload Progress Bar */}
           {isUploading && (
-            <div className="space-y-1 max-w-xs">
+            <div className="space-y-1 max-w-sm">
               <div className="flex items-center justify-between text-[11px] text-slate-600 font-semibold">
-                <span>Saving photo to school records...</span>
+                <span className="flex items-center gap-1.5">
+                  <Loader2 className="w-3 h-3 animate-spin text-blue-600" />
+                  Uploading photo to Cloudflare R2...
+                </span>
                 <span className="text-blue-700 font-bold">{uploadProgress}%</span>
               </div>
               <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
@@ -247,16 +304,26 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
             </div>
           )}
 
-          {/* Error Message */}
+          {/* Error Message with Retry */}
           {errorMessage && (
-            <div className="flex items-center gap-1.5 text-xs text-rose-600 font-medium bg-rose-50 p-2 rounded-lg border border-rose-200">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
-              <span>{errorMessage}</span>
+            <div className="flex items-start gap-2 text-xs text-rose-700 font-medium bg-rose-50 p-2.5 rounded-xl border border-rose-200 max-w-md">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-500 mt-0.5" />
+              <div className="flex-1 space-y-1">
+                <p>{errorMessage}</p>
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  className="text-xs font-bold text-blue-700 hover:underline flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Click to retry upload now
+                </button>
+              </div>
             </div>
           )}
 
           <p className="text-[11px] text-slate-500 leading-relaxed">
-            Upload recent passport-size photograph (JPG, PNG, or WEBP, max 5MB). Photo will be used on Faculty ID Cards, Staff Directory, and official attendance records.
+            Upload recent passport-size photograph (JPG, PNG, or WEBP, max 5MB). Photo is securely stored in Cloudflare R2 and will be displayed on Faculty ID Cards, Staff Directory, and attendance records.
           </p>
         </div>
       </div>

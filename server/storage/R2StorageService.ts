@@ -282,14 +282,20 @@ export class R2StorageService implements StorageService {
   ): Promise<PresignedDownloadResult> {
     const cleanKey = this.sanitizeKey(fileKey);
 
-    // Direct permanent gateway URL that streams from R2 with caching
+    // Direct permanent gateway URL that streams from R2 with caching and inline disposition
     const permanentContentUrl = `/api/files/content?key=${encodeURIComponent(cleanKey)}`;
 
     if (this.isConfigured && this.s3Client) {
       try {
+        const isPdf = cleanKey.toLowerCase().endsWith('.pdf');
+        const filename = cleanKey.split('/').pop() || (isPdf ? 'document.pdf' : 'document');
+        const safeFilename = filename.replace(/["\r\n\\]/g, '_');
+
         const command = new GetObjectCommand({
           Bucket: this.bucket,
           Key: cleanKey,
+          ResponseContentType: isPdf ? 'application/pdf' : undefined,
+          ResponseContentDisposition: `inline; filename="${safeFilename}"`,
         });
 
         const downloadUrl = await getSignedUrl(this.s3Client, command, {
@@ -297,7 +303,7 @@ export class R2StorageService implements StorageService {
         });
 
         return {
-          downloadUrl: permanentContentUrl,
+          downloadUrl,
           expiresIn: expiresInSeconds,
           fileKey: cleanKey,
         };

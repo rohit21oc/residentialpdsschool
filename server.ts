@@ -680,6 +680,9 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
 
   if (match.type === 'STAFF') {
     const s = match.entity;
+    const resolvedAvatar = s.photo
+      ? (s.photo.startsWith('http') || s.photo.startsWith('/') ? s.photo : `/api/files/content?key=${encodeURIComponent(s.photo)}`)
+      : (s.photoFileKey ? (s.photoFileKey.startsWith('http') || s.photoFileKey.startsWith('/') ? s.photoFileKey : `/api/files/content?key=${encodeURIComponent(s.photoFileKey)}`) : '');
     return {
       id: s.id,
       name: s.name,
@@ -689,7 +692,7 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
       employeeId: s.employeeId,
       role: match.role,
       status: (s.accountStatus === 'LEFT_SCHOOL' ? 'INACTIVE' : (s.accountStatus || 'ACTIVE')) as 'ACTIVE' | 'INACTIVE' | 'SUSPENDED',
-      avatar: s.photo || s.photoFileKey || '',
+      avatar: resolvedAvatar,
       createdAt: s.joiningDate,
     };
   }
@@ -4500,10 +4503,35 @@ async function startServer() {
 
       const { initialPassword, ...cleanBody } = req.body;
 
+      // Sanitize and ensure permanent photo URL and photoFileKey
+      let photoFileKey = req.body.photoFileKey ? String(req.body.photoFileKey).trim().replace(/^\/+/, '') : undefined;
+      let photo = req.body.photo ? String(req.body.photo).trim() : undefined;
+
+      // Filter out transient client blob: or data: URIs
+      if (photo && (photo.startsWith('blob:') || photo.startsWith('data:'))) {
+        photo = undefined;
+      }
+      if (photoFileKey && (photoFileKey.startsWith('blob:') || photoFileKey.startsWith('data:'))) {
+        photoFileKey = undefined;
+      }
+
+      // If photoFileKey exists, resolve permanent URL
+      if (photoFileKey && (!photo || photo.startsWith('blob:'))) {
+        photo = `/api/files/content?key=${encodeURIComponent(photoFileKey)}`;
+      }
+      if (!photoFileKey && photo && photo.includes('/api/files/content')) {
+        const match = photo.match(/[?&]key=([^&]+)/);
+        if (match && match[1]) {
+          photoFileKey = decodeURIComponent(match[1]);
+        }
+      }
+
       const newStaff: TeacherStaff = {
         ...cleanBody,
         id: req.body.id || `t-${Date.now()}`,
         employeeId,
+        photo,
+        photoFileKey,
         portalRole: targetRole as any,
         systemRole: targetRole as any,
         role: targetRole as any,
@@ -4523,6 +4551,7 @@ async function startServer() {
       // Save complete staff profile and portal user account to MongoDB
       if (mongoService.isConnected()) {
         await mongoService.insertStaff(newStaff);
+        const resolvedAvatar = newStaff.photo || (newStaff.photoFileKey ? `/api/files/content?key=${encodeURIComponent(newStaff.photoFileKey)}` : '');
         const userAccount: any = {
           id: newStaff.id,
           name: newStaff.name,
@@ -4533,6 +4562,7 @@ async function startServer() {
           role: (newStaff.systemRole || newStaff.role || 'TEACHER') as UserRole,
           status: 'ACTIVE',
           passwordHash: passwordHash,
+          avatar: resolvedAvatar,
           mustChangePassword: true,
           createdAt: new Date().toISOString(),
         };
@@ -4641,16 +4671,29 @@ async function startServer() {
       payload.designation = 'PGT Teacher';
     }
 
+    // Photo & fileKey sanitization
+    if (payload.photo && (payload.photo.startsWith('blob:') || payload.photo.startsWith('data:'))) {
+      delete payload.photo;
+    }
+    if (payload.photoFileKey && (payload.photoFileKey.startsWith('blob:') || payload.photoFileKey.startsWith('data:'))) {
+      delete payload.photoFileKey;
+    }
+    if (payload.photoFileKey && !payload.photo) {
+      payload.photo = `/api/files/content?key=${encodeURIComponent(payload.photoFileKey)}`;
+    }
+
     staff[index] = { ...staff[index], ...payload };
     persistentStorage.saveStaffToDisk(staff);
     if (mongoService.isConnected()) {
       await mongoService.updateStaff(id, staff[index]);
-      if (staff[index].email || staff[index].name || staff[index].systemRole || staff[index].role) {
+      const avatarUrl = staff[index].photo || (staff[index].photoFileKey ? `/api/files/content?key=${encodeURIComponent(staff[index].photoFileKey)}` : '');
+      if (staff[index].email || staff[index].name || staff[index].systemRole || staff[index].role || avatarUrl !== undefined) {
         await mongoService.updateUser(id, {
           name: staff[index].name,
           email: staff[index].email || '',
           phone: staff[index].phone || '',
           role: (staff[index].systemRole || staff[index].role || 'TEACHER') as UserRole,
+          avatar: avatarUrl,
         });
       }
     }
@@ -7483,9 +7526,25 @@ async function startServer() {
       // Query persistent storage (checks memory -> R2 -> local disk -> MongoDB -> default SVG fallback)
       const file = await persistentStorage.getFile(cleanKey);
       if (file && file.data) {
-        res.setHeader('Content-Type', file.contentType || 'application/octet-stream');
+        const isPdf =
+          cleanKey.toLowerCase().endsWith('.pdf') ||
+          (file.contentType && file.contentType.toLowerCase() === 'application/pdf') ||
+          (file.data.length >= 5 && file.data.subarray(0, 5).toString('ascii') === '%PDF-');
+
+        const fileName = cleanKey.split('/').pop() || (isPdf ? 'document.pdf' : 'file');
+        const safeFilename = fileName.replace(/["\r\n\\]/g, '_');
+        const contentType = isPdf ? 'application/pdf' : (file.contentType || 'application/octet-stream');
+
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
         res.setHeader('Cache-Control', 'public, max-age=86400');
         res.setHeader('ETag', `"${Buffer.from(cleanKey).toString('hex').slice(0, 16)}"`);
+
+        // CORS & framing headers to prevent Chrome from blocking inline PDF views
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        res.removeHeader('X-Frame-Options');
+
         res.send(file.data);
         return;
       }
@@ -7561,8 +7620,21 @@ async function startServer() {
       res.status(404).send('File not found in storage bucket');
       return;
     }
-    res.setHeader('Content-Type', file.contentType || 'application/octet-stream');
+    const isPdf =
+      cleanKey.toLowerCase().endsWith('.pdf') ||
+      (file.contentType && file.contentType.toLowerCase() === 'application/pdf') ||
+      (file.data && file.data.length >= 5 && file.data.subarray(0, 5).toString('ascii') === '%PDF-');
+
+    const fileName = cleanKey.split('/').pop() || (isPdf ? 'document.pdf' : 'file');
+    const safeFilename = fileName.replace(/["\r\n\\]/g, '_');
+    const contentType = isPdf ? 'application/pdf' : (file.contentType || 'application/octet-stream');
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
     res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.removeHeader('X-Frame-Options');
     res.send(file.data);
   });
 

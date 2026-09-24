@@ -117,6 +117,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
   const [fullName, setFullName] = useState('');
   const [photo, setPhoto] = useState('');
   const [photoFileKey, setPhotoFileKey] = useState('');
+  const [isPhotoUploading, setIsPhotoUploading] = useState(false);
   const [fatherOrMotherName, setFatherOrMotherName] = useState('');
   const [dob, setDob] = useState('1990-01-01');
   const [gender, setGender] = useState<'MALE' | 'FEMALE' | 'OTHER'>('MALE');
@@ -294,6 +295,11 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
     e.preventDefault();
     if (!validateForm()) return;
 
+    if (isPhotoUploading) {
+      setErrorMessage('Staff photograph is currently uploading to Cloudflare R2. Please wait for upload to complete before saving.');
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMessage(null);
 
@@ -329,8 +335,8 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
 
       const newStaffPayload = {
         name: fullName.trim(),
-        photo: photo,
-        photoFileKey: photoFileKey || photo,
+        photo: photo || undefined,
+        photoFileKey: photoFileKey || undefined,
         documents: documents,
         gender: gender,
         dob: dob,
@@ -689,6 +695,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
               <StaffPhotoUploader
                 photo={photo}
                 photoFileKey={photoFileKey}
+                onUploadingChange={setIsPhotoUploading}
                 onChange={(newPhoto, newFileKey) => {
                   setPhoto(newPhoto);
                   setPhotoFileKey(newFileKey);
@@ -1532,13 +1539,18 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
               <button
                 type="submit"
                 id="add-staff-submit-btn"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isPhotoUploading}
                 className="px-6 py-2 bg-blue-700 hover:bg-blue-800 text-white font-bold rounded-xl shadow-xs transition-colors flex items-center gap-2 disabled:opacity-50"
               >
                 {isSubmitting ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
                     <span>Saving Profile...</span>
+                  </>
+                ) : isPhotoUploading ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Uploading Photograph to R2...</span>
                   </>
                 ) : (
                   <>

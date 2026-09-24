@@ -2734,12 +2734,30 @@ class SchoolApiService {
 
     const subjects = data.subjectExpertise || data.specializationSubjects || [];
 
+    // Sanitize photo and photoFileKey to prevent transient blob URLs from persisting
+    let cleanPhotoFileKey = data.photoFileKey && !data.photoFileKey.startsWith('blob:') && !data.photoFileKey.startsWith('data:')
+      ? data.photoFileKey.trim().replace(/^\/+/, '')
+      : undefined;
+    let cleanPhoto = data.photo && !data.photo.startsWith('blob:') && !data.photo.startsWith('data:')
+      ? data.photo.trim()
+      : undefined;
+
+    if (cleanPhotoFileKey && !cleanPhoto) {
+      cleanPhoto = `/api/files/content?key=${encodeURIComponent(cleanPhotoFileKey)}`;
+    }
+    if (!cleanPhotoFileKey && cleanPhoto && cleanPhoto.includes('/api/files/content')) {
+      const match = cleanPhoto.match(/[?&]key=([^&]+)/);
+      if (match && match[1]) {
+        cleanPhotoFileKey = decodeURIComponent(match[1]);
+      }
+    }
+
     const newStaff: TeacherStaff = {
       id: `t-${Date.now()}`,
       employeeId,
       name: data.name.trim(),
-      photo: data.photo,
-      photoFileKey: data.photoFileKey || data.photo,
+      photo: cleanPhoto,
+      photoFileKey: cleanPhotoFileKey,
       documents: data.documents || [],
       gender: data.gender || 'MALE',
       dob: data.dob || '1990-01-01',
@@ -2880,12 +2898,30 @@ class SchoolApiService {
 
     const subjects = data.subjectExpertise || data.specializationSubjects || [];
 
+    // Sanitize photo and photoFileKey to prevent transient blob URLs from persisting
+    let cleanPhotoFileKey = data.photoFileKey && !data.photoFileKey.startsWith('blob:') && !data.photoFileKey.startsWith('data:')
+      ? data.photoFileKey.trim().replace(/^\/+/, '')
+      : undefined;
+    let cleanPhoto = data.photo && !data.photo.startsWith('blob:') && !data.photo.startsWith('data:')
+      ? data.photo.trim()
+      : undefined;
+
+    if (cleanPhotoFileKey && !cleanPhoto) {
+      cleanPhoto = `/api/files/content?key=${encodeURIComponent(cleanPhotoFileKey)}`;
+    }
+    if (!cleanPhotoFileKey && cleanPhoto && cleanPhoto.includes('/api/files/content')) {
+      const match = cleanPhoto.match(/[?&]key=([^&]+)/);
+      if (match && match[1]) {
+        cleanPhotoFileKey = decodeURIComponent(match[1]);
+      }
+    }
+
     const newStaff: TeacherStaff = {
       id: `t-${Date.now()}`,
       employeeId,
       name: data.name.trim(),
-      photo: data.photo,
-      photoFileKey: data.photoFileKey || data.photo,
+      photo: cleanPhoto,
+      photoFileKey: cleanPhotoFileKey,
       documents: data.documents || [],
       gender: data.gender || 'MALE',
       dob: data.dob || '1990-01-01',
@@ -3023,7 +3059,18 @@ class SchoolApiService {
   updateStaff(id: string, updates: Partial<TeacherStaff>): TeacherStaff {
     const idx = this.cache.staff.findIndex((s) => s.id === id);
     if (idx !== -1) {
-      this.cache.staff[idx] = { ...this.cache.staff[idx], ...updates };
+      const sanitizedUpdates = { ...updates };
+      if (sanitizedUpdates.photo && (sanitizedUpdates.photo.startsWith('blob:') || sanitizedUpdates.photo.startsWith('data:'))) {
+        delete sanitizedUpdates.photo;
+      }
+      if (sanitizedUpdates.photoFileKey && (sanitizedUpdates.photoFileKey.startsWith('blob:') || sanitizedUpdates.photoFileKey.startsWith('data:'))) {
+        delete sanitizedUpdates.photoFileKey;
+      }
+      if (sanitizedUpdates.photoFileKey && !sanitizedUpdates.photo) {
+        sanitizedUpdates.photo = `/api/files/content?key=${encodeURIComponent(sanitizedUpdates.photoFileKey)}`;
+      }
+
+      this.cache.staff[idx] = { ...this.cache.staff[idx], ...sanitizedUpdates };
       this.addAudit('STAFF_UPDATED', 'TeacherStaff', id, `Updated staff profile for ${this.cache.staff[idx].name}`);
       this.persist();
 
@@ -3032,6 +3079,44 @@ class SchoolApiService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(this.cache.staff[idx]),
       }).catch(() => {});
+
+      return this.cache.staff[idx];
+    }
+    throw new Error('Staff member not found');
+  }
+
+  async updateStaffAsync(id: string, updates: Partial<TeacherStaff>): Promise<TeacherStaff> {
+    const idx = this.cache.staff.findIndex((s) => s.id === id);
+    if (idx !== -1) {
+      const sanitizedUpdates = { ...updates };
+      if (sanitizedUpdates.photo && (sanitizedUpdates.photo.startsWith('blob:') || sanitizedUpdates.photo.startsWith('data:'))) {
+        delete sanitizedUpdates.photo;
+      }
+      if (sanitizedUpdates.photoFileKey && (sanitizedUpdates.photoFileKey.startsWith('blob:') || sanitizedUpdates.photoFileKey.startsWith('data:'))) {
+        delete sanitizedUpdates.photoFileKey;
+      }
+      if (sanitizedUpdates.photoFileKey && !sanitizedUpdates.photo) {
+        sanitizedUpdates.photo = `/api/files/content?key=${encodeURIComponent(sanitizedUpdates.photoFileKey)}`;
+      }
+
+      this.cache.staff[idx] = { ...this.cache.staff[idx], ...sanitizedUpdates };
+      this.addAudit('STAFF_UPDATED', 'TeacherStaff', id, `Updated staff profile for ${this.cache.staff[idx].name}`);
+      this.persist();
+
+      try {
+        const res = await fetch(getApiUrl(`/api/teachers/${id}`), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(this.cache.staff[idx]),
+        });
+        if (res.ok) {
+          const updated = await res.json();
+          this.cache.staff[idx] = { ...this.cache.staff[idx], ...updated };
+          this.persist();
+        }
+      } catch (err) {
+        console.warn('[API] Could not sync staff update to backend, saved to local cache:', err);
+      }
 
       return this.cache.staff[idx];
     }
