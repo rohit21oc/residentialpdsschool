@@ -78,7 +78,7 @@ const StaffSchema = new Schema(
     qualification: { type: String, required: true },
     experienceYears: { type: Number, default: 0 },
     joiningDate: { type: String, required: true },
-    salary: { type: Number, default: 0 },
+    salary: { type: Schema.Types.Mixed },
     status: { type: String, enum: ['ACTIVE', 'INACTIVE', 'ON_LEAVE', 'Active', 'Inactive'], default: 'ACTIVE', index: true },
     photo: { type: String },
     photoFileKey: { type: String },

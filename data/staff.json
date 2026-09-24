@@ -137,7 +137,7 @@
     "loginEnabled": true,
     "systemRole": "PRINCIPAL",
     "accountStatus": "ACTIVE",
-    "passwordHash": "$2b$10$XwIbI3Mr03ROP2Fa60w5oOZCxES3UhsMd97mOX23/Pazl7nQm3ajC",
+    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE.",
     "failedLoginAttempts": 0,
     "photo": "school/teachers/photos/2026/09/a6a87160-5741-451e-9569-21fb72234fcc.png",
     "photoFileKey": "school/teachers/photos/2026/09/a6a87160-5741-451e-9569-21fb72234fcc.png",
@@ -268,7 +268,8 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "ACCOUNTANT",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE."
   },
   {
     "_id": "6ab3e187e8ffa815616c3d37",

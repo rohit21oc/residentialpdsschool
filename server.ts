@@ -19,6 +19,7 @@ if (dns && typeof (dns as any).setDefaultResultOrder === 'function') {
 }
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import { createServer as createViteServer } from 'vite';
 import {
   initialClasses,
@@ -87,7 +88,7 @@ import { r2StorageService } from './server/storage/R2StorageService.ts';
 import { mongoService } from './server/db/mongo.ts';
 import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
-import { UserModel } from './server/models/index.ts';
+import { UserModel, StaffModel } from './server/models/index.ts';
 
 // Central in-memory state for the single school
 let schoolSettings = { ...initialSchoolSettings };
@@ -797,10 +798,10 @@ export async function reconcileStaffWithUserModel(): Promise<void> {
       }).lean();
 
       let authoritativeHash = s.passwordHash;
-      if (existingUser && existingUser.passwordHash && existingUser.passwordHash.startsWith('$2b$')) {
+      if (existingUser && existingUser.passwordHash && (existingUser.passwordHash.startsWith('$2b$') || existingUser.passwordHash.startsWith('$2a$'))) {
         authoritativeHash = existingUser.passwordHash;
         s.passwordHash = authoritativeHash;
-      } else if (!authoritativeHash || !authoritativeHash.startsWith('$2b$')) {
+      } else if (!authoritativeHash || (!authoritativeHash.startsWith('$2b$') && !authoritativeHash.startsWith('$2a$'))) {
         const rawInitial = (s as any).initialPassword;
         if (rawInitial && typeof rawInitial === 'string') {
           authoritativeHash = bcrypt.hashSync(rawInitial.trim(), 10);
@@ -845,6 +846,25 @@ export async function reconcileStaffWithUserModel(): Promise<void> {
           createdAt: new Date().toISOString(),
         });
       }
+
+      // Upsert StaffModel in MongoDB
+      const { _id, ...cleanStaffDoc } = s as any;
+      await StaffModel.updateOne(
+        { $or: [{ employeeId: cleanEmpId }, { id: s.id }] },
+        {
+          $set: {
+            ...cleanStaffDoc,
+            id: s.id,
+            employeeId: cleanEmpId,
+            passwordHash: authoritativeHash,
+            status: s.status || 'ACTIVE',
+            accountStatus: s.accountStatus || 'ACTIVE',
+            loginEnabled: s.loginEnabled !== false,
+            systemRole: s.systemRole || s.role || 'TEACHER',
+          },
+        },
+        { upsert: true }
+      );
     }
   } catch (err: any) {
     console.warn('[Server] Error reconciling staff with UserModel:', err?.message);
@@ -956,7 +976,7 @@ async function startServer() {
   }
 
   const app = express();
-  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+  const PORT = process.env.NODE_ENV === 'production' && process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
   // Allowed origins list for CORS
   const ALLOWED_ORIGINS = new Set([
@@ -1169,19 +1189,7 @@ async function startServer() {
           activeSessions.set(token, session);
         }
       } catch {
-        if (token.startsWith('auth_client_') || token.startsWith('demo_')) {
-          const admin = adminAccounts.find((a) => a.role === 'SUPER_ADMIN') || adminAccounts[0];
-          session = {
-            token,
-            userId: admin.id,
-            role: admin.role,
-            expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-            rememberMe: true,
-          };
-          activeSessions.set(token, session);
-        } else {
-          return { user: null, session: null, match: null };
-        }
+        return { user: null, session: null, match: null };
       }
     }
 
@@ -1238,6 +1246,15 @@ async function startServer() {
 
   // Auth: Login - Authenticates directly against integrated domain entities (Admin, TeacherStaff, Student, Parent)
   app.post('/api/auth/login', async (req: Request, res: Response) => {
+    try {
+      // Fail securely if database is unavailable
+      if (!mongoService.isConnected() || (mongoose.connection && mongoose.connection.readyState !== 1)) {
+        return res.status(503).json({
+          success: false,
+          error: 'Database unavailable. Authentication service is temporarily offline.',
+        });
+      }
+
     const { password, dob, loginType, rememberMe } = req.body;
     const identifier = req.body.identifier || req.body.username || req.body.email || '';
 
@@ -1529,10 +1546,10 @@ async function startServer() {
     // Supports all 10 staff and admin roles:
     // SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, TEACHER, ACCOUNTANT,
     // HR_STAFF, HOSTEL_WARDEN, TRANSPORT_MANAGER, ACADEMIC_COORDINATOR, VICE_PRINCIPAL
-    // Role is determined securely by the backend after authentication.
+    // Role is determined securely by MongoDB UserModel after authentication.
     // Frontend does NOT choose or submit a role.
     // ==========================================
-    if (loginType === 'STAFF_ADMIN' || loginType === 'STAFF' || loginType === 'ADMIN') {
+    if (loginType === 'STAFF_ADMIN' || loginType === 'STAFF' || loginType === 'ADMIN' || (!loginType && loginType !== 'STUDENT' && loginType !== 'PARENT')) {
       const rawPass = String(password || '').trim();
       if (!rawPass) {
         return res.status(400).json({ success: false, error: 'Password is required for Staff & Administrator sign in.' });
@@ -1540,56 +1557,25 @@ async function startServer() {
 
       const upperId = cleanId.toUpperCase();
 
-      // Step 1: Search Admin Accounts (Super Admin, School Admin)
-      let adminMatch = adminAccounts.find(
-        (a) =>
-          (a.username && a.username.toLowerCase() === cleanId) ||
-          (a.email && a.email.toLowerCase() === cleanId) ||
-          (cleanPhone.length >= 10 && normalizePhone(a.phone) === cleanPhone)
-      );
-
-      // Step 2: Search Staff Directory (Principal, Teachers, Accountant, HR Staff, Hostel Warden, Transport Manager, Academic Coordinator, Vice Principal)
-      let staffMatch = staff.find(
-        (st) =>
-          (st.employeeId && (st.employeeId.toLowerCase() === cleanId || st.employeeId.toUpperCase() === upperId)) ||
-          (st.email && st.email.toLowerCase() === cleanId) ||
-          (cleanPhone.length >= 10 && normalizePhone(st.phone) === cleanPhone)
-      ) as any;
-
-      // Step 3: Check MongoDB UserModel (always check if connected to ensure authoritative credentials)
-      let userDocMatch: any = null;
-      if (mongoService.isConnected()) {
-        try {
-          const queryFilters: any[] = [
-            { username: cleanId },
-            { email: cleanId },
-            { employeeId: upperId },
-            { employeeId: cleanId },
-            { employeeId: rawId },
-          ];
-          if (cleanPhone.length >= 10) {
-            queryFilters.push({ phone: cleanPhone });
-          }
-          if (staffMatch) {
-            queryFilters.push({ id: staffMatch.id });
-            queryFilters.push({ id: `user-staff-${staffMatch.id}` });
-            if (staffMatch.employeeId) {
-              queryFilters.push({ employeeId: staffMatch.employeeId.toUpperCase() });
-            }
-          }
-          userDocMatch = await UserModel.findOne({
-            $or: queryFilters,
-            userType: { $in: ['ADMIN', 'STAFF'] },
-          }).lean();
-        } catch (err: any) {
-          console.warn('[Server] UserModel staff/admin lookup warning:', err?.message);
-        }
+      // Query MongoDB UserModel as the ONLY authoritative credentials source
+      const queryFilters: any[] = [
+        { username: cleanId },
+        { email: cleanId },
+        { employeeId: upperId },
+        { employeeId: cleanId },
+        { employeeId: rawId },
+        { id: cleanId },
+      ];
+      if (cleanPhone.length >= 10) {
+        queryFilters.push({ phone: cleanPhone });
       }
 
-      const entity = (staffMatch || adminMatch || userDocMatch) as any;
-      const isMatchedAdmin = !!adminMatch || (userDocMatch && userDocMatch.userType === 'ADMIN' && !staffMatch);
+      const userDoc = await UserModel.findOne({
+        $or: queryFilters,
+        userType: { $in: ['ADMIN', 'STAFF'] },
+      }).lean();
 
-      if (!entity) {
+      if (!userDoc) {
         // Helpful check: if student or parent tried to log in via staff portal
         const isStudentOrParent = students.some(
           (s) =>
@@ -1607,7 +1593,7 @@ async function startServer() {
         return res.status(401).json({ success: false, error: 'Invalid login ID or password. Please verify your credentials.' });
       }
 
-      const lockoutVal = userDocMatch?.lockoutUntil || entity.lockoutUntil;
+      const lockoutVal = userDoc.lockoutUntil;
       if (lockoutVal && Date.now() < (typeof lockoutVal === 'number' ? lockoutVal : new Date(lockoutVal).getTime())) {
         const lockoutTime = typeof lockoutVal === 'number' ? lockoutVal : new Date(lockoutVal).getTime();
         const minutesLeft = Math.ceil((lockoutTime - Date.now()) / 60000);
@@ -1617,72 +1603,91 @@ async function startServer() {
         });
       }
 
-      const isLoginDisabled = userDocMatch?.loginEnabled === false || entity.loginEnabled === false;
-      if (isLoginDisabled) {
-        logAudit(entity.name, entity.role || entity.systemRole || 'STAFF', 'LOGIN_BLOCKED', isMatchedAdmin ? 'Admin' : 'Staff', entity.id, 'Portal access disabled');
+      if (userDoc.loginEnabled === false) {
+        logAudit(userDoc.name, userDoc.role, 'LOGIN_BLOCKED', userDoc.userType === 'ADMIN' ? 'Admin' : 'Staff', userDoc.id, 'Portal access disabled');
         return res.status(403).json({
           success: false,
           error: 'Account inactive',
         });
       }
 
-      const accountStatus = userDocMatch?.status || entity.accountStatus || entity.status || 'ACTIVE';
+      const accountStatus = userDoc.status || (userDoc as any).accountStatus || 'ACTIVE';
       if (accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED' || accountStatus === 'LEFT_SCHOOL' || accountStatus === 'RESIGNED') {
-        logAudit(entity.name, entity.role || entity.systemRole || 'STAFF', 'LOGIN_BLOCKED', isMatchedAdmin ? 'Admin' : 'Staff', entity.id, `Blocked login for ${accountStatus} account`);
+        logAudit(userDoc.name, userDoc.role, 'LOGIN_BLOCKED', userDoc.userType === 'ADMIN' ? 'Admin' : 'Staff', userDoc.id, `Blocked login for ${accountStatus} account`);
         return res.status(403).json({
           success: false,
           error: 'Account inactive',
         });
       }
 
-      // Authoritative password hash determination
-      const authoritativeHash = userDocMatch?.passwordHash || staffMatch?.passwordHash || adminMatch?.passwordHash;
-      if (!authoritativeHash) {
+      if (!userDoc.passwordHash) {
         return res.status(401).json({ success: false, error: 'Invalid login ID or password. Please verify your credentials.' });
       }
 
-      const isPasswordValid = bcrypt.compareSync(rawPass, authoritativeHash);
+      const isPasswordValid = bcrypt.compareSync(rawPass, userDoc.passwordHash);
 
       if (!isPasswordValid) {
-        entity.failedLoginAttempts = (entity.failedLoginAttempts || 0) + 1;
-        if (entity.failedLoginAttempts >= 5) {
-          entity.lockoutUntil = Date.now() + 15 * 60 * 1000;
-        }
-        if (userDocMatch && mongoService.isConnected()) {
-          UserModel.updateOne(
-            { _id: userDocMatch._id },
-            {
-              $inc: { failedLoginAttempts: 1 },
-              $set: entity.failedLoginAttempts >= 5 ? { lockoutUntil: new Date(Date.now() + 15 * 60 * 1000) } : {},
-            }
-          ).catch(() => {});
-        }
-        logAudit(entity.name, entity.role || entity.systemRole || 'STAFF', 'LOGIN_FAILED', isMatchedAdmin ? 'Admin' : 'Staff', entity.id, `Failed password attempt for ${cleanId}`);
+        const newFailed = (userDoc.failedLoginAttempts || 0) + 1;
+        const isLocked = newFailed >= 5;
+        const lockoutUntil = isLocked ? new Date(Date.now() + 15 * 60 * 1000) : null;
+        await UserModel.updateOne(
+          { _id: userDoc._id },
+          {
+            $inc: { failedLoginAttempts: 1 },
+            ...(isLocked ? { $set: { lockoutUntil } } : {}),
+          }
+        ).catch(() => {});
+
+        logAudit(userDoc.name, userDoc.role, 'LOGIN_FAILED', userDoc.userType === 'ADMIN' ? 'Admin' : 'Staff', userDoc.id, `Failed password attempt for ${cleanId}`);
         return res.status(401).json({ success: false, error: 'Invalid login ID or password. Please verify your credentials.' });
       }
 
-      entity.failedLoginAttempts = 0;
-      entity.lockoutUntil = undefined;
-      entity.lastLoginAt = new Date().toISOString();
-      if (staffMatch && userDocMatch?.passwordHash && staffMatch.passwordHash !== userDocMatch.passwordHash) {
-        staffMatch.passwordHash = userDocMatch.passwordHash;
-      }
-      if (userDocMatch && mongoService.isConnected()) {
-        UserModel.updateOne(
-          { _id: userDocMatch._id },
-          { $set: { failedLoginAttempts: 0, lockoutUntil: null, lastLoginAt: new Date().toISOString() } }
-        ).catch(() => {});
-      }
+      // Successful authentication: Reset failed login attempts & lockout
+      await UserModel.updateOne(
+        { _id: userDoc._id },
+        { $set: { failedLoginAttempts: 0, lockoutUntil: null, lastLoginAt: new Date().toISOString() } }
+      ).catch(() => {});
 
-      // Securely determine role exclusively from backend records
-      // Supports all 10 roles: SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, TEACHER, ACCOUNTANT, HR_STAFF, HOSTEL_WARDEN, TRANSPORT_MANAGER, ACADEMIC_COORDINATOR, VICE_PRINCIPAL
-      const role: UserRole = (entity.role || entity.systemRole || (isMatchedAdmin ? 'SCHOOL_ADMIN' : 'TEACHER')) as UserRole;
+      const role: UserRole = userDoc.role as UserRole;
+      const isMatchedAdmin = userDoc.userType === 'ADMIN';
+
+      // Resolve full profile entity from runtime arrays / models
+      let entity: any = null;
+      if (isMatchedAdmin) {
+        entity = adminAccounts.find((a) => a.id === userDoc.id || a.username.toLowerCase() === (userDoc.username || '').toLowerCase()) || {
+          id: userDoc.id,
+          name: userDoc.name,
+          username: userDoc.username || 'admin',
+          email: userDoc.email || '',
+          phone: userDoc.phone || '',
+          role,
+          status: 'ACTIVE',
+        };
+      } else {
+        entity = staff.find((s) => (userDoc.employeeId && s.employeeId && s.employeeId.toUpperCase() === userDoc.employeeId.toUpperCase()) || s.id === userDoc.id) || {
+          id: userDoc.id,
+          name: userDoc.name,
+          employeeId: userDoc.employeeId || cleanId.toUpperCase(),
+          email: userDoc.email || '',
+          phone: userDoc.phone || '',
+          systemRole: role,
+          role,
+          designation: role === 'PRINCIPAL' ? 'Principal' : (role === 'ACCOUNTANT' ? 'Chief Accounts Officer' : 'Faculty Member'),
+          status: 'ACTIVE',
+          accountStatus: 'ACTIVE',
+          loginEnabled: true,
+        };
+        // Update in-memory staff passwordHash so it mirrors the authoritative UserModel hash
+        if (entity && entity.passwordHash !== userDoc.passwordHash) {
+          entity.passwordHash = userDoc.passwordHash;
+        }
+      }
 
       const { token, expiresAt } = createAuthToken(
         {
           userId: entity.id,
           role,
-          employeeId: entity.employeeId,
+          employeeId: entity.employeeId || userDoc.employeeId,
         },
         !!rememberMe
       );
@@ -1691,7 +1696,7 @@ async function startServer() {
         token,
         userId: entity.id,
         role,
-        employeeId: entity.employeeId,
+        employeeId: entity.employeeId || userDoc.employeeId,
         expiresAt,
         rememberMe: !!rememberMe,
       };
@@ -1713,118 +1718,12 @@ async function startServer() {
       });
     }
 
-    // ==========================================
-    // 4. UNKNOWN OR GENERAL FALLBACK
-    // ==========================================
-    const enteredVal = String(dob || password || '').trim();
-    if (!enteredVal) {
-      return res.status(400).json({ success: false, error: 'Password or credential is required.' });
+    // Default secure rejection - no static or in-memory fallback permitted
+    return res.status(401).json({ success: false, error: 'Invalid login ID or password. Please verify your credentials.' });
+    } catch (loginErr: any) {
+      console.error('[Server] /api/auth/login error:', loginErr);
+      return res.status(500).json({ success: false, error: 'Internal authentication service error' });
     }
-
-    const match = findAuthEntityByIdentifier(rawId);
-    if (!match) {
-      return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
-    }
-
-    const entity = match.entity as any;
-
-    // Check lockout
-    if (entity.lockoutUntil && Date.now() < entity.lockoutUntil) {
-      const minutesLeft = Math.ceil((entity.lockoutUntil - Date.now()) / 60000);
-      return res.status(429).json({
-        success: false,
-        error: `Account temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute(s).`,
-      });
-    }
-
-    // Check account status
-    if (entity.loginEnabled === false) {
-      return res.status(403).json({ success: false, error: 'Account inactive' });
-    }
-    const curStatus = entity.status || entity.accountStatus || 'ACTIVE';
-    if (curStatus === 'INACTIVE' || curStatus === 'SUSPENDED' || curStatus === 'LEFT_SCHOOL') {
-      return res.status(403).json({ success: false, error: 'Account inactive' });
-    }
-
-    // Verify credential based on entity type
-    let valid = false;
-    if (match.type === 'ADMIN' || match.type === 'STAFF') {
-      valid = bcrypt.compareSync(enteredVal, entity.passwordHash || DEFAULT_PASSWORD_HASH);
-    } else if (match.type === 'STUDENT') {
-      if (entity.passwordHash && bcrypt.compareSync(enteredVal, entity.passwordHash)) {
-        valid = true;
-      } else {
-        const dobValidation = parseAndValidateDob(enteredVal);
-        if (dobValidation.valid && entity.dob === dobValidation.isoDate) {
-          valid = true;
-        }
-      }
-    } else if (match.type === 'PARENT') {
-      if (entity.passwordHash && bcrypt.compareSync(enteredVal, entity.passwordHash)) {
-        valid = true;
-      } else if (enteredVal.toUpperCase() === 'PDS123' || enteredVal === 'admin123') {
-        valid = true;
-      } else {
-        const dobValidation = parseAndValidateDob(enteredVal);
-        if (dobValidation.valid && entity.studentIds && entity.studentIds.length > 0) {
-          const linkedStudents = students.filter((s) => entity.studentIds.includes(s.id));
-          valid = linkedStudents.some((s) => s.dob === dobValidation.isoDate);
-        }
-      }
-    }
-
-    if (!valid) {
-      entity.failedLoginAttempts = (entity.failedLoginAttempts || 0) + 1;
-      if (entity.failedLoginAttempts >= 5) {
-        entity.lockoutUntil = Date.now() + 15 * 60 * 1000;
-      }
-      return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
-    }
-
-    entity.failedLoginAttempts = 0;
-    entity.lockoutUntil = undefined;
-    entity.lastLoginAt = new Date().toISOString();
-
-    const role = match.role;
-    const { token, expiresAt } = createAuthToken(
-      {
-        userId: entity.id,
-        role,
-        employeeId: entity.employeeId,
-        studentId: match.type === 'STUDENT' ? entity.id : undefined,
-        activeStudentId: match.type === 'PARENT' ? entity.studentIds?.[0] : undefined,
-        linkedStudentIds: match.type === 'PARENT' ? entity.studentIds : undefined,
-      },
-      !!rememberMe
-    );
-
-    const session: ServerSession = {
-      token,
-      userId: entity.id,
-      role,
-      employeeId: entity.employeeId,
-      studentId: match.type === 'STUDENT' ? entity.id : undefined,
-      activeStudentId: match.type === 'PARENT' ? entity.studentIds?.[0] : undefined,
-      linkedStudentIds: match.type === 'PARENT' ? entity.studentIds : undefined,
-      expiresAt,
-      rememberMe: !!rememberMe,
-    };
-    activeSessions.set(token, session);
-
-    const safeUser = buildSafeUser(match, session);
-    logAudit(safeUser.name, role, 'USER_LOGIN', match.type, entity.id, `User logged in via fallback lookup`);
-
-    return res.json({
-      success: true,
-      token,
-      user: safeUser,
-      expiresAt,
-      school: {
-        name: schoolSettings.schoolName,
-        code: schoolSettings.schoolCode,
-        session: schoolSettings.currentAcademicSession,
-      },
-    });
   });
 
   // Auth: Get Current Authenticated User (Session Verification)
@@ -2524,7 +2423,22 @@ async function startServer() {
     let isCurrentValid = false;
 
     if (match.type === 'ADMIN' || match.type === 'STAFF') {
-      isCurrentValid = bcrypt.compareSync(currentPassword, entity.passwordHash || DEFAULT_PASSWORD_HASH);
+      let authoritativeHash = entity.passwordHash;
+      if (mongoService.isConnected()) {
+        const userDoc = await UserModel.findOne({
+          $or: [
+            { id: user.id },
+            { id: entity.id },
+            { id: `user-staff-${entity.id}` },
+            ...(entity.employeeId ? [{ employeeId: entity.employeeId.toUpperCase() }, { employeeId: entity.employeeId }] : []),
+            ...(user.username ? [{ username: user.username.toLowerCase() }] : []),
+          ],
+        }).lean();
+        if (userDoc?.passwordHash) {
+          authoritativeHash = userDoc.passwordHash;
+        }
+      }
+      isCurrentValid = authoritativeHash ? bcrypt.compareSync(currentPassword, authoritativeHash) : false;
     } else if (match.type === 'STUDENT') {
       if (entity.passwordHash && bcrypt.compareSync(currentPassword, entity.passwordHash)) {
         isCurrentValid = true;
@@ -2552,7 +2466,8 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Current password is incorrect' });
     }
 
-    entity.passwordHash = bcrypt.hashSync(cleanNewPass, 10);
+    const newHash = bcrypt.hashSync(cleanNewPass, 10);
+    entity.passwordHash = newHash;
     entity.failedLoginAttempts = 0;
     entity.lockoutUntil = undefined;
     entity.passwordResetToken = undefined;
@@ -2569,15 +2484,58 @@ async function startServer() {
     let recipientEmail: string | undefined = undefined;
     if (match.type === 'STAFF') {
       persistentStorage.saveStaffToDisk(staff);
+      if (mongoService.isConnected()) {
+        await UserModel.updateOne(
+          {
+            $or: [
+              { id: user.id },
+              { id: entity.id },
+              { id: `user-staff-${entity.id}` },
+              ...(entity.employeeId ? [{ employeeId: entity.employeeId.toUpperCase() }, { employeeId: entity.employeeId }, { username: entity.employeeId.toLowerCase() }] : []),
+              ...(user.email ? [{ email: user.email.toLowerCase() }] : []),
+            ],
+          },
+          {
+            $set: {
+              passwordHash: newHash,
+              failedLoginAttempts: 0,
+              lockoutUntil: null,
+            },
+          }
+        );
+        await StaffModel.updateOne(
+          { $or: [{ id: entity.id }, ...(entity.employeeId ? [{ employeeId: entity.employeeId.toUpperCase() }] : [])] },
+          { $set: { passwordHash: newHash, failedLoginAttempts: 0, lockoutUntil: null } }
+        );
+      }
+      recipientEmail = entity.email;
+    } else if (match.type === 'ADMIN') {
+      persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+      if (mongoService.isConnected()) {
+        await UserModel.updateOne(
+          {
+            $or: [
+              { id: user.id },
+              { id: entity.id },
+              { username: (entity.username || user.username || '').toLowerCase() },
+              { email: (entity.email || user.email || '').toLowerCase() },
+            ],
+          },
+          {
+            $set: {
+              passwordHash: newHash,
+              failedLoginAttempts: 0,
+              lockoutUntil: null,
+            },
+          }
+        );
+      }
       recipientEmail = entity.email;
     } else if (match.type === 'STUDENT') {
       persistentStorage.saveStudentsToDisk(students);
       recipientEmail = entity.email || entity.parentEmail || entity.fatherEmail;
     } else if (match.type === 'PARENT') {
       persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
-      recipientEmail = entity.email;
-    } else if (match.type === 'ADMIN') {
-      persistentStorage.saveAdminAccountsToDisk(adminAccounts);
       recipientEmail = entity.email;
     }
 
