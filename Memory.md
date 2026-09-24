@@ -175,10 +175,37 @@
 * **RBAC Enforcement:** Sub-admins blocked from privilege escalation or resetting higher-tier accounts.
 
 #### 7.5 Verification Suite Results
+* `verify-teacher-auth.ts`: ALL REAL TEACHER AUTH VERIFICATION TESTS PASSED (100%).
+  - Real Teacher login via uppercase Employee ID (`PDS0011` + `PdsTeacher@123`): HTTP 200 OK (`Sunita Verma`).
+  - Real Teacher login via lowercase Employee ID (`pds0011` + `PdsTeacher@123`): HTTP 200 OK.
+  - Real Teacher login via Email (`sunita.verma.school@gmail.com` + `PdsTeacher@123`): HTTP 200 OK.
+  - Real Teacher login via Phone (`9811223344` + `PdsTeacher@123`): HTTP 200 OK.
+  - Wrong password (`WrongPassword@999`): HTTP 401 Unauthorized (`Invalid login ID or password`).
+  - Admin changes password via `/api/admin/reset-password-direct`: HTTP 200 OK.
+  - Old password (`PdsTeacher@123`): HTTP 401 Unauthorized.
+  - New password (`NewTeacherSecret@2026`): HTTP 200 OK (`Sunita Verma`).
+  - Admin reset via `/api/teachers/:id/reset-password`: HTTP 200 OK.
+  - Interim password fails (HTTP 401) and restored password succeeds (HTTP 200).
+  - Secondary real Teacher account (`PDS0010` / `Anil Kumar Mishra`): HTTP 200 OK via Employee ID and Mobile.
 * `verify-auth-suite.ts`: 15 / 15 Tests PASSED (100%).
 * `e2e-verification.ts`: All 5 modules and SSE tests PASSED (100%).
 * `tsc --noEmit` (`lint_applet`): 0 errors.
 * `compile_applet`: Clean successful build.
+
+#### 7.6 Teacher Authentication 401 Bug Fix & Root Cause Resolution
+* **Problem / Symptom:**
+  - `POST /api/auth/login` returned HTTP 401 Unauthorized ("Invalid login ID or password") when logging in with a valid Teacher account (e.g., `PDS0011` / `sunita.verma.school@gmail.com` / `9811223344`).
+* **Root Cause Analysis:**
+  1. *Dual Database Discrepancy:* The backend authentication flow (`POST /api/auth/login`) prioritized in-memory `staff` objects, falling back to MongoDB `UserModel` only if no match was found.
+  2. *Corrupted Stale Password Hash in Migration:* During the initial JSON-to-MongoDB migration (`scripts/migrate-json-to-mongodb.ts`), teacher user accounts were seeded with an arbitrary default hash rather than the actual bcrypt hash of the teacher's configured password.
+  3. *Inconsistent Reset Sync:* Admin password reset handlers (`handleStaffResetPassword`, `/api/admin/reset-password-direct`, `/api/users/:id/reset-password`, and `handleStaffResendCredentials`) updated in-memory `staff` and disk storage, but did not reliably synchronize the authoritative `UserModel` record in MongoDB by uppercase/lowercase employee ID and ID aliases.
+  4. *Case Sensitivity and Phone Normalization in Lookup:* Employee ID casing (e.g., `pds0011` vs `PDS0011`) and phone formatting variations caused credential matching and user document resolution to fail or resolve outdated credentials.
+* **Fixes Applied:**
+  1. *`server.ts` (Login Handler):* Refactored `/api/auth/login` for `STAFF_ADMIN` to always query `UserModel` authoritatively whenever MongoDB is connected, normalizing employee IDs (`cleanId.toUpperCase()`, `cleanId.toLowerCase()`), emails, and 10-digit phone numbers. Resolved authoritative bcrypt hash across `UserModel` and `staff` and executed strict `bcrypt.compareSync()`.
+  2. *`server.ts` (Startup Reconciliation):* Added `reconcileStaffWithUserModel()` called during server startup to automatically ensure all faculty members have synchronized, active, non-locked `UserModel` documents with matching bcrypt password hashes without creating duplicate users.
+  3. *`server.ts` (Password Reset Handlers):* Updated `handleStaffResetPassword`, `handleStaffResendCredentials`, `/api/admin/reset-password-direct`, and `/api/users/:id/reset-password` to synchronously update the authoritative `UserModel` and `StaffModel` in MongoDB using unified multi-identifier filters (`employeeId`, `id`, `user-staff-${id}`, `username`).
+  4. *`server/db/mongo.ts`:* Enhanced `getUserByUsernameOrEmail`, `insertUser`, `updateUser`, and `deleteUser` to support normalized lookups across `id`, `user-staff-${id}`, `employeeId` (case-insensitive), and 10-digit formatted phones.
+  5. *`scripts/migrate-json-to-mongodb.ts`:* Fixed migration script to use `bcrypt.hashSync()` on the teacher's actual initial password instead of a static default hash.
 
 ---
 

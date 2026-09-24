@@ -293,13 +293,21 @@ class MongoService {
     if (!this.isConnected() || !this.db) return null;
     try {
       const collection = this.db.collection<UserWithAuth>('users');
-      const lower = identifier.toLowerCase().trim();
+      const raw = String(identifier || '').trim();
+      const lower = raw.toLowerCase();
+      const upper = raw.toUpperCase();
+      const phoneDigits = raw.replace(/\D/g, '');
+      const cleanPhone = phoneDigits.length > 10 ? phoneDigits.slice(-10) : phoneDigits;
       return await collection.findOne({
         $or: [
           { username: lower },
           { email: lower },
-          { employeeId: identifier.trim() },
-          { studentId: identifier.trim() },
+          { employeeId: upper },
+          { employeeId: raw },
+          { id: raw },
+          { id: `user-staff-${raw}` },
+          ...(cleanPhone.length >= 10 ? [{ phone: cleanPhone }] : []),
+          { studentId: raw },
         ],
       });
     } catch (err) {
@@ -313,9 +321,12 @@ class MongoService {
     try {
       const collection = this.db.collection<UserWithAuth>('users');
       const { _id, ...cleanUser } = user as any;
+      const cleanEmpId = user.employeeId ? String(user.employeeId).trim().toUpperCase() : undefined;
+      const orConditions: any[] = [{ id: user.id }, { username: user.username }];
+      if (cleanEmpId) orConditions.push({ employeeId: cleanEmpId });
       await collection.updateOne(
-        { $or: [{ id: user.id }, { username: user.username }] },
-        { $set: cleanUser },
+        { $or: orConditions },
+        { $set: { ...cleanUser, ...(cleanEmpId ? { employeeId: cleanEmpId } : {}) } },
         { upsert: true }
       );
       return true;
@@ -329,7 +340,20 @@ class MongoService {
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection<UserWithAuth>('users');
-      const res = await collection.updateOne({ id }, { $set: updates });
+      const cleanId = String(id || '').trim();
+      const upperId = cleanId.toUpperCase();
+      const res = await collection.updateOne(
+        {
+          $or: [
+            { id: cleanId },
+            { id: `user-staff-${cleanId}` },
+            { employeeId: upperId },
+            { employeeId: cleanId },
+            { username: cleanId.toLowerCase() },
+          ],
+        },
+        { $set: updates }
+      );
       return res.matchedCount > 0;
     } catch (err) {
       console.warn('[MongoDB] Error updating user:', err);
@@ -341,7 +365,17 @@ class MongoService {
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection<UserWithAuth>('users');
-      const res = await collection.deleteOne({ id });
+      const cleanId = String(id || '').trim();
+      const upperId = cleanId.toUpperCase();
+      const res = await collection.deleteOne({
+        $or: [
+          { id: cleanId },
+          { id: `user-staff-${cleanId}` },
+          { employeeId: upperId },
+          { employeeId: cleanId },
+          { username: cleanId.toLowerCase() },
+        ],
+      });
       return res.deletedCount > 0;
     } catch (err) {
       console.warn('[MongoDB] Error deleting user:', err);

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import { sanitizeMongoUri, mongoService } from '../server/db/mongo.ts';
 import {
@@ -215,7 +216,7 @@ async function runMigration() {
                 email: cleanStaff.email,
                 phone: cleanStaff.phone,
                 role: cleanStaff.systemRole || cleanStaff.role || 'TEACHER',
-                passwordHash: cleanStaff.passwordHash || '$2b$10$EpRnTzVlqHNP0.fUbXUwSOyuiXe/QLSUG6xNekdHgTGmrpHEfIoxm',
+                passwordHash: cleanStaff.passwordHash || bcrypt.hashSync(cleanStaff.initialPassword || 'admin123', 10),
                 userType: 'STAFF',
                 status: cleanStaff.status === 'ACTIVE' || cleanStaff.status === 'Active' ? 'ACTIVE' : 'INACTIVE',
                 loginEnabled: cleanStaff.loginEnabled !== false,
