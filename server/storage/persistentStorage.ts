@@ -27,6 +27,8 @@ import {
   AuditLog,
   AdminAccount,
   ParentAccount,
+  StaffLeave,
+  StaffPayrollRecord,
 } from '../../src/types/index.ts';
 import { sanitizeMongoUri, mongoService } from '../db/mongo.ts';
 import { r2StorageService } from './R2StorageService.ts';
@@ -37,6 +39,8 @@ import {
   SubjectModel,
   StudentModel,
   StaffModel,
+  StaffLeaveModel,
+  StaffPayrollModel,
   TimetableSlotModel,
   TimetablePeriodModel,
   AttendanceModel,
@@ -531,6 +535,62 @@ class PersistentStorageManager {
     });
   }
 
+  // --- Staff Leaves ---
+
+  public async loadStaffLeaves(): Promise<StaffLeave[]> {
+    const docs = await StaffLeaveModel.find().sort({ appliedAt: -1 }).lean();
+    return docs.map((d) => this.cleanDoc<StaffLeave>(d));
+  }
+
+  public async saveStaffLeaves(leaves: StaffLeave[]): Promise<void> {
+    if (!Array.isArray(leaves) || leaves.length === 0) return;
+    const ops = leaves.map((l) => {
+      const { _id, ...clean } = l as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await StaffLeaveModel.bulkWrite(ops, { ordered: false });
+  }
+
+  public saveStaffLeavesToDisk(leaves: StaffLeave[]): void {
+    this.saveStaffLeaves(leaves).catch((err) => {
+      console.error('[PersistentStorage] Error saving staff leaves to MongoDB:', err);
+    });
+  }
+
+  // --- Staff Payroll ---
+
+  public async loadStaffPayroll(): Promise<StaffPayrollRecord[]> {
+    const docs = await StaffPayrollModel.find().sort({ year: -1, createdAt: -1 }).lean();
+    return docs.map((d) => this.cleanDoc<StaffPayrollRecord>(d));
+  }
+
+  public async saveStaffPayroll(payroll: StaffPayrollRecord[]): Promise<void> {
+    if (!Array.isArray(payroll) || payroll.length === 0) return;
+    const ops = payroll.map((p) => {
+      const { _id, ...clean } = p as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await StaffPayrollModel.bulkWrite(ops, { ordered: false });
+  }
+
+  public saveStaffPayrollToDisk(payroll: StaffPayrollRecord[]): void {
+    this.saveStaffPayroll(payroll).catch((err) => {
+      console.error('[PersistentStorage] Error saving staff payroll to MongoDB:', err);
+    });
+  }
+
   // --- Fees ---
 
   public async loadFeeStructures(): Promise<FeeStructure[]> {
@@ -941,6 +1001,16 @@ class PersistentStorageManager {
   public saveAdminAccountsToDisk(admins: AdminAccount[]): void {
     this.saveAdminAccounts(admins).catch((err) => {
       console.error('[PersistentStorage] Error saving admin accounts to MongoDB:', err);
+    });
+  }
+
+  public async deleteAdminAccount(id: string): Promise<void> {
+    await UserModel.deleteOne({ userType: 'ADMIN', id });
+  }
+
+  public deleteAdminAccountFromDisk(id: string): void {
+    this.deleteAdminAccount(id).catch((err) => {
+      console.error('[PersistentStorage] Error deleting admin account from MongoDB:', err);
     });
   }
 

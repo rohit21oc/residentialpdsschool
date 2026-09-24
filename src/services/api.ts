@@ -381,6 +381,14 @@ class SchoolApiService {
         fetch(getApiUrl('/api/transport-slabs')).then(async (r) => (r.ok ? r.json() : null)),
         // 21. Fee Ledgers
         fetch(getApiUrl('/api/fee-ledgers')).then(async (r) => (r.ok ? r.json() : null)),
+        // 22. Staff Leaves
+        fetch(getApiUrl('/api/staff-leaves')).then(async (r) => (r.ok ? r.json() : null)),
+        // 23. Staff Payroll
+        fetch(getApiUrl('/api/staff-payroll')).then(async (r) => (r.ok ? r.json() : null)),
+        // 24. Audit Logs
+        fetch(getApiUrl('/api/audit-logs?limit=500')).then(async (r) => (r.ok ? r.json() : null)),
+        // 25. Admin Accounts
+        fetch(getApiUrl('/api/admin/accounts')).then(async (r) => (r.ok ? r.json() : null)),
       ]);
 
       const [
@@ -405,6 +413,10 @@ class SchoolApiService {
         feeConfigRes,
         transportSlabsRes,
         feeLedgersRes,
+        staffLeavesRes,
+        staffPayrollRes,
+        auditLogsRes,
+        adminAccountsRes,
       ] = results;
 
       // 1. Settings
@@ -541,6 +553,29 @@ class SchoolApiService {
       // 21. Fee Ledgers
       if (feeLedgersRes.status === 'fulfilled' && Array.isArray(feeLedgersRes.value)) {
         this.cache.feeLedgers = feeLedgersRes.value;
+      }
+
+      // 22. Staff Leaves
+      if (staffLeavesRes.status === 'fulfilled' && Array.isArray(staffLeavesRes.value)) {
+        this.cache.staffLeaves = staffLeavesRes.value;
+      }
+
+      // 23. Staff Payroll
+      if (staffPayrollRes.status === 'fulfilled' && Array.isArray(staffPayrollRes.value)) {
+        this.cache.staffPayroll = staffPayrollRes.value;
+      }
+
+      // 24. Audit Logs (Server is authoritative source of truth)
+      if (auditLogsRes.status === 'fulfilled' && Array.isArray(auditLogsRes.value)) {
+        this.cache.auditLogs = auditLogsRes.value;
+      }
+
+      // 25. Admin Accounts
+      if (adminAccountsRes.status === 'fulfilled' && adminAccountsRes.value) {
+        const accs = adminAccountsRes.value.accounts || (Array.isArray(adminAccountsRes.value) ? adminAccountsRes.value : null);
+        if (Array.isArray(accs) && accs.length > 0) {
+          this.cache.adminAccounts = accs;
+        }
       }
 
       this.persist();
@@ -680,6 +715,87 @@ class SchoolApiService {
       console.warn('[RealtimeSync] syncStaffAttendance error:', err);
     }
     return this.cache.staffAttendance;
+  }
+
+  public async syncStaffLeaves(): Promise<StaffLeave[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/staff-leaves'));
+      if (res.ok) {
+        const leaves = await res.json();
+        if (Array.isArray(leaves)) {
+          this.cache.staffLeaves = leaves;
+          this.persist();
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('pradnya_entity_staff_leaves', { detail: leaves }));
+          }
+          return leaves;
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncStaffLeaves error:', err);
+    }
+    return this.cache.staffLeaves || [];
+  }
+
+  public async syncStaffPayroll(): Promise<StaffPayrollRecord[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/staff-payroll'));
+      if (res.ok) {
+        const records = await res.json();
+        if (Array.isArray(records)) {
+          this.cache.staffPayroll = records;
+          this.persist();
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('pradnya_entity_staff_payroll', { detail: records }));
+          }
+          return records;
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncStaffPayroll error:', err);
+    }
+    return this.cache.staffPayroll || [];
+  }
+
+  public async syncAuditLogs(): Promise<AuditLog[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/audit-logs?limit=500'));
+      if (res.ok) {
+        const logs = await res.json();
+        if (Array.isArray(logs)) {
+          this.cache.auditLogs = logs;
+          this.persist();
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('pradnya_entity_audit_logs', { detail: logs }));
+          }
+          return logs;
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncAuditLogs error:', err);
+    }
+    return this.cache.auditLogs || [];
+  }
+
+  public async syncAdminAccounts(): Promise<AdminAccount[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/admin/accounts'));
+      if (res.ok) {
+        const data = await res.json();
+        const accs = data.accounts || (Array.isArray(data) ? data : null);
+        if (Array.isArray(accs) && accs.length > 0) {
+          this.cache.adminAccounts = accs;
+          this.persist();
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('pradnya_entity_admin_accounts', { detail: accs }));
+          }
+          return accs;
+        }
+      }
+    } catch (err) {
+      console.warn('[RealtimeSync] syncAdminAccounts error:', err);
+    }
+    return this.cache.adminAccounts || [];
   }
 
   public async syncFees(): Promise<{ structures: FeeStructure[]; payments: FeePayment[] }> {
@@ -948,6 +1064,62 @@ class SchoolApiService {
           this.cache.settings.academicSessions = data.academicSessions;
         }
         break;
+
+      case 'STAFF_LEAVE':
+        if (action === 'DELETE' && data?.id) {
+          this.cache.staffLeaves = (this.cache.staffLeaves || []).filter((l) => l.id !== data.id);
+        } else if (data) {
+          const idx = (this.cache.staffLeaves || []).findIndex((l) => l.id === data.id);
+          if (idx !== -1) {
+            this.cache.staffLeaves[idx] = { ...this.cache.staffLeaves[idx], ...data };
+          } else {
+            this.cache.staffLeaves = [data, ...(this.cache.staffLeaves || [])];
+          }
+        }
+        break;
+
+      case 'STAFF_PAYROLL':
+        if (action === 'DELETE' && data?.id) {
+          this.cache.staffPayroll = (this.cache.staffPayroll || []).filter((p) => p.id !== data.id);
+        } else if (data) {
+          const idx = (this.cache.staffPayroll || []).findIndex((p) => p.id === data.id);
+          if (idx !== -1) {
+            this.cache.staffPayroll[idx] = { ...this.cache.staffPayroll[idx], ...data };
+          } else {
+            this.cache.staffPayroll = [data, ...(this.cache.staffPayroll || [])];
+          }
+        }
+        break;
+
+      case 'AUDIT_LOG':
+        if (data) {
+          const existingIdx = (this.cache.auditLogs || []).findIndex((l) => l.id === data.id);
+          if (existingIdx !== -1) {
+            this.cache.auditLogs[existingIdx] = { ...this.cache.auditLogs[existingIdx], ...data };
+          } else {
+            this.cache.auditLogs = [data, ...(this.cache.auditLogs || [])];
+            if (this.cache.auditLogs.length > 500) {
+              this.cache.auditLogs = this.cache.auditLogs.slice(0, 500);
+            }
+          }
+        }
+        break;
+
+      case 'ADMIN_ACCOUNT':
+        if (action === 'DELETE' && (data?.id || (data as any)?.username)) {
+          const targetId = data.id;
+          this.cache.adminAccounts = (this.cache.adminAccounts || []).filter(
+            (a) => a.id !== targetId && a.username !== (data as any).username
+          );
+        } else if (data) {
+          const idx = (this.cache.adminAccounts || []).findIndex((a) => a.id === data.id);
+          if (idx !== -1) {
+            this.cache.adminAccounts[idx] = { ...this.cache.adminAccounts[idx], ...data };
+          } else {
+            this.cache.adminAccounts.push(data);
+          }
+        }
+        break;
     }
 
     this.persist();
@@ -975,6 +1147,18 @@ class SchoolApiService {
           break;
         case 'STAFF_ATTENDANCE':
           await this.syncStaffAttendance();
+          break;
+        case 'STAFF_LEAVE':
+          await this.syncStaffLeaves();
+          break;
+        case 'STAFF_PAYROLL':
+          await this.syncStaffPayroll();
+          break;
+        case 'AUDIT_LOG':
+          await this.syncAuditLogs();
+          break;
+        case 'ADMIN_ACCOUNT':
+          await this.syncAdminAccounts();
           break;
         case 'FEE_PAYMENT':
         case 'FEE_STRUCTURE':
@@ -1088,7 +1272,7 @@ class SchoolApiService {
 
   private addAudit(action: string, entity: string, entityId: string, details: string) {
     const log: AuditLog = {
-      id: `log-${Date.now()}`,
+      id: `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
       timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
       userName: this.cache.currentUser.name,
       role: this.cache.currentUser.role,
@@ -1099,7 +1283,19 @@ class SchoolApiService {
       details,
     };
     this.cache.auditLogs.unshift(log);
+    if (this.cache.auditLogs.length > 500) {
+      this.cache.auditLogs = this.cache.auditLogs.slice(0, 500);
+    }
     this.persist();
+
+    // Persist to MongoDB through server API
+    fetch(getApiUrl('/api/audit-logs'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(log),
+    }).catch((err) => {
+      console.warn('[AuditLog] Failed to persist audit log to server:', err);
+    });
   }
 
   // Auth & Session
@@ -1215,9 +1411,10 @@ class SchoolApiService {
     phone: string;
     role: 'SUPER_ADMIN' | 'SCHOOL_ADMIN';
     status?: 'ACTIVE' | 'INACTIVE';
+    password?: string;
   }): AdminAccount {
     const newAdmin: AdminAccount = {
-      id: `admin-${Date.now()}`,
+      id: `admin-${Date.now()}-${Math.random().toString(36).substring(7)}`,
       name: data.name,
       username: data.username.toLowerCase(),
       email: data.email.toLowerCase(),
@@ -1229,6 +1426,54 @@ class SchoolApiService {
     this.cache.adminAccounts.push(newAdmin);
     this.addAudit('ADMIN_CREATED', 'AdminAccount', newAdmin.id, `Created admin account ${newAdmin.username} (${newAdmin.role})`);
     this.persist();
+
+    fetch(getApiUrl('/api/admin/accounts'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...newAdmin,
+        password: data.password || 'Admin@123',
+      }),
+    }).catch((err) => {
+      console.warn('[AdminCreate] Failed to create admin on server:', err);
+    });
+
+    return newAdmin;
+  }
+
+  async addAdminAccountAsync(data: {
+    name: string;
+    username: string;
+    email: string;
+    phone: string;
+    role: 'SUPER_ADMIN' | 'SCHOOL_ADMIN';
+    status?: 'ACTIVE' | 'INACTIVE';
+    password?: string;
+  }): Promise<AdminAccount> {
+    const newAdmin = this.addAdminAccount(data);
+    try {
+      const res = await fetch(getApiUrl('/api/admin/accounts'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...newAdmin,
+          password: data.password || 'Admin@123',
+        }),
+      });
+      if (res.ok) {
+        const body = await res.json();
+        if (body.account) {
+          const idx = this.cache.adminAccounts.findIndex((a) => a.id === newAdmin.id);
+          if (idx !== -1) {
+            this.cache.adminAccounts[idx] = { ...this.cache.adminAccounts[idx], ...body.account };
+            this.persist();
+          }
+          return this.cache.adminAccounts[idx] || newAdmin;
+        }
+      }
+    } catch (err) {
+      console.error('[AdminCreate] Async create error:', err);
+    }
     return newAdmin;
   }
 
@@ -1241,9 +1486,37 @@ class SchoolApiService {
       this.cache.adminAccounts = this.cache.adminAccounts.filter((a) => a.id !== id);
       this.addAudit('ADMIN_DELETED', 'AdminAccount', id, `Deleted admin account ${target.username}`);
       this.persist();
+
+      fetch(getApiUrl(`/api/admin/accounts/${id}`), {
+        method: 'DELETE',
+      }).catch((err) => {
+        console.warn('[AdminDelete] Failed to delete admin on server:', err);
+      });
+
       return true;
     }
     return false;
+  }
+
+  async deleteAdminAccountAsync(id: string): Promise<boolean> {
+    const target = this.cache.adminAccounts.find((a) => a.id === id);
+    if (!target) return false;
+    if (target.username === 'admin') {
+      throw new Error('Primary root administrator cannot be deleted');
+    }
+    this.cache.adminAccounts = this.cache.adminAccounts.filter((a) => a.id !== id);
+    this.addAudit('ADMIN_DELETED', 'AdminAccount', id, `Deleted admin account ${target.username}`);
+    this.persist();
+
+    try {
+      const res = await fetch(getApiUrl(`/api/admin/accounts/${id}`), {
+        method: 'DELETE',
+      });
+      return res.ok;
+    } catch (err) {
+      console.error('[AdminDelete] Async server deletion failed:', err);
+      return false;
+    }
   }
 
   switchParentActiveChild(studentId: string) {
@@ -2852,13 +3125,47 @@ class SchoolApiService {
   applyStaffLeave(leave: Omit<StaffLeave, 'id' | 'appliedAt'>): StaffLeave {
     const newLeave: StaffLeave = {
       ...leave,
-      id: `sl-${Date.now()}`,
+      id: `sl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
       appliedAt: new Date().toISOString().split('T')[0],
       status: leave.status || 'PENDING',
     };
     this.cache.staffLeaves = [newLeave, ...(this.cache.staffLeaves || [])];
     this.addAudit('STAFF_LEAVE_APPLIED', 'StaffLeave', newLeave.id, `${newLeave.staffName} applied for ${newLeave.leaveType} leave (${newLeave.daysCount} days)`);
     this.persist();
+
+    fetch(getApiUrl('/api/staff-leaves'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newLeave),
+    }).catch((err) => {
+      console.warn('[StaffLeave] Failed to persist leave application to server:', err);
+    });
+
+    return newLeave;
+  }
+
+  async applyStaffLeaveAsync(leave: Omit<StaffLeave, 'id' | 'appliedAt'>): Promise<StaffLeave> {
+    const newLeave = this.applyStaffLeave(leave);
+    try {
+      const res = await fetch(getApiUrl('/api/staff-leaves'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newLeave),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.leave) {
+          const idx = (this.cache.staffLeaves || []).findIndex((l) => l.id === newLeave.id);
+          if (idx !== -1) {
+            this.cache.staffLeaves[idx] = data.leave;
+            this.persist();
+          }
+          return data.leave;
+        }
+      }
+    } catch (err) {
+      console.error('[StaffLeave] Async apply error:', err);
+    }
     return newLeave;
   }
 
@@ -2869,10 +3176,44 @@ class SchoolApiService {
     leave.status = status;
     leave.approvedBy = approvedBy;
     leave.approvedAt = new Date().toISOString().split('T')[0];
-    if (remarks) leave.remarks = remarks;
+    if (remarks !== undefined) leave.remarks = remarks;
 
     this.addAudit('STAFF_LEAVE_STATUS', 'StaffLeave', leaveId, `Marked leave for ${leave.staffName} as ${status}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/staff-leaves/${leaveId}/status`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, approvedBy, remarks }),
+    }).catch((err) => {
+      console.warn('[StaffLeave] Failed to update leave status on server:', err);
+    });
+
+    return leave;
+  }
+
+  async updateStaffLeaveStatusAsync(leaveId: string, status: 'APPROVED' | 'REJECTED', approvedBy: string, remarks?: string): Promise<StaffLeave> {
+    const leave = this.updateStaffLeaveStatus(leaveId, status, approvedBy, remarks);
+    try {
+      const res = await fetch(getApiUrl(`/api/staff-leaves/${leaveId}/status`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, approvedBy, remarks }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.leave) {
+          const idx = (this.cache.staffLeaves || []).findIndex((l) => l.id === leaveId);
+          if (idx !== -1) {
+            this.cache.staffLeaves[idx] = data.leave;
+            this.persist();
+          }
+          return data.leave;
+        }
+      }
+    } catch (err) {
+      console.error('[StaffLeave] Async status update error:', err);
+    }
     return leave;
   }
 
@@ -2888,13 +3229,47 @@ class SchoolApiService {
     const slipNumber = `SLIP-${payment.year}-${String(Date.now()).slice(-4)}`;
     const newRecord: StaffPayrollRecord = {
       ...payment,
-      id: `pay-${Date.now()}`,
+      id: `pay-${Date.now()}-${Math.random().toString(36).substring(7)}`,
       salarySlipNumber: slipNumber,
     };
     this.cache.staffPayroll = [newRecord, ...(this.cache.staffPayroll || [])];
     this.addAudit('STAFF_SALARY_PAID', 'StaffPayrollRecord', newRecord.id, `Processed salary of ₹${newRecord.netSalary.toLocaleString('en-IN')} for ${newRecord.staffName} (${newRecord.month})`);
     this.persist();
+
+    fetch(getApiUrl('/api/staff-payroll'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newRecord),
+    }).catch((err) => {
+      console.warn('[StaffPayroll] Failed to persist salary record to server:', err);
+    });
+
     return newRecord;
+  }
+
+  async recordStaffSalaryPaymentAsync(payment: Omit<StaffPayrollRecord, 'id' | 'salarySlipNumber'>): Promise<StaffPayrollRecord> {
+    const record = this.recordStaffSalaryPayment(payment);
+    try {
+      const res = await fetch(getApiUrl('/api/staff-payroll'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(record),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.record) {
+          const idx = (this.cache.staffPayroll || []).findIndex((p) => p.id === record.id);
+          if (idx !== -1) {
+            this.cache.staffPayroll[idx] = data.record;
+            this.persist();
+          }
+          return data.record;
+        }
+      }
+    } catch (err) {
+      console.error('[StaffPayroll] Async salary persist error:', err);
+    }
+    return record;
   }
 
   // Academics (Classes & Sections)
@@ -3367,6 +3742,29 @@ class SchoolApiService {
     sub.classIds = sub.classIds.filter((cid) => cid !== classId);
     this.addAudit('SUBJECT_REMOVED_CLASS', 'Subject', subjectId, `Removed ${sub.name} from class ${classId}`);
     this.persist();
+
+    fetch(getApiUrl(`/api/subjects/${subjectId}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sub),
+    }).catch((err) => {
+      console.warn('[SubjectUpdate] Failed to remove subject from class on server:', err);
+    });
+
+    return sub;
+  }
+
+  async removeSubjectFromClassAsync(subjectId: string, classId: string): Promise<Subject> {
+    const sub = this.removeSubjectFromClass(subjectId, classId);
+    try {
+      await fetch(getApiUrl(`/api/subjects/${subjectId}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sub),
+      });
+    } catch (err) {
+      console.error('[SubjectUpdate] Async remove subject error:', err);
+    }
     return sub;
   }
 
@@ -3483,6 +3881,58 @@ class SchoolApiService {
     }
     this.addAudit('TIMETABLE_CONFIG_UPDATED', 'SchoolSettings', 'timetable', 'Updated timetable working days and period timing configuration');
     this.persist();
+
+    // Persist settings changes (workingDays and schoolTiming) via PUT /api/settings
+    if (updates.workingDays || updates.schoolTiming) {
+      const settingsPayload: Partial<SchoolSettings> = {};
+      if (updates.workingDays) settingsPayload.workingDays = updates.workingDays;
+      if (updates.schoolTiming) settingsPayload.schoolTiming = updates.schoolTiming;
+      fetch(getApiUrl('/api/settings'), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(settingsPayload),
+      }).catch((err) => {
+        console.warn('[TimetableConfig] Failed to update settings on server:', err);
+      });
+    }
+
+    // Persist periods changes via POST /api/timetables/periods
+    if (updates.periods) {
+      fetch(getApiUrl('/api/timetables/periods'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ periods: updates.periods }),
+      }).catch((err) => {
+        console.warn('[TimetableConfig] Failed to update periods on server:', err);
+      });
+    }
+  }
+
+  async updateTimetableConfigAsync(updates: { workingDays?: string[]; periods?: TimetablePeriodConfig[]; schoolTiming?: { startTime: string; endTime: string } }): Promise<void> {
+    this.updateTimetableConfig(updates);
+    const promises: Promise<any>[] = [];
+    if (updates.workingDays || updates.schoolTiming) {
+      const settingsPayload: Partial<SchoolSettings> = {};
+      if (updates.workingDays) settingsPayload.workingDays = updates.workingDays;
+      if (updates.schoolTiming) settingsPayload.schoolTiming = updates.schoolTiming;
+      promises.push(
+        fetch(getApiUrl('/api/settings'), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(settingsPayload),
+        })
+      );
+    }
+    if (updates.periods) {
+      promises.push(
+        fetch(getApiUrl('/api/timetables/periods'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ periods: updates.periods }),
+        })
+      );
+    }
+    await Promise.allSettled(promises);
   }
 
   normalizeDayOfWeek(day: string): string {

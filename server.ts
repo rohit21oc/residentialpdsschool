@@ -44,10 +44,14 @@ import {
   initialFeeConfigurations,
   initialTransportSlabs,
   initialFeeLedgers,
+  initialStaffLeaves,
+  initialStaffPayroll,
 } from './src/data/mockDatabase.ts';
 import {
   AttendanceRecord,
   StaffAttendanceRecord,
+  StaffLeave,
+  StaffPayrollRecord,
   AuditLog,
   Student,
   TeacherStaff,
@@ -149,6 +153,8 @@ let attendance: AttendanceRecord[] = [
   },
 ];
 let staffAttendance = [...initialStaffAttendance];
+let staffLeaves: StaffLeave[] = [...initialStaffLeaves];
+let staffPayroll: StaffPayrollRecord[] = [...initialStaffPayroll];
 let feeStructures = [...initialFeeStructures];
 let feePayments = [...initialFeePayments];
 let feeConfigurations: ClassFeeConfiguration[] = [...initialFeeConfigurations];
@@ -732,7 +738,7 @@ let nextReceiptCounter = 44;
 
 function logAudit(userName: string, role: string, action: string, entity: string, entityId: string, details: string) {
   const newLog: AuditLog = {
-    id: `log-${Date.now()}`,
+    id: `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
     timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
     userName,
     role: role as any,
@@ -743,6 +749,11 @@ function logAudit(userName: string, role: string, action: string, entity: string
     details,
   };
   auditLogs.unshift(newLog);
+  if (auditLogs.length > 500) {
+    auditLogs = auditLogs.slice(0, 500);
+  }
+  persistentStorage.saveAuditLogsToDisk([newLog]);
+  broadcastRealtimeEvent('AUDIT_LOG', 'CREATE', newLog, { description: details });
 }
 
 async function startServer() {
@@ -758,6 +769,18 @@ async function startServer() {
     timetablePeriods = await persistentStorage.loadTimetablePeriods();
     attendance = await persistentStorage.loadAttendance();
     staffAttendance = await persistentStorage.loadStaffAttendance();
+    const loadedLeaves = await persistentStorage.loadStaffLeaves();
+    if (loadedLeaves && loadedLeaves.length > 0) {
+      staffLeaves = loadedLeaves;
+    } else if (staffLeaves.length > 0) {
+      persistentStorage.saveStaffLeavesToDisk(staffLeaves);
+    }
+    const loadedPayroll = await persistentStorage.loadStaffPayroll();
+    if (loadedPayroll && loadedPayroll.length > 0) {
+      staffPayroll = loadedPayroll;
+    } else if (staffPayroll.length > 0) {
+      persistentStorage.saveStaffPayrollToDisk(staffPayroll);
+    }
     feeStructures = await persistentStorage.loadFeeStructures();
     feePayments = await persistentStorage.loadFeePayments();
     feeConfigurations = await persistentStorage.loadFeeConfigurations();
@@ -3451,7 +3474,7 @@ async function startServer() {
   });
 
   // Delete Admin Account
-  app.delete('/api/admin/accounts/:id', (req: Request, res: Response) => {
+  app.delete(['/api/admin/accounts/:id', '/api/admin/admins/:id'], (req: Request, res: Response) => {
     const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
     const { id } = req.params;
 
@@ -3459,7 +3482,7 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'You cannot delete your own account' });
     }
 
-    const targetIndex = adminAccounts.findIndex((a) => a.id === id);
+    const targetIndex = adminAccounts.findIndex((a) => a.id === id || a.username.toLowerCase() === id.toLowerCase());
     if (targetIndex === -1) return res.status(404).json({ success: false, error: 'Admin account not found' });
 
     const target = adminAccounts[targetIndex];
@@ -3467,16 +3490,19 @@ async function startServer() {
       return res.status(403).json({ success: false, error: 'Root administrator account cannot be deleted' });
     }
 
+    const deletedId = target.id;
     adminAccounts.splice(targetIndex, 1);
+    persistentStorage.deleteAdminAccountFromDisk(deletedId);
     persistentStorage.saveAdminAccountsToDisk(adminAccounts);
 
     for (const [token, session] of activeSessions.entries()) {
-      if (session.userId === id) {
+      if (session.userId === deletedId) {
         activeSessions.delete(token);
       }
     }
 
-    logAudit(currentUser.name, currentUser.role as UserRole, 'ADMIN_DELETED', 'AdminAccount', id, `Deleted admin account ${target.username}`);
+    logAudit(currentUser.name, currentUser.role as UserRole, 'ADMIN_DELETED', 'AdminAccount', deletedId, `Deleted admin account ${target.username}`);
+    broadcastRealtimeEvent('ADMIN_ACCOUNT', 'DELETE', { id: deletedId, username: target.username }, { description: `Deleted admin account ${target.username}` });
     res.json({ success: true, message: `Admin account ${target.username} has been deleted` });
   });
 
@@ -4940,6 +4966,186 @@ async function startServer() {
     res.json({ success: true, count: newlyAdded.length, records: newlyAdded });
   });
 
+  // Staff Leaves Management
+  app.get('/api/staff-leaves', (req: Request, res: Response) => {
+    const { staffId, status } = req.query;
+    let result = [...staffLeaves];
+    if (staffId) result = result.filter((l) => l.staffId === staffId);
+    if (status) result = result.filter((l) => l.status === status);
+    res.json(result);
+  });
+
+  app.post('/api/staff-leaves', (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+    const leaveData = req.body;
+    if (!leaveData.staffId || !leaveData.startDate || !leaveData.endDate) {
+      return res.status(400).json({ success: false, error: 'staffId, startDate, and endDate are required' });
+    }
+
+    const st = staff.find((s) => s.id === leaveData.staffId);
+    const newLeave: StaffLeave = {
+      id: leaveData.id || `sl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      staffId: leaveData.staffId,
+      staffName: st ? st.name : (leaveData.staffName || 'Staff Member'),
+      employeeId: st ? st.employeeId : (leaveData.employeeId || 'PDS0000'),
+      leaveType: leaveData.leaveType || 'CASUAL',
+      startDate: leaveData.startDate,
+      endDate: leaveData.endDate,
+      daysCount: Number(leaveData.daysCount) || 1,
+      reason: leaveData.reason || 'Personal',
+      status: leaveData.status || 'PENDING',
+      appliedAt: leaveData.appliedAt || new Date().toISOString().split('T')[0],
+      approvedBy: leaveData.approvedBy,
+      approvedAt: leaveData.approvedAt,
+      remarks: leaveData.remarks,
+    };
+
+    const existingIdx = staffLeaves.findIndex((l) => l.id === newLeave.id);
+    if (existingIdx !== -1) {
+      staffLeaves[existingIdx] = newLeave;
+    } else {
+      staffLeaves.unshift(newLeave);
+    }
+
+    persistentStorage.saveStaffLeavesToDisk(staffLeaves);
+    logAudit(
+      currentUser.name,
+      currentUser.role as UserRole,
+      'STAFF_LEAVE_APPLIED',
+      'StaffLeave',
+      newLeave.id,
+      `${newLeave.staffName} applied for ${newLeave.leaveType} leave (${newLeave.daysCount} days)`
+    );
+    broadcastRealtimeEvent('STAFF_LEAVE', 'CREATE', newLeave, {
+      description: `Leave application by ${newLeave.staffName} (${newLeave.daysCount} days)`,
+    });
+    res.status(201).json({ success: true, leave: newLeave });
+  });
+
+  app.put(['/api/staff-leaves/:id', '/api/staff-leaves/:id/status'], (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+    const { id } = req.params;
+    const { status, approvedBy, remarks } = req.body;
+
+    const leave = staffLeaves.find((l) => l.id === id);
+    if (!leave) {
+      return res.status(404).json({ success: false, error: 'Staff leave record not found' });
+    }
+
+    if (status) leave.status = status;
+    if (approvedBy) leave.approvedBy = approvedBy;
+    else if (!leave.approvedBy && status === 'APPROVED') leave.approvedBy = currentUser.name;
+    leave.approvedAt = new Date().toISOString().split('T')[0];
+    if (remarks !== undefined) leave.remarks = remarks;
+
+    // If approved and currently active, update staff member status if desired
+    if (status === 'APPROVED') {
+      const today = new Date().toISOString().split('T')[0];
+      if (leave.startDate <= today && leave.endDate >= today) {
+        const targetStaff = staff.find((s) => s.id === leave.staffId);
+        if (targetStaff) {
+          targetStaff.status = 'ON_LEAVE';
+          persistentStorage.saveStaffToDisk(staff);
+          broadcastRealtimeEvent('TEACHER', 'UPDATE', targetStaff, { description: `${targetStaff.name} is on leave` });
+        }
+      }
+    }
+
+    persistentStorage.saveStaffLeavesToDisk(staffLeaves);
+    logAudit(
+      currentUser.name,
+      currentUser.role as UserRole,
+      'STAFF_LEAVE_STATUS_UPDATED',
+      'StaffLeave',
+      leave.id,
+      `Leave application for ${leave.staffName} was ${leave.status}`
+    );
+    broadcastRealtimeEvent('STAFF_LEAVE', 'UPDATE', leave, {
+      description: `Leave application for ${leave.staffName} is ${leave.status}`,
+    });
+    res.json({ success: true, leave });
+  });
+
+  // Staff Payroll Management
+  app.get('/api/staff-payroll', (req: Request, res: Response) => {
+    const { staffId, month, year } = req.query;
+    let result = [...staffPayroll];
+    if (staffId) result = result.filter((p) => p.staffId === staffId);
+    if (month) result = result.filter((p) => p.month === month);
+    if (year) result = result.filter((p) => p.year === Number(year));
+    res.json(result);
+  });
+
+  app.post('/api/staff-payroll', (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+    const payData = req.body;
+    if (!payData.staffId || !payData.month) {
+      return res.status(400).json({ success: false, error: 'staffId and month are required' });
+    }
+
+    const st = staff.find((s) => s.id === payData.staffId);
+    const basicSalary = Number(payData.basicSalary) || (st?.salary ? Number(st.salary) : 0);
+    const allowances = payData.allowances || {};
+    const deductions = payData.deductions || {};
+
+    const totalAllowances =
+      payData.totalAllowances !== undefined
+        ? Number(payData.totalAllowances)
+        : Object.values(allowances).reduce((sum: number, val: any) => sum + (Number(val) || 0), 0);
+
+    const totalDeductions =
+      payData.totalDeductions !== undefined
+        ? Number(payData.totalDeductions)
+        : Object.values(deductions).reduce((sum: number, val: any) => sum + (Number(val) || 0), 0);
+
+    const netSalary =
+      payData.netSalary !== undefined
+        ? Number(payData.netSalary)
+        : basicSalary + totalAllowances - totalDeductions;
+
+    const newRecord: StaffPayrollRecord = {
+      id: payData.id || `pay-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      staffId: payData.staffId,
+      staffName: st ? st.name : (payData.staffName || 'Staff Member'),
+      employeeId: st ? st.employeeId : (payData.employeeId || 'PDS0000'),
+      month: payData.month,
+      year: Number(payData.year) || new Date().getFullYear(),
+      basicSalary,
+      allowances,
+      deductions,
+      totalAllowances,
+      totalDeductions,
+      netSalary,
+      paymentStatus: payData.paymentStatus || 'PAID',
+      paymentDate: payData.paymentDate || new Date().toISOString().split('T')[0],
+      paymentMethod: payData.paymentMethod || 'BANK_TRANSFER',
+      transactionReference: payData.transactionReference || `TXN-PDS-${Date.now().toString().slice(-6)}`,
+      salarySlipNumber: payData.salarySlipNumber || `SLIP-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`,
+      remarks: payData.remarks,
+    };
+
+    const existingIdx = staffPayroll.findIndex((p) => p.id === newRecord.id);
+    if (existingIdx !== -1) {
+      staffPayroll[existingIdx] = newRecord;
+    } else {
+      staffPayroll.unshift(newRecord);
+    }
+
+    persistentStorage.saveStaffPayrollToDisk(staffPayroll);
+    logAudit(
+      currentUser.name,
+      currentUser.role as UserRole,
+      'STAFF_SALARY_RECORDED',
+      'StaffPayroll',
+      newRecord.id,
+      `Recorded ${newRecord.paymentStatus} salary ₹${newRecord.netSalary} for ${newRecord.staffName} (${newRecord.month})`
+    );
+    broadcastRealtimeEvent('STAFF_PAYROLL', 'CREATE', newRecord, {
+      description: `Disbursed ₹${newRecord.netSalary} salary to ${newRecord.staffName}`,
+    });
+    res.status(201).json({ success: true, record: newRecord });
+  });
+
   // Fees Management
   app.get('/api/fees/structures', (req: Request, res: Response) => {
     res.json(feeStructures);
@@ -6209,7 +6415,47 @@ async function startServer() {
 
   // Audit Logs
   app.get('/api/audit-logs', (req: Request, res: Response) => {
-    res.json(auditLogs);
+    const { limit, entity, action, search } = req.query;
+    let result = [...auditLogs];
+    if (entity) result = result.filter((l) => l.entity === entity);
+    if (action) result = result.filter((l) => l.action === action);
+    if (search) {
+      const q = String(search).toLowerCase();
+      result = result.filter(
+        (l) =>
+          (l.userName || '').toLowerCase().includes(q) ||
+          (l.action || '').toLowerCase().includes(q) ||
+          (l.entity || '').toLowerCase().includes(q) ||
+          (l.details || '').toLowerCase().includes(q)
+      );
+    }
+    const maxLimit = limit ? Math.min(Number(limit), 1000) : 500;
+    res.json(result.slice(0, maxLimit));
+  });
+
+  app.post('/api/audit-logs', (req: Request, res: Response) => {
+    const logData = req.body;
+    if (!logData || !logData.action || !logData.entity) {
+      return res.status(400).json({ success: false, error: 'action and entity are required' });
+    }
+    const newLog: AuditLog = {
+      id: logData.id || `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      timestamp: logData.timestamp || new Date().toISOString().replace('T', ' ').substring(0, 19),
+      userName: logData.userName || logData.performedByName || 'System User',
+      role: logData.role || 'SUPER_ADMIN',
+      action: logData.action,
+      entity: logData.entity,
+      entityId: logData.entityId || 'general',
+      ipAddress: logData.ipAddress || (req.ip || '127.0.0.1'),
+      details: logData.details || '',
+    };
+    auditLogs.unshift(newLog);
+    if (auditLogs.length > 500) {
+      auditLogs = auditLogs.slice(0, 500);
+    }
+    persistentStorage.saveAuditLogsToDisk([newLog]);
+    broadcastRealtimeEvent('AUDIT_LOG', 'CREATE', newLog, { description: newLog.details });
+    res.status(201).json({ success: true, log: newLog });
   });
 
   // ==========================================

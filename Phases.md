@@ -286,9 +286,11 @@
 * **Status:** ✅ **COMPLETED & OPERATIONAL**
 * **Continuous Hardening Tasks:**
   1. Maintain Render multi-service configuration in `render.yaml`.
-  2. Audit all database mutation routes to verify that audit records are written to `audit_logs`.
-  3. Monitor MongoDB Atlas index coverage for high-throughput queries (`students`, `users`, `fee_ledgers`).
-  4. Maintain in-memory buffer caching on `/api/files/content` to maximize image delivery speed.
-  5. Preserve strict SPA rewrite rules (`/* -> /index.html`) on Render static frontend.
-* **APIs Involved:** `GET /api/audit-logs`, `GET /api/health`, `GET /api/files/storage-status`.
+  2. Authoritative Persistence Architecture: Staff Leaves (`staff_leaves`), Staff Payroll (`staff_payroll`), and Security Audit Logs (`audit_logs`) are fully backed by dedicated MongoDB collections with REST APIs (`/api/staff-leaves`, `/api/staff-payroll`, `/api/audit-logs`), client sync handlers, and optimistic caching.
+  3. Admin account deletion (`DELETE /api/admin/accounts/:id` and `/api/admin/admins/:id`) synchronizes immediately with MongoDB `users` collection.
+  4. Timetable configuration (working days, school timings, periods) and subject assignments persist cleanly to MongoDB without data loss.
+  5. Monitor MongoDB Atlas index coverage for high-throughput queries (`students`, `users`, `fee_ledgers`, `staff_leaves`, `staff_payroll`).
+  6. Maintain in-memory buffer caching on `/api/files/content` to maximize image delivery speed.
+  7. Preserve strict SPA rewrite rules (`/* -> /index.html`) on Render static frontend.
+* **APIs Involved:** `GET/POST /api/audit-logs`, `GET/POST/PUT /api/staff-leaves`, `GET/POST /api/staff-payroll`, `DELETE /api/admin/accounts/:id`, `GET /api/health`, `GET /api/files/storage-status`.
 * **Testing Requirements:** Run `scripts/e2e-verification.ts` and `scripts/verify-mongodb-crud.ts` to ensure 100% test pass rate.

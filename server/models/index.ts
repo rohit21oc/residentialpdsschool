@@ -16,3 +16,5 @@ export * from './StudyMaterial.ts';
 export * from './PublicWebsite.ts';
 export * from './AuditLog.ts';
 export * from './FileMetadata.ts';
+export * from './StaffLeave.ts';
+export * from './StaffPayroll.ts';

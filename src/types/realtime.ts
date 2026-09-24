@@ -24,6 +24,9 @@ export type RealtimeEntityType =
   | 'SETTINGS'
   | 'SESSION'
   | 'AUDIT_LOG'
+  | 'STAFF_LEAVE'
+  | 'STAFF_PAYROLL'
+  | 'ADMIN_ACCOUNT'
   | 'WEBSITE';
 
 export type RealtimeAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'ACTIVATE';

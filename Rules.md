@@ -11,14 +11,14 @@
    - Every modification, enhancement, or bug fix must begin with a thorough inspection of the relevant existing files using `view_file` or `list_dir`. Never write assumptions or code blindly without reading current file implementations.
 
 2. **NEVER Rebuild from Scratch:**
-   - The application is an established, production-grade ERP with 20+ functional modules, 33 Mongoose schemas, and dozens of UI components.
+   - The application is an established, production-grade ERP with 20+ functional modules, 35 Mongoose schemas, and dozens of UI components.
    - Do not rebuild, re-architect, or swap foundational frameworks (e.g., do not replace React with Next.js, do not swap Tailwind with CSS modules, do not replace the custom SPA router with another routing framework unless explicitly instructed).
 
 3. **NEVER Remove Working Modules:**
    - Never deprecate, comment out, or delete any existing module, tab, or modal (Students, Teachers, Academics, Timetable, Attendance, Fees, Exams, Documents, Hostel, Transport, Communication, Reports, Audit Logs, Settings, Website CMS, API Docs) without explicit user instructions.
 
 4. **MongoDB Atlas is the SOLE Production Source of Truth:**
-   - All dynamic records MUST persist in MongoDB Atlas across all 33 collections.
+   - All dynamic records MUST persist in MongoDB Atlas across all 35 collections (including `staff_leaves` and `staff_payroll`).
    - **Development & Preview Fallback:** When running in local development or preview mode without a configured `MONGODB_URI`, the server gracefully falls back to an in-memory storage mode. In production deployments, MongoDB Atlas is mandatory.
    - **Frontend Cache Boundary:** Frontend `localStorage` (key `'pds_school_erp'`) is **strictly an optimistic, read-only, and offline-draft cache** for instantaneous UI responsiveness and offline resilience. It is **NEVER** the backend production source of truth.
    - **NEVER** write backend mutations to JSON files in `/data` or treat `localStorage` as authoritative. The JSON files in `/data` are one-time migration seeds and static fallbacks, NOT a runtime write target.

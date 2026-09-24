@@ -97,16 +97,18 @@ The ERP enforces granular permissions across ten user roles:
   2. *Portal Access Management:* Creating staff portal credentials, resetting passwords, and toggling portal login permission.
   3. *Staff Directory:* Filterable by department (Science, Mathematics, Humanities, Sports, Administration), role, and employment status.
   4. *Faculty Full Profile & ID Card:* Dedicated view of qualifications, allocated subjects, assigned class teacher roles, and one-click printable staff ID card.
-* **Data Entities:** `TeacherStaff` (`server/models/Staff.ts`), `User` (`server/models/User.ts`).
+* **Data Entities:** `TeacherStaff` (`server/models/Staff.ts`), `StaffLeave` (`server/models/StaffLeave.ts`), `StaffPayrollRecord` (`server/models/StaffPayroll.ts`), `User` (`server/models/User.ts`).
 * **Existing APIs:**
   - `GET /api/staff` / `GET /api/teachers`
   - `POST /api/staff` / `POST /api/teachers`
   - `PUT /api/staff/:id` / `PUT /api/teachers/:id`
   - `DELETE /api/staff/:id` / `DELETE /api/teachers/:id`
+  - `GET /api/staff-leaves`, `POST /api/staff-leaves`, `PUT /api/staff-leaves/:id/status`
+  - `GET /api/staff-payroll`, `POST /api/staff-payroll`
   - `PATCH /api/teachers/:id/portal-status`
   - `POST /api/teachers/:id/reset-password`
   - `POST /api/teachers/:id/resend-credentials`
-* **Persistence:** MongoDB Atlas `staff` collection and synchronized with `users` collection.
+* **Persistence:** MongoDB Atlas `staff`, `staff_leaves`, and `staff_payroll` collections, synchronized with `users` collection.
 
 ---
 
@@ -408,4 +410,5 @@ The ERP enforces granular permissions across ten user roles:
   - `GET /api/realtime/events` (SSE stream)
   - `GET /api/realtime/poll`
   - `GET /api/audit-logs`
+  - `POST /api/audit-logs`
 * **Persistence:** MongoDB Atlas `audit_logs` collection.

@@ -175,6 +175,8 @@ The repository maintains strict Mongoose models in `server/models/index.ts`:
 | `TimetablePeriodModel`| `Timetable.ts` | `timetable_periods` | Period timing definitions |
 | `AttendanceModel` | `Attendance.ts` | `attendance` | Daily student attendance logs |
 | `StaffAttendanceModel`| `Attendance.ts` | `staff_attendance` | Daily faculty attendance logs |
+| `StaffLeaveModel` | `StaffLeave.ts` | `staff_leaves` | Staff leave applications and approval workflows |
+| `StaffPayrollModel` | `StaffPayroll.ts` | `staff_payroll` | Staff monthly salary disbursements and slips |
 | `FeeStructureModel` | `Fee.ts` | `fee_structures` | Class-wise fee templates |
 | `ClassFeeConfigModel` | `Fee.ts` | `fee_configurations` | Fee component definitions per grade |
 | `FeePaymentModel` | `Fee.ts` | `fee_payments` | Fee transaction receipts |
