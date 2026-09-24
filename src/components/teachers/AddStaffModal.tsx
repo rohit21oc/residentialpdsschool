@@ -44,6 +44,12 @@ import {
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
+import {
+  STAFF_PORTAL_ROLES,
+  STAFF_ROLE_DESIGNATIONS,
+  PortalStaffRole,
+  getDefaultDesignationForRole,
+} from '../../constants/staffRoles';
 
 interface AddStaffModalProps {
   isOpen: boolean;
@@ -51,24 +57,6 @@ interface AddStaffModalProps {
   onStaffAdded: (newStaff: TeacherStaff) => void;
   currentUserRole?: UserRole;
 }
-
-const DESIGNATION_OPTIONS = [
-  'Principal',
-  'Vice Principal',
-  'PGT Teacher',
-  'TGT Teacher',
-  'PRT Teacher',
-  'Head of Department',
-  'Academic Coordinator',
-  'Librarian',
-  'Lab Assistant',
-  'Administrative Officer',
-  'Accountant / Cashier',
-  'Hostel Warden',
-  'Transport Manager',
-  'HR & Administrative Staff',
-  'Other',
-];
 
 const EMPLOYMENT_TYPES = [
   'Full Time',
@@ -142,7 +130,8 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
   const [emergencyContact, setEmergencyContact] = useState('');
 
   // 2. Professional Information
-  const [designation, setDesignation] = useState('TGT Teacher');
+  const [portalRole, setPortalRole] = useState<PortalStaffRole>('TEACHER');
+  const [designation, setDesignation] = useState<string>('PGT Teacher');
   const [highestQualification, setHighestQualification] = useState('');
   const [dateOfJoining, setDateOfJoining] = useState(
     new Date().toISOString().substring(0, 10)
@@ -175,7 +164,6 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
 
   // 6. Portal Access
   const [enableLogin, setEnableLogin] = useState(true);
-  const [portalRole, setPortalRole] = useState<UserRole>('TEACHER');
   const [initialPassword, setInitialPassword] = useState('Pds@2026');
   const [showPassword, setShowPassword] = useState(false);
   const [accountStatus, setAccountStatus] = useState<'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'LEFT_SCHOOL'>('ACTIVE');
@@ -199,23 +187,11 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
     }
   }, [isOpen]);
 
-  // Sync designation to portal role
-  useEffect(() => {
-    const des = designation.toLowerCase();
-    if (des.includes('principal')) {
-      setPortalRole('PRINCIPAL');
-    } else if (des.includes('accountant') || des.includes('cashier')) {
-      setPortalRole('ACCOUNTANT');
-    } else if (des.includes('hostel') || des.includes('warden')) {
-      setPortalRole('HOSTEL_WARDEN');
-    } else if (des.includes('transport')) {
-      setPortalRole('TRANSPORT_MANAGER');
-    } else if (des.includes('hr') || des.includes('administrative officer')) {
-      setPortalRole('HR_STAFF');
-    } else {
-      setPortalRole('TEACHER');
-    }
-  }, [designation]);
+  const handleRoleChange = (newRole: PortalStaffRole) => {
+    setPortalRole(newRole);
+    const defaultDes = getDefaultDesignationForRole(newRole);
+    setDesignation(defaultDes);
+  };
 
   // Selected class's sections
   const selectedClassObj = academicClasses.find(
@@ -390,7 +366,9 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
         panNumber: panNumber.trim().toUpperCase() || undefined,
         uanNumber: uanNumber.trim() || undefined,
         loginEnabled: enableLogin,
+        portalRole: portalRole,
         systemRole: portalRole,
+        role: portalRole,
         accountStatus: accountStatus,
       };
 
@@ -942,20 +920,41 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
                 </div>
               </div>
 
-              {/* Designation */}
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Designation</label>
-                <select
-                  value={designation}
-                  onChange={(e) => setDesignation(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 focus:outline-hidden font-medium"
-                >
-                  {DESIGNATION_OPTIONS.map((des) => (
-                    <option key={des} value={des}>
-                      {des}
-                    </option>
-                  ))}
-                </select>
+              {/* Portal Role & Designation Selection */}
+              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-blue-50/50 rounded-xl border border-blue-100">
+                <div>
+                  <label className="block font-bold text-xs text-blue-950 mb-1">
+                    Portal Role <span className="text-rose-600">*</span>
+                  </label>
+                  <select
+                    value={portalRole}
+                    onChange={(e) => handleRoleChange(e.target.value as PortalStaffRole)}
+                    className="w-full px-3 py-2 border border-blue-300 rounded-xl bg-white font-bold text-blue-900 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                  >
+                    {STAFF_PORTAL_ROLES.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-xs text-purple-950 mb-1">
+                    Designation <span className="text-rose-600">*</span>
+                  </label>
+                  <select
+                    value={designation}
+                    onChange={(e) => setDesignation(e.target.value)}
+                    className="w-full px-3 py-2 border border-purple-300 rounded-xl bg-white font-bold text-purple-900 text-xs focus:ring-2 focus:ring-purple-600 focus:outline-hidden"
+                  >
+                    {(STAFF_ROLE_DESIGNATIONS[portalRole] || []).map((des) => (
+                      <option key={des} value={des}>
+                        {des}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               {/* Highest Qualification */}
@@ -1438,22 +1437,24 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
             {enableLogin ? (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {/* Portal Role */}
+                  {/* Read-only Portal Role derived from Step 2 */}
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">Portal Role</label>
-                    <select
-                      value={portalRole}
-                      onChange={(e) => setPortalRole(e.target.value as UserRole)}
-                      className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 focus:outline-hidden"
-                    >
-                      <option value="TEACHER">Teacher / Faculty</option>
-                      <option value="PRINCIPAL">Principal</option>
-                      <option value="SCHOOL_ADMIN">School Admin</option>
-                      <option value="ACCOUNTANT">Accountant / Cashier</option>
-                      <option value="HOSTEL_WARDEN">Hostel Warden</option>
-                      <option value="TRANSPORT_MANAGER">Transport Manager</option>
-                      <option value="HR_STAFF">HR & Administrative Staff</option>
-                    </select>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Portal Role <span className="text-slate-400 font-normal">(From Step 2)</span>
+                    </label>
+                    <div className="px-3 py-2 bg-blue-50 border border-blue-200 rounded-xl font-bold text-blue-900 text-xs flex items-center justify-between">
+                      <span>{STAFF_PORTAL_ROLES.find((r) => r.id === portalRole)?.label || portalRole}</span>
+                    </div>
+                  </div>
+
+                  {/* Read-only Designation derived from Step 2 */}
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Designation <span className="text-slate-400 font-normal">(From Step 2)</span>
+                    </label>
+                    <div className="px-3 py-2 bg-purple-50 border border-purple-200 rounded-xl font-bold text-purple-900 text-xs truncate">
+                      {designation}
+                    </div>
                   </div>
 
                   {/* Login ID (Auto Generated Employee ID) */}

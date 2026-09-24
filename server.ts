@@ -3475,7 +3475,8 @@ async function startServer() {
 
   // Delete Admin Account
   app.delete(['/api/admin/accounts/:id', '/api/admin/admins/:id'], (req: Request, res: Response) => {
-    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+    const { user: authUser } = getAuthContext(req);
+    const currentUser = (req as any).currentUser as User || authUser || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
     const { id } = req.params;
 
     if (currentUser.id === id) {
@@ -4454,6 +4455,19 @@ async function startServer() {
     res.json(staff);
   });
 
+  const ALLOWED_STAFF_PORTAL_ROLES = [
+    'SUPER_ADMIN',
+    'SCHOOL_ADMIN',
+    'PRINCIPAL',
+    'TEACHER',
+    'ACCOUNTANT',
+    'HR_STAFF',
+    'HOSTEL_WARDEN',
+    'TRANSPORT_MANAGER',
+    'ACADEMIC_COORDINATOR',
+    'VICE_PRINCIPAL',
+  ];
+
   app.post(['/api/teachers', '/api/staff'], async (req: Request, res: Response) => {
     try {
       // 1. Automatically generate the sequential Employee ID if not provided or empty
@@ -4468,6 +4482,16 @@ async function startServer() {
         }
       }
 
+      // Sanitize Portal Role and Designation: Strictly 10 portal roles, no HEAD_OF_DEPARTMENT
+      let targetRole = (req.body.portalRole || req.body.systemRole || req.body.role || 'TEACHER') as string;
+      if (!ALLOWED_STAFF_PORTAL_ROLES.includes(targetRole)) {
+        targetRole = 'TEACHER';
+      }
+      let targetDesignation = req.body.designation ? String(req.body.designation).trim() : 'PGT Teacher';
+      if (/head of department|\bhod\b/i.test(targetDesignation)) {
+        targetDesignation = 'PGT Teacher';
+      }
+
       // 2. Generate secure temporary password & hash
       const rawInitialPassword = req.body.initialPassword && String(req.body.initialPassword).trim().length >= 6
         ? String(req.body.initialPassword).trim()
@@ -4480,6 +4504,10 @@ async function startServer() {
         ...cleanBody,
         id: req.body.id || `t-${Date.now()}`,
         employeeId,
+        portalRole: targetRole as any,
+        systemRole: targetRole as any,
+        role: targetRole as any,
+        designation: targetDesignation,
         passwordHash,
         status: req.body.status || 'ACTIVE',
         accountStatus: req.body.accountStatus || 'ACTIVE',
@@ -4581,7 +4609,39 @@ async function startServer() {
       res.status(404).json({ error: 'Staff member not found' });
       return;
     }
-    staff[index] = { ...staff[index], ...req.body };
+
+    const currentStaff = staff[index];
+    const { user, session } = getAuthContext(req);
+    const requesterRole = session?.role || user?.role;
+
+    // RBAC: School Admin MUST NOT modify, delete, deactivate or alter permissions of Root SUPER_ADMIN account
+    const isRootSuperAdmin =
+      currentStaff.employeeId === 'PDS0001' ||
+      currentStaff.systemRole === 'SUPER_ADMIN' ||
+      currentStaff.portalRole === 'SUPER_ADMIN' ||
+      currentStaff.email?.toLowerCase() === 'superadmin@pdsschool.edu.in';
+
+    if (isRootSuperAdmin && requesterRole === 'SCHOOL_ADMIN') {
+      res.status(403).json({
+        error: 'Access Denied: School Administrators are strictly prohibited from modifying, deactivating, or altering permissions of the Root Super Administrator account.',
+      });
+      return;
+    }
+
+    // Role & Designation sanitization
+    const payload = { ...req.body };
+    if (payload.portalRole && ALLOWED_STAFF_PORTAL_ROLES.includes(payload.portalRole)) {
+      payload.systemRole = payload.portalRole;
+      payload.role = payload.portalRole;
+    } else if (payload.systemRole && ALLOWED_STAFF_PORTAL_ROLES.includes(payload.systemRole)) {
+      payload.portalRole = payload.systemRole;
+      payload.role = payload.systemRole;
+    }
+    if (payload.designation && /head of department|\bhod\b/i.test(payload.designation)) {
+      payload.designation = 'PGT Teacher';
+    }
+
+    staff[index] = { ...staff[index], ...payload };
     persistentStorage.saveStaffToDisk(staff);
     if (mongoService.isConnected()) {
       await mongoService.updateStaff(id, staff[index]);
@@ -4603,17 +4663,44 @@ async function startServer() {
   app.delete(['/api/teachers/:id', '/api/staff/:id'], async (req: Request, res: Response) => {
     const { id } = req.params;
     const target = staff.find((s) => s.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Staff member not found' });
+      return;
+    }
+
+    const { user, session } = getAuthContext(req);
+    const requesterRole = session?.role || user?.role;
+
+    // RBAC: Root Super Admin cannot be deleted; School Admin cannot delete any Super Admin
+    const isRootSuperAdmin =
+      target.employeeId === 'PDS0001' ||
+      target.systemRole === 'SUPER_ADMIN' ||
+      target.portalRole === 'SUPER_ADMIN' ||
+      target.email?.toLowerCase() === 'superadmin@pdsschool.edu.in';
+
+    if (isRootSuperAdmin) {
+      res.status(403).json({
+        error: 'Security Violation: The Root Super Administrator account cannot be deleted from the single-school ERP.',
+      });
+      return;
+    }
+
+    if (requesterRole === 'SCHOOL_ADMIN' && (target.systemRole === 'SUPER_ADMIN' || target.portalRole === 'SUPER_ADMIN')) {
+      res.status(403).json({
+        error: 'Access Denied: School Administrators are not permitted to delete Super Administrator accounts.',
+      });
+      return;
+    }
+
     staff = staff.filter((s) => s.id !== id);
     persistentStorage.saveStaffToDisk(staff);
     if (mongoService.isConnected()) {
       await mongoService.deleteStaff(id);
       await mongoService.deleteUser(id);
     }
-    if (target) {
-      logAudit('HR Officer', 'HR_STAFF', 'STAFF_DELETE', 'TeacherStaff', id, `Removed staff member ${target.name}`);
-      broadcastRealtimeEvent('TEACHER', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
-      broadcastRealtimeEvent('STAFF', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
-    }
+    logAudit('HR Officer', 'HR_STAFF', 'STAFF_DELETE', 'TeacherStaff', id, `Removed staff member ${target.name}`);
+    broadcastRealtimeEvent('TEACHER', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
+    broadcastRealtimeEvent('STAFF', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
     res.json({ success: true, message: 'Staff member removed' });
   });
 
@@ -4714,6 +4801,35 @@ async function startServer() {
     res.json({ success: true, message: `Subject ${id} deleted` });
   });
 
+  // Dedicated Subject Class Removal Endpoints
+  app.post('/api/subjects/:id/remove-class', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const { classId } = req.body;
+    const sub = subjects.find((s) => s.id === id);
+    if (!sub) return res.status(404).json({ success: false, error: 'Subject not found' });
+    if (!classId) return res.status(400).json({ success: false, error: 'classId is required' });
+
+    if (Array.isArray(sub.classIds)) {
+      sub.classIds = sub.classIds.filter((cid: string) => cid !== classId);
+      persistentStorage.saveSubjectsToDisk(subjects);
+      broadcastRealtimeEvent('SUBJECT', 'UPDATE', sub, { description: `Removed subject ${sub.name} from class ${classId}` });
+    }
+    res.json({ success: true, subject: sub });
+  });
+
+  app.delete('/api/subjects/:id/classes/:classId', (req: Request, res: Response) => {
+    const { id, classId } = req.params;
+    const sub = subjects.find((s) => s.id === id);
+    if (!sub) return res.status(404).json({ success: false, error: 'Subject not found' });
+
+    if (Array.isArray(sub.classIds)) {
+      sub.classIds = sub.classIds.filter((cid: string) => cid !== classId);
+      persistentStorage.saveSubjectsToDisk(subjects);
+      broadcastRealtimeEvent('SUBJECT', 'UPDATE', sub, { description: `Removed subject ${sub.name} from class ${classId}` });
+    }
+    res.json({ success: true, subject: sub });
+  });
+
   // Timetable Periods
   app.get('/api/timetables/periods', (req: Request, res: Response) => {
     res.json(timetablePeriods);
@@ -4727,6 +4843,49 @@ async function startServer() {
       broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { periods: timetablePeriods }, { description: 'Updated timetable period settings' });
     }
     res.json({ success: true, periods: timetablePeriods });
+  });
+
+  // Timetable Configuration (working days, periods, school timings)
+  app.get(['/api/timetables/config', '/api/timetable/config'], (req: Request, res: Response) => {
+    res.json({
+      workingDays: schoolSettings.workingDays && schoolSettings.workingDays.length > 0
+        ? schoolSettings.workingDays
+        : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+      periods: timetablePeriods || [],
+      schoolTiming: schoolSettings.schoolTiming || {
+        startTime: schoolSettings.schoolStartTime || '08:00 AM',
+        endTime: schoolSettings.schoolEndTime || '02:00 PM',
+      },
+    });
+  });
+
+  app.post(['/api/timetables/config', '/api/timetable/config'], (req: Request, res: Response) => {
+    const { workingDays, periods, schoolTiming } = req.body;
+    if (Array.isArray(workingDays)) {
+      schoolSettings.workingDays = workingDays;
+    }
+    if (schoolTiming && typeof schoolTiming === 'object') {
+      schoolSettings.schoolTiming = {
+        startTime: schoolTiming.startTime || schoolSettings.schoolTiming?.startTime || '08:00 AM',
+        endTime: schoolTiming.endTime || schoolSettings.schoolTiming?.endTime || '02:00 PM',
+      };
+      if (schoolTiming.startTime) schoolSettings.schoolStartTime = schoolTiming.startTime;
+      if (schoolTiming.endTime) schoolSettings.schoolEndTime = schoolTiming.endTime;
+    }
+    if (Array.isArray(periods)) {
+      timetablePeriods = periods;
+      persistentStorage.saveTimetablePeriodsToDisk(timetablePeriods);
+    }
+    persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+    broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { workingDays: schoolSettings.workingDays, periods: timetablePeriods, schoolTiming: schoolSettings.schoolTiming }, { description: 'Updated timetable schedule settings' });
+    res.json({
+      success: true,
+      config: {
+        workingDays: schoolSettings.workingDays,
+        periods: timetablePeriods,
+        schoolTiming: schoolSettings.schoolTiming,
+      },
+    });
   });
 
   // Timetable with Conflict Prevention & Full Persistence
@@ -5088,17 +5247,17 @@ async function startServer() {
     const allowances = payData.allowances || {};
     const deductions = payData.deductions || {};
 
-    const totalAllowances =
+    const totalAllowances: number =
       payData.totalAllowances !== undefined
         ? Number(payData.totalAllowances)
-        : Object.values(allowances).reduce((sum: number, val: any) => sum + (Number(val) || 0), 0);
+        : (Object.values(allowances) as any[]).reduce((sum: number, val: any) => sum + (Number(val) || 0), 0);
 
-    const totalDeductions =
+    const totalDeductions: number =
       payData.totalDeductions !== undefined
         ? Number(payData.totalDeductions)
-        : Object.values(deductions).reduce((sum: number, val: any) => sum + (Number(val) || 0), 0);
+        : (Object.values(deductions) as any[]).reduce((sum: number, val: any) => sum + (Number(val) || 0), 0);
 
-    const netSalary =
+    const netSalary: number =
       payData.netSalary !== undefined
         ? Number(payData.netSalary)
         : basicSalary + totalAllowances - totalDeductions;

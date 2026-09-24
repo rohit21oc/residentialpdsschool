@@ -50,6 +50,8 @@ const UserSchema = new Schema(
         'HOSTEL_WARDEN',
         'TRANSPORT_MANAGER',
         'HR_STAFF',
+        'ACADEMIC_COORDINATOR',
+        'VICE_PRINCIPAL',
         'PARENT',
         'STUDENT',
       ],

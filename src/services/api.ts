@@ -1487,8 +1487,9 @@ class SchoolApiService {
       this.addAudit('ADMIN_DELETED', 'AdminAccount', id, `Deleted admin account ${target.username}`);
       this.persist();
 
-      fetch(getApiUrl(`/api/admin/accounts/${id}`), {
+      fetch(getApiUrl(`/api/admin/admins/${id}`), {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       }).catch((err) => {
         console.warn('[AdminDelete] Failed to delete admin on server:', err);
       });
@@ -1509,8 +1510,9 @@ class SchoolApiService {
     this.persist();
 
     try {
-      const res = await fetch(getApiUrl(`/api/admin/accounts/${id}`), {
+      const res = await fetch(getApiUrl(`/api/admin/admins/${id}`), {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       return res.ok;
     } catch (err) {
@@ -3135,7 +3137,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/staff-leaves'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(newLeave),
     }).catch((err) => {
       console.warn('[StaffLeave] Failed to persist leave application to server:', err);
@@ -3149,7 +3151,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl('/api/staff-leaves'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(newLeave),
       });
       if (res.ok) {
@@ -3183,7 +3185,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/staff-leaves/${leaveId}/status`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ status, approvedBy, remarks }),
     }).catch((err) => {
       console.warn('[StaffLeave] Failed to update leave status on server:', err);
@@ -3197,7 +3199,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/staff-leaves/${leaveId}/status`), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ status, approvedBy, remarks }),
       });
       if (res.ok) {
@@ -3238,7 +3240,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/staff-payroll'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(newRecord),
     }).catch((err) => {
       console.warn('[StaffPayroll] Failed to persist salary record to server:', err);
@@ -3252,7 +3254,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl('/api/staff-payroll'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(record),
       });
       if (res.ok) {
@@ -3673,7 +3675,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/subjects'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(sub),
     }).catch(() => {});
 
@@ -3691,7 +3693,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/subjects/${id}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(updated),
     }).catch(() => {});
 
@@ -3709,6 +3711,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/subjects/${id}`), {
       method: 'DELETE',
+      headers: getAuthHeaders(),
     }).catch(() => {});
 
     return true;
@@ -3728,7 +3731,7 @@ class SchoolApiService {
 
       fetch(getApiUrl(`/api/subjects/${subjectId}`), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(sub),
       }).catch(() => {});
     }
@@ -3745,7 +3748,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/subjects/${subjectId}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(sub),
     }).catch((err) => {
       console.warn('[SubjectUpdate] Failed to remove subject from class on server:', err);
@@ -3759,7 +3762,7 @@ class SchoolApiService {
     try {
       await fetch(getApiUrl(`/api/subjects/${subjectId}`), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(sub),
       });
     } catch (err) {
@@ -3882,14 +3885,14 @@ class SchoolApiService {
     this.addAudit('TIMETABLE_CONFIG_UPDATED', 'SchoolSettings', 'timetable', 'Updated timetable working days and period timing configuration');
     this.persist();
 
-    // Persist settings changes (workingDays and schoolTiming) via PUT /api/settings
+    // Persist settings changes (workingDays and schoolTiming) via PUT /api/settings and POST /api/timetables/config
     if (updates.workingDays || updates.schoolTiming) {
       const settingsPayload: Partial<SchoolSettings> = {};
       if (updates.workingDays) settingsPayload.workingDays = updates.workingDays;
       if (updates.schoolTiming) settingsPayload.schoolTiming = updates.schoolTiming;
       fetch(getApiUrl('/api/settings'), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(settingsPayload),
       }).catch((err) => {
         console.warn('[TimetableConfig] Failed to update settings on server:', err);
@@ -3900,12 +3903,19 @@ class SchoolApiService {
     if (updates.periods) {
       fetch(getApiUrl('/api/timetables/periods'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ periods: updates.periods }),
       }).catch((err) => {
         console.warn('[TimetableConfig] Failed to update periods on server:', err);
       });
     }
+
+    // Persist unified timetable configuration via POST /api/timetables/config
+    fetch(getApiUrl('/api/timetables/config'), {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(updates),
+    }).catch(() => {});
   }
 
   async updateTimetableConfigAsync(updates: { workingDays?: string[]; periods?: TimetablePeriodConfig[]; schoolTiming?: { startTime: string; endTime: string } }): Promise<void> {
@@ -3918,7 +3928,7 @@ class SchoolApiService {
       promises.push(
         fetch(getApiUrl('/api/settings'), {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders(),
           body: JSON.stringify(settingsPayload),
         })
       );
@@ -3927,11 +3937,18 @@ class SchoolApiService {
       promises.push(
         fetch(getApiUrl('/api/timetables/periods'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders(),
           body: JSON.stringify({ periods: updates.periods }),
         })
       );
     }
+    promises.push(
+      fetch(getApiUrl('/api/timetables/config'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(updates),
+      })
+    );
     await Promise.allSettled(promises);
   }
 

@@ -5,7 +5,10 @@ import {
   Award,
   BookOpen,
   Briefcase,
+  Building2,
+  Bus,
   Calendar,
+  Check,
   CheckCircle2,
   Copy,
   CreditCard,
@@ -16,6 +19,7 @@ import {
   FileCheck,
   FileText,
   GraduationCap,
+  Home,
   Info,
   KeyRound,
   Loader2,
@@ -23,8 +27,10 @@ import {
   Mail,
   Plus,
   School,
+  Shield,
   ShieldCheck,
   Trash2,
+  Truck,
   Upload,
   User,
   UserCheck,
@@ -34,13 +40,23 @@ import {
 import {
   AcademicClass,
   AttachedDocument,
+  Hostel,
   Subject,
   TeacherStaff,
+  TransportRoute,
+  TransportVehicle,
   UserRole,
 } from '../../types';
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
+import {
+  STAFF_PORTAL_ROLES,
+  STAFF_ROLE_DESIGNATIONS,
+  PortalStaffRole,
+  shouldShowTeachingFields,
+  getDefaultDesignationForRole,
+} from '../../constants/staffRoles';
 
 interface AddStaffPageViewProps {
   onBack: () => void;
@@ -48,29 +64,12 @@ interface AddStaffPageViewProps {
   currentUserRole?: UserRole;
 }
 
-const DESIGNATION_OPTIONS = [
-  'Principal',
-  'Vice Principal',
-  'PGT Teacher',
-  'TGT Teacher',
-  'PRT Teacher',
-  'Head of Department',
-  'Academic Coordinator',
-  'Librarian',
-  'Lab Assistant',
-  'Administrative Officer',
-  'Accountant / Cashier',
-  'Hostel Warden',
-  'Transport Manager',
-  'HR & Administrative Staff',
-  'Other',
-];
-
 const EMPLOYMENT_TYPES = [
   'Full Time',
   'Part Time',
   'Contract',
   'Temporary',
+  'Permanent',
 ];
 
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
@@ -113,11 +112,17 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [resendStatusMessage, setResendStatusMessage] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
 
-  // Dynamic Academics Data
+  // Dynamic School Structure Data
   const [academicClasses, setAcademicClasses] = useState<AcademicClass[]>([]);
   const [academicSubjects, setAcademicSubjects] = useState<Subject[]>([]);
+  const [hostelsList, setHostelsList] = useState<Hostel[]>([]);
+  const [routesList, setRoutesList] = useState<TransportRoute[]>([]);
+  const [vehiclesList, setVehiclesList] = useState<TransportVehicle[]>([]);
 
-  // Form State
+  // ========================================================
+  // FORM STATE
+  // ========================================================
+
   // 1. Personal Information
   const [fullName, setFullName] = useState('');
   const [photo, setPhoto] = useState('');
@@ -135,25 +140,47 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [pincode, setPincode] = useState('843329');
   const [emergencyContact, setEmergencyContact] = useState('');
 
-  // 2. Professional Information
-  const [designation, setDesignation] = useState('TGT Teacher');
+  // 2. Professional Information & Portal Role
+  const [portalRole, setPortalRole] = useState<PortalStaffRole>('TEACHER');
+  const [designation, setDesignation] = useState<string>('PGT Teacher');
   const [highestQualification, setHighestQualification] = useState('');
-  const [dateOfJoining, setDateOfJoining] = useState(
-    new Date().toISOString().substring(0, 10)
-  );
+  const [dateOfJoining, setDateOfJoining] = useState(new Date().toISOString().substring(0, 10));
   const [employmentType, setEmploymentType] = useState('Full Time');
   const [totalExperience, setTotalExperience] = useState('3 Years');
   const [selectedSubjectExpertise, setSelectedSubjectExpertise] = useState<string[]>([]);
   const [classesQualified, setClassesQualified] = useState<string[]>([]);
   const [certifications, setCertifications] = useState('');
+  const [alsoPerformsTeaching, setAlsoPerformsTeaching] = useState(false);
+  const [academicDepartment, setAcademicDepartment] = useState('Academics');
 
-  // 3. School Assignment
+  // Role-specific assignment details
   const [assignedClassId, setAssignedClassId] = useState('');
   const [assignedSection, setAssignedSection] = useState('');
-  const [assignedSubjectName, setAssignedSubjectName] = useState('');
+  const [assignedPrimarySubject, setAssignedPrimarySubject] = useState('');
+  const [additionalSubjects, setAdditionalSubjects] = useState<string[]>([]);
+  const [teachingWorkload, setTeachingWorkload] = useState<number>(24);
   const [isClassTeacher, setIsClassTeacher] = useState(false);
+  const [houseClubResponsibility, setHouseClubResponsibility] = useState('');
 
-  // 4. Payroll
+  // Non-teaching specific fields
+  const [accountingResponsibilities, setAccountingResponsibilities] = useState('');
+  const [hrResponsibilities, setHrResponsibilities] = useState('');
+  const [employeeManagementScope, setEmployeeManagementScope] = useState('');
+  const [payrollHrAccessScope, setPayrollHrAccessScope] = useState('');
+  const [hostelId, setHostelId] = useState('');
+  const [hostelBlock, setHostelBlock] = useState('');
+  const [wardenResponsibility, setWardenResponsibility] = useState('');
+  const [dutyTiming, setDutyTiming] = useState('08:00 AM - 04:00 PM');
+  const [residentialDuty, setResidentialDuty] = useState(false);
+  const [emergencyResponsibility, setEmergencyResponsibility] = useState('');
+  const [transportResponsibility, setTransportResponsibility] = useState('');
+  const [assignedRoutes, setAssignedRoutes] = useState<string[]>([]);
+  const [assignedVehicles, setAssignedVehicles] = useState<string[]>([]);
+  const [operationsResponsibility, setOperationsResponsibility] = useState('');
+  const [academicResponsibilities, setAcademicResponsibilities] = useState('');
+  const [administrativeResponsibilities, setAdministrativeResponsibilities] = useState('');
+
+  // 4. Payroll & Bank Details
   const [monthlySalary, setMonthlySalary] = useState<number>(45000);
   const [bankAccountNo, setBankAccountNo] = useState('');
   const [ifscCode, setIfscCode] = useState('');
@@ -162,50 +189,58 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [panNumber, setPanNumber] = useState('');
   const [uanNumber, setUanNumber] = useState('');
 
-  // 5. Documents
+  // 5. Attached Documents
   const [documents, setDocuments] = useState<AttachedDocument[]>([]);
   const [currentDocType, setCurrentDocType] = useState('AADHAAR');
   const [docCustomTitle, setDocCustomTitle] = useState('');
 
   // 6. Portal Access
   const [enableLogin, setEnableLogin] = useState(true);
-  const [portalRole, setPortalRole] = useState<UserRole>('TEACHER');
   const [initialPassword, setInitialPassword] = useState('Pds@2026');
   const [showPassword, setShowPassword] = useState(false);
   const [accountStatus, setAccountStatus] = useState<'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | 'LEFT_SCHOOL'>('ACTIVE');
 
-  // UI / Validation State
+  // UI state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [formTouched, setFormTouched] = useState(false);
 
-  // Load data on mount
+  // Load initial data
   useEffect(() => {
     const nextId = api.getNextStaffEmployeeId();
     setEmployeeId(nextId);
-    const classes = api.getClasses();
-    const subs = api.getSubjects();
-    setAcademicClasses(classes);
-    setAcademicSubjects(subs);
+    setAcademicClasses(api.getClasses());
+    setAcademicSubjects(api.getSubjects());
+    setHostelsList(api.getHostels());
+    setRoutesList(api.getRoutes());
+    setVehiclesList(api.getVehicles());
   }, []);
 
-  // Sync designation to portal role
-  useEffect(() => {
-    const des = designation.toLowerCase();
-    if (des.includes('principal')) {
-      setPortalRole('PRINCIPAL');
-    } else if (des.includes('accountant') || des.includes('cashier')) {
-      setPortalRole('ACCOUNTANT');
-    } else if (des.includes('hostel') || des.includes('warden')) {
-      setPortalRole('HOSTEL_WARDEN');
-    } else if (des.includes('transport')) {
-      setPortalRole('TRANSPORT_MANAGER');
-    } else if (des.includes('hr') || des.includes('administrative officer')) {
-      setPortalRole('HR_STAFF');
+  // Handle Portal Role Selection Change
+  const handleRoleChange = (newRole: PortalStaffRole) => {
+    setPortalRole(newRole);
+    const defaultDes = getDefaultDesignationForRole(newRole);
+    setDesignation(defaultDes);
+
+    // Set standard default department
+    if (newRole === 'ACCOUNTANT') {
+      setAcademicDepartment('Accounts & Finance');
+    } else if (newRole === 'HR_STAFF') {
+      setAcademicDepartment('Human Resources');
+    } else if (newRole === 'HOSTEL_WARDEN') {
+      setAcademicDepartment('Hostel Administration');
+    } else if (newRole === 'TRANSPORT_MANAGER') {
+      setAcademicDepartment('Transport & Logistics');
+    } else if (newRole === 'SUPER_ADMIN' || newRole === 'SCHOOL_ADMIN') {
+      setAcademicDepartment('Administration');
     } else {
-      setPortalRole('TEACHER');
+      setAcademicDepartment('Academics');
     }
-  }, [designation]);
+
+    // Reset optional teaching toggle for warden / academic coordinator
+    if (newRole !== 'ACADEMIC_COORDINATOR' && newRole !== 'HOSTEL_WARDEN') {
+      setAlsoPerformsTeaching(false);
+    }
+  };
 
   const selectedClassObj = academicClasses.find(
     (c) => c.id === assignedClassId || c.name === assignedClassId
@@ -223,19 +258,33 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   }, [assignedClassId, selectedClassObj]);
 
   const toggleSubjectExpertise = (subName: string) => {
-    if (selectedSubjectExpertise.includes(subName)) {
-      setSelectedSubjectExpertise(selectedSubjectExpertise.filter((s) => s !== subName));
-    } else {
-      setSelectedSubjectExpertise([...selectedSubjectExpertise, subName]);
-    }
+    setSelectedSubjectExpertise((prev) =>
+      prev.includes(subName) ? prev.filter((s) => s !== subName) : [...prev, subName]
+    );
   };
 
   const toggleQualifiedClass = (className: string) => {
-    if (classesQualified.includes(className)) {
-      setClassesQualified(classesQualified.filter((c) => c !== className));
-    } else {
-      setClassesQualified([...classesQualified, className]);
-    }
+    setClassesQualified((prev) =>
+      prev.includes(className) ? prev.filter((c) => c !== className) : [...prev, className]
+    );
+  };
+
+  const toggleAdditionalSubject = (subName: string) => {
+    setAdditionalSubjects((prev) =>
+      prev.includes(subName) ? prev.filter((s) => s !== subName) : [...prev, subName]
+    );
+  };
+
+  const toggleRouteAssignment = (routeId: string) => {
+    setAssignedRoutes((prev) =>
+      prev.includes(routeId) ? prev.filter((r) => r !== routeId) : [...prev, routeId]
+    );
+  };
+
+  const toggleVehicleAssignment = (vehicleId: string) => {
+    setAssignedVehicles((prev) =>
+      prev.includes(vehicleId) ? prev.filter((v) => v !== vehicleId) : [...prev, vehicleId]
+    );
   };
 
   const handleDocumentUploaded = (res: {
@@ -249,84 +298,70 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
     const title = docCustomTitle.trim() || docTypeObj?.label || res.originalFileName;
 
     const newDoc: AttachedDocument = {
-      id: `doc-${Date.now()}`,
+      id: `doc-${Date.now()}-${Math.random().toString(36).substring(7)}`,
       title,
+      documentType: currentDocType as any,
       fileKey: res.fileKey,
       originalFileName: res.originalFileName,
-      contentType: res.contentType,
-      fileSize: res.fileSize,
-      uploadedAt: res.uploadedAt,
+      fileSize: res.fileSize || 0,
+      contentType: res.contentType || 'application/pdf',
+      uploadedAt: res.uploadedAt || new Date().toISOString(),
+      verificationStatus: 'PENDING',
     };
 
-    setDocuments([...documents, newDoc]);
+    setDocuments((prev) => [...prev, newDoc]);
     setDocCustomTitle('');
   };
 
-  const handleRemoveDocument = async (docId: string, fileKey?: string) => {
+  const handleRemoveDocument = async (id: string, fileKey?: string) => {
+    setDocuments((prev) => prev.filter((d) => d.id !== id));
     if (fileKey) {
       try {
         await fileUploadService.deleteFile(fileKey);
-      } catch (err) {
-        console.error('Failed to delete file from storage', err);
+      } catch (e) {
+        console.warn('Could not delete detached file from storage', e);
       }
     }
-    setDocuments(documents.filter((d) => d.id !== docId));
   };
+
+  // Check whether teaching fields are visible
+  const isTeachingVisible = shouldShowTeachingFields(portalRole, alsoPerformsTeaching);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setFormTouched(true);
     setErrorMessage(null);
 
     if (!fullName.trim()) {
-      setErrorMessage('Please provide the Full Name of the faculty/staff member.');
+      setErrorMessage('Full Name is required.');
       return;
     }
-
     if (!mobileNumber.trim()) {
-      setErrorMessage('Please provide a primary Mobile Number.');
+      setErrorMessage('Mobile Number is required.');
       return;
     }
-
     if (!designation.trim()) {
-      setErrorMessage('Please select a Designation.');
+      setErrorMessage('Designation is required.');
       return;
     }
 
     setIsSubmitting(true);
 
     try {
-      let dept: 'ACADEMICS' | 'ADMINISTRATION' | 'ACCOUNTS' | 'SPORTS' | 'HOSTEL' | 'TRANSPORT' = 'ACADEMICS';
-      const desLower = designation.toLowerCase();
-      if (desLower.includes('accountant') || desLower.includes('cashier')) {
-        dept = 'ACCOUNTS';
-      } else if (desLower.includes('hostel') || desLower.includes('warden')) {
-        dept = 'HOSTEL';
-      } else if (desLower.includes('transport')) {
-        dept = 'TRANSPORT';
-      } else if (
-        desLower.includes('administrative') ||
-        desLower.includes('officer') ||
-        desLower.includes('hr')
-      ) {
-        dept = 'ADMINISTRATION';
-      }
-
       const assignedClassesList: string[] = [];
       if (assignedClassId) {
         const clsName = selectedClassObj ? selectedClassObj.name : assignedClassId;
-        const fullClassWithSection = assignedSection
-          ? `${clsName}-${assignedSection}`
-          : clsName;
-        assignedClassesList.push(fullClassWithSection);
+        assignedClassesList.push(assignedSection ? `${clsName}-${assignedSection}` : clsName);
       }
 
       const assignedSubjectsList: string[] = [];
-      if (assignedSubjectName) {
-        assignedSubjectsList.push(assignedSubjectName);
-      }
+      if (assignedPrimarySubject) assignedSubjectsList.push(assignedPrimarySubject);
+      additionalSubjects.forEach((s) => {
+        if (!assignedSubjectsList.includes(s)) assignedSubjectsList.push(s);
+      });
 
-      const staffData: Partial<TeacherStaff> & { name: string; phone: string } = {
+      const selectedHostelObj = hostelsList.find((h) => h.id === hostelId);
+
+      const staffData: Partial<TeacherStaff> & any = {
         name: fullName.trim(),
         employeeId: employeeId || api.getNextStaffEmployeeId(),
         photo: photo || undefined,
@@ -345,24 +380,120 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         state: state.trim() || 'Bihar',
         pincode: pincode.trim() || '843329',
         emergencyContact: emergencyContact.trim() || mobileNumber.trim(),
+
+        // Role & Designation Separation
+        portalRole,
+        systemRole: portalRole,
+        role: portalRole,
         designation,
-        department: dept,
-        qualification: highestQualification.trim() || 'Post Graduate / B.Ed',
+        department: academicDepartment || 'Academics',
+        qualification: highestQualification.trim() || 'Graduate / Professional',
         joiningDate: dateOfJoining,
         employmentType,
         totalExperience,
+        experienceYears: parseInt(totalExperience) || 0,
+        certifications: certifications.trim() || undefined,
+        alsoPerformsTeaching,
+
+        // Academic fields
         subjectExpertise: selectedSubjectExpertise.length > 0 ? selectedSubjectExpertise : undefined,
         specializationSubjects: selectedSubjectExpertise.length > 0 ? selectedSubjectExpertise : undefined,
         classesQualifiedToTeach: classesQualified.length > 0 ? classesQualified.join(', ') : undefined,
-        certifications: certifications.trim() || undefined,
+        qualifiedClasses: classesQualified,
         assignedClasses: assignedClassesList,
         assignedSubjects: assignedSubjectsList,
+        assignedPrimarySubject: assignedPrimarySubject || undefined,
+        additionalSubjects: additionalSubjects.length > 0 ? additionalSubjects : undefined,
+        teachingWorkload: isTeachingVisible ? Number(teachingWorkload) || 0 : undefined,
         classTeacherOf:
           isClassTeacher && assignedClassId
             ? assignedSection
               ? `${selectedClassObj?.name || assignedClassId}-${assignedSection}`
               : selectedClassObj?.name || assignedClassId
             : undefined,
+        houseClubResponsibility: houseClubResponsibility.trim() || undefined,
+        academicResponsibilities: academicResponsibilities.trim() || undefined,
+        administrativeResponsibilities: administrativeResponsibilities.trim() || undefined,
+
+        // Department-specific non-teaching fields
+        accountingResponsibilities: accountingResponsibilities.trim() || undefined,
+        hrResponsibilities: hrResponsibilities.trim() || undefined,
+        employeeManagementScope: employeeManagementScope.trim() || undefined,
+        payrollHrAccessScope: payrollHrAccessScope.trim() || undefined,
+        hostelId: hostelId || undefined,
+        hostelName: selectedHostelObj?.name || undefined,
+        hostelBlock: hostelBlock.trim() || undefined,
+        wardenResponsibility: wardenResponsibility.trim() || undefined,
+        dutyTiming: dutyTiming.trim() || undefined,
+        residentialDuty,
+        emergencyResponsibility: emergencyResponsibility.trim() || undefined,
+        transportResponsibility: transportResponsibility.trim() || undefined,
+        assignedRoutes: assignedRoutes.length > 0 ? assignedRoutes : undefined,
+        assignedVehicles: assignedVehicles.length > 0 ? assignedVehicles : undefined,
+        operationsResponsibility: operationsResponsibility.trim() || undefined,
+
+        // Structured role-specific profiles for clean persistence
+        teachingProfile: isTeachingVisible
+          ? {
+              subjectExpertise: selectedSubjectExpertise,
+              classesQualifiedToTeach: classesQualified,
+              assignedClassId,
+              assignedClassName: selectedClassObj?.name || '',
+              assignedSection,
+              assignedPrimarySubject,
+              additionalSubjects,
+              teachingWorkloadPeriods: Number(teachingWorkload) || 0,
+              academicDepartment,
+              isClassTeacher,
+              houseClubResponsibility,
+            }
+          : undefined,
+        departmentAssignment: {
+          departmentName: academicDepartment,
+          responsibilities: administrativeResponsibilities || academicResponsibilities,
+        },
+        hostelAssignment:
+          portalRole === 'HOSTEL_WARDEN'
+            ? {
+                hostelId,
+                hostelName: selectedHostelObj?.name || '',
+                hostelBlock,
+                wardenResponsibility,
+                shiftTiming: dutyTiming,
+                residentialDuty,
+                emergencyResponsibility,
+              }
+            : undefined,
+        transportAssignment:
+          portalRole === 'TRANSPORT_MANAGER'
+            ? {
+                assignedRouteIds: assignedRoutes,
+                assignedVehicleIds: assignedVehicles,
+                transportResponsibility,
+                dutyTiming,
+                operationsResponsibility,
+              }
+            : undefined,
+        payrollInformation: {
+          monthlyGrossSalary: Number(monthlySalary) || 0,
+          bankAccountNo: bankAccountNo.trim() || undefined,
+          ifscCode: ifscCode.trim() || undefined,
+          bankName: bankName.trim() || undefined,
+          bankBranch: bankBranch.trim() || undefined,
+          panNumber: panNumber.trim().toUpperCase() || undefined,
+          uanNumber: uanNumber.trim() || undefined,
+          accountingResponsibilities: accountingResponsibilities.trim() || undefined,
+        },
+        hrProfile:
+          portalRole === 'HR_STAFF'
+            ? {
+                hrResponsibilities,
+                employeeManagementScope,
+                payrollHrAccessScope,
+              }
+            : undefined,
+
+        // Payroll
         monthlySalary: Number(monthlySalary) || 0,
         salary: {
           basic: Math.round(Number(monthlySalary || 0) * 0.6),
@@ -376,17 +507,17 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         bankBranch: bankBranch.trim() || undefined,
         panNumber: panNumber.trim().toUpperCase() || undefined,
         uanNumber: uanNumber.trim() || undefined,
+
         status: 'ACTIVE',
         loginEnabled: enableLogin,
-        systemRole: portalRole,
-        role: portalRole,
-        accountStatus: accountStatus,
+        initialPassword: initialPassword.trim() || 'Pds@2026',
+        accountStatus,
       };
 
       const result = await api.addStaffAsync(staffData);
       const newStaff = result.staff;
 
-      // Confirm file association in Cloudflare R2
+      // Confirm Cloudflare R2 file associations
       if (photoFileKey) {
         await fileUploadService.confirmFileAssociation(photoFileKey, {
           type: 'STAFF',
@@ -405,9 +536,10 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
 
       setRegistrationSummary(result);
       setIsSubmitting(false);
+      onStaffAdded(newStaff);
     } catch (err: any) {
       console.error('Failed to add staff member:', err);
-      setErrorMessage(err.message || 'An unexpected error occurred while adding staff.');
+      setErrorMessage(err.message || 'An unexpected error occurred while saving staff.');
       setIsSubmitting(false);
     }
   };
@@ -420,7 +552,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
       const res = await api.resendStaffCredentials(registrationSummary.staff.id);
       if (res.success && res.emailDispatched) {
         setResendStatusMessage(
-          `Credentials successfully sent to ${res.email || registrationSummary.email || 'the registered email address'}!`
+          `Credentials successfully sent to ${res.email || registrationSummary.email || 'registered email address'}!`
         );
         setRegistrationSummary((prev) =>
           prev ? { ...prev, emailStatus: 'SENT', message: 'Credentials email sent successfully.' } : null
@@ -443,294 +575,191 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
     setTimeout(() => setCopiedId(false), 2000);
   };
 
+  // Outcome Summary View after successful creation
   if (registrationSummary) {
     const { staff, employeeId: empId, portalUserId, email, emailStatus } = registrationSummary;
 
     return (
       <div className="max-w-3xl mx-auto space-y-6 py-4 pb-16">
-        {/* Navigation Breadcrumb */}
-        <div className="flex items-center justify-between bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="flex items-center gap-3">
+        <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm p-6 sm:p-8 space-y-6">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">Staff Registered Successfully!</h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                The staff profile and single-school ERP portal account have been created.
+              </p>
+            </div>
+          </div>
+
+          {/* Account Credential Box */}
+          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-4">
+            <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+              Single-School ERP Login Credentials
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200">
+                <span className="text-[11px] font-medium text-slate-400 block">Staff Name</span>
+                <span className="text-sm font-bold text-slate-900">{staff.name}</span>
+              </div>
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200">
+                <span className="text-[11px] font-medium text-slate-400 block">Portal Role & Designation</span>
+                <span className="text-sm font-bold text-blue-700">
+                  {staff.systemRole || staff.portalRole} • {staff.designation}
+                </span>
+              </div>
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200 flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] font-medium text-slate-400 block">Portal User ID / Employee ID</span>
+                  <span className="text-sm font-mono font-bold text-purple-700">{portalUserId || empId}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(portalUserId || empId)}
+                  className="p-1.5 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                  title="Copy User ID"
+                >
+                  {copiedId ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                </button>
+              </div>
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200">
+                <span className="text-[11px] font-medium text-slate-400 block">Initial Temporary Password</span>
+                <span className="text-sm font-mono font-bold text-slate-800">{initialPassword}</span>
+              </div>
+            </div>
+
+            {/* Email Dispatch Status */}
+            <div className="pt-2 border-t border-slate-200">
+              {emailStatus === 'SENT' && (
+                <div className="flex items-center justify-between text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 p-3 rounded-xl">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>Login credentials emailed to <strong>{email}</strong></span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleResendCredentials}
+                    disabled={isResending}
+                    className="text-emerald-800 font-semibold underline text-xs disabled:opacity-50"
+                  >
+                    {isResending ? 'Sending...' : 'Resend Email'}
+                  </button>
+                </div>
+              )}
+
+              {emailStatus === 'SKIPPED_NO_EMAIL' && (
+                <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 p-3 rounded-xl">
+                  <Info className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>No email address provided. Please provide credentials to the employee manually.</span>
+                </div>
+              )}
+
+              {emailStatus === 'FAILED' && (
+                <div className="flex items-center justify-between text-xs text-rose-700 bg-rose-50 border border-rose-200 p-3 rounded-xl">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>Email delivery failed for <strong>{email}</strong></span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleResendCredentials}
+                    disabled={isResending}
+                    className="text-rose-800 font-semibold underline text-xs disabled:opacity-50"
+                  >
+                    {isResending ? 'Retrying...' : 'Retry Email'}
+                  </button>
+                </div>
+              )}
+
+              {resendStatusMessage && (
+                <p className="mt-2 text-xs font-medium text-slate-600 bg-slate-100 p-2.5 rounded-lg">
+                  {resendStatusMessage}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 transition-colors"
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors flex items-center justify-center gap-2"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Return to Directory</span>
+              <span>Back to Staff Directory</span>
             </button>
-            <div className="h-4 w-px bg-slate-200" />
-            <span className="text-xs text-slate-500 font-medium">Faculty & Staff Registration</span>
-          </div>
-          <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 font-bold px-3 py-1 rounded-full flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Profile Saved</span>
-          </div>
-        </div>
 
-        {/* Hero Card */}
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-          {/* Header Banner */}
-          <div className="bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 p-6 sm:p-8 text-white relative">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
-                  <CheckCircle2 className="w-8 h-8" />
-                </div>
-                <div>
-                  <span className="text-[11px] font-bold tracking-wider uppercase text-blue-300 block">
-                    Residential PDS Public School, Sheohar
-                  </span>
-                  <h2 className="text-2xl font-black tracking-tight text-white">
-                    Registration Completed
-                  </h2>
-                  <p className="text-xs text-slate-300 mt-0.5 font-medium">
-                    {staff.name} has been successfully registered in faculty & staff records.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Status Message Alert */}
-          <div className="p-6 sm:p-8 space-y-6">
-            {emailStatus === 'SENT' && (
-              <div className="p-4 rounded-2xl bg-emerald-50/90 border border-emerald-200 text-emerald-950 flex items-start gap-3 shadow-2xs">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                <div className="text-xs leading-relaxed font-semibold">
-                  Staff registered successfully. Employee ID:{' '}
-                  <strong className="font-mono text-emerald-900 font-black">{empId}</strong>.
-                  Login credentials have been sent to the registered email address.
-                </div>
-              </div>
-            )}
-
-            {emailStatus === 'SKIPPED_NO_EMAIL' && (
-              <div className="p-4 rounded-2xl bg-amber-50/90 border border-amber-200 text-amber-950 flex items-start gap-3 shadow-2xs">
-                <Info className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                <div className="text-xs leading-relaxed font-semibold">
-                  Staff registered successfully. Employee ID:{' '}
-                  <strong className="font-mono text-amber-900 font-black">{empId}</strong>.
-                  No email was provided, so login credentials were not sent by email.
-                </div>
-              </div>
-            )}
-
-            {emailStatus === 'FAILED' && (
-              <div className="p-4 rounded-2xl bg-rose-50/90 border border-rose-200 text-rose-950 flex items-start gap-3 shadow-2xs">
-                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-                <div className="text-xs leading-relaxed font-semibold">
-                  Staff registered successfully, but the credential email could not be sent. Please retry sending the credentials from the staff profile.
-                </div>
-              </div>
-            )}
-
-            {/* Resend Status Banner if triggered */}
-            {resendStatusMessage && (
-              <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-semibold flex items-center gap-2">
-                <Info className="w-4 h-4 text-blue-600 shrink-0" />
-                <span>{resendStatusMessage}</span>
-              </div>
-            )}
-
-            {/* Key Information Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Employee ID
-                </span>
-                <div className="flex items-center justify-between">
-                  <span className="text-lg font-mono font-black text-slate-900 tracking-wide">
-                    {empId}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(empId)}
-                    className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 transition-colors text-xs flex items-center gap-1 font-semibold"
-                    title="Copy Employee ID"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>{copiedId ? 'Copied!' : 'Copy'}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Portal User ID
-                </span>
-                <span className="text-lg font-mono font-black text-blue-950 tracking-wide block">
-                  {portalUserId}
-                </span>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Email Address
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <Mail className="w-4 h-4 text-slate-400 shrink-0" />
-                  <span className="text-xs font-bold text-slate-900 truncate">
-                    {email || <span className="text-slate-400 italic font-normal">Not Provided</span>}
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Credential Email Status
-                </span>
-                <div>
-                  {emailStatus === 'SENT' && (
-                    <span className="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full text-xs font-bold border border-emerald-200">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Sent ✓</span>
-                    </span>
-                  )}
-                  {emailStatus === 'SKIPPED_NO_EMAIL' && (
-                    <span className="inline-flex items-center gap-1 text-slate-600 bg-slate-100 px-2.5 py-1 rounded-full text-xs font-bold border border-slate-200">
-                      <span>Not Sent (No email)</span>
-                    </span>
-                  )}
-                  {emailStatus === 'FAILED' && (
-                    <span className="inline-flex items-center gap-1 text-rose-700 bg-rose-50 px-2.5 py-1 rounded-full text-xs font-bold border border-rose-200">
-                      <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
-                      <span>Failed to Send ⚠</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Staff Details Card */}
-            <div className="p-4 rounded-2xl bg-slate-50/50 border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-              <div className="space-y-0.5">
-                <div className="font-bold text-slate-900 text-sm">{staff.name}</div>
-                <div className="text-slate-500 font-medium">
-                  {staff.designation} • {staff.department} Department • {staff.systemRole || 'TEACHER'}
-                </div>
-              </div>
-              <div className="text-slate-600 font-medium">
-                Phone: <strong className="text-slate-900">{staff.phone}</strong>
-              </div>
-            </div>
-
-            {/* Actions Toolbar */}
-            <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={onBack}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors inline-flex items-center justify-center gap-2"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Return to Staff Directory</span>
-              </button>
-
-              <div className="w-full sm:w-auto flex flex-col sm:flex-row items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleResendCredentials}
-                  disabled={isResending}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-bold transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-50"
-                  title="Resend welcome email with login credentials"
-                >
-                  {isResending ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-indigo-700" />
-                  ) : (
-                    <Mail className="w-4 h-4 text-indigo-700" />
-                  )}
-                  <span>Resend Credentials</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onStaffAdded(staff)}
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold transition-colors shadow-xs inline-flex items-center justify-center gap-2"
-                >
-                  <span>View Staff Profile</span>
-                  <ExternalLink className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setRegistrationSummary(null);
+                setFullName('');
+                setEmailAddress('');
+                setMobileNumber('');
+                setEmployeeId(api.getNextStaffEmployeeId());
+              }}
+              className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold transition-colors flex items-center justify-center gap-2 shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Register Another Staff</span>
+            </button>
           </div>
         </div>
       </div>
     );
   }
 
+  const currentRoleMeta = STAFF_PORTAL_ROLES.find((r) => r.id === portalRole);
+  const designationList = STAFF_ROLE_DESIGNATIONS[portalRole] || [];
+
   return (
-    <div className="space-y-6 pb-16">
-      {/* Top Header & Breadcrumbs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+    <div className="max-w-5xl mx-auto space-y-6 py-2 pb-16">
+      {/* Header Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 transition-colors shadow-2xs"
+            className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
+            title="Back to Directory"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Directory</span>
+            <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="h-4 w-px bg-slate-200 hidden sm:block" />
-          <div className="text-xs text-slate-500">
-            <span>Faculty & Staff Directory</span> / <strong className="text-slate-900">Add New Member</strong>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900">Faculty & Staff Registration</h1>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                Single-School ERP
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Residential PDS Public School Sheohar • Complete employee profile and access provisioning
+            </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onBack}
-            className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={isSubmitting}
-            className="px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-xs flex items-center gap-2"
-          >
-            {isSubmitting ? (
-              <span>Registering...</span>
-            ) : (
-              <>
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Save Faculty Record</span>
-              </>
-            )}
-          </button>
+          <span className="text-xs text-slate-500">Auto Employee ID:</span>
+          <span className="px-3 py-1 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 font-mono font-bold text-xs">
+            {employeeId || 'PDS...'}
+          </span>
         </div>
       </div>
 
-      {/* Main Page Title Banner */}
-      <div className="p-6 sm:p-7 rounded-3xl bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white shadow-md border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <span className="text-xs font-bold tracking-wider uppercase text-blue-400">Institutional Faculty Registry</span>
-          <h1 className="text-2xl sm:text-3xl font-black mt-1">Register Faculty & Staff Member</h1>
-          <p className="text-xs text-slate-300 mt-1 max-w-2xl">
-            Register new teaching and administrative staff into Patel Memorial Inter College, Sheohar. Complete with employee ID assignment, official photo, documents, and portal login credentials.
-          </p>
-        </div>
-        <div className="p-4 rounded-2xl bg-white/10 border border-white/20 backdrop-blur-md text-right shrink-0">
-          <span className="text-[11px] text-blue-200 block">Generated Employee ID</span>
-          <span className="font-mono text-xl font-bold text-amber-300">{employeeId || 'PDS0001'}</span>
-        </div>
-      </div>
-
-      {/* Error Message Alert */}
+      {/* Error Alert */}
       {errorMessage && (
-        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-3">
+        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-3 text-xs text-rose-800">
           <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
           <div>
-            <strong className="block font-bold">Registration Incomplete:</strong>
+            <span className="font-bold block">Validation Alert</span>
             <span>{errorMessage}</span>
           </div>
         </div>
       )}
 
-      {/* Form Content */}
-      <form onSubmit={handleSubmit} className="space-y-8">
+      <form onSubmit={handleSubmit} className="space-y-6">
         {/* ======================================================== */}
         {/* SECTION 1: PERSONAL INFORMATION */}
         {/* ======================================================== */}
@@ -741,245 +770,65 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-slate-900">Personal Information</h2>
-              <p className="text-[11px] text-slate-500">Legal identification and residential contact details</p>
+              <p className="text-[11px] text-slate-500">Employee legal identity, contact, and residential parameters</p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Photo Upload */}
-            <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <User className="w-4 h-4 text-blue-600" />
-                <span>Faculty Photo *</span>
-              </span>
-              <p className="text-[11px] text-slate-500">
-                Upload official passport-size photograph for identity card and records.
-              </p>
-              <FileUploadComponent
-                uploadType="teacher-photo"
-                currentValue={photo}
-                currentFileKey={photoFileKey}
-                onUploadComplete={(res) => {
-                  setPhoto(res.fileKey);
-                  setPhotoFileKey(res.fileKey);
-                }}
-              />
-            </div>
-
-            {/* Core Personal Details */}
-            <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Full Name <span className="text-rose-600">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Rajesh Kumar Sharma"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Father's / Mother's Name
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Rameshwar Sharma"
-                  value={fatherOrMotherName}
-                  onChange={(e) => setFatherOrMotherName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Date of Birth
-                </label>
-                <input
-                  type="date"
-                  value={dob}
-                  onChange={(e) => setDob(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Gender
-                </label>
-                <select
-                  value={gender}
-                  onChange={(e) => setGender(e.target.value as any)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
-                >
-                  <option value="MALE">Male</option>
-                  <option value="FEMALE">Female</option>
-                  <option value="OTHER">Other</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Blood Group
-                </label>
-                <select
-                  value={bloodGroup}
-                  onChange={(e) => setBloodGroup(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
-                >
-                  {BLOOD_GROUPS.map((bg) => (
-                    <option key={bg} value={bg}>
-                      {bg}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Primary Mobile Number <span className="text-rose-600">*</span>
-                </label>
-                <input
-                  type="tel"
-                  required
-                  placeholder="e.g. 9876543210"
-                  value={mobileNumber}
-                  onChange={(e) => setMobileNumber(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  placeholder="e.g. rajesh@pateldps.edu.in"
-                  value={emailAddress}
-                  onChange={(e) => setEmailAddress(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Alternate Mobile Number
-                </label>
-                <input
-                  type="tel"
-                  placeholder="e.g. 9123456780"
-                  value={alternateMobile}
-                  onChange={(e) => setAlternateMobile(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Emergency Contact
-                </label>
-                <input
-                  type="tel"
-                  placeholder="e.g. 9876543210"
-                  value={emergencyContact}
-                  onChange={(e) => setEmergencyContact(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Address Fields */}
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-2 border-t border-slate-100">
-            <div className="sm:col-span-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="sm:col-span-2">
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Residential Address
+                Full Name <span className="text-rose-600">*</span>
               </label>
               <input
                 type="text"
-                placeholder="House No, Ward, Street or Campus Quarter..."
-                value={residentialAddress}
-                onChange={(e) => setResidentialAddress(e.target.value)}
+                required
+                placeholder="e.g. Ramesh Kumar Jha"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">City</label>
-              <input
-                type="text"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">State</label>
-              <input
-                type="text"
-                value={state}
-                onChange={(e) => setState(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs"
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 mb-1">PIN Code</label>
-              <input
-                type="text"
-                value={pincode}
-                onChange={(e) => setPincode(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* ======================================================== */}
-        {/* SECTION 2: PROFESSIONAL INFORMATION */}
-        {/* ======================================================== */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
-          <div className="border-b border-slate-100 pb-3 flex items-center gap-3">
-            <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-bold text-xs">
-              2
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">Professional Information</h2>
-              <p className="text-[11px] text-slate-500">Academic credentials, designation, and subject expertise</p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Employee ID <span className="text-blue-600">(Auto-Generated)</span>
-              </label>
-              <input
-                type="text"
-                readOnly
-                value={employeeId}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 font-mono font-bold text-blue-900 text-xs cursor-not-allowed"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Designation <span className="text-rose-600">*</span>
+                Gender <span className="text-rose-600">*</span>
               </label>
               <select
-                value={designation}
-                onChange={(e) => setDesignation(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-medium"
+                value={gender}
+                onChange={(e) => setGender(e.target.value as any)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
               >
-                {DESIGNATION_OPTIONS.map((des) => (
-                  <option key={des} value={des}>
-                    {des}
+                <option value="MALE">Male</option>
+                <option value="FEMALE">Female</option>
+                <option value="OTHER">Other</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Date of Birth <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="date"
+                required
+                value={dob}
+                onChange={(e) => setDob(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Blood Group
+              </label>
+              <select
+                value={bloodGroup}
+                onChange={(e) => setBloodGroup(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              >
+                {BLOOD_GROUPS.map((bg) => (
+                  <option key={bg} value={bg}>
+                    {bg}
                   </option>
                 ))}
               </select>
@@ -987,7 +836,218 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Employment Type
+                Father / Mother Name
+              </label>
+              <input
+                type="text"
+                placeholder="Parent or Guardian"
+                value={fatherOrMotherName}
+                onChange={(e) => setFatherOrMotherName(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Primary Mobile Number <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="tel"
+                required
+                placeholder="10-digit mobile"
+                value={mobileNumber}
+                onChange={(e) => setMobileNumber(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Email Address <span className="text-slate-400 font-normal">(For portal credentials delivery)</span>
+              </label>
+              <input
+                type="email"
+                placeholder="staff@pdspublicschool.edu.in"
+                value={emailAddress}
+                onChange={(e) => setEmailAddress(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Alternate Mobile / Emergency Contact
+              </label>
+              <input
+                type="tel"
+                placeholder="Secondary phone"
+                value={alternateMobile}
+                onChange={(e) => setAlternateMobile(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Residential Address
+              </label>
+              <input
+                type="text"
+                placeholder="Street address, colony, landmark"
+                value={residentialAddress}
+                onChange={(e) => setResidentialAddress(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">City</label>
+                <input
+                  type="text"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">State</label>
+                <input
+                  type="text"
+                  value={state}
+                  onChange={(e) => setState(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">PIN Code</label>
+                <input
+                  type="text"
+                  value={pincode}
+                  onChange={(e) => setPincode(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Cloudflare R2 Staff Photo Upload */}
+          <div className="pt-3 border-t border-slate-100">
+            <label className="block text-xs font-bold text-slate-700 mb-2">
+              Staff Photograph <span className="text-slate-400 font-normal">(Cloudflare R2 Direct Upload)</span>
+            </label>
+            <div className="flex flex-col sm:flex-row items-center gap-4">
+              {photo ? (
+                <div className="relative w-20 h-20 rounded-2xl overflow-hidden border-2 border-blue-200 bg-slate-100 shrink-0">
+                  <img src={photo} alt="Preview" className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhoto('');
+                      setPhotoFileKey('');
+                    }}
+                    className="absolute top-1 right-1 p-1 bg-rose-600 text-white rounded-lg shadow-xs"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ) : (
+                <div className="w-20 h-20 rounded-2xl bg-slate-100 border-2 border-dashed border-slate-200 flex flex-col items-center justify-center text-slate-400 shrink-0">
+                  <User className="w-7 h-7" />
+                  <span className="text-[9px] font-semibold mt-1">No Photo</span>
+                </div>
+              )}
+              <div className="flex-1 w-full">
+                <FileUploadComponent
+                  category="STAFF_PHOTO"
+                  label="Upload Staff Passport Photo (JPG/PNG)"
+                  acceptedFileTypes="image/jpeg,image/png,image/webp"
+                  maxSizeMB={5}
+                  onUploadComplete={(res) => {
+                    setPhoto(res.url);
+                    setPhotoFileKey(res.fileKey);
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ======================================================== */}
+        {/* SECTION 2: PROFESSIONAL INFORMATION (ROLE & DESIGNATION) */}
+        {/* ======================================================== */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+          <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-bold text-xs">
+                2
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Professional Information & Portal Role</h2>
+                <p className="text-[11px] text-slate-500">
+                  Strict separation: Portal Role determines ERP permissions; Designation defines job title
+                </p>
+              </div>
+            </div>
+            {currentRoleMeta && (
+              <span className={`px-3 py-1 rounded-xl text-xs font-bold border ${currentRoleMeta.badgeColor}`}>
+                {currentRoleMeta.label}
+              </span>
+            )}
+          </div>
+
+          {/* Primary Portal Role and Designation Selection */}
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
+                <Shield className="w-3.5 h-3.5 text-blue-700" />
+                <span>Portal Role (System Access & Permissions)</span>
+                <span className="text-rose-600">*</span>
+              </label>
+              <select
+                value={portalRole}
+                onChange={(e) => handleRoleChange(e.target.value as PortalStaffRole)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-blue-300 bg-white font-bold text-blue-900 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              >
+                {STAFF_PORTAL_ROLES.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+              {currentRoleMeta && (
+                <p className="text-[11px] text-slate-500 mt-1">{currentRoleMeta.description}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
+                <Briefcase className="w-3.5 h-3.5 text-purple-700" />
+                <span>Designation (Employee Job Position)</span>
+                <span className="text-rose-600">*</span>
+              </label>
+              <select
+                value={designation}
+                onChange={(e) => setDesignation(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-purple-300 bg-white font-bold text-purple-900 text-xs focus:ring-2 focus:ring-purple-600 focus:outline-hidden"
+              >
+                {designationList.map((des) => (
+                  <option key={des} value={des}>
+                    {des}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Dynamic options based on {currentRoleMeta?.label || 'Portal Role'}
+              </p>
+            </div>
+          </div>
+
+          {/* Standard Professional Parameters */}
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Employment Type <span className="text-rose-600">*</span>
               </label>
               <select
                 value={employmentType}
@@ -1004,11 +1064,11 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Highest Academic Qualification
+                Highest Academic Qualification <span className="text-rose-600">*</span>
               </label>
               <input
                 type="text"
-                placeholder="e.g. M.Sc (Physics), B.Ed, CTET"
+                placeholder="e.g. M.Sc (Physics), B.Ed / MBA"
                 value={highestQualification}
                 onChange={(e) => setHighestQualification(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
@@ -1017,10 +1077,11 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Date of Joining
+                Date of Joining <span className="text-rose-600">*</span>
               </label>
               <input
                 type="date"
+                required
                 value={dateOfJoining}
                 onChange={(e) => setDateOfJoining(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
@@ -1029,11 +1090,11 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Total Teaching Experience
+                Total Experience
               </label>
               <input
                 type="text"
-                placeholder="e.g. 5 Years in CBSE Institutions"
+                placeholder="e.g. 5 Years"
                 value={totalExperience}
                 onChange={(e) => setTotalExperience(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
@@ -1041,65 +1102,122 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             </div>
           </div>
 
-          {/* Subject Expertise Multi-select */}
-          <div className="space-y-2 pt-2 border-t border-slate-100">
-            <label className="block text-xs font-bold text-slate-700">
-              Subject Expertise <span className="text-[11px] text-slate-400 font-normal">(Select subjects teacher is certified to teach)</span>
-            </label>
-            <div className="flex flex-wrap gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl min-h-[48px]">
-              {academicSubjects.length === 0 ? (
-                <span className="text-xs text-slate-400">Loading academic subjects...</span>
-              ) : (
-                academicSubjects.map((sub) => {
-                  const isSelected = selectedSubjectExpertise.includes(sub.name);
-                  return (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => toggleSubjectExpertise(sub.name)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                        isSelected
-                          ? 'bg-blue-700 text-white shadow-xs'
-                          : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      {sub.name}
-                    </button>
-                  );
-                })
-              )}
+          {/* Department */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Department / Wing
+              </label>
+              <input
+                type="text"
+                value={academicDepartment}
+                onChange={(e) => setAcademicDepartment(e.target.value)}
+                placeholder="e.g. Science, Mathematics, Administration"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Certifications / Additional Credentials
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. CTET Qualified, CBSE Master Trainer"
+                value={certifications}
+                onChange={(e) => setCertifications(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              />
             </div>
           </div>
 
-          {/* Classes Qualified to Teach */}
-          <div className="space-y-2 pt-2 border-t border-slate-100">
-            <label className="block text-xs font-bold text-slate-700">
-              Classes Qualified to Teach
-            </label>
-            <div className="flex flex-wrap gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl min-h-[48px]">
-              {academicClasses.map((cls) => {
-                const isSelected = classesQualified.includes(cls.name);
-                return (
-                  <button
-                    key={cls.id}
-                    type="button"
-                    onClick={() => toggleQualifiedClass(cls.name)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                      isSelected
-                        ? 'bg-purple-700 text-white shadow-xs'
-                        : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    {cls.name}
-                  </button>
-                );
-              })}
+          {/* Dynamic "Also performs teaching duties" for ACADEMIC_COORDINATOR and HOSTEL_WARDEN */}
+          {(portalRole === 'ACADEMIC_COORDINATOR' || portalRole === 'HOSTEL_WARDEN') && (
+            <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold text-indigo-950 block">
+                  Also performs teaching duties
+                </span>
+                <span className="text-[11px] text-indigo-800">
+                  Enable this to unlock subject expertise, class allocation, and timetable workload for this employee.
+                </span>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alsoPerformsTeaching}
+                  onChange={(e) => setAlsoPerformsTeaching(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+              </label>
             </div>
-          </div>
+          )}
+
+          {/* Dynamic Subject & Class Qualifications for Teaching-capable roles */}
+          {isTeachingVisible && (
+            <>
+              {/* Subject Expertise Multi-select */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <label className="block text-xs font-bold text-slate-700">
+                  Subject Expertise <span className="text-[11px] text-slate-400 font-normal">(Select subjects from school academic curriculum)</span>
+                </label>
+                <div className="flex flex-wrap gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl min-h-[48px]">
+                  {academicSubjects.length === 0 ? (
+                    <span className="text-xs text-slate-400">Loading academic subjects...</span>
+                  ) : (
+                    academicSubjects.map((sub) => {
+                      const isSelected = selectedSubjectExpertise.includes(sub.name);
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => toggleSubjectExpertise(sub.name)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                            isSelected
+                              ? 'bg-blue-700 text-white shadow-xs'
+                              : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          {sub.name}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              {/* Classes Qualified to Teach */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <label className="block text-xs font-bold text-slate-700">
+                  Classes Qualified to Teach <span className="text-[11px] text-slate-400 font-normal">(CBSE levels permitted)</span>
+                </label>
+                <div className="flex flex-wrap gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl min-h-[48px]">
+                  {academicClasses.map((cls) => {
+                    const isSelected = classesQualified.includes(cls.name);
+                    return (
+                      <button
+                        key={cls.id}
+                        type="button"
+                        onClick={() => toggleQualifiedClass(cls.name)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                          isSelected
+                            ? 'bg-purple-700 text-white shadow-xs'
+                            : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        {cls.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {/* ======================================================== */}
-        {/* SECTION 3: SCHOOL ASSIGNMENT */}
+        {/* SECTION 3: ROLE-SPECIFIC ASSIGNMENT */}
         {/* ======================================================== */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
           <div className="border-b border-slate-100 pb-3 flex items-center gap-3">
@@ -1107,183 +1225,564 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               3
             </div>
             <div>
-              <h2 className="text-sm font-bold text-slate-900">Academic & Classroom Assignment</h2>
-              <p className="text-[11px] text-slate-500">Initial class teaching allocations and subject load</p>
+              <h2 className="text-sm font-bold text-slate-900">
+                {isTeachingVisible
+                  ? 'Academic & Classroom Assignment'
+                  : 'Department & Work Assignment'}
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                {isTeachingVisible
+                  ? 'Initial classroom allocation, primary subject, and teaching workload'
+                  : 'Operational responsibilities, fleet/dormitory allocation, and administrative scope'}
+              </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Assigned Class
-              </label>
-              <select
-                value={assignedClassId}
-                onChange={(e) => setAssignedClassId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white"
-              >
-                <option value="">-- No Initial Class --</option>
-                {academicClasses.map((cls) => (
-                  <option key={cls.id} value={cls.id}>
-                    {cls.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* If teaching capable: Show Academic Classroom & Teaching fields */}
+          {isTeachingVisible && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Assigned Class
+                  </label>
+                  <select
+                    value={assignedClassId}
+                    onChange={(e) => setAssignedClassId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                  >
+                    <option value="">-- No Initial Class --</option>
+                    {academicClasses.map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Assigned Section
-              </label>
-              <select
-                value={assignedSection}
-                onChange={(e) => setAssignedSection(e.target.value)}
-                disabled={!assignedClassId}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white disabled:bg-slate-100"
-              >
-                {availableSections.map((sec) => (
-                  <option key={sec} value={sec}>
-                    Section {sec}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Assigned Section
+                  </label>
+                  <select
+                    value={assignedSection}
+                    onChange={(e) => setAssignedSection(e.target.value)}
+                    disabled={!assignedClassId}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white disabled:bg-slate-100 focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                  >
+                    {availableSections.map((sec) => (
+                      <option key={sec} value={sec}>
+                        Section {sec}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Assigned Primary Subject
-              </label>
-              <select
-                value={assignedSubjectName}
-                onChange={(e) => setAssignedSubjectName(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white"
-              >
-                <option value="">-- Select Subject --</option>
-                {academicSubjects.map((sub) => (
-                  <option key={sub.id} value={sub.name}>
-                    {sub.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Assigned Primary Subject
+                  </label>
+                  <select
+                    value={assignedPrimarySubject}
+                    onChange={(e) => setAssignedPrimarySubject(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                  >
+                    <option value="">-- Select Primary Subject --</option>
+                    {academicSubjects.map((sub) => (
+                      <option key={sub.id} value={sub.name}>
+                        {sub.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
 
-          {/* Class Teacher Responsibility Toggle */}
-          <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200 flex items-center justify-between">
-            <div>
-              <span className="font-bold text-blue-950 text-xs block">
-                Assign as Designated Class Teacher
-              </span>
-              <span className="text-[11px] text-blue-700">
-                Grant daily student attendance, section diary, and report card verification permissions.
-              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Teaching Workload (Periods Per Week)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={teachingWorkload}
+                    onChange={(e) => setTeachingWorkload(Number(e.target.value) || 0)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    House / Club Responsibility
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Tagore House Master, Eco Club In-charge"
+                    value={houseClubResponsibility}
+                    onChange={(e) => setHouseClubResponsibility(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              {/* Additional Subjects Pill Selection */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Additional Subjects Handled
+                </label>
+                <div className="flex flex-wrap gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+                  {academicSubjects.map((sub) => {
+                    const isSelected = additionalSubjects.includes(sub.name);
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => toggleAdditionalSubject(sub.name)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                          isSelected
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        {sub.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Class Teacher Toggle */}
+              <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200 flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-emerald-950 block">Assign as Class Teacher</span>
+                  <span className="text-[11px] text-emerald-800">
+                    Designates this teacher as primary guardian of the assigned class section.
+                  </span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isClassTeacher}
+                    onChange={(e) => setIsClassTeacher(e.target.checked)}
+                    disabled={!assignedClassId}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+              </div>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isClassTeacher}
-                onChange={(e) => setIsClassTeacher(e.target.checked)}
-                disabled={!assignedClassId}
-                className="sr-only peer"
-              />
-              <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-            </label>
-          </div>
+          )}
+
+          {/* ACCOUNTANT specific assignment */}
+          {portalRole === 'ACCOUNTANT' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-3">
+                <div className="flex items-center gap-2">
+                  <DollarSign className="w-4 h-4 text-emerald-700" />
+                  <span className="text-xs font-bold text-emerald-950">Accounting & Finance Responsibilities</span>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Assigned Financial Responsibilities
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder="e.g. Student fee collection, fee receipt generation, day-book balancing, salary disbursement, vendor ledger reconciliation"
+                    value={accountingResponsibilities}
+                    onChange={(e) => setAccountingResponsibilities(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* HR_STAFF specific assignment */}
+          {portalRole === 'HR_STAFF' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-cyan-50/60 border border-cyan-200 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-cyan-700" />
+                  <span className="text-xs font-bold text-cyan-950">Human Resources & Staff Oversight</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Employee Management Scope
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Teaching and Non-Teaching Staff"
+                      value={employeeManagementScope}
+                      onChange={(e) => setEmployeeManagementScope(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-cyan-600 focus:outline-hidden"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Payroll & HR Access Scope
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Attendance & Leave verification, Monthly Muster Roll"
+                      value={payrollHrAccessScope}
+                      onChange={(e) => setPayrollHrAccessScope(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-cyan-600 focus:outline-hidden"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    HR Responsibilities Description
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Staff onboarding, document verification, biometric attendance sync, leaves management"
+                    value={hrResponsibilities}
+                    onChange={(e) => setHrResponsibilities(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-cyan-600 focus:outline-hidden"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* HOSTEL_WARDEN specific assignment */}
+          {portalRole === 'HOSTEL_WARDEN' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-teal-50/60 border border-teal-200 space-y-4">
+                <div className="flex items-center gap-2">
+                  <Home className="w-4 h-4 text-teal-700" />
+                  <span className="text-xs font-bold text-teal-950">Hostel & Dormitory Assignment</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Hostel Assignment (From Hostel Module)
+                    </label>
+                    <select
+                      value={hostelId}
+                      onChange={(e) => setHostelId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-teal-600 focus:outline-hidden"
+                    >
+                      <option value="">-- Select Hostel --</option>
+                      {hostelsList.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.name} ({h.type} Hostel)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Hostel Block / Wing
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Block A, First Floor"
+                      value={hostelBlock}
+                      onChange={(e) => setHostelBlock(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-teal-600 focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Shift / Duty Timing
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Night Shift 07:00 PM - 07:00 AM"
+                      value={dutyTiming}
+                      onChange={(e) => setDutyTiming(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-teal-600 focus:outline-hidden"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Warden Responsibility
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Student roll call, night security, discipline"
+                      value={wardenResponsibility}
+                      onChange={(e) => setWardenResponsibility(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Emergency Responsibility
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Medical emergency contact & hostel hospital escort"
+                      value={emergencyResponsibility}
+                      onChange={(e) => setEmergencyResponsibility(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <input
+                    type="checkbox"
+                    id="residentialDuty"
+                    checked={residentialDuty}
+                    onChange={(e) => setResidentialDuty(e.target.checked)}
+                    className="w-4 h-4 rounded-sm border-slate-300 text-teal-600 focus:ring-teal-500"
+                  />
+                  <label htmlFor="residentialDuty" className="text-xs font-semibold text-slate-800">
+                    Residential Duty (Resides on-campus in warden quarters)
+                  </label>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TRANSPORT_MANAGER specific assignment */}
+          {portalRole === 'TRANSPORT_MANAGER' && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-yellow-50/60 border border-yellow-200 space-y-4">
+                <div className="flex items-center gap-2">
+                  <Bus className="w-4 h-4 text-yellow-800" />
+                  <span className="text-xs font-bold text-yellow-950">Transport & Fleet Management</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Transport Operations Responsibility
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Bus route scheduling, driver attendance, fuel logs"
+                      value={transportResponsibility}
+                      onChange={(e) => setTransportResponsibility(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Duty Timing
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 06:00 AM - 09:30 AM & 01:30 PM - 05:00 PM"
+                      value={dutyTiming}
+                      onChange={(e) => setDutyTiming(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Route Selection */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Assigned Bus Routes (From Transport Module)
+                  </label>
+                  <div className="flex flex-wrap gap-2 p-3 bg-white border border-slate-200 rounded-xl">
+                    {routesList.length === 0 ? (
+                      <span className="text-xs text-slate-400">No active transport routes configured</span>
+                    ) : (
+                      routesList.map((r) => {
+                        const isSelected = assignedRoutes.includes(r.id);
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => toggleRouteAssignment(r.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                              isSelected
+                                ? 'bg-yellow-600 text-white'
+                                : 'bg-slate-50 text-slate-700 border border-slate-200 hover:border-slate-300'
+                            }`}
+                          >
+                            {r.routeName} ({r.vehicleRegNumber || 'Fleet'})
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Fleet / Vehicles Selection */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Assigned Vehicles
+                  </label>
+                  <div className="flex flex-wrap gap-2 p-3 bg-white border border-slate-200 rounded-xl">
+                    {vehiclesList.length === 0 ? (
+                      <span className="text-xs text-slate-400">No vehicles registered in fleet</span>
+                    ) : (
+                      vehiclesList.map((v) => {
+                        const isSelected = assignedVehicles.includes(v.id);
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => toggleVehicleAssignment(v.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                              isSelected
+                                ? 'bg-amber-700 text-white'
+                                : 'bg-slate-50 text-slate-700 border border-slate-200 hover:border-slate-300'
+                            }`}
+                          >
+                            {v.registrationNumber} ({v.vehicleType})
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ADMIN roles (SCHOOL_ADMIN & SUPER_ADMIN) specific assignment */}
+          {(portalRole === 'SCHOOL_ADMIN' || portalRole === 'SUPER_ADMIN') && (
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-purple-50/60 border border-purple-200 space-y-3">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-purple-700" />
+                  <span className="text-xs font-bold text-purple-950">Administrative Authority & Scope</span>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Institutional Responsibilities
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder="General school governance, academic scheduling, departmental coordination, staff monitoring"
+                    value={administrativeResponsibilities}
+                    onChange={(e) => setAdministrativeResponsibilities(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* ======================================================== */}
         {/* SECTION 4: PAYROLL & BANK DETAILS */}
         {/* ======================================================== */}
-        {isPayrollAuthorized && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
-            <div className="border-b border-slate-100 pb-3 flex items-center gap-3">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
+          <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
+            <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold text-xs">
                 4
               </div>
               <div>
                 <h2 className="text-sm font-bold text-slate-900">Payroll & Bank Details</h2>
-                <p className="text-[11px] text-slate-500">Compensation package and direct deposit banking configuration</p>
+                <p className="text-[11px] text-slate-500">Monthly gross salary, bank parameters, and statutory identifiers</p>
               </div>
             </div>
+            {!isPayrollAuthorized && (
+              <span className="text-[11px] text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                Managed by Accounts/HR
+              </span>
+            )}
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Monthly Gross Salary (₹)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={monthlySalary}
-                  onChange={(e) => setMonthlySalary(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono font-bold text-slate-900"
-                />
-              </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Monthly Gross Salary (₹) <span className="text-rose-600">*</span>
+              </label>
+              <input
+                type="number"
+                disabled={!isPayrollAuthorized}
+                min={0}
+                step={500}
+                value={monthlySalary}
+                onChange={(e) => setMonthlySalary(Number(e.target.value) || 0)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-600 focus:outline-hidden disabled:bg-slate-100"
+              />
+            </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Bank Account Number
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 501004819201"
-                  value={bankAccountNo}
-                  onChange={(e) => setBankAccountNo(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Bank Account Number
+              </label>
+              <input
+                type="text"
+                disabled={!isPayrollAuthorized}
+                placeholder="e.g. 5010023456789"
+                value={bankAccountNo}
+                onChange={(e) => setBankAccountNo(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono disabled:bg-slate-100"
+              />
+            </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  IFSC Code
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. SBIN0001234"
-                  value={ifscCode}
-                  onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                IFSC Code
+              </label>
+              <input
+                type="text"
+                disabled={!isPayrollAuthorized}
+                placeholder="e.g. SBIN0001234"
+                value={ifscCode}
+                onChange={(e) => setIfscCode(e.target.value.toUpperCase())}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono uppercase disabled:bg-slate-100"
+              />
+            </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Bank Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. State Bank of India"
-                  value={bankName}
-                  onChange={(e) => setBankName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Bank Name
+              </label>
+              <input
+                type="text"
+                disabled={!isPayrollAuthorized}
+                placeholder="e.g. State Bank of India"
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs disabled:bg-slate-100"
+              />
+            </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Branch Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Sheohar Main Branch"
-                  value={bankBranch}
-                  onChange={(e) => setBankBranch(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Branch Name
+              </label>
+              <input
+                type="text"
+                disabled={!isPayrollAuthorized}
+                placeholder="e.g. Sheohar Main Branch"
+                value={bankBranch}
+                onChange={(e) => setBankBranch(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs disabled:bg-slate-100"
+              />
+            </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">PAN Number</label>
-                <input
-                  type="text"
-                  placeholder="e.g. ABCDE1234F"
-                  value={panNumber}
-                  onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                PAN Card Number
+              </label>
+              <input
+                type="text"
+                disabled={!isPayrollAuthorized}
+                placeholder="e.g. ABCDE1234F"
+                value={panNumber}
+                onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono uppercase disabled:bg-slate-100"
+              />
             </div>
           </div>
-        )}
+        </div>
 
         {/* ======================================================== */}
-        {/* SECTION 5: DOCUMENTS */}
+        {/* SECTION 5: DOCUMENTS & CERTIFICATES */}
         {/* ======================================================== */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
           <div className="border-b border-slate-100 pb-3 flex items-center gap-3">
@@ -1292,18 +1791,23 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-slate-900">Documents & Certificates</h2>
-              <p className="text-[11px] text-slate-500">Official educational certificates, identification proofs, and joining letters</p>
+              <p className="text-[11px] text-slate-500">
+                Employee verification documents uploaded directly to Cloudflare R2
+              </p>
             </div>
           </div>
 
-          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
+          {/* Document Upload Control */}
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Document Type</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Document Type
+                </label>
                 <select
                   value={currentDocType}
                   onChange={(e) => setCurrentDocType(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white"
                 >
                   {DOCUMENT_TYPES.map((dt) => (
                     <option key={dt.id} value={dt.id}>
@@ -1312,44 +1816,55 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
                   ))}
                 </select>
               </div>
+
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Custom Title (Optional)</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Custom Title / Note (Optional)
+                </label>
                 <input
                   type="text"
-                  placeholder="e.g. B.Ed Degree Certificate (2022)"
+                  placeholder="e.g. B.Ed Degree Certificate - Patna Univ"
                   value={docCustomTitle}
                   onChange={(e) => setDocCustomTitle(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs"
                 />
               </div>
             </div>
 
             <FileUploadComponent
-              uploadType="teacher-document"
+              category="STAFF_DOCUMENT"
+              label="Select Document (PDF, PNG, JPG - max 10MB)"
+              acceptedFileTypes="application/pdf,image/jpeg,image/png"
+              maxSizeMB={10}
               onUploadComplete={handleDocumentUploaded}
             />
           </div>
 
+          {/* Uploaded Documents List */}
           {documents.length > 0 && (
-            <div className="space-y-2 pt-2">
-              <span className="text-xs font-bold text-slate-800">Attached Certificates ({documents.length})</span>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <span className="text-xs font-bold text-slate-700 block">
+                Attached Documents ({documents.length})
+              </span>
+              <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden bg-white">
                 {documents.map((doc) => (
-                  <div
-                    key={doc.id}
-                    className="p-3 bg-white border border-slate-200 rounded-xl flex items-center justify-between gap-2 text-xs shadow-2xs"
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <FileCheck className="w-4 h-4 text-blue-600 shrink-0" />
-                      <div className="min-w-0">
-                        <span className="font-bold text-slate-900 block truncate">{doc.title}</span>
-                        <span className="text-[10px] text-slate-500 truncate block">{doc.originalFileName}</span>
+                  <div key={doc.id} className="p-3 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <span className="font-bold text-slate-900 block">{doc.title}</span>
+                        <span className="text-[10px] text-slate-400">
+                          {doc.fileName} • {doc.type} • {Math.round((doc.fileSize || 0) / 1024)} KB
+                        </span>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleRemoveDocument(doc.id, doc.fileKey)}
                       className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg shrink-0"
+                      title="Delete document"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -1361,7 +1876,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         </div>
 
         {/* ======================================================== */}
-        {/* SECTION 6: ERP PORTAL ACCESS & CREDENTIALS */}
+        {/* SECTION 6: ERP PORTAL ACCESS & LOGIN CREDENTIALS */}
         {/* ======================================================== */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 sm:p-8 space-y-6">
           <div className="border-b border-slate-100 pb-3 flex items-center gap-3">
@@ -1370,7 +1885,9 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-slate-900">ERP Portal Access & Login Credentials</h2>
-              <p className="text-[11px] text-slate-500">Account creation for single school management system</p>
+              <p className="text-[11px] text-slate-500">
+                Single-school portal access strictly derived from Step 2 configuration
+              </p>
             </div>
           </div>
 
@@ -1379,7 +1896,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               <div>
                 <span className="font-bold text-purple-950 text-xs block">Enable Portal Account</span>
                 <span className="text-[11px] text-purple-800">
-                  Allow staff member to sign in to attendance, timetable, and classroom portals.
+                  Allow employee to authenticate into their assigned single-school ERP portal module.
                 </span>
               </div>
               <label className="relative inline-flex items-center cursor-pointer">
@@ -1394,7 +1911,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             </div>
 
             {enableLogin && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-purple-200">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-3 border-t border-purple-200">
                 <div>
                   <span className="block text-xs font-bold text-slate-700 mb-1">Portal User ID</span>
                   <div className="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white font-mono font-bold text-purple-900 text-xs">
@@ -1402,20 +1919,25 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
                   </div>
                 </div>
 
+                {/* Read-only Portal Role derived from Step 2 */}
                 <div>
-                  <span className="block text-xs font-bold text-slate-700 mb-1">Assigned Portal Role</span>
-                  <select
-                    value={portalRole}
-                    onChange={(e) => setPortalRole(e.target.value as any)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white font-medium"
-                  >
-                    <option value="TEACHER">TEACHER</option>
-                    <option value="PRINCIPAL">PRINCIPAL</option>
-                    <option value="ACCOUNTANT">ACCOUNTANT</option>
-                    <option value="HOSTEL_WARDEN">HOSTEL_WARDEN</option>
-                    <option value="TRANSPORT_MANAGER">TRANSPORT_MANAGER</option>
-                    <option value="HR_STAFF">HR_STAFF</option>
-                  </select>
+                  <span className="block text-xs font-bold text-slate-700 mb-1">
+                    Portal Role <span className="text-slate-400 font-normal">(From Step 2)</span>
+                  </span>
+                  <div className="px-3.5 py-2.5 rounded-xl border border-blue-200 bg-blue-50 font-bold text-blue-900 text-xs flex items-center justify-between">
+                    <span>{currentRoleMeta?.label || portalRole}</span>
+                    <ShieldCheck className="w-4 h-4 text-blue-600" />
+                  </div>
+                </div>
+
+                {/* Read-only Designation derived from Step 2 */}
+                <div>
+                  <span className="block text-xs font-bold text-slate-700 mb-1">
+                    Designation <span className="text-slate-400 font-normal">(From Step 2)</span>
+                  </span>
+                  <div className="px-3.5 py-2.5 rounded-xl border border-purple-200 bg-purple-50 font-bold text-purple-900 text-xs truncate">
+                    {designation}
+                  </div>
                 </div>
 
                 <div>
@@ -1425,7 +1947,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
                       type={showPassword ? 'text' : 'password'}
                       value={initialPassword}
                       onChange={(e) => setInitialPassword(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono pr-10"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono pr-10 bg-white"
                     />
                     <button
                       type="button"
@@ -1457,7 +1979,10 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             className="w-full sm:w-auto px-7 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-md flex items-center justify-center gap-2"
           >
             {isSubmitting ? (
-              <span>Saving Staff Record...</span>
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Saving Staff Record...</span>
+              </>
             ) : (
               <>
                 <CheckCircle2 className="w-4 h-4" />

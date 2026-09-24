@@ -340,7 +340,17 @@ class PersistentStorageManager {
 
   public async loadStaff(): Promise<TeacherStaff[]> {
     const docs = await StaffModel.find().lean();
-    return docs.map((d) => this.cleanDoc<TeacherStaff>(d));
+    return docs.map((d) => {
+      const item = this.cleanDoc<TeacherStaff>(d);
+      // Safe migration: map legacy HEAD_OF_DEPARTMENT designations to supported designation
+      if (item.designation && /head of department|\bhod\b/i.test(item.designation)) {
+        item.designation = 'PGT Teacher';
+      }
+      if (!item.portalRole && item.systemRole) {
+        item.portalRole = item.systemRole;
+      }
+      return item;
+    });
   }
 
   public async saveStaff(staffList: TeacherStaff[]): Promise<void> {
@@ -457,13 +467,21 @@ class PersistentStorageManager {
 
   public async loadTimetablePeriods(): Promise<TimetablePeriodConfig[]> {
     const docs = await TimetablePeriodModel.find().sort({ periodNumber: 1 }).lean();
-    return docs.map((d) => this.cleanDoc<TimetablePeriodConfig>(d));
+    return docs.map((d) => {
+      const clean = this.cleanDoc<TimetablePeriodConfig>(d);
+      return {
+        ...clean,
+        name: clean.name || (clean as any).label || `Period ${clean.periodNumber}`,
+      };
+    });
   }
 
   public async saveTimetablePeriods(periods: TimetablePeriodConfig[]): Promise<void> {
     if (!Array.isArray(periods) || periods.length === 0) return;
     const ops = periods.map((p) => {
       const { _id, ...clean } = p as any;
+      if (!clean.label && clean.name) clean.label = clean.name;
+      if (!clean.name && clean.label) clean.name = clean.label;
       return {
         updateOne: {
           filter: { periodNumber: clean.periodNumber },

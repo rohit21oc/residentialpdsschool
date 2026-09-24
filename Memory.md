@@ -41,10 +41,10 @@
    - Gmail SMTP service on port 587 with STARTTLS and IPv4 DNS prioritization.
 
 3. **Database Architecture:**
-   - MongoDB Atlas holds 33 collections mapped by strict Mongoose models in `server/models/`.
+   - MongoDB Atlas holds 35 collections mapped by strict Mongoose models in `server/models/`.
    - MongoDB Atlas is the single production source of truth. For local development and preview environments where `MONGODB_URI` is not configured, the backend provides a non-crashing in-memory fallback (`IN_MEMORY_FALLBACK`).
    - Frontend `localStorage` (key `'pds_school_erp'`) functions exclusively as an optimistic visual and offline-draft cache; it is NEVER the backend production source of truth.
-   - Collections (33 total): `school_settings`, `users`, `students`, `staff`, `classes`, `subjects`, `timetable`, `timetable_periods`, `attendance`, `staff_attendance`, `fee_structures`, `fee_configurations`, `fee_payments`, `fee_ledgers`, `transport_slabs`, `vehicles`, `routes`, `hostels`, `hostel_rooms`, `exams`, `exam_marks`, `homework`, `notices`, `study_materials`, `facilities`, `gallery`, `hero_slides`, `leadership`, `website_events`, `admission_enquiries`, `website_content`, `audit_logs`, `file_metadata`.
+   - Collections (35 total): `school_settings`, `users`, `students`, `staff`, `classes`, `subjects`, `timetable`, `timetable_periods`, `attendance`, `staff_attendance`, `staff_leaves`, `staff_payroll`, `fee_structures`, `fee_configurations`, `fee_payments`, `fee_ledgers`, `transport_slabs`, `vehicles`, `routes`, `hostels`, `hostel_rooms`, `exams`, `exam_marks`, `homework`, `notices`, `study_materials`, `facilities`, `gallery`, `hero_slides`, `leadership`, `website_events`, `admission_enquiries`, `website_content`, `audit_logs`, `file_metadata`.
 
 ---
 

@@ -1306,14 +1306,25 @@ export const PeriodConfigModal: React.FC<PeriodConfigModalProps> = ({
     setPeriods(filtered);
   };
 
-  const handleSave = () => {
-    api.updateTimetableConfig({
-      workingDays,
-      periods,
-      schoolTiming: { startTime, endTime },
-    });
-    onSaved();
-    onClose();
+  const [isSaving, setIsSaving] = useState(false);
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      await api.updateTimetableConfigAsync({
+        workingDays,
+        periods,
+        schoolTiming: { startTime, endTime },
+      });
+      onSaved();
+      onClose();
+    } catch (err) {
+      console.error('[PeriodConfigModal] Failed to save timetable configuration:', err);
+      onSaved();
+      onClose();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -1456,9 +1467,10 @@ export const PeriodConfigModal: React.FC<PeriodConfigModalProps> = ({
             <button
               type="button"
               onClick={handleSave}
-              className="px-4 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
+              disabled={isSaving}
+              className="px-4 py-2 bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-xs transition-colors"
             >
-              Save Schedule Configuration
+              {isSaving ? 'Saving...' : 'Save Schedule Configuration'}
             </button>
           </div>
         </div>

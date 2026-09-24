@@ -34,10 +34,12 @@ TimetableSlotSchema.index({ classId: 1, section: 1, day: 1, period: 1 });
 const TimetablePeriodSchema = new Schema(
   {
     periodNumber: { type: Number, required: true, unique: true, index: true },
-    label: { type: String, required: true },
+    name: { type: String },
+    label: { type: String },
     startTime: { type: String, required: true },
     endTime: { type: String, required: true },
     isBreak: { type: Boolean, default: false },
+    breakType: { type: String },
     breakLabel: { type: String },
   },
   {

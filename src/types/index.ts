@@ -2,11 +2,13 @@ export type UserRole =
   | 'SUPER_ADMIN'
   | 'SCHOOL_ADMIN'
   | 'PRINCIPAL'
-  | 'ACCOUNTANT'
   | 'TEACHER'
+  | 'ACCOUNTANT'
+  | 'HR_STAFF'
   | 'HOSTEL_WARDEN'
   | 'TRANSPORT_MANAGER'
-  | 'HR_STAFF'
+  | 'ACADEMIC_COORDINATOR'
+  | 'VICE_PRINCIPAL'
   | 'PARENT'
   | 'STUDENT';
 
@@ -423,6 +425,91 @@ export interface TeacherStaff {
   bankBranch?: string;
   panNumber?: string;
   uanNumber?: string;
+  // Role and Designation
+  portalRole?: UserRole;
+  alsoPerformsTeaching?: boolean;
+  assignedPrimarySubject?: string;
+  additionalSubjects?: string[];
+  teachingWorkload?: number;
+  academicDepartment?: string;
+  houseClubResponsibility?: string;
+  academicResponsibilities?: string;
+  administrativeResponsibilities?: string;
+  accountingResponsibilities?: string;
+  hrResponsibilities?: string;
+  employeeManagementScope?: string;
+  payrollHrAccessScope?: string;
+  hostelId?: string;
+  hostelName?: string;
+  hostelBlock?: string;
+  wardenResponsibility?: string;
+  dutyTiming?: string;
+  residentialDuty?: boolean;
+  emergencyResponsibility?: string;
+  transportResponsibility?: string;
+  assignedRoutes?: string[];
+  assignedVehicles?: string[];
+  operationsResponsibility?: string;
+
+  // Structured role-specific profiles for clean persistence
+  teachingProfile?: {
+    subjectExpertise?: string[];
+    classesQualifiedToTeach?: string[];
+    assignedClassId?: string;
+    assignedClassName?: string;
+    assignedSection?: string;
+    assignedPrimarySubject?: string;
+    additionalSubjects?: string[];
+    teachingWorkloadPeriods?: number;
+    academicDepartment?: string;
+    isClassTeacher?: boolean;
+    houseClubResponsibility?: string;
+  };
+  departmentAssignment?: {
+    departmentName?: string;
+    responsibilities?: string;
+    administrativeScope?: string;
+  };
+  hostelAssignment?: {
+    hostelId?: string;
+    hostelName?: string;
+    hostelBlock?: string;
+    wardenResponsibility?: string;
+    shiftTiming?: string;
+    residentialDuty?: boolean;
+    emergencyResponsibility?: string;
+  };
+  transportAssignment?: {
+    assignedRouteIds?: string[];
+    assignedVehicleIds?: string[];
+    transportResponsibility?: string;
+    dutyTiming?: string;
+    operationsResponsibility?: string;
+  };
+  payrollInformation?: {
+    monthlyGrossSalary?: number;
+    bankAccountNo?: string;
+    ifscCode?: string;
+    bankName?: string;
+    bankBranch?: string;
+    panNumber?: string;
+    uanNumber?: string;
+    accountingResponsibilities?: string;
+  };
+  hrProfile?: {
+    hrResponsibilities?: string;
+    employeeManagementScope?: string;
+    payrollHrAccessScope?: string;
+  };
+  adminProfile?: {
+    administrativeDepartment?: string;
+    systemResponsibilities?: string;
+  };
+  academicCoordinatorProfile?: {
+    academicDepartment?: string;
+    academicResponsibilities?: string;
+  };
+
   status: 'ACTIVE' | 'ON_LEAVE' | 'RESIGNED';
   leaves?: StaffLeave[];
   payrollHistory?: StaffPayrollRecord[];
