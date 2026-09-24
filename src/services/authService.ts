@@ -33,22 +33,11 @@ export interface UserListResponse {
 }
 
 export const getCustomPasswords = (): Record<string, string> => {
-  try {
-    return JSON.parse(localStorage.getItem('pradnya_custom_passwords') || '{}');
-  } catch {
-    return {};
-  }
+  return {};
 };
 
-export const saveCustomPassword = (identifier: string, pass: string) => {
-  try {
-    if (!identifier || !pass) return;
-    const map = getCustomPasswords();
-    map[identifier.toLowerCase().trim()] = pass.trim();
-    localStorage.setItem('pradnya_custom_passwords', JSON.stringify(map));
-  } catch {
-    // ignore
-  }
+export const saveCustomPassword = (_identifier: string, _pass: string) => {
+  // Plaintext password storage in localStorage disabled for security hardening
 };
 
 class AuthService {
@@ -124,19 +113,20 @@ class AuthService {
     roleOrOptions?:
       | 'student'
       | 'parent'
+      | 'staff'
+      | 'staff_admin'
       | 'teacher'
       | 'admin'
-      | { dob?: string; loginType?: 'STUDENT' | 'PARENT' | 'STAFF' | 'ADMIN' },
+      | { dob?: string; loginType?: 'STUDENT' | 'PARENT' | 'STAFF' | 'ADMIN' | 'STAFF_ADMIN' },
     dobParam?: string
   ): Promise<{ success: boolean; user?: User; error?: string }> {
-    let roleType: 'STUDENT' | 'PARENT' | 'STAFF' | 'ADMIN' | undefined;
+    let roleType: 'STUDENT' | 'PARENT' | 'STAFF' | 'ADMIN' | 'STAFF_ADMIN' | undefined;
     let dob = dobParam;
 
     if (typeof roleOrOptions === 'string') {
       if (roleOrOptions === 'student') roleType = 'STUDENT';
       else if (roleOrOptions === 'parent') roleType = 'PARENT';
-      else if (roleOrOptions === 'teacher') roleType = 'STAFF';
-      else if (roleOrOptions === 'admin') roleType = 'ADMIN';
+      else if (roleOrOptions === 'staff' || roleOrOptions === 'staff_admin' || roleOrOptions === 'teacher' || roleOrOptions === 'admin') roleType = 'STAFF_ADMIN';
     } else if (roleOrOptions && typeof roleOrOptions === 'object') {
       roleType = roleOrOptions.loginType;
       dob = roleOrOptions.dob || dob;
@@ -335,7 +325,7 @@ class AuthService {
       }
 
       // 1. Admin accounts
-      if (!matchedUser && (!roleFilter || roleFilter === 'SUPER_ADMIN' || roleFilter === 'SCHOOL_ADMIN')) {
+      if (!matchedUser && (!roleFilter || roleFilter === 'SUPER_ADMIN' || roleFilter === 'SCHOOL_ADMIN' || roleFilter === 'STAFF_ADMIN' || roleType === 'STAFF_ADMIN')) {
         const adminMatch = initialAdminAccounts.find(
           (a) => a.username.toLowerCase() === effectiveId || (a.email && a.email.toLowerCase() === effectiveId) || a.phone === effectiveId
         );
@@ -358,7 +348,7 @@ class AuthService {
       }
 
       // 2. Staff
-      if (!matchedUser && (!roleFilter || roleFilter === 'TEACHER')) {
+      if (!matchedUser && (!roleFilter || roleFilter === 'TEACHER' || roleFilter === 'STAFF_ADMIN' || roleType === 'STAFF_ADMIN')) {
         const staffList = api.getStaff();
         const staffMatch =
           staffList.find(

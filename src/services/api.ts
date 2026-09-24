@@ -75,7 +75,6 @@ import {
   PublicMediaItem,
 } from '../types';
 import { getApiUrl, getAuthHeaders, getAuthToken } from './apiConfig';
-import { saveCustomPassword } from './authService';
 
 class SchoolApiService {
   private cache: {
@@ -5861,14 +5860,11 @@ class SchoolApiService {
       if (staffMember.accountStatus === 'INACTIVE') staffMember.accountStatus = 'ACTIVE';
       this.addAudit('STAFF_PASSWORD_RESET', 'TeacherStaff', staffMember.id, `Password reset by admin for ${staffMember.name}`);
       this.persist();
-      saveCustomPassword(staffMember.id, newPassword);
-      saveCustomPassword(staffMember.employeeId, newPassword);
-      if (staffMember.email) saveCustomPassword(staffMember.email, newPassword);
     }
     try {
       const res = await fetch(getApiUrl(`/api/admin/staff/${cleanId}/reset-password`), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ newPassword }),
       });
       return await res.json();
@@ -5888,7 +5884,7 @@ class SchoolApiService {
     try {
       await fetch(getApiUrl(`/api/admin/students/${studentId}/portal-status`), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(updates),
       });
     } catch (e) {
@@ -5906,7 +5902,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/admin/students/${studentId}/reset-password`), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ newPassword }),
       });
       return await res.json();
@@ -5919,7 +5915,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/admin/parents/${phone}/portal-status`), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(updates),
       });
       return await res.json();
@@ -5940,7 +5936,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/admin/parents/${phone}/reset-password`), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ newPassword }),
       });
       return await res.json();
@@ -5962,7 +5958,7 @@ class SchoolApiService {
     try {
       await fetch(getApiUrl(`/api/admin/admins/${id}`), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(updates),
       });
     } catch (e) {
@@ -5975,7 +5971,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/admin/admins/${id}/reset-password`), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ newPassword }),
       });
       return await res.json();
@@ -5994,22 +5990,18 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl('/api/admin/reset-password-direct'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(params),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
         return { success: false, error: data.error || 'Failed to reset password' };
       }
-      saveCustomPassword(params.targetId, params.newPassword);
       if (params.targetType === 'STAFF') {
         const member = this.cache.staff.find((s) => s.id === params.targetId || s.employeeId.toLowerCase() === params.targetId.toLowerCase());
         if (member) {
           member.loginEnabled = true;
           if (member.accountStatus === 'INACTIVE') member.accountStatus = 'ACTIVE';
-          saveCustomPassword(member.id, params.newPassword);
-          saveCustomPassword(member.employeeId, params.newPassword);
-          if (member.email) saveCustomPassword(member.email, params.newPassword);
           this.persist();
         }
       } else if (params.targetType === 'STUDENT') {
@@ -6017,8 +6009,6 @@ class SchoolApiService {
         if (st) {
           st.loginEnabled = true;
           if (st.accountStatus === 'INACTIVE') st.accountStatus = 'ACTIVE';
-          saveCustomPassword(st.id, params.newPassword);
-          saveCustomPassword(st.admissionNumber, params.newPassword);
           this.persist();
         }
       }

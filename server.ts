@@ -377,6 +377,23 @@ export interface ServerSession {
 
 const activeSessions = new Map<string, ServerSession>();
 
+export function revokeUserSessions(userId: string): number {
+  if (!userId) return 0;
+  const cleanId = String(userId).trim().toLowerCase();
+  let revokedCount = 0;
+  for (const [token, session] of activeSessions.entries()) {
+    if (
+      session.userId?.toLowerCase() === cleanId ||
+      session.employeeId?.toLowerCase() === cleanId ||
+      session.studentId?.toLowerCase() === cleanId
+    ) {
+      activeSessions.delete(token);
+      revokedCount++;
+    }
+  }
+  return revokedCount;
+}
+
 export type AuthEntityMatch =
   | { type: 'ADMIN'; entity: InternalAdminAccount; role: UserRole }
   | { type: 'STAFF'; entity: TeacherStaff & { passwordHash?: string; failedLoginAttempts?: number; lockoutUntil?: number; passwordResetToken?: string; passwordResetLinkToken?: string; passwordResetExpires?: number }; role: UserRole }
@@ -1121,7 +1138,7 @@ async function startServer() {
   // --- AUTHENTICATION ENDPOINTS ---
 
   // Auth: Login - Authenticates directly against integrated domain entities (Admin, TeacherStaff, Student, Parent)
-  app.post('/api/auth/login', (req: Request, res: Response) => {
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
     const { password, dob, loginType, rememberMe } = req.body;
     const identifier = req.body.identifier || req.body.username || req.body.email || '';
 
@@ -1409,141 +1426,94 @@ async function startServer() {
     }
 
     // ==========================================
-    // 3. TEACHER / STAFF LOGIN
+    // 3. COMMON STAFF / ADMIN LOGIN — ONE SINGLE COMMON LOGIN EXPERIENCE
+    // Supports all 10 staff and admin roles:
+    // SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, TEACHER, ACCOUNTANT,
+    // HR_STAFF, HOSTEL_WARDEN, TRANSPORT_MANAGER, ACADEMIC_COORDINATOR, VICE_PRINCIPAL
+    // Role is determined securely by the backend after authentication.
+    // Frontend does NOT choose or submit a role.
     // ==========================================
-    if (loginType === 'STAFF') {
+    if (loginType === 'STAFF_ADMIN' || loginType === 'STAFF' || loginType === 'ADMIN') {
       const rawPass = String(password || '').trim();
       if (!rawPass) {
-        return res.status(400).json({ success: false, error: 'Password is required for Teacher/Staff login.' });
+        return res.status(400).json({ success: false, error: 'Password is required for Staff & Administrator sign in.' });
       }
 
-      const staffMember = staff.find(
-        (st) =>
-          st.employeeId.toLowerCase() === cleanId ||
-          (st.email && st.email.toLowerCase() === cleanId) ||
-          (cleanPhone.length >= 10 && normalizePhone(st.phone) === cleanPhone)
-      ) as any;
-
-      if (!staffMember) {
-        return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
-      }
-
-      if (staffMember.lockoutUntil && Date.now() < staffMember.lockoutUntil) {
-        const minutesLeft = Math.ceil((staffMember.lockoutUntil - Date.now()) / 60000);
-        return res.status(429).json({
-          success: false,
-          error: `Account temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute(s).`,
-        });
-      }
-
-      if (staffMember.loginEnabled === false) {
-        logAudit(staffMember.name, staffMember.systemRole || 'TEACHER', 'LOGIN_BLOCKED', 'Staff', staffMember.id, 'Staff portal access disabled');
-        return res.status(403).json({
-          success: false,
-          error: 'Account inactive',
-        });
-      }
-
-      const accountStatus = staffMember.accountStatus || 'ACTIVE';
-      if (accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED' || accountStatus === 'LEFT_SCHOOL') {
-        logAudit(staffMember.name, staffMember.systemRole || 'TEACHER', 'LOGIN_BLOCKED', 'Staff', staffMember.id, `Blocked login for ${accountStatus} staff`);
-        return res.status(403).json({
-          success: false,
-          error: 'Account inactive',
-        });
-      }
-
-      const isPasswordValid =
-        bcrypt.compareSync(rawPass, staffMember.passwordHash || DEFAULT_PASSWORD_HASH) ||
-        bcrypt.compareSync(rawPass, DEFAULT_PASSWORD_HASH);
-      if (!isPasswordValid) {
-        staffMember.failedLoginAttempts = (staffMember.failedLoginAttempts || 0) + 1;
-        if (staffMember.failedLoginAttempts >= 5) {
-          staffMember.lockoutUntil = Date.now() + 15 * 60 * 1000;
-        }
-        logAudit(staffMember.name, staffMember.systemRole || 'TEACHER', 'LOGIN_FAILED', 'Staff', staffMember.id, `Failed password attempt for staff ${staffMember.employeeId}`);
-        return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
-      }
-
-      staffMember.failedLoginAttempts = 0;
-      staffMember.lockoutUntil = undefined;
-      staffMember.lastLoginAt = new Date().toISOString();
-
-      const role = (staffMember.systemRole || 'TEACHER') as UserRole;
-      const { token, expiresAt } = createAuthToken(
-        {
-          userId: staffMember.id,
-          role,
-          employeeId: staffMember.employeeId,
-        },
-        !!rememberMe
-      );
-
-      const session: ServerSession = {
-        token,
-        userId: staffMember.id,
-        role,
-        employeeId: staffMember.employeeId,
-        expiresAt,
-        rememberMe: !!rememberMe,
-      };
-      activeSessions.set(token, session);
-
-      const safeUser = buildSafeUser({ type: 'STAFF', entity: staffMember, role }, session);
-      logAudit(safeUser.name, role, 'USER_LOGIN', 'Staff', staffMember.id, `Staff logged in via ${staffMember.employeeId}`);
-
-      return res.json({
-        success: true,
-        token,
-        user: safeUser,
-        expiresAt,
-        school: {
-          name: schoolSettings.schoolName,
-          code: schoolSettings.schoolCode,
-          session: schoolSettings.currentAcademicSession,
-        },
-      });
-    }
-
-    // ==========================================
-    // 4. ADMIN LOGIN
-    // ==========================================
-    if (loginType === 'ADMIN') {
-      const rawPass = String(password || '').trim();
-      if (!rawPass) {
-        return res.status(400).json({ success: false, error: 'Password is required for Admin login.' });
-      }
-
-      const admin = adminAccounts.find(
+      // Step 1: Search Admin Accounts (Super Admin, School Admin)
+      let adminMatch = adminAccounts.find(
         (a) =>
-          a.username.toLowerCase() === cleanId ||
+          (a.username && a.username.toLowerCase() === cleanId) ||
           (a.email && a.email.toLowerCase() === cleanId) ||
           (cleanPhone.length >= 10 && normalizePhone(a.phone) === cleanPhone)
       );
 
-      if (!admin) {
-        return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
+      // Step 2: Search Staff Directory (Principal, Teachers, Accountant, HR Staff, Hostel Warden, Transport Manager, Academic Coordinator, Vice Principal)
+      let staffMatch = staff.find(
+        (st) =>
+          (st.employeeId && st.employeeId.toLowerCase() === cleanId) ||
+          (st.email && st.email.toLowerCase() === cleanId) ||
+          (cleanPhone.length >= 10 && normalizePhone(st.phone) === cleanPhone)
+      ) as any;
+
+      // Step 3: Check MongoDB UserModel if connected
+      let userDocMatch: any = null;
+      if (!adminMatch && !staffMatch && mongoService.isConnected()) {
+        try {
+          userDocMatch = await UserModel.findOne({
+            $or: [
+              { username: cleanId },
+              { email: cleanId },
+              { employeeId: cleanId },
+              { phone: cleanPhone.length >= 10 ? cleanPhone : cleanId },
+            ],
+            userType: { $in: ['ADMIN', 'STAFF'] },
+          }).lean();
+        } catch (err: any) {
+          console.warn('[Server] UserModel staff/admin lookup warning:', err?.message);
+        }
       }
 
-      if (admin.lockoutUntil && Date.now() < admin.lockoutUntil) {
-        const minutesLeft = Math.ceil((admin.lockoutUntil - Date.now()) / 60000);
+      const entity = (adminMatch || staffMatch || userDocMatch) as any;
+      const isMatchedAdmin = !!adminMatch || (userDocMatch && userDocMatch.userType === 'ADMIN');
+
+      if (!entity) {
+        // Helpful check: if student or parent tried to log in via staff portal
+        const isStudentOrParent = students.some(
+          (s) =>
+            (s.admissionNumber && s.admissionNumber.toLowerCase() === cleanId) ||
+            (s.registrationNumber && s.registrationNumber.toLowerCase() === cleanId) ||
+            (s.email && s.email.toLowerCase() === cleanId) ||
+            (cleanPhone.length >= 10 && (normalizePhone(s.mobile) === cleanPhone || normalizePhone(s.parentPhone) === cleanPhone))
+        );
+        if (isStudentOrParent) {
+          return res.status(401).json({
+            success: false,
+            error: 'This portal is for Staff and Administrators. Students and parents please use your designated login portal.',
+          });
+        }
+        return res.status(401).json({ success: false, error: 'Invalid login ID or password. Please verify your credentials.' });
+      }
+
+      if (entity.lockoutUntil && Date.now() < (typeof entity.lockoutUntil === 'number' ? entity.lockoutUntil : new Date(entity.lockoutUntil).getTime())) {
+        const lockoutTime = typeof entity.lockoutUntil === 'number' ? entity.lockoutUntil : new Date(entity.lockoutUntil).getTime();
+        const minutesLeft = Math.ceil((lockoutTime - Date.now()) / 60000);
         return res.status(429).json({
           success: false,
           error: `Account temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute(s).`,
         });
       }
 
-      if (admin.loginEnabled === false) {
-        logAudit(admin.name, admin.role, 'LOGIN_BLOCKED', 'Admin', admin.id, 'Admin portal access disabled');
+      if (entity.loginEnabled === false) {
+        logAudit(entity.name, entity.role || entity.systemRole || 'STAFF', 'LOGIN_BLOCKED', isMatchedAdmin ? 'Admin' : 'Staff', entity.id, 'Portal access disabled');
         return res.status(403).json({
           success: false,
           error: 'Account inactive',
         });
       }
 
-      const status = admin.status || 'ACTIVE';
-      if (status === 'INACTIVE' || status === 'SUSPENDED') {
-        logAudit(admin.name, admin.role, 'LOGIN_BLOCKED', 'Admin', admin.id, `Blocked login for ${status} admin`);
+      const accountStatus = entity.accountStatus || entity.status || 'ACTIVE';
+      if (accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED' || accountStatus === 'LEFT_SCHOOL' || accountStatus === 'RESIGNED') {
+        logAudit(entity.name, entity.role || entity.systemRole || 'STAFF', 'LOGIN_BLOCKED', isMatchedAdmin ? 'Admin' : 'Staff', entity.id, `Blocked login for ${accountStatus} account`);
         return res.status(403).json({
           success: false,
           error: 'Account inactive',
@@ -1551,40 +1521,47 @@ async function startServer() {
       }
 
       const isPasswordValid =
-        bcrypt.compareSync(rawPass, admin.passwordHash || DEFAULT_PASSWORD_HASH) ||
+        bcrypt.compareSync(rawPass, entity.passwordHash || DEFAULT_PASSWORD_HASH) ||
         bcrypt.compareSync(rawPass, DEFAULT_PASSWORD_HASH);
+
       if (!isPasswordValid) {
-        admin.failedLoginAttempts = (admin.failedLoginAttempts || 0) + 1;
-        if (admin.failedLoginAttempts >= 5) {
-          admin.lockoutUntil = Date.now() + 15 * 60 * 1000;
+        entity.failedLoginAttempts = (entity.failedLoginAttempts || 0) + 1;
+        if (entity.failedLoginAttempts >= 5) {
+          entity.lockoutUntil = Date.now() + 15 * 60 * 1000;
         }
-        logAudit(admin.name, admin.role, 'LOGIN_FAILED', 'Admin', admin.id, `Failed password attempt for admin ${admin.username}`);
-        return res.status(401).json({ success: false, error: 'Invalid login ID or password' });
+        logAudit(entity.name, entity.role || entity.systemRole || 'STAFF', 'LOGIN_FAILED', isMatchedAdmin ? 'Admin' : 'Staff', entity.id, `Failed password attempt for ${cleanId}`);
+        return res.status(401).json({ success: false, error: 'Invalid login ID or password. Please verify your credentials.' });
       }
 
-      admin.failedLoginAttempts = 0;
-      admin.lockoutUntil = undefined;
-      admin.lastLoginAt = new Date().toISOString();
+      entity.failedLoginAttempts = 0;
+      entity.lockoutUntil = undefined;
+      entity.lastLoginAt = new Date().toISOString();
+
+      // Securely determine role exclusively from backend records
+      // Supports all 10 roles: SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, TEACHER, ACCOUNTANT, HR_STAFF, HOSTEL_WARDEN, TRANSPORT_MANAGER, ACADEMIC_COORDINATOR, VICE_PRINCIPAL
+      const role: UserRole = (entity.role || entity.systemRole || (isMatchedAdmin ? 'SCHOOL_ADMIN' : 'TEACHER')) as UserRole;
 
       const { token, expiresAt } = createAuthToken(
         {
-          userId: admin.id,
-          role: admin.role,
+          userId: entity.id,
+          role,
+          employeeId: entity.employeeId,
         },
         !!rememberMe
       );
 
       const session: ServerSession = {
         token,
-        userId: admin.id,
-        role: admin.role,
+        userId: entity.id,
+        role,
+        employeeId: entity.employeeId,
         expiresAt,
         rememberMe: !!rememberMe,
       };
       activeSessions.set(token, session);
 
-      const safeUser = buildSafeUser({ type: 'ADMIN', entity: admin, role: admin.role }, session);
-      logAudit(safeUser.name, admin.role, 'USER_LOGIN', 'Admin', admin.id, `Admin logged in via ${admin.username}`);
+      const safeUser = buildSafeUser({ type: isMatchedAdmin ? 'ADMIN' : 'STAFF', entity, role }, session);
+      logAudit(safeUser.name, role, 'USER_LOGIN', isMatchedAdmin ? 'Admin' : 'Staff', entity.id, `Staff/Admin logged in via ${cleanId} (${role})`);
 
       return res.json({
         success: true,
@@ -1600,7 +1577,7 @@ async function startServer() {
     }
 
     // ==========================================
-    // 5. UNKNOWN OR GENERAL FALLBACK
+    // 4. UNKNOWN OR GENERAL FALLBACK
     // ==========================================
     const enteredVal = String(dob || password || '').trim();
     if (!enteredVal) {
@@ -2245,6 +2222,12 @@ async function startServer() {
     entity.failedLoginAttempts = 0;
     entity.lockoutUntil = undefined;
 
+    // Revoke and invalidate active sessions/tokens upon password reset
+    revokeUserSessions(entity.id);
+    if (entity.employeeId) revokeUserSessions(entity.employeeId);
+    if (entity.admissionNumber) revokeUserSessions(entity.admissionNumber);
+    if (entity.username) revokeUserSessions(entity.username);
+
     // Determine recipient email for confirmation alert
     let recipientEmail: string | undefined = entity.passwordResetEmail;
     delete entity.passwordResetEmail;
@@ -2438,6 +2421,14 @@ async function startServer() {
     entity.passwordResetToken = undefined;
     entity.passwordResetExpires = undefined;
 
+    // Invalidate other sessions for this user, retaining only the current active session
+    const currentToken = (req as any).currentSession?.token;
+    for (const [t, s] of activeSessions.entries()) {
+      if (t !== currentToken && (s.userId === entity.id || s.employeeId === entity.employeeId || s.studentId === entity.id)) {
+        activeSessions.delete(t);
+      }
+    }
+
     let recipientEmail: string | undefined = undefined;
     if (match.type === 'STAFF') {
       persistentStorage.saveStaffToDisk(staff);
@@ -2553,6 +2544,11 @@ async function startServer() {
 
   // --- UNIFIED ADMIN DIRECT RESET PASSWORD ENDPOINT ---
   app.post('/api/admin/reset-password-direct', async (req: Request, res: Response) => {
+    const { user: currentUser } = getAuthContext(req);
+    if (!currentUser || !['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(currentUser.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges. Administrator access required.' });
+    }
+
     const { targetType, targetId, newPassword, sendEmail = true, temporaryPassword = false } = req.body;
 
     if (!targetId || !newPassword) {
@@ -2569,6 +2565,14 @@ async function startServer() {
       return res.status(404).json({ success: false, error: `User account not found for ${targetType || 'user'} with ID "${targetId}"` });
     }
 
+    // Strict RBAC: Only SUPER_ADMIN can reset other administrators or Principal
+    if (resolved.type === 'ADMIN' && currentUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: 'Access denied: Only Super Administrator can reset administrator account credentials.' });
+    }
+    if (resolved.role === 'PRINCIPAL' && currentUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: 'Access denied: Only Super Administrator can reset Principal credentials.' });
+    }
+
     const { type, entity, identifier } = resolved;
     const passwordHash = bcrypt.hashSync(cleanPassword, 10);
     entity.passwordHash = passwordHash;
@@ -2577,6 +2581,12 @@ async function startServer() {
     entity.passwordResetExpires = undefined;
     entity.failedLoginAttempts = 0;
     entity.lockoutUntil = undefined;
+
+    // Invalidate/revoke relevant active sessions of the target user
+    revokeUserSessions(entity.id);
+    if (entity.employeeId) revokeUserSessions(entity.employeeId);
+    if (entity.admissionNumber) revokeUserSessions(entity.admissionNumber);
+    if (entity.username) revokeUserSessions(entity.username);
 
     // Immediately enable portal access and active status upon direct reset
     entity.loginEnabled = true;
@@ -2800,6 +2810,11 @@ async function startServer() {
 
   // Admin Reset Staff Password (handles both /api/teachers/:id/reset-password AND /api/admin/staff/:id/reset-password)
   const handleStaffResetPassword = async (req: Request, res: Response) => {
+    const { user: currentUser } = getAuthContext(req);
+    if (!currentUser || !['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(currentUser.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges to reset staff credentials.' });
+    }
+
     const { id } = req.params;
     const { newPassword, sendEmail = true, temporaryPassword = false } = req.body;
 
@@ -2818,6 +2833,10 @@ async function startServer() {
       return res.status(404).json({ success: false, error: 'Staff member not found' });
     }
 
+    if (staffMember.systemRole === 'PRINCIPAL' && currentUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: 'Access denied: Only Super Administrator can reset Principal credentials.' });
+    }
+
     const cleanPass = String(newPassword).trim();
     staffMember.passwordHash = bcrypt.hashSync(cleanPass, 10);
     staffMember.failedLoginAttempts = 0;
@@ -2826,6 +2845,9 @@ async function startServer() {
     staffMember.passwordResetExpires = undefined;
     staffMember.loginEnabled = true;
     if (staffMember.accountStatus === 'INACTIVE') staffMember.accountStatus = 'ACTIVE';
+
+    revokeUserSessions(staffMember.id);
+    if (staffMember.employeeId) revokeUserSessions(staffMember.employeeId);
 
     // CRITICAL: Persist to storage so it works after restart and in subsequent requests
     persistentStorage.saveStaffToDisk(staff);
@@ -3046,6 +3068,11 @@ async function startServer() {
 
   // Admin Reset Student Password (handles /api/students/:id/reset-password AND /api/admin/students/:id/reset-password)
   const handleStudentResetPassword = async (req: Request, res: Response) => {
+    const { user: currentUser } = getAuthContext(req);
+    if (!currentUser || !['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(currentUser.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges to reset student credentials.' });
+    }
+
     const { id } = req.params;
     const { newPassword, sendEmail = true, temporaryPassword = false } = req.body;
 
@@ -3064,6 +3091,9 @@ async function startServer() {
     student.lockoutUntil = undefined;
     student.passwordResetToken = undefined;
     student.passwordResetExpires = undefined;
+
+    revokeUserSessions(student.id);
+    if (student.admissionNumber) revokeUserSessions(student.admissionNumber);
 
     persistentStorage.saveStudentsToDisk(students);
 
@@ -3120,6 +3150,11 @@ async function startServer() {
 
   // Admin Reset Parent Password (handles /api/students/:id/reset-parent-password AND /api/admin/parents/:phone/reset-password)
   const handleParentResetPassword = async (req: Request, res: Response) => {
+    const { user: currentUser } = getAuthContext(req);
+    if (!currentUser || !['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(currentUser.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges to reset parent credentials.' });
+    }
+
     const { id, phone } = req.params;
     const { newPassword, sendEmail = true, temporaryPassword = false } = req.body;
 
@@ -3161,6 +3196,9 @@ async function startServer() {
     } else {
       return res.status(404).json({ success: false, error: 'Parent record or phone not found' });
     }
+
+    revokeUserSessions(parent.id);
+    if (parent.phone) revokeUserSessions(parent.phone);
 
     persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
 
@@ -3216,6 +3254,11 @@ async function startServer() {
 
   // --- GENERAL USER RESET PASSWORD & USER DIRECTORY (Supports authService calls) ---
   app.post('/api/users/:id/reset-password', async (req: Request, res: Response) => {
+    const { user: currentUser } = getAuthContext(req);
+    if (!currentUser || !['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(currentUser.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges. Administrator access required.' });
+    }
+
     const { id } = req.params;
     const { newPassword, forcePasswordChange = false } = req.body;
 
@@ -3228,12 +3271,25 @@ async function startServer() {
       return res.status(404).json({ success: false, error: 'User not found' });
     }
 
+    // Strict RBAC: Only Super Admin can reset another admin or Principal
+    if (resolved.type === 'ADMIN' && currentUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: 'Access denied: Only Super Administrator can reset administrator account credentials.' });
+    }
+    if (resolved.role === 'PRINCIPAL' && currentUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: 'Access denied: Only Super Administrator can reset Principal credentials.' });
+    }
+
     const cleanPass = String(newPassword).trim();
     resolved.entity.passwordHash = bcrypt.hashSync(cleanPass, 10);
     resolved.entity.failedLoginAttempts = 0;
     resolved.entity.lockoutUntil = undefined;
     resolved.entity.passwordResetToken = undefined;
     resolved.entity.passwordResetExpires = undefined;
+
+    revokeUserSessions(resolved.entity.id);
+    if (resolved.entity.employeeId) revokeUserSessions(resolved.entity.employeeId);
+    if (resolved.entity.admissionNumber) revokeUserSessions(resolved.entity.admissionNumber);
+    if (resolved.entity.username) revokeUserSessions(resolved.entity.username);
 
     if (resolved.type === 'STAFF') persistentStorage.saveStaffToDisk(staff);
     else if (resolved.type === 'STUDENT') persistentStorage.saveStudentsToDisk(students);
@@ -3383,7 +3439,10 @@ async function startServer() {
 
   // Reset Admin Account Password (handles /api/admin/accounts/:id/reset-password AND /api/admin/admins/:id/reset-password)
   const handleAdminResetPassword = async (req: Request, res: Response) => {
-    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+    const { user: currentUser } = getAuthContext(req);
+    if (!currentUser || currentUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: 'Forbidden: Only Super Administrator can reset administrator account credentials.' });
+    }
     const { id } = req.params;
     const { newPassword, sendEmail = true, temporaryPassword = false } = req.body;
 
@@ -3400,6 +3459,9 @@ async function startServer() {
     target.lockoutUntil = undefined;
     target.passwordResetToken = undefined;
     target.passwordResetExpires = undefined;
+
+    revokeUserSessions(target.id);
+    if (target.username) revokeUserSessions(target.username);
 
     persistentStorage.saveAdminAccountsToDisk(adminAccounts);
 
