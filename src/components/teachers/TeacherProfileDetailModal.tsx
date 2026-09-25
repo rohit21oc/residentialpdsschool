@@ -44,12 +44,14 @@ import {
   Subject,
   TeacherStaff,
   TimetableSlot,
+  Holiday,
 } from '../../types';
 import { api } from '../../services/api';
 import { getFileContentUrl } from '../../services/apiConfig';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { fileUploadService } from '../../services/fileUploadService';
+import { AttendanceCalendar } from '../common/AttendanceCalendar';
 
 interface TeacherProfileDetailModalProps {
   isOpen: boolean;
@@ -118,6 +120,11 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
     setPayrollHistory(api.getStaffPayroll(staff.id));
     setPasswordResetMsg(null);
   }, [staff.id]);
+
+  const staffAttendanceRecords = (api.getStaffAttendance() || []).filter(
+    (a) => a.staffId === staff.id || (staff.employeeId && a.employeeId === staff.employeeId)
+  );
+  const holidays = api.getHolidays();
 
   if (!isOpen) return null;
 
@@ -720,56 +727,15 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
           {/* ======================================= */}
           {activeTab === 'ATTENDANCE' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <span className="text-[10px] uppercase font-bold text-emerald-700 block">Present Days</span>
-                  <strong className="text-lg font-bold text-emerald-950 block mt-0.5">22 / 24</strong>
-                </div>
-                <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
-                  <span className="text-[10px] uppercase font-bold text-blue-700 block">Monthly Percentage</span>
-                  <strong className="text-lg font-bold text-blue-950 block mt-0.5">91.6%</strong>
-                </div>
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                  <span className="text-[10px] uppercase font-bold text-amber-700 block">Leaves Taken</span>
-                  <strong className="text-lg font-bold text-amber-950 block mt-0.5">2 Days</strong>
-                </div>
-                <div className="p-3 rounded-xl bg-purple-50 border border-purple-200">
-                  <span className="text-[10px] uppercase font-bold text-purple-700 block">Biometric Synced</span>
-                  <strong className="text-xs font-bold text-purple-950 block mt-1">Verified Gate A</strong>
-                </div>
-              </div>
-
-              <div className="bg-white p-4 rounded-2xl border border-slate-200 space-y-2">
-                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                  Recent Biometric Punches
-                </h4>
-                <div className="divide-y divide-slate-100">
-                  {[
-                    { date: '2026-03-16 (Today)', in: '07:54 AM', out: '02:05 PM', status: 'PRESENT' },
-                    { date: '2026-03-15', in: '07:58 AM', out: '02:02 PM', status: 'PRESENT' },
-                    { date: '2026-03-14', in: '08:01 AM', out: '02:00 PM', status: 'PRESENT' },
-                    { date: '2026-03-13', in: '—', out: '—', status: 'ON LEAVE (CASUAL)' },
-                    { date: '2026-03-12', in: '07:50 AM', out: '02:10 PM', status: 'PRESENT' },
-                  ].map((log, i) => (
-                    <div key={i} className="py-2.5 flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-800">{log.date}</span>
-                      <div className="flex items-center gap-4">
-                        <span className="text-slate-500 font-mono">In: {log.in}</span>
-                        <span className="text-slate-500 font-mono">Out: {log.out}</span>
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            log.status.includes('PRESENT')
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {log.status}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <AttendanceCalendar
+                type="STAFF"
+                staffId={staff.id}
+                employeeId={staff.employeeId}
+                staffName={staff.name}
+                records={staffAttendanceRecords}
+                leaves={leaves}
+                holidays={holidays}
+              />
             </div>
           )}
 

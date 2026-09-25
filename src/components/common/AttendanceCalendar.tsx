@@ -1,0 +1,551 @@
+import React, { useState, useMemo } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  AlertCircle,
+  Info,
+  CalendarOff,
+  Sparkles,
+} from 'lucide-react';
+import { AttendanceRecord, Holiday, StaffAttendanceRecord, StaffLeave } from '../../types';
+
+export interface AttendanceCalendarProps {
+  type: 'STUDENT' | 'STAFF';
+  studentId?: string;
+  staffId?: string;
+  employeeId?: string;
+  studentName?: string;
+  staffName?: string;
+  records: (AttendanceRecord | StaffAttendanceRecord)[];
+  leaves?: StaffLeave[];
+  holidays?: Holiday[];
+  initialYear?: number;
+  initialMonth?: number; // 0-indexed (0 = Jan, 11 = Dec)
+  readOnly?: boolean;
+}
+
+interface DayAttendanceInfo {
+  dateStr: string;
+  dayNumber: number;
+  isToday: boolean;
+  isFuture: boolean;
+  isSunday: boolean;
+  status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'HOLIDAY' | 'LATE' | 'NOT_MARKED';
+  record?: AttendanceRecord | StaffAttendanceRecord;
+  holiday?: Holiday;
+  leave?: StaffLeave;
+  markedBy?: string;
+  remarks?: string;
+}
+
+export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
+  type,
+  studentId,
+  staffId,
+  employeeId,
+  records,
+  leaves = [],
+  holidays = [],
+  initialYear,
+  initialMonth,
+}) => {
+  const today = new Date();
+  const [currentYear, setCurrentYear] = useState<number>(
+    initialYear !== undefined ? initialYear : today.getFullYear()
+  );
+  const [currentMonth, setCurrentMonth] = useState<number>(
+    initialMonth !== undefined ? initialMonth : today.getMonth()
+  );
+
+  const [selectedDay, setSelectedDay] = useState<DayAttendanceInfo | null>(null);
+
+  const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+
+  const handlePrevMonth = () => {
+    if (currentMonth === 0) {
+      setCurrentMonth(11);
+      setCurrentYear((y) => y - 1);
+    } else {
+      setCurrentMonth((m) => m - 1);
+    }
+    setSelectedDay(null);
+  };
+
+  const handleNextMonth = () => {
+    if (currentMonth === 11) {
+      setCurrentMonth(0);
+      setCurrentYear((y) => y + 1);
+    } else {
+      setCurrentMonth((m) => m + 1);
+    }
+    setSelectedDay(null);
+  };
+
+  // Filter approved leaves for this staff member
+  const approvedLeaves = useMemo(() => {
+    if (type !== 'STAFF') return [];
+    return leaves.filter((l) => {
+      if (l.status !== 'APPROVED') return false;
+      if (staffId && (l.staffId === staffId || l.employeeId === staffId)) return true;
+      if (employeeId && l.employeeId === employeeId) return true;
+      return !staffId && !employeeId;
+    });
+  }, [type, leaves, staffId, employeeId]);
+
+  // Compute Calendar Grid for Current Month
+  const { daysInMonth, startDayOfWeek, dayInfos, stats } = useMemo(() => {
+    const daysCount = new Date(currentYear, currentMonth + 1, 0).getDate();
+    const firstDayIndex = new Date(currentYear, currentMonth, 1).getDay(); // 0 = Sun, 1 = Mon...
+
+    const infos: DayAttendanceInfo[] = [];
+
+    let countPresent = 0;
+    let countAbsent = 0;
+    let countLeave = 0;
+    let countHoliday = 0;
+    let countLate = 0;
+    let countNotMarked = 0;
+    let countWorkingDays = 0;
+
+    const todayStr = today.toISOString().split('T')[0];
+
+    for (let day = 1; day <= daysCount; day++) {
+      const dateObj = new Date(currentYear, currentMonth, day);
+      const yyyy = dateObj.getFullYear();
+      const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const dd = String(day).padStart(2, '0');
+      const dateStr = `${yyyy}-${mm}-${dd}`;
+
+      const isSunday = dateObj.getDay() === 0;
+      const isToday = dateStr === todayStr;
+      const isFuture = dateStr > todayStr;
+
+      // 1. Check Holiday first
+      const holiday = holidays.find((h) => {
+        if (h.date === dateStr) return true;
+        if (h.endDate && dateStr >= h.date && dateStr <= h.endDate) return true;
+        return false;
+      });
+
+      // 2. Check Approved Leave (for staff)
+      const approvedLeave = approvedLeaves.find((l) => {
+        return dateStr >= l.startDate && dateStr <= l.endDate;
+      });
+
+      // 3. Check Attendance Record
+      const record = records.find((r) => {
+        if (r.date !== dateStr) return false;
+        if (type === 'STUDENT' && studentId) {
+          return (r as AttendanceRecord).studentId === studentId;
+        }
+        if (type === 'STAFF') {
+          const sr = r as StaffAttendanceRecord;
+          if (staffId && (sr.staffId === staffId || sr.employeeId === staffId)) return true;
+          if (employeeId && sr.employeeId === employeeId) return true;
+          return true;
+        }
+        return true;
+      });
+
+      let status: DayAttendanceInfo['status'] = 'NOT_MARKED';
+      let remarks = '';
+      let markedBy = '';
+
+      if (holiday) {
+        status = 'HOLIDAY';
+        remarks = holiday.name + (holiday.description ? ` (${holiday.description})` : '');
+        countHoliday++;
+      } else if (approvedLeave) {
+        status = 'LEAVE';
+        remarks = `Approved ${approvedLeave.leaveType} Leave: ${approvedLeave.reason}`;
+        markedBy = approvedLeave.approvedBy || 'Principal';
+        countLeave++;
+        countWorkingDays++;
+      } else if (record) {
+        markedBy = (record as any).markedBy || '';
+        remarks = record.remarks || '';
+        const recStatus = record.status?.toUpperCase();
+
+        if (recStatus === 'PRESENT') {
+          status = 'PRESENT';
+          countPresent++;
+          countWorkingDays++;
+        } else if (recStatus === 'ABSENT') {
+          status = 'ABSENT';
+          countAbsent++;
+          countWorkingDays++;
+        } else if (recStatus === 'LATE') {
+          status = 'LATE';
+          countLate++;
+          countPresent++; // Late is considered present in CBSE standards
+          countWorkingDays++;
+        } else if (recStatus === 'LEAVE' || recStatus === 'ON_LEAVE') {
+          status = 'LEAVE';
+          countLeave++;
+          countWorkingDays++;
+        } else if (recStatus === 'HOLIDAY') {
+          status = 'HOLIDAY';
+          countHoliday++;
+        } else {
+          status = 'NOT_MARKED';
+          if (!isFuture && !isSunday) countNotMarked++;
+        }
+      } else {
+        if (isSunday) {
+          status = 'NOT_MARKED';
+          remarks = 'Weekly Off (Sunday)';
+        } else if (isFuture) {
+          status = 'NOT_MARKED';
+          remarks = 'Upcoming Day';
+        } else {
+          status = 'NOT_MARKED';
+          countNotMarked++;
+          countWorkingDays++;
+        }
+      }
+
+      infos.push({
+        dateStr,
+        dayNumber: day,
+        isToday,
+        isFuture,
+        isSunday,
+        status,
+        record,
+        holiday,
+        leave: approvedLeave,
+        markedBy,
+        remarks,
+      });
+    }
+
+    // Attendance % Calculation: Present (including late) / Total marked days (or working days past)
+    const effectivePresent = countPresent;
+    const totalRecordedDays = countPresent + countAbsent + countLeave;
+    const percentage = totalRecordedDays > 0
+      ? Math.round((effectivePresent / totalRecordedDays) * 100)
+      : (countWorkingDays === 0 ? 100 : 0);
+
+    return {
+      daysInMonth: daysCount,
+      startDayOfWeek: firstDayIndex,
+      dayInfos: infos,
+      stats: {
+        present: countPresent,
+        absent: countAbsent,
+        leave: countLeave,
+        holiday: countHoliday,
+        late: countLate,
+        notMarked: countNotMarked,
+        workingDays: countWorkingDays,
+        percentage,
+      },
+    };
+  }, [currentYear, currentMonth, records, approvedLeaves, holidays, studentId, staffId, employeeId, type]);
+
+  const weekDayLabels = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+  return (
+    <div className="space-y-4 text-xs font-sans">
+      {/* Month Navigation & Summary Card */}
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 text-blue-700 flex items-center justify-center font-bold">
+              <Calendar className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                {monthNames[currentMonth]} {currentYear} Attendance Register
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {type === 'STUDENT' ? 'Student classroom attendance ledger' : 'Staff biometric & duty attendance log'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={handlePrevMonth}
+              className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              title="Previous Month"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="px-3 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-800 font-mono">
+              {monthNames[currentMonth].substring(0, 3)} {currentYear}
+            </span>
+            <button
+              type="button"
+              onClick={handleNextMonth}
+              className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              title="Next Month"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Dynamic Summary Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+            <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-800">
+              <span className="w-2 h-2 rounded-full bg-emerald-600" />
+              <span>Present</span>
+            </div>
+            <div className="text-xl font-black text-emerald-950 font-mono mt-1">
+              {stats.present} <span className="text-[10px] font-normal text-emerald-700">days</span>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200/80">
+            <div className="flex items-center gap-1 text-[11px] font-bold text-rose-800">
+              <span className="w-2 h-2 rounded-full bg-rose-600" />
+              <span>Absent</span>
+            </div>
+            <div className="text-xl font-black text-rose-950 font-mono mt-1">
+              {stats.absent} <span className="text-[10px] font-normal text-rose-700">days</span>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80">
+            <div className="flex items-center gap-1 text-[11px] font-bold text-amber-800">
+              <span className="w-2 h-2 rounded-full bg-amber-600" />
+              <span>Leave</span>
+            </div>
+            <div className="text-xl font-black text-amber-950 font-mono mt-1">
+              {stats.leave} <span className="text-[10px] font-normal text-amber-700">days</span>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700">
+              <span className="w-2 h-2 rounded-full bg-slate-400" />
+              <span>Holidays</span>
+            </div>
+            <div className="text-xl font-black text-slate-800 font-mono mt-1">
+              {stats.holiday} <span className="text-[10px] font-normal text-slate-500">days</span>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <div className="flex items-center gap-1 text-[11px] font-bold text-slate-600">
+              <span className="w-2 h-2 rounded-full bg-slate-300" />
+              <span>Not Marked</span>
+            </div>
+            <div className="text-xl font-black text-slate-700 font-mono mt-1">
+              {stats.notMarked} <span className="text-[10px] font-normal text-slate-500">days</span>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-xl bg-blue-50/80 border border-blue-200">
+            <div className="flex items-center gap-1 text-[11px] font-bold text-blue-800">
+              <Sparkles className="w-3 h-3 text-blue-600" />
+              <span>Attendance %</span>
+            </div>
+            <div className="text-xl font-black text-blue-950 font-mono mt-1">
+              {stats.percentage}%
+            </div>
+          </div>
+        </div>
+
+        {/* Legend */}
+        <div className="flex flex-wrap items-center gap-3 pt-2 text-[11px] text-slate-600 border-t border-slate-100">
+          <span className="font-semibold text-slate-700">Legend:</span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+            <strong>P</strong> = Present
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+            <strong>A</strong> = Absent
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+            <strong>L</strong> = Approved Leave
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+            <strong>LT</strong> = Late
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-purple-400" />
+            <strong>H</strong> = Holiday
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-300" />
+            <strong>NM</strong> = Not Marked
+          </span>
+        </div>
+      </div>
+
+      {/* Calendar Grid */}
+      <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs space-y-2">
+        {/* Days of week header */}
+        <div className="grid grid-cols-7 gap-1 text-center font-bold text-[11px] text-slate-500 pb-2 border-b border-slate-100">
+          {weekDayLabels.map((wd, i) => (
+            <div key={wd} className={i === 0 ? 'text-rose-500' : ''}>
+              {wd}
+            </div>
+          ))}
+        </div>
+
+        {/* Calendar days */}
+        <div className="grid grid-cols-7 gap-1.5 sm:gap-2 pt-1">
+          {/* Empty cells before month start */}
+          {Array.from({ length: startDayOfWeek }).map((_, idx) => (
+            <div
+              key={`empty-${idx}`}
+              className="min-h-[52px] sm:min-h-[64px] rounded-xl bg-slate-50/40 border border-transparent"
+            />
+          ))}
+
+          {/* Month days */}
+          {dayInfos.map((d) => {
+            const isSelected = selectedDay?.dateStr === d.dateStr;
+
+            let badgeBg = 'bg-slate-100 text-slate-600 border-slate-200';
+            let label = 'NM';
+
+            if (d.status === 'PRESENT') {
+              badgeBg = 'bg-emerald-100 text-emerald-800 border-emerald-300 font-bold';
+              label = 'P';
+            } else if (d.status === 'ABSENT') {
+              badgeBg = 'bg-rose-100 text-rose-800 border-rose-300 font-bold';
+              label = 'A';
+            } else if (d.status === 'LEAVE') {
+              badgeBg = 'bg-amber-100 text-amber-900 border-amber-300 font-bold';
+              label = 'L';
+            } else if (d.status === 'LATE') {
+              badgeBg = 'bg-amber-100 text-amber-800 border-amber-300 font-bold';
+              label = 'LT';
+            } else if (d.status === 'HOLIDAY') {
+              badgeBg = 'bg-purple-100 text-purple-900 border-purple-200 font-bold';
+              label = 'H';
+            } else if (d.isSunday) {
+              badgeBg = 'bg-slate-100 text-slate-400 border-slate-200';
+              label = 'OFF';
+            }
+
+            return (
+              <button
+                key={d.dateStr}
+                type="button"
+                onClick={() => setSelectedDay(d)}
+                className={`min-h-[52px] sm:min-h-[64px] p-1.5 sm:p-2 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${
+                  isSelected
+                    ? 'ring-2 ring-blue-600 border-blue-600 bg-blue-50/50 shadow-xs'
+                    : d.isToday
+                    ? 'border-blue-400 bg-blue-50/20'
+                    : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center justify-between w-full">
+                  <span
+                    className={`text-xs font-mono font-bold ${
+                      d.isToday ? 'text-blue-700 underline' : d.isSunday ? 'text-rose-500' : 'text-slate-800'
+                    }`}
+                  >
+                    {d.dayNumber}
+                  </span>
+                  {d.isToday && (
+                    <span className="text-[9px] font-bold px-1 rounded bg-blue-600 text-white uppercase tracking-wider hidden sm:inline">
+                      Today
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between w-full mt-1">
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] border leading-none ${badgeBg}`}
+                  >
+                    {label}
+                  </span>
+                  {d.holiday && (
+                    <span className="text-[10px] text-purple-700 font-semibold truncate hidden sm:block max-w-[60px]" title={d.holiday.name}>
+                      {d.holiday.name}
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Selected Day Details Card */}
+      {selectedDay && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 shadow-xs space-y-3 animate-in fade-in duration-150">
+          <div className="flex items-center justify-between pb-2 border-b border-blue-200/70">
+            <div className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-blue-700" />
+              <h4 className="text-xs font-bold text-blue-950 uppercase tracking-wider">
+                Attendance Details: {selectedDay.dateStr}
+              </h4>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedDay(null)}
+              className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              ✕ Close
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="p-3 bg-white rounded-xl border border-blue-100 shadow-2xs">
+              <span className="text-slate-500 block text-[11px]">Recorded Status</span>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span
+                  className={`w-2.5 h-2.5 rounded-full ${
+                    selectedDay.status === 'PRESENT'
+                      ? 'bg-emerald-500'
+                      : selectedDay.status === 'ABSENT'
+                      ? 'bg-rose-500'
+                      : selectedDay.status === 'LEAVE'
+                      ? 'bg-amber-500'
+                      : selectedDay.status === 'HOLIDAY'
+                      ? 'bg-purple-500'
+                      : 'bg-slate-400'
+                  }`}
+                />
+                <strong className="text-slate-900 font-bold">{selectedDay.status}</strong>
+              </div>
+            </div>
+
+            <div className="p-3 bg-white rounded-xl border border-blue-100 shadow-2xs">
+              <span className="text-slate-500 block text-[11px]">Class / Wing</span>
+              <strong className="text-slate-900 font-semibold block mt-0.5">
+                {(selectedDay.record as any)?.className
+                  ? `${(selectedDay.record as any).className} - ${(selectedDay.record as any).section || 'A'}`
+                  : (selectedDay.record as any)?.department || (type === 'STUDENT' ? 'Classroom Roster' : 'Academics')}
+              </strong>
+            </div>
+
+            <div className="p-3 bg-white rounded-xl border border-blue-100 shadow-2xs">
+              <span className="text-slate-500 block text-[11px]">Recorded By</span>
+              <strong className="text-slate-900 font-semibold block mt-0.5 truncate">
+                {selectedDay.markedBy || (selectedDay.status === 'HOLIDAY' ? 'Academic Calendar' : 'Class Teacher / System')}
+              </strong>
+            </div>
+
+            <div className="p-3 bg-white rounded-xl border border-blue-100 shadow-2xs">
+              <span className="text-slate-500 block text-[11px]">Remarks / Note</span>
+              <span className="text-slate-700 font-medium block mt-0.5">
+                {selectedDay.remarks || 'Regular daily record entry'}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

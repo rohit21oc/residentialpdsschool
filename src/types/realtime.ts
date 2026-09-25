@@ -27,7 +27,8 @@ export type RealtimeEntityType =
   | 'STAFF_LEAVE'
   | 'STAFF_PAYROLL'
   | 'ADMIN_ACCOUNT'
-  | 'WEBSITE';
+  | 'WEBSITE'
+  | 'HOLIDAY';
 
 export type RealtimeAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'ACTIVATE';
 

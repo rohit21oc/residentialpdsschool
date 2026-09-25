@@ -27,10 +27,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AttachedDocument, Student, StudentStatus, CertificateType } from '../../types';
+import { AttachedDocument, Student, StudentStatus, CertificateType, Holiday } from '../../types';
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
+import { AttendanceCalendar } from '../common/AttendanceCalendar';
 
 interface StudentProfileModalProps {
   student: Student;
@@ -77,6 +78,8 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   if (!isOpen) return null;
 
   const attendanceSummary = api.getStudentAttendanceSummary(student.id);
+  const studentAttendanceRecords = (api.getAttendance() || []).filter((a) => a.studentId === student.id);
+  const holidays = api.getHolidays();
   const feePayments = api.getFeePayments(student.id);
   const examMarks = api.getExamMarks('ex-1').filter((m) => m.studentId === student.id);
 
@@ -520,59 +523,13 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
 
           {activeTab === 'ATTENDANCE' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between p-4 bg-emerald-50 border border-emerald-200 rounded-lg">
-                <div>
-                  <span className="text-xs text-emerald-800 font-bold block">Overall Attendance Ratio</span>
-                  <span className="text-2xl font-bold text-emerald-900">{attendanceSummary.percentage}%</span>
-                </div>
-                <div className="text-right text-xs text-slate-600">
-                  <span>Present: <strong>{attendanceSummary.present}</strong> days</span>
-                  <br />
-                  <span>Total Working: <strong>{attendanceSummary.total || 22}</strong> days</span>
-                </div>
-              </div>
-
-              <div>
-                <h5 className="font-bold text-slate-800 mb-2">Recent Attendance Register Entries</h5>
-                <div className="border border-slate-200 rounded-lg overflow-hidden">
-                  <table className="w-full text-left">
-                    <thead className="bg-slate-100 text-slate-600 text-[11px]">
-                      <tr>
-                        <th className="p-2.5">Date</th>
-                        <th className="p-2.5">Status</th>
-                        <th className="p-2.5">Remarks</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {Array.isArray(attendanceSummary?.records) && attendanceSummary.records.length > 0 ? (
-                        attendanceSummary.records.map((rec) => (
-                          <tr key={rec.id} className="hover:bg-slate-50">
-                            <td className="p-2.5 font-medium text-slate-800">{rec.date}</td>
-                            <td className="p-2.5">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                  rec.status === 'PRESENT'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-red-100 text-red-800'
-                                }`}
-                              >
-                                {rec.status}
-                              </span>
-                            </td>
-                            <td className="p-2.5 text-slate-500">{rec.remarks || 'Regular class attendance'}</td>
-                          </tr>
-                        ))
-                      ) : (
-                        <tr>
-                          <td colSpan={3} className="p-4 text-center text-slate-400">
-                            Recorded present in all regular sessions.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <AttendanceCalendar
+                type="STUDENT"
+                studentId={student.id}
+                studentName={student.name}
+                records={studentAttendanceRecords}
+                holidays={holidays}
+              />
             </div>
           )}
 

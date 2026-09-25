@@ -4124,6 +4124,58 @@ async function startServer() {
     res.json({ success: true, users: allUsers });
   });
 
+  app.get('/api/users/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const match = findAuthEntityById(id);
+    if (!match) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+    const safeUser = buildSafeUser(match);
+    res.json({ success: true, user: safeUser });
+  });
+
+  app.put(['/api/users/:id/status', '/api/users/:id'], (req: Request, res: Response) => {
+    const { id } = req.params;
+    const { status } = req.body;
+    const target = adminAccounts.find((a) => a.id === id || a.username.toLowerCase() === id.toLowerCase());
+    if (target) {
+      if (status) target.status = status;
+      persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+      return res.json({ success: true, user: target });
+    }
+    const targetStaff = staff.find((s) => s.id === id || s.employeeId?.toLowerCase() === id.toLowerCase());
+    if (targetStaff) {
+      if (status) {
+        targetStaff.accountStatus = status;
+        targetStaff.status = status;
+        targetStaff.loginEnabled = status === 'ACTIVE';
+      }
+      persistentStorage.saveStaffToDisk(staff);
+      return res.json({ success: true, user: targetStaff });
+    }
+    const targetStudent = students.find((s) => s.id === id || s.admissionNumber === id);
+    if (targetStudent) {
+      if (status) targetStudent.accountStatus = status;
+      persistentStorage.saveStudentsToDisk(students);
+      return res.json({ success: true, user: targetStudent });
+    }
+    res.status(404).json({ success: false, error: 'User not found' });
+  });
+
+  app.delete('/api/users/:id', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const adminIdx = adminAccounts.findIndex((a) => a.id === id || a.username.toLowerCase() === id.toLowerCase());
+    if (adminIdx !== -1) {
+      if (adminAccounts[adminIdx].username === 'admin') {
+        return res.status(403).json({ success: false, error: 'Cannot delete root admin account' });
+      }
+      const [deleted] = adminAccounts.splice(adminIdx, 1);
+      persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+      return res.json({ success: true, message: 'Admin deleted', user: deleted });
+    }
+    res.json({ success: true, message: 'User processed' });
+  });
+
   // --- SCHOOL ADMIN ACCOUNTS SYSTEM (SUPER_ADMIN / SCHOOL_ADMIN) ---
 
   // List Admin Accounts
@@ -6030,7 +6082,7 @@ async function startServer() {
   }
 
   // Teacher Assigned Classes endpoint for dynamic UI dropdown population
-  app.get('/api/attendance/assigned-classes', (req: Request, res: Response) => {
+  app.get(['/api/attendance/assigned-classes', '/api/attendance/teacher-classes'], (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     if (!session) {
       return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
@@ -6105,6 +6157,69 @@ async function startServer() {
     if (section) result = result.filter((a) => a.section === section);
     if (date) result = result.filter((a) => a.date === date);
     res.json(result);
+  });
+
+  // Dedicated Student Attendance Calendar endpoint
+  app.get('/api/attendance/student-calendar/:studentId', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    const { studentId } = req.params;
+
+    if (session?.role === 'STUDENT' && session.studentId && session.studentId !== studentId) {
+      const matchingStu = students.find((s) => s.id === session.studentId || s.admissionNumber === session.studentId);
+      if (!matchingStu || (matchingStu.id !== studentId && matchingStu.admissionNumber !== studentId)) {
+        return res.status(403).json({ error: 'Forbidden: You can only view your own attendance calendar.' });
+      }
+    }
+
+    const stu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+    const targetId = stu ? stu.id : studentId;
+
+    const records = attendance.filter((a) => a.studentId === targetId || (stu && a.studentId === stu.id));
+    const activeHolidays = holidays.filter(
+      (h) => !h.academicSession || h.academicSession === (schoolSettings.currentAcademicSession || '2026-2027')
+    );
+
+    res.json({
+      success: true,
+      studentId: targetId,
+      studentName: stu?.name,
+      admissionNumber: stu?.admissionNumber,
+      records,
+      holidays: activeHolidays,
+    });
+  });
+
+  // Dedicated Staff Attendance Calendar endpoint
+  app.get('/api/attendance/staff-calendar/:staffId', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    const { staffId } = req.params;
+
+    const st = staff.find((s) => s.id === staffId || s.employeeId?.toUpperCase() === staffId.toUpperCase());
+    const targetId = st ? st.id : staffId;
+    const targetEmpId = st ? st.employeeId : staffId;
+
+    if (session?.role === 'TEACHER') {
+      const curTeacher = findStaffForUser(user, session);
+      if (curTeacher && curTeacher.id !== targetId && curTeacher.employeeId !== targetEmpId) {
+        return res.status(403).json({ error: 'Forbidden: Teachers can only view their own attendance calendar.' });
+      }
+    }
+
+    const records = staffAttendance.filter((a) => a.staffId === targetId || a.employeeId === targetEmpId);
+    const leaves = staffLeaves.filter((l) => l.staffId === targetId || l.employeeId === targetEmpId);
+    const activeHolidays = holidays.filter(
+      (h) => !h.academicSession || h.academicSession === (schoolSettings.currentAcademicSession || '2026-2027')
+    );
+
+    res.json({
+      success: true,
+      staffId: targetId,
+      employeeId: targetEmpId,
+      staffName: st?.name,
+      records,
+      leaves,
+      holidays: activeHolidays,
+    });
   });
 
   app.post('/api/attendance', async (req: Request, res: Response) => {
@@ -6334,7 +6449,9 @@ async function startServer() {
       if (!currentTeacher) {
         return res.status(403).json({ success: false, error: 'Forbidden: Teacher profile not found.' });
       }
-      if (leaveData.staffId && leaveData.staffId !== currentTeacher.id && leaveData.staffId !== currentTeacher.employeeId) {
+      const matchesId = !leaveData.staffId || leaveData.staffId === currentTeacher.id || leaveData.staffId === currentTeacher.employeeId;
+      const matchesEmp = !leaveData.employeeId || leaveData.employeeId.toLowerCase() === currentTeacher.employeeId.toLowerCase();
+      if (!matchesId && !matchesEmp) {
         return res.status(403).json({ success: false, error: 'Forbidden: You can only apply for your own leave.' });
       }
       targetStaff = currentTeacher;
@@ -6525,7 +6642,7 @@ async function startServer() {
       newHoliday.id,
       `Created holiday: ${newHoliday.name} on ${newHoliday.date}`
     );
-    broadcastRealtimeEvent('SCHOOL_SETTINGS', 'UPDATE', { holiday: newHoliday });
+    broadcastRealtimeEvent('HOLIDAY', 'UPDATE', { holiday: newHoliday });
     res.status(201).json({ success: true, holiday: newHoliday });
   });
 
@@ -6673,11 +6790,11 @@ async function startServer() {
   });
 
   // Fees Management
-  app.get('/api/fees/structures', (req: Request, res: Response) => {
+  app.get(['/api/fees/structures', '/api/fee-structures'], (req: Request, res: Response) => {
     res.json(feeStructures);
   });
 
-  app.post('/api/fees/structures', (req: Request, res: Response) => {
+  app.post(['/api/fees/structures', '/api/fee-structures'], (req: Request, res: Response) => {
     const newFee = {
       ...req.body,
       id: req.body.id || `fs-${Date.now()}`,
@@ -6688,7 +6805,7 @@ async function startServer() {
     res.status(201).json(newFee);
   });
 
-  app.put('/api/fees/structures/:id', (req: Request, res: Response) => {
+  app.put(['/api/fees/structures/:id', '/api/fee-structures/:id'], (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = feeStructures.findIndex((f) => f.id === id);
     if (idx !== -1) {
@@ -6700,7 +6817,7 @@ async function startServer() {
     res.status(404).json({ error: 'Fee structure not found' });
   });
 
-  app.delete('/api/fees/structures/:id', (req: Request, res: Response) => {
+  app.delete(['/api/fees/structures/:id', '/api/fee-structures/:id'], (req: Request, res: Response) => {
     const { id } = req.params;
     feeStructures = feeStructures.filter((f) => f.id !== id);
     persistentStorage.saveFeeStructuresToDisk(feeStructures);
@@ -6708,7 +6825,7 @@ async function startServer() {
     res.json({ success: true, message: `Fee structure ${id} deleted` });
   });
 
-  app.get('/api/fees/payments', (req: Request, res: Response) => {
+  app.get(['/api/fees/payments', '/api/fee-payments'], (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { studentId } = req.query;
 
@@ -6733,6 +6850,28 @@ async function startServer() {
       return;
     }
     res.json(feePayments);
+  });
+
+  app.get('/api/fees/student/:studentId', (req: Request, res: Response) => {
+    const { studentId } = req.params;
+    const stu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+    const targetId = stu ? stu.id : studentId;
+    const targetAdmNo = stu ? stu.admissionNumber : studentId;
+
+    const payments = feePayments.filter(
+      (p) => p.studentId === targetId || (stu && p.studentId === stu.id) || p.admissionNumber === targetAdmNo
+    );
+    const ledgers = feeLedgers.filter(
+      (l) => l.studentId === targetId || (stu && l.studentId === stu.id) || l.admissionNumber === targetAdmNo
+    );
+
+    res.json({
+      success: true,
+      studentId: targetId,
+      student: stu ? { id: stu.id, name: stu.name, admissionNumber: stu.admissionNumber, className: stu.className, section: stu.section } : null,
+      payments,
+      ledgers,
+    });
   });
 
   app.post('/api/fees/payments', (req: Request, res: Response) => {
@@ -8400,6 +8539,21 @@ async function startServer() {
     persistentStorage.saveEventsToDisk(websiteEvents);
     broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'event' }, { description: `Deleted event ${evt.title}` });
     res.json({ success: true, message: 'Event removed successfully' });
+  });
+
+  // --- Public Website Unified Data ---
+  app.get('/api/public/website', (req: Request, res: Response) => {
+    res.json({
+      success: true,
+      settings: schoolSettings,
+      heroSlides: heroSlides.filter((s) => s.isActive !== false).sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
+      leadership: leadership.filter((l) => l.isActive !== false && l.active !== false).sort((a, b) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0)),
+      events: websiteEvents.filter((e) => e.isActive !== false).sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)),
+      content: websiteContent || {},
+      facilities,
+      gallery,
+      notices: notices.slice(0, 10),
+    });
   });
 
   // --- Public Website Content Blocks ---

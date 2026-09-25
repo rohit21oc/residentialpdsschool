@@ -582,6 +582,11 @@ class SchoolApiService {
         }
       }
 
+      // 26. School Holidays (Authoritative from MongoDB)
+      if (holidaysRes.status === 'fulfilled' && Array.isArray(holidaysRes.value)) {
+        this.cache.holidays = holidaysRes.value;
+      }
+
       this.persist();
     } catch (err) {
       console.warn('[SchoolApiService] Background sync with server warning:', err);
@@ -4639,11 +4644,260 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/attendance'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify({ records: created, classId, section, date }),
     }).catch(() => {});
 
     return created;
+  }
+
+  // --- Dynamic Attendance Helpers ---
+
+  async getAssignedClassesForAttendance(): Promise<{ allAccess: boolean; classes: { classId: string; className: string; sections: string[] }[] }> {
+    try {
+      const res = await fetch(getApiUrl('/api/attendance/assigned-classes'), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          allAccess: !!data.allAccess,
+          classes: data.classes || [],
+        };
+      }
+    } catch (e) {
+      console.warn('[API] getAssignedClassesForAttendance error:', e);
+    }
+    return {
+      allAccess: true,
+      classes: this.cache.classes.map((c) => ({
+        classId: c.id,
+        className: c.name,
+        sections: c.sections || ['A'],
+      })),
+    };
+  }
+
+  async fetchAttendance(params: { classId?: string; section?: string; date?: string; studentId?: string }): Promise<AttendanceRecord[]> {
+    const query = new URLSearchParams();
+    if (params.classId) query.set('classId', params.classId);
+    if (params.section) query.set('section', params.section);
+    if (params.date) query.set('date', params.date);
+    if (params.studentId) query.set('studentId', params.studentId);
+
+    try {
+      const res = await fetch(getApiUrl(`/api/attendance?${query.toString()}`), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          const fetchedIds = new Set(data.map((d: any) => d.id));
+          this.cache.attendance = [
+            ...this.cache.attendance.filter((a) => !fetchedIds.has(a.id)),
+            ...data,
+          ];
+          this.persist();
+          return data;
+        }
+      }
+    } catch (e) {
+      console.warn('[API] fetchAttendance error:', e);
+    }
+    return this.getAttendance(params.classId, params.section, params.date);
+  }
+
+  async saveAttendanceAsync(data: {
+    classId: string;
+    section: string;
+    date: string;
+    records: { studentId: string; studentName?: string; rollNumber?: string; status: string; remarks?: string }[];
+  }): Promise<{ success: boolean; count: number; error?: string; holiday?: any }> {
+    try {
+      const res = await fetch(getApiUrl('/api/attendance'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(data),
+      });
+      const resData = await res.json().catch(() => ({}));
+      if (!res.ok || !resData.success) {
+        return {
+          success: false,
+          count: 0,
+          error: resData.error || `Failed to save attendance (HTTP ${res.status})`,
+          holiday: resData.holiday,
+        };
+      }
+
+      this.cache.attendance = this.cache.attendance.filter(
+        (a) => !(a.classId === data.classId && a.section === data.section && a.date === data.date)
+      );
+      if (Array.isArray(resData.records)) {
+        this.cache.attendance.push(...resData.records);
+      }
+      this.persist();
+
+      return { success: true, count: resData.count || data.records.length };
+    } catch (e: any) {
+      console.error('[API] saveAttendanceAsync error:', e);
+      return { success: false, count: 0, error: e?.message || 'Network error saving attendance.' };
+    }
+  }
+
+  // --- Staff Attendance Helpers ---
+
+  getStaffAttendance(date?: string, staffId?: string): StaffAttendanceRecord[] {
+    return (this.cache.staffAttendance || []).filter((a) => {
+      if (date && a.date !== date) return false;
+      if (staffId && a.staffId !== staffId && a.employeeId !== staffId) return false;
+      return true;
+    });
+  }
+
+  async fetchStaffAttendance(params: { date?: string; staffId?: string }): Promise<StaffAttendanceRecord[]> {
+    const query = new URLSearchParams();
+    if (params.date) query.set('date', params.date);
+    if (params.staffId) query.set('staffId', params.staffId);
+
+    try {
+      const res = await fetch(getApiUrl(`/api/staff-attendance?${query.toString()}`), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          const fetchedIds = new Set(data.map((d: any) => d.id));
+          this.cache.staffAttendance = [
+            ...(this.cache.staffAttendance || []).filter((a) => !fetchedIds.has(a.id)),
+            ...data,
+          ];
+          this.persist();
+          return data;
+        }
+      }
+    } catch (e) {
+      console.warn('[API] fetchStaffAttendance error:', e);
+    }
+    return this.getStaffAttendance(params.date, params.staffId);
+  }
+
+  async saveStaffAttendanceAsync(data: {
+    date: string;
+    records: { staffId: string; staffName?: string; employeeId?: string; department?: string; status: string; remarks?: string; checkInTime?: string; checkOutTime?: string }[];
+  }): Promise<{ success: boolean; count: number; error?: string }> {
+    try {
+      const res = await fetch(getApiUrl('/api/staff-attendance'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(data),
+      });
+      const resData = await res.json().catch(() => ({}));
+      if (!res.ok || !resData.success) {
+        return {
+          success: false,
+          count: 0,
+          error: resData.error || `Failed to save staff attendance (HTTP ${res.status})`,
+        };
+      }
+
+      this.cache.staffAttendance = (this.cache.staffAttendance || []).filter(
+        (a) => a.date !== data.date
+      );
+      if (Array.isArray(resData.records)) {
+        this.cache.staffAttendance.push(...resData.records);
+      }
+      this.persist();
+
+      return { success: true, count: resData.count || data.records.length };
+    } catch (e: any) {
+      console.error('[API] saveStaffAttendanceAsync error:', e);
+      return { success: false, count: 0, error: e?.message || 'Network error saving staff attendance.' };
+    }
+  }
+
+  // --- School Holidays Helpers ---
+
+  getHolidays(session?: string): Holiday[] {
+    let list = this.cache.holidays || [];
+    if (session) {
+      list = list.filter((h) => !h.academicSession || h.academicSession === session);
+    }
+    return [...list].sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  isHoliday(dateStr: string): Holiday | undefined {
+    return (this.cache.holidays || []).find((h) => {
+      if (h.date === dateStr) return true;
+      if (h.endDate && dateStr >= h.date && dateStr <= h.endDate) return true;
+      return false;
+    });
+  }
+
+  async fetchHolidays(): Promise<Holiday[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/holidays'), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          this.cache.holidays = data;
+          this.persist();
+          return data;
+        }
+      }
+    } catch (e) {
+      console.warn('[API] fetchHolidays error:', e);
+    }
+    return this.getHolidays();
+  }
+
+  async addHoliday(holiday: Omit<Holiday, 'id'>): Promise<Holiday> {
+    const res = await fetch(getApiUrl('/api/holidays'), {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(holiday),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `Failed to create holiday (${res.status})`);
+    }
+    const data = await res.json();
+    const newHol = data.holiday || holiday;
+    this.cache.holidays = [...(this.cache.holidays || []).filter((h) => h.id !== newHol.id), newHol].sort((a, b) => a.date.localeCompare(b.date));
+    this.persist();
+    return newHol;
+  }
+
+  async updateHoliday(id: string, updates: Partial<Holiday>): Promise<Holiday> {
+    const res = await fetch(getApiUrl(`/api/holidays/${encodeURIComponent(id)}`), {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `Failed to update holiday (${res.status})`);
+    }
+    const data = await res.json();
+    const updated = data.holiday;
+    this.cache.holidays = (this.cache.holidays || []).map((h) => (h.id === id ? updated : h));
+    this.persist();
+    return updated;
+  }
+
+  async deleteHoliday(id: string): Promise<boolean> {
+    const res = await fetch(getApiUrl(`/api/holidays/${encodeURIComponent(id)}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `Failed to delete holiday (${res.status})`);
+    }
+    this.cache.holidays = (this.cache.holidays || []).filter((h) => h.id !== id);
+    this.persist();
+    return true;
   }
 
   // Fees

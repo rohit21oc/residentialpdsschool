@@ -9,7 +9,7 @@
 
 // Storage keys
 const BACKEND_URL_STORAGE_KEY = 'PDS_BACKEND_API_URL';
-const DEFAULT_CLOUD_RUN_URL = 'https://ais-pre-wudecenbbbvhri5kxxolxi-479726375336.asia-southeast1.run.app';
+const DEFAULT_CLOUD_RUN_URL = 'https://ais-pre-gx7lhrstjxjavixpw5awpd-331235736004.asia-southeast1.run.app';
 
 declare global {
   interface Window {

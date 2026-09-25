@@ -6,6 +6,7 @@ import {
   BookOpen,
   Briefcase,
   Calendar,
+  CalendarCheck,
   Camera,
   CheckCircle2,
   Clock,
@@ -41,8 +42,10 @@ import {
   X,
 } from 'lucide-react';
 import { AttachedDocument, SchoolSettings, User } from '../../types';
+import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
+import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { getFileContentUrl } from '../../services/apiConfig';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
@@ -62,7 +65,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
 }) => {
   // Navigation Tabs
   const [activeTab, setActiveTab] = useState<
-    'OVERVIEW' | 'PERSONAL' | 'PROFESSIONAL' | 'PAYROLL' | 'DOCUMENTS' | 'PORTAL' | 'PASSWORD'
+    'OVERVIEW' | 'PERSONAL' | 'PROFESSIONAL' | 'ATTENDANCE' | 'PAYROLL' | 'DOCUMENTS' | 'PORTAL' | 'PASSWORD'
   >('OVERVIEW');
 
   // Dynamic server profile data loaded from MongoDB
@@ -671,6 +674,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
             { id: 'OVERVIEW', label: 'Overview', icon: BookOpen },
             { id: 'PERSONAL', label: 'Personal Info', icon: UserIcon },
             { id: 'PROFESSIONAL', label: 'Professional Info', icon: GraduationCap },
+            { id: 'ATTENDANCE', label: 'Attendance', icon: CalendarCheck },
             { id: 'PAYROLL', label: 'Salary / Payroll', icon: CreditCard },
             { id: 'DOCUMENTS', label: 'Documents', icon: FileText, count: profileData?.documents?.length || 0 },
             { id: 'PORTAL', label: 'Portal Access', icon: KeyRound },
@@ -1449,6 +1453,31 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                 For administrative compliance, your Employee ID, system permissions, and administrative role are managed exclusively by the school administration. To request role or employee profile revisions, contact the Super Administrator.
               </p>
             </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* ATTENDANCE TAB (Personal Monthly Attendance Calendar & Records)           */}
+        {/* ========================================================================= */}
+        {activeTab === 'ATTENDANCE' && (
+          <div className="space-y-6">
+            <AttendanceCalendar
+              type={user.role === 'STUDENT' ? 'STUDENT' : 'STAFF'}
+              studentId={user.studentId || user.id}
+              staffId={user.id}
+              employeeId={user.employeeId}
+              studentName={user.name}
+              staffName={user.name}
+              records={
+                user.role === 'STUDENT'
+                  ? (api.getAttendance() || []).filter((a) => a.studentId === (user.studentId || user.id))
+                  : (api.getStaffAttendance() || []).filter(
+                      (a) => a.staffId === user.id || (user.employeeId && a.employeeId === user.employeeId)
+                    )
+              }
+              leaves={api.getStaffLeaves(user.id)}
+              holidays={api.getHolidays()}
+            />
           </div>
         )}
 
