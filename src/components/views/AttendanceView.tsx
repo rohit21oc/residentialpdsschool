@@ -46,6 +46,7 @@ import {
 import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { getFileContentUrl } from '../../services/apiConfig';
+import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
 
@@ -91,6 +92,15 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   );
 
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const [holidaysList, setHolidaysList] = useState<Holiday[]>(() => api.getHolidays());
+
+  const loadHolidays = () => {
+    api.fetchHolidays().then((h) => setHolidaysList(h));
+  };
+
+  useEffect(() => {
+    loadHolidays();
+  }, [refreshTrigger]);
 
   // Live real-time sync for attendance records, staff leaves & holidays
   useRealtimeListener(['ATTENDANCE', 'STAFF_ATTENDANCE', 'STAFF_LEAVE', 'HOLIDAY', 'STUDENT'], () => {
@@ -343,8 +353,35 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   }, [enrolledStudents, studentStatusMap]);
 
   // =========================================================================
-  // MONTHLY REGISTER TAB STATE
+  // MONTHLY REGISTER TAB STATE & PRINT CONFIG
   // =========================================================================
+  const activeSchoolSettings = propSettings || api.getSettings();
+  const schoolName = activeSchoolSettings?.schoolName || 'Residential P.D.S. Public School';
+  const schoolLogoSrc = getSchoolLogoSrc(activeSchoolSettings?.schoolLogo);
+  const schoolAddress = activeSchoolSettings?.schoolAddress || '';
+  const affiliationNumber = activeSchoolSettings?.affiliationNumber || activeSchoolSettings?.affiliationCode || '';
+  const affiliatedBoard = activeSchoolSettings?.affiliatedBoard || 'CBSE';
+
+  const selectedClassObj = availableClasses.find((c) => c.classId === selectedClassId);
+  const currentClassName = selectedClassObj?.className || (selectedClassId ? `Class ${selectedClassId}` : 'All Classes');
+
+  const printDate = new Date().toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  const handlePrintRegister = () => {
+    document.body.classList.add('attendance-register-print-active');
+    const cleanup = () => {
+      document.body.classList.remove('attendance-register-print-active');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+    setTimeout(cleanup, 2500);
+  };
+
   const [registerMonth, setRegisterMonth] = useState<number>(new Date().getMonth());
   const [registerYear, setRegisterYear] = useState<number>(new Date().getFullYear());
   const monthNames = [
@@ -358,6 +395,59 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   const monthlyClassAttendance = useMemo(() => {
     return api.getAttendance(selectedClassId, selectedSection);
   }, [selectedClassId, selectedSection, refreshTrigger]);
+
+  // Complete attendance summary for monthly register: P, A, L, H, NM and %
+  const monthlyRegisterStats = useMemo(() => {
+    let totalP = 0;
+    let totalA = 0;
+    let totalL = 0;
+    let totalH = 0;
+    let totalNM = 0;
+
+    enrolledStudents.forEach((st) => {
+      for (let d = 1; d <= daysInRegisterMonth; d++) {
+        const dayNum = d;
+        const dateStr = `${registerYear}-${String(registerMonth + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+        const isSun = new Date(registerYear, registerMonth, dayNum).getDay() === 0;
+
+        const holiday = holidaysList.find(
+          (hol) => hol.date === dateStr || (hol.endDate && dateStr >= hol.date && dateStr <= hol.endDate)
+        );
+        const rec = monthlyClassAttendance.find((r) => r.studentId === st.id && r.date === dateStr);
+
+        if (holiday) {
+          totalH++;
+        } else if (rec?.status === 'PRESENT' || rec?.status === 'LATE') {
+          totalP++;
+        } else if (rec?.status === 'ABSENT') {
+          totalA++;
+        } else if (rec?.status === 'LEAVE') {
+          totalL++;
+        } else if (isSun) {
+          // Sunday
+        } else {
+          totalNM++;
+        }
+      }
+    });
+
+    const markedTotal = totalP + totalA + totalL;
+    const overallPercentage = markedTotal > 0 ? `${Math.round((totalP / markedTotal) * 100)}%` : '100%';
+
+    return {
+      totalStudents: enrolledStudents.length,
+      p: totalP,
+      a: totalA,
+      l: totalL,
+      h: totalH,
+      nm: totalNM,
+      percentage: overallPercentage,
+    };
+  }, [enrolledStudents, daysInRegisterMonth, registerYear, registerMonth, holidaysList, monthlyClassAttendance]);
+
+  const dayColWidth = useMemo(() => {
+    return ((69) / daysInRegisterMonth).toFixed(3);
+  }, [daysInRegisterMonth]);
 
   // =========================================================================
   // STUDENT LEDGER TAB STATE
@@ -537,7 +627,6 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   // =========================================================================
   // SCHOOL HOLIDAYS TAB STATE
   // =========================================================================
-  const [holidaysList, setHolidaysList] = useState<Holiday[]>([]);
   const [isHolidayModalOpen, setIsHolidayModalOpen] = useState(false);
   const [editingHoliday, setEditingHoliday] = useState<Holiday | null>(null);
   const [holidayForm, setHolidayForm] = useState({
@@ -547,14 +636,6 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     type: 'FESTIVAL' as Holiday['type'],
     description: '',
   });
-
-  const loadHolidays = () => {
-    api.fetchHolidays().then((h) => setHolidaysList(h));
-  };
-
-  useEffect(() => {
-    loadHolidays();
-  }, [refreshTrigger]);
 
   const handleSaveHoliday = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1022,14 +1103,73 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       {/* ========================================================================= */}
       {activeTab === 'REGISTER' && (
         <div className="space-y-4">
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
+          {/* Print-Only CSS Styles for Landscape A4 Register */}
+          <style>{`
+            @media print {
+              @page {
+                size: A4 landscape;
+                margin: 6mm 6mm 8mm 6mm;
+              }
+              body * {
+                visibility: hidden !important;
+              }
+              #printable-monthly-register,
+              #printable-monthly-register * {
+                visibility: visible !important;
+              }
+              #printable-monthly-register {
+                position: absolute !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+                display: block !important;
+                overflow: visible !important;
+              }
+              #printable-monthly-register .overflow-x-auto {
+                overflow: visible !important;
+              }
+              #printable-monthly-register th,
+              #printable-monthly-register td {
+                position: static !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+              }
+              #printable-monthly-register table {
+                page-break-inside: auto !important;
+                break-inside: auto !important;
+                border-collapse: collapse !important;
+                width: 100% !important;
+                table-layout: fixed !important;
+              }
+              #printable-monthly-register thead {
+                display: table-header-group !important;
+              }
+              #printable-monthly-register tfoot {
+                display: table-footer-group !important;
+              }
+              #printable-monthly-register tr {
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+              }
+              .print\\:hidden {
+                display: none !important;
+              }
+            }
+          `}</style>
+
+          {/* Screen Controls Bar */}
+          <div className="print:hidden bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">Class</label>
                 <select
                   value={selectedClassId}
                   onChange={(e) => setSelectedClassId(e.target.value)}
-                  className="px-3 py-1.5 border border-slate-300 rounded-xl font-semibold text-xs bg-white"
+                  className="px-3 py-1.5 border border-slate-300 rounded-xl font-semibold text-xs bg-white focus:ring-2 focus:ring-blue-500 outline-none"
                 >
                   {availableClasses.map((c) => (
                     <option key={c.classId} value={c.classId}>
@@ -1044,7 +1184,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                 <select
                   value={selectedSection}
                   onChange={(e) => setSelectedSection(e.target.value)}
-                  className="px-3 py-1.5 border border-slate-300 rounded-xl font-semibold text-xs bg-white"
+                  className="px-3 py-1.5 border border-slate-300 rounded-xl font-semibold text-xs bg-white focus:ring-2 focus:ring-blue-500 outline-none"
                 >
                   {availableSections.map((sec) => (
                     <option key={sec} value={sec}>
@@ -1064,7 +1204,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                       setRegisterYear((y) => y - 1);
                     } else setRegisterMonth((m) => m - 1);
                   }}
-                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100"
+                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors"
+                  title="Previous Month"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -1079,7 +1220,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                       setRegisterYear((y) => y + 1);
                     } else setRegisterMonth((m) => m + 1);
                   }}
-                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100"
+                  className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors"
+                  title="Next Month"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -1088,120 +1230,372 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
 
             <button
               type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
+              onClick={handlePrintRegister}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
             >
-              <Printer className="w-4 h-4 text-slate-600" />
+              <Printer className="w-4 h-4 text-white" />
               <span>Print Register</span>
             </button>
           </div>
 
-          {/* Matrix Register Table */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
-            <table className="w-full text-left text-[11px] border-collapse min-w-max">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
-                <tr>
-                  <th className="p-2.5 w-12 text-center sticky left-0 bg-slate-50 z-10 border-r border-slate-200">Roll</th>
-                  <th className="p-2.5 w-44 sticky left-12 bg-slate-50 z-10 border-r border-slate-200">Student Name</th>
-                  {Array.from({ length: daysInRegisterMonth }).map((_, d) => {
-                    const dayNum = d + 1;
-                    const dateObj = new Date(registerYear, registerMonth, dayNum);
-                    const isSun = dateObj.getDay() === 0;
-                    return (
-                      <th
-                        key={dayNum}
-                        className={`p-1.5 text-center min-w-[24px] ${isSun ? 'bg-rose-50 text-rose-700 font-bold' : ''}`}
-                      >
-                        {dayNum}
-                      </th>
-                    );
-                  })}
-                  <th className="p-2 text-center bg-emerald-50 text-emerald-800 font-bold">P</th>
-                  <th className="p-2 text-center bg-rose-50 text-rose-800 font-bold">A</th>
-                  <th className="p-2 text-center bg-amber-50 text-amber-800 font-bold">L</th>
-                  <th className="p-2 text-center bg-purple-50 text-purple-800 font-bold">H</th>
-                  <th className="p-2 text-center bg-slate-100 text-slate-700 font-bold">NM</th>
-                  <th className="p-2 text-center bg-blue-50 text-blue-900 font-black">%</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {enrolledStudents.map((st) => {
-                  let p = 0;
-                  let a = 0;
-                  let l = 0;
-                  let h = 0;
-                  let nm = 0;
+          {/* Attendance Summary Banner (Screen View) */}
+          <div className="print:hidden grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total Students</div>
+              <div className="text-lg font-black text-slate-800 mt-0.5">{monthlyRegisterStats.totalStudents}</div>
+            </div>
+            <div className="bg-emerald-50/60 p-3 rounded-xl border border-emerald-200 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Present (P)</div>
+              <div className="text-lg font-black text-emerald-800 mt-0.5">{monthlyRegisterStats.p}</div>
+            </div>
+            <div className="bg-rose-50/60 p-3 rounded-xl border border-rose-200 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-rose-700">Absent (A)</div>
+              <div className="text-lg font-black text-rose-800 mt-0.5">{monthlyRegisterStats.a}</div>
+            </div>
+            <div className="bg-amber-50/60 p-3 rounded-xl border border-amber-200 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Leave (L)</div>
+              <div className="text-lg font-black text-amber-800 mt-0.5">{monthlyRegisterStats.l}</div>
+            </div>
+            <div className="bg-purple-50/60 p-3 rounded-xl border border-purple-200 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-purple-700">Holidays (H)</div>
+              <div className="text-lg font-black text-purple-800 mt-0.5">{monthlyRegisterStats.h}</div>
+            </div>
+            <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">Not Marked (NM)</div>
+              <div className="text-lg font-black text-slate-700 mt-0.5">{monthlyRegisterStats.nm}</div>
+            </div>
+            <div className="bg-blue-50/70 p-3 rounded-xl border border-blue-200 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-blue-800">Overall Attendance</div>
+              <div className="text-lg font-black text-blue-900 mt-0.5">{monthlyRegisterStats.percentage}</div>
+            </div>
+          </div>
 
-                  return (
-                    <tr key={st.id} className="hover:bg-slate-50/80">
-                      <td className="p-2 text-center font-bold font-mono text-slate-800 sticky left-0 bg-white border-r border-slate-200">
-                        {st.rollNumber}
+          {/* Printable Register Container */}
+          <div
+            id="printable-monthly-register"
+            className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden print:border-none print:shadow-none print:rounded-none"
+          >
+            {/* Print Header: School Details, Class, Section, Month/Year, Print Date & Stats */}
+            <div className="hidden print:block p-2 pb-2 mb-2 border-b-2 border-slate-800">
+              <div className="flex items-center justify-between gap-4 mb-2">
+                {schoolLogoSrc ? (
+                  <img
+                    src={schoolLogoSrc}
+                    alt={schoolName}
+                    onError={handleLogoError}
+                    className="h-12 w-auto max-w-[120px] object-contain"
+                  />
+                ) : (
+                  <div className="w-12" />
+                )}
+                <div className="text-center flex-1">
+                  <h1 className="text-base font-black uppercase text-slate-900 tracking-tight leading-tight">
+                    {schoolName}
+                  </h1>
+                  {schoolAddress && (
+                    <p className="text-[8pt] text-slate-600 mt-0.5 leading-tight">
+                      {schoolAddress}
+                      {affiliationNumber ? ` • Affiliation No: ${affiliationNumber} (${affiliatedBoard})` : ''}
+                    </p>
+                  )}
+                  <div className="text-[9pt] font-black uppercase text-slate-800 tracking-wider mt-1">
+                    Monthly Student Attendance Register — {monthNames[registerMonth].toUpperCase()} {registerYear}
+                  </div>
+                </div>
+                <div className="text-right text-[7.5pt] text-slate-700 font-medium">
+                  <div><strong>Print Date:</strong> {printDate}</div>
+                  <div><strong>Total Students:</strong> {monthlyRegisterStats.totalStudents}</div>
+                </div>
+              </div>
+
+              {/* Print Metadata & Attendance Summary Bar */}
+              <div className="flex items-center justify-between text-[7.5pt] font-bold bg-slate-100 border border-slate-300 px-2.5 py-1 rounded-sm">
+                <div className="flex items-center gap-4">
+                  <span><strong className="text-slate-600">Class:</strong> {currentClassName}</span>
+                  <span><strong className="text-slate-600">Section:</strong> {selectedSection}</span>
+                  <span><strong className="text-slate-600">Month:</strong> {monthNames[registerMonth]} {registerYear}</span>
+                  <span><strong className="text-slate-600">Total Students:</strong> {monthlyRegisterStats.totalStudents}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-emerald-800">P: <strong>{monthlyRegisterStats.p}</strong></span>
+                  <span className="text-rose-800">A: <strong>{monthlyRegisterStats.a}</strong></span>
+                  <span className="text-amber-800">L: <strong>{monthlyRegisterStats.l}</strong></span>
+                  <span className="text-purple-800">H: <strong>{monthlyRegisterStats.h}</strong></span>
+                  <span className="text-slate-700">NM: <strong>{monthlyRegisterStats.nm}</strong></span>
+                  <span className="text-blue-900 bg-blue-100 px-1.5 py-0.5 rounded border border-blue-200">
+                    Attendance: <strong>{monthlyRegisterStats.percentage}</strong>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Matrix Register Table */}
+            <div className="overflow-x-auto print:overflow-visible">
+              <table className="w-full text-left text-[11px] border-collapse min-w-max print:min-w-0 print:w-full print:text-[7pt] print:table-fixed">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold print:bg-slate-100 print:border-slate-400">
+                  <tr>
+                    <th
+                      style={{ width: '3.5%' }}
+                      className="p-2 text-center sticky left-0 bg-slate-50 z-10 border-r border-slate-200 print:static print:p-0.5 print:border print:border-slate-300 print:text-[7pt]"
+                    >
+                      Roll
+                    </th>
+                    <th
+                      style={{ width: '14%' }}
+                      className="p-2 sticky left-12 bg-slate-50 z-10 border-r border-slate-200 print:static print:p-0.5 print:border print:border-slate-300 print:text-[7pt]"
+                    >
+                      Student Name
+                    </th>
+                    {Array.from({ length: daysInRegisterMonth }).map((_, d) => {
+                      const dayNum = d + 1;
+                      const dateObj = new Date(registerYear, registerMonth, dayNum);
+                      const isSun = dateObj.getDay() === 0;
+                      return (
+                        <th
+                          key={dayNum}
+                          style={{ width: `${dayColWidth}%` }}
+                          className={`p-1 text-center min-w-[24px] print:min-w-0 print:p-0.5 print:border print:border-slate-300 ${
+                            isSun
+                              ? 'bg-rose-50 text-rose-700 font-bold print:bg-rose-100 print:text-rose-900'
+                              : 'print:bg-slate-50 print:text-slate-800'
+                          }`}
+                        >
+                          <div>{dayNum}</div>
+                          <div className="text-[8px] font-normal opacity-70 print:text-[5.5pt]">
+                            {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][dateObj.getDay()]}
+                          </div>
+                        </th>
+                      );
+                    })}
+                    <th
+                      style={{ width: '2.2%' }}
+                      className="p-1.5 text-center bg-emerald-50 text-emerald-800 font-bold print:p-0.5 print:border print:border-slate-300 print:bg-emerald-100 print:text-emerald-900 print:text-[7pt]"
+                    >
+                      P
+                    </th>
+                    <th
+                      style={{ width: '2.2%' }}
+                      className="p-1.5 text-center bg-rose-50 text-rose-800 font-bold print:p-0.5 print:border print:border-slate-300 print:bg-rose-100 print:text-rose-900 print:text-[7pt]"
+                    >
+                      A
+                    </th>
+                    <th
+                      style={{ width: '2.2%' }}
+                      className="p-1.5 text-center bg-amber-50 text-amber-800 font-bold print:p-0.5 print:border print:border-slate-300 print:bg-amber-100 print:text-amber-900 print:text-[7pt]"
+                    >
+                      L
+                    </th>
+                    <th
+                      style={{ width: '2.2%' }}
+                      className="p-1.5 text-center bg-purple-50 text-purple-800 font-bold print:p-0.5 print:border print:border-slate-300 print:bg-purple-100 print:text-purple-900 print:text-[7pt]"
+                    >
+                      H
+                    </th>
+                    <th
+                      style={{ width: '2.3%' }}
+                      className="p-1.5 text-center bg-slate-100 text-slate-700 font-bold print:p-0.5 print:border print:border-slate-300 print:bg-slate-200 print:text-slate-800 print:text-[7pt]"
+                    >
+                      NM
+                    </th>
+                    <th
+                      style={{ width: '2.4%' }}
+                      className="p-1.5 text-center bg-blue-50 text-blue-900 font-black print:p-0.5 print:border print:border-slate-300 print:bg-blue-100 print:text-blue-950 print:text-[7pt]"
+                    >
+                      %
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 print:divide-none">
+                  {enrolledStudents.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={daysInRegisterMonth + 8}
+                        className="p-8 text-center text-slate-500 font-medium print:p-4"
+                      >
+                        No students enrolled in Class {currentClassName} - Section {selectedSection}
                       </td>
-                      <td className="p-2 font-bold text-slate-900 sticky left-12 bg-white border-r border-slate-200 truncate max-w-[176px]">
-                        {st.name}
+                    </tr>
+                  ) : (
+                    enrolledStudents.map((st) => {
+                      let p = 0;
+                      let a = 0;
+                      let l = 0;
+                      let h = 0;
+                      let nm = 0;
+
+                      return (
+                        <tr key={st.id} className="hover:bg-slate-50/80 print:hover:bg-transparent">
+                          <td className="p-2 text-center font-bold font-mono text-slate-800 sticky left-0 bg-white border-r border-slate-200 print:static print:p-0.5 print:border print:border-slate-300 print:text-[7pt]">
+                            {st.rollNumber}
+                          </td>
+                          <td className="p-2 font-bold text-slate-900 sticky left-12 bg-white border-r border-slate-200 truncate max-w-[176px] print:static print:p-0.5 print:border print:border-slate-300 print:max-w-none print:text-[7pt]">
+                            {st.name}
+                          </td>
+                          {Array.from({ length: daysInRegisterMonth }).map((_, d) => {
+                            const dayNum = d + 1;
+                            const dateStr = `${registerYear}-${String(registerMonth + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                            const isSun = new Date(registerYear, registerMonth, dayNum).getDay() === 0;
+
+                            // Check holiday
+                            const holiday = holidaysList.find(
+                              (hol) => hol.date === dateStr || (hol.endDate && dateStr >= hol.date && dateStr <= hol.endDate)
+                            );
+
+                            // Check attendance record
+                            const rec = monthlyClassAttendance.find((rec) => rec.studentId === st.id && rec.date === dateStr);
+
+                            let badge = '·';
+                            let colorClass = 'text-slate-300 print:text-slate-400';
+
+                            if (holiday) {
+                              badge = 'H';
+                              colorClass = 'text-purple-700 font-bold bg-purple-50 print:bg-purple-100 print:text-purple-900';
+                              h++;
+                            } else if (rec?.status === 'PRESENT') {
+                              badge = 'P';
+                              colorClass = 'text-emerald-700 font-bold bg-emerald-50 print:bg-emerald-100 print:text-emerald-900';
+                              p++;
+                            } else if (rec?.status === 'ABSENT') {
+                              badge = 'A';
+                              colorClass = 'text-rose-700 font-bold bg-rose-50 print:bg-rose-100 print:text-rose-900';
+                              a++;
+                            } else if (rec?.status === 'LEAVE') {
+                              badge = 'L';
+                              colorClass = 'text-amber-700 font-bold bg-amber-50 print:bg-amber-100 print:text-amber-900';
+                              l++;
+                            } else if (rec?.status === 'LATE') {
+                              badge = 'LT';
+                              colorClass = 'text-amber-600 font-bold bg-amber-50 print:bg-amber-100 print:text-amber-900';
+                              p++;
+                            } else if (isSun) {
+                              badge = '—';
+                              colorClass = 'text-rose-400 bg-rose-50/50 print:bg-rose-50 print:text-rose-700';
+                            } else {
+                              nm++;
+                            }
+
+                            return (
+                              <td
+                                key={dateStr}
+                                className={`p-1 text-center font-mono text-[10px] print:p-0.5 print:text-[6.5pt] print:border print:border-slate-300 ${colorClass}`}
+                              >
+                                {badge}
+                              </td>
+                            );
+                          })}
+
+                          {/* Summary Columns */}
+                          <td className="p-1.5 text-center font-bold text-emerald-800 bg-emerald-50/50 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-emerald-50 print:text-[7pt]">
+                            {p}
+                          </td>
+                          <td className="p-1.5 text-center font-bold text-rose-800 bg-rose-50/50 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-rose-50 print:text-[7pt]">
+                            {a}
+                          </td>
+                          <td className="p-1.5 text-center font-bold text-amber-800 bg-amber-50/50 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-amber-50 print:text-[7pt]">
+                            {l}
+                          </td>
+                          <td className="p-1.5 text-center font-bold text-purple-800 bg-purple-50/50 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-purple-50 print:text-[7pt]">
+                            {h}
+                          </td>
+                          <td className="p-1.5 text-center font-bold text-slate-600 bg-slate-50 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-slate-100 print:text-slate-800 print:text-[7pt]">
+                            {nm}
+                          </td>
+                          <td className="p-1.5 text-center font-black text-blue-900 bg-blue-50 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-blue-100 print:text-blue-950 print:text-[7pt]">
+                            {p + a + l > 0 ? `${Math.round((p / (p + a + l)) * 100)}%` : '100%'}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+                {/* Table Footer with Column Aggregates */}
+                {enrolledStudents.length > 0 && (
+                  <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-300 print:border-slate-400">
+                    <tr>
+                      <td
+                        colSpan={2}
+                        className="p-2 text-center text-xs font-black text-slate-800 sticky left-0 bg-slate-100 border-r border-slate-200 print:static print:p-0.5 print:border print:border-slate-300 print:text-[7pt]"
+                      >
+                        Total / Summary
                       </td>
                       {Array.from({ length: daysInRegisterMonth }).map((_, d) => {
                         const dayNum = d + 1;
                         const dateStr = `${registerYear}-${String(registerMonth + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
                         const isSun = new Date(registerYear, registerMonth, dayNum).getDay() === 0;
+                        const holiday = holidaysList.find(
+                          (hol) => hol.date === dateStr || (hol.endDate && dateStr >= hol.date && dateStr <= hol.endDate)
+                        );
 
-                        // Check holiday
-                        const holiday = holidaysList.find((hol) => hol.date === dateStr || (hol.endDate && dateStr >= hol.date && dateStr <= hol.endDate));
-
-                        // Check attendance record
-                        const rec = monthlyClassAttendance.find((rec) => rec.studentId === st.id && rec.date === dateStr);
-
-                        let badge = '·';
-                        let colorClass = 'text-slate-300';
-
-                        if (holiday) {
-                          badge = 'H';
-                          colorClass = 'text-purple-700 font-bold bg-purple-50';
-                          h++;
-                        } else if (rec?.status === 'PRESENT') {
-                          badge = 'P';
-                          colorClass = 'text-emerald-700 font-bold bg-emerald-50';
-                          p++;
-                        } else if (rec?.status === 'ABSENT') {
-                          badge = 'A';
-                          colorClass = 'text-rose-700 font-bold bg-rose-50';
-                          a++;
-                        } else if (rec?.status === 'LEAVE') {
-                          badge = 'L';
-                          colorClass = 'text-amber-700 font-bold bg-amber-50';
-                          l++;
-                        } else if (rec?.status === 'LATE') {
-                          badge = 'LT';
-                          colorClass = 'text-amber-600 font-bold bg-amber-50';
-                          p++;
-                        } else if (isSun) {
-                          badge = '—';
-                          colorClass = 'text-rose-400 bg-rose-50/50';
-                        } else {
-                          nm++;
+                        // Daily count of present students across the class
+                        let dailyP = 0;
+                        if (!isSun && !holiday) {
+                          enrolledStudents.forEach((st) => {
+                            const rec = monthlyClassAttendance.find((r) => r.studentId === st.id && r.date === dateStr);
+                            if (rec?.status === 'PRESENT' || rec?.status === 'LATE') dailyP++;
+                          });
                         }
 
                         return (
-                          <td key={dateStr} className={`p-1 text-center font-mono text-[10px] ${colorClass}`}>
-                            {badge}
+                          <td
+                            key={`foot-${dayNum}`}
+                            className={`p-1 text-center font-mono text-[10px] print:p-0.5 print:text-[6.5pt] print:border print:border-slate-300 ${
+                              holiday
+                                ? 'bg-purple-50 text-purple-800 font-bold print:bg-purple-100'
+                                : isSun
+                                ? 'bg-rose-50 text-rose-700 print:bg-rose-100'
+                                : 'text-slate-800'
+                            }`}
+                          >
+                            {holiday ? 'H' : isSun ? '—' : dailyP}
                           </td>
                         );
                       })}
-
-                      {/* Summary Columns */}
-                      <td className="p-1.5 text-center font-bold text-emerald-800 bg-emerald-50/50 font-mono">{p}</td>
-                      <td className="p-1.5 text-center font-bold text-rose-800 bg-rose-50/50 font-mono">{a}</td>
-                      <td className="p-1.5 text-center font-bold text-amber-800 bg-amber-50/50 font-mono">{l}</td>
-                      <td className="p-1.5 text-center font-bold text-purple-800 bg-purple-50/50 font-mono">{h}</td>
-                      <td className="p-1.5 text-center font-bold text-slate-600 bg-slate-50 font-mono">{nm}</td>
-                      <td className="p-1.5 text-center font-black text-blue-900 bg-blue-50 font-mono">
-                        {p + a + l > 0 ? `${Math.round((p / (p + a + l)) * 100)}%` : '100%'}
+                      <td className="p-1.5 text-center font-black text-emerald-900 bg-emerald-100/70 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-emerald-100 print:text-[7pt]">
+                        {monthlyRegisterStats.p}
+                      </td>
+                      <td className="p-1.5 text-center font-black text-rose-900 bg-rose-100/70 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-rose-100 print:text-[7pt]">
+                        {monthlyRegisterStats.a}
+                      </td>
+                      <td className="p-1.5 text-center font-black text-amber-900 bg-amber-100/70 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-amber-100 print:text-[7pt]">
+                        {monthlyRegisterStats.l}
+                      </td>
+                      <td className="p-1.5 text-center font-black text-purple-900 bg-purple-100/70 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-purple-100 print:text-[7pt]">
+                        {monthlyRegisterStats.h}
+                      </td>
+                      <td className="p-1.5 text-center font-black text-slate-800 bg-slate-200/70 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-slate-200 print:text-[7pt]">
+                        {monthlyRegisterStats.nm}
+                      </td>
+                      <td className="p-1.5 text-center font-black text-blue-950 bg-blue-100 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-blue-100 print:text-[7pt]">
+                        {monthlyRegisterStats.percentage}
                       </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+
+            {/* Print Footer: Legend and Signature Blocks */}
+            <div className="hidden print:block p-2 pt-3 border-t border-slate-300 text-[7.5pt] text-slate-700">
+              <div className="flex items-center justify-between text-[7pt] text-slate-600 mb-4 bg-slate-50 px-2 py-1 border border-slate-200 rounded-xs">
+                <span><strong>Legend:</strong> [P] Present &bull; [A] Absent &bull; [L] Leave &bull; [LT] Late &bull; [H] Holiday &bull; [NM] Not Marked &bull; [&mdash;] Sunday / Off</span>
+                <span>Printed from School Management System</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-6 pt-5 mt-2 text-center">
+                <div className="border-t border-slate-400 pt-1">
+                  <div className="font-bold text-slate-900">Class Teacher's Signature</div>
+                  <div className="text-[6.5pt] text-slate-500">Name & Date</div>
+                </div>
+                <div className="border-t border-slate-400 pt-1">
+                  <div className="font-bold text-slate-900">Attendance Officer / In-Charge</div>
+                  <div className="text-[6.5pt] text-slate-500">Verified By</div>
+                </div>
+                <div className="border-t border-slate-400 pt-1">
+                  <div className="font-bold text-slate-900">Principal's Signature</div>
+                  <div className="text-[6.5pt] text-slate-500">School Seal / Stamp</div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
