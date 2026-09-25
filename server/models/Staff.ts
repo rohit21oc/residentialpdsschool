@@ -7,6 +7,9 @@ const StaffSchema = new Schema(
     name: { type: String, required: true, trim: true, index: true },
     email: { type: String, required: true, lowercase: true, trim: true, index: true },
     phone: { type: String, required: true, trim: true, index: true },
+    alternatePhone: { type: String, trim: true },
+    fatherName: { type: String, trim: true },
+    fatherOrMotherName: { type: String, trim: true },
     role: { type: String, required: true, index: true },
     systemRole: {
       type: String,
@@ -102,7 +105,13 @@ const StaffSchema = new Schema(
     customCertification: { type: String },
     houseClubResponsibilities: [{ type: String }],
     customHouseClub: { type: String },
-    documents: [Schema.Types.Mixed],
+    documents: { type: [Schema.Types.Mixed], default: [] },
+    bankAccountNo: { type: String, trim: true },
+    bankName: { type: String, trim: true },
+    bankBranch: { type: String, trim: true },
+    ifscCode: { type: String, trim: true },
+    panNumber: { type: String, trim: true },
+    uanNumber: { type: String, trim: true },
     dob: { type: String },
     gender: { type: String },
     bloodGroup: { type: String },
@@ -117,11 +126,12 @@ const StaffSchema = new Schema(
     passwordResetToken: { type: String },
     passwordResetTokenHash: { type: String },
     passwordResetExpires: { type: Number },
-    attachedDocuments: [Schema.Types.Mixed],
+    attachedDocuments: { type: [Schema.Types.Mixed], default: [] },
     biometricId: { type: String },
   },
   {
     timestamps: true,
+    strict: false,
     collection: 'staff',
   }
 );

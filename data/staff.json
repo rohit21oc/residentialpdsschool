@@ -89,7 +89,9 @@
     "id": "t-1789975368118",
     "employeeId": "PDS0011",
     "status": "ACTIVE",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "department": "ACADEMICS",
+    "documents": []
   },
   {
     "_id": "6ab3e187e8ffa815616c3d32",
@@ -104,7 +106,9 @@
     "employeeId": "PDS0010",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
-    "failedLoginAttempts": 1
+    "failedLoginAttempts": 1,
+    "department": "ACADEMICS",
+    "documents": []
   },
   {
     "_id": "6ab3e187e8ffa815616c3d33",
@@ -155,7 +159,8 @@
     "role": "PRINCIPAL",
     "lockoutUntil": null,
     "passwordResetToken": null,
-    "passwordResetExpires": null
+    "passwordResetExpires": null,
+    "documents": []
   },
   {
     "_id": "6ab3e187e8ffa815616c3d34",
@@ -206,7 +211,8 @@
     "monthlySalary": 80500,
     "role": "TEACHER",
     "photo": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
-    "photoFileKey": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png"
+    "photoFileKey": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
+    "documents": []
   },
   {
     "_id": "6ab3e187e8ffa815616c3d35",
@@ -240,7 +246,8 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "TEACHER",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "documents": []
   },
   {
     "_id": "6ab3e187e8ffa815616c3d36",
@@ -269,7 +276,8 @@
     "loginEnabled": true,
     "systemRole": "ACCOUNTANT",
     "accountStatus": "ACTIVE",
-    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE."
+    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE.",
+    "documents": []
   },
   {
     "_id": "6ab3e187e8ffa815616c3d37",
@@ -297,7 +305,8 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "HR_STAFF",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "documents": []
   },
   {
     "_id": "6ab3e187e8ffa815616c3d38",
@@ -325,7 +334,8 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "HOSTEL_WARDEN",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "documents": []
   },
   {
     "_id": "6ab3e187e8ffa815616c3d39",
@@ -353,7 +363,8 @@
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "TRANSPORT_MANAGER",
-    "accountStatus": "ACTIVE"
+    "accountStatus": "ACTIVE",
+    "documents": []
   },
   {
     "id": "t-8",
@@ -385,7 +396,8 @@
     "loginEnabled": true,
     "systemRole": "ACADEMIC_COORDINATOR",
     "accountStatus": "ACTIVE",
-    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE."
+    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE.",
+    "documents": []
   },
   {
     "id": "t-9",
@@ -418,6 +430,7 @@
     "loginEnabled": true,
     "systemRole": "VICE_PRINCIPAL",
     "accountStatus": "ACTIVE",
-    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE."
+    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE.",
+    "documents": []
   }
 ]

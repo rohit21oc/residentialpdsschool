@@ -284,6 +284,11 @@
     - `SUPER_ADMIN` and `SCHOOL_ADMIN`: Can edit all permitted institutional and profile fields.
     - Other roles (`TEACHER`, `PRINCIPAL`, `ACCOUNTANT`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`, `ACADEMIC_COORDINATOR`, `VICE_PRINCIPAL`, etc.): Can edit ONLY allowed personal and contact fields (`phone`, `alternatePhone`, `address`, `city`, `state`, `pincode`, `emergencyContact`, `bloodGroup`, `qualification`, `photo`, `documents`).
     - Administrative fields (`role`, `employeeId`, `designation`, `department`, `salary`, `status`, `login permissions`) are strictly immutable and protected against tampering.
+  - **Persistence & Update Flow Resolution:**
+    - `server.ts` (`PUT /api/auth/profile`): Dynamically resolves active user from session token, updates `StaffModel` and `UserModel` in MongoDB `pds_school_erp` database, writes updated data to in-memory state and disk storage, and returns `{ success: true, user, profile, message }`.
+    - `server.ts` (`GET /api/auth/profile`): Ensures `department` defaults to `'ACADEMICS'` (instead of undefined) and `documents` defaults to `[]` (instead of null), matching MongoDB schema invariants.
+    - Frontend (`MyProfilePageView.tsx`): On successful save, sets real success message, calls `onUpdateUser(res.user)`, and invokes `loadDynamicProfile()` to authoritatively reload the refreshed document from MongoDB.
+    - Error handling: Displays real backend error message in `profileStatus` alert if an update fails.
   - **Change Password Functionality:**
     - Dedicated, accessible UI calling `/api/auth/change-password` with current, new, and confirmed password validation.
     - Immediate activation of new password in MongoDB and invalidation of old password.
@@ -291,21 +296,29 @@
   - Enhanced `GET /api/auth/profile` to authoritatively fetch live `StaffModel` and `UserModel` documents from MongoDB matching the authenticated user's ID, employeeId, email, and phone.
   - Enforced consistent assignment of `role`, `systemRole`, and `portalRole` across all staff roles so data is never undefined.
   - Updated `PUT /api/auth/profile` to enforce strict role-based permission boundaries, updating both `StaffModel` and `UserModel` in MongoDB and propagating changes to session cache.
-* **Verification & Testing (`scripts/verify-my-profile-flow.ts` & `scripts/test-all-role-profiles.ts`):**
+* **Verification & Testing (`scripts/verify-my-profile-suite.ts`, `scripts/verify-my-profile-flow.ts` & `scripts/test-all-role-profiles.ts`):**
   - **SUPER_ADMIN Verification:** Logged in as `admin`, fetched live profile from MongoDB, updated contact details, verified persistence.
   - **TEACHER Verification:** Logged in as `PDS0011` (`Sunita Verma`), verified full dynamic teacher profile (employee ID, designation, qualification, workload, etc.).
   - **Security RBAC Verification:** Verified permitted field updates succeed, while attempts to modify protected fields (`role`, `employeeId`, `grossSalary`) are strictly rejected.
   - **Password Change Lifecycle:** Verified changing teacher password succeeds, old password immediately fails authentication with HTTP 401, new password immediately succeeds with fresh JWT, and restored credentials cleanly.
   - **10-Role Multi-Role Coverage:** Verified dynamic profile fetching across `SUPER_ADMIN`, `TEACHER`, `ACCOUNTANT`, `HR_STAFF`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `ACADEMIC_COORDINATOR`, and `VICE_PRINCIPAL`. All 100% passed.
+  - **Complete Verification Suite:** `verify-my-profile-suite.ts` passed 26/26 tests (100%).
 
 ---
 
 ### 8. Verification & Build Status Log
 
-* **Compilation:** `compile_applet` PASSED cleanly.
+* **Compilation:** `compile_applet` PASSED cleanly (Vite + esbuild bundle).
 * **Linting / Typecheck:** `tsc --noEmit` (`lint_applet`) PASSED with 0 errors.
 * **Port Configuration:** Dev server listening on port 3000.
-* **Real E2E Flows:** All 10 roles, real Teacher auth suite (8/8), auth suite (15/15), and real lifecycle verification (8/8 steps) PASSED 100%.
+* **Test Suites Passing 100%:**
+  - `scripts/verify-my-profile-suite.ts`: 26 / 26 passed (100%).
+  - `scripts/verify-my-profile-flow.ts`: 100% passed.
+  - `scripts/test-all-10-roles.ts`: 40 / 40 passed (100%).
+  - `scripts/test-all-role-profiles.ts`: 100% passed.
+  - `scripts/verify-auth-suite.ts`: 15 / 15 passed (100%).
+  - `scripts/verify-real-flow.ts`: 8 / 8 steps passed (100%).
+  - `scripts/e2e-verification.ts`: 5 / 5 multi-role realtime sync & persistence phases passed (100%).
 * **Documentation System Status:** All core documents synchronized:
   1. `PRD.md` - Complete Product Requirements Document.
   2. `Architecture.md` - Comprehensive Technical System Architecture.

@@ -581,8 +581,27 @@ class MongoService {
     try {
       const collection = this.db.collection('staff');
       const { _id, ...cleanUpdates } = updates;
-      await collection.updateOne({ id }, { $set: cleanUpdates });
-      return true;
+      const cleanId = String(id || '').trim();
+      const strippedId = cleanId.replace(/^user-staff-/, '');
+      const filterConditions: any[] = [{ id: cleanId }];
+      if (strippedId && strippedId !== cleanId) {
+        filterConditions.push({ id: strippedId });
+      }
+      filterConditions.push({ id: `user-staff-${strippedId}` });
+      filterConditions.push({ employeeId: cleanId.toUpperCase() });
+      filterConditions.push({ employeeId: cleanId });
+      if (updates.employeeId) {
+        filterConditions.push({ employeeId: String(updates.employeeId).trim().toUpperCase() });
+        filterConditions.push({ employeeId: String(updates.employeeId).trim() });
+      }
+      if (updates.id && updates.id !== cleanId) {
+        filterConditions.push({ id: updates.id });
+      }
+      if (updates.email) {
+        filterConditions.push({ email: String(updates.email).trim().toLowerCase() });
+      }
+      const res = await collection.updateOne({ $or: filterConditions }, { $set: cleanUpdates });
+      return res.matchedCount > 0;
     } catch (err) {
       console.warn('[MongoDB] Error updating staff member:', err);
       return false;

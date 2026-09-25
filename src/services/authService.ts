@@ -492,6 +492,9 @@ class AuthService {
 
   public async updateProfile(updates: any): Promise<{ success: boolean; user?: User; profile?: any; message?: string; error?: string }> {
     const token = this.getToken();
+    if (!token) {
+      return { success: false, error: 'Authentication required. Please log in again.' };
+    }
     try {
       const res = await fetch(getApiUrl('/api/auth/profile'), {
         method: 'PUT',
@@ -501,39 +504,23 @@ class AuthService {
         },
         body: JSON.stringify(updates),
       });
-      const data = await res.json();
-      if (data.success && data.user) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        return {
+          success: false,
+          error: data?.error || `Failed to update profile (HTTP ${res.status})`,
+        };
+      }
+      if (data.user) {
         this.updateStoredUser(data.user);
-        // Also keep local staff directory cache in sync
-        if (data.profile && (data.user.employeeId || data.profile.employeeId)) {
-          const staffMember = api.getStaff().find((s) => s.id === data.profile.id || s.employeeId === (data.profile.employeeId || data.user.employeeId));
-          if (staffMember) {
-            api.updateStaff(staffMember.id, data.profile);
-          }
-        }
       }
       return data;
     } catch (e: any) {
-      console.warn('[AuthService] Network update failed, updating local state:', e);
-      const currentUser = this.getStoredUser();
-      if (!currentUser) return { success: false, error: 'Not authenticated' };
-
-      const updatedUser: User = {
-        ...currentUser,
-        name: updates.name || currentUser.name,
-        email: updates.email || currentUser.email,
-        phone: updates.phone || currentUser.phone,
-        avatar: updates.photo || updates.avatar || currentUser.avatar,
+      console.error('[AuthService] Network update profile error:', e);
+      return {
+        success: false,
+        error: e?.message || 'Network error connecting to server while updating profile.',
       };
-      this.updateStoredUser(updatedUser);
-
-      if (currentUser.employeeId) {
-        const staff = api.getStaff().find((s) => s.employeeId === currentUser.employeeId);
-        if (staff) {
-          api.updateStaff(staff.id, updates);
-        }
-      }
-      return { success: true, user: updatedUser, message: 'Profile details updated successfully' };
     }
   }
 

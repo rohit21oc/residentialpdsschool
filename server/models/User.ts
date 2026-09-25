@@ -7,6 +7,13 @@ export interface UserDoc extends Document {
   name: string;
   email?: string;
   phone?: string;
+  alternatePhone?: string;
+  emergencyContact?: string;
+  bloodGroup?: string;
+  dob?: string;
+  gender?: string;
+  fatherName?: string;
+  fatherOrMotherName?: string;
   role: UserRole;
   passwordHash: string;
   employeeId?: string;
@@ -17,6 +24,41 @@ export interface UserDoc extends Document {
   photo?: string;
   photoFileKey?: string;
   address?: string;
+  permanentAddress?: string;
+  currentAddress?: string;
+  city?: string;
+  permanentCity?: string;
+  currentCity?: string;
+  state?: string;
+  permanentState?: string;
+  currentState?: string;
+  pincode?: string;
+  permanentPincode?: string;
+  currentPincode?: string;
+  sameAsPermanentAddress?: boolean;
+  qualification?: string;
+  customQualification?: string;
+  designation?: string;
+  department?: string;
+  customDepartment?: string;
+  employmentType?: string;
+  totalExperience?: string;
+  experienceYears?: number;
+  teachingWorkload?: number;
+  classTeacherOf?: string;
+  assignedPrimarySubject?: string;
+  assignedClasses?: string[];
+  assignedSubjects?: string[];
+  houseClubResponsibility?: string;
+  certifications?: string;
+  documents?: any[];
+  bankAccountNo?: string;
+  bankName?: string;
+  bankBranch?: string;
+  ifscCode?: string;
+  panNumber?: string;
+  uanNumber?: string;
+  salary?: any;
   status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
   accountStatus?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
   loginEnabled: boolean;
@@ -38,6 +80,13 @@ const UserSchema = new Schema(
     name: { type: String, required: true, trim: true },
     email: { type: String, lowercase: true, trim: true, index: true },
     phone: { type: String, trim: true, index: true },
+    alternatePhone: { type: String, trim: true },
+    emergencyContact: { type: String, trim: true },
+    bloodGroup: { type: String, trim: true },
+    dob: { type: String },
+    gender: { type: String },
+    fatherName: { type: String, trim: true },
+    fatherOrMotherName: { type: String, trim: true },
     role: {
       type: String,
       required: true,
@@ -66,6 +115,41 @@ const UserSchema = new Schema(
     photo: { type: String },
     photoFileKey: { type: String },
     address: { type: String },
+    permanentAddress: { type: String },
+    currentAddress: { type: String },
+    city: { type: String },
+    permanentCity: { type: String },
+    currentCity: { type: String },
+    state: { type: String },
+    permanentState: { type: String },
+    currentState: { type: String },
+    pincode: { type: String },
+    permanentPincode: { type: String },
+    currentPincode: { type: String },
+    sameAsPermanentAddress: { type: Boolean, default: false },
+    qualification: { type: String },
+    customQualification: { type: String },
+    designation: { type: String },
+    department: { type: String },
+    customDepartment: { type: String },
+    employmentType: { type: String },
+    totalExperience: { type: String },
+    experienceYears: { type: Number, default: 0 },
+    teachingWorkload: { type: Number },
+    classTeacherOf: { type: String },
+    assignedPrimarySubject: { type: String },
+    assignedClasses: [{ type: String }],
+    assignedSubjects: [{ type: String }],
+    houseClubResponsibility: { type: String },
+    certifications: { type: String },
+    documents: [Schema.Types.Mixed],
+    bankAccountNo: { type: String },
+    bankName: { type: String },
+    bankBranch: { type: String },
+    ifscCode: { type: String },
+    panNumber: { type: String },
+    uanNumber: { type: String },
+    salary: { type: Schema.Types.Mixed },
     status: {
       type: String,
       enum: ['ACTIVE', 'INACTIVE', 'SUSPENDED'],
@@ -93,6 +177,7 @@ const UserSchema = new Schema(
   },
   {
     timestamps: true,
+    strict: false,
     collection: 'users',
   }
 );
