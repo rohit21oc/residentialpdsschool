@@ -271,7 +271,7 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-auto">
             <button
               type="button"
               onClick={handlePrevMonth}
@@ -280,9 +280,34 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="px-3 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-800 font-mono">
-              {monthNames[currentMonth].substring(0, 3)} {currentYear}
-            </span>
+            <select
+              value={currentMonth}
+              onChange={(e) => {
+                setCurrentMonth(Number(e.target.value));
+                setSelectedDay(null);
+              }}
+              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 cursor-pointer shadow-2xs focus:ring-1 focus:ring-blue-500"
+            >
+              {monthNames.map((name, idx) => (
+                <option key={name} value={idx}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={currentYear}
+              onChange={(e) => {
+                setCurrentYear(Number(e.target.value));
+                setSelectedDay(null);
+              }}
+              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 font-mono cursor-pointer shadow-2xs focus:ring-1 focus:ring-blue-500"
+            >
+              {[2024, 2025, 2026, 2027, 2028].map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
             <button
               type="button"
               onClick={handleNextMonth}
@@ -295,10 +320,10 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
         </div>
 
         {/* Dynamic Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
           <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
-            <div className="flex items-center gap-1 text-[11px] font-bold text-emerald-800">
-              <span className="w-2 h-2 rounded-full bg-emerald-600" />
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-800">
+              <span>🟢</span>
               <span>Present</span>
             </div>
             <div className="text-xl font-black text-emerald-950 font-mono mt-1">
@@ -307,8 +332,8 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
           </div>
 
           <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200/80">
-            <div className="flex items-center gap-1 text-[11px] font-bold text-rose-800">
-              <span className="w-2 h-2 rounded-full bg-rose-600" />
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-rose-800">
+              <span>🔴</span>
               <span>Absent</span>
             </div>
             <div className="text-xl font-black text-rose-950 font-mono mt-1">
@@ -317,8 +342,8 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
           </div>
 
           <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80">
-            <div className="flex items-center gap-1 text-[11px] font-bold text-amber-800">
-              <span className="w-2 h-2 rounded-full bg-amber-600" />
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800">
+              <span>🟠</span>
               <span>Leave</span>
             </div>
             <div className="text-xl font-black text-amber-950 font-mono mt-1">
@@ -326,10 +351,20 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
             </div>
           </div>
 
+          <div className="p-3 rounded-xl bg-yellow-50/70 border border-yellow-200/80">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-yellow-800">
+              <span>🟡</span>
+              <span>Late</span>
+            </div>
+            <div className="text-xl font-black text-yellow-950 font-mono mt-1">
+              {stats.late} <span className="text-[10px] font-normal text-yellow-700">days</span>
+            </div>
+          </div>
+
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-            <div className="flex items-center gap-1 text-[11px] font-bold text-slate-700">
-              <span className="w-2 h-2 rounded-full bg-slate-400" />
-              <span>Holidays</span>
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
+              <span>⚪</span>
+              <span>Holiday</span>
             </div>
             <div className="text-xl font-black text-slate-800 font-mono mt-1">
               {stats.holiday} <span className="text-[10px] font-normal text-slate-500">days</span>
@@ -337,8 +372,8 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
           </div>
 
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-            <div className="flex items-center gap-1 text-[11px] font-bold text-slate-600">
-              <span className="w-2 h-2 rounded-full bg-slate-300" />
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
+              <span>⚪</span>
               <span>Not Marked</span>
             </div>
             <div className="text-xl font-black text-slate-700 font-mono mt-1">
@@ -346,9 +381,19 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
             </div>
           </div>
 
+          <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200/80">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-indigo-800">
+              <Calendar className="w-3 h-3 text-indigo-600 shrink-0" />
+              <span>Working Days</span>
+            </div>
+            <div className="text-xl font-black text-indigo-950 font-mono mt-1">
+              {stats.workingDays} <span className="text-[10px] font-normal text-indigo-700">days</span>
+            </div>
+          </div>
+
           <div className="p-3 rounded-xl bg-blue-50/80 border border-blue-200">
-            <div className="flex items-center gap-1 text-[11px] font-bold text-blue-800">
-              <Sparkles className="w-3 h-3 text-blue-600" />
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-blue-800">
+              <Sparkles className="w-3 h-3 text-blue-600 shrink-0" />
               <span>Attendance %</span>
             </div>
             <div className="text-xl font-black text-blue-950 font-mono mt-1">
@@ -361,28 +406,28 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
         <div className="flex flex-wrap items-center gap-3 pt-2 text-[11px] text-slate-600 border-t border-slate-100">
           <span className="font-semibold text-slate-700">Legend:</span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-            <strong>P</strong> = Present
+            <span>🟢</span>
+            <strong>Present (P)</strong>
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-            <strong>A</strong> = Absent
+            <span>🔴</span>
+            <strong>Absent (A)</strong>
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-            <strong>L</strong> = Approved Leave
+            <span>🟠</span>
+            <strong>Approved Leave (L)</strong>
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
-            <strong>LT</strong> = Late
+            <span>🟡</span>
+            <strong>Late (LT)</strong>
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-purple-400" />
-            <strong>H</strong> = Holiday
+            <span>⚪</span>
+            <strong>Holiday (H)</strong>
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-slate-300" />
-            <strong>NM</strong> = Not Marked
+            <span className="w-2.5 h-2.5 rounded-full bg-slate-300 border border-slate-400" />
+            <strong>Not Marked (NM)</strong>
           </span>
         </div>
       </div>
@@ -425,10 +470,10 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
               badgeBg = 'bg-amber-100 text-amber-900 border-amber-300 font-bold';
               label = 'L';
             } else if (d.status === 'LATE') {
-              badgeBg = 'bg-amber-100 text-amber-800 border-amber-300 font-bold';
+              badgeBg = 'bg-yellow-100 text-yellow-900 border-yellow-300 font-bold';
               label = 'LT';
             } else if (d.status === 'HOLIDAY') {
-              badgeBg = 'bg-purple-100 text-purple-900 border-purple-200 font-bold';
+              badgeBg = 'bg-slate-100 text-slate-800 border-slate-300 font-bold';
               label = 'H';
             } else if (d.isSunday) {
               badgeBg = 'bg-slate-100 text-slate-400 border-slate-200';

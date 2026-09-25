@@ -3253,9 +3253,95 @@ class SchoolApiService {
   getStaffLeaves(staffId?: string): StaffLeave[] {
     let leaves = this.cache.staffLeaves || [];
     if (staffId) {
-      leaves = leaves.filter((l) => l.staffId === staffId);
+      leaves = leaves.filter((l) => l.staffId === staffId || l.employeeId === staffId);
     }
     return [...leaves].sort((a, b) => new Date(b.appliedAt).getTime() - new Date(a.appliedAt).getTime());
+  }
+
+  async fetchStaffLeaves(staffId?: string): Promise<StaffLeave[]> {
+    try {
+      const url = staffId ? `/api/staff-leaves?staffId=${encodeURIComponent(staffId)}` : '/api/staff-leaves';
+      const res = await fetch(getApiUrl(url), { headers: getAuthHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          const fetchedIds = new Set(data.map((l: any) => l.id));
+          this.cache.staffLeaves = [
+            ...(this.cache.staffLeaves || []).filter((l) => !fetchedIds.has(l.id)),
+            ...data,
+          ];
+          this.persist();
+          return data;
+        }
+      }
+    } catch (err) {
+      console.warn('[StaffLeave] Fetch leaves error:', err);
+    }
+    return this.getStaffLeaves(staffId);
+  }
+
+  async fetchStudentCalendar(studentId: string): Promise<{ studentId: string; studentName?: string; admissionNumber?: string; records: AttendanceRecord[]; holidays: Holiday[] }> {
+    try {
+      const res = await fetch(getApiUrl(`/api/attendance/student-calendar/${encodeURIComponent(studentId)}`), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.records && Array.isArray(data.records)) {
+          const recIds = new Set(data.records.map((r: any) => r.id));
+          this.cache.attendance = [
+            ...(this.cache.attendance || []).filter((a: any) => !recIds.has(a.id)),
+            ...data.records,
+          ];
+          this.persist();
+        }
+        return data;
+      }
+    } catch (err) {
+      console.warn('[API] fetchStudentCalendar error:', err);
+    }
+    const stu = this.getStudents().find((s) => s.id === studentId || s.admissionNumber === studentId);
+    return {
+      studentId,
+      studentName: stu?.name,
+      records: this.getAttendance().filter((a) => a.studentId === studentId),
+      holidays: this.getHolidays(),
+    };
+  }
+
+  async fetchStaffCalendar(staffId: string): Promise<{ staffId: string; employeeId?: string; staffName?: string; records: StaffAttendanceRecord[]; leaves: StaffLeave[]; holidays: Holiday[] }> {
+    try {
+      const res = await fetch(getApiUrl(`/api/attendance/staff-calendar/${encodeURIComponent(staffId)}`), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.records && Array.isArray(data.records)) {
+          const recIds = new Set(data.records.map((r: any) => r.id));
+          this.cache.staffAttendance = [
+            ...(this.cache.staffAttendance || []).filter((a: any) => !recIds.has(a.id)),
+            ...data.records,
+          ];
+        }
+        if (data.leaves && Array.isArray(data.leaves)) {
+          const leaveIds = new Set(data.leaves.map((l: any) => l.id));
+          this.cache.staffLeaves = [
+            ...(this.cache.staffLeaves || []).filter((l: any) => !leaveIds.has(l.id)),
+            ...data.leaves,
+          ];
+        }
+        this.persist();
+        return data;
+      }
+    } catch (err) {
+      console.warn('[API] fetchStaffCalendar error:', err);
+    }
+    return {
+      staffId,
+      records: this.getStaffAttendance(undefined, staffId),
+      leaves: this.getStaffLeaves(staffId),
+      holidays: this.getHolidays(),
+    };
   }
 
   applyStaffLeave(leave: Omit<StaffLeave, 'id' | 'appliedAt'>): StaffLeave {

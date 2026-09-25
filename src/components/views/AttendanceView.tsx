@@ -71,6 +71,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
 
   const isTeacher = activeUser.role === 'TEACHER';
   const isAdmin = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(activeUser.role);
+  const canManageStaffAttendance = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'].includes(activeUser.role);
 
   const [activeTab, setActiveTab] = useState<AttendanceTab>('DAILY');
 
@@ -663,15 +664,17 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
             Student Ledger
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('STAFF')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-              activeTab === 'STAFF' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Staff & Biometrics
-          </button>
+          {canManageStaffAttendance && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('STAFF')}
+              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                activeTab === 'STAFF' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Staff & Biometrics
+            </button>
+          )}
 
           <button
             type="button"
@@ -1265,7 +1268,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       {/* ========================================================================= */}
       {activeTab === 'STAFF' && (
         <div className="space-y-4">
-          {isTeacher ? (
+          {!canManageStaffAttendance ? (
             /* Teacher Self-Attendance Calendar View */
             <div className="space-y-4">
               <div className="p-4 rounded-2xl bg-purple-50 border border-purple-200 text-purple-900 flex items-center justify-between">
@@ -1490,7 +1493,17 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {leavesList
-                  .filter((l) => (leaveStatusFilter === 'ALL' ? true : l.status === leaveStatusFilter))
+                  .filter((l) => {
+                    if (isTeacher && !isAdmin) {
+                      const teacherStaff = api.getStaff().find(
+                        (s) => s.id === activeUser.id || (activeUser.employeeId && s.employeeId === activeUser.employeeId)
+                      );
+                      const myId = teacherStaff ? teacherStaff.id : activeUser.id;
+                      const myEmpId = teacherStaff ? teacherStaff.employeeId : (activeUser as any).employeeId;
+                      if (l.staffId !== myId && l.employeeId !== myEmpId) return false;
+                    }
+                    return leaveStatusFilter === 'ALL' ? true : l.status === leaveStatusFilter;
+                  })
                   .map((l) => (
                     <tr key={l.id} className="hover:bg-slate-50">
                       <td className="p-3 font-bold text-slate-900">{l.staffName}</td>

@@ -6481,6 +6481,8 @@ async function startServer() {
       approvedBy: undefined,
       approvedAt: undefined,
       remarks: leaveData.remarks || '',
+      document: leaveData.document || leaveData.documentFileKey || undefined,
+      documentName: leaveData.documentName || undefined,
     };
 
     const existingIdx = staffLeaves.findIndex((l) => l.id === newLeave.id);

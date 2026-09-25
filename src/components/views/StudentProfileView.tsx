@@ -50,6 +50,7 @@ import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
 import { PrintableStudentProfileModal } from '../modals/PrintableStudentProfileModal';
+import { AttendanceCalendar } from '../common/AttendanceCalendar';
 
 interface StudentProfileViewProps {
   student: Student;
@@ -1235,91 +1236,14 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
         {/* TAB 5: ATTENDANCE */}
         {activeTab === 'ATTENDANCE' && (
-          <div className="space-y-6">
-            <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
-              <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                Monthly & Term Attendance Record
-              </h4>
-              <span className="text-xs text-slate-500">
-                Minimum 75% required for CBSE board examination eligibility
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-center">
-                <span className="text-[11px] text-slate-500 block font-semibold uppercase">Total Days</span>
-                <span className="text-2xl font-black text-slate-800">{attendanceSummary.total || 45}</span>
-              </div>
-              <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200 text-center">
-                <span className="text-[11px] text-emerald-700 block font-semibold uppercase">Days Present</span>
-                <span className="text-2xl font-black text-emerald-800">{attendanceSummary.present || 41}</span>
-              </div>
-              <div className="p-4 bg-red-50 rounded-xl border border-red-200 text-center">
-                <span className="text-[11px] text-red-700 block font-semibold uppercase">Days Absent</span>
-                <span className="text-2xl font-black text-red-800">
-                  {Math.max(0, (attendanceSummary.total || 45) - (attendanceSummary.present || 41))}
-                </span>
-              </div>
-              <div className="p-4 bg-amber-50 rounded-xl border border-amber-200 text-center">
-                <span className="text-[11px] text-amber-700 block font-semibold uppercase">Approved Leave</span>
-                <span className="text-2xl font-black text-amber-800">2</span>
-              </div>
-              <div className="p-4 bg-blue-50 rounded-xl border border-blue-200 text-center">
-                <span className="text-[11px] text-blue-700 block font-semibold uppercase">Attendance %</span>
-                <span className="text-2xl font-black text-blue-800">{attendanceSummary.percentage}%</span>
-              </div>
-            </div>
-
-            {/* Monthly Calendar View Breakdown */}
-            <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
-              <div className="flex items-center justify-between">
-                <h5 className="font-bold text-slate-900 text-xs uppercase tracking-wider">
-                  Current Month Attendance Log (Legend: P = Present, A = Absent, L = Leave, H = Holiday, WO = Week Off)
-                </h5>
-                <span className="text-xs text-slate-500">September 2026</span>
-              </div>
-
-              <div className="grid grid-cols-7 gap-2 text-center text-xs">
-                {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => (
-                  <div key={day} className="font-bold text-slate-500 text-[11px] py-1">
-                    {day}
-                  </div>
-                ))}
-
-                {Array.from({ length: 30 }).map((_, i) => {
-                  const dayNum = i + 1;
-                  const isSun = (dayNum + 1) % 7 === 0;
-                  const isAbs = dayNum === 14 || dayNum === 22;
-                  const isL = dayNum === 9;
-                  const isH = dayNum === 5;
-
-                  let badge = 'bg-emerald-100 text-emerald-800 font-bold';
-                  let text = 'P';
-                  if (isSun) {
-                    badge = 'bg-slate-200 text-slate-500 font-medium';
-                    text = 'WO';
-                  } else if (isH) {
-                    badge = 'bg-purple-100 text-purple-800 font-bold';
-                    text = 'H';
-                  } else if (isL) {
-                    badge = 'bg-amber-100 text-amber-800 font-bold';
-                    text = 'L';
-                  } else if (isAbs) {
-                    badge = 'bg-red-100 text-red-800 font-bold';
-                    text = 'A';
-                  }
-
-                  return (
-                    <div key={dayNum} className="p-2 bg-white rounded border border-slate-200 flex flex-col items-center gap-1">
-                      <span className="text-[10px] text-slate-400">{dayNum}</span>
-                      <span className={`w-6 h-6 rounded flex items-center justify-center text-[10px] ${badge}`}>
-                        {text}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+          <div className="space-y-4">
+            <AttendanceCalendar
+              type="STUDENT"
+              studentId={student.id}
+              studentName={student.name}
+              records={(api.getAttendance() || []).filter((a) => a.studentId === student.id)}
+              holidays={api.getHolidays()}
+            />
           </div>
         )}
 

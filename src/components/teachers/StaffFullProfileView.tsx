@@ -56,6 +56,7 @@ import { FileUploadComponent } from '../common/FileUploadComponent';
 import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { fileUploadService } from '../../services/fileUploadService';
 import { StaffPhotoUploader } from './form/StaffPhotoUploader';
+import { AttendanceCalendar } from '../common/AttendanceCalendar';
 
 interface StaffFullProfileViewProps {
   staff: TeacherStaff;
@@ -1124,52 +1125,20 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
         {/* 6. ATTENDANCE */}
         {/* ======================================= */}
         {activeTab === 'ATTENDANCE' && (
-          <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-6">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <UserCheck className="w-4 h-4 text-emerald-600" />
-              <span>Faculty Attendance Summary & Tracking</span>
-            </h3>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
-                  Current Month Attendance
-                </span>
-                <div className="text-2xl font-black text-emerald-950 font-mono mt-1">96.5%</div>
-                <span className="text-[10px] text-emerald-700">22 of 23 working days</span>
-              </div>
-
-              <div className="p-4 rounded-xl bg-blue-50 border border-blue-200">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 block">
-                  Present Days
-                </span>
-                <div className="text-2xl font-black text-blue-950 font-mono mt-1">22</div>
-                <span className="text-[10px] text-blue-700">Logged on biometric</span>
-              </div>
-
-              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
-                  Approved Leaves
-                </span>
-                <div className="text-2xl font-black text-amber-950 font-mono mt-1">1</div>
-                <span className="text-[10px] text-amber-700">Casual Leave taken</span>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-700 block">
-                  Late Arrivals
-                </span>
-                <div className="text-2xl font-black text-slate-950 font-mono mt-1">0</div>
-                <span className="text-[10px] text-slate-700">Punctual record</span>
-              </div>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
-              <span className="font-bold text-slate-800">Biometric & Portal Punch Records</span>
-              <p className="text-slate-500">
-                Daily biometric attendance logs from the school gateway are synchronized automatically. Last punch detected: Today at 08:02 AM.
-              </p>
-            </div>
+          <div className="space-y-4">
+            <AttendanceCalendar
+              type="STAFF"
+              staffId={staff.id}
+              employeeId={staff.employeeId}
+              staffName={staff.name}
+              records={(api.getStaffAttendance() || []).filter(
+                (a) =>
+                  a.staffId === staff.id ||
+                  (staff.employeeId && (a.employeeId === staff.employeeId || a.staffId === staff.employeeId))
+              )}
+              leaves={leaves}
+              holidays={api.getHolidays()}
+            />
           </div>
         )}
 

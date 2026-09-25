@@ -193,6 +193,8 @@
     },
     "status": "ACTIVE",
     "loginEnabled": true,
+    "initialPassword": "admin123",
+    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE.",
     "systemRole": "TEACHER",
     "accountStatus": "ACTIVE",
     "failedLoginAttempts": 0,

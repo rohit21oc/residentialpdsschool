@@ -346,6 +346,8 @@ export interface StaffLeave {
   approvedBy?: string;
   approvedAt?: string;
   remarks?: string;
+  document?: string;
+  documentName?: string;
 }
 
 export interface StaffPayrollRecord {

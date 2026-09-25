@@ -69,6 +69,12 @@
 * ✅ **Online Board Result Verification:** Public `/results` page enabling students and parents to look up official results by roll number or admission number.
 * ✅ **Cloudflare R2 Object Storage:** S3 SDK presigned upload URL generation, fallback streaming gateway, and permanent `/api/files/content?key=...` accelerated delivery.
 * ✅ **System Audit Logging:** Real-time immutable tracking of administrative modifications in `audit_logs`.
+* ✅ **Dynamic Teacher Attendance & RBAC:** Dynamic class and section resolution based on assigned classes, class-teacher assignments, detailed section leadership, and timetable slots. Teachers are strictly restricted to marking attendance for their assigned classes. Unassigned class marking is rejected with 403 Forbidden.
+* ✅ **MongoDB School Holiday Management:** Centralized holiday calendar persisted in MongoDB Atlas (`holidays` collection). Restricted to SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, VICE_PRINCIPAL, ADMIN, and ACADEMIC_COORDINATOR. Regular attendance marking on official school holidays is blocked with a 400 Bad Request.
+* ✅ **Student Profile Attendance Integration:** Complete P/A/L/H/NM monthly interactive calendar in Student Profile View and Student Profile Modal with month/year navigation, CBSE attendance percentage calculation, and holiday/leave reflection.
+* ✅ **Staff/Teacher Profile Attendance & Leave System:** Dedicated Attendance section inside the Staff/Teacher Profile (`MyProfilePageView`, `TeacherProfileDetailModal`, `StaffFullProfileView`). Displays monthly attendance calendar with visual indicators (🟢 Present, 🔴 Absent, 🟠 Approved Leave, 🟡 Late, ⚪ Holiday, ⚪ Not Marked) and detailed summaries (Working days, Present days, Absent days, Approved leave days, Holiday count, Late count, Attendance percentage).
+* ✅ **Staff Leave Application & Admin Approval Flow:** In-profile leave application with Leave Type, Date Range, Duration, Reason, and optional Cloudflare R2 supporting document upload. Real-time status tracking (PENDING, APPROVED, REJECTED) with admin remarks. Approved leaves automatically reflect as 🟠 Leave (L) on faculty calendars and MongoDB attendance records; rejected leaves are excluded.
+* ✅ **Staff Attendance Access Restrictions:** Staff attendance management is strictly reserved for SUPER_ADMIN, SCHOOL_ADMIN, and PRINCIPAL (VICE_PRINCIPAL). Normal teachers are prevented from viewing or modifying other staff members' attendance records or managing staff attendance (403 Forbidden). All data persists across re-login and browser refresh.
 
 ---
 

@@ -26,6 +26,8 @@ const StaffLeaveSchema = new Schema(
     approvedBy: { type: String, trim: true },
     approvedAt: { type: String },
     remarks: { type: String, trim: true },
+    document: { type: String, trim: true },
+    documentName: { type: String, trim: true },
   },
   {
     timestamps: true,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -40,8 +40,9 @@ import {
   UserCheck,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
-import { AttachedDocument, SchoolSettings, User } from '../../types';
+import { AttachedDocument, SchoolSettings, User, StaffAttendanceRecord, StaffLeave, Holiday } from '../../types';
 import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -89,6 +90,24 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordStatus, setPasswordStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+
+  // Attendance & Staff Leave State
+  const [attendanceRecords, setAttendanceRecords] = useState<StaffAttendanceRecord[]>([]);
+  const [staffLeavesList, setStaffLeavesList] = useState<StaffLeave[]>([]);
+  const [holidaysList, setHolidaysList] = useState<Holiday[]>([]);
+  const [isLoadingAttendance, setIsLoadingAttendance] = useState<boolean>(false);
+  const [isApplyLeaveOpen, setIsApplyLeaveOpen] = useState<boolean>(false);
+  const [leaveFilter, setLeaveFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
+  const [leaveForm, setLeaveForm] = useState({
+    leaveType: 'CASUAL' as 'CASUAL' | 'SICK' | 'MATERNITY' | 'EARNED' | 'OTHER',
+    startDate: new Date().toISOString().substring(0, 10),
+    endDate: new Date().toISOString().substring(0, 10),
+    reason: '',
+    documentFileKey: '',
+    documentName: '',
+  });
+  const [isUploadingLeaveDoc, setIsUploadingLeaveDoc] = useState(false);
+  const [isSubmittingLeave, setIsSubmittingLeave] = useState(false);
 
   // Role permissions
   const isAdminRole = user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN';
@@ -201,9 +220,96 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
     }
   };
 
+  const loadAttendanceAndLeaves = async (prof?: any) => {
+    const p = prof || profileData;
+    const targetStaffId = p?.employeeId || p?.id || user.employeeId || user.id;
+    if (!targetStaffId) return;
+    setIsLoadingAttendance(true);
+    try {
+      const cal = await api.fetchStaffCalendar(targetStaffId);
+      if (cal) {
+        setAttendanceRecords(cal.records || []);
+        setStaffLeavesList(cal.leaves || []);
+        setHolidaysList(cal.holidays || api.getHolidays());
+      } else {
+        setAttendanceRecords(api.getStaffAttendance(undefined, targetStaffId));
+        setStaffLeavesList(api.getStaffLeaves(targetStaffId));
+        setHolidaysList(api.getHolidays());
+      }
+    } catch (e) {
+      console.warn('[MyProfile] Error fetching staff attendance calendar:', e);
+      setAttendanceRecords(api.getStaffAttendance(undefined, targetStaffId));
+      setStaffLeavesList(api.getStaffLeaves(targetStaffId));
+      setHolidaysList(api.getHolidays());
+    } finally {
+      setIsLoadingAttendance(false);
+    }
+  };
+
   useEffect(() => {
     loadDynamicProfile();
   }, [user.id]);
+
+  useEffect(() => {
+    loadAttendanceAndLeaves();
+  }, [profileData?.id, profileData?.employeeId, user.id, user.employeeId]);
+
+  useEffect(() => {
+    if (activeTab === 'ATTENDANCE') {
+      loadAttendanceAndLeaves();
+    }
+  }, [activeTab]);
+
+  const filteredLeaves = useMemo(() => {
+    if (leaveFilter === 'ALL') return staffLeavesList;
+    return staffLeavesList.filter((l) => l.status === leaveFilter);
+  }, [staffLeavesList, leaveFilter]);
+
+  const handleApplyLeave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!leaveForm.reason.trim()) {
+      setProfileStatus({ type: 'error', message: 'Please provide a valid reason for your leave application.' });
+      return;
+    }
+    setIsSubmittingLeave(true);
+    try {
+      const start = new Date(leaveForm.startDate);
+      const end = new Date(leaveForm.endDate);
+      const days = Math.max(1, Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1);
+
+      await api.applyStaffLeaveAsync({
+        staffId: profileData?.id || user.id,
+        employeeId: profileData?.employeeId || user.employeeId || 'PDS0000',
+        staffName: profileData?.name || user.name,
+        leaveType: leaveForm.leaveType as any,
+        startDate: leaveForm.startDate,
+        endDate: leaveForm.endDate,
+        daysCount: days,
+        reason: leaveForm.reason.trim(),
+        status: 'PENDING',
+        document: leaveForm.documentFileKey || undefined,
+      });
+
+      setProfileStatus({
+        type: 'success',
+        message: `Leave application submitted successfully for ${days} day${days > 1 ? 's' : ''}! Current status: PENDING approval.`,
+      });
+      setIsApplyLeaveOpen(false);
+      setLeaveForm({
+        leaveType: 'CASUAL',
+        startDate: new Date().toISOString().substring(0, 10),
+        endDate: new Date().toISOString().substring(0, 10),
+        reason: '',
+        documentFileKey: '',
+        documentName: '',
+      });
+      await loadAttendanceAndLeaves();
+    } catch (err: any) {
+      setProfileStatus({ type: 'error', message: err?.message || 'Failed to submit leave application.' });
+    } finally {
+      setIsSubmittingLeave(false);
+    }
+  };
 
   // Handle Photo Upload
   const handlePhotoUpload = async (res: { fileKey: string; previewUrl?: string }) => {
@@ -1165,7 +1271,371 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
         )}
 
         {/* ========================================================================= */}
-        {/* 4. SALARY / PAYROLL TAB (Bank details protected/masked)                   */}
+        {/* 4. ATTENDANCE & LEAVE REGISTER TAB                                        */}
+        {/* ========================================================================= */}
+        {activeTab === 'ATTENDANCE' && (
+          <div className="space-y-6">
+            {/* Header with Apply Leave CTA */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-5 rounded-2xl bg-white border border-slate-200 shadow-xs">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center font-bold shrink-0">
+                  <CalendarCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      My Monthly Attendance & Duty Register
+                    </h3>
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                      CBSE Compliance Log
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Biometric punch records, duty attendance calendar, and official leave ledger for Employee ID:{' '}
+                    <strong className="font-mono text-slate-800">
+                      {profileData?.employeeId || user.employeeId || user.username}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => loadAttendanceAndLeaves()}
+                  disabled={isLoadingAttendance}
+                  className="px-3 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title="Refresh attendance records from database"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingAttendance ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsApplyLeaveOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Apply Leave</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Attendance Calendar Component */}
+            <AttendanceCalendar
+              type="STAFF"
+              staffId={profileData?.id || user.id}
+              employeeId={profileData?.employeeId || user.employeeId}
+              staffName={profileData?.name || user.name}
+              records={attendanceRecords}
+              leaves={staffLeavesList}
+              holidays={holidaysList}
+            />
+
+            {/* Leave Applications & History Section */}
+            <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-amber-600" />
+                    <span>My Leave Applications & History</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Track status of applied casual, sick, and duty leaves. Approved leaves automatically reflect as 🟠 Leave (L) on your calendar.
+                  </p>
+                </div>
+
+                {/* Filter Pills */}
+                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl text-xs font-bold">
+                  {(['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as const).map((filter) => {
+                    const count = staffLeavesList.filter((l) => {
+                      if (filter === 'ALL') return true;
+                      return l.status === filter;
+                    }).length;
+                    return (
+                      <button
+                        key={filter}
+                        type="button"
+                        onClick={() => setLeaveFilter(filter)}
+                        className={`px-3 py-1 rounded-lg text-xs transition-all cursor-pointer ${
+                          leaveFilter === filter
+                            ? 'bg-white text-slate-900 shadow-xs font-bold'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {filter.charAt(0) + filter.slice(1).toLowerCase()} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Leave List */}
+              {filteredLeaves.length === 0 ? (
+                <div className="p-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
+                  <Calendar className="w-8 h-8 text-slate-400 mx-auto" />
+                  <p className="font-bold text-slate-700">No {leaveFilter.toLowerCase()} leave applications found</p>
+                  <p className="text-[11px] text-slate-500">
+                    Click "Apply Leave" above to submit a new leave request to the Principal Office.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredLeaves.map((leave) => {
+                    let statusBadge = 'bg-amber-100 text-amber-800 border-amber-300';
+                    let statusIcon = <Clock className="w-3.5 h-3.5 text-amber-600" />;
+                    if (leave.status === 'APPROVED') {
+                      statusBadge = 'bg-emerald-100 text-emerald-800 border-emerald-300';
+                      statusIcon = <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />;
+                    } else if (leave.status === 'REJECTED') {
+                      statusBadge = 'bg-rose-100 text-rose-800 border-rose-300';
+                      statusIcon = <XCircle className="w-3.5 h-3.5 text-rose-600" />;
+                    }
+
+                    return (
+                      <div
+                        key={leave.id}
+                        className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition-all space-y-2"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                              {leave.leaveType} LEAVE
+                            </span>
+                            <span className="font-mono text-xs font-bold text-slate-800">
+                              {leave.startDate} {leave.startDate !== leave.endDate ? `to ${leave.endDate}` : ''}
+                            </span>
+                            <span className="text-[11px] font-semibold text-slate-500">
+                              ({leave.daysCount} day{leave.daysCount > 1 ? 's' : ''})
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${statusBadge}`}>
+                              {statusIcon}
+                              <span>{leave.status}</span>
+                            </span>
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-slate-700">
+                          <strong className="text-slate-900 font-semibold">Reason:</strong> {leave.reason}
+                        </p>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/60 text-[11px] text-slate-500">
+                          <div>
+                            Applied on: <strong className="text-slate-700">{leave.appliedAt || 'Recent'}</strong>
+                          </div>
+
+                          {leave.status !== 'PENDING' && (
+                            <div className="flex items-center gap-2">
+                              <span>
+                                Reviewed by: <strong className="text-slate-800">{leave.approvedBy || 'Principal Office'}</strong>
+                              </span>
+                              {leave.approvedAt && <span>on {leave.approvedAt}</span>}
+                              {leave.remarks && (
+                                <span className="bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 font-medium">
+                                  Remark: "{leave.remarks}"
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {leave.document && (
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-slate-500">Attachment:</span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedPreviewDoc({
+                                  id: `doc-${leave.id}`,
+                                  title: `Leave Document - ${leave.leaveType}`,
+                                  fileKey: typeof leave.document === 'string' ? leave.document : (leave.document as any)?.fileKey,
+                                  originalFileName: 'supporting-document.pdf',
+                                  contentType: 'application/pdf',
+                                  fileSize: 0,
+                                  uploadedAt: leave.appliedAt,
+                                })}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 font-semibold hover:bg-blue-100 transition-colors cursor-pointer"
+                              >
+                                <Eye className="w-3 h-3" />
+                                <span>View Document</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Apply Leave Modal */}
+        {isApplyLeaveOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+            <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+              <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <Calendar className="w-5 h-5 text-amber-400" />
+                  <div>
+                    <h3 className="text-sm font-bold text-white">Apply for Faculty Leave</h3>
+                    <p className="text-[11px] text-slate-300">Submit formal leave request to the Principal Office</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsApplyLeaveOpen(false)}
+                  className="text-slate-400 hover:text-white transition-colors cursor-pointer text-lg font-bold"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <form onSubmit={handleApplyLeave} className="p-6 space-y-4 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Leave Type *</label>
+                  <select
+                    value={leaveForm.leaveType}
+                    onChange={(e) => setLeaveForm({ ...leaveForm, leaveType: e.target.value as any })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-1 focus:ring-blue-500 font-semibold"
+                    required
+                  >
+                    <option value="CASUAL">Casual Leave (CL)</option>
+                    <option value="SICK">Medical / Sick Leave (SL)</option>
+                    <option value="MATERNITY">Maternity / Paternity Leave</option>
+                    <option value="EARNED">Earned / Privilege Leave (EL)</option>
+                    <option value="OTHER">Duty / Special Institutional Leave</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">From Date *</label>
+                    <input
+                      type="date"
+                      value={leaveForm.startDate}
+                      onChange={(e) => setLeaveForm({ ...leaveForm, startDate: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-1 focus:ring-blue-500 font-mono"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-800 mb-1">To Date *</label>
+                    <input
+                      type="date"
+                      value={leaveForm.endDate}
+                      min={leaveForm.startDate}
+                      onChange={(e) => setLeaveForm({ ...leaveForm, endDate: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-1 focus:ring-blue-500 font-mono"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="p-2.5 bg-blue-50/70 border border-blue-200/80 rounded-xl flex items-center justify-between">
+                  <span className="text-slate-600 font-medium">Estimated Duration:</span>
+                  <strong className="text-blue-900 font-mono font-bold">
+                    {(() => {
+                      const s = new Date(leaveForm.startDate);
+                      const e = new Date(leaveForm.endDate);
+                      const diff = Math.max(1, Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)) + 1);
+                      return `${diff} Day${diff > 1 ? 's' : ''}`;
+                    })()}
+                  </strong>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Reason for Leave *</label>
+                  <textarea
+                    rows={3}
+                    value={leaveForm.reason}
+                    onChange={(e) => setLeaveForm({ ...leaveForm, reason: e.target.value })}
+                    placeholder="Provide details about the purpose of your leave application..."
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white focus:ring-1 focus:ring-blue-500"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Supporting Document (Optional)</label>
+                  {leaveForm.documentFileKey ? (
+                    <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <span className="font-semibold text-emerald-900 truncate">
+                          {leaveForm.documentName || 'Document attached'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLeaveForm({ ...leaveForm, documentFileKey: '', documentName: '' })}
+                        className="text-xs text-rose-600 hover:text-rose-800 font-bold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setIsUploadingLeaveDoc(!isUploadingLeaveDoc)}
+                        className="w-full py-2 px-3 border border-dashed border-slate-300 rounded-xl hover:bg-slate-50 text-slate-600 flex items-center justify-center gap-2 cursor-pointer"
+                      >
+                        <Upload className="w-4 h-4 text-blue-600" />
+                        <span>Upload Medical / Supporting Document (PDF / Image)</span>
+                      </button>
+                      {isUploadingLeaveDoc && (
+                        <div className="mt-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
+                          <FileUploadComponent
+                            uploadType="teacher-document"
+                            onUploadComplete={(res: any) => {
+                              setLeaveForm({
+                                ...leaveForm,
+                                documentFileKey: res.fileKey,
+                                documentName: res.originalFileName || 'document.pdf',
+                              });
+                              setIsUploadingLeaveDoc(false);
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setIsApplyLeaveOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmittingLeave}
+                    className="px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmittingLeave ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Submitting...</span>
+                      </>
+                    ) : (
+                      <span>Submit Application</span>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* 5. SALARY / PAYROLL TAB (Bank details protected/masked)                   */}
         {/* ========================================================================= */}
         {activeTab === 'PAYROLL' && (
           <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-6">
