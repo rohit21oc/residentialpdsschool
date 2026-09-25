@@ -36,6 +36,7 @@ import {
   ParsedRoute,
 } from './services/routerService';
 import { SchoolSettings, User } from './types';
+import { applySchoolFavicon } from './utils/favicon';
 
 const VALID_MODULES = new Set([
   'dashboard',
@@ -155,6 +156,11 @@ export default function App() {
       realtimeService.stop();
     };
   }, []);
+
+  // Dynamically synchronize browser tab favicon with active school logo
+  useEffect(() => {
+    applySchoolFavicon(settings);
+  }, [settings?.schoolLogo, settings?.logoFileKey]);
 
   // Dynamically resolve effective user with latest student/staff photo
   const effectiveUser = useMemo(() => {

@@ -4426,6 +4426,34 @@ async function startServer() {
     res.json(result);
   });
 
+  // Dynamic Favicon: serves current school logo configured in School Settings
+  app.get(['/favicon.ico', '/api/favicon', '/api/school-logo/favicon'], async (req: Request, res: Response) => {
+    try {
+      const rawLogo = schoolSettings.schoolLogo || schoolSettings.logoFileKey || '';
+      if (!rawLogo) {
+        return res.status(204).end();
+      }
+
+      if (rawLogo.startsWith('http://') || rawLogo.startsWith('https://')) {
+        return res.redirect(302, rawLogo);
+      }
+
+      const cleanKey = rawLogo.replace(/^\/+/, '');
+      const file = await persistentStorage.getFile(cleanKey);
+      if (file && file.data) {
+        res.setHeader('Content-Type', file.contentType || 'image/png');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+        return res.send(file.data);
+      }
+
+      return res.redirect(302, `/api/files/content?key=${encodeURIComponent(cleanKey)}`);
+    } catch {
+      return res.status(204).end();
+    }
+  });
+
   // Settings
   app.get(['/api/settings', '/api/school-settings'], (req: Request, res: Response) => {
     res.json(schoolSettings);
