@@ -423,6 +423,31 @@ class AuthService {
     }
   }
 
+  public async verifyCurrentSession(): Promise<{ success: boolean; user?: User }> {
+    const token = this.getToken();
+    if (!token) return { success: false };
+    try {
+      const res = await fetch(getApiUrl('/api/auth/me'), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.user) {
+          const updated = this.updateStoredUser(data.user);
+          return { success: true, user: updated || data.user };
+        }
+      }
+      if (res.status === 401) {
+        await this.logout();
+        return { success: false };
+      }
+    } catch (e) {
+      console.warn('[AuthService] verifyCurrentSession notice:', e);
+    }
+    const current = this.getStoredUser();
+    return { success: !!current, user: current || undefined };
+  }
+
   public async getProfile(): Promise<{ success: boolean; user?: User; profile?: any; error?: string }> {
     const token = this.getToken();
     const storedUser = this.getStoredUser();

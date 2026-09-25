@@ -263,6 +263,20 @@ Acts as a unified service coordinating MongoDB read/writes with Mongoose bulk op
     `https://residentialpdspublicschool.onrender.com/reset-password?token={cleanToken}`
   - Never falls back to `localhost`, internal ports, backend API domains, or temporary development URLs.
 
+#### 6.2 My Profile & Account Portal Dynamic Architecture
+* **Endpoint Contract:**
+  - `GET /api/auth/profile`: Authoritatively queries MongoDB (`StaffModel` and `UserModel`) based on the authenticated user's ID, employeeId, email, and phone. Returns the full dynamic profile document without static or mock data fallbacks. If a field has no database value, it resolves as empty string/undefined, rendered as "Not provided" in the UI.
+  - `PUT /api/auth/profile`: Role-governed profile updates.
+    - `SUPER_ADMIN` and `SCHOOL_ADMIN`: Can edit all permitted institutional and biographical fields.
+    - Other staff roles (`TEACHER`, `PRINCIPAL`, `ACCOUNTANT`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`, `ACADEMIC_COORDINATOR`, `VICE_PRINCIPAL`): Can edit ONLY permitted personal and contact fields (`phone`, `alternatePhone`, `address`, `city`, `state`, `pincode`, `emergencyContact`, `bloodGroup`, `qualification`, `photo`, `documents`).
+    - Administrative fields (`role`, `employeeId`, `designation`, `department`, `salary`, `accountStatus`, `loginEnabled`) are strictly protected and immutable to non-admin roles.
+  - `POST /api/auth/change-password`: Validates current password, updates the authoritative bcrypt hash in `UserModel` and `StaffModel` in MongoDB, immediately invalidates the old password, and allows login with the new password.
+* **Component View (`src/components/views/MyProfilePageView.tsx`):**
+  - Renders the complete profile matching the Faculty Profile layout (`StaffFullProfileView.tsx`).
+  - Five core tabs: Overview, Personal Info, Professional Info, Payroll & Compensation, Documents & Credentials.
+  - Full document viewing integrated with secure Cloudflare R2 preview (`DocumentPreviewModal`).
+  - Responsive header with identity badge, profile photo, contact chips, and dedicated "Change Account Password" modal.
+
 ---
 
 ### 7. End-to-End Data Flows

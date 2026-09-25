@@ -88,6 +88,19 @@ export default function App() {
     }
   }, [currentUser, currentRoute]);
 
+  // On mount: verify active session with server (/api/auth/me) to ensure token freshness
+  useEffect(() => {
+    if (currentUser) {
+      authService.verifyCurrentSession().then(({ success, user }) => {
+        if (!success) {
+          setCurrentUser(null);
+        } else if (user) {
+          setCurrentUser(user);
+        }
+      });
+    }
+  }, []);
+
   const handleNavigate = (moduleId: string, subTab?: string) => {
     const targetPath = moduleToPath(moduleId, subTab);
     navigate(targetPath);

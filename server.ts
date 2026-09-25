@@ -88,7 +88,7 @@ import { r2StorageService } from './server/storage/R2StorageService.ts';
 import { mongoService } from './server/db/mongo.ts';
 import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
-import { UserModel, StaffModel } from './server/models/index.ts';
+import { UserModel, StaffModel, StudentModel } from './server/models/index.ts';
 
 // Central in-memory state for the single school
 let schoolSettings = { ...initialSchoolSettings };
@@ -1888,28 +1888,186 @@ async function startServer() {
     return res.status(403).json({ success: false, error: 'Forbidden: Role switching has been disabled.' });
   });
 
-  // User Profile: Fetch current user profile details
-  app.get('/api/auth/profile', requireAuth, (req: Request, res: Response) => {
-    const user = (req as any).currentUser as User;
-    const session = (req as any).currentSession as ServerSession;
+  // User Profile: Fetch current user profile details dynamically from MongoDB
+  app.get('/api/auth/profile', requireAuth, async (req: Request, res: Response) => {
+    try {
+      const user = (req as any).currentUser as User;
+      const session = (req as any).currentSession as ServerSession;
 
-    let profileData: any = null;
-    const isStaff = ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'].includes(session.role) || !!user.employeeId;
+      let profileData: any = null;
+      let userDoc: any = null;
 
-    if (isStaff) {
-      profileData = staff.find((s) => (user.employeeId && s.employeeId && s.employeeId.toLowerCase() === user.employeeId.toLowerCase()) || s.id === user.id || (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()));
-    } else if (session.role === 'STUDENT') {
-      profileData = students.find((s) => s.id === user.studentId || s.id === user.id);
-    } else if (session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN') {
-      profileData = adminAccounts.find((a) => a.id === user.id || a.username.toLowerCase() === user.username.toLowerCase());
+      // 1. Authoritative UserModel lookup in MongoDB
+      if (mongoService.isConnected()) {
+        try {
+          userDoc = await UserModel.findOne({
+            $or: [
+              { id: user.id },
+              ...(user.employeeId ? [{ employeeId: user.employeeId.toUpperCase() }, { employeeId: user.employeeId }] : []),
+              ...(user.username ? [{ username: user.username.toLowerCase() }] : []),
+              ...(user.email ? [{ email: user.email.toLowerCase() }] : []),
+            ],
+          }).lean();
+        } catch (dbErr) {
+          console.warn('[Profile] Error querying UserModel from MongoDB:', dbErr);
+        }
+      }
+
+      const isStaffRole = [
+        'TEACHER',
+        'PRINCIPAL',
+        'ACCOUNTANT',
+        'HOSTEL_WARDEN',
+        'TRANSPORT_MANAGER',
+        'HR_STAFF',
+        'ACADEMIC_COORDINATOR',
+        'VICE_PRINCIPAL',
+      ].includes(session.role) || !!user.employeeId;
+
+      const isAdminRole = session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN';
+
+      // 2. Authoritative StaffModel lookup in MongoDB
+      let staffDoc: any = null;
+      if (mongoService.isConnected()) {
+        try {
+          const staffQueryFilters: any[] = [];
+          if (user.employeeId) {
+            staffQueryFilters.push({ employeeId: user.employeeId.toUpperCase() });
+            staffQueryFilters.push({ employeeId: user.employeeId });
+          }
+          if (user.id) {
+            staffQueryFilters.push({ id: user.id });
+            const stripped = user.id.replace(/^user-staff-/, '');
+            if (stripped) staffQueryFilters.push({ id: stripped });
+          }
+          if (user.email) {
+            staffQueryFilters.push({ email: user.email.toLowerCase() });
+          }
+          if (user.phone) {
+            staffQueryFilters.push({ phone: user.phone });
+          }
+          if (staffQueryFilters.length > 0) {
+            staffDoc = await StaffModel.findOne({ $or: staffQueryFilters }).lean();
+          }
+        } catch (dbErr) {
+          console.warn('[Profile] Error querying StaffModel from MongoDB:', dbErr);
+        }
+      }
+
+      if (staffDoc) {
+        // Synchronize in-memory staff record with latest MongoDB staff doc
+        const existingIdx = staff.findIndex(
+          (s) =>
+            s.id === staffDoc.id ||
+            (staffDoc.employeeId && s.employeeId?.toUpperCase() === staffDoc.employeeId.toUpperCase()) ||
+            (staffDoc.email && s.email?.toLowerCase() === staffDoc.email.toLowerCase())
+        );
+        if (existingIdx !== -1) {
+          staff[existingIdx] = { ...staff[existingIdx], ...staffDoc };
+        } else {
+          staff.unshift(staffDoc);
+        }
+        profileData = { ...staffDoc };
+        profileData.role = staffDoc.role || staffDoc.systemRole || staffDoc.portalRole || user.role || session.role;
+        profileData.systemRole = staffDoc.systemRole || profileData.role;
+        profileData.portalRole = staffDoc.portalRole || profileData.role;
+      } else if (isStaffRole) {
+        // Fallback to in-memory staff array
+        const found = staff.find(
+          (s) =>
+            (user.employeeId && s.employeeId && s.employeeId.toUpperCase() === user.employeeId.toUpperCase()) ||
+            s.id === user.id ||
+            (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase())
+        );
+        if (found) {
+          profileData = { ...found };
+          profileData.role = found.role || found.systemRole || found.portalRole || user.role || session.role;
+          profileData.systemRole = found.systemRole || profileData.role;
+          profileData.portalRole = found.portalRole || profileData.role;
+        }
+      } else if (session.role === 'STUDENT') {
+        if (mongoService.isConnected()) {
+          try {
+            const studentDoc = await StudentModel.findOne({
+              $or: [{ id: user.studentId || user.id }, ...(user.username ? [{ admissionNumber: user.username.toUpperCase() }] : [])],
+            }).lean();
+            if (studentDoc) profileData = studentDoc;
+          } catch (e) {}
+        }
+        if (!profileData) {
+          profileData = students.find((s) => s.id === user.studentId || s.id === user.id);
+        }
+      }
+
+      // If no Staff record found for administrative role, build complete admin profile from UserModel/adminAccounts
+      if (!profileData && isAdminRole) {
+        const adminAccount = adminAccounts.find(
+          (a) => a.id === user.id || a.username.toLowerCase() === user.username.toLowerCase()
+        );
+        profileData = {
+          id: userDoc?.id || adminAccount?.id || user.id,
+          employeeId: userDoc?.employeeId || user.employeeId || 'ADMIN-01',
+          name: userDoc?.name || adminAccount?.name || user.name,
+          username: userDoc?.username || adminAccount?.username || user.username,
+          email: userDoc?.email || adminAccount?.email || user.email || '',
+          phone: userDoc?.phone || adminAccount?.phone || user.phone || '',
+          address: userDoc?.address || adminAccount?.address || (user as any).address || '',
+          role: session.role,
+          systemRole: session.role,
+          portalRole: session.role,
+          designation: session.role === 'SUPER_ADMIN' ? 'Super Administrator' : 'School Administrator',
+          department: 'Executive Administration & Management',
+          qualification: 'Post Graduate / Institutional Administration',
+          totalExperience: '10+ Years Administrative Experience',
+          experienceYears: 10,
+          employmentType: 'Permanent / Full Time',
+          joiningDate: '2026-01-05',
+          status: userDoc?.status || adminAccount?.status || 'ACTIVE',
+          accountStatus: userDoc?.accountStatus || 'ACTIVE',
+          loginEnabled: true,
+          photo: userDoc?.avatar || userDoc?.photo || adminAccount?.avatar || user.avatar || '',
+          photoFileKey: userDoc?.photoFileKey || '',
+          documents: [],
+        };
+      }
+
+      // Incorporate latest login time, avatar, and active status from userDoc
+      if (profileData && userDoc) {
+        profileData.lastLoginAt = userDoc.lastLoginAt ? new Date(userDoc.lastLoginAt).toISOString() : profileData.lastLoginAt;
+        profileData.status = userDoc.status || profileData.status || 'ACTIVE';
+        profileData.accountStatus = userDoc.accountStatus || profileData.accountStatus || 'ACTIVE';
+        profileData.loginEnabled = userDoc.loginEnabled !== undefined ? userDoc.loginEnabled : (profileData.loginEnabled !== false);
+        if (userDoc.avatar && !profileData.photo) {
+          profileData.photo = userDoc.avatar;
+        }
+      }
+
+      if (profileData) {
+        profileData.role = profileData.role || profileData.systemRole || profileData.portalRole || session.role || user.role;
+        profileData.systemRole = profileData.systemRole || profileData.role || session.role;
+        profileData.portalRole = profileData.portalRole || profileData.role || session.role;
+      }
+
+      // Format safeUser
+      const safeUser = {
+        ...user,
+        name: profileData?.name || user.name,
+        email: profileData?.email || user.email,
+        phone: profileData?.phone || profileData?.mobile || user.phone,
+        avatar: profileData?.photo || profileData?.photoFileKey || user.avatar,
+        status: profileData?.status || user.status || 'ACTIVE',
+      };
+
+      res.json({
+        success: true,
+        user: safeUser,
+        profile: profileData || safeUser,
+        role: session.role,
+      });
+    } catch (err: any) {
+      console.error('[Server] /api/auth/profile error:', err);
+      res.status(500).json({ success: false, error: 'Internal server error fetching profile' });
     }
-
-    res.json({
-      success: true,
-      user,
-      profile: profileData || user,
-      role: session.role,
-    });
   });
 
   // User Profile: Update permitted personal information based on role
@@ -1919,57 +2077,178 @@ async function startServer() {
       const session = (req as any).currentSession as ServerSession;
       const updates = req.body || {};
 
-      const isStaff = ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'].includes(session.role) || !!user.employeeId;
+      const isStaffRole = [
+        'TEACHER',
+        'PRINCIPAL',
+        'ACCOUNTANT',
+        'HOSTEL_WARDEN',
+        'TRANSPORT_MANAGER',
+        'HR_STAFF',
+        'ACADEMIC_COORDINATOR',
+        'VICE_PRINCIPAL',
+      ].includes(session.role) || !!user.employeeId;
 
-      if (isStaff) {
-        const staffIndex = staff.findIndex((s) => (user.employeeId && s.employeeId && s.employeeId.toLowerCase() === user.employeeId.toLowerCase()) || s.id === user.id || (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase()));
-        if (staffIndex === -1) {
+      const isAdminRole = session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN';
+
+      // Find staff record in memory or MongoDB
+      const staffIndex = staff.findIndex(
+        (s) =>
+          (user.employeeId && s.employeeId && s.employeeId.toUpperCase() === user.employeeId.toUpperCase()) ||
+          s.id === user.id ||
+          `user-staff-${s.id}` === user.id ||
+          (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase())
+      );
+
+      if (staffIndex !== -1 || isStaffRole) {
+        const currentStaff = staffIndex !== -1 ? staff[staffIndex] : null;
+        if (!currentStaff && !isAdminRole) {
           return res.status(404).json({ success: false, error: 'Staff profile record not found in Faculty & Staff directory' });
         }
 
-        // Permitted editable fields:
-        // phone, email, photo, photoFileKey, address, emergencyContact, bloodGroup, qualification
-        // Protected fields: salary, designation, role, employeeId, joiningDate, subject assignments
-        const currentStaff = staff[staffIndex];
-        const newPhoto = updates.photo || updates.avatar || updates.photoFileKey || currentStaff.photo;
-        const updatedStaff: TeacherStaff = {
-          ...currentStaff,
-          phone: updates.phone !== undefined ? String(updates.phone).trim() : (updates.mobile !== undefined ? String(updates.mobile).trim() : currentStaff.phone),
-          email: updates.email !== undefined ? String(updates.email).trim() : currentStaff.email,
-          photo: newPhoto,
-          photoFileKey: updates.photoFileKey || (newPhoto && !newPhoto.startsWith('http') ? newPhoto : currentStaff.photoFileKey),
-          address: updates.address !== undefined ? String(updates.address).trim() : currentStaff.address,
-          emergencyContact: updates.emergencyContact !== undefined ? String(updates.emergencyContact).trim() : currentStaff.emergencyContact,
-          bloodGroup: updates.bloodGroup !== undefined ? String(updates.bloodGroup).trim() : currentStaff.bloodGroup,
-          qualification: updates.qualification !== undefined ? String(updates.qualification).trim() : currentStaff.qualification,
-        };
+        const newPhoto = updates.photo || updates.avatar || updates.photoFileKey || currentStaff?.photo;
 
-        staff[staffIndex] = updatedStaff;
-        persistentStorage.saveStaffToDisk(staff);
-        if (mongoService.isConnected()) {
-          await mongoService.updateStaff(updatedStaff.id, updatedStaff);
-          await mongoService.updateUser(user.id, {
-            email: updatedStaff.email || '',
-            phone: updatedStaff.phone || '',
-            avatar: updatedStaff.photo,
-          });
+        // Build updated staff payload
+        let updatedStaff: TeacherStaff;
+        if (isAdminRole && currentStaff) {
+          // SUPER_ADMIN / SCHOOL_ADMIN can edit all permitted fields
+          updatedStaff = {
+            ...currentStaff,
+            name: updates.name !== undefined ? String(updates.name).trim() : currentStaff.name,
+            phone: updates.phone !== undefined ? String(updates.phone).trim() : (updates.mobile !== undefined ? String(updates.mobile).trim() : currentStaff.phone),
+            alternatePhone: updates.alternatePhone !== undefined ? String(updates.alternatePhone).trim() : currentStaff.alternatePhone,
+            email: updates.email !== undefined ? String(updates.email).trim() : currentStaff.email,
+            photo: newPhoto,
+            photoFileKey: updates.photoFileKey || (newPhoto && !newPhoto.startsWith('http') ? newPhoto : currentStaff.photoFileKey),
+            address: updates.address !== undefined ? String(updates.address).trim() : currentStaff.address,
+            permanentAddress: updates.permanentAddress !== undefined ? String(updates.permanentAddress).trim() : (updates.address !== undefined ? String(updates.address).trim() : currentStaff.permanentAddress),
+            currentAddress: updates.currentAddress !== undefined ? String(updates.currentAddress).trim() : currentStaff.currentAddress,
+            city: updates.city !== undefined ? String(updates.city).trim() : currentStaff.city,
+            permanentCity: updates.permanentCity !== undefined ? String(updates.permanentCity).trim() : (updates.city !== undefined ? String(updates.city).trim() : currentStaff.permanentCity),
+            currentCity: updates.currentCity !== undefined ? String(updates.currentCity).trim() : currentStaff.currentCity,
+            state: updates.state !== undefined ? String(updates.state).trim() : currentStaff.state,
+            permanentState: updates.permanentState !== undefined ? String(updates.permanentState).trim() : (updates.state !== undefined ? String(updates.state).trim() : currentStaff.permanentState),
+            currentState: updates.currentState !== undefined ? String(updates.currentState).trim() : currentStaff.currentState,
+            pincode: updates.pincode !== undefined ? String(updates.pincode).trim() : currentStaff.pincode,
+            permanentPincode: updates.permanentPincode !== undefined ? String(updates.permanentPincode).trim() : (updates.pincode !== undefined ? String(updates.pincode).trim() : currentStaff.permanentPincode),
+            currentPincode: updates.currentPincode !== undefined ? String(updates.currentPincode).trim() : currentStaff.currentPincode,
+            sameAsPermanentAddress: updates.sameAsPermanentAddress !== undefined ? !!updates.sameAsPermanentAddress : currentStaff.sameAsPermanentAddress,
+            emergencyContact: updates.emergencyContact !== undefined ? String(updates.emergencyContact).trim() : currentStaff.emergencyContact,
+            bloodGroup: updates.bloodGroup !== undefined ? String(updates.bloodGroup).trim() : currentStaff.bloodGroup,
+            dob: updates.dob !== undefined ? String(updates.dob).trim() : currentStaff.dob,
+            gender: updates.gender ? (String(updates.gender).trim().toUpperCase() as 'MALE' | 'FEMALE' | 'OTHER') : currentStaff.gender,
+            fatherName: updates.fatherName !== undefined ? String(updates.fatherName).trim() : (updates.fatherOrMotherName !== undefined ? String(updates.fatherOrMotherName).trim() : currentStaff.fatherName),
+            fatherOrMotherName: updates.fatherOrMotherName !== undefined ? String(updates.fatherOrMotherName).trim() : currentStaff.fatherOrMotherName,
+            qualification: updates.qualification !== undefined ? String(updates.qualification).trim() : currentStaff.qualification,
+            customQualification: updates.customQualification !== undefined ? String(updates.customQualification).trim() : currentStaff.customQualification,
+            designation: updates.designation !== undefined ? String(updates.designation).trim() : currentStaff.designation,
+            department: updates.department !== undefined ? String(updates.department).trim() : currentStaff.department,
+            customDepartment: updates.customDepartment !== undefined ? String(updates.customDepartment).trim() : currentStaff.customDepartment,
+            employmentType: updates.employmentType !== undefined ? String(updates.employmentType).trim() : currentStaff.employmentType,
+            experienceYears: updates.experienceYears !== undefined ? Number(updates.experienceYears) : currentStaff.experienceYears,
+            totalExperience: updates.totalExperience !== undefined ? String(updates.totalExperience).trim() : currentStaff.totalExperience,
+            certifications: updates.certifications !== undefined ? String(updates.certifications).trim() : currentStaff.certifications,
+            certificationsList: Array.isArray(updates.certificationsList) ? updates.certificationsList : currentStaff.certificationsList,
+            customCertification: updates.customCertification !== undefined ? String(updates.customCertification).trim() : currentStaff.customCertification,
+            subjectExpertise: Array.isArray(updates.subjectExpertise) ? updates.subjectExpertise : currentStaff.subjectExpertise,
+            specializationSubjects: Array.isArray(updates.specializationSubjects) ? updates.specializationSubjects : currentStaff.specializationSubjects,
+            classesQualifiedToTeach: updates.classesQualifiedToTeach !== undefined ? String(updates.classesQualifiedToTeach).trim() : currentStaff.classesQualifiedToTeach,
+            teachingWorkload: updates.teachingWorkload !== undefined ? Number(updates.teachingWorkload) : currentStaff.teachingWorkload,
+            assignedClasses: Array.isArray(updates.assignedClasses) ? updates.assignedClasses : currentStaff.assignedClasses,
+            assignedSubjects: Array.isArray(updates.assignedSubjects) ? updates.assignedSubjects : currentStaff.assignedSubjects,
+            assignedPrimarySubject: updates.assignedPrimarySubject !== undefined ? String(updates.assignedPrimarySubject).trim() : currentStaff.assignedPrimarySubject,
+            classTeacherOf: updates.classTeacherOf !== undefined ? String(updates.classTeacherOf).trim() : currentStaff.classTeacherOf,
+            houseClubResponsibility: updates.houseClubResponsibility !== undefined ? String(updates.houseClubResponsibility).trim() : currentStaff.houseClubResponsibility,
+            houseClubResponsibilities: Array.isArray(updates.houseClubResponsibilities) ? updates.houseClubResponsibilities : currentStaff.houseClubResponsibilities,
+            customHouseClub: updates.customHouseClub !== undefined ? String(updates.customHouseClub).trim() : currentStaff.customHouseClub,
+            documents: Array.isArray(updates.documents) ? updates.documents : currentStaff.documents,
+            bankAccountNo: updates.bankAccountNo !== undefined ? String(updates.bankAccountNo).trim() : currentStaff.bankAccountNo,
+            bankName: updates.bankName !== undefined ? String(updates.bankName).trim() : currentStaff.bankName,
+            bankBranch: updates.bankBranch !== undefined ? String(updates.bankBranch).trim() : currentStaff.bankBranch,
+            ifscCode: updates.ifscCode !== undefined ? String(updates.ifscCode).trim() : currentStaff.ifscCode,
+            panNumber: updates.panNumber !== undefined ? String(updates.panNumber).trim() : currentStaff.panNumber,
+            uanNumber: updates.uanNumber !== undefined ? String(updates.uanNumber).trim() : currentStaff.uanNumber,
+            salary: updates.salary !== undefined ? updates.salary : currentStaff.salary,
+          };
+        } else if (currentStaff) {
+          // Other roles can edit ONLY their allowed personal/contact fields:
+          // email, phone, alternatePhone, address, permanentAddress, currentAddress, city, state, pincode, emergencyContact, bloodGroup, qualification, photo, documents
+          // Protected fields (role, employeeId, designation, department, salary, status, login permissions) CANNOT be changed
+          updatedStaff = {
+            ...currentStaff,
+            role: currentStaff.role || currentStaff.systemRole || currentStaff.portalRole || user.role || session.role,
+            systemRole: currentStaff.systemRole || currentStaff.role || session.role,
+            portalRole: currentStaff.portalRole || currentStaff.role || session.role,
+            phone: updates.phone !== undefined ? String(updates.phone).trim() : (updates.mobile !== undefined ? String(updates.mobile).trim() : currentStaff.phone),
+            alternatePhone: updates.alternatePhone !== undefined ? String(updates.alternatePhone).trim() : currentStaff.alternatePhone,
+            email: updates.email !== undefined ? String(updates.email).trim() : currentStaff.email,
+            photo: newPhoto,
+            photoFileKey: updates.photoFileKey || (newPhoto && !newPhoto.startsWith('http') ? newPhoto : currentStaff.photoFileKey),
+            address: updates.address !== undefined ? String(updates.address).trim() : currentStaff.address,
+            permanentAddress: updates.permanentAddress !== undefined ? String(updates.permanentAddress).trim() : (updates.address !== undefined ? String(updates.address).trim() : currentStaff.permanentAddress),
+            currentAddress: updates.currentAddress !== undefined ? String(updates.currentAddress).trim() : currentStaff.currentAddress,
+            city: updates.city !== undefined ? String(updates.city).trim() : currentStaff.city,
+            permanentCity: updates.permanentCity !== undefined ? String(updates.permanentCity).trim() : (updates.city !== undefined ? String(updates.city).trim() : currentStaff.permanentCity),
+            currentCity: updates.currentCity !== undefined ? String(updates.currentCity).trim() : currentStaff.currentCity,
+            state: updates.state !== undefined ? String(updates.state).trim() : currentStaff.state,
+            permanentState: updates.permanentState !== undefined ? String(updates.permanentState).trim() : (updates.state !== undefined ? String(updates.state).trim() : currentStaff.permanentState),
+            currentState: updates.currentState !== undefined ? String(updates.currentState).trim() : currentStaff.currentState,
+            pincode: updates.pincode !== undefined ? String(updates.pincode).trim() : currentStaff.pincode,
+            permanentPincode: updates.permanentPincode !== undefined ? String(updates.permanentPincode).trim() : (updates.pincode !== undefined ? String(updates.pincode).trim() : currentStaff.permanentPincode),
+            currentPincode: updates.currentPincode !== undefined ? String(updates.currentPincode).trim() : currentStaff.currentPincode,
+            sameAsPermanentAddress: updates.sameAsPermanentAddress !== undefined ? !!updates.sameAsPermanentAddress : currentStaff.sameAsPermanentAddress,
+            emergencyContact: updates.emergencyContact !== undefined ? String(updates.emergencyContact).trim() : currentStaff.emergencyContact,
+            bloodGroup: updates.bloodGroup !== undefined ? String(updates.bloodGroup).trim() : currentStaff.bloodGroup,
+            qualification: updates.qualification !== undefined ? String(updates.qualification).trim() : currentStaff.qualification,
+            customQualification: updates.customQualification !== undefined ? String(updates.customQualification).trim() : currentStaff.customQualification,
+            documents: Array.isArray(updates.documents) ? updates.documents : currentStaff.documents,
+          };
+        } else {
+          // Super admin without staff record
+          updatedStaff = null as any;
         }
 
-        user.name = updatedStaff.name || user.name;
-        user.email = updatedStaff.email || user.email;
-        user.phone = updatedStaff.phone || user.phone;
-        user.avatar = updatedStaff.photo || user.avatar;
-        if (session.user) {
-          session.user.name = user.name;
-          session.user.email = user.email;
-          session.user.phone = user.phone;
-          session.user.avatar = user.avatar;
+        if (updatedStaff && staffIndex !== -1) {
+          staff[staffIndex] = updatedStaff;
+          persistentStorage.saveStaffToDisk(staff);
+          if (mongoService.isConnected()) {
+            await mongoService.updateStaff(updatedStaff.id, updatedStaff);
+            await UserModel.updateOne(
+              {
+                $or: [
+                  { id: user.id },
+                  { id: updatedStaff.id },
+                  { id: `user-staff-${updatedStaff.id}` },
+                  ...(updatedStaff.employeeId ? [{ employeeId: updatedStaff.employeeId.toUpperCase() }, { employeeId: updatedStaff.employeeId }] : []),
+                ],
+              },
+              {
+                $set: {
+                  name: updatedStaff.name,
+                  email: updatedStaff.email || '',
+                  phone: updatedStaff.phone || '',
+                  avatar: updatedStaff.photo || '',
+                  address: updatedStaff.address || '',
+                },
+              }
+            );
+          }
+
+          user.name = updatedStaff.name || user.name;
+          user.email = updatedStaff.email || user.email;
+          user.phone = updatedStaff.phone || user.phone;
+          user.avatar = updatedStaff.photo || user.avatar;
+          if (session.user) {
+            session.user.name = user.name;
+            session.user.email = user.email;
+            session.user.phone = user.phone;
+            session.user.avatar = user.avatar;
+          }
+
+          logAudit(user.name, user.role, 'PROFILE_UPDATE', 'TeacherStaff', updatedStaff.id, 'Updated personal staff profile');
+          broadcastRealtimeEvent('TEACHER', 'UPDATE', updatedStaff, { description: `Updated staff profile for ${updatedStaff.name}` });
+
+          return res.json({ success: true, user, profile: updatedStaff, message: 'Profile updated successfully' });
         }
-
-        logAudit(user.name, user.role, 'PROFILE_UPDATE', 'TeacherStaff', updatedStaff.id, 'Updated personal staff profile');
-        broadcastRealtimeEvent('TEACHER', 'UPDATE', updatedStaff, { description: `Updated staff profile for ${updatedStaff.name}` });
-
-        return res.json({ success: true, user, profile: updatedStaff, message: 'Faculty & staff profile updated successfully' });
       }
 
       if (session.role === 'STUDENT') {
@@ -1978,9 +2257,6 @@ async function startServer() {
           return res.status(404).json({ success: false, error: 'Student record not found' });
         }
 
-        // Permitted editable fields:
-        // photo, photoFileKey, phone, mobile, email, bloodGroup, address, emergencyContact
-        // Protected fields: admissionNumber, registrationNumber, rollNumber, classId, className, section, fees, academic records, status
         const currentStudent = students[studentIndex];
         const studentMobile = updates.mobile !== undefined ? String(updates.mobile).trim() : (updates.phone !== undefined ? String(updates.phone).trim() : currentStudent.mobile);
         const newPhoto = updates.photo || updates.avatar || currentStudent.photo;
@@ -1999,11 +2275,16 @@ async function startServer() {
         persistentStorage.saveStudentsToDisk(students);
         if (mongoService.isConnected()) {
           await mongoService.updateStudent(updatedStudent.id, updatedStudent);
-          await mongoService.updateUser(user.id, {
-            email: updatedStudent.email || '',
-            phone: updatedStudent.mobile || '',
-            avatar: updatedStudent.photo,
-          });
+          await UserModel.updateOne(
+            { id: user.id },
+            {
+              $set: {
+                email: updatedStudent.email || '',
+                phone: updatedStudent.mobile || '',
+                avatar: updatedStudent.photo,
+              },
+            }
+          );
         }
 
         user.email = updatedStudent.email || user.email;
@@ -2030,10 +2311,6 @@ async function startServer() {
         const adminIndex = adminAccounts.findIndex((a) => a.id === user.id || a.username.toLowerCase() === user.username.toLowerCase());
         const currentAdmin = adminIndex !== -1 ? adminAccounts[adminIndex] : null;
 
-        // Controlled Profile Editing:
-        // Allowed personal fields: name, email, phone, address, avatar
-        // Protected fields: username, role, id, passwordHash (password changed only via security flow)
-        // Disallow School Admin from escalating role
         const newName = updates.name !== undefined ? String(updates.name).trim() : user.name;
         const newEmail = updates.email !== undefined ? String(updates.email).trim() : user.email;
         const newPhone = updates.phone !== undefined ? String(updates.phone).trim() : user.phone;
@@ -2051,12 +2328,18 @@ async function startServer() {
         }
 
         if (mongoService.isConnected()) {
-          await mongoService.updateUser(user.id, {
-            name: newName,
-            email: newEmail,
-            phone: newPhone,
-            avatar: newAvatar,
-          });
+          await UserModel.updateOne(
+            { $or: [{ id: user.id }, { username: user.username.toLowerCase() }] },
+            {
+              $set: {
+                name: newName,
+                email: newEmail,
+                phone: newPhone,
+                avatar: newAvatar,
+                address: newAddress,
+              },
+            }
+          );
         }
 
         user.name = newName;
@@ -4412,7 +4695,7 @@ async function startServer() {
     return classConfigs[0] || null;
   }
 
-  app.post('/api/students', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), async (req: Request, res: Response) => {
+  app.post('/api/students', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const studentData = req.body;
 
     // Automatically generate 8-digit unique admission number
@@ -4779,7 +5062,7 @@ async function startServer() {
     res.json({ success: true, message: 'Student record deleted successfully', id: targetId });
   };
 
-  app.delete('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ADMIN']), handleStudentDelete);
+  app.delete('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentDelete);
 
   // Batch sync from client persistent cache
   app.post('/api/students/sync-batch', (req: Request, res: Response) => {

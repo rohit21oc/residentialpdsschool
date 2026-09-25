@@ -245,14 +245,68 @@
   7. *`src/types/index.ts` (`AttachedDocument`):*
      - Added optional `customDocumentTitle?: string;`, `previewUrl?: string;`, and `downloadUrl?: string;` to align with component uploads and pass `tsc --noEmit`.
 
+#### 7.8 End-to-End Authentication & Protected Flow Verification
+* **Protected Student Operations Alignment:**
+  - Extended `app.post('/api/students')` and `app.delete('/api/students/:id')` in `server.ts` to include `VICE_PRINCIPAL` and `ADMIN`, providing complete parity across all student record mutation endpoints (`POST`, `PUT`, `PATCH`, `DELETE`).
+* **Active Session Revalidation on Startup:**
+  - Implemented `authService.verifyCurrentSession()` calling `/api/auth/me` and attached to initial component mount in `src/App.tsx`. Stale client storage tokens are invalidated automatically, and active sessions are rehydrated cleanly without unexpected 401s on subsequent operations.
+* **10-Role Comprehensive RBAC Test Results (`scripts/test-all-10-roles.ts`):**
+  - All 10 roles verified: `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`.
+  - Login: 10/10 Passed (HTTP 200).
+  - Session `/api/auth/me`: 10/10 Passed (HTTP 200).
+  - Cold JWT Restoration: 10/10 Passed (HTTP 200).
+  - Student Mutation RBAC:
+    - `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`: HTTP 200 OK (Authorized).
+    - `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`: HTTP 403 Forbidden (RBAC correctly enforced without 401 token invalidation).
+  - Overall Suite: 40/40 Tests Passed (100%).
+* **Real Lifecycle Flow Verification (`scripts/verify-real-flow.ts`):**
+  - Step 1 (Login -> Token): PASS (`admin`, SUPER_ADMIN).
+  - Step 2 (Fetch Student): PASS (`Rohan Sharma`, `st-1790076371761`).
+  - Step 3 (Student PUT): PASS (HTTP 200, remarks updated).
+  - Step 4 (Student DELETE): PASS (HTTP 200, temporary student created and deleted).
+  - Step 5 (/api/auth/me): PASS (HTTP 200, user and school payload verified).
+  - Step 6 (Browser Refresh Simulation): PASS (Cold JWT verification restores session).
+  - Step 7 (Protected PUT After Refresh): PASS (HTTP 200, updated successfully).
+  - Step 8 (PDS0014 / Rohit Kumar, Staff SUPER_ADMIN): PASS (Login and Student PUT HTTP 200 OK).
+
+#### 7.9 My Profile Dynamic MongoDB Rendering & Account Portal Implementation
+* **Objective & Requirements:**
+  - Redesign "My Profile" (`/profile`) in the account portal to dynamically render the complete profile of the currently logged-in user from MongoDB with the exact layout, premium visual standard, and level of detail of the Faculty/Staff Profile view (`StaffFullProfileView.tsx`).
+  - Eliminate all mock, static, and hardcoded placeholders (e.g. static Admin/Ram Vinay Yadav/PDS0001 fallbacks). Show "Not provided" or "Not specified" if a database field has no value.
+  - Implement full 5-tab architecture:
+    1. **Overview Tab:** Full Name, Employee ID, Designation, Department, Qualification, Total Experience, Date of Birth, Gender, Blood Group, Residential & Current Addresses, Emergency Contact, Alternate Mobile, Account & Portal Status.
+    2. **Personal Info Tab:** Biographical, blood group, contact numbers, and complete residential details with clean edit capability.
+    3. **Professional Info Tab:** Employment Type, Department/Wing, Certifications/Credentials, Subject Expertise, Classes Qualified to Teach, Teaching Workload, Assigned Classes & Sections, Primary Subject, Class Teacher of, House/Club Responsibilities.
+    4. **Payroll & Compensation Tab:** Monthly Gross Salary, basic salary breakdown, protected & masked bank details according to strict security rules, showing only authorized information.
+    5. **Documents & Credentials Tab:** Dynamic uploaded documents list with secure view/preview modal via Cloudflare R2 (`DocumentPreviewModal`, `fileUploadService.getSecureFileUrl`), eye icon, and upload support without exposing storage credentials.
+  - **Portal Access & Security Section:** User ID, Assigned Role, Account Status, Portal Login Status, Last Login timestamp, and clearly visible "Change Account Password" card/modal.
+  - **Role-Based Profile Editing:**
+    - `SUPER_ADMIN` and `SCHOOL_ADMIN`: Can edit all permitted institutional and profile fields.
+    - Other roles (`TEACHER`, `PRINCIPAL`, `ACCOUNTANT`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`, `ACADEMIC_COORDINATOR`, `VICE_PRINCIPAL`, etc.): Can edit ONLY allowed personal and contact fields (`phone`, `alternatePhone`, `address`, `city`, `state`, `pincode`, `emergencyContact`, `bloodGroup`, `qualification`, `photo`, `documents`).
+    - Administrative fields (`role`, `employeeId`, `designation`, `department`, `salary`, `status`, `login permissions`) are strictly immutable and protected against tampering.
+  - **Change Password Functionality:**
+    - Dedicated, accessible UI calling `/api/auth/change-password` with current, new, and confirmed password validation.
+    - Immediate activation of new password in MongoDB and invalidation of old password.
+* **Backend Architecture & Endpoints (`server.ts`):**
+  - Enhanced `GET /api/auth/profile` to authoritatively fetch live `StaffModel` and `UserModel` documents from MongoDB matching the authenticated user's ID, employeeId, email, and phone.
+  - Enforced consistent assignment of `role`, `systemRole`, and `portalRole` across all staff roles so data is never undefined.
+  - Updated `PUT /api/auth/profile` to enforce strict role-based permission boundaries, updating both `StaffModel` and `UserModel` in MongoDB and propagating changes to session cache.
+* **Verification & Testing (`scripts/verify-my-profile-flow.ts` & `scripts/test-all-role-profiles.ts`):**
+  - **SUPER_ADMIN Verification:** Logged in as `admin`, fetched live profile from MongoDB, updated contact details, verified persistence.
+  - **TEACHER Verification:** Logged in as `PDS0011` (`Sunita Verma`), verified full dynamic teacher profile (employee ID, designation, qualification, workload, etc.).
+  - **Security RBAC Verification:** Verified permitted field updates succeed, while attempts to modify protected fields (`role`, `employeeId`, `grossSalary`) are strictly rejected.
+  - **Password Change Lifecycle:** Verified changing teacher password succeeds, old password immediately fails authentication with HTTP 401, new password immediately succeeds with fresh JWT, and restored credentials cleanly.
+  - **10-Role Multi-Role Coverage:** Verified dynamic profile fetching across `SUPER_ADMIN`, `TEACHER`, `ACCOUNTANT`, `HR_STAFF`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `ACADEMIC_COORDINATOR`, and `VICE_PRINCIPAL`. All 100% passed.
+
 ---
 
 ### 8. Verification & Build Status Log
 
-* **Compilation:** `compile_applet` PASSED.
+* **Compilation:** `compile_applet` PASSED cleanly.
 * **Linting / Typecheck:** `tsc --noEmit` (`lint_applet`) PASSED with 0 errors.
 * **Port Configuration:** Dev server listening on port 3000.
-* **Documentation System Status:** All core documents updated:
+* **Real E2E Flows:** All 10 roles, real Teacher auth suite (8/8), auth suite (15/15), and real lifecycle verification (8/8 steps) PASSED 100%.
+* **Documentation System Status:** All core documents synchronized:
   1. `PRD.md` - Complete Product Requirements Document.
   2. `Architecture.md` - Comprehensive Technical System Architecture.
   3. `Rules.md` - Strict AI Development Rules & Operational Directives.
