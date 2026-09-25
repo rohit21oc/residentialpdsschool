@@ -207,14 +207,52 @@
   4. *`server/db/mongo.ts`:* Enhanced `getUserByUsernameOrEmail`, `insertUser`, `updateUser`, and `deleteUser` to support normalized lookups across `id`, `user-staff-${id}`, `employeeId` (case-insensitive), and 10-digit formatted phones.
   5. *`scripts/migrate-json-to-mongodb.ts`:* Fixed migration script to use `bcrypt.hashSync()` on the teacher's actual initial password instead of a static default hash.
 
+#### 7.7 Authenticated Session & JWT Verification Bug Fix (Post-Compaction Resolution)
+* **Problem / Symptom:**
+  - Staff/Admin could successfully login with newly created MongoDB credentials, but after login, protected operations failed with:
+    `"Unauthorized: Session expired or invalid token"` (e.g. `[StudentEditModal] Update error: Error: Unauthorized: Session expired or invalid token`).
+* **Root Cause Analysis:**
+  1. *Role Partitioning in `findAuthEntityById`:*
+     `findAuthEntityById(id, role)` rigidly segregated lookups:
+     - If `role === 'SUPER_ADMIN'` or `'SCHOOL_ADMIN'`, it *only* inspected `adminAccounts` in memory.
+     - If `role` was one of the faculty/staff roles (`TEACHER`, `PRINCIPAL`, etc.), it *only* inspected `staff` in memory.
+     - Consequently, staff members created in MongoDB with administrative permissions (such as `SUPER_ADMIN` like `PDS0014` / Rohit Kumar) were completely skipped in `staff` because `SUPER_ADMIN` was not in the staff role whitelist, and they did not exist in `adminAccounts`.
+  2. *ID Normalization Discrepancies:*
+     MongoDB user documents often used `user-staff-${id}` or custom MongoDB IDs while `staff` in memory had `t-...` or `employeeId` (`PDS0014`). Direct equality `s.id === id` failed when the token contained `user-staff-` prefixes or when rehydrating sessions.
+  3. *Missing Session Cache on Login:*
+     When users logged in via `/api/auth/login`, `buildSafeUser` was computed for the HTTP response, but `session.authMatch` and `session.user` were not persisted inside the `activeSessions` map. Subsequent calls to `getAuthContext(req)` re-executed `findAuthEntityById`, triggering immediate 401 failures for any user affected by the role partitioning.
+  4. *Client-side Clock Skew Margin:*
+     `isJwtTokenExpired` in `apiConfig.ts` had a `+ 5` seconds margin (`payload.exp <= nowSeconds + 5`) which prematurely deleted valid tokens if the browser clock was slightly ahead.
+  5. *RBAC Missing Roles on Student Endpoints:*
+     `PUT /api/students/:id` and `PATCH /api/students/:id` were restricted to `['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ADMIN']`, omitting `VICE_PRINCIPAL` despite the PRD role matrix granting Vice Principals student record management authority.
+* **Fixes Applied:**
+  1. *`server.ts` (`findAuthEntityById`):*
+     - Unified `STAFF_ADMIN_ROLES` across all 10 institutional roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`).
+     - Added normalized lookup supporting stripped prefixes (`^user-staff-`, `^user-admin-`), `employeeId`, `username`, `email`, and MongoDB `_id`.
+  2. *`server.ts` (`ServerSession` & `getAuthContext`):*
+     - Added `authMatch?: AuthEntityMatch;` and `user?: User;` to `ServerSession`.
+     - In `getAuthContext`, immediately return cached `session.user` and `session.authMatch` if present; on cache miss, resolve via `findAuthEntityById(session.userId, session.role, session.employeeId)` and store in `session`.
+  3. *`server.ts` (`/api/auth/login`):*
+     - Ensure newly resolved admin and staff entities are registered in runtime `adminAccounts` or `staff` arrays.
+     - Cache `session.authMatch` and `session.user` in `activeSessions`.
+     - Mirrored this behavior in student and parent login flows.
+  4. *`server.ts` (RBAC on Student Routes):*
+     - Updated `app.put('/api/students/:id')`, `app.patch('/api/students/:id')`, and `app.patch('/api/students/:id/status')` to authorize `['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']`.
+  5. *`src/services/apiConfig.ts` (`isJwtTokenExpired`):*
+     - Removed premature `+ 5` seconds clock margin, ensuring tokens only expire when `payload.exp <= nowSeconds`.
+  6. *`src/services/authService.ts` (`getStoredUser`):*
+     - Included `SUPER_ADMIN` and `SCHOOL_ADMIN` in the staff role array for avatar hydration.
+  7. *`src/types/index.ts` (`AttachedDocument`):*
+     - Added optional `customDocumentTitle?: string;`, `previewUrl?: string;`, and `downloadUrl?: string;` to align with component uploads and pass `tsc --noEmit`.
+
 ---
 
 ### 8. Verification & Build Status Log
 
 * **Compilation:** `compile_applet` PASSED.
-* **Linting / Typecheck:** `tsc --noEmit` PASSED with 0 errors.
+* **Linting / Typecheck:** `tsc --noEmit` (`lint_applet`) PASSED with 0 errors.
 * **Port Configuration:** Dev server listening on port 3000.
-* **Documentation System Status:** All six core documents updated:
+* **Documentation System Status:** All core documents updated:
   1. `PRD.md` - Complete Product Requirements Document.
   2. `Architecture.md` - Comprehensive Technical System Architecture.
   3. `Rules.md` - Strict AI Development Rules & Operational Directives.

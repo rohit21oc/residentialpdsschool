@@ -374,7 +374,8 @@ export interface ServerSession {
   linkedStudentIds?: string[];
   expiresAt: number;
   rememberMe: boolean;
-  user?: Partial<User>;
+  user?: User;
+  authMatch?: AuthEntityMatch;
 }
 
 const activeSessions = new Map<string, ServerSession>();
@@ -644,34 +645,88 @@ export function resolveProductionFrontendUrl(req?: Request): string {
   return CANONICAL_PROD_URL;
 }
 
-export function findAuthEntityById(id: string, role?: UserRole | string): AuthEntityMatch | null {
-  if (!role || role === 'SUPER_ADMIN' || role === 'SCHOOL_ADMIN' || role === 'ADMIN') {
-    const admin = adminAccounts.find(
-      (a) => a.id === id || a.username.toLowerCase() === id.toLowerCase() || (a.email && a.email.toLowerCase() === id.toLowerCase())
-    );
-    if (admin) return { type: 'ADMIN', entity: admin, role: admin.role };
-  }
+export function findAuthEntityById(id: string, role?: UserRole | string, employeeId?: string): AuthEntityMatch | null {
+  if (!id && !employeeId) return null;
+  const cleanId = String(id || '').trim();
+  const lowerId = cleanId.toLowerCase();
+  const cleanEmpId = String(employeeId || '').trim();
+  const lowerEmpId = cleanEmpId.toLowerCase();
+  const strippedStaffId = cleanId.replace(/^user-staff-/, '');
+  const strippedAdminId = cleanId.replace(/^user-admin-/, '');
 
-  if (!role || ['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'].includes(role as any)) {
+  const STAFF_ADMIN_ROLES = [
+    'SUPER_ADMIN',
+    'SCHOOL_ADMIN',
+    'ADMIN',
+    'PRINCIPAL',
+    'VICE_PRINCIPAL',
+    'ACADEMIC_COORDINATOR',
+    'ACCOUNTANT',
+    'TEACHER',
+    'HOSTEL_WARDEN',
+    'TRANSPORT_MANAGER',
+    'HR_STAFF',
+  ];
+
+  const isStaffAdminCandidate = !role || STAFF_ADMIN_ROLES.includes(role as any);
+
+  if (isStaffAdminCandidate) {
+    // 1. Check Admin Accounts
+    const admin = adminAccounts.find(
+      (a) =>
+        a.id === cleanId ||
+        a.id === strippedAdminId ||
+        `user-admin-${a.id}` === cleanId ||
+        a.username.toLowerCase() === lowerId ||
+        (cleanEmpId && a.username.toLowerCase() === lowerEmpId) ||
+        (a.email && a.email.toLowerCase() === lowerId) ||
+        ((a as any)._id && (a as any)._id.toString() === cleanId)
+    );
+    if (admin) {
+      return { type: 'ADMIN', entity: admin, role: (admin.role || role || 'SUPER_ADMIN') as UserRole };
+    }
+
+    // 2. Check Staff Accounts (staff can hold any staff/admin role, including SUPER_ADMIN or PRINCIPAL)
     const st = staff.find(
-      (s) => s.id === id || s.employeeId.toLowerCase() === id.toLowerCase() || (s.email && s.email.toLowerCase() === id.toLowerCase())
+      (s) =>
+        s.id === cleanId ||
+        s.id === strippedStaffId ||
+        `user-staff-${s.id}` === cleanId ||
+        (s.employeeId && s.employeeId.toLowerCase() === lowerId) ||
+        (s.employeeId && s.employeeId.toLowerCase() === strippedStaffId.toLowerCase()) ||
+        (cleanEmpId && s.employeeId && s.employeeId.toLowerCase() === lowerEmpId) ||
+        (s.email && s.email.toLowerCase() === lowerId) ||
+        ((s as any)._id && (s as any)._id.toString() === cleanId)
     );
     if (st) {
-      const r = (st.systemRole || role || 'TEACHER') as UserRole;
+      const r = (st.systemRole || st.portalRole || st.role || role || 'TEACHER') as UserRole;
       return { type: 'STAFF', entity: st as any, role: r };
     }
   }
 
+  // 3. Check Student Accounts
   if (!role || role === 'STUDENT') {
-    const s = students.find((st) => st.id === id || st.admissionNumber.toLowerCase() === id.toLowerCase());
+    const s = students.find(
+      (st) =>
+        st.id === cleanId ||
+        st.admissionNumber.toLowerCase() === lowerId ||
+        (st.email && st.email.toLowerCase() === lowerId) ||
+        ((st as any)._id && (st as any)._id.toString() === cleanId)
+    );
     if (s) return { type: 'STUDENT', entity: s as any, role: 'STUDENT' };
   }
 
-  if (role === 'PARENT' || !role) {
+  // 4. Check Parent Accounts
+  if (!role || role === 'PARENT') {
     syncParentAccounts();
-    const cleanId = normalizePhone(id);
+    const phoneClean = normalizePhone(cleanId);
     for (const p of parentAccounts.values()) {
-      if (p.id === id || p.phone === id || (cleanId && normalizePhone(p.phone) === cleanId) || p.id === `parent-${cleanId}`) {
+      if (
+        p.id === cleanId ||
+        p.phone === cleanId ||
+        (phoneClean && normalizePhone(p.phone) === phoneClean) ||
+        p.id === `parent-${phoneClean}`
+      ) {
         return { type: 'PARENT', entity: p, role: 'PARENT' };
       }
     }
@@ -1200,10 +1255,16 @@ async function startServer() {
       return { user: null, session: null, match: null };
     }
 
-    const match = findAuthEntityById(session.userId, session.role);
+    if (session.user && session.authMatch) {
+      return { user: session.user, session, match: session.authMatch };
+    }
+
+    const match = findAuthEntityById(session.userId, session.role, session.employeeId);
     if (!match) return { user: null, session: null, match: null };
 
     const user = buildSafeUser(match, session);
+    session.user = user;
+    session.authMatch = match;
     return { user, session, match };
   }
 
@@ -1356,6 +1417,9 @@ async function startServer() {
         !!rememberMe
       );
 
+      const authMatch: AuthEntityMatch = { type: 'STUDENT', entity: student, role: 'STUDENT' };
+      const safeUser = buildSafeUser(authMatch);
+
       const session: ServerSession = {
         token,
         userId: student.id,
@@ -1363,10 +1427,11 @@ async function startServer() {
         studentId: student.id,
         expiresAt,
         rememberMe: !!rememberMe,
+        user: safeUser,
+        authMatch,
       };
       activeSessions.set(token, session);
 
-      const safeUser = buildSafeUser({ type: 'STUDENT', entity: student, role: 'STUDENT' }, session);
       logAudit(safeUser.name, 'STUDENT', 'USER_LOGIN', 'Student', student.id, `Student logged in via ${student.admissionNumber}`);
 
       return res.json({
@@ -1501,18 +1566,6 @@ async function startServer() {
         !!rememberMe
       );
 
-      const session: ServerSession = {
-        token,
-        userId: parent?.id || `parent-${cleanPhone}`,
-        role: 'PARENT',
-        studentId: activeStudentId,
-        activeStudentId,
-        linkedStudentIds,
-        expiresAt,
-        rememberMe: !!rememberMe,
-      };
-      activeSessions.set(token, session);
-
       const parentEntity: InternalParentAccount = parent || {
         id: `parent-${cleanPhone}`,
         parentName: matchingChild?.parentName || matchingChild?.fatherName || 'Parent / Guardian',
@@ -1525,7 +1578,23 @@ async function startServer() {
         failedLoginAttempts: 0,
       };
 
-      const safeUser = buildSafeUser({ type: 'PARENT', entity: parentEntity, role: 'PARENT' }, session);
+      const authMatch: AuthEntityMatch = { type: 'PARENT', entity: parentEntity, role: 'PARENT' };
+      const safeUser = buildSafeUser(authMatch);
+
+      const session: ServerSession = {
+        token,
+        userId: parent?.id || `parent-${cleanPhone}`,
+        role: 'PARENT',
+        studentId: activeStudentId,
+        activeStudentId,
+        linkedStudentIds,
+        expiresAt,
+        rememberMe: !!rememberMe,
+        user: safeUser,
+        authMatch,
+      };
+      activeSessions.set(token, session);
+
       logAudit(safeUser.name, 'PARENT', 'USER_LOGIN', 'Parent', parentEntity.id, `Parent logged in for child ${matchingChild?.name || ''}`);
 
       return res.json({
@@ -1654,33 +1723,63 @@ async function startServer() {
       // Resolve full profile entity from runtime arrays / models
       let entity: any = null;
       if (isMatchedAdmin) {
-        entity = adminAccounts.find((a) => a.id === userDoc.id || a.username.toLowerCase() === (userDoc.username || '').toLowerCase()) || {
-          id: userDoc.id,
-          name: userDoc.name,
-          username: userDoc.username || 'admin',
-          email: userDoc.email || '',
-          phone: userDoc.phone || '',
-          role,
-          status: 'ACTIVE',
-        };
-      } else {
-        entity = staff.find((s) => (userDoc.employeeId && s.employeeId && s.employeeId.toUpperCase() === userDoc.employeeId.toUpperCase()) || s.id === userDoc.id) || {
-          id: userDoc.id,
-          name: userDoc.name,
-          employeeId: userDoc.employeeId || cleanId.toUpperCase(),
-          email: userDoc.email || '',
-          phone: userDoc.phone || '',
-          systemRole: role,
-          role,
-          designation: role === 'PRINCIPAL' ? 'Principal' : (role === 'ACCOUNTANT' ? 'Chief Accounts Officer' : 'Faculty Member'),
-          status: 'ACTIVE',
-          accountStatus: 'ACTIVE',
-          loginEnabled: true,
-        };
-        // Update in-memory staff passwordHash so it mirrors the authoritative UserModel hash
-        if (entity && entity.passwordHash !== userDoc.passwordHash) {
-          entity.passwordHash = userDoc.passwordHash;
+        let matchedAdmin = adminAccounts.find(
+          (a) =>
+            a.id === userDoc.id ||
+            a.id === userDoc.id.replace(/^user-admin-/, '') ||
+            `user-admin-${a.id}` === userDoc.id ||
+            a.username.toLowerCase() === (userDoc.username || '').toLowerCase() ||
+            (userDoc.email && a.email.toLowerCase() === userDoc.email.toLowerCase())
+        );
+        if (!matchedAdmin) {
+          matchedAdmin = {
+            id: userDoc.id,
+            name: userDoc.name,
+            username: userDoc.username || 'admin',
+            email: userDoc.email || '',
+            phone: userDoc.phone || '',
+            role: (role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'SCHOOL_ADMIN') as any,
+            status: 'ACTIVE',
+            passwordHash: userDoc.passwordHash || DEFAULT_PASSWORD_HASH,
+            failedLoginAttempts: 0,
+            createdAt: userDoc.createdAt ? new Date(userDoc.createdAt).toISOString() : new Date().toISOString(),
+          } as any;
+          adminAccounts.push(matchedAdmin);
         }
+        entity = matchedAdmin;
+      } else {
+        const strippedId = userDoc.id ? userDoc.id.replace(/^user-staff-/, '') : '';
+        let matchedStaff = staff.find(
+          (s) =>
+            (userDoc.employeeId && s.employeeId && s.employeeId.toUpperCase() === userDoc.employeeId.toUpperCase()) ||
+            s.id === userDoc.id ||
+            (strippedId && s.id === strippedId) ||
+            `user-staff-${s.id}` === userDoc.id ||
+            (userDoc.email && s.email && s.email.toLowerCase() === userDoc.email.toLowerCase())
+        );
+        if (!matchedStaff) {
+          matchedStaff = {
+            id: userDoc.id,
+            name: userDoc.name,
+            employeeId: userDoc.employeeId || cleanId.toUpperCase(),
+            email: userDoc.email || '',
+            phone: userDoc.phone || '',
+            systemRole: role,
+            role,
+            designation: role === 'PRINCIPAL' ? 'Principal' : (role === 'ACCOUNTANT' ? 'Chief Accounts Officer' : (role === 'SUPER_ADMIN' ? 'Super Administrator' : 'Faculty Member')),
+            status: 'ACTIVE',
+            accountStatus: 'ACTIVE',
+            loginEnabled: true,
+            photo: userDoc.avatar || userDoc.photo || '',
+            photoFileKey: userDoc.photoFileKey || '',
+          } as any;
+          staff.unshift(matchedStaff);
+        }
+        // Update in-memory staff passwordHash so it mirrors the authoritative UserModel hash
+        if (matchedStaff && matchedStaff.passwordHash !== userDoc.passwordHash) {
+          matchedStaff.passwordHash = userDoc.passwordHash;
+        }
+        entity = matchedStaff;
       }
 
       const { token, expiresAt } = createAuthToken(
@@ -1692,6 +1791,9 @@ async function startServer() {
         !!rememberMe
       );
 
+      const authMatch: AuthEntityMatch = { type: isMatchedAdmin ? 'ADMIN' : 'STAFF', entity, role };
+      const safeUser = buildSafeUser(authMatch);
+
       const session: ServerSession = {
         token,
         userId: entity.id,
@@ -1699,10 +1801,11 @@ async function startServer() {
         employeeId: entity.employeeId || userDoc.employeeId,
         expiresAt,
         rememberMe: !!rememberMe,
+        user: safeUser,
+        authMatch,
       };
       activeSessions.set(token, session);
 
-      const safeUser = buildSafeUser({ type: isMatchedAdmin ? 'ADMIN' : 'STAFF', entity, role }, session);
       logAudit(safeUser.name, role, 'USER_LOGIN', isMatchedAdmin ? 'Admin' : 'Staff', entity.id, `Staff/Admin logged in via ${cleanId} (${role})`);
 
       return res.json({
@@ -4603,11 +4706,11 @@ async function startServer() {
     res.json(students[index]);
   };
 
-  app.put('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ADMIN']), handleStudentUpdate);
-  app.patch('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ADMIN']), handleStudentUpdate);
+  app.put('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentUpdate);
+  app.patch('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentUpdate);
 
   // Change student status
-  app.patch('/api/students/:id/status', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
+  app.patch('/api/students/:id/status', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
     const { id } = req.params;
     const { status } = req.body;
 

@@ -191,9 +191,12 @@ export interface AttachedDocument {
   fileSize: number;
   uploadedAt: string;
   url?: string;
+  previewUrl?: string;
+  downloadUrl?: string;
   type?: string;
   fileName?: string;
   documentType?: 'BIRTH_CERTIFICATE' | 'AADHAAR' | 'TRANSFER_CERTIFICATE' | 'CHARACTER_CERTIFICATE' | 'MIGRATION' | 'BONAFIDE' | 'PREVIOUS_MARKSHEET' | 'OTHER' | string;
+  customDocumentTitle?: string;
   verificationStatus?: 'PENDING' | 'VERIFIED' | 'REJECTED';
   verifiedBy?: string;
   verifiedAt?: string;

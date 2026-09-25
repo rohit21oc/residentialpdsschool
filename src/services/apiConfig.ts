@@ -296,8 +296,8 @@ export function isJwtTokenExpired(token?: string | null): boolean {
     const payload = JSON.parse(decodedStr);
     if (payload && typeof payload.exp === 'number') {
       const nowSeconds = Math.floor(Date.now() / 1000);
-      // Expired if current time exceeds or equals exp (with 5 seconds safety margin)
-      if (payload.exp <= nowSeconds + 5) {
+      // Expired if current time exceeds exp
+      if (payload.exp <= nowSeconds) {
         return true;
       }
     }

@@ -74,7 +74,7 @@ class AuthService {
               parsed.avatar = child.photo || child.photoFileKey;
             }
           }
-        } else if (['TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'].includes(parsed.role) || parsed.employeeId) {
+        } else if (['SUPER_ADMIN', 'SCHOOL_ADMIN', 'TEACHER', 'PRINCIPAL', 'ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL'].includes(parsed.role) || parsed.employeeId) {
           const staff = api.getStaff().find((s) => (parsed.employeeId && s.employeeId && s.employeeId.toLowerCase() === parsed.employeeId.toLowerCase()) || s.id === parsed.id || (s.email && parsed.email && s.email.toLowerCase() === parsed.email.toLowerCase()));
           if (staff) {
             if (staff.name && !parsed.name) parsed.name = staff.name;
