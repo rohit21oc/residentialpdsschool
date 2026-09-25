@@ -1927,31 +1927,6 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
         )}
 
         {/* ========================================================================= */}
-        {/* ATTENDANCE TAB (Personal Monthly Attendance Calendar & Records)           */}
-        {/* ========================================================================= */}
-        {activeTab === 'ATTENDANCE' && (
-          <div className="space-y-6">
-            <AttendanceCalendar
-              type={user.role === 'STUDENT' ? 'STUDENT' : 'STAFF'}
-              studentId={user.studentId || user.id}
-              staffId={user.id}
-              employeeId={user.employeeId}
-              studentName={user.name}
-              staffName={user.name}
-              records={
-                user.role === 'STUDENT'
-                  ? (api.getAttendance() || []).filter((a) => a.studentId === (user.studentId || user.id))
-                  : (api.getStaffAttendance() || []).filter(
-                      (a) => a.staffId === user.id || (user.employeeId && a.employeeId === user.employeeId)
-                    )
-              }
-              leaves={api.getStaffLeaves(user.id)}
-              holidays={api.getHolidays()}
-            />
-          </div>
-        )}
-
-        {/* ========================================================================= */}
         {/* 8. PASSWORD TAB (Clearly visible Change Account Password section)         */}
         {/* ========================================================================= */}
         {activeTab === 'PASSWORD' && (
