@@ -310,6 +310,21 @@
   - **10-Role Multi-Role Coverage:** Verified dynamic profile fetching across `SUPER_ADMIN`, `TEACHER`, `ACCOUNTANT`, `HR_STAFF`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `ACADEMIC_COORDINATOR`, and `VICE_PRINCIPAL`. All 100% passed.
   - **Complete Verification Suite:** `verify-my-profile-suite.ts` passed 26/26 tests (100%).
 
+#### 7.10 Render Deployment Crash Fix & Dynamic Attendance Register Year
+* **Render Deployment Crash Resolution (`ENOENT: dist/data/holidays.json`):**
+  - **Root Cause:** `server.ts` previously executed a synchronous `fs.readFileSync(path.join(appDir, 'data', 'holidays.json'))` at module evaluation time. In Render production builds, `esbuild` outputs `dist/server.cjs` and the static `data/holidays.json` file is not present inside `dist/`, causing an unhandled `ENOENT` fatal exception on startup.
+  - **Remediation:**
+    1. Completely eliminated the runtime top-level read of `data/holidays.json` from `server.ts`.
+    2. Switched holidays to be 100% authoritatively sourced from MongoDB Atlas (`HolidayModel` in `persistentStorage.loadHolidays()`) without static fallback data.
+    3. Updated `scripts/migrate-json-to-mongodb.ts` to include `HolidayModel` for migration purposes if JSON data is present.
+    4. Verified production startup with `node dist/server.cjs`: connects cleanly to MongoDB, loads collections, and starts HTTP server on the configured port with zero errors.
+* **Dynamic Attendance Register Year Selection:**
+  - **Requirement:** Make the year in the Attendance Register ("September 2026 Attendance Register / Staff biometric & duty attendance log") dynamic so users can view and select any year.
+  - **Implementation (`src/components/common/AttendanceCalendar.tsx`):**
+    1. Replaced the static array `[2024, 2025, 2026, 2027, 2028]` with dynamic `availableYears` computed from attendance records, approved leaves, holidays, and current calendar year bounds (ranging from 2015 to 2035+).
+    2. Added an inline custom year input mode ("✏️ Enter Any Year...") so administrators and staff can directly enter and navigate to any arbitrary calendar year.
+    3. Fully functional across all attendance views: faculty personal attendance register, student classroom register, and profile registers.
+
 ---
 
 ### 8. Verification & Build Status Log

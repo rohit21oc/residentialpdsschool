@@ -99,10 +99,8 @@ import {
   HolidayModel,
 } from './server/models/index.ts';
 
-// Initial holidays seed load
-const holidaysRaw = fs.readFileSync(path.join(appDir, 'data', 'holidays.json'), 'utf-8');
-const initialHolidays: Holiday[] = JSON.parse(holidaysRaw);
-let holidays: Holiday[] = [...initialHolidays];
+// Central in-memory state for school holidays (authoritative MongoDB persistence)
+let holidays: Holiday[] = [];
 
 // Central in-memory state for the single school
 let schoolSettings = { ...initialSchoolSettings };
@@ -980,9 +978,8 @@ async function startServer() {
     const loadedHolidays = await persistentStorage.loadHolidays();
     if (loadedHolidays && loadedHolidays.length > 0) {
       holidays = loadedHolidays;
-    } else if (initialHolidays.length > 0) {
-      holidays = [...initialHolidays];
-      persistentStorage.saveHolidaysToDisk(holidays);
+    } else {
+      holidays = [];
     }
     const loadedLeaves = await persistentStorage.loadStaffLeaves();
     if (loadedLeaves && loadedLeaves.length > 0) {

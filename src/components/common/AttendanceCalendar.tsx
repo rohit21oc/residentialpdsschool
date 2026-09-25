@@ -62,6 +62,45 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
   );
 
   const [selectedDay, setSelectedDay] = useState<DayAttendanceInfo | null>(null);
+  const [isCustomYear, setIsCustomYear] = useState(false);
+  const [customYearVal, setCustomYearVal] = useState('');
+
+  // Dynamically compute selectable years based on records, leaves, holidays, initialYear, and currentYear
+  const availableYears = useMemo(() => {
+    const yearsSet = new Set<number>();
+    const currentCalYear = new Date().getFullYear();
+    const minBound = Math.min(2015, currentCalYear - 8, currentYear - 4);
+    const maxBound = Math.max(2035, currentCalYear + 8, currentYear + 4);
+
+    for (let y = minBound; y <= maxBound; y++) {
+      yearsSet.add(y);
+    }
+    yearsSet.add(currentYear);
+    if (initialYear) yearsSet.add(initialYear);
+
+    records?.forEach((r) => {
+      if (r?.date) {
+        const y = parseInt(r.date.split('-')[0], 10);
+        if (!isNaN(y)) yearsSet.add(y);
+      }
+    });
+
+    leaves?.forEach((l) => {
+      if (l?.startDate) {
+        const y = parseInt(l.startDate.split('-')[0], 10);
+        if (!isNaN(y)) yearsSet.add(y);
+      }
+    });
+
+    holidays?.forEach((h) => {
+      if (h?.date) {
+        const y = parseInt(h.date.split('-')[0], 10);
+        if (!isNaN(y)) yearsSet.add(y);
+      }
+    });
+
+    return Array.from(yearsSet).sort((a, b) => a - b);
+  }, [currentYear, initialYear, records, leaves, holidays]);
 
   const monthNames = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -294,20 +333,77 @@ export const AttendanceCalendar: React.FC<AttendanceCalendarProps> = ({
                 </option>
               ))}
             </select>
-            <select
-              value={currentYear}
-              onChange={(e) => {
-                setCurrentYear(Number(e.target.value));
-                setSelectedDay(null);
-              }}
-              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 font-mono cursor-pointer shadow-2xs focus:ring-1 focus:ring-blue-500"
-            >
-              {[2024, 2025, 2026, 2027, 2028].map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+            {isCustomYear ? (
+              <div className="flex items-center gap-1">
+                <input
+                  type="number"
+                  min="1990"
+                  max="2100"
+                  value={customYearVal}
+                  onChange={(e) => setCustomYearVal(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      const y = parseInt(customYearVal, 10);
+                      if (!isNaN(y) && y >= 1990 && y <= 2100) {
+                        setCurrentYear(y);
+                        setSelectedDay(null);
+                        setIsCustomYear(false);
+                      }
+                    } else if (e.key === 'Escape') {
+                      setIsCustomYear(false);
+                    }
+                  }}
+                  autoFocus
+                  placeholder="YYYY"
+                  className="w-16 px-2 py-1 bg-white border border-blue-500 rounded-lg text-xs font-bold text-slate-800 font-mono focus:ring-1 focus:ring-blue-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const y = parseInt(customYearVal, 10);
+                    if (!isNaN(y) && y >= 1990 && y <= 2100) {
+                      setCurrentYear(y);
+                      setSelectedDay(null);
+                      setIsCustomYear(false);
+                    }
+                  }}
+                  className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                  title="Apply Year"
+                >
+                  Go
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCustomYear(false)}
+                  className="px-1.5 py-1 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
+                  title="Cancel"
+                >
+                  ✕
+                </button>
+              </div>
+            ) : (
+              <select
+                value={currentYear}
+                onChange={(e) => {
+                  if (e.target.value === 'custom') {
+                    setCustomYearVal(String(currentYear));
+                    setIsCustomYear(true);
+                  } else {
+                    setCurrentYear(Number(e.target.value));
+                    setSelectedDay(null);
+                  }
+                }}
+                className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-800 font-mono cursor-pointer shadow-2xs focus:ring-1 focus:ring-blue-500"
+                title="Select Academic Year"
+              >
+                {availableYears.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+                <option value="custom">✏️ Enter Any Year...</option>
+              </select>
+            )}
             <button
               type="button"
               onClick={handleNextMonth}

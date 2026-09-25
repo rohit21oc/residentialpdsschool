@@ -37,6 +37,7 @@ import {
   WebsiteContentModel,
   AuditLogModel,
   FileMetadataModel,
+  HolidayModel,
 } from '../server/models/index.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -318,6 +319,9 @@ async function runMigration() {
 
   // 33. File Metadata
   await migrateCollection('FileMetadata', 'fileMetadata.json', FileMetadataModel, 'fileKey');
+
+  // 34. Holidays
+  await migrateCollection('Holidays', 'holidays.json', HolidayModel, 'id');
 
   console.log('\n====================================================');
   console.log('             MIGRATION EXECUTION SUMMARY            ');
