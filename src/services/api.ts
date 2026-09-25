@@ -73,6 +73,7 @@ import {
   PublicWebsiteEvent,
   PublicWebsiteContent,
   PublicMediaItem,
+  Holiday,
 } from '../types';
 import { getApiUrl, getAuthHeaders, getAuthToken } from './apiConfig';
 
@@ -89,6 +90,7 @@ class SchoolApiService {
     staffAttendance: StaffAttendanceRecord[];
     staffLeaves: StaffLeave[];
     staffPayroll: StaffPayrollRecord[];
+    holidays: Holiday[];
     feeStructures: FeeStructure[];
     feePayments: FeePayment[];
     feeConfigurations: ClassFeeConfiguration[];
@@ -388,6 +390,8 @@ class SchoolApiService {
         fetch(getApiUrl('/api/audit-logs?limit=500')).then(async (r) => (r.ok ? r.json() : null)),
         // 25. Admin Accounts
         fetch(getApiUrl('/api/admin/accounts')).then(async (r) => (r.ok ? r.json() : null)),
+        // 26. School Holidays
+        fetch(getApiUrl('/api/holidays')).then(async (r) => (r.ok ? r.json() : null)),
       ]);
 
       const [
@@ -416,6 +420,7 @@ class SchoolApiService {
         staffPayrollRes,
         auditLogsRes,
         adminAccountsRes,
+        holidaysRes,
       ] = results;
 
       // 1. Settings
@@ -1232,6 +1237,7 @@ class SchoolApiService {
       staffAttendance: initialStaffAttendance,
       staffLeaves: initialStaffLeaves,
       staffPayroll: initialStaffPayroll,
+      holidays: [] as Holiday[],
       feeStructures: initialFeeStructures,
       feePayments: initialFeePayments,
       feeConfigurations: initialFeeConfigurations,

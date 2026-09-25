@@ -574,6 +574,29 @@ export interface TimetableSlot {
   academicSession?: string;
 }
 
+export interface Holiday {
+  id: string;
+  name: string;
+  date: string; // YYYY-MM-DD
+  endDate?: string;
+  description?: string;
+  type?: 'NATIONAL' | 'FESTIVAL' | 'SCHOOL' | 'VACATION' | 'STATE' | 'OTHER';
+  academicSession?: string;
+  createdBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type StudentAttendanceStatus =
+  | 'PRESENT'
+  | 'ABSENT'
+  | 'LATE'
+  | 'LEAVE'
+  | 'HOLIDAY'
+  | 'HALF_DAY'
+  | 'EXCUSED'
+  | 'NOT_MARKED';
+
 export interface AttendanceRecord {
   id: string;
   date: string; // YYYY-MM-DD
@@ -582,8 +605,11 @@ export interface AttendanceRecord {
   studentId: string;
   studentName: string;
   rollNumber: string;
-  status: 'PRESENT' | 'ABSENT' | 'LATE' | 'HOLIDAY';
+  status: 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE' | 'HOLIDAY' | 'HALF_DAY' | 'EXCUSED';
   remarks?: string;
+  markedBy?: string;
+  markedAt?: string;
+  academicSession?: string;
 }
 
 export interface StaffAttendanceRecord {
@@ -592,7 +618,13 @@ export interface StaffAttendanceRecord {
   staffId: string;
   staffName: string;
   employeeId: string;
-  status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'WEEK_OFF' | 'HOLIDAY';
+  department?: string;
+  status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'WEEK_OFF' | 'HOLIDAY' | 'LATE' | 'HALF_DAY' | 'ON_LEAVE';
+  checkInTime?: string;
+  checkOutTime?: string;
+  remarks?: string;
+  markedBy?: string;
+  academicSession?: string;
 }
 
 export interface FeeStructure {

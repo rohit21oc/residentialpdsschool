@@ -83,12 +83,26 @@ import {
   RealtimeEvent,
   RealtimeEntityType,
   RealtimeAction,
+  Holiday,
 } from './src/types/index.ts';
 import { r2StorageService } from './server/storage/R2StorageService.ts';
 import { mongoService } from './server/db/mongo.ts';
 import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
-import { UserModel, StaffModel, StudentModel } from './server/models/index.ts';
+import {
+  UserModel,
+  StaffModel,
+  StudentModel,
+  AttendanceModel,
+  StaffAttendanceModel,
+  StaffLeaveModel,
+  HolidayModel,
+} from './server/models/index.ts';
+
+// Initial holidays seed load
+const holidaysRaw = fs.readFileSync(path.join(appDir, 'data', 'holidays.json'), 'utf-8');
+const initialHolidays: Holiday[] = JSON.parse(holidaysRaw);
+let holidays: Holiday[] = [...initialHolidays];
 
 // Central in-memory state for the single school
 let schoolSettings = { ...initialSchoolSettings };
@@ -963,6 +977,13 @@ async function startServer() {
     timetablePeriods = await persistentStorage.loadTimetablePeriods();
     attendance = await persistentStorage.loadAttendance();
     staffAttendance = await persistentStorage.loadStaffAttendance();
+    const loadedHolidays = await persistentStorage.loadHolidays();
+    if (loadedHolidays && loadedHolidays.length > 0) {
+      holidays = loadedHolidays;
+    } else if (initialHolidays.length > 0) {
+      holidays = [...initialHolidays];
+      persistentStorage.saveHolidaysToDisk(holidays);
+    }
     const loadedLeaves = await persistentStorage.loadStaffLeaves();
     if (loadedLeaves && loadedLeaves.length > 0) {
       staffLeaves = loadedLeaves;
@@ -5896,13 +5917,154 @@ async function startServer() {
     res.json({ success: true, count: timetable.length });
   });
 
+  // ==========================================
+  // Dynamic Attendance & Holiday Helpers
+  // ==========================================
+  function findStaffForUser(user?: User, session?: ServerSession | null): TeacherStaff | undefined {
+    if (!user && !session) return undefined;
+    const targetId = user?.id || session?.userId || '';
+    const cleanId = String(targetId).trim();
+    const strippedId = cleanId.replace(/^user-staff-/, '');
+    const empId = user?.employeeId || session?.employeeId || '';
+    const cleanEmpId = String(empId).trim().toLowerCase();
+    const email = (user?.email || '').trim().toLowerCase();
+
+    return staff.find((s) => {
+      if (s.id === cleanId || s.id === strippedId || `user-staff-${s.id}` === cleanId) return true;
+      if (cleanEmpId && s.employeeId && s.employeeId.toLowerCase() === cleanEmpId) return true;
+      if (email && s.email && s.email.toLowerCase() === email) return true;
+      if ((s as any)._id && (s as any)._id.toString() === cleanId) return true;
+      return false;
+    });
+  }
+
+  function getTeacherAssignedClassesAndSections(teacher: TeacherStaff): { classId: string; className: string; sections: string[] }[] {
+    const map = new Map<string, { classId: string; className: string; sections: Set<string> }>();
+
+    const addClassSection = (cId: string, cName: string, sec: string) => {
+      if (!map.has(cId)) {
+        map.set(cId, { classId: cId, className: cName, sections: new Set() });
+      }
+      if (sec) map.get(cId)!.sections.add(sec.trim().toUpperCase());
+    };
+
+    // 1. Check teacher.assignedClasses (e.g. ["Class 10-A", "Class 9-B", "c-10-A", "Class 10:A"])
+    if (Array.isArray(teacher.assignedClasses)) {
+      for (const ac of teacher.assignedClasses) {
+        if (!ac || typeof ac !== 'string') continue;
+        const parts = ac.trim().split(/[-:]/);
+        if (parts.length >= 2) {
+          const classPart = parts[0].trim();
+          const secPart = parts[1].trim();
+          const matchedClass = classes.find(
+            (c) =>
+              c.name.toLowerCase() === classPart.toLowerCase() ||
+              c.id.toLowerCase() === classPart.toLowerCase()
+          );
+          if (matchedClass) {
+            addClassSection(matchedClass.id, matchedClass.name, secPart);
+          }
+        } else {
+          const matchedClass = classes.find(
+            (c) =>
+              c.name.toLowerCase() === ac.trim().toLowerCase() ||
+              c.id.toLowerCase() === ac.trim().toLowerCase()
+          );
+          if (matchedClass) {
+            (matchedClass.sections || ['A']).forEach((sec) => addClassSection(matchedClass.id, matchedClass.name, sec));
+          }
+        }
+      }
+    }
+
+    // 2. Check classTeacherId on Class & detailedSections
+    for (const c of classes) {
+      if (c.classTeacherId === teacher.id || c.classTeacherId === teacher.employeeId) {
+        (c.sections || ['A']).forEach((sec) => addClassSection(c.id, c.name, sec));
+      }
+      if (Array.isArray(c.detailedSections)) {
+        for (const ds of c.detailedSections) {
+          if (ds.classTeacherId === teacher.id || ds.classTeacherId === teacher.employeeId) {
+            addClassSection(c.id, c.name, ds.name);
+          }
+        }
+      }
+    }
+
+    // 3. Check timetable slots for this teacher
+    for (const slot of timetable) {
+      if (slot.teacherId === teacher.id || slot.teacherId === teacher.employeeId) {
+        const c = classes.find((cls) => cls.id === slot.classId || cls.name === slot.className);
+        const cId = c ? c.id : slot.classId;
+        const cName = c ? c.name : (slot.className || cId);
+        if (cId && slot.section) {
+          addClassSection(cId, cName, slot.section);
+        }
+      }
+    }
+
+    return Array.from(map.values()).map((v) => ({
+      classId: v.classId,
+      className: v.className,
+      sections: Array.from(v.sections),
+    }));
+  }
+
+  function isClassAndSectionAssignedToTeacher(teacher: TeacherStaff, classId: string, section: string): boolean {
+    const assigned = getTeacherAssignedClassesAndSections(teacher);
+    const matchedClass = classes.find((c) => c.id === classId || c.name.toLowerCase() === classId.toLowerCase());
+    const targetClassId = matchedClass ? matchedClass.id : classId;
+    const targetSec = (section || 'A').trim().toUpperCase();
+
+    return assigned.some(
+      (a) => a.classId === targetClassId && a.sections.some((s) => s.toUpperCase() === targetSec)
+    );
+  }
+
+  function isDateSchoolHoliday(dateStr: string): Holiday | undefined {
+    return holidays.find((h) => {
+      if (h.date === dateStr) return true;
+      if (h.endDate && dateStr >= h.date && dateStr <= h.endDate) return true;
+      return false;
+    });
+  }
+
+  // Teacher Assigned Classes endpoint for dynamic UI dropdown population
+  app.get('/api/attendance/assigned-classes', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
+
+    const ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'ACADEMIC_COORDINATOR'];
+    if (ADMIN_ROLES.includes(session.role)) {
+      const allClasses = classes.map((c) => ({
+        classId: c.id,
+        className: c.name,
+        sections: c.sections || ['A'],
+      }));
+      return res.json({ success: true, allAccess: true, classes: allClasses });
+    }
+
+    if (session.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.status(404).json({ error: 'Teacher profile record not found.' });
+      }
+      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+      return res.json({ success: true, allAccess: false, classes: assigned });
+    }
+
+    res.status(403).json({ error: 'Forbidden: Role not authorized to mark attendance.' });
+  });
+
   // Attendance (Student & Staff)
   app.get('/api/attendance', (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { classId, section, date, studentId } = req.query;
     let result = [...attendance];
 
-    // Restrict student and parent queries
+    // 1. Restrict student and parent queries
     if (session?.role === 'STUDENT' && session.studentId) {
       if (studentId && studentId !== session.studentId) {
         return res.status(403).json({ error: 'Forbidden: You can only access your own attendance records.' });
@@ -5918,19 +6080,95 @@ async function startServer() {
       result = result.filter((a) => a.studentId === studentId);
     }
 
+    // 2. Strict Teacher Class/Section Enforcement
+    if (session?.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
+      }
+
+      if (classId && section) {
+        const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, classId as string, section as string);
+        if (!isPermitted) {
+          return res.status(403).json({ error: 'Forbidden: You cannot access attendance records for an unassigned class/section.' });
+        }
+      } else {
+        // Filter down to ONLY the teacher's assigned classes and sections
+        const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+        result = result.filter((a) =>
+          assigned.some((asgn) => asgn.classId === a.classId && asgn.sections.includes(a.section))
+        );
+      }
+    }
+
     if (classId) result = result.filter((a) => a.classId === classId);
     if (section) result = result.filter((a) => a.section === section);
     if (date) result = result.filter((a) => a.date === date);
     res.json(result);
   });
 
-  app.post('/api/attendance', (req: Request, res: Response) => {
+  app.post('/api/attendance', async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const { records, date, classId, section } = req.body; // array of { studentId, status, remarks }
 
-    // Remove existing records for this class, section, date
+    if (!session) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
+    }
+
+    const ALLOWED_ATTENDANCE_ROLES = [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'ADMIN',
+      'ACADEMIC_COORDINATOR',
+      'TEACHER',
+    ];
+
+    if (!ALLOWED_ATTENDANCE_ROLES.includes(session.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You do not have permission to record student attendance.' });
+    }
+
+    // Strict Teacher assigned class and section authorization
+    if (session.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.status(403).json({ success: false, error: 'Forbidden: Teacher record not resolved.' });
+      }
+
+      const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, classId, section);
+      if (!isPermitted) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: You are only authorized to mark attendance for your assigned classes and sections.',
+        });
+      }
+    }
+
+    // Holiday Check: Prevent normal Present/Absent marking on official school holidays
+    const holiday = isDateSchoolHoliday(date);
+    if (holiday) {
+      const hasNonHolidayStatus = (records || []).some(
+        (r: any) => r.status && r.status !== 'HOLIDAY'
+      );
+      if (hasNonHolidayStatus) {
+        return res.status(400).json({
+          success: false,
+          error: `Date ${date} is marked as an official school holiday: "${holiday.name}". Regular attendance cannot be marked on holidays.`,
+          holiday,
+        });
+      }
+    }
+
+    // Remove existing records for this class, section, date from memory and MongoDB
     attendance = attendance.filter(
       (a) => !(a.date === date && a.classId === classId && a.section === section)
     );
+    try {
+      await AttendanceModel.deleteMany({ classId, section, date });
+    } catch (e: any) {
+      console.warn('[Attendance] Delete existing notice:', e?.message);
+    }
 
     const newlyAdded = (records || []).map((r: any) => {
       const stu = students.find((s) => s.id === r.studentId);
@@ -5942,14 +6180,25 @@ async function startServer() {
         studentId: r.studentId,
         studentName: stu ? stu.name : r.studentName,
         rollNumber: stu ? stu.rollNumber : r.rollNumber,
-        status: r.status,
-        remarks: r.remarks,
+        status: r.status || 'PRESENT',
+        remarks: r.remarks || '',
+        markedBy: user?.name || session.role || 'Teacher',
+        markedAt: new Date().toISOString(),
+        academicSession: schoolSettings.currentAcademicSession || '2026-2027',
       };
     });
 
     attendance.push(...newlyAdded);
-    persistentStorage.saveAttendanceToDisk(attendance);
-    logAudit('Class Teacher', 'TEACHER', 'ATTENDANCE_SAVED', 'Attendance', `${classId}-${section}-${date}`, `Recorded attendance for ${newlyAdded.length} students`);
+    await persistentStorage.saveAttendance(newlyAdded);
+
+    logAudit(
+      user?.name || 'Teacher',
+      session.role as UserRole,
+      'ATTENDANCE_SAVED',
+      'Attendance',
+      `${classId}-${section}-${date}`,
+      `Recorded attendance for ${newlyAdded.length} students`
+    );
     broadcastRealtimeEvent('ATTENDANCE', 'CREATE', newlyAdded, {
       classId,
       section,
@@ -5963,34 +6212,77 @@ async function startServer() {
     res.json({ success: true, count: newlyAdded.length, records: newlyAdded });
   });
 
-  // Staff Attendance
+  // Staff Attendance (Restricted to Admins / Principal for management, Teachers view own only)
   app.get('/api/staff-attendance', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const { date, staffId } = req.query;
     let result = [...staffAttendance];
+
+    // If teacher: Can ONLY view their OWN staff attendance
+    if (session?.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
+      }
+      if (staffId && staffId !== currentTeacher.id && staffId !== currentTeacher.employeeId) {
+        return res.status(403).json({ error: 'Forbidden: Teachers can only view their own attendance records.' });
+      }
+      result = result.filter(
+        (a) => a.staffId === currentTeacher.id || a.employeeId === currentTeacher.employeeId
+      );
+    } else if (staffId) {
+      result = result.filter((a) => a.staffId === staffId || a.employeeId === staffId);
+    }
+
     if (date) result = result.filter((a) => a.date === date);
-    if (staffId) result = result.filter((a) => a.staffId === staffId);
     res.json(result);
   });
 
-  app.post('/api/staff-attendance', (req: Request, res: Response) => {
+  app.post('/api/staff-attendance', async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const { records, date } = req.body;
+
+    if (!session) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
+    }
+
+    // Only SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, VICE_PRINCIPAL, HR_STAFF can manage staff attendance
+    const STAFF_MGMT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'HR_STAFF'];
+    if (!STAFF_MGMT_ROLES.includes(session.role)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: Only administrators, principal, and HR staff can manage staff attendance.',
+      });
+    }
+
     staffAttendance = staffAttendance.filter((a) => a.date !== date);
+    try {
+      await StaffAttendanceModel.deleteMany({ date });
+    } catch (e: any) {
+      console.warn('[StaffAttendance] Delete existing notice:', e?.message);
+    }
+
     const newlyAdded = (records || []).map((r: any) => {
-      const st = staff.find((s) => s.id === r.staffId);
+      const st = staff.find((s) => s.id === r.staffId || s.employeeId === r.employeeId);
       return {
         id: r.id || `sa-${Date.now()}-${Math.random().toString(36).substring(7)}`,
         date,
         staffId: r.staffId,
         staffName: st ? st.name : r.staffName,
         employeeId: st ? st.employeeId : r.employeeId,
-        status: r.status,
-        remarks: r.remarks,
+        department: st?.department || r.department || 'ACADEMICS',
+        status: r.status || 'PRESENT',
+        remarks: r.remarks || '',
         checkInTime: r.checkInTime,
         checkOutTime: r.checkOutTime,
+        markedBy: user?.name || session.role,
+        academicSession: schoolSettings.currentAcademicSession || '2026-2027',
       };
     });
+
     staffAttendance.push(...newlyAdded);
-    persistentStorage.saveStaffAttendanceToDisk(staffAttendance);
+    await persistentStorage.saveStaffAttendance(newlyAdded);
+
     broadcastRealtimeEvent('STAFF_ATTENDANCE', 'CREATE', newlyAdded, {
       description: `Recorded staff attendance for ${newlyAdded.length} staff on ${date}`,
     });
@@ -5999,36 +6291,79 @@ async function startServer() {
 
   // Staff Leaves Management
   app.get('/api/staff-leaves', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const { staffId, status } = req.query;
     let result = [...staffLeaves];
-    if (staffId) result = result.filter((l) => l.staffId === staffId);
+
+    if (session?.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
+      }
+      if (staffId && staffId !== currentTeacher.id && staffId !== currentTeacher.employeeId) {
+        return res.status(403).json({ error: 'Forbidden: Teachers can only view their own leave requests.' });
+      }
+      result = result.filter(
+        (l) => l.staffId === currentTeacher.id || l.employeeId === currentTeacher.employeeId
+      );
+    } else if (staffId) {
+      result = result.filter((l) => l.staffId === staffId || l.employeeId === staffId);
+    }
+
     if (status) result = result.filter((l) => l.status === status);
     res.json(result);
   });
 
-  app.post('/api/staff-leaves', (req: Request, res: Response) => {
-    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+  app.post('/api/staff-leaves', async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const leaveData = req.body;
-    if (!leaveData.staffId || !leaveData.startDate || !leaveData.endDate) {
-      return res.status(400).json({ success: false, error: 'staffId, startDate, and endDate are required' });
+
+    if (!session) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
     }
 
-    const st = staff.find((s) => s.id === leaveData.staffId);
+    if (!leaveData.startDate || !leaveData.endDate) {
+      return res.status(400).json({ success: false, error: 'startDate and endDate are required.' });
+    }
+
+    let targetStaff = staff.find((s) => s.id === leaveData.staffId || s.employeeId === leaveData.employeeId);
+
+    // If teacher, enforce that they can ONLY apply for their own leave
+    if (session.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.status(403).json({ success: false, error: 'Forbidden: Teacher profile not found.' });
+      }
+      if (leaveData.staffId && leaveData.staffId !== currentTeacher.id && leaveData.staffId !== currentTeacher.employeeId) {
+        return res.status(403).json({ success: false, error: 'Forbidden: You can only apply for your own leave.' });
+      }
+      targetStaff = currentTeacher;
+    }
+
+    if (!targetStaff) {
+      targetStaff = staff.find((s) => s.id === leaveData.staffId) || {
+        id: leaveData.staffId || 'staff-1',
+        name: leaveData.staffName || user?.name || 'Staff Member',
+        employeeId: leaveData.employeeId || 'PDS0000',
+        department: 'ACADEMICS',
+      } as any;
+    }
+
     const newLeave: StaffLeave = {
       id: leaveData.id || `sl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      staffId: leaveData.staffId,
-      staffName: st ? st.name : (leaveData.staffName || 'Staff Member'),
-      employeeId: st ? st.employeeId : (leaveData.employeeId || 'PDS0000'),
+      staffId: targetStaff.id,
+      staffName: targetStaff.name,
+      employeeId: targetStaff.employeeId,
       leaveType: leaveData.leaveType || 'CASUAL',
       startDate: leaveData.startDate,
       endDate: leaveData.endDate,
       daysCount: Number(leaveData.daysCount) || 1,
-      reason: leaveData.reason || 'Personal',
-      status: leaveData.status || 'PENDING',
+      reason: leaveData.reason || 'Personal leave request',
+      status: 'PENDING',
       appliedAt: leaveData.appliedAt || new Date().toISOString().split('T')[0],
-      approvedBy: leaveData.approvedBy,
-      approvedAt: leaveData.approvedAt,
-      remarks: leaveData.remarks,
+      approvedBy: undefined,
+      approvedAt: undefined,
+      remarks: leaveData.remarks || '',
     };
 
     const existingIdx = staffLeaves.findIndex((l) => l.id === newLeave.id);
@@ -6038,10 +6373,10 @@ async function startServer() {
       staffLeaves.unshift(newLeave);
     }
 
-    persistentStorage.saveStaffLeavesToDisk(staffLeaves);
+    await persistentStorage.saveStaffLeaves(staffLeaves);
     logAudit(
-      currentUser.name,
-      currentUser.role as UserRole,
+      user?.name || newLeave.staffName,
+      session.role as UserRole,
       'STAFF_LEAVE_APPLIED',
       'StaffLeave',
       newLeave.id,
@@ -6053,39 +6388,79 @@ async function startServer() {
     res.status(201).json({ success: true, leave: newLeave });
   });
 
-  app.put(['/api/staff-leaves/:id', '/api/staff-leaves/:id/status'], (req: Request, res: Response) => {
-    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+  app.put(['/api/staff-leaves/:id', '/api/staff-leaves/:id/status'], async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const { id } = req.params;
     const { status, approvedBy, remarks } = req.body;
 
+    if (!session) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
+    }
+
+    // Strictly authorize leave approval
+    const LEAVE_APPROVAL_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'HR_STAFF'];
+    if (!LEAVE_APPROVAL_ROLES.includes(session.role)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: Teachers cannot approve or reject leave requests. Only administrators and principal are authorized.',
+      });
+    }
+
     const leave = staffLeaves.find((l) => l.id === id);
     if (!leave) {
-      return res.status(404).json({ success: false, error: 'Staff leave record not found' });
+      return res.status(404).json({ success: false, error: 'Staff leave record not found.' });
     }
 
     if (status) leave.status = status;
     if (approvedBy) leave.approvedBy = approvedBy;
-    else if (!leave.approvedBy && status === 'APPROVED') leave.approvedBy = currentUser.name;
+    else if (!leave.approvedBy && status === 'APPROVED') leave.approvedBy = user?.name || 'Principal';
     leave.approvedAt = new Date().toISOString().split('T')[0];
     if (remarks !== undefined) leave.remarks = remarks;
 
-    // If approved and currently active, update staff member status if desired
+    // When approved, automatically reflect in StaffAttendance records as LEAVE
     if (status === 'APPROVED') {
-      const today = new Date().toISOString().split('T')[0];
-      if (leave.startDate <= today && leave.endDate >= today) {
-        const targetStaff = staff.find((s) => s.id === leave.staffId);
-        if (targetStaff) {
-          targetStaff.status = 'ON_LEAVE';
-          persistentStorage.saveStaffToDisk(staff);
-          broadcastRealtimeEvent('TEACHER', 'UPDATE', targetStaff, { description: `${targetStaff.name} is on leave` });
+      const cur = new Date(leave.startDate);
+      const end = new Date(leave.endDate);
+      const targetStaff = staff.find((s) => s.id === leave.staffId || s.employeeId === leave.employeeId);
+      const newStaffAtts: StaffAttendanceRecord[] = [];
+
+      while (cur <= end) {
+        const curDateStr = cur.toISOString().split('T')[0];
+        const existingIdx = staffAttendance.findIndex(
+          (a) => (a.staffId === leave.staffId || a.employeeId === leave.employeeId) && a.date === curDateStr
+        );
+        const attRec: StaffAttendanceRecord = {
+          id: existingIdx !== -1 ? staffAttendance[existingIdx].id : `sa-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+          date: curDateStr,
+          staffId: leave.staffId,
+          staffName: leave.staffName,
+          employeeId: leave.employeeId,
+          department: targetStaff?.department || 'ACADEMICS',
+          status: 'LEAVE',
+          remarks: `Approved Leave: ${leave.leaveType} (${leave.reason})`,
+          markedBy: user?.name || 'Principal',
+          academicSession: schoolSettings.currentAcademicSession || '2026-2027',
+        };
+
+        if (existingIdx !== -1) {
+          staffAttendance[existingIdx] = attRec;
+        } else {
+          staffAttendance.push(attRec);
         }
+        newStaffAtts.push(attRec);
+        cur.setDate(cur.getDate() + 1);
       }
+
+      await persistentStorage.saveStaffAttendance(newStaffAtts);
+      broadcastRealtimeEvent('STAFF_ATTENDANCE', 'UPDATE', newStaffAtts, {
+        description: `Marked approved leave for ${leave.staffName} from ${leave.startDate} to ${leave.endDate}`,
+      });
     }
 
-    persistentStorage.saveStaffLeavesToDisk(staffLeaves);
+    await persistentStorage.saveStaffLeaves(staffLeaves);
     logAudit(
-      currentUser.name,
-      currentUser.role as UserRole,
+      user?.name || 'Administrator',
+      session.role as UserRole,
       'STAFF_LEAVE_STATUS_UPDATED',
       'StaffLeave',
       leave.id,
@@ -6095,6 +6470,126 @@ async function startServer() {
       description: `Leave application for ${leave.staffName} is ${leave.status}`,
     });
     res.json({ success: true, leave });
+  });
+
+  // ==========================================
+  // School Holidays API (MongoDB Persistence & Role-Based Access)
+  // ==========================================
+  app.get('/api/holidays', (req: Request, res: Response) => {
+    const { academicSession } = req.query;
+    let result = [...holidays];
+    if (academicSession) {
+      result = result.filter((h) => !h.academicSession || h.academicSession === academicSession);
+    }
+    res.json(result);
+  });
+
+  app.post('/api/holidays', async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    const HOLIDAY_ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'ACADEMIC_COORDINATOR'];
+
+    if (!session || !HOLIDAY_ADMIN_ROLES.includes(session.role)) {
+      return res.status(403).json({ error: 'Forbidden: Only school administrators and principal can manage school holidays.' });
+    }
+
+    const { name, date, endDate, description, type, academicSession } = req.body;
+    if (!name || !date) {
+      return res.status(400).json({ error: 'Holiday name and date are required.' });
+    }
+
+    const newHoliday: Holiday = {
+      id: req.body.id || `hol-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      name: name.trim(),
+      date: date.trim(),
+      endDate: endDate ? endDate.trim() : undefined,
+      description: description ? description.trim() : '',
+      type: type || 'FESTIVAL',
+      academicSession: academicSession || schoolSettings.currentAcademicSession || '2026-2027',
+      createdBy: user?.name || session.role,
+    };
+
+    const existingIdx = holidays.findIndex((h) => h.id === newHoliday.id);
+    if (existingIdx !== -1) {
+      holidays[existingIdx] = newHoliday;
+    } else {
+      holidays.push(newHoliday);
+    }
+    holidays.sort((a, b) => a.date.localeCompare(b.date));
+
+    await persistentStorage.saveHolidays(holidays);
+    logAudit(
+      user?.name || 'Administrator',
+      session.role as UserRole,
+      'HOLIDAY_CREATED',
+      'Holiday',
+      newHoliday.id,
+      `Created holiday: ${newHoliday.name} on ${newHoliday.date}`
+    );
+    broadcastRealtimeEvent('SCHOOL_SETTINGS', 'UPDATE', { holiday: newHoliday });
+    res.status(201).json({ success: true, holiday: newHoliday });
+  });
+
+  app.put('/api/holidays/:id', async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    const HOLIDAY_ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'ACADEMIC_COORDINATOR'];
+
+    if (!session || !HOLIDAY_ADMIN_ROLES.includes(session.role)) {
+      return res.status(403).json({ error: 'Forbidden: Only school administrators and principal can manage school holidays.' });
+    }
+
+    const { id } = req.params;
+    const idx = holidays.findIndex((h) => h.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Holiday not found.' });
+    }
+
+    const { name, date, endDate, description, type, academicSession } = req.body;
+    if (name) holidays[idx].name = name.trim();
+    if (date) holidays[idx].date = date.trim();
+    if (endDate !== undefined) holidays[idx].endDate = endDate ? endDate.trim() : undefined;
+    if (description !== undefined) holidays[idx].description = description.trim();
+    if (type) holidays[idx].type = type;
+    if (academicSession) holidays[idx].academicSession = academicSession;
+
+    await persistentStorage.saveHolidays(holidays);
+    logAudit(
+      user?.name || 'Administrator',
+      session.role as UserRole,
+      'HOLIDAY_UPDATED',
+      'Holiday',
+      id,
+      `Updated holiday: ${holidays[idx].name}`
+    );
+    res.json({ success: true, holiday: holidays[idx] });
+  });
+
+  app.delete('/api/holidays/:id', async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    const HOLIDAY_ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'];
+
+    if (!session || !HOLIDAY_ADMIN_ROLES.includes(session.role)) {
+      return res.status(403).json({ error: 'Forbidden: Only school administrators and principal can delete school holidays.' });
+    }
+
+    const { id } = req.params;
+    const holiday = holidays.find((h) => h.id === id);
+    if (!holiday) {
+      return res.status(404).json({ error: 'Holiday not found.' });
+    }
+
+    holidays = holidays.filter((h) => h.id !== id);
+    persistentStorage.saveHolidaysToDisk(holidays);
+    await persistentStorage.deleteHoliday(id);
+
+    logAudit(
+      user?.name || 'Administrator',
+      session.role as UserRole,
+      'HOLIDAY_DELETED',
+      'Holiday',
+      id,
+      `Deleted holiday: ${holiday.name}`
+    );
+    res.json({ success: true, message: `Holiday ${holiday.name} deleted successfully.` });
   });
 
   // Staff Payroll Management

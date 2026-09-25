@@ -29,6 +29,7 @@ import {
   ParentAccount,
   StaffLeave,
   StaffPayrollRecord,
+  Holiday,
 } from '../../src/types/index.ts';
 import { sanitizeMongoUri, mongoService } from '../db/mongo.ts';
 import { r2StorageService } from './R2StorageService.ts';
@@ -68,6 +69,7 @@ import {
   WebsiteContentModel,
   AuditLogModel,
   FileMetadataModel,
+  HolidayModel,
 } from '../models/index.ts';
 
 class PersistentStorageManager {
@@ -512,7 +514,12 @@ class PersistentStorageManager {
       const { _id, ...clean } = r as any;
       return {
         updateOne: {
-          filter: { id: clean.id },
+          filter: {
+            $or: [
+              { studentId: clean.studentId, date: clean.date },
+              { id: clean.id }
+            ]
+          },
           update: { $set: clean },
           upsert: true,
         },
@@ -538,7 +545,13 @@ class PersistentStorageManager {
       const { _id, ...clean } = r as any;
       return {
         updateOne: {
-          filter: { id: clean.id },
+          filter: {
+            $or: [
+              { staffId: clean.staffId, date: clean.date },
+              { employeeId: clean.employeeId, date: clean.date },
+              { id: clean.id }
+            ]
+          },
           update: { $set: clean },
           upsert: true,
         },
@@ -551,6 +564,38 @@ class PersistentStorageManager {
     this.saveStaffAttendance(records).catch((err) => {
       console.error('[PersistentStorage] Error saving staff attendance to MongoDB:', err);
     });
+  }
+
+  // --- Holidays ---
+
+  public async loadHolidays(): Promise<Holiday[]> {
+    const docs = await HolidayModel.find().sort({ date: 1 }).lean();
+    return docs.map((d) => this.cleanDoc<Holiday>(d));
+  }
+
+  public async saveHolidays(holidaysList: Holiday[]): Promise<void> {
+    if (!Array.isArray(holidaysList) || holidaysList.length === 0) return;
+    const ops = holidaysList.map((h) => {
+      const { _id, ...clean } = h as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await HolidayModel.bulkWrite(ops, { ordered: false });
+  }
+
+  public saveHolidaysToDisk(holidaysList: Holiday[]): void {
+    this.saveHolidays(holidaysList).catch((err) => {
+      console.error('[PersistentStorage] Error saving holidays to MongoDB:', err);
+    });
+  }
+
+  public async deleteHoliday(id: string): Promise<void> {
+    await HolidayModel.deleteOne({ id });
   }
 
   // --- Staff Leaves ---

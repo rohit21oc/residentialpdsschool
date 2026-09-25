@@ -12,7 +12,7 @@ const AttendanceSchema = new Schema(
     status: {
       type: String,
       required: true,
-      enum: ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'EXCUSED'],
+      enum: ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'EXCUSED', 'LEAVE', 'HOLIDAY'],
       index: true,
     },
     remarks: { type: String },
@@ -40,7 +40,7 @@ const StaffAttendanceSchema = new Schema(
     status: {
       type: String,
       required: true,
-      enum: ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'ON_LEAVE'],
+      enum: ['PRESENT', 'ABSENT', 'LATE', 'HALF_DAY', 'ON_LEAVE', 'LEAVE', 'HOLIDAY', 'WEEK_OFF'],
       index: true,
     },
     checkInTime: { type: String },

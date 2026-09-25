@@ -18,3 +18,4 @@ export * from './AuditLog.ts';
 export * from './FileMetadata.ts';
 export * from './StaffLeave.ts';
 export * from './StaffPayroll.ts';
+export * from './Holiday.ts';
