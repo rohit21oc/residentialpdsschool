@@ -147,6 +147,30 @@
     overflow: visible !important;
   }
 
+  /* When official admission letter modal is active during print: isolate completely to guarantee single, crisp copy */
+  body.admission-letter-modal-active * {
+    visibility: hidden !important;
+  }
+  body.admission-letter-modal-active #printable-admission-letter-container,
+  body.admission-letter-modal-active #printable-admission-letter-container * {
+    visibility: visible !important;
+  }
+  body.admission-letter-modal-active #printable-admission-letter-container {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    display: block !important;
+    overflow: visible !important;
+  }
+  body.admission-letter-modal-active .admission-letter-section {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
   .print\:hidden {
     display: none !important;
   }

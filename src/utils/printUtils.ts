@@ -29,19 +29,11 @@ export function safePrint(options?: SafePrintOptions | (() => void)): boolean {
 
   const fallback = typeof options === 'function' ? options : options?.fallbackAction;
 
-  if (isSandboxedIframe()) {
-    console.info('[PrintUtils] Document is sandboxed inside an iframe; window.print() suppressed to avoid sandbox policy warning.');
-    if (fallback) {
-      fallback();
-    }
-    return false;
-  }
-
   try {
     window.print();
     return true;
   } catch (err) {
-    console.warn('[PrintUtils] window.print() failed:', err);
+    console.warn('[PrintUtils] window.print() error or sandbox restriction:', err);
     if (fallback) {
       fallback();
     }

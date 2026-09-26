@@ -1300,7 +1300,7 @@ async function startServer() {
         employeeId: session.employeeId,
       };
       match = {
-        type: isStaffOrAdmin ? (session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN' || session.role === 'ADMIN' ? 'ADMIN' : 'STAFF') : (session.role === 'STUDENT' ? 'STUDENT' : 'PARENT'),
+        type: isStaffOrAdmin ? ((session.role as any) === 'SUPER_ADMIN' || (session.role as any) === 'SCHOOL_ADMIN' || (session.role as any) === 'ADMIN' ? 'ADMIN' : 'STAFF') : (session.role === 'STUDENT' ? 'STUDENT' : 'PARENT'),
         entity: fallbackEntity,
         role: session.role as UserRole,
       };
