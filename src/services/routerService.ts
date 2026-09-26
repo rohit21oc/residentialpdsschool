@@ -111,8 +111,19 @@ export function pathToModuleInfo(pathname: string): { module: string; subTab?: s
     return { module: 'timetable' };
   }
 
-  if ((primary === 'academic' || primary === 'academics') && (secondary === 'structure' || secondary === 'setup')) {
+  if (primary === 'academic' || primary === 'academics') && (secondary === 'structure' || secondary === 'setup') {
     return { module: 'academics' };
+  }
+
+  if (primary === 'students' || primary === 'student') {
+    if (secondary === 'admission' || secondary === 'enrollment' || secondary === 'admit' || secondary === 'new') {
+      return { module: 'students', subTab: 'admission' };
+    }
+    return { module: 'students' };
+  }
+
+  if (primary === 'student-admission' || primary === 'admission-desk') {
+    return { module: 'students', subTab: 'admission' };
   }
 
   // Primary single-segment routes
@@ -180,6 +191,7 @@ export function moduleToPath(moduleId: string, subTab?: string): string {
     case 'dashboard':
       return '/dashboard';
     case 'students':
+      if (subTab === 'admission' || subTab === 'enrollment') return '/students/admission';
       return '/students';
     case 'teachers':
       return '/staff';

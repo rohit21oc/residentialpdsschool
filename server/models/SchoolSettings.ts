@@ -4,10 +4,26 @@ import { SchoolSettings, AcademicSession, GradeDefinition } from '../../src/type
 export interface SchoolSettingsDoc extends Document, Omit<SchoolSettings, 'gradingSystem' | 'academicSessions'> {
   gradingSystem: GradeDefinition[];
   academicSessions?: AcademicSession[];
+  paymentOptions?: any;
   singleSchool: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
+
+const SchoolPaymentDetailsSchema = new Schema(
+  {
+    accountHolderName: { type: String, default: '' },
+    bankName: { type: String, default: '' },
+    accountNumber: { type: String, default: '' },
+    ifsc: { type: String, default: '' },
+    branch: { type: String, default: '' },
+    upiId: { type: String, default: '' },
+    upiQrCode: { type: String, default: '' },
+    upiQrCodeFileKey: { type: String, default: '' },
+    instructions: { type: String, default: '' },
+  },
+  { _id: false }
+);
 
 const GradeDefinitionSchema = new Schema(
   {
@@ -77,6 +93,8 @@ const SchoolSettingsSchema = new Schema<SchoolSettingsDoc>(
     latitude: { type: Number },
     longitude: { type: Number },
     googleMapsUrl: { type: String },
+    paymentOptions: { type: SchoolPaymentDetailsSchema, default: () => ({}) },
+    bankDetails: { type: SchoolPaymentDetailsSchema, default: () => ({}) },
   },
   {
     timestamps: true,

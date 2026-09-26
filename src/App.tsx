@@ -58,6 +58,8 @@ const VALID_MODULES = new Set([
   'settings',
   'api-docs',
   'profile',
+  'admission',
+  'student-admission',
 ]);
 
 export default function App() {
@@ -356,8 +358,16 @@ export default function App() {
               />
             )}
 
-            {activeModule === 'students' && (
-              <StudentsView userRole={effectiveUser.role} settings={settings} />
+            {(activeModule === 'students' || activeModule === 'admission' || activeModule === 'student-admission') && (
+              <StudentsView
+                userRole={effectiveUser.role}
+                settings={settings}
+                subTab={activeModule === 'admission' || activeModule === 'student-admission' ? 'admission' : currentRoute.subTab}
+                onTabChange={(tab) => {
+                  const targetPath = moduleToPath('students', tab);
+                  navigate(targetPath);
+                }}
+              />
             )}
 
             {activeModule === 'teachers' && (

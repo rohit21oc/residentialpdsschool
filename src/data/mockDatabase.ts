@@ -133,6 +133,28 @@ export const initialSchoolSettings: SchoolSettings = {
     { id: 'grd-8', grade: 'E1', minPercentage: 21, maxPercentage: 32, gradePoint: 0, status: 'FAIL', description: 'Needs improvement / Remedial', academicSession: '2026-2027' },
     { id: 'grd-9', grade: 'E2', minPercentage: 0, maxPercentage: 20, gradePoint: 0, status: 'FAIL', description: 'Essential repeat required', academicSession: '2026-2027' },
   ],
+  paymentOptions: {
+    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
+    bankName: 'State Bank of India (SBI)',
+    accountNumber: '38947291054',
+    ifsc: 'SBIN0002124',
+    branch: 'Sheohar Main Branch, Collectorate Road, Sheohar',
+    upiId: 'residentialpdspublicschool@sbi',
+    upiQrCode: '',
+    upiQrCodeFileKey: '',
+    instructions: 'Please mention Student Admission Number in the payment narration. Send payment receipt or UTR screenshot on WhatsApp 9507595491.',
+  },
+  bankDetails: {
+    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
+    bankName: 'State Bank of India (SBI)',
+    accountNumber: '38947291054',
+    ifsc: 'SBIN0002124',
+    branch: 'Sheohar Main Branch, Collectorate Road, Sheohar',
+    upiId: 'residentialpdspublicschool@sbi',
+    upiQrCode: '',
+    upiQrCodeFileKey: '',
+    instructions: 'Please mention Student Admission Number in the payment narration. Send payment receipt or UTR screenshot on WhatsApp 9507595491.',
+  },
 };
 
 export const initialUsers: User[] = [

@@ -20,6 +20,7 @@ export type UploadVariant =
   | 'teacher-photo'
   | 'school-logo'
   | 'principal-signature'
+  | 'upi-qr-code'
   | 'student-document'
   | 'staff-document'
   | 'study-material'
@@ -74,7 +75,8 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
     uploadType === 'staff-photo' ||
     uploadType === 'teacher-photo' ||
     uploadType === 'school-logo' ||
-    uploadType === 'principal-signature';
+    uploadType === 'principal-signature' ||
+    uploadType === 'upi-qr-code';
 
   const defaultAccept = isPhotoOrLogo
     ? 'image/jpeg,image/png,image/webp,image/jpg,.jpg,.jpeg,.png,.webp,image/*'
@@ -93,6 +95,8 @@ export const FileUploadComponent: React.FC<FileUploadComponentProps> = ({
       case 'school-logo':
         return 'school-logo';
       case 'principal-signature':
+        return 'school-logo';
+      case 'upi-qr-code':
         return 'school-logo';
       case 'student-document':
         return 'students/documents';

@@ -40,6 +40,7 @@ import {
 import { AdmissionPreviewPage, AdmissionFormData } from './admission/AdmissionPreviewPage';
 import { AdmissionConfirmModal } from './admission/AdmissionConfirmModal';
 import { AdmissionSuccessPage } from './admission/AdmissionSuccessPage';
+import { FeeStructureStep } from './admission/FeeStructureStep';
 
 interface StudentAdmissionModalProps {
   isOpen: boolean;
@@ -55,7 +56,7 @@ const STEP_LABELS: { step: AdmissionStep; title: string; subtitle: string }[] = 
   { step: 1, title: 'Personal', subtitle: 'Vitals & Photo' },
   { step: 2, title: 'Parents', subtitle: 'Family & Address' },
   { step: 3, title: 'Academics', subtitle: 'Class & History' },
-  { step: 4, title: 'Logistics', subtitle: 'Transport & Hostel' },
+  { step: 4, title: 'Fee & Facilities', subtitle: 'Fee Structure & Logistics' },
   { step: 5, title: 'Documents', subtitle: 'Certificates' },
   { step: 6, title: 'Portal & Access', subtitle: 'Logins & Preview' },
 ];
@@ -127,14 +128,18 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
     previousClass: '',
     previousMarks: '',
 
-    // Step 4: Logistics
+    // Step 4: Fee Structure & Facilities
+    feeProfile: undefined,
     transportRequired: false,
     transportRouteId: 'TR-1',
     transportStopName: 'Shahpur Road Crossing',
+    transportMonthlyFee: 800,
     hostelRequired: false,
     hostelName: 'Vivekananda Boys Hostel',
     hostelRoomId: 'HR-101',
     hostelBedNumber: 'Bed-1',
+    hostelMonthlyFee: 5500,
+    messMonthlyFee: 3000,
 
     // Step 5: Documents
     documents: [] as AttachedDocument[],
@@ -590,6 +595,18 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
       setValidationError('Please select whether Previous Class was Passed (Yes or No) under Step 3.');
       setCurrentStep(3);
       return false;
+    }
+
+    // Step 4: Fee Structure & Facilities
+    if (currentStep === 4) {
+      if (formData.transportRequired && !formData.transportStopName.trim()) {
+        setValidationError('Designated Bus Stop is required when School Bus Transport is opted in under Step 4.');
+        return false;
+      }
+      if (formData.hostelRequired && (!formData.hostelRoomId.trim() || !formData.hostelBedNumber.trim())) {
+        setValidationError('Hostel Room Number and Bed Number are required when Hostel Residency is opted in under Step 4.');
+        return false;
+      }
     }
 
     return true;
@@ -1643,131 +1660,13 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                 </div>
               )}
 
-              {/* STEP 4: LOGISTICS (TRANSPORT & HOSTEL) */}
+              {/* STEP 4: FEE STRUCTURE & FACILITIES */}
               {currentStep === 4 && (
-                <div className="space-y-5 animate-fadeIn">
-                  <div className="border-b border-slate-200 pb-2 flex items-center justify-between">
-                    <div>
-                      <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                        Step 4: School Transport & Hostel Residency
-                      </h4>
-                      <p className="text-slate-500 mt-0.5">Opt-in institutional transport and boarding facilities</p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    {/* School Transport Card */}
-                    <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-4">
-                      <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                        <div className="flex items-center gap-2">
-                          <Bus className="w-5 h-5 text-amber-600" />
-                          <span className="font-bold text-slate-900 text-sm">School Bus Facility</span>
-                        </div>
-                        <label className="relative inline-flex items-center cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={formData.transportRequired}
-                            onChange={(e) => setFormData({ ...formData, transportRequired: e.target.checked })}
-                            className="w-4 h-4 text-blue-600 rounded border-slate-300 cursor-pointer"
-                          />
-                          <span className="ml-2 text-xs font-bold text-slate-700">Opt In</span>
-                        </label>
-                      </div>
-
-                      {formData.transportRequired ? (
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block font-bold text-slate-700 mb-1">Select Route</label>
-                            <select
-                              value={formData.transportRouteId}
-                              onChange={(e) => setFormData({ ...formData, transportRouteId: e.target.value })}
-                              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
-                            >
-                              <option value="TR-1">Route 1: Sheohar Town — Shahpur Road</option>
-                              <option value="TR-2">Route 2: Piprahi — BRC Sheohar</option>
-                              <option value="TR-3">Route 3: Tariyani — Zero Mile</option>
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="block font-bold text-slate-700 mb-1">Designated Bus Stop</label>
-                            <input
-                              type="text"
-                              value={formData.transportStopName}
-                              onChange={(e) => setFormData({ ...formData, transportStopName: e.target.value })}
-                              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                              placeholder="e.g. Shahpur Road Crossing"
-                            />
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="text-slate-500 italic py-3 text-xs">
-                          Student is designated as a Day Scholar travelling via parent conveyance.
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Hostel Boarding Card */}
-                    <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-4">
-                      <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                        <div className="flex items-center gap-2">
-                          <Building2 className="w-5 h-5 text-indigo-600" />
-                          <span className="font-bold text-slate-900 text-sm">Campus Hostel Boarding</span>
-                        </div>
-                        <label className="relative inline-flex items-center cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={formData.hostelRequired}
-                            onChange={(e) => setFormData({ ...formData, hostelRequired: e.target.checked })}
-                            className="w-4 h-4 text-blue-600 rounded border-slate-300 cursor-pointer"
-                          />
-                          <span className="ml-2 text-xs font-bold text-slate-700">Opt In</span>
-                        </label>
-                      </div>
-
-                      {formData.hostelRequired ? (
-                        <div className="space-y-3">
-                          <div>
-                            <label className="block font-bold text-slate-700 mb-1">Hostel Wing</label>
-                            <select
-                              value={formData.hostelName}
-                              onChange={(e) => setFormData({ ...formData, hostelName: e.target.value })}
-                              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
-                            >
-                              <option value="Vivekananda Boys Hostel">Vivekananda Boys Hostel (Senior Wing)</option>
-                              <option value="Kasturba Girls Hostel">Kasturba Girls Hostel</option>
-                            </select>
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-3">
-                            <div>
-                              <label className="block font-bold text-slate-700 mb-1">Room No.</label>
-                              <input
-                                type="text"
-                                value={formData.hostelRoomId}
-                                onChange={(e) => setFormData({ ...formData, hostelRoomId: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                              />
-                            </div>
-                            <div>
-                              <label className="block font-bold text-slate-700 mb-1">Bed No.</label>
-                              <input
-                                type="text"
-                                value={formData.hostelBedNumber}
-                                onChange={(e) => setFormData({ ...formData, hostelBedNumber: e.target.value })}
-                                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="text-slate-500 italic py-3 text-xs">
-                          Student resides with family in Sheohar area.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                <FeeStructureStep
+                  formData={formData}
+                  onChange={(updates) => setFormData((prev) => ({ ...prev, ...updates }))}
+                  classes={classes}
+                />
               )}
 
               {/* STEP 5: DOCUMENTS (CLOUDFLARE R2 VAULT) */}

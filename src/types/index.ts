@@ -79,6 +79,46 @@ export interface AuthSession {
   expiresAt: number;
 }
 
+export interface SchoolPaymentDetails {
+  accountHolderName: string;
+  bankName: string;
+  accountNumber: string;
+  ifsc: string;
+  branch: string;
+  upiId: string;
+  upiQrCode?: string;
+  upiQrCodeFileKey?: string;
+  instructions?: string;
+}
+
+export interface StudentApplicableFeeHead {
+  id?: string;
+  head: string;
+  category: 'ONE_TIME' | 'MONTHLY' | 'YEARLY' | 'EXAMINATION' | 'FACILITY' | 'OTHER';
+  frequency: 'One Time' | 'Monthly' | 'Quarterly' | 'Half-Yearly' | 'Yearly' | 'Event/Exam Based';
+  amount: number;
+  selected: boolean;
+  isDefault?: boolean;
+  remarks?: string;
+}
+
+export interface StudentFeeProfileData {
+  classFeeConfigId?: string;
+  className?: string;
+  section?: string;
+  academicSession?: string;
+  feeHeads: StudentApplicableFeeHead[];
+  totalOneTimeFee: number;
+  totalMonthlyFee: number;
+  totalYearlyFee: number;
+  totalApplicableFee: number;
+  monthlyPayableAmount: number;
+  transportIncluded?: boolean;
+  hostelIncluded?: boolean;
+  notes?: string;
+  updatedAt?: string;
+}
+
 export interface SchoolSettings {
   schoolName: string;
   schoolCode: string;
@@ -116,6 +156,8 @@ export interface SchoolSettings {
   latitude?: number;
   longitude?: number;
   googleMapsUrl?: string;
+  paymentOptions?: SchoolPaymentDetails;
+  bankDetails?: SchoolPaymentDetails;
 }
 
 export interface AcademicSession {
@@ -329,6 +371,8 @@ export interface Student {
   passwordResetToken?: string;
   passwordResetTokenHash?: string;
   passwordResetExpires?: number;
+  // Applicable Fee Profile (Dynamically configured class fee heads & facilities)
+  feeProfile?: StudentFeeProfileData;
 }
 
 export interface StaffLeave {

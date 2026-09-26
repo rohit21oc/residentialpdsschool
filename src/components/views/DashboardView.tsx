@@ -48,7 +48,7 @@ import { useRealtimeListener } from '../../hooks/useRealtime';
 interface DashboardViewProps {
   user: User;
   settings: SchoolSettings;
-  onNavigate: (module: string) => void;
+  onNavigate: (module: string, subTab?: string) => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -1246,8 +1246,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           {/* 1. Admit Student */}
           <button
-            onClick={() => onNavigate('students')}
-            className="flex items-center justify-center gap-1.5 p-2.5 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 text-slate-700 text-xs font-semibold transition-all group"
+            onClick={() => onNavigate('students', 'admission')}
+            className="flex items-center justify-center gap-1.5 p-2.5 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5 text-blue-700 group-hover:scale-110 transition-transform" />
             <span className="truncate">Admit Student</span>

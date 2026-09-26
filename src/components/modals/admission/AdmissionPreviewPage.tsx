@@ -19,8 +19,9 @@ import {
   GraduationCap,
   HeartPulse,
   Receipt,
+  CreditCard,
 } from 'lucide-react';
-import { AttachedDocument } from '../../../types';
+import { AttachedDocument, StudentFeeProfileData } from '../../../types';
 import { fileUploadService } from '../../../services/fileUploadService';
 import { api } from '../../../services/api';
 
@@ -79,14 +80,18 @@ export interface AdmissionFormData {
   previousClass: string;
   previousMarks: string;
 
-  // Step 4: Logistics
+  // Step 4: Fee Structure & Facilities
+  feeProfile?: StudentFeeProfileData;
   transportRequired: boolean;
   transportRouteId: string;
   transportStopName: string;
+  transportMonthlyFee?: number;
   hostelRequired: boolean;
   hostelName: string;
   hostelRoomId: string;
   hostelBedNumber: string;
+  hostelMonthlyFee?: number;
+  messMonthlyFee?: number;
 
   // Step 5: Documents
   documents: AttachedDocument[];
@@ -427,22 +432,43 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
 
       {/* Logistics & Portal Credentials */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
-        {/* Logistics Review */}
+        {/* Step 4: Fee Structure & Facilities Review */}
         <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-2xs space-y-3">
-          <div className="flex items-center gap-2 text-slate-900 font-bold uppercase tracking-wide pb-2 border-b border-slate-100">
-            <Bus className="w-4 h-4 text-amber-600" />
-            <span>Transport & Hostel Facilities</span>
+          <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div className="flex items-center gap-2 text-slate-900 font-bold uppercase tracking-wide">
+              <CreditCard className="w-4 h-4 text-emerald-600" />
+              <span>Step 4: Fee Structure & Facilities Review</span>
+            </div>
+            <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded">
+              {formData.feeProfile?.feeHeads?.filter((h) => h.selected).length || 'Configured'} Heads Active
+            </span>
           </div>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="p-2 bg-slate-50 rounded-lg border border-slate-200">
+              <span className="text-slate-500 text-[10px] block uppercase font-semibold">Payable at Admission</span>
+              <strong className="text-blue-900 text-sm font-mono font-black">
+                ₹{Number(formData.feeProfile?.totalOneTimeFee ?? 0).toLocaleString('en-IN')}
+              </strong>
+            </div>
+            <div className="p-2 bg-slate-50 rounded-lg border border-slate-200">
+              <span className="text-slate-500 text-[10px] block uppercase font-semibold">Monthly Payable</span>
+              <strong className="text-emerald-700 text-sm font-mono font-black">
+                ₹{Number(formData.feeProfile?.monthlyPayableAmount ?? 0).toLocaleString('en-IN')}/mo
+              </strong>
+            </div>
+          </div>
+
+          <div className="space-y-1.5 pt-1 text-xs">
+            <div className="flex items-center justify-between p-2 bg-slate-50 rounded-lg border border-slate-200">
               <span className="text-slate-600 font-medium">School Bus Transport:</span>
               <strong className="text-slate-900">
                 {formData.transportRequired
-                  ? `Opted In • ${formData.transportRouteId} (${formData.transportStopName})`
+                  ? `Opted In • ${formData.transportRouteId} (${formData.transportStopName || 'Assigned Stop'})`
                   : 'Day Scholar (No Bus)'}
               </strong>
             </div>
-            <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+            <div className="flex items-center justify-between p-2 bg-slate-50 rounded-lg border border-slate-200">
               <span className="text-slate-600 font-medium">Campus Hostel Residency:</span>
               <strong className="text-slate-900">
                 {formData.hostelRequired
@@ -616,71 +642,51 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
 
       {/* Dynamic Admission Fee & Ledger Schedule */}
       {(() => {
-        const transportSlabs = api.getTransportSlabsSync();
-        const matchedConfig = api.getEffectiveFeeConfig(
-          formData.classId,
-          formData.section,
-          formData.academicSession,
-          formData.category
-        );
-        const admFee = matchedConfig ? Number(matchedConfig.admissionFee || 0) : 0;
-        const monthlySchool = matchedConfig ? Number(matchedConfig.monthlySchoolFee || matchedConfig.monthlyTuitionFee || 0) : 0;
-        const dressKit = formData.dressCodeSelected !== false ? (matchedConfig ? Number(matchedConfig.dressCodeFee || 0) : 0) : 0;
-        const booksKit = formData.booksSelected ? (matchedConfig ? Number(matchedConfig.booksFee || matchedConfig.booksStationeryFee || 0) : 0) : 0;
-        const idCard = matchedConfig ? Number(matchedConfig.idCardFee || 0) : 0;
-        let transport = 0;
-        if (formData.transportRequired) {
-          const matchedSlab = transportSlabs.find((s) => s.id === formData.transportRouteId || s.id === formData.transportSlabId);
-          transport = matchedSlab ? Number(matchedSlab.monthlyFee || matchedSlab.monthlyAmount || 0) : 0;
-        }
-        let hostelAndMess = 0;
-        if (formData.hostelRequired) {
-          const hostelAmt = Number(formData.hostelMonthlyFee ?? matchedConfig?.hostelFee ?? 0);
-          const messAmt = Number(formData.messMonthlyFee ?? matchedConfig?.messFee ?? 0);
-          hostelAndMess = hostelAmt + messAmt;
-        }
-        const totalPayable =
-          admFee + monthlySchool + dressKit + booksKit + idCard + transport + hostelAndMess;
+        const profile = formData.feeProfile;
+        const admFee = profile ? profile.totalOneTimeFee : 0;
+        const monthlyPayable = profile ? profile.monthlyPayableAmount : 0;
+        const yearlyPayable = profile ? profile.totalYearlyFee : 0;
+        const totalAnnual = profile ? profile.totalApplicableFee : (admFee + monthlyPayable * 12 + yearlyPayable);
 
         return (
           <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-2xs space-y-3 text-xs">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2 text-slate-900 font-bold uppercase tracking-wide">
                 <Receipt className="w-4 h-4 text-emerald-600" />
-                <span>Initial Admission Billing Ledger & Fee Schedule</span>
+                <span>Student Fee Structure & Ledger Schedule</span>
               </div>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                Class: {formData.className}
+                Class: {formData.className} • Section {formData.section || 'A'}
               </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-                <span className="text-slate-400 block text-[10px] uppercase font-semibold">1-Time Admission Fee</span>
-                <strong className="text-slate-900 text-sm">₹{(admFee || 0).toLocaleString('en-IN')}</strong>
+                <span className="text-slate-400 block text-[10px] uppercase font-semibold">1-Time Admission Dues</span>
+                <strong className="text-blue-900 text-sm font-mono font-black">₹{(admFee || 0).toLocaleString('en-IN')}</strong>
               </div>
               <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-                <span className="text-blue-600 block text-[10px] uppercase font-semibold">1st Month Tuition</span>
-                <strong className="text-blue-700 text-sm">₹{(monthlySchool || 0).toLocaleString('en-IN')}</strong>
+                <span className="text-emerald-700 block text-[10px] uppercase font-semibold">Regular Monthly Payable</span>
+                <strong className="text-emerald-700 text-sm font-mono font-black">₹{(monthlyPayable || 0).toLocaleString('en-IN')}/mo</strong>
               </div>
               <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Uniform & Books Kit</span>
-                <strong className="text-slate-900 text-sm">₹{(dressKit + booksKit + idCard).toLocaleString('en-IN')}</strong>
+                <span className="text-purple-700 block text-[10px] uppercase font-semibold">Annual / Exam Charges</span>
+                <strong className="text-purple-900 text-sm font-mono font-black">₹{(yearlyPayable || 0).toLocaleString('en-IN')}</strong>
               </div>
               <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
-                <span className="text-slate-400 block text-[10px] uppercase font-semibold">Transport & Hostel</span>
-                <strong className="text-slate-900 text-sm">
-                  {transport + hostelAndMess > 0 ? `₹${(transport + hostelAndMess).toLocaleString('en-IN')}` : '—'}
+                <span className="text-slate-500 block text-[10px] uppercase font-semibold">Total Annual Commitment</span>
+                <strong className="text-slate-950 text-sm font-mono font-black">
+                  ₹{(totalAnnual || 0).toLocaleString('en-IN')}
                 </strong>
               </div>
             </div>
 
             <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <span className="text-slate-600">
-                Initial Invoiced Total (Generated in Student Account upon Admission):
+                Payable at Admission Desk (Initial Registration + Kit):
               </span>
-              <strong className="text-base font-black text-slate-900">
-                ₹{(totalPayable || 0).toLocaleString('en-IN')}
+              <strong className="text-base font-black text-blue-900 font-mono">
+                ₹{(admFee || 0).toLocaleString('en-IN')}
               </strong>
             </div>
           </div>

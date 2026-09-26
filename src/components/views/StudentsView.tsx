@@ -24,26 +24,33 @@ import {
   Check,
   CheckCircle2,
   Loader2,
+  FileText,
 } from 'lucide-react';
 import { AcademicClass, CertificateType, SchoolSettings, Student, StudentStatus, UserRole } from '../../types';
 import { api } from '../../services/api';
-import { StudentAdmissionModal } from '../modals/StudentAdmissionModal';
+import { StudentAdmissionView } from './StudentAdmissionView';
 import { StudentEditModal } from '../modals/StudentEditModal';
 import { StudentProfileView } from './StudentProfileView';
 import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
 import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
 import { PrintableCertificateModal } from '../modals/PrintableCertificateModal';
+import { PrintableAdmissionLetterModal } from '../modals/PrintableAdmissionLetterModal';
 import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
+import { navigate } from '../../services/routerService';
 
 interface StudentsViewProps {
   userRole: UserRole;
   settings: SchoolSettings;
+  subTab?: string;
+  onTabChange?: (subTab?: string) => void;
 }
 
 export const StudentsView: React.FC<StudentsViewProps> = ({
   userRole,
   settings,
+  subTab,
+  onTabChange,
 }) => {
   const [students, setStudents] = useState<Student[]>(() => api.getStudents());
   const classes = api.getClasses();
@@ -65,8 +72,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [isBulkIdModalOpen, setIsBulkIdModalOpen] = useState(false);
 
-  // Modals state
-  const [isAdmissionOpen, setIsAdmissionOpen] = useState(false);
+  // Admission Full-Page View state
+  const [isAdmissionOpen, setIsAdmissionOpen] = useState(() => subTab === 'admission');
+
+  React.useEffect(() => {
+    if (subTab === 'admission') {
+      setIsAdmissionOpen(true);
+    } else if (subTab === undefined && isAdmissionOpen) {
+      // If user navigated away from admission subTab
+      setIsAdmissionOpen(false);
+    }
+  }, [subTab]);
   const [studentToEdit, setStudentToEdit] = useState<Student | null>(null);
   const [selectedStudentForProfile, setSelectedStudentForProfile] = useState<Student | null>(null);
   const [selectedStudentForReport, setSelectedStudentForReport] = useState<Student | null>(null);
@@ -75,6 +91,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     student: Student;
     type: CertificateType;
   } | null>(null);
+  const [selectedStudentForLetter, setSelectedStudentForLetter] = useState<Student | null>(null);
   const [studentToDelete, setStudentToDelete] = useState<Student | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -290,6 +307,33 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   };
 
   const isFiltered = searchTerm !== '' || selectedClass !== 'ALL' || selectedSection !== 'ALL' || selectedStatus !== 'ALL' || selectedYear !== 'ALL';
+
+  // Dedicated Full-Page Student Admission & Enrollment Screen
+  if (isAdmissionOpen) {
+    return (
+      <StudentAdmissionView
+        settings={settings}
+        classes={classes}
+        onBack={() => {
+          setIsAdmissionOpen(false);
+          if (onTabChange) {
+            onTabChange(undefined);
+          } else {
+            navigate('/students');
+          }
+        }}
+        onStudentAdmitted={(newSt) => {
+          handleStudentAdmitted(newSt);
+        }}
+        onOpenProfile={(newSt) => {
+          setIsAdmissionOpen(false);
+          if (onTabChange) onTabChange(undefined);
+          else navigate('/students');
+          setSelectedStudentForProfile(newSt);
+        }}
+      />
+    );
+  }
 
   // Full-page Student Profile View when a student is selected
   if (selectedStudentForProfile) {
@@ -771,6 +815,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           <QrCode className="w-4 h-4" />
                         </button>
 
+                        {/* Admission Letter */}
+                        <button
+                          onClick={() => setSelectedStudentForLetter(s)}
+                          className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
+                          title="Print Official Admission Letter & Fee Schedule"
+                        >
+                          <FileText className="w-4 h-4" />
+                        </button>
+
                         {/* Certificate Dropdown */}
                         <div className="relative inline-block">
                           <button
@@ -984,6 +1037,16 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           certType={certificateData.type}
           isOpen={true}
           onClose={() => setCertificateData(null)}
+          settings={settings}
+        />
+      )}
+
+      {/* 6. Official Admission Letter Modal */}
+      {selectedStudentForLetter && (
+        <PrintableAdmissionLetterModal
+          student={selectedStudentForLetter}
+          isOpen={true}
+          onClose={() => setSelectedStudentForLetter(null)}
           settings={settings}
         />
       )}

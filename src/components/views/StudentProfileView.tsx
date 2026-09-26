@@ -50,6 +50,7 @@ import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
 import { PrintableStudentProfileModal } from '../modals/PrintableStudentProfileModal';
+import { PrintableAdmissionLetterModal } from '../modals/PrintableAdmissionLetterModal';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
 
 interface StudentProfileViewProps {
@@ -92,6 +93,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   const [isUpdatingPhoto, setIsUpdatingPhoto] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [isAdmissionLetterOpen, setIsAdmissionLetterOpen] = useState(false);
   const [showAadhaarNumber, setShowAadhaarNumber] = useState(false);
 
   // Modals for Workflow Actions
@@ -386,6 +388,16 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
           >
             <Edit3 className="w-3.5 h-3.5" />
             <span>Edit Profile</span>
+          </button>
+
+          <button
+            onClick={() => setIsAdmissionLetterOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+            title="A4 Printable Admission Confirmation Letter & Fee Schedule"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Admission Letter</span>
+            <span className="sm:hidden">Letter</span>
           </button>
 
           <button
@@ -1250,6 +1262,86 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         {/* TAB 6: FEES */}
         {activeTab === 'FEES' && (
           <div className="space-y-6">
+            {/* Applicable Fee Profile Blueprint */}
+            {(() => {
+              const profile = student.feeProfile;
+              const heads = profile?.feeHeads?.filter((h) => h.selected) || [];
+              const oneTime = profile?.totalOneTimeFee ?? 0;
+              const monthly = profile?.monthlyPayableAmount ?? 0;
+              const annual = profile?.totalApplicableFee ?? 0;
+
+              return (
+                <div className="p-5 bg-slate-50 rounded-xl border border-slate-200 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                    <div>
+                      <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wide flex items-center gap-2">
+                        <CreditCard className="w-4 h-4 text-emerald-600" />
+                        <span>Student Applicable Fee Structure Blueprint</span>
+                      </h4>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Class {student.className} (Section {student.section}) • Academic Session {student.academicSession}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsAdmissionLetterOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer self-start sm:self-auto"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Print Admission Letter</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3 bg-white rounded-lg border border-slate-200">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Admission Dues (1-Time)</span>
+                      <strong className="text-blue-900 text-sm font-black font-mono">₹{oneTime.toLocaleString('en-IN')}</strong>
+                    </div>
+                    <div className="p-3 bg-white rounded-lg border border-slate-200">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Monthly Regular Dues</span>
+                      <strong className="text-emerald-700 text-sm font-black font-mono">₹{monthly.toLocaleString('en-IN')}/mo</strong>
+                    </div>
+                    <div className="p-3 bg-white rounded-lg border border-slate-200">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Annual Commitment</span>
+                      <strong className="text-slate-900 text-sm font-black font-mono">₹{annual.toLocaleString('en-IN')}</strong>
+                    </div>
+                    <div className="p-3 bg-white rounded-lg border border-slate-200">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 block">Active Fee Heads</span>
+                      <strong className="text-purple-700 text-sm font-black font-mono">{heads.length} Heads</strong>
+                    </div>
+                  </div>
+
+                  {heads.length > 0 && (
+                    <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-100/70 text-slate-600 text-[10px] uppercase font-bold border-b border-slate-200">
+                          <tr>
+                            <th className="py-2 px-3">Fee Head</th>
+                            <th className="py-2 px-3">Category</th>
+                            <th className="py-2 px-3">Frequency</th>
+                            <th className="py-2 px-3 text-right">Applicable Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {heads.map((h) => (
+                            <tr key={h.head} className="hover:bg-slate-50/50">
+                              <td className="py-2 px-3 font-semibold text-slate-900">{h.head}</td>
+                              <td className="py-2 px-3 text-slate-500">{h.category}</td>
+                              <td className="py-2 px-3 text-slate-500">{h.frequency}</td>
+                              <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                                ₹{Number(h.amount).toLocaleString('en-IN')}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
               <div>
                 <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
@@ -2029,6 +2121,14 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         student={student}
         isOpen={isPrintModalOpen}
         onClose={() => setIsPrintModalOpen(false)}
+        settings={settings}
+      />
+
+      {/* A4 Printable Official Admission Letter Modal */}
+      <PrintableAdmissionLetterModal
+        student={student}
+        isOpen={isAdmissionLetterOpen}
+        onClose={() => setIsAdmissionLetterOpen(false)}
         settings={settings}
       />
     </div>

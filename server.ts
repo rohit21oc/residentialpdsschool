@@ -944,6 +944,17 @@ async function startServer() {
     await persistentStorage.initialize();
     students = await persistentStorage.loadStudents();
     schoolSettings = await persistentStorage.loadSchoolSettings();
+    if (!schoolSettings.paymentOptions || !schoolSettings.paymentOptions.accountNumber) {
+      schoolSettings.paymentOptions = {
+        ...initialSchoolSettings.paymentOptions,
+        ...(schoolSettings.paymentOptions || {}),
+      };
+      schoolSettings.bankDetails = {
+        ...initialSchoolSettings.paymentOptions,
+        ...(schoolSettings.bankDetails || {}),
+      };
+      persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+    }
     staff = await persistentStorage.loadStaff();
     if (staff && staff.length > 0) {
       // Reconcile duplicate legacy test IDs so initialStaff accounts map accurately
@@ -5065,62 +5076,76 @@ async function startServer() {
     }
 
     // Dynamic Admission Fee Calculation & Initial Fee Ledger Generation
-    const classCfg = getEffectiveFeeConfigServer(
-      newStudent.classId,
-      newStudent.section,
-      newStudent.academicSession,
-      newStudent.category
-    );
-    const admFee = classCfg ? Number(classCfg.admissionFee || 0) : 0;
-    const firstMonthSchoolFee = classCfg ? Number(classCfg.monthlySchoolFee || classCfg.monthlyTuitionFee || 0) : 0;
-    const dressFee = newStudent.dressCodeSelected !== false ? (classCfg ? Number(classCfg.dressCodeFee || 0) : 0) : 0;
-    const booksFee = newStudent.booksSelected ? (classCfg ? Number(classCfg.booksFee || classCfg.booksStationeryFee || 0) : 0) : 0;
-    const idCardFee = classCfg ? Number(classCfg.idCardFee || 0) : 0;
-
     const breakdownItems: { head: string; amount: number; isOneTime?: boolean }[] = [];
-    if (admFee > 0) {
-      breakdownItems.push({ head: 'Admission Fee', amount: admFee, isOneTime: true });
-    }
-    if (firstMonthSchoolFee > 0) {
-      breakdownItems.push({ head: 'Monthly School Fee (Initial Month)', amount: firstMonthSchoolFee });
-    }
-    if (dressFee > 0) {
-      breakdownItems.push({ head: 'Uniform / Dress Code', amount: dressFee, isOneTime: true });
-    }
-    if (booksFee > 0) {
-      breakdownItems.push({ head: 'Books & Stationery Kit', amount: booksFee, isOneTime: true });
-    }
-    if (idCardFee > 0) {
-      breakdownItems.push({ head: 'ID Card & Student Diary', amount: idCardFee, isOneTime: true });
-    }
 
-    // Transport fee if required
-    if (newStudent.transportRequired) {
-      let transportFee = Number(newStudent.transportMonthlyFee || 0);
-      if (!transportFee) {
-        const slab = transportSlabs.find((s) => s.id === newStudent.transportSlabId || s.id === newStudent.transportRouteId);
-        transportFee = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
-      }
-      if (transportFee > 0) {
+    if (newStudent.feeProfile?.feeHeads && Array.isArray(newStudent.feeProfile.feeHeads) && newStudent.feeProfile.feeHeads.length > 0) {
+      // Respect configured fee profile selected in Step 4: Fee Structure & Facilities
+      const activeHeads = newStudent.feeProfile.feeHeads.filter((h: any) => h.selected && Number(h.amount) > 0);
+      for (const h of activeHeads) {
+        const isOneTime = h.category === 'ONE_TIME' || h.frequency === 'One Time';
         breakdownItems.push({
-          head: `Transport Fee (${newStudent.transportStopName || 'Bus Route'})`,
-          amount: transportFee,
+          head: h.head,
+          amount: Number(h.amount) || 0,
+          isOneTime,
         });
       }
-    }
+    } else {
+      const classCfg = getEffectiveFeeConfigServer(
+        newStudent.classId,
+        newStudent.section,
+        newStudent.academicSession,
+        newStudent.category
+      );
+      const admFee = classCfg ? Number(classCfg.admissionFee || 0) : 0;
+      const firstMonthSchoolFee = classCfg ? Number(classCfg.monthlySchoolFee || classCfg.monthlyTuitionFee || 0) : 0;
+      const dressFee = newStudent.dressCodeSelected !== false ? (classCfg ? Number(classCfg.dressCodeFee || 0) : 0) : 0;
+      const booksFee = newStudent.booksSelected ? (classCfg ? Number(classCfg.booksFee || classCfg.booksStationeryFee || 0) : 0) : 0;
+      const idCardFee = classCfg ? Number(classCfg.idCardFee || 0) : 0;
 
-    // Hostel fee if required
-    if (newStudent.hostelRequired) {
-      const hostelRoomFee = Number(newStudent.hostelMonthlyFee ?? classCfg?.hostelFee ?? 0);
-      const messFee = Number(newStudent.messMonthlyFee ?? classCfg?.messFee ?? 0);
-      if (hostelRoomFee > 0) {
-        breakdownItems.push({
-          head: `Hostel Accommodation (${newStudent.hostelName || 'Hostel'})`,
-          amount: hostelRoomFee,
-        });
+      if (admFee > 0) {
+        breakdownItems.push({ head: 'Admission Fee', amount: admFee, isOneTime: true });
       }
-      if (messFee > 0) {
-        breakdownItems.push({ head: 'Mess & Dining Charges', amount: messFee });
+      if (firstMonthSchoolFee > 0) {
+        breakdownItems.push({ head: 'Monthly School Fee (Initial Month)', amount: firstMonthSchoolFee });
+      }
+      if (dressFee > 0) {
+        breakdownItems.push({ head: 'Uniform / Dress Code', amount: dressFee, isOneTime: true });
+      }
+      if (booksFee > 0) {
+        breakdownItems.push({ head: 'Books & Stationery Kit', amount: booksFee, isOneTime: true });
+      }
+      if (idCardFee > 0) {
+        breakdownItems.push({ head: 'ID Card & Student Diary', amount: idCardFee, isOneTime: true });
+      }
+
+      // Transport fee if required
+      if (newStudent.transportRequired) {
+        let transportFee = Number(newStudent.transportMonthlyFee || 0);
+        if (!transportFee) {
+          const slab = transportSlabs.find((s) => s.id === newStudent.transportSlabId || s.id === newStudent.transportRouteId);
+          transportFee = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
+        }
+        if (transportFee > 0) {
+          breakdownItems.push({
+            head: `Transport Fee (${newStudent.transportStopName || 'Bus Route'})`,
+            amount: transportFee,
+          });
+        }
+      }
+
+      // Hostel fee if required
+      if (newStudent.hostelRequired) {
+        const hostelRoomFee = Number(newStudent.hostelMonthlyFee ?? classCfg?.hostelFee ?? 0);
+        const messFee = Number(newStudent.messMonthlyFee ?? classCfg?.messFee ?? 0);
+        if (hostelRoomFee > 0) {
+          breakdownItems.push({
+            head: `Hostel Accommodation (${newStudent.hostelName || 'Hostel'})`,
+            amount: hostelRoomFee,
+          });
+        }
+        if (messFee > 0) {
+          breakdownItems.push({ head: 'Mess & Dining Charges', amount: messFee });
+        }
       }
     }
 

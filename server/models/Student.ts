@@ -136,6 +136,8 @@ const StudentSchema = new Schema(
     passwordResetToken: { type: String },
     passwordResetTokenHash: { type: String },
     passwordResetExpires: { type: Number },
+    // Fee Profile
+    feeProfile: { type: Schema.Types.Mixed },
   },
   {
     timestamps: true,

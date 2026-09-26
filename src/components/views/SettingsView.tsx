@@ -14,6 +14,9 @@ import {
   Save,
   Server,
   ShieldCheck,
+  CreditCard,
+  QrCode,
+  Landmark,
 } from 'lucide-react';
 import { SchoolSettings } from '../../types';
 import { api } from '../../services/api';
@@ -144,6 +147,74 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       setTimeout(() => setSuccessMsg(null), 3000);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to update settings after removing signature.');
+    }
+  };
+
+  const handleUpiQrUploaded = async (res: UploadResult) => {
+    const fileKey = res.fileKey || res.previewUrl;
+    const currentPayment = formData.paymentOptions || {
+      accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
+      bankName: 'State Bank of India (SBI)',
+      accountNumber: '',
+      ifsc: '',
+      branch: '',
+      upiId: '',
+    };
+    const updatedPayment = {
+      ...currentPayment,
+      upiQrCode: fileKey,
+      upiQrCodeFileKey: res.fileKey,
+    };
+    const updatedData = {
+      ...formData,
+      paymentOptions: updatedPayment,
+      bankDetails: updatedPayment,
+    };
+    setFormData(updatedData);
+    await fileUploadService.confirmFileAssociation(res.fileKey, {
+      type: 'UPI_QR_CODE' as any,
+      id: 'school-payment',
+    });
+    try {
+      const updated = await api.updateSettingsAsync(updatedData);
+      onUpdateSettings(updated);
+      setSuccessMsg('Official UPI QR Code uploaded to storage and persisted successfully!');
+      setTimeout(() => setSuccessMsg(null), 3500);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'QR code uploaded but failed to save settings.');
+    }
+  };
+
+  const handleUpiQrRemoved = async () => {
+    if (formData.paymentOptions?.upiQrCodeFileKey) {
+      await fileUploadService.deleteFile(formData.paymentOptions.upiQrCodeFileKey);
+    }
+    const currentPayment = formData.paymentOptions || {
+      accountHolderName: '',
+      bankName: '',
+      accountNumber: '',
+      ifsc: '',
+      branch: '',
+      upiId: '',
+    };
+    const updatedPayment = {
+      ...currentPayment,
+      upiQrCode: '',
+      upiQrCodeFileKey: undefined,
+    };
+    const updatedData = {
+      ...formData,
+      paymentOptions: updatedPayment,
+      bankDetails: updatedPayment,
+    };
+    setFormData(updatedData);
+    try {
+      const updated = await api.updateSettingsAsync(updatedData);
+      onUpdateSettings(updated);
+      setSuccessMsg('UPI QR code removed successfully.');
+      setTimeout(() => setSuccessMsg(null), 3000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to update settings after removing QR code.');
     }
   };
 
@@ -398,6 +469,254 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 }
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono"
               />
+            </div>
+          </div>
+        </div>
+
+        {/* Section 3: Payment Options & Institutional Banking (Bank Details + UPI Details) */}
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
+            <div>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-emerald-600" />
+                <span>3. Payment Options: Bank Details & UPI Details</span>
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Official institutional banking coordinates automatically embedded into Student Admission Letters, Fee Receipts, and Invoices.
+              </p>
+            </div>
+            <span className="text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-md self-start sm:self-auto">
+              Dynamic Admission Letter Integration
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Left Card: Core Bank Account Details */}
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-4">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-200">
+                <Landmark className="w-4 h-4 text-blue-700" />
+                <span className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+                  Bank Account Information (NEFT / RTGS / IMPS)
+                </span>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Account Holder Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. RESIDENTIAL PDS PUBLIC SCHOOL"
+                    value={formData.paymentOptions?.accountHolderName ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const current = formData.paymentOptions || {
+                        accountHolderName: '',
+                        bankName: '',
+                        accountNumber: '',
+                        ifsc: '',
+                        branch: '',
+                        upiId: '',
+                      };
+                      const updated = { ...current, accountHolderName: val };
+                      setFormData({ ...formData, paymentOptions: updated, bankDetails: updated });
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-bold uppercase text-slate-900 bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Bank Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. State Bank of India (SBI)"
+                    value={formData.paymentOptions?.bankName ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const current = formData.paymentOptions || {
+                        accountHolderName: '',
+                        bankName: '',
+                        accountNumber: '',
+                        ifsc: '',
+                        branch: '',
+                        upiId: '',
+                      };
+                      const updated = { ...current, bankName: val };
+                      setFormData({ ...formData, paymentOptions: updated, bankDetails: updated });
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-medium text-slate-900 bg-white"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      Account Number <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. 38947291054"
+                      value={formData.paymentOptions?.accountNumber ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\s+/g, '');
+                        const current = formData.paymentOptions || {
+                          accountHolderName: '',
+                          bankName: '',
+                          accountNumber: '',
+                          ifsc: '',
+                          branch: '',
+                          upiId: '',
+                        };
+                        const updated = { ...current, accountNumber: val };
+                        setFormData({ ...formData, paymentOptions: updated, bankDetails: updated });
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono font-bold text-blue-900 bg-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      IFSC Code <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. SBIN0002124"
+                      value={formData.paymentOptions?.ifsc ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value.toUpperCase().replace(/\s+/g, '');
+                        const current = formData.paymentOptions || {
+                          accountHolderName: '',
+                          bankName: '',
+                          accountNumber: '',
+                          ifsc: '',
+                          branch: '',
+                          upiId: '',
+                        };
+                        const updated = { ...current, ifsc: val };
+                        setFormData({ ...formData, paymentOptions: updated, bankDetails: updated });
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono font-bold uppercase text-slate-900 bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Branch Name</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Sheohar Main Branch, Collectorate Road, Sheohar"
+                    value={formData.paymentOptions?.branch ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const current = formData.paymentOptions || {
+                        accountHolderName: '',
+                        bankName: '',
+                        accountNumber: '',
+                        ifsc: '',
+                        branch: '',
+                        upiId: '',
+                      };
+                      const updated = { ...current, branch: val };
+                      setFormData({ ...formData, paymentOptions: updated, bankDetails: updated });
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden text-slate-900 bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Right Card: UPI Details & QR Code Upload */}
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-4">
+              <div className="flex items-center gap-2 pb-2 border-b border-slate-200">
+                <QrCode className="w-4 h-4 text-emerald-700" />
+                <span className="font-bold text-slate-900 text-xs uppercase tracking-wide">
+                  UPI Coordinates & QR Code
+                </span>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Official UPI ID / VPA <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. residentialpdspublicschool@sbi"
+                    value={formData.paymentOptions?.upiId ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value.toLowerCase().trim();
+                      const current = formData.paymentOptions || {
+                        accountHolderName: '',
+                        bankName: '',
+                        accountNumber: '',
+                        ifsc: '',
+                        branch: '',
+                        upiId: '',
+                      };
+                      const updated = { ...current, upiId: val };
+                      setFormData({ ...formData, paymentOptions: updated, bankDetails: updated });
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono font-bold text-emerald-800 bg-white"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Google Pay, PhonePe, Paytm, BHIM and all bank UPI apps accept this Virtual Payment Address.
+                  </p>
+                </div>
+
+                {/* UPI QR Code Upload */}
+                <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-slate-800 block text-xs">UPI QR Code Image</span>
+                      <span className="text-[11px] text-slate-500">
+                        Upload official BharatQR / UPI QR code image or let admission letters generate one dynamically.
+                      </span>
+                    </div>
+                  </div>
+
+                  <FileUploadComponent
+                    uploadType="upi-qr-code"
+                    currentValue={formData.paymentOptions?.upiQrCode}
+                    currentFileKey={formData.paymentOptions?.upiQrCodeFileKey}
+                    onUploadComplete={handleUpiQrUploaded}
+                    onRemove={handleUpiQrRemoved}
+                    hint="PNG, JPG, or WEBP up to 5MB."
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Fee Payment Narration / Instructions
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Please mention Student Admission Number in remarks. Send receipt screenshot on WhatsApp."
+                    value={formData.paymentOptions?.instructions ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const current = formData.paymentOptions || {
+                        accountHolderName: '',
+                        bankName: '',
+                        accountNumber: '',
+                        ifsc: '',
+                        branch: '',
+                        upiId: '',
+                      };
+                      const updated = { ...current, instructions: val };
+                      setFormData({ ...formData, paymentOptions: updated, bankDetails: updated });
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden text-slate-900 bg-white text-xs"
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </div>
