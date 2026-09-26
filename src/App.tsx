@@ -191,9 +191,9 @@ export default function App() {
       if (staff) {
         return {
           ...currentUser,
-          name: staff.name || currentUser.name,
-          employeeId: staff.employeeId || currentUser.employeeId,
-          avatar: staff.photo || staff.photoFileKey || currentUser.avatar,
+          name: currentUser.name || staff.name,
+          employeeId: currentUser.employeeId || staff.employeeId,
+          avatar: currentUser.avatar || staff.photo || staff.photoFileKey,
         };
       }
     }
@@ -354,7 +354,7 @@ export default function App() {
               <DashboardView
                 user={effectiveUser}
                 settings={settings}
-                onNavigate={(mod) => handleNavigate(mod)}
+                onNavigate={(mod, subTab) => handleNavigate(mod, subTab)}
               />
             )}
 

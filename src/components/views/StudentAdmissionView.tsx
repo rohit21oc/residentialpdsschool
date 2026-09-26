@@ -1872,6 +1872,16 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                 <Save className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Save Draft</span>
               </button>
+
+              <button
+                type="button"
+                onClick={onBack}
+                className="px-3.5 py-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Cancel admission and return to students directory"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Cancel</span>
+              </button>
             </div>
 
             <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">

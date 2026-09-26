@@ -426,8 +426,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           {userRole !== 'STUDENT' && userRole !== 'PARENT' && (
             <button
               id="btn-admit-student"
-              onClick={() => setIsAdmissionOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-xs transition-colors"
+              onClick={() => {
+                setIsAdmissionOpen(true);
+                if (onTabChange) {
+                  onTabChange('admission');
+                } else {
+                  navigate('/students/admission');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
               <span>Admit Student</span>
@@ -987,15 +994,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {/* Modals */}
-      {/* 1. Admission Modal */}
-      <StudentAdmissionModal
-        isOpen={isAdmissionOpen}
-        onClose={() => setIsAdmissionOpen(false)}
-        onStudentAdmitted={handleStudentAdmitted}
-        classes={classes}
-      />
-
-      {/* 2. Edit Student Modal */}
+      {/* 1. Edit Student Modal */}
       {studentToEdit && (
         <StudentEditModal
           isOpen={true}

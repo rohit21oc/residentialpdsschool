@@ -111,7 +111,7 @@ export function pathToModuleInfo(pathname: string): { module: string; subTab?: s
     return { module: 'timetable' };
   }
 
-  if (primary === 'academic' || primary === 'academics') && (secondary === 'structure' || secondary === 'setup') {
+  if ((primary === 'academic' || primary === 'academics') && (secondary === 'structure' || secondary === 'setup')) {
     return { module: 'academics' };
   }
 
@@ -122,7 +122,7 @@ export function pathToModuleInfo(pathname: string): { module: string; subTab?: s
     return { module: 'students' };
   }
 
-  if (primary === 'student-admission' || primary === 'admission-desk') {
+  if (primary === 'student-admission' || primary === 'admission-desk' || primary === 'admission' || primary === 'enrollment') {
     return { module: 'students', subTab: 'admission' };
   }
 
@@ -193,6 +193,9 @@ export function moduleToPath(moduleId: string, subTab?: string): string {
     case 'students':
       if (subTab === 'admission' || subTab === 'enrollment') return '/students/admission';
       return '/students';
+    case 'admission':
+    case 'student-admission':
+      return '/students/admission';
     case 'teachers':
       return '/staff';
     case 'academics':
@@ -327,7 +330,6 @@ export function parseCurrentRoute(): ParsedRoute {
     '/management',
     '/leadership',
     '/admissions',
-    '/admission',
     '/facilities',
     '/gallery',
     '/campus',

@@ -2359,7 +2359,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl('/api/students'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(local),
       });
       if (res.ok) {
