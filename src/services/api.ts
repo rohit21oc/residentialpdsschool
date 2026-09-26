@@ -2219,7 +2219,7 @@ class SchoolApiService {
     return this.cache.students.find((s) => s.id === id);
   }
 
-  admitStudent(data: Partial<Student>): Student {
+  admitStudent(data: Partial<Student>, skipServerSync = false): Student {
     // Generate 8-digit unique admission number starting with 6401 (e.g. 64010001, 64010002)
     let maxAdm = 64010000;
     this.cache.students.forEach((s) => {
@@ -2344,22 +2344,26 @@ class SchoolApiService {
     this.addAudit('STUDENT_ADMISSION', 'Student', newStudent.id, `Admitted ${newStudent.name} (Adm No: ${admissionNumber})`);
     this.persist();
 
-    // Async sync with server
-    fetch(getApiUrl('/api/students'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newStudent),
-    }).catch(() => {});
+    // Async sync with server with valid authentication headers if not skipped
+    if (!skipServerSync) {
+      fetch(getApiUrl('/api/students'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(newStudent),
+      }).catch((err) => {
+        console.warn('[API] Background admission sync warning:', err);
+      });
+    }
 
     return newStudent;
   }
 
   async admitStudentAsync(data: Partial<Student>): Promise<Student> {
-    const local = this.admitStudent(data);
+    const local = this.admitStudent(data, true);
     try {
       const res = await fetch(getApiUrl('/api/students'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: getAuthHeaders(),
         body: JSON.stringify(local),
       });
       if (res.ok) {
@@ -2372,11 +2376,15 @@ class SchoolApiService {
         }
         this.persist();
         return serverSaved;
+      } else {
+        const errJson = await res.json().catch(() => ({}));
+        console.error('[API] Student admission rejected by server:', res.status, errJson);
+        throw new Error(errJson.error || `Server rejected admission with status ${res.status}`);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.warn('[API] Server sync error during admission:', err);
+      throw err;
     }
-    return local;
   }
 
   updateStudent(id: string, updates: Partial<Student>): Student {

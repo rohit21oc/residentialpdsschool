@@ -16,6 +16,7 @@ import QRCode from 'qrcode';
 import { Student, SchoolSettings, StudentFeeProfileData } from '../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { api } from '../../services/api';
+import { safePrint } from '../../utils/printUtils';
 
 interface PrintableAdmissionLetterModalProps {
   isOpen: boolean;
@@ -120,8 +121,16 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
     (h) => !oneTimeHeads.includes(h) && !monthlyHeads.includes(h)
   );
 
+  const [printNotice, setPrintNotice] = useState<string | null>(null);
+
   const handlePrint = () => {
-    window.print();
+    const executed = safePrint(() => {
+      setPrintNotice('This preview is embedded in a sandboxed iframe. To print to a local printer or PDF, please use your browser\'s Print function (Ctrl+P or ⌘+P) or open the application directly in a dedicated tab.');
+      setTimeout(() => setPrintNotice(null), 8000);
+    });
+    if (executed) {
+      setPrintNotice(null);
+    }
   };
 
   return (
@@ -159,6 +168,23 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
             </button>
           </div>
         </div>
+
+        {/* Sandboxed Print Notice Banner */}
+        {printNotice && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs text-amber-800 flex items-center justify-between gap-3 animate-fadeIn print:hidden">
+            <div className="flex items-center gap-2">
+              <span className="font-bold">ℹ️ Note:</span>
+              <span>{printNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPrintNotice(null)}
+              className="text-amber-600 hover:text-amber-900 font-bold text-xs p-1"
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         {/* Printable Paper Canvas Area (A4 Layout) */}
         <div className="overflow-y-auto p-6 sm:p-8 bg-slate-100/50 print:bg-white print:p-0 print:overflow-visible">

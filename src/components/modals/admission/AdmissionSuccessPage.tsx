@@ -20,6 +20,7 @@ import { Student, StudentFeeProfileData } from '../../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../../constants/schoolLogo';
 import { api } from '../../../services/api';
 import { PrintableAdmissionLetterModal } from '../PrintableAdmissionLetterModal';
+import { safePrint } from '../../../utils/printUtils';
 
 interface AdmissionSuccessPageProps {
   student: Student;
@@ -123,7 +124,11 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
   );
 
   const handlePrint = () => {
-    window.print();
+    safePrint(() => {
+      // In a sandboxed iframe context, window.print() is blocked by browser policy.
+      // Safely open the full-screen official admission letter preview modal instead.
+      setShowAdmissionLetterModal(true);
+    });
   };
 
   return (

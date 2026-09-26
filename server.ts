@@ -1288,7 +1288,23 @@ async function startServer() {
       return { user: session.user, session, match: session.authMatch };
     }
 
-    const match = findAuthEntityById(session.userId, session.role, session.employeeId);
+    let match = findAuthEntityById(session.userId, session.role, session.employeeId);
+    if (!match && session.userId && session.role) {
+      const isStaffOrAdmin = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'TEACHER', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF'].includes(session.role);
+      const fallbackEntity: any = {
+        id: session.userId,
+        name: session.role === 'SUPER_ADMIN' ? 'Super Administrator' : (session.role === 'SCHOOL_ADMIN' ? 'School Administrator' : session.role.replace(/_/g, ' ')),
+        username: session.userId,
+        role: session.role,
+        status: 'ACTIVE',
+        employeeId: session.employeeId,
+      };
+      match = {
+        type: isStaffOrAdmin ? (session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN' || session.role === 'ADMIN' ? 'ADMIN' : 'STAFF') : (session.role === 'STUDENT' ? 'STUDENT' : 'PARENT'),
+        entity: fallbackEntity,
+        role: session.role as UserRole,
+      };
+    }
     if (!match) return { user: null, session: null, match: null };
 
     const user = buildSafeUser(match, session);
@@ -3783,8 +3799,8 @@ async function startServer() {
 
   // --- STUDENT & PARENT PORTAL ACCESS MANAGEMENT ---
 
-  // Update Student Portal Access Status
-  app.patch('/api/students/:id/portal-status', (req: Request, res: Response) => {
+  // Update Student Portal Access Status (handles /api/students/:id/portal-status and /api/admin/students/:id/portal-status)
+  const handleStudentPortalStatus = async (req: Request, res: Response) => {
     const { id } = req.params;
     const { loginEnabled, accountStatus } = req.body;
 
@@ -3805,6 +3821,12 @@ async function startServer() {
     }
 
     persistentStorage.saveStudentsToDisk(students);
+    if (mongoService.isConnected()) {
+      await mongoService.updateStudent(student.id, {
+        loginEnabled: student.loginEnabled,
+        accountStatus: student.accountStatus,
+      }).catch(() => {});
+    }
     logAudit(
       (req as any).currentUser?.name || 'Administrator',
       'SUPER_ADMIN',
@@ -3814,7 +3836,12 @@ async function startServer() {
       `Updated student portal status: loginEnabled=${student.loginEnabled}, status=${student.accountStatus}`
     );
     res.json({ success: true, student });
-  });
+  };
+
+  app.patch('/api/students/:id/portal-status', handleStudentPortalStatus);
+  app.post('/api/students/:id/portal-status', handleStudentPortalStatus);
+  app.patch('/api/admin/students/:id/portal-status', handleStudentPortalStatus);
+  app.post('/api/admin/students/:id/portal-status', handleStudentPortalStatus);
 
   // Admin Reset Student Password (handles /api/students/:id/reset-password AND /api/admin/students/:id/reset-password)
   const handleStudentResetPassword = async (req: Request, res: Response) => {
@@ -4001,6 +4028,50 @@ async function startServer() {
 
   app.post('/api/students/:id/reset-parent-password', handleParentResetPassword);
   app.post('/api/admin/parents/:phone/reset-password', handleParentResetPassword);
+
+  // Update Parent Portal Access Status (handles /api/parents/:phone/portal-status and /api/admin/parents/:phone/portal-status)
+  const handleParentPortalStatus = async (req: Request, res: Response) => {
+    const { phone } = req.params;
+    const { loginEnabled, accountStatus } = req.body;
+    syncParentAccounts();
+    const cleanPhone = normalizePhone(phone);
+    const parent = parentAccounts.get(cleanPhone) || Array.from(parentAccounts.values()).find((p) => normalizePhone(p.phone) === cleanPhone);
+
+    // Also update any matching students' parent portal flags
+    const matchedStudents = students.filter((s) => normalizePhone(s.parentPhone || s.fatherMobile || s.motherMobile) === cleanPhone);
+    for (const st of matchedStudents) {
+      if (loginEnabled !== undefined) (st as any).parentLoginEnabled = !!loginEnabled;
+      if (accountStatus) (st as any).parentAccountStatus = accountStatus;
+    }
+    if (matchedStudents.length > 0) {
+      persistentStorage.saveStudentsToDisk(students);
+    }
+
+    if (parent) {
+      if (loginEnabled !== undefined) parent.loginEnabled = !!loginEnabled;
+      if (accountStatus) parent.accountStatus = accountStatus;
+      if (loginEnabled === false || accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {
+        revokeUserSessions(parent.id);
+        revokeUserSessions(`parent-${cleanPhone}`);
+      }
+    }
+
+    logAudit(
+      (req as any).currentUser?.name || 'Administrator',
+      'SUPER_ADMIN',
+      'PARENT_PORTAL_UPDATED',
+      'Parent',
+      cleanPhone,
+      `Updated parent portal status for ${cleanPhone}: loginEnabled=${loginEnabled}, status=${accountStatus}`
+    );
+
+    res.json({ success: true, parent: parent || { phone: cleanPhone, loginEnabled, accountStatus } });
+  };
+
+  app.patch('/api/parents/:phone/portal-status', handleParentPortalStatus);
+  app.post('/api/parents/:phone/portal-status', handleParentPortalStatus);
+  app.patch('/api/admin/parents/:phone/portal-status', handleParentPortalStatus);
+  app.post('/api/admin/parents/:phone/portal-status', handleParentPortalStatus);
 
   // --- GENERAL USER RESET PASSWORD & USER DIRECTORY (Supports authService calls) ---
   app.post('/api/users/:id/reset-password', async (req: Request, res: Response) => {
@@ -4966,7 +5037,7 @@ async function startServer() {
     return classConfigs[0] || null;
   }
 
-  app.post('/api/students', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
+  app.post('/api/students', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'ADMIN']), async (req: Request, res: Response) => {
     const studentData = req.body;
 
     // Automatically generate 8-digit unique admission number
