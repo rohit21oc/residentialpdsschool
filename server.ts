@@ -428,7 +428,7 @@ export function createAuthToken(
   },
   rememberMe: boolean
 ): { token: string; expiresAt: number } {
-  const durationMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000;
+  const durationMs = rememberMe ? 30 * 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
   const expiresAt = Date.now() + durationMs;
   const token = jwt.sign(
     {
@@ -1251,7 +1251,7 @@ async function startServer() {
   // Authentication Context Helper & Middlewares
   function getAuthContext(req: Request): { user: User | null; session: ServerSession | null; match: AuthEntityMatch | null } {
     const authHeader = req.headers.authorization || '';
-    let token = authHeader.startsWith('Bearer ') ? authHeader.substring(7).trim() : ((req.headers['x-auth-token'] as string) || '').trim();
+    let token = authHeader.replace(/^Bearer\s+/i, '').trim() || ((req.headers['x-auth-token'] as string) || '').trim();
     if (!token || token === 'undefined' || token === 'null') return { user: null, session: null, match: null };
 
     let session = activeSessions.get(token);
@@ -3804,7 +3804,14 @@ async function startServer() {
     const { id } = req.params;
     const { loginEnabled, accountStatus } = req.body;
 
-    const student = students.find((s) => s.id === id || s.admissionNumber === id);
+    let student = students.find((s) => s.id === id || s.admissionNumber === id);
+    if (!student && mongoService.isConnected()) {
+      const dbStudent = await mongoService.getStudentById(id);
+      if (dbStudent) {
+        students.unshift(dbStudent);
+        student = dbStudent;
+      }
+    }
     if (!student) {
       return res.status(404).json({ success: false, error: 'Student record not found' });
     }
@@ -3857,7 +3864,14 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Password must be at least 6 characters long' });
     }
 
-    const student = students.find((s) => s.id === id || s.admissionNumber === id);
+    let student = students.find((s) => s.id === id || s.admissionNumber === id);
+    if (!student && mongoService.isConnected()) {
+      const dbStudent = await mongoService.getStudentById(id);
+      if (dbStudent) {
+        students.unshift(dbStudent);
+        student = dbStudent;
+      }
+    }
     if (!student) {
       return res.status(404).json({ success: false, error: 'Student record not found' });
     }
@@ -4027,6 +4041,7 @@ async function startServer() {
   };
 
   app.post('/api/students/:id/reset-parent-password', handleParentResetPassword);
+  app.post('/api/parents/:phone/reset-password', handleParentResetPassword);
   app.post('/api/admin/parents/:phone/reset-password', handleParentResetPassword);
 
   // Update Parent Portal Access Status (handles /api/parents/:phone/portal-status and /api/admin/parents/:phone/portal-status)
@@ -4035,7 +4050,20 @@ async function startServer() {
     const { loginEnabled, accountStatus } = req.body;
     syncParentAccounts();
     const cleanPhone = normalizePhone(phone);
-    const parent = parentAccounts.get(cleanPhone) || Array.from(parentAccounts.values()).find((p) => normalizePhone(p.phone) === cleanPhone);
+    let parent = parentAccounts.get(cleanPhone) || Array.from(parentAccounts.values()).find((p) => normalizePhone(p.phone) === cleanPhone);
+    if (!parent && cleanPhone) {
+      parent = {
+        id: `parent-${cleanPhone}`,
+        parentName: 'Parent / Guardian',
+        phone: cleanPhone,
+        studentIds: [],
+        loginEnabled: loginEnabled !== false,
+        accountStatus: accountStatus || 'ACTIVE',
+        passwordHash: DEFAULT_PASSWORD_HASH,
+        failedLoginAttempts: 0,
+      };
+      parentAccounts.set(cleanPhone, parent);
+    }
 
     // Also update any matching students' parent portal flags
     const matchedStudents = students.filter((s) => normalizePhone(s.parentPhone || s.fatherMobile || s.motherMobile) === cleanPhone);
@@ -5266,7 +5294,7 @@ async function startServer() {
       description: `Admitted student ${newStudent.name} (Adm: ${newStudent.admissionNumber})`,
     });
 
-    res.status(201).json(newStudent);
+    res.status(200).json(newStudent);
   });
 
   // Update student endpoint (supports both PUT and PATCH)

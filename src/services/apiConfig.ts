@@ -272,18 +272,20 @@ export async function testBackendConnection(
 }
 
 export const AUTH_TOKEN_KEY = 'pradnya_auth_token';
+const FALLBACK_TOKEN_KEYS = ['pradnya_auth_token', 'pds_auth_token', 'school_auth_token', 'auth_token', 'token'];
 
 /**
  * Validates if a JWT token has expired or is structurally invalid.
+ * Allows 60 seconds of clock skew tolerance between client and server.
  */
 export function isJwtTokenExpired(token?: string | null): boolean {
   if (!token || typeof token !== 'string') return true;
-  const clean = token.trim();
+  const clean = token.trim().replace(/^Bearer\s+/i, '');
   if (!clean || clean === 'undefined' || clean === 'null') return true;
 
   const parts = clean.split('.');
   if (parts.length !== 3) {
-    // Non-JWT token, fallback to not expiring locally
+    // Non-JWT token, fallback to not expiring locally; let server validate
     return false;
   }
 
@@ -296,8 +298,8 @@ export function isJwtTokenExpired(token?: string | null): boolean {
     const payload = JSON.parse(decodedStr);
     if (payload && typeof payload.exp === 'number') {
       const nowSeconds = Math.floor(Date.now() / 1000);
-      // Expired if current time exceeds exp
-      if (payload.exp <= nowSeconds) {
+      // Expired if current time exceeds exp + 60s clock skew allowance
+      if (payload.exp + 60 <= nowSeconds) {
         return true;
       }
     }
@@ -312,16 +314,19 @@ export function getAuthToken(): string | null {
   if (typeof window === 'undefined') return null;
   let raw: string | null = null;
   try {
-    raw = localStorage.getItem(AUTH_TOKEN_KEY) || sessionStorage.getItem(AUTH_TOKEN_KEY) || null;
+    raw = localStorage.getItem(AUTH_TOKEN_KEY) || sessionStorage.getItem(AUTH_TOKEN_KEY);
+    if (!raw) {
+      for (const fallbackKey of FALLBACK_TOKEN_KEYS) {
+        raw = localStorage.getItem(fallbackKey) || sessionStorage.getItem(fallbackKey);
+        if (raw) break;
+      }
+    }
   } catch {
     return null;
   }
 
   if (!raw) return null;
-  let clean = raw.trim();
-  if (clean.startsWith('Bearer ')) {
-    clean = clean.substring(7).trim();
-  }
+  let clean = raw.trim().replace(/^Bearer\s+/i, '');
 
   if (!clean || clean === 'undefined' || clean === 'null') {
     try {

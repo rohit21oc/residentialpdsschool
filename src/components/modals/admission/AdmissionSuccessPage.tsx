@@ -19,6 +19,7 @@ import QRCode from 'qrcode';
 import { Student, StudentFeeProfileData } from '../../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../../constants/schoolLogo';
 import { api } from '../../../services/api';
+import { fileUploadService } from '../../../services/fileUploadService';
 import { PrintableAdmissionLetterModal } from '../PrintableAdmissionLetterModal';
 import { safePrint } from '../../../utils/printUtils';
 
@@ -155,9 +156,20 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
         {/* Detailed Credential Card */}
         <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 shadow-xs text-left space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-            <div>
-              <span className="text-[10px] uppercase font-bold text-slate-400 block">Candidate Name</span>
-              <h4 className="text-base font-black text-slate-900">{student.name}</h4>
+            <div className="flex items-center gap-3">
+              {(student.photo || student.photoFileKey) && (
+                <div className="w-12 h-14 rounded-lg bg-slate-200 border border-slate-300 overflow-hidden shrink-0 shadow-2xs">
+                  <img
+                    src={fileUploadService.getFileUrl(student.photo || student.photoFileKey)}
+                    alt={student.name}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+              <div>
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Candidate Name</span>
+                <h4 className="text-base font-black text-slate-900">{student.name}</h4>
+              </div>
             </div>
             <div className="text-right">
               <span className="text-[10px] uppercase font-bold text-slate-400 block">Academic Session</span>

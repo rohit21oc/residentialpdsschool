@@ -16,6 +16,7 @@ import QRCode from 'qrcode';
 import { Student, SchoolSettings, StudentFeeProfileData } from '../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { api } from '../../services/api';
+import { fileUploadService } from '../../services/fileUploadService';
 import { safePrint } from '../../utils/printUtils';
 
 interface PrintableAdmissionLetterModalProps {
@@ -256,55 +257,68 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
 
             {/* Candidate & Enrolment Particulars Table */}
             <div className="mb-5">
-              <div className="bg-slate-100 px-3 py-1.5 rounded-t-md border-t border-x border-slate-300 font-bold text-[11px] text-slate-900 uppercase">
-                Section A: Candidate Enrolment Particulars
+              <div className="bg-slate-100 px-3 py-1.5 rounded-t-md border-t border-x border-slate-300 font-bold text-[11px] text-slate-900 uppercase flex items-center justify-between">
+                <span>Section A: Candidate Enrolment Particulars</span>
+                <span className="text-[10px] text-slate-500 font-medium">Institutional Record</span>
               </div>
-              <table className="w-full text-xs border-collapse border border-slate-300">
-                <tbody>
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 font-bold bg-slate-50 w-1/4 border-r border-slate-300">Official Admission No.</td>
-                    <td className="p-2 font-mono font-black text-blue-900 text-sm">{student.admissionNumber}</td>
-                    <td className="p-2 font-bold bg-slate-50 w-1/4 border-r border-slate-300 border-l">Registration Code</td>
-                    <td className="p-2 font-mono font-bold text-slate-900">{student.registrationNumber}</td>
-                  </tr>
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Candidate Full Name</td>
-                    <td className="p-2 font-bold uppercase text-slate-950">{student.name}</td>
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Class & Section</td>
-                    <td className="p-2 font-bold">{student.className} — Section {student.section} (Roll #{student.rollNumber})</td>
-                  </tr>
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Date of Birth & Gender</td>
-                    <td className="p-2">{student.dob} • {student.gender}</td>
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Social Category & Blood</td>
-                    <td className="p-2">{student.category || 'GENERAL'} • {student.bloodGroup || 'B+'}</td>
-                  </tr>
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Father / Guardian</td>
-                    <td className="p-2">{student.fatherName || student.parentName} ({student.fatherOccupation || student.parentOccupation || 'Business'})</td>
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Mother's Name</td>
-                    <td className="p-2">{student.motherName || 'N/A'} ({student.motherOccupation || 'Homemaker'})</td>
-                  </tr>
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Registered Mobile</td>
-                    <td className="p-2 font-mono font-bold">{student.parentPhone || student.fatherMobile || student.mobile}</td>
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Date of Admission</td>
-                    <td className="p-2 font-bold">{student.admissionDate}</td>
-                  </tr>
-                  <tr>
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Transport & Boarding</td>
-                    <td colSpan={3} className="p-2">
-                      {student.transportRequired
-                        ? `School Bus: Route ${student.transportRouteId} (${student.transportStopName})`
-                        : 'Day Scholar (No Bus)'}{' '}
-                      •{' '}
-                      {student.hostelRequired
-                        ? `Hostel Residency: ${student.hostelName} (Room ${student.hostelRoomId}, Bed ${student.hostelBedNumber})`
-                        : 'Resides at Home'}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <div className="flex border border-slate-300">
+                <table className="flex-1 text-xs border-collapse">
+                  <tbody>
+                    <tr className="border-b border-slate-200">
+                      <td className="p-2 font-bold bg-slate-50 w-1/4 border-r border-slate-300">Official Admission No.</td>
+                      <td className="p-2 font-mono font-black text-blue-900 text-sm">{student.admissionNumber}</td>
+                      <td className="p-2 font-bold bg-slate-50 w-1/4 border-r border-slate-300 border-l">Registration Code</td>
+                      <td className="p-2 font-mono font-bold text-slate-900">{student.registrationNumber}</td>
+                    </tr>
+                    <tr className="border-b border-slate-200">
+                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Candidate Full Name</td>
+                      <td className="p-2 font-bold uppercase text-slate-950">{student.name}</td>
+                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Class & Section</td>
+                      <td className="p-2 font-bold">{student.className} — Section {student.section} (Roll #{student.rollNumber})</td>
+                    </tr>
+                    <tr className="border-b border-slate-200">
+                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Date of Birth & Gender</td>
+                      <td className="p-2">{student.dob} • {student.gender}</td>
+                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Social Category & Blood</td>
+                      <td className="p-2">{student.category || 'GENERAL'} • {student.bloodGroup || 'B+'}</td>
+                    </tr>
+                    <tr className="border-b border-slate-200">
+                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Father / Guardian</td>
+                      <td className="p-2">{student.fatherName || student.parentName} ({student.fatherOccupation || student.parentOccupation || 'Business'})</td>
+                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Mother's Name</td>
+                      <td className="p-2">{student.motherName || 'N/A'} ({student.motherOccupation || 'Homemaker'})</td>
+                    </tr>
+                    <tr className="border-b border-slate-200">
+                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Registered Mobile</td>
+                      <td className="p-2 font-mono font-bold">{student.parentPhone || student.fatherMobile || student.mobile}</td>
+                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Date of Admission</td>
+                      <td className="p-2 font-bold">{student.admissionDate}</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Transport & Boarding</td>
+                      <td colSpan={3} className="p-2">
+                        {student.transportRequired
+                          ? `School Bus: Route ${student.transportRouteId} (${student.transportStopName})`
+                          : 'Day Scholar (No Bus)'}{' '}
+                        •{' '}
+                        {student.hostelRequired
+                          ? `Hostel Residency: ${student.hostelName} (Room ${student.hostelRoomId}, Bed ${student.hostelBedNumber})`
+                          : 'Resides at Home'}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+                {(student.photo || student.photoFileKey) && (
+                  <div className="w-28 border-l border-slate-300 bg-slate-50 p-2 flex flex-col items-center justify-center text-center shrink-0">
+                    <img
+                      src={fileUploadService.getFileUrl(student.photo || student.photoFileKey)}
+                      alt={student.name}
+                      className="w-24 h-28 object-cover rounded border border-slate-300 shadow-2xs bg-white"
+                    />
+                    <span className="text-[8px] text-slate-500 font-semibold uppercase mt-1">Candidate Photo</span>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Applicable Fee Structure & Schedule Table */}

@@ -6236,7 +6236,7 @@ class SchoolApiService {
       this.persist();
     }
     try {
-      await fetch(getApiUrl(`/api/admin/students/${studentId}/portal-status`), {
+      await fetch(getApiUrl(`/api/admin/students/${encodeURIComponent(studentId)}/portal-status`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(updates),
@@ -6254,7 +6254,7 @@ class SchoolApiService {
       this.persist();
     }
     try {
-      const res = await fetch(getApiUrl(`/api/admin/students/${studentId}/reset-password`), {
+      const res = await fetch(getApiUrl(`/api/admin/students/${encodeURIComponent(studentId)}/reset-password`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ newPassword }),
@@ -6266,8 +6266,9 @@ class SchoolApiService {
   }
 
   async updateParentPortalStatus(phone: string, updates: { loginEnabled?: boolean; accountStatus?: 'ACTIVE' | 'SUSPENDED' | 'INACTIVE' }) {
+    const cleanPhone = (phone || '').replace(/[^0-9]/g, '');
     try {
-      const res = await fetch(getApiUrl(`/api/admin/parents/${phone}/portal-status`), {
+      const res = await fetch(getApiUrl(`/api/admin/parents/${encodeURIComponent(cleanPhone || phone)}/portal-status`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(updates),
@@ -6282,13 +6283,14 @@ class SchoolApiService {
     const student = this.cache.students.find(
       (s) => s.id === phoneOrStudentId || (s.parentPhone && s.parentPhone.replace(/[^0-9]/g, '') === phoneOrStudentId.replace(/[^0-9]/g, ''))
     );
-    const phone = student?.parentPhone || phoneOrStudentId;
+    const rawPhone = student?.parentPhone || phoneOrStudentId;
+    const cleanPhone = (rawPhone || '').replace(/[^0-9]/g, '');
     if (student) {
-      this.addAudit('PARENT_PASSWORD_RESET', 'Student', student.id, `Parent password reset for ${student.parentName || student.fatherName || 'Parent'} (${phone})`);
+      this.addAudit('PARENT_PASSWORD_RESET', 'Student', student.id, `Parent password reset for ${student.parentName || student.fatherName || 'Parent'} (${cleanPhone || rawPhone})`);
       this.persist();
     }
     try {
-      const res = await fetch(getApiUrl(`/api/admin/parents/${phone}/reset-password`), {
+      const res = await fetch(getApiUrl(`/api/admin/parents/${encodeURIComponent(cleanPhone || rawPhone)}/reset-password`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ newPassword }),
