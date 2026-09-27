@@ -29,6 +29,7 @@ import {
 import { AcademicClass, CertificateType, SchoolSettings, Student, StudentStatus, UserRole } from '../../types';
 import { api } from '../../services/api';
 import { StudentAdmissionView } from './StudentAdmissionView';
+import { StudentAdmissionModal } from '../modals/StudentAdmissionModal';
 import { StudentEditModal } from '../modals/StudentEditModal';
 import { StudentProfileView } from './StudentProfileView';
 import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';

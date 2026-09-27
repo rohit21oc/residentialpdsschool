@@ -75,7 +75,7 @@ export const TimetableView: React.FC = () => {
   );
   const [selectedClassId, setSelectedClassId] = useState<string>(() => {
     const class10 = classes.find((c) => c.name.toLowerCase().includes('10'));
-    return class10 ? class10.id : classes[0]?.id || 'c-10';
+    return class10 ? class10.id : classes[0]?.id || '';
   });
   const selectedClass = classes.find((c) => c.id === selectedClassId) || classes[0];
   const [selectedSection, setSelectedSection] = useState<string>(
@@ -931,11 +931,15 @@ export const TimetableView: React.FC = () => {
                   onChange={(e) => handleSelectClass(e.target.value)}
                   className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-bold text-slate-800"
                 >
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
+                  {classes.length === 0 ? (
+                    <option value="" disabled>No active classes</option>
+                  ) : (
+                    classes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 
@@ -999,7 +1003,7 @@ export const TimetableView: React.FC = () => {
               <span>
                 Schedule for:{' '}
                 <strong className="text-slate-900 font-bold">
-                  {selectedClass.name} - Section {selectedSection}
+                  {selectedClass?.name || 'Class'} - Section {selectedSection}
                 </strong>{' '}
                 ({academicSession})
               </span>
@@ -1232,7 +1236,7 @@ export const TimetableView: React.FC = () => {
                   {editingSlot ? 'Edit Timetable Slot' : 'Schedule Timetable Period'}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Target: <strong className="text-slate-800">{selectedClass.name} - Section {selectedSection}</strong> ({academicSession})
+                  Target: <strong className="text-slate-800">{selectedClass?.name || 'Class'} - Section {selectedSection}</strong> ({academicSession})
                 </p>
               </div>
               <button
@@ -1404,7 +1408,7 @@ export const TimetableView: React.FC = () => {
               <h3 className="text-base font-black text-slate-900">Unsaved Changes Detected</h3>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              You have modified the weekly timetable for <strong>{selectedClass.name} - Section {selectedSection}</strong> without saving. Switching now will lose these modifications unless you save them first.
+              You have modified the weekly timetable for <strong>{selectedClass?.name || 'Class'} - Section {selectedSection}</strong> without saving. Switching now will lose these modifications unless you save them first.
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-end gap-2 pt-2">
               <button
@@ -1441,7 +1445,7 @@ export const TimetableView: React.FC = () => {
           </h2>
           <p style={{ fontSize: '9pt', color: '#475569', margin: '0' }}>
             <strong>Academic Session:</strong> {academicSession} &nbsp;|&nbsp;{' '}
-            <strong>Class:</strong> {selectedClass.name} &nbsp;|&nbsp;{' '}
+            <strong>Class:</strong> {selectedClass?.name || 'Class'} &nbsp;|&nbsp;{' '}
             <strong>Section:</strong> {selectedSection} &nbsp;|&nbsp;{' '}
             <strong>Generated Date:</strong> {new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
           </p>

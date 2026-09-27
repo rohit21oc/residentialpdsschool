@@ -11,6 +11,7 @@ interface PrintableReportCardModalProps {
   isOpen: boolean;
   onClose: () => void;
   settings: SchoolSettings;
+  examId?: string;
 }
 
 export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> = ({
@@ -18,6 +19,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
   isOpen,
   onClose,
   settings,
+  examId,
 }) => {
   useEffect(() => {
     if (isOpen) {
@@ -30,7 +32,12 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
 
   if (!isOpen || !student) return null;
 
-  const marks = api.getExamMarks('ex-1').filter((m) => m.studentId === student.id);
+  const exams = api.getExams();
+  const examIdToUse = examId || exams[0]?.id || '';
+  const currentExam = exams.find((e) => e.id === examIdToUse) || exams[0];
+  const marks = examIdToUse
+    ? api.getExamMarks(examIdToUse).filter((m) => m.studentId === student.id)
+    : [];
   const attendance = api.getStudentAttendanceSummary(student.id);
 
   const hasMarks = marks.length > 0;
@@ -41,7 +48,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
     : { grade: 'N/A', gradePoint: 0, status: 'N/A', percentage: 0, remark: 'No marks recorded' };
   const promoStatus = totalMax > 0
     ? getPromotionalStatus(totalObtained, totalMax)
-    : { statusText: 'PENDING EVALUATION', badgeText: 'PENDING' };
+    : { statusText: 'PENDING EVALUATION', badgeText: 'PENDING', remark: 'Evaluation pending' };
   const percentage = overallEval.percentage.toFixed(1);
 
   const handlePrint = () => {
@@ -158,7 +165,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
 
           {/* Scholastic Marks Table */}
           <h4 className="text-xs font-bold font-sans uppercase tracking-wider mb-2 text-slate-800">
-            Part 1: Scholastic Assessment (Mid-Term 2026)
+            Part 1: Scholastic Assessment ({currentExam?.title || currentExam?.name || 'Academic Assessment'})
           </h4>
           <table className="w-full text-left border-collapse border border-slate-900 text-xs mb-6 font-sans">
             <thead>

@@ -126,38 +126,46 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({ userRole }
 
       {/* Notices Feed */}
       <div className="space-y-4">
-        {notices.map((n, idx) => (
-          <div
-            key={n.id ? `comm-notice-${n.id}-${idx}` : `comm-notice-idx-${idx}`}
-            className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-2 hover:border-slate-300 transition-all"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                  {n.category}
-                </span>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
-                  Audience: {n.targetAudience}
-                </span>
-                {n.isUrgent && (
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-800">
-                    URGENT
-                  </span>
-                )}
-              </div>
-              <span className="text-[11px] text-slate-400 font-medium">
-                Published: {n.publishedDate}
-              </span>
-            </div>
-
-            <h3 className="text-sm font-bold text-slate-900">{n.title}</h3>
-            <p className="text-xs text-slate-600 leading-relaxed">{n.content}</p>
-
-            <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400">
-              Authority: <strong className="text-slate-700">{n.publishedBy}</strong>
-            </div>
+        {notices.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-12 text-center text-slate-500">
+            <Bell className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+            <p className="font-bold text-slate-700 text-sm">No circulars or notices published</p>
+            <p className="text-xs text-slate-400 mt-1">Institutional circulars and announcements will appear here once published.</p>
           </div>
-        ))}
+        ) : (
+          notices.map((n, idx) => (
+            <div
+              key={n.id ? `comm-notice-${n.id}-${idx}` : `comm-notice-idx-${idx}`}
+              className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-2 hover:border-slate-300 transition-all"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                    {n.category}
+                  </span>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                    Audience: {n.targetAudience}
+                  </span>
+                  {n.isUrgent && (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-800">
+                      URGENT
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] text-slate-400 font-medium">
+                  Published: {n.publishedDate}
+                </span>
+              </div>
+
+              <h3 className="text-sm font-bold text-slate-900">{n.title}</h3>
+              <p className="text-xs text-slate-600 leading-relaxed">{n.content}</p>
+
+              <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400">
+                Authority: <strong className="text-slate-700">{n.publishedBy}</strong>
+              </div>
+            </div>
+          ))
+        )}
       </div>
 
       {/* Publish Notice Modal */}

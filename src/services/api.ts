@@ -1,9 +1,8 @@
 // Authoritative School Management System API - Dynamic MongoDB Architecture
 // All production data is synchronized with MongoDB Atlas endpoints.
 import { calculateEvaluation, OFFICIAL_GRADING_SYSTEM } from '../utils/grading';
-import { SchoolSettings } from '../types';
 
-const defaultSchoolSettings: SchoolSettings = {
+const defaultSchoolSettings: any = {
   schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
   schoolCode: 'PDS-SHR-6405',
   affiliationNumber: '10030206405',
@@ -14,6 +13,14 @@ const defaultSchoolSettings: SchoolSettings = {
   email: 'principal@pdsresidential.edu.in',
   schoolAddress: 'Campus-1, Vidya Vihar, Sheohar, Bihar - 843329',
   currentAcademicSession: '2026-2027',
+  schoolLogo: '',
+  website: 'https://residentialpdspublicschool.com',
+  registrationNumber: '10030206405',
+  schoolTiming: {
+    startTime: '07:30 AM',
+    endTime: '01:30 PM',
+  },
+  workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
   academicSessions: [
     {
       id: 'session-2026-2027',
@@ -25,19 +32,19 @@ const defaultSchoolSettings: SchoolSettings = {
   ],
   gradingSystem: OFFICIAL_GRADING_SYSTEM,
   paymentOptions: {
-    accountName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
+    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
     accountNumber: '10030206405',
-    ifscCode: 'SBIN0001234',
+    ifsc: 'SBIN0001234',
     bankName: 'State Bank of India',
-    branchName: 'Sheohar Branch',
+    branch: 'Sheohar Branch',
     upiId: 'pdsresidential@sbi',
   },
   bankDetails: {
-    accountName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
+    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
     accountNumber: '10030206405',
-    ifscCode: 'SBIN0001234',
+    ifsc: 'SBIN0001234',
     bankName: 'State Bank of India',
-    branchName: 'Sheohar Branch',
+    branch: 'Sheohar Branch',
     upiId: 'pdsresidential@sbi',
   },
 };
@@ -6669,7 +6676,7 @@ class SchoolApiService {
       activeStaff,
       activeClasses,
       activeSubjects,
-      activeRoutes: (this.cache.transportRoutes || []).length,
+      activeRoutes: (this.cache.routes || []).length,
       activeRooms: (this.cache.hostelRooms || []).length,
       classRange: sortedClasses.length > 0 ? `${minClass}–${maxClass}` : 'Nursery–Class 8',
     };

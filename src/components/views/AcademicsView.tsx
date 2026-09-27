@@ -80,8 +80,8 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
   }, []);
 
   // Live Collections
-  const [classes, setClasses] = useState<AcademicClass[]>(() => api.getClasses());
-  const [subjects, setSubjects] = useState<Subject[]>(() => api.getSubjects());
+  const [classes, setClasses] = useState<AcademicClass[]>(() => api.getAllClasses());
+  const [subjects, setSubjects] = useState<Subject[]>(() => api.getAllSubjects());
   const [staff, setStaff] = useState<TeacherStaff[]>(() => api.getStaff());
   const [students, setStudents] = useState(() => api.getStudents());
 
@@ -117,8 +117,8 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
 
   // Refresh all state from API
   const refreshData = () => {
-    setClasses(api.getClasses());
-    setSubjects(api.getSubjects());
+    setClasses(api.getAllClasses());
+    setSubjects(api.getAllSubjects());
     setStaff(api.getStaff());
     setStudents(api.getStudents());
     setSessions(api.getAcademicSessions());

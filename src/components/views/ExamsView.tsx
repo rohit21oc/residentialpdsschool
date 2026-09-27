@@ -27,18 +27,20 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
   const subjects = api.getSubjects();
   const students = api.getStudents();
 
-  const [selectedExamId, setSelectedExamId] = useState<string>(exams[0]?.id || 'ex-1');
-  const [selectedClassId, setSelectedClassId] = useState<string>('c-10');
-  const [selectedSubjectId, setSelectedSubjectId] = useState<string>(subjects[0]?.id || '');
+  const [selectedExamId, setSelectedExamId] = useState<string>(() => exams[0]?.id || '');
+  const [selectedClassId, setSelectedClassId] = useState<string>(() => classes[0]?.id || '');
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string>(() => subjects[0]?.id || '');
 
   // Marks state
   const [marksList, setMarksList] = useState<ExamMark[]>(() =>
-    api.getExamMarks(selectedExamId)
+    selectedExamId ? api.getExamMarks(selectedExamId) : []
   );
 
   // Live real-time sync for exams & marks
   useRealtimeListener(['EXAM', 'EXAM_MARK', 'STUDENT', 'SESSION'], () => {
-    setMarksList([...api.getExamMarks(selectedExamId)]);
+    if (selectedExamId) {
+      setMarksList([...api.getExamMarks(selectedExamId)]);
+    }
   });
 
   const [reportStudent, setReportStudent] = useState<Student | null>(null);
@@ -89,7 +91,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
         studentId,
         studentName: st?.name || 'Student',
         subjectId: selectedSubjectId,
-        subjectName: activeSubject.name,
+        subjectName: activeSubject?.name || 'Subject',
         marksObtained: clamped,
         maxMarks: max,
         grade,
@@ -112,12 +114,16 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-lg font-bold text-slate-900">Examinations & CBSE Marks Evaluation</h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
-              {activeExam.examType}
-            </span>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-              Session: {activeExam.academicSession || settings.currentAcademicSession || api.getActiveAcademicSession()?.name}
-            </span>
+            {activeExam && (
+              <>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
+                  {activeExam.examType || 'Term'}
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                  Session: {activeExam.academicSession || settings.currentAcademicSession || api.getActiveAcademicSession()?.name || 'Active'}
+                </span>
+              </>
+            )}
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
             Record subject evaluations, auto-compute 9-point CBSE grades, and issue verified report cards.
@@ -154,11 +160,15 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             }}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-semibold"
           >
-            {exams.map((ex) => (
-              <option key={ex.id} value={ex.id}>
-                {ex.title} • {ex.academicSession || 'Active'}
-              </option>
-            ))}
+            {exams.length === 0 ? (
+              <option value="" disabled>No active exams</option>
+            ) : (
+              exams.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  {ex.title} • {ex.academicSession || 'Active'}
+                </option>
+              ))
+            )}
           </select>
         </div>
 
@@ -169,11 +179,15 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             onChange={(e) => setSelectedClassId(e.target.value)}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-semibold"
           >
-            {classes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
+            {classes.length === 0 ? (
+              <option value="" disabled>No active classes</option>
+            ) : (
+              classes.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))
+            )}
           </select>
         </div>
 
@@ -184,11 +198,15 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             onChange={(e) => setSelectedSubjectId(e.target.value)}
             className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-semibold"
           >
-            {subjects.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.code} - {s.name}
-              </option>
-            ))}
+            {subjects.length === 0 ? (
+              <option value="" disabled>No active subjects</option>
+            ) : (
+              subjects.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.code} - {s.name}
+                </option>
+              ))
+            )}
           </select>
         </div>
       </div>
@@ -198,7 +216,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
         <div className="p-4 border-b border-slate-200 flex items-center justify-between">
           <div className="text-xs">
             <span className="font-bold text-slate-800">
-              Grading Register: {activeSubject?.name} (Max Marks: 100)
+              Grading Register: {activeSubject?.name || 'Subject'} (Max Marks: 100)
             </span>
             <span className="text-slate-500 ml-2">Standard Passing Mark: 33%</span>
           </div>
@@ -219,62 +237,76 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {classStudents.map((st) => {
-                const markEntry = marksList.find(
-                  (m) =>
-                    m.studentId === st.id &&
-                    m.subjectId === selectedSubjectId &&
-                    m.examId === selectedExamId
-                );
-                const marksObtained = markEntry?.marksObtained ?? 85;
-                const grade = markEntry?.grade ?? calculateGrade(marksObtained, 100);
-                const isPassed = marksObtained >= 33;
+              {classStudents.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-slate-500">
+                    No students enrolled in this class.
+                  </td>
+                </tr>
+              ) : (
+                classStudents.map((st) => {
+                  const markEntry = marksList.find(
+                    (m) =>
+                      m.studentId === st.id &&
+                      m.subjectId === selectedSubjectId &&
+                      m.examId === selectedExamId
+                  );
+                  const hasMark = markEntry !== undefined;
+                  const marksObtained = markEntry?.marksObtained ?? 0;
+                  const grade = hasMark ? (markEntry?.grade ?? calculateGrade(marksObtained, 100)) : '—';
+                  const isPassed = marksObtained >= 33;
 
-                return (
-                  <tr key={st.id} className="hover:bg-slate-50">
-                    <td className="p-3 text-center font-bold text-slate-800">
-                      {st.rollNumber}
-                    </td>
-                    <td className="p-3 font-bold text-slate-900">{st.name}</td>
-                    <td className="p-3 font-mono text-slate-600">{st.admissionNumber}</td>
-                    <td className="p-3">
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={marksObtained}
-                        onChange={(e) => handleUpdateMark(st.id, Number(e.target.value))}
-                        className="w-24 px-2 py-1 border border-slate-300 rounded font-bold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                      />
-                    </td>
-                    <td className="p-3 text-center">
-                      <span className="px-2.5 py-0.5 rounded font-bold text-[11px] bg-blue-50 text-blue-800 border border-blue-200">
-                        {grade}
-                      </span>
-                    </td>
-                    <td className="p-3 text-center">
-                      <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          isPassed
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-red-100 text-red-800'
-                        }`}
-                      >
-                        {isPassed ? 'QUALIFIED' : 'FAILED'}
-                      </span>
-                    </td>
-                    <td className="p-3 text-right">
-                      <button
-                        onClick={() => setReportStudent(st)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold transition-colors"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>Print</span>
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+                  return (
+                    <tr key={st.id} className="hover:bg-slate-50">
+                      <td className="p-3 text-center font-bold text-slate-800">
+                        {st.rollNumber}
+                      </td>
+                      <td className="p-3 font-bold text-slate-900">{st.name}</td>
+                      <td className="p-3 font-mono text-slate-600">{st.admissionNumber}</td>
+                      <td className="p-3">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          placeholder="0"
+                          value={hasMark ? marksObtained : ''}
+                          onChange={(e) => handleUpdateMark(st.id, Number(e.target.value))}
+                          className="w-24 px-2 py-1 border border-slate-300 rounded font-bold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
+                        />
+                      </td>
+                      <td className="p-3 text-center">
+                        <span className="px-2.5 py-0.5 rounded font-bold text-[11px] bg-blue-50 text-blue-800 border border-blue-200">
+                          {grade}
+                        </span>
+                      </td>
+                      <td className="p-3 text-center">
+                        {hasMark ? (
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              isPassed
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-red-100 text-red-800'
+                            }`}
+                          >
+                            {isPassed ? 'QUALIFIED' : 'FAILED'}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-400 font-semibold">NOT ENTERED</span>
+                        )}
+                      </td>
+                      <td className="p-3 text-right">
+                        <button
+                          onClick={() => setReportStudent(st)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold transition-colors"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Print</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -286,6 +318,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
           isOpen={true}
           onClose={() => setReportStudent(null)}
           settings={settings}
+          examId={selectedExamId}
         />
       )}
     </div>

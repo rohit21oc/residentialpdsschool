@@ -20,7 +20,7 @@ export const TransportView: React.FC = () => {
   const students = api.getStudents();
 
   const [activeTab, setActiveTab] = useState<'ROUTES' | 'FLEET'>('ROUTES');
-  const [selectedRoute, setSelectedRoute] = useState<TransportRoute>(routes[0]);
+  const [selectedRoute, setSelectedRoute] = useState<TransportRoute | null>(() => routes[0] || null);
 
   const assignedCount = students.filter((s) => s.transportRouteId).length;
 
@@ -61,90 +61,113 @@ export const TransportView: React.FC = () => {
       </div>
 
       {activeTab === 'ROUTES' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {/* Route List */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-              Designated Routes
-            </h3>
-            {routes.map((rt) => {
-              const isSelected = rt.id === selectedRoute.id;
-              const vehicle = vehicles.find((v) => v.id === rt.vehicleId);
+        routes.length === 0 ? (
+          <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500 space-y-2">
+            <Bus className="w-10 h-10 text-slate-300 mx-auto" />
+            <p className="font-bold text-slate-700 text-sm">No transport routes available</p>
+            <p className="text-xs text-slate-400">Routes configured in the database will appear here.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            {/* Route List */}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                Designated Routes
+              </h3>
+              {routes.map((rt) => {
+                const isSelected = selectedRoute ? rt.id === selectedRoute.id : false;
+                const vehicle = vehicles.find((v) => v.id === rt.vehicleId);
 
-              return (
-                <div
-                  key={rt.id}
-                  onClick={() => setSelectedRoute(rt)}
-                  className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                    isSelected
-                      ? 'border-cyan-600 bg-cyan-50/60 ring-1 ring-cyan-600 text-cyan-950'
-                      : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold">{rt.name || rt.routeName}</h4>
-                    <span className="text-[10px] font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                      {vehicle?.registrationNumber || rt.vehicleRegNumber || 'DL-1PB-4910'}
-                    </span>
+                return (
+                  <div
+                    key={rt.id}
+                    onClick={() => setSelectedRoute(rt)}
+                    className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+                      isSelected
+                        ? 'border-cyan-600 bg-cyan-50/60 ring-1 ring-cyan-600 text-cyan-950'
+                        : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold">{rt.name || rt.routeName}</h4>
+                      <span className="text-[10px] font-mono font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                        {vehicle?.registrationNumber || rt.vehicleRegNumber || '—'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      {(rt.stops || []).length} Stops • Driver: {vehicle?.driverName || 'Not Assigned'}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    {rt.stops.length} Stops • Driver: {vehicle?.driverName}
+                );
+              })}
+            </div>
+
+            {/* Stops Timeline (Right 2 cols) */}
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 lg:col-span-2 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">{selectedRoute?.name || selectedRoute?.routeName || 'Route Stops'}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Terminus: {selectedRoute?.startPoint || 'School'} ➔ {selectedRoute?.endPoint || 'Destination'}
                   </p>
                 </div>
-              );
-            })}
-          </div>
-
-          {/* Stops Timeline (Right 2 cols) */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 lg:col-span-2 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">{selectedRoute?.name || selectedRoute?.routeName}</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Terminus: {selectedRoute?.startPoint || 'School Campus'} ➔ {selectedRoute?.endPoint || 'City Center'}
-                </p>
+                <span className="px-2.5 py-1 rounded bg-emerald-100 text-emerald-800 text-xs font-bold">
+                  GPS Active
+                </span>
               </div>
-              <span className="px-2.5 py-1 rounded bg-emerald-100 text-emerald-800 text-xs font-bold">
-                GPS Active
-              </span>
-            </div>
 
-            {/* Stops Table */}
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <tr>
-                    <th className="p-3">Order</th>
-                    <th className="p-3">Stop Name & Landmark</th>
-                    <th className="p-3">Pickup Time (AM)</th>
-                    <th className="p-3">Drop Time (PM)</th>
-                    <th className="p-3 text-right">Monthly Fare</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {((selectedRoute?.stops) || []).map((stop, idx) => (
-                    <tr key={stop.id || idx} className="hover:bg-slate-50">
-                      <td className="p-3 font-bold text-slate-700">Stop #{idx + 1}</td>
-                      <td className="p-3 font-bold text-slate-900">
-                        <div className="flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-red-500" />
-                          <span>{stop.name || stop.stopName}</span>
-                        </div>
-                      </td>
-                      <td className="p-3 font-mono font-bold text-blue-900">{stop.pickupTime}</td>
-                      <td className="p-3 font-mono text-slate-600">{stop.dropTime}</td>
-                      <td className="p-3 text-right font-bold text-emerald-700">₹{stop.fare || stop.fee}</td>
+              {/* Stops Table */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                    <tr>
+                      <th className="p-3">Order</th>
+                      <th className="p-3">Stop Name & Landmark</th>
+                      <th className="p-3">Pickup Time (AM)</th>
+                      <th className="p-3">Drop Time (PM)</th>
+                      <th className="p-3 text-right">Monthly Fare</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {((selectedRoute?.stops) || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="p-6 text-center text-slate-400">
+                          No stops recorded for this route.
+                        </td>
+                      </tr>
+                    ) : (
+                      ((selectedRoute?.stops) || []).map((stop, idx) => (
+                        <tr key={stop.id || idx} className="hover:bg-slate-50">
+                          <td className="p-3 font-bold text-slate-700">Stop #{idx + 1}</td>
+                          <td className="p-3 font-bold text-slate-900">
+                            <div className="flex items-center gap-1.5">
+                              <MapPin className="w-3.5 h-3.5 text-red-500" />
+                              <span>{stop.name || stop.stopName}</span>
+                            </div>
+                          </td>
+                          <td className="p-3 font-mono font-bold text-blue-900">{stop.pickupTime || '—'}</td>
+                          <td className="p-3 font-mono text-slate-600">{stop.dropTime || '—'}</td>
+                          <td className="p-3 text-right font-bold text-emerald-700">₹{stop.fare || stop.fee || 0}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </div>
+        )
       )}
 
       {activeTab === 'FLEET' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        vehicles.length === 0 ? (
+          <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500 space-y-2">
+            <Bus className="w-10 h-10 text-slate-300 mx-auto" />
+            <p className="font-bold text-slate-700 text-sm">No transport vehicles available</p>
+            <p className="text-xs text-slate-400">Vehicles added to the fleet will appear here.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {vehicles.map((v) => (
             <div
               key={v.id}

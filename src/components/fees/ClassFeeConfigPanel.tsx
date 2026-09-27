@@ -48,7 +48,7 @@ export const ClassFeeConfigPanel: React.FC = () => {
   const [academicSession, setAcademicSession] = useState<string>('2026-2027');
   const [selectedClassId, setSelectedClassId] = useState<string>(() => {
     const cls5 = api.getClassesSync().find((c) => c.name.toLowerCase().includes('class 5'));
-    return cls5 ? cls5.id : api.getClassesSync()[0]?.id || 'c-1';
+    return cls5 ? cls5.id : api.getClassesSync()[0]?.id || '';
   });
   const [selectedSection, setSelectedSection] = useState<string>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');

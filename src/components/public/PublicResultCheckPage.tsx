@@ -37,9 +37,9 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
   const allStudents = api.getStudents();
 
   const [academicSession, setAcademicSession] = useState(settings.currentAcademicSession || '2026-2027');
-  const [selectedExamId, setSelectedExamId] = useState<string>(exams[0]?.id || 'ex-1');
-  const [selectedClassId, setSelectedClassId] = useState<string>('c-10');
-  const [queryId, setQueryId] = useState<string>('64010001');
+  const [selectedExamId, setSelectedExamId] = useState<string>(() => exams[0]?.id || '');
+  const [selectedClassId, setSelectedClassId] = useState<string>(() => classes[0]?.id || '');
+  const [queryId, setQueryId] = useState<string>('');
   const [dob, setDob] = useState<string>('');
   const [searchAttempted, setSearchAttempted] = useState(false);
   const [foundStudent, setFoundStudent] = useState<Student | null>(null);
@@ -349,7 +349,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
                 <span>Helpline: <strong className="text-slate-900">95075 95491</strong></span>
               </div>
               <div className="mt-3 inline-block px-4 py-1 rounded-full bg-slate-100 border border-slate-300 text-xs font-black uppercase tracking-wider text-slate-800">
-                Official Statement of Marks — {activeExam.name} ({academicSession})
+                Official Statement of Marks — {activeExam?.name || 'Examination'} ({academicSession})
               </div>
             </div>
 

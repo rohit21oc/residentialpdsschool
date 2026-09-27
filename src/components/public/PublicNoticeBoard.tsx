@@ -49,15 +49,15 @@ export const PublicNoticeBoard: React.FC<PublicNoticeBoardProps> = ({ notices })
 
   const formatDate = (dateStr?: string) => {
     try {
-      if (!dateStr) return { day: '15', month: 'OCT', year: '2026' };
+      if (!dateStr) return { day: '--', month: '---', year: '----' };
       const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return { day: '15', month: 'OCT', year: '2026' };
+      if (isNaN(d.getTime())) return { day: '--', month: '---', year: '----' };
       const day = d.getDate().toString().padStart(2, '0');
       const month = d.toLocaleString('en-US', { month: 'short' }).toUpperCase();
       const year = d.getFullYear().toString();
       return { day, month, year };
     } catch {
-      return { day: '15', month: 'OCT', year: '2026' };
+      return { day: '--', month: '---', year: '----' };
     }
   };
 
