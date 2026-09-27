@@ -256,6 +256,10 @@ class RealtimeService {
       }
     });
   }
+
+  public emitLocal(event: RealtimeEvent): void {
+    this.handleIncomingEvent(event);
+  }
 }
 
 export const realtimeService = new RealtimeService();

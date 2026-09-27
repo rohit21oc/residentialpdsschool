@@ -79,9 +79,9 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
     };
   }, []);
 
-  // Live Collections
-  const [classes, setClasses] = useState<AcademicClass[]>(() => api.getClasses());
-  const [subjects, setSubjects] = useState<Subject[]>(() => api.getSubjects());
+  // Live Collections (includes all configured classes & subjects for academic management)
+  const [classes, setClasses] = useState<AcademicClass[]>(() => api.getAllClasses());
+  const [subjects, setSubjects] = useState<Subject[]>(() => api.getAllSubjects());
   const [staff, setStaff] = useState<TeacherStaff[]>(() => api.getStaff());
   const [students, setStudents] = useState(() => api.getStudents());
 
@@ -117,8 +117,8 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
 
   // Refresh all state from API
   const refreshData = () => {
-    setClasses(api.getClasses());
-    setSubjects(api.getSubjects());
+    setClasses(api.getAllClasses());
+    setSubjects(api.getAllSubjects());
     setStaff(api.getStaff());
     setStudents(api.getStudents());
     setSessions(api.getAcademicSessions());
@@ -161,7 +161,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
 
   const handleClassDeleted = () => {
     refreshData();
-    const updated = api.getClasses();
+    const updated = api.getAllClasses();
     if (selectedClassId === classToDelete?.id) {
       if (updated.length > 0) {
         setSelectedClassId(updated[0].id);
@@ -174,6 +174,11 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
 
   const handleToggleClassStatus = (cls: AcademicClass) => {
     api.toggleClassStatus(cls.id);
+    refreshData();
+  };
+
+  const handleToggleSubjectStatus = (sub: Subject) => {
+    api.toggleSubjectStatus(sub.id);
     refreshData();
   };
 
@@ -807,6 +812,18 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
+                            onClick={() => handleToggleSubjectStatus(sub)}
+                            className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
+                              sub.status === 'ACTIVE'
+                                ? 'border border-slate-200 text-slate-700 hover:bg-slate-100'
+                                : 'border border-emerald-300 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 font-bold'
+                            }`}
+                            title={sub.status === 'ACTIVE' ? 'Deactivate Subject' : 'Activate Subject'}
+                          >
+                            {sub.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleOpenEditSubject(sub)}
                             className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
                             title="Edit Subject"
@@ -842,7 +859,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-bold text-slate-900">CBSE Pattern Continuous Comprehensive Evaluation (CCE)</h3>
                 <span className="text-[11px] font-bold px-2 py-0.5 bg-blue-100 text-blue-800 rounded-full">
-                  9-Point Standard
+                  8-Tier CBSE Standard (A1 to E)
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -942,7 +959,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
         onClose={() => setIsSubjectModalOpen(false)}
         onSaved={() => refreshData()}
         editingSubject={editingSubject}
-        classes={classes}
+        classes={classes.filter((c) => (c.status ?? 'ACTIVE') === 'ACTIVE')}
         currentSession={selectedSession}
       />
 

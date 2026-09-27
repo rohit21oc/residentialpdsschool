@@ -861,6 +861,9 @@ export interface ExamMark {
   maxMarks: number;
   marksObtained: number;
   grade: string;
+  gradePoint?: number;
+  remark?: string;
+  status?: 'PASS' | 'FAIL';
 }
 
 export interface ExamResult {
@@ -875,6 +878,7 @@ export interface ExamResult {
   totalMarksObtained: number;
   percentage: number;
   grade: string;
+  gradePoint?: number;
   resultStatus: 'PASS' | 'FAIL';
   rank?: number;
   remarks?: string;

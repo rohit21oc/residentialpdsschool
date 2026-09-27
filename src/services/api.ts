@@ -203,8 +203,15 @@ class SchoolApiService {
           });
         }
 
-        // Normalize grading system
-        if (this.cache.settings && (!this.cache.settings.gradingSystem || this.cache.settings.gradingSystem.length < 5 || !(this.cache.settings.gradingSystem[0] as any).gradePoint)) {
+        // Normalize grading system to 8-tier CBSE standard scale (A1 to E)
+        if (
+          this.cache.settings &&
+          (!this.cache.settings.gradingSystem ||
+            this.cache.settings.gradingSystem.length !== 8 ||
+            !this.cache.settings.gradingSystem.some((g) => g.grade === 'D' && g.minPercentage === 33) ||
+            this.cache.settings.gradingSystem.some((g) => g.grade === 'E1') ||
+            !(this.cache.settings.gradingSystem[0] as any).gradePoint)
+        ) {
           this.cache.settings.gradingSystem = [...initialSchoolSettings.gradingSystem];
         }
 
@@ -3506,12 +3513,19 @@ class SchoolApiService {
   }
 
   // Academics (Classes & Sections)
-  getClasses(session?: string): AcademicClass[] {
+  getClasses(session?: string, includeInactive = false): AcademicClass[] {
     let list = this.cache.classes;
+    if (!includeInactive) {
+      list = list.filter((c) => (c.status ?? 'ACTIVE') === 'ACTIVE');
+    }
     if (session) {
       list = list.filter((c) => !c.academicSession || c.academicSession === session);
     }
     return [...list].sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
+  }
+
+  getAllClasses(session?: string): AcademicClass[] {
+    return this.getClasses(session, true);
   }
 
   getClassById(id: string): AcademicClass | undefined {
@@ -3654,6 +3668,11 @@ class SchoolApiService {
     cls.status = cls.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE';
     this.addAudit('CLASS_STATUS_CHANGED', 'AcademicClass', id, `Set status of ${cls.name} to ${cls.status}`);
     this.persist();
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('pds:class-status-changed', { detail: cls }));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'pds_school_erp' }));
+    }
 
     fetch(getApiUrl(`/api/classes/${id}`), {
       method: 'PUT',
@@ -3866,8 +3885,11 @@ class SchoolApiService {
   }
 
   // Academics (Subjects & Curriculum)
-  getSubjects(classId?: string, session?: string): Subject[] {
+  getSubjects(classId?: string, session?: string, includeInactive = false): Subject[] {
     let list = this.cache.subjects;
+    if (!includeInactive) {
+      list = list.filter((s) => (s.status ?? 'ACTIVE') === 'ACTIVE');
+    }
     if (session) {
       list = list.filter((s) => !s.academicSession || s.academicSession === session);
     }
@@ -3875,6 +3897,31 @@ class SchoolApiService {
       list = list.filter((s) => !s.classIds || s.classIds.length === 0 || s.classIds.includes(classId));
     }
     return [...list];
+  }
+
+  getAllSubjects(classId?: string, session?: string): Subject[] {
+    return this.getSubjects(classId, session, true);
+  }
+
+  toggleSubjectStatus(id: string): Subject {
+    const sub = this.cache.subjects.find((s) => s.id === id);
+    if (!sub) throw new Error('Subject not found');
+    sub.status = sub.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE';
+    this.addAudit('SUBJECT_STATUS_CHANGED', 'Subject', id, `Set status of ${sub.name} to ${sub.status}`);
+    this.persist();
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('pds:subject-status-changed', { detail: sub }));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'pds_school_erp' }));
+    }
+
+    fetch(getApiUrl(`/api/subjects/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sub),
+    }).catch(() => {});
+
+    return sub;
   }
 
   getSubjectById(id: string): Subject | undefined {
@@ -5178,8 +5225,8 @@ class SchoolApiService {
     return classConfigs[0] || null;
   }
 
-  public getClassesSync(session?: string): AcademicClass[] {
-    return this.getClasses(session);
+  public getClassesSync(session?: string, includeInactive = false): AcademicClass[] {
+    return this.getClasses(session, includeInactive);
   }
 
   public async saveFeeConfiguration(config: ClassFeeConfiguration): Promise<ClassFeeConfiguration> {
