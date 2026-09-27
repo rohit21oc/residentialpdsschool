@@ -531,8 +531,8 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
   const [type, setType] = useState<'CORE' | 'ELECTIVE' | 'OPTIONAL' | 'ACTIVITY'>('CORE');
   const [classIds, setClassIds] = useState<string[]>([]);
   const [maxMarks, setMaxMarks] = useState<number>(100);
-  const [theoryMarks, setTheoryMarks] = useState<number>(80);
-  const [practicalMarks, setPracticalMarks] = useState<number>(20);
+  const [theoryMarks, setTheoryMarks] = useState<number>(100);
+  const [practicalMarks, setPracticalMarks] = useState<number>(0);
   const [passMarks, setPassMarks] = useState<number>(33);
   const [credits, setCredits] = useState<number>(4);
   const [status, setStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
@@ -545,10 +545,10 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
       setCode(editingSubject.code);
       setType(editingSubject.type || 'CORE');
       setClassIds(editingSubject.classIds || []);
-      const max = editingSubject.maxMarks || 100;
+      const max = editingSubject.maxMarks ?? 100;
       setMaxMarks(max);
-      setTheoryMarks(editingSubject.theoryMarks ?? Math.round(max * 0.8));
-      setPracticalMarks(editingSubject.practicalMarks ?? Math.round(max * 0.2));
+      setTheoryMarks(editingSubject.theoryMarks ?? max);
+      setPracticalMarks(editingSubject.practicalMarks ?? 0);
       setPassMarks(editingSubject.passMarks ?? 33);
       setCredits(editingSubject.credits ?? 4);
       setStatus(editingSubject.status || 'ACTIVE');
@@ -559,8 +559,8 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
       setType('CORE');
       setClassIds(classes.map((c) => c.id));
       setMaxMarks(100);
-      setTheoryMarks(80);
-      setPracticalMarks(20);
+      setTheoryMarks(100);
+      setPracticalMarks(0);
       setPassMarks(33);
       setCredits(4);
       setStatus('ACTIVE');
@@ -573,9 +573,8 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
 
   const handleMaxMarksChange = (val: number) => {
     setMaxMarks(val);
-    const theory = Math.round(val * 0.8);
-    setTheoryMarks(theory);
-    setPracticalMarks(val - theory);
+    setTheoryMarks(val);
+    setPracticalMarks(0);
     setPassMarks(Math.round(val * 0.33));
   };
 

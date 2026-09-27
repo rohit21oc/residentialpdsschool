@@ -188,16 +188,19 @@ class SchoolApiService {
 
         // Normalize subjects
         if (Array.isArray(this.cache.subjects)) {
-          this.cache.subjects = this.cache.subjects.map((sub) => ({
-            ...sub,
-            maxMarks: sub.maxMarks ?? 100,
-            passMarks: sub.passMarks ?? 33,
-            theoryMarks: sub.theoryMarks ?? 80,
-            practicalMarks: sub.practicalMarks ?? 20,
-            credits: sub.credits ?? 4,
-            status: sub.status ?? 'ACTIVE',
-            academicSession: sub.academicSession ?? '2026-2027',
-          }));
+          this.cache.subjects = this.cache.subjects.map((sub) => {
+            const max = sub.maxMarks ?? 100;
+            return {
+              ...sub,
+              maxMarks: max,
+              passMarks: sub.passMarks ?? 33,
+              theoryMarks: sub.theoryMarks ?? max,
+              practicalMarks: sub.practicalMarks ?? 0,
+              credits: sub.credits ?? 4,
+              status: sub.status ?? 'ACTIVE',
+              academicSession: sub.academicSession ?? '2026-2027',
+            };
+          });
         }
 
         // Normalize grading system
@@ -3882,8 +3885,8 @@ class SchoolApiService {
     const session = data.academicSession || this.cache.settings.currentAcademicSession || '2026-2027';
     const maxMarks = Number(data.maxMarks) || 100;
     const passMarks = Number(data.passMarks) || 33;
-    const theoryMarks = Number(data.theoryMarks) || Math.round(maxMarks * 0.8);
-    const practicalMarks = Number(data.practicalMarks) || (maxMarks - theoryMarks);
+    const theoryMarks = data.theoryMarks !== undefined ? Number(data.theoryMarks) : maxMarks;
+    const practicalMarks = data.practicalMarks !== undefined ? Number(data.practicalMarks) : 0;
 
     const sub: Subject = {
       ...data,

@@ -776,18 +776,18 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                         </span>
                       </td>
                       <td className="p-3 text-slate-700">
-                        <span className="font-bold text-slate-900">{sub.maxMarks || 100} Marks</span>{' '}
+                        <span className="font-bold text-slate-900">{sub.maxMarks ?? 100} Marks</span>{' '}
                         <span className="text-[11px] text-slate-400">
-                          ({sub.theoryMarks || 80} Theory + {sub.practicalMarks || 20} Practical)
+                          ({sub.theoryMarks ?? 100} Theory + {sub.practicalMarks ?? 0} Practical)
                         </span>
                       </td>
-                      <td className="p-3 font-semibold text-emerald-800">{sub.passMarks || 33} Marks</td>
-                      <td className="p-3 font-mono font-bold text-slate-800">{sub.credits || 4}</td>
+                      <td className="p-3 font-semibold text-emerald-800">{sub.passMarks ?? 33} Marks</td>
+                      <td className="p-3 font-mono font-bold text-slate-800">{sub.credits ?? 4}</td>
                       <td className="p-3">
                         <span className="text-slate-600 text-[11px]">
                           {assignedClassNames.length > 0
-                            ? assignedClassNames.length === classes.length
-                              ? 'All Classes (1 to 12)'
+                            ? assignedClassNames.length >= classes.filter((c) => c.status === 'ACTIVE').length
+                              ? `All Active Classes (${assignedClassNames.length})`
                               : assignedClassNames.join(', ')
                             : 'None'}
                         </span>

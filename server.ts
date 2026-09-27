@@ -982,6 +982,61 @@ async function startServer() {
     await reconcileStaffWithUserModel();
     classes = await persistentStorage.loadClasses();
     subjects = await persistentStorage.loadSubjects();
+
+    // Reconcile and synchronize official Academic Structure for Residential PDS Public School Sheohar
+    // 1. Classes: Ensure official pre-primary (Nursery, LKG, UKG, ELP) and primary/middle (Class 1-8) are active
+    for (const initC of initialClasses) {
+      const existingIdx = classes.findIndex((c) => c.id === initC.id || c.name.toLowerCase() === initC.name.toLowerCase());
+      if (existingIdx === -1) {
+        classes.push(initC);
+      } else {
+        classes[existingIdx] = {
+          ...classes[existingIdx],
+          id: initC.id,
+          name: initC.name,
+          numericOrder: initC.numericOrder,
+          status: initC.status,
+          sections: initC.sections,
+          detailedSections: initC.detailedSections || classes[existingIdx].detailedSections,
+          academicSession: initC.academicSession || '2026-2027',
+        };
+      }
+    }
+    // Prune legacy temp classes (e.g. c-1790262481702) that are replaced by official IDs
+    const validClassIds = new Set(initialClasses.map((c) => c.id));
+    classes = classes.filter((c) => validClassIds.has(c.id));
+    classes.sort((a, b) => a.numericOrder - b.numericOrder);
+    await persistentStorage.saveClasses(classes);
+
+    // 2. Subjects: Synchronize official 14 subjects without duplicates
+    const reconciledSubjects: Subject[] = [];
+    for (const initSub of initialSubjects) {
+      const existing = subjects.find(
+        (s) => s.id === initSub.id || s.name.toLowerCase() === initSub.name.toLowerCase()
+      );
+      if (existing) {
+        reconciledSubjects.push({
+          ...existing,
+          id: initSub.id,
+          name: initSub.name,
+          code: initSub.code,
+          type: initSub.type,
+          classIds: initSub.classIds,
+          maxMarks: initSub.maxMarks ?? 100,
+          theoryMarks: initSub.theoryMarks ?? 100,
+          practicalMarks: initSub.practicalMarks ?? 0,
+          passMarks: initSub.passMarks ?? 33,
+          credits: initSub.credits ?? 4,
+          status: 'ACTIVE',
+          department: initSub.department || existing.department,
+          academicSession: initSub.academicSession || '2026-2027',
+        });
+      } else {
+        reconciledSubjects.push(initSub);
+      }
+    }
+    subjects = reconciledSubjects;
+    await persistentStorage.saveSubjects(subjects);
     timetable = await persistentStorage.loadTimetable();
     timetablePeriods = await persistentStorage.loadTimetablePeriods();
     attendance = await persistentStorage.loadAttendance();

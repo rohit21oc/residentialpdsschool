@@ -396,6 +396,13 @@ class PersistentStorageManager {
       };
     });
     await ClassModel.bulkWrite(ops, { ordered: false });
+    if (mongoService.isConnected()) {
+      try {
+        await mongoService.saveAllClasses(classesList);
+      } catch (err: any) {
+        console.warn('[PersistentStorage] Notice syncing classes to mongoService:', err?.message);
+      }
+    }
   }
 
   public saveClassesToDisk(classesList: AcademicClass[]): void {
@@ -424,6 +431,15 @@ class PersistentStorageManager {
       };
     });
     await SubjectModel.bulkWrite(ops, { ordered: false });
+    const activeIds = subjectsList.map((s) => s.id);
+    await SubjectModel.deleteMany({ id: { $nin: activeIds } });
+    if (mongoService.isConnected()) {
+      try {
+        await mongoService.saveAllSubjects(subjectsList);
+      } catch (err: any) {
+        console.warn('[PersistentStorage] Notice syncing subjects to mongoService:', err?.message);
+      }
+    }
   }
 
   public saveSubjectsToDisk(subjectsList: Subject[]): void {
