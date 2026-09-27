@@ -729,7 +729,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                 <div className="p-3 border border-slate-200 rounded-lg flex items-center justify-between bg-slate-50">
                   <div>
                     <h6 className="font-bold text-slate-900">Mid-Term Report Card</h6>
-                    <p className="text-[11px] text-slate-500">Official CBSE format statement of marks</p>
+                    <p className="text-[11px] text-slate-500">Official CBSE pattern statement of marks</p>
                   </div>
                   <button
                     onClick={() => onOpenReportCard(student)}

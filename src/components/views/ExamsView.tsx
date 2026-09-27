@@ -111,7 +111,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-900">Examinations & CBSE Marks Evaluation</h2>
+            <h2 className="text-lg font-bold text-slate-900">Examinations & CBSE Pattern Marks Evaluation</h2>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
               {activeExam.examType}
             </span>
@@ -120,7 +120,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Record subject evaluations, auto-compute 9-point CBSE grades, and issue verified report cards.
+            Record subject evaluations, auto-compute 9-point CBSE pattern grades, and issue verified report cards.
           </p>
         </div>
 
@@ -202,7 +202,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             </span>
             <span className="text-slate-500 ml-2">Standard Passing Mark: 33%</span>
           </div>
-          <div className="text-[11px] font-mono text-slate-500">CBSE 9-Point Scale (A1 to E)</div>
+          <div className="text-[11px] font-mono text-slate-500">CBSE Pattern 9-Point Scale (A1 to E)</div>
         </div>
 
         <div className="overflow-x-auto">

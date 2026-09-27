@@ -96,7 +96,7 @@ export const initialSchoolSettings: SchoolSettings = {
   schoolCode: 'PDS-SHR-6405',
   affiliationNumber: '10030206405',
   affiliationCode: '10030206405',
-  affiliatedBoard: 'CBSE',
+  affiliatedBoard: 'BSEB',
   classesOffered: 'Nursery to 8',
   headerContacts: ['9507595491', '8271676713'],
   footerContacts: ['9507595491', '8271676713', '9939115492'],

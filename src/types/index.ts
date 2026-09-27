@@ -124,7 +124,7 @@ export interface SchoolSettings {
   schoolCode: string;
   affiliationNumber: string;
   affiliationCode?: string;
-  affiliatedBoard: 'CBSE' | 'ICSE' | 'STATE_BOARD' | 'IB' | string;
+  affiliatedBoard: 'BSEB' | 'CBSE' | 'ICSE' | 'STATE_BOARD' | 'IB' | string;
   classesOffered?: string;
   headerContacts?: string[];
   footerContacts?: string[];

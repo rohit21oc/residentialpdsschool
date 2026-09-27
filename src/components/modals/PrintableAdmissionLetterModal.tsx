@@ -255,8 +255,8 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
                   {settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL'}
                 </h1>
                 <p className="text-xs text-slate-700 font-semibold mt-0.5">
-                  Affiliated to {settings.affiliatedBoard || 'CBSE'}, New Delhi • Affiliation No:{' '}
-                  {settings.affiliationNumber || settings.affiliationCode || '10030206405'} • School Code: {settings.schoolCode || 'PDS-SHR-6405'}
+                  Affiliated to {settings.affiliatedBoard || 'BSEB'} (CBSE Pattern of Education) • Affiliation Code:{' '}
+                  {settings.affiliationCode || settings.affiliationNumber || '10030206405'} • School Code: {settings.schoolCode || 'PDS-SHR-6405'}
                 </p>
                 <p className="text-[11px] text-slate-600 mt-0.5">
                   {settings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329'}

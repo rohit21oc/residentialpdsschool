@@ -134,7 +134,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
             <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30">
               Official Examination Portal
             </span>
-            <span>CBSE Affiliation Code: <strong className="text-white">10030206405</strong></span>
+            <span>Affiliation Code: <strong className="text-white">10030206405</strong></span>
           </div>
           <div className="flex items-center gap-4 text-xs font-medium">
             <span>Helpline: <strong className="text-white">95075 95491</strong></span>

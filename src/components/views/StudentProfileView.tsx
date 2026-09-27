@@ -1061,7 +1061,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               </div>
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <span className="text-slate-400 block text-[10px] uppercase font-semibold">School Affiliation</span>
-                <span className="font-semibold text-slate-900">CBSE Code: 10030206405</span>
+                <span className="font-semibold text-slate-900">Affiliation Code: 10030206405</span>
               </div>
             </div>
 

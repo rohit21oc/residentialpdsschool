@@ -89,7 +89,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
                   {settings.schoolAddress}
                 </p>
                 <p className="text-[11px] font-sans font-semibold text-slate-700">
-                  Affiliated to {settings.affiliatedBoard} (Affiliation No: {settings.affiliationNumber}) • School Code: {settings.schoolCode}
+                  Affiliated to {settings.affiliatedBoard || 'BSEB'} (CBSE Pattern of Education) • Affiliation Code: {settings.affiliationCode || settings.affiliationNumber || '10030206405'} • School Code: {settings.schoolCode}
                 </p>
               </div>
             </div>

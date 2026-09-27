@@ -248,7 +248,7 @@ export const ClassModal: React.FC<ClassModalProps> = ({
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g. CBSE Board Secondary Stream curriculum"
+              placeholder="e.g. CBSE pattern middle school curriculum"
               className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -600,7 +600,7 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
       return;
     }
     if (!code.trim()) {
-      setError('Please provide a subject code (e.g. MATH-10, SCI-CBSE).');
+      setError('Please provide a subject code (e.g. MATH-08, SCI-08).');
       return;
     }
     if (theoryMarks + practicalMarks !== maxMarks) {

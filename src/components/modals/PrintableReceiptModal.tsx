@@ -147,7 +147,7 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
               {settings.schoolAddress}
             </p>
             <p className="text-[9px] text-slate-500 mt-0.5 font-medium">
-              CBSE Affiliation: {settings.affiliationNumber || '2130001'} • Code:{' '}
+              Affiliation Code: {settings.affiliationCode || settings.affiliationNumber || '10030206405'} • Code:{' '}
               {settings.schoolCode || 'SCH-091'} • Phone: {settings.contactNumber}
             </p>
           </div>

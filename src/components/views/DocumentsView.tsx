@@ -225,7 +225,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
               : 'border-transparent hover:text-slate-900'
           }`}
         >
-          CBSE Report Cards
+          Report Cards (CBSE Pattern)
         </button>
         <button
           onClick={() => setActiveDocType('TC_BONAFIDE')}
@@ -591,7 +591,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. CBSE Class 10 Physics Ray Diagrams Guide"
+                  placeholder="e.g. Class 8 Science Study Material"
                   value={uploadFormData.title}
                   onChange={(e) =>
                     setUploadFormData({ ...uploadFormData, title: e.target.value })

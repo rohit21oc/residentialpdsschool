@@ -95,8 +95,8 @@ export async function downloadAdmissionLetterPdf({
     };
 
     const schoolName = settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL';
-    const affiliation = `Affiliated to ${settings.affiliatedBoard || 'CBSE'}, New Delhi • Affiliation No: ${
-      settings.affiliationNumber || settings.affiliationCode || '10030206405'
+    const affiliation = `Affiliated to ${settings.affiliatedBoard || 'BSEB'} (CBSE Pattern of Education) • Affiliation Code: ${
+      settings.affiliationCode || settings.affiliationNumber || '10030206405'
     } • School Code: ${settings.schoolCode || 'PDS-SHR-6405'}`;
     const address = settings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329';
     const contacts = `Phone: ${

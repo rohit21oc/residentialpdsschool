@@ -258,7 +258,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Dynamic management for Classes 1–12, Sections, Subject syllabi, Weekly Timetables, and CBSE grading.
+                Dynamic management for Classes 1–12, Sections, Subject syllabi, Weekly Timetables, and CBSE pattern grading.
               </p>
             </div>
           </div>
@@ -687,7 +687,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
           {/* Header & Controls */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
             <div>
-              <h3 className="text-base font-bold text-slate-900">CBSE Curriculum & Subject Registry</h3>
+              <h3 className="text-base font-bold text-slate-900">CBSE Pattern Curriculum & Subject Registry</h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Configure subject codes, core vs elective streams, theory/practical breakdown, and class associations.
               </p>
@@ -840,7 +840,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-slate-900">CBSE Continuous Comprehensive Evaluation (CCE)</h3>
+                <h3 className="text-base font-bold text-slate-900">CBSE Pattern Continuous Comprehensive Evaluation (CCE)</h3>
                 <span className="text-[11px] font-bold px-2 py-0.5 bg-blue-100 text-blue-800 rounded-full">
                   9-Point Standard
                 </span>

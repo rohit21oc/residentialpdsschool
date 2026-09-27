@@ -98,7 +98,7 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
         amount: Number(cfg?.examFee ?? 1000),
         selected: true,
         isDefault: true,
-        remarks: 'CBSE assessment, evaluation & question papers',
+        remarks: 'CBSE pattern assessment, evaluation & question papers',
       },
       {
         id: 'head-computer',

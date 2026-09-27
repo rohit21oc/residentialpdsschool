@@ -153,7 +153,7 @@ export const ContactSettingsTab: React.FC<ContactSettingsTabProps> = ({
           </div>
 
           <div className="space-y-1 text-xs">
-            <label className="font-bold text-slate-700">CBSE Affiliation Code</label>
+            <label className="font-bold text-slate-700">Affiliation Code</label>
             <input
               type="text"
               value={affiliationCode}

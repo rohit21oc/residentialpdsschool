@@ -131,7 +131,7 @@ export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
               {schoolName}
             </h2>
             <p className="text-[7.5px] font-bold text-amber-400 tracking-wider uppercase mt-0.5">
-              CBSE Affiliation Code: {affiliationCode}
+              Affiliation Code: {affiliationCode}
             </p>
             <p className="text-[7px] text-slate-300 leading-none truncate mt-0.5">
               {schoolAddress}

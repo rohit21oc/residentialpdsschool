@@ -342,7 +342,7 @@ export const PrintableStudentProfileModal: React.FC<PrintableStudentProfileModal
 
               <div className="mt-6 text-center text-[10px] text-slate-400 border-t border-slate-200 pt-2">
                 This document is a computer-generated Student 360° Profile record printed on {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}.
-                CBSE Affiliation Code: 10030206405 • School Code: PDS-SHR-6405
+                Affiliation Code: 10030206405 • School Code: PDS-SHR-6405
               </div>
             </div>
           </div>

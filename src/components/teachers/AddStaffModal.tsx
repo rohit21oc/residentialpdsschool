@@ -992,7 +992,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
                   type="text"
                   value={totalExperience}
                   onChange={(e) => setTotalExperience(e.target.value)}
-                  placeholder="e.g. 5 Years (3 Years CBSE, 2 Years State)"
+                  placeholder="e.g. 5 Years Teaching Experience (CBSE Pattern)"
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 focus:outline-hidden"
                 />
               </div>
@@ -1078,7 +1078,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
                 type="text"
                 value={certifications}
                 onChange={(e) => setCertifications(e.target.value)}
-                placeholder="e.g. CTET Paper 1 & 2, CBSE Competency Training, NEP 2020 Certified"
+                placeholder="e.g. CTET Paper 1 & 2, Teacher Competency Training, NEP 2020 Certified"
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 focus:outline-hidden"
               />
             </div>

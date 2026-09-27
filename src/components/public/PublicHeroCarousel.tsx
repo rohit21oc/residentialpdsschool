@@ -21,10 +21,10 @@ interface PublicHeroCarouselProps {
 const defaultSlides: PublicHeroSlide[] = [
   {
     id: 'slide-1',
-    badge: 'CBSE Affiliation Code: 10030206405',
+    badge: 'Affiliation Code: 10030206405',
     title: 'LEARN. LEAD. GROW.',
     subtitle:
-      'Residential PDS Public School provides holistic English-medium education, blending rigorous CBSE curriculum, moral values, and state-of-the-art infrastructure in Sheohar, Bihar.',
+      'Residential PDS Public School provides holistic English-medium education, blending rigorous CBSE pattern curriculum, moral values, and state-of-the-art infrastructure in Sheohar, Bihar.',
     imageUrl:
       'https://images.unsplash.com/photo-1580582932707-520aed937b7b?w=1600&auto=format&fit=crop&q=85',
     primaryCtaText: 'ADMISSION ENQUIRY',
@@ -299,7 +299,7 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
                 <div className="text-xl sm:text-2xl font-black text-[#F3D27A] font-heading">
                   Nursery–8th
                 </div>
-                <div className="text-[11px] text-slate-200 font-medium">CBSE Curriculum</div>
+                <div className="text-[11px] text-slate-200 font-medium">CBSE Pattern</div>
               </div>
               <div>
                 <div className="text-xl sm:text-2xl font-black text-white font-heading">1000+</div>

@@ -102,7 +102,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                     {settings.city || 'New Delhi'} - {settings.pincode || '110001'}
                   </p>
                   <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                    Affiliation No: {settings.affiliationNumber || 'CBSE-AFF-2026/89412'} • Ph: {settings.phone || '+91 11 4982 0000'}
+                    Affiliation Code: {settings.affiliationCode || settings.affiliationNumber || '10030206405'} • Ph: {settings.contactNumber || settings.phone || '9507595491'}
                   </p>
                 </div>
               </div>

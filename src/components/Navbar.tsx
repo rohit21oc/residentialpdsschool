@@ -137,14 +137,12 @@ export const Navbar: React.FC<NavbarProps> = ({
               <h1 className="text-xs sm:text-sm md:text-base font-bold text-slate-900 leading-tight truncate">
                 {settings.schoolName}
               </h1>
-              {settings.affiliatedBoard && (
-                <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
-                  {settings.affiliatedBoard}
-                </span>
-              )}
+              <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 shrink-0">
+                {settings.affiliatedBoard || 'BSEB'} • CBSE Pattern
+              </span>
             </div>
             <p className="hidden md:block text-[11px] text-slate-500 font-medium truncate">
-              Affiliation No: {settings.affiliationNumber || '10030206405'} • Centralized Campus ERP
+              Affiliation Code: {settings.affiliationCode || settings.affiliationNumber || '10030206405'} • Centralized Campus ERP
             </p>
           </div>
         </div>
