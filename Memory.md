@@ -8,7 +8,7 @@
 ### 1. Current Project State
 
 * **System Status:** Production Ready & Operational
-* **Institutional Context:** Single-School Campus ERP for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR (CBSE Affiliation Code: 10030206405).
+* **Institutional Context:** Single-School Campus ERP for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR (Affiliation Code: 10030206405 • BSEB Affiliated • CBSE Pattern).
 * **Current Core Frameworks:**
   - Frontend: React 19, TypeScript ~5.8.2, Vite 6, Tailwind CSS v4.
   - Backend: Node.js Express 4 bundled with esbuild into `dist/server.cjs`.

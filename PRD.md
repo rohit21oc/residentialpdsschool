@@ -10,9 +10,9 @@
 * **Product Name:** Residential PDS Public School ERP & Digital Campus
 * **School Name:** RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
 * **Campus Address:** BRC Near Shahpur Road, Sheohar, Bihar - 843329
-* **CBSE Affiliation Code:** 10030206405
+* **Affiliation Code:** 10030206405
 * **School Code:** PDS-7821
-* **Affiliated Board:** Central Board of Secondary Education (CBSE), New Delhi
+* **Affiliated Board:** Bihar School Examination Board (BSEB) • CBSE Pattern of Education
 * **Institutional Email:** residentialpdspublicschool@gmail.com
 * **Primary Telephone:** +91 9507595491, +91 8271676713
 * **Office & Landline Contacts:** +91 9939115492, 06222-796505
@@ -417,7 +417,7 @@ The system provides exactly three distinct login experiences:
 * **Purpose:** Global campus metadata, affiliation numbers, official branding logos, academic year configuration, and admin account management.
 * **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`.
 * **Core Workflows:**
-  1. *Institutional Identity:* School Name, School Code, CBSE Affiliation Number, Board, Address, Official Email, Primary Telephones, Principal Name.
+  1. *Institutional Identity:* School Name, School Code, Affiliation Number / Code, Board, Address, Official Email, Primary Telephones, Principal Name.
   2. *Official Logo Management:* Direct upload of official school crest/logo to Cloudflare R2 (`school/school-logo/{uuid}.png`) with immediate update across the portal navbar, report cards, ID cards, and receipts.
   3. *Admin Accounts Registry:* Create and manage administrative user accounts with specific roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`).
 * **Data Entities:** `SchoolSettings` (`server/models/SchoolSettings.ts`).

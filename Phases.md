@@ -11,7 +11,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **Authentication & RBAC** | ✅ Implemented & Working | High | `UserModel` | Multi-role login, JWT, bcrypt, account lockout, parent student switcher. |
 | **Password Reset (SMTP)** | ✅ Implemented & Working | High | `UserModel`, Gmail SMTP | Port 587 STARTTLS, canonical frontend reset link generation. |
-| **School Settings** | ✅ Implemented & Working | High | `SchoolSettingsModel` | Campus profile, CBSE affiliation code 10030206405, logo in R2. |
+| **School Settings** | ✅ Implemented & Working | High | `SchoolSettingsModel` | Campus profile, Affiliation Code 10030206405 (BSEB • CBSE Pattern), logo in R2. |
 | **Academic Sessions** | ✅ Implemented & Working | High | `SchoolSettingsModel` | Session activation, context switching across portal views. |
 | **Student Admission** | ✅ Implemented & Working | High | `StudentModel`, `UserModel` | Multi-step wizard, photo upload, preview, auto-parent credentials. |
 | **Student Directory** | ✅ Implemented & Working | High | `StudentModel` | Filter by class/section/status, profile view, modal edit. |
@@ -85,7 +85,7 @@
 * **Objective:** Provide master institutional configuration and multi-year academic session context.
 * **Status:** ✅ **COMPLETED & OPERATIONAL**
 * **Tasks:**
-  1. Ensure official school metadata (CBSE affiliation code 10030206405, Sheohar address, contacts) is populated across all report templates.
+  1. Ensure official school metadata (Affiliation Code 10030206405, Sheohar address, contacts) is populated across all report templates.
   2. Maintain academic session activation (`POST /api/academic-sessions/:id/activate`) and event broadcasting (`academic-session-changed`).
   3. Ensure school logo uploads persist to Cloudflare R2 (`school/school-logo/{uuid}.png`) and update portal brand headers.
 * **APIs Involved:**

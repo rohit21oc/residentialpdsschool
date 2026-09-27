@@ -76,7 +76,7 @@ export const PublicQuickActions: React.FC<PublicQuickActionsProps> = ({
     {
       id: 'disclosure',
       title: 'Mandatory Disclosure',
-      desc: 'SARAS & CBSE Affiliation',
+      desc: 'Affiliation & Statutory Compliance',
       icon: ShieldCheck,
       iconBg: 'bg-slate-100 text-slate-800',
       borderHover: 'hover:border-slate-600',

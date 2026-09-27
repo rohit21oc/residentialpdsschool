@@ -61,7 +61,7 @@ const SchoolSettingsSchema = new Schema<SchoolSettingsDoc>(
     schoolCode: { type: String, required: true, trim: true },
     affiliationNumber: { type: String, required: true, trim: true },
     affiliationCode: { type: String, trim: true },
-    affiliatedBoard: { type: String, default: 'CBSE' },
+    affiliatedBoard: { type: String, default: 'BSEB' },
     classesOffered: { type: String },
     headerContacts: [{ type: String }],
     footerContacts: [{ type: String }],

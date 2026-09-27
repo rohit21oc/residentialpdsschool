@@ -368,7 +368,7 @@ export const PrivacyPolicyPage: React.FC<PrivacyPolicyPageProps> = ({
               </p>
               <p className="flex items-center gap-2">
                 <ShieldCheck className="w-3.5 h-3.5 text-indigo-700 shrink-0" />
-                <span>CBSE Affiliation Code: {affiliationCode}</span>
+                <span>Affiliation Code: {affiliationCode}</span>
               </p>
             </div>
           </section>

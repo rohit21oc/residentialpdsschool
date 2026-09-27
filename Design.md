@@ -9,9 +9,9 @@
 
 * **Official Institution Name:** RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
 * **Campus Address:** BRC Near Shahpur Road, Sheohar, Bihar - 843329
-* **CBSE Affiliation Code:** 10030206405
+* **Affiliation Code:** 10030206405
 * **School Code:** PDS-7821
-* **Affiliated Board:** Central Board of Secondary Education (CBSE), New Delhi
+* **Affiliated Board:** Bihar School Examination Board (BSEB) • CBSE Pattern of Education
 * **Institutional Email:** residentialpdspublicschool@gmail.com
 * **Primary Mobile Contacts:** +91 9507595491, +91 8271676713
 * **Office & Landline Contacts:** +91 9939115492, 06222-796505
@@ -120,7 +120,7 @@ Loaded via Google Fonts in `/index.html`:
 
 #### 5.6 Authentication & Login Experience (`src/components/auth/LoginView.tsx`)
 * **Layout:** Centered card over deep institutional gradient (`from-slate-900 via-slate-800 to-indigo-950`) with subtle ambient radial glow accents.
-* **Header Branding:** Official school crest / logo (`w-16 h-16 rounded-xl`), school name in Outfit (`font-heading font-bold text-2xl text-white`), CBSE affiliation tag.
+* **Header Branding:** Official school crest / logo (`w-16 h-16 rounded-xl`), school name in Outfit (`font-heading font-bold text-2xl text-white`), institutional affiliation & CBSE pattern tagline.
 * **Three Consolidated Experiences (Tabs):**
   - **Staff / Admin Tab:** Purple brand accent (`bg-purple-600`), icon `ShieldCheck`. Single common login for all 10 roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`). No role picker.
   - **Student Tab:** Royal Blue brand accent (`bg-blue-600`), icon `GraduationCap`. Inputs: Admission / Registration Number + Date of Birth (`font-mono`).
@@ -192,7 +192,7 @@ Standardized printable documents are configured in `src/index.css` under `@media
 
 2. **Official Fee Payment Receipts (`PrintableReceiptModal.tsx`):**
    - Format: A4 portrait or A5 voucher.
-   - Header: School name, CBSE Affiliation Code 10030206405, campus address, receipt number, date, payment mode, transaction ID.
+   - Header: School name, Affiliation Code 10030206405, campus address, receipt number, date, payment mode, transaction ID.
    - Table: Itemized fee ledger heads (Tuition, Transport, Hostel, Late Fine, Discount).
    - Footer: Total Amount Received in words, outstanding balance, cashier signature, authorized stamp.
 

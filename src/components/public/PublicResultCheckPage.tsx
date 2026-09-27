@@ -349,7 +349,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
                 BRC Near Shahpur Road, Sheohar, Bihar - 843329 • Ward No. 14
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-600 font-medium mt-1">
-                <span>CBSE Affiliation Code: <strong className="text-slate-900">10030206405</strong></span>
+                <span>Affiliation Code: <strong className="text-slate-900">10030206405</strong></span>
                 <span>•</span>
                 <span>School Code: <strong className="text-slate-900">{settings.schoolCode}</strong></span>
                 <span>•</span>

@@ -218,7 +218,7 @@ export const WebsiteDashboardTab: React.FC<WebsiteDashboardTabProps> = ({
               <p className="text-xs text-slate-500">Jump directly into updating specific sections</p>
             </div>
             <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
-              CBSE Code: 10030206405
+              Affiliation Code: 10030206405
             </span>
           </div>
 
