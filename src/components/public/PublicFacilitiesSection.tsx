@@ -119,7 +119,7 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
                     {!isError ? (
                       <img
                         src={imgSrc}
-                        alt={fac.title}
+                        alt={`${fac.title} - RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR`}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         referrerPolicy="no-referrer"
                         onError={() => setImageErrors((prev) => ({ ...prev, [fac.id]: true }))}
@@ -181,7 +181,7 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
               Safe, Caring & Disciplined Hostel for Boys and Girls
             </h3>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Equipped with round-the-clock wardens, supervised evening prep sessions, 100% CCTV perimeter safety, pure RO drinking water, hygienic mess dining, and medical checkups.
+              Equipped with round-the-clock wardens, supervised evening prep sessions, 24×7 CCTV perimeter safety, pure RO drinking water, hygienic mess dining, and medical checkups.
             </p>
           </div>
 
@@ -210,7 +210,7 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
                 {!isModalImgError ? (
                   <img
                     src={modalImgSrc}
-                    alt={activeFacility.title}
+                    alt={`${activeFacility.title} - RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR`}
                     className="w-full h-full object-cover"
                     referrerPolicy="no-referrer"
                     onError={() => setImageErrors((prev) => ({ ...prev, [activeFacility.id]: true }))}

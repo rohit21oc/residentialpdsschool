@@ -210,7 +210,7 @@ export const PublicManagementTeamSection: React.FC<PublicManagementTeamSectionPr
                       {photoSrc ? (
                         <img
                           src={photoSrc}
-                          alt={member.name}
+                          alt={`${member.name} - ${member.role || 'Management Team Member'}, RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR`}
                           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                           referrerPolicy="no-referrer"
                           loading="lazy"

@@ -15,7 +15,16 @@ export interface ParsedRoute {
   fullPath: string;
   queryParams: URLSearchParams;
   type: 'public' | 'auth' | 'portal';
-  view: 'website' | 'login' | 'results' | 'reset-password' | 'portal';
+  view:
+    | 'website'
+    | 'login'
+    | 'results'
+    | 'reset-password'
+    | 'portal'
+    | 'privacy-policy'
+    | 'terms-and-conditions'
+    | 'cookie-policy'
+    | 'refund-policy';
   module: string;
   subTab?: string;
   resetToken?: string | null;
@@ -302,6 +311,55 @@ export function parseCurrentRoute(): ParsedRoute {
       type: 'public',
       view: 'results',
       module: 'results',
+    };
+  }
+
+  // 3b. Trust & Compliance Policy Pages (Public routes)
+  if (normalizedPath === '/privacy-policy') {
+    return {
+      pathname,
+      search,
+      fullPath,
+      queryParams,
+      type: 'public',
+      view: 'privacy-policy',
+      module: 'privacy-policy',
+    };
+  }
+
+  if (normalizedPath === '/terms-and-conditions' || normalizedPath === '/terms') {
+    return {
+      pathname,
+      search,
+      fullPath,
+      queryParams,
+      type: 'public',
+      view: 'terms-and-conditions',
+      module: 'terms-and-conditions',
+    };
+  }
+
+  if (normalizedPath === '/cookie-policy' || normalizedPath === '/cookies') {
+    return {
+      pathname,
+      search,
+      fullPath,
+      queryParams,
+      type: 'public',
+      view: 'cookie-policy',
+      module: 'cookie-policy',
+    };
+  }
+
+  if (normalizedPath === '/refund-policy' || normalizedPath === '/refunds') {
+    return {
+      pathname,
+      search,
+      fullPath,
+      queryParams,
+      type: 'public',
+      view: 'refund-policy',
+      module: 'refund-policy',
     };
   }
 

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AdmissionEnquiry } from '../../types';
 import { api } from '../../services/api';
+import { navigate } from '../../services/routerService';
 
 export const PublicAdmissionSection: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'form' | 'status' | 'criteria'>('form');
@@ -27,6 +28,7 @@ export const PublicAdmissionSection: React.FC = () => {
   const [classApplying, setClassApplying] = useState('Class 1');
   const [currentSchool, setCurrentSchool] = useState('');
   const [message, setMessage] = useState('');
+  const [consentAgreed, setConsentAgreed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submittedEnquiry, setSubmittedEnquiry] = useState<AdmissionEnquiry | null>(null);
@@ -64,6 +66,11 @@ export const PublicAdmissionSection: React.FC = () => {
     const cleanMobile = mobile.replace(/\D/g, '');
     if (cleanMobile.length < 10) {
       setFormError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    if (!consentAgreed) {
+      setFormError('Please acknowledge the Privacy Policy consent before submitting your admission enquiry.');
       return;
     }
 
@@ -262,70 +269,83 @@ export const PublicAdmissionSection: React.FC = () => {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Parent / Guardian Name *
+                      <label htmlFor="admissions-parent-name" className="block text-xs font-bold text-slate-700 mb-1">
+                        Parent / Guardian Full Name <span className="text-rose-600">*</span>
                       </label>
                       <input
+                        id="admissions-parent-name"
+                        name="parentName"
                         type="text"
+                        autoComplete="name"
                         value={parentName}
                         onChange={(e) => setParentName(e.target.value)}
                         placeholder="e.g. Ramesh Kumar"
                         required
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Student Full Name *
+                      <label htmlFor="admissions-student-name" className="block text-xs font-bold text-slate-700 mb-1">
+                        Student Full Name <span className="text-rose-600">*</span>
                       </label>
                       <input
+                        id="admissions-student-name"
+                        name="studentName"
                         type="text"
                         value={studentName}
                         onChange={(e) => setStudentName(e.target.value)}
                         placeholder="e.g. Aarav Kumar"
                         required
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Mobile Phone Number *
+                      <label htmlFor="admissions-mobile" className="block text-xs font-bold text-slate-700 mb-1">
+                        Parent / Guardian Mobile Phone Number <span className="text-rose-600">*</span>
                       </label>
                       <input
+                        id="admissions-mobile"
+                        name="tel"
                         type="tel"
+                        autoComplete="tel"
                         value={mobile}
                         onChange={(e) => setMobile(e.target.value)}
                         placeholder="10-digit number"
                         required
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                      <label htmlFor="admissions-email" className="block text-xs font-bold text-slate-700 mb-1">
                         Email Address (Optional)
                       </label>
                       <input
+                        id="admissions-email"
+                        name="email"
                         type="email"
+                        autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="parent@example.com"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                       />
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Class Applying For *
+                      <label htmlFor="admissions-class-applying" className="block text-xs font-bold text-slate-700 mb-1">
+                        Class Applying For <span className="text-rose-600">*</span>
                       </label>
                       <select
+                        id="admissions-class-applying"
+                        name="classApplying"
                         value={classApplying}
                         onChange={(e) => setClassApplying(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 bg-white"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 bg-white"
                       >
                         {classesList.map((cls) => (
                           <option key={cls} value={cls}>
@@ -337,42 +357,72 @@ export const PublicAdmissionSection: React.FC = () => {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Current School / City (Optional)
+                    <label htmlFor="admissions-current-school" className="block text-xs font-bold text-slate-700 mb-1">
+                      Current / Previous School & City (Optional)
                     </label>
                     <input
+                      id="admissions-current-school"
+                      name="currentSchool"
                       type="text"
                       value={currentSchool}
                       onChange={(e) => setCurrentSchool(e.target.value)}
                       placeholder="e.g. Previous School, Sheohar / Sitamarhi / Patna"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Message / Special Query (Optional)
+                    <label htmlFor="admissions-message" className="block text-xs font-bold text-slate-700 mb-1">
+                      Your Enquiry or Boarding/Hostel Questions (Optional)
                     </label>
                     <textarea
+                      id="admissions-message"
+                      name="message"
                       rows={3}
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
                       placeholder="Mention any queries regarding hostel boarding, transport routes, or fee payment..."
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 resize-none"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600 resize-none"
                     />
+                  </div>
+
+                  {/* Consent & Privacy Notice */}
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <label className="flex items-start gap-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={consentAgreed}
+                        onChange={(e) => setConsentAgreed(e.target.checked)}
+                        required
+                        className="mt-0.5 w-4 h-4 rounded text-blue-900 border-slate-300 focus:ring-blue-600 shrink-0 cursor-pointer"
+                      />
+                      <span className="text-xs text-slate-600 leading-snug">
+                        I understand that the information submitted through this form may be used by RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR to respond to my enquiry or process my request. I have read and agree to the{' '}
+                        <a
+                          href="/privacy-policy"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            navigate('/privacy-policy');
+                          }}
+                          className="font-bold text-blue-900 underline hover:text-blue-700"
+                        >
+                          Privacy Policy
+                        </a>.
+                      </span>
+                    </label>
                   </div>
 
                   <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
                     <p className="text-[11px] text-slate-500">
-                      By submitting, you agree to be contacted by Residential PDS Public School Sheohar.
+                      Admissions Desk contacts: <strong>9507595491 | 8271676713</strong> (Helpline: 06222796505)
                     </p>
 
                     <button
                       type="submit"
                       disabled={isSubmitting}
-                      className="w-full sm:w-auto px-6 py-3 rounded-xl bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-50"
+                      className="w-full sm:w-auto px-6 py-3 rounded-xl bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                     >
-                      {isSubmitting ? 'Registering Enquiry...' : 'Submit Admission Enquiry'}
+                      <span>{isSubmitting ? 'Registering Enquiry...' : 'Submit Admission Enquiry'}</span>
                     </button>
                   </div>
                 </form>
@@ -387,16 +437,18 @@ export const PublicAdmissionSection: React.FC = () => {
             <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm">
               <form onSubmit={handleCheckStatus} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Enter Reference Number or 10-Digit Mobile Number
+                  <label htmlFor="admissions-status-query" className="block text-xs font-bold text-slate-700 mb-1">
+                    Enter Application Reference Number or 10-Digit Mobile Number
                   </label>
                   <div className="flex gap-2">
                     <input
+                      id="admissions-status-query"
+                      name="statusQuery"
                       type="text"
                       value={statusQuery}
                       onChange={(e) => setStatusQuery(e.target.value)}
                       placeholder="e.g. ENQ-6405-1234 or 9507595491"
-                      className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                      className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                     />
                     <button
                       type="submit"
@@ -404,7 +456,7 @@ export const PublicAdmissionSection: React.FC = () => {
                       className="px-5 py-2.5 rounded-xl bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs shadow-xs transition-colors cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                     >
                       <Search className="w-3.5 h-3.5" />
-                      <span>{isCheckingStatus ? 'Checking...' : 'Check Status'}</span>
+                      <span>{isCheckingStatus ? 'Checking...' : 'Track Application Status'}</span>
                     </button>
                   </div>
                 </div>

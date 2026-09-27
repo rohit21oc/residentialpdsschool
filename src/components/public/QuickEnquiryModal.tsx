@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { X, Sparkles, CheckCircle2, AlertCircle, Copy, Phone } from 'lucide-react';
+import { X, Sparkles, CheckCircle2, AlertCircle, Copy, Phone, ShieldCheck } from 'lucide-react';
 import { api } from '../../services/api';
 import { AdmissionEnquiry } from '../../types';
+import { navigate } from '../../services/routerService';
 
 interface QuickEnquiryModalProps {
   isOpen: boolean;
@@ -15,6 +16,7 @@ export const QuickEnquiryModal: React.FC<QuickEnquiryModalProps> = ({ isOpen, on
   const [email, setEmail] = useState('');
   const [classApplying, setClassApplying] = useState('Class 1');
   const [message, setMessage] = useState('');
+  const [consentAgreed, setConsentAgreed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [enquiryResult, setEnquiryResult] = useState<AdmissionEnquiry | null>(null);
@@ -48,6 +50,11 @@ export const QuickEnquiryModal: React.FC<QuickEnquiryModalProps> = ({ isOpen, on
     const cleanMobile = mobile.replace(/\D/g, '');
     if (cleanMobile.length < 10) {
       setFormError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+
+    if (!consentAgreed) {
+      setFormError('Please accept the Privacy Policy acknowledgement before submitting your enquiry.');
       return;
     }
 
@@ -158,48 +165,66 @@ export const QuickEnquiryModal: React.FC<QuickEnquiryModalProps> = ({ isOpen, on
             )}
 
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Parent / Guardian Name *</label>
+              <label htmlFor="quick-parent-name" className="block font-bold text-slate-700 mb-1">
+                Parent / Guardian Full Name <span className="text-rose-600">*</span>
+              </label>
               <input
+                id="quick-parent-name"
+                name="parentName"
                 type="text"
+                autoComplete="name"
                 required
                 value={parentName}
                 onChange={(e) => setParentName(e.target.value)}
                 placeholder="e.g. Rajesh Kumar"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30"
               />
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Student Full Name *</label>
+              <label htmlFor="quick-student-name" className="block font-bold text-slate-700 mb-1">
+                Student Full Name <span className="text-rose-600">*</span>
+              </label>
               <input
+                id="quick-student-name"
+                name="studentName"
                 type="text"
                 required
                 value={studentName}
                 onChange={(e) => setStudentName(e.target.value)}
                 placeholder="e.g. Aryan Kumar"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Mobile Number *</label>
+                <label htmlFor="quick-parent-mobile" className="block font-bold text-slate-700 mb-1">
+                  Mobile Number <span className="text-rose-600">*</span>
+                </label>
                 <input
+                  id="quick-parent-mobile"
+                  name="tel"
                   type="tel"
+                  autoComplete="tel"
                   required
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
-                  placeholder="10 digits"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+                  placeholder="10-digit number"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Class Applying For *</label>
+                <label htmlFor="quick-class-applying" className="block font-bold text-slate-700 mb-1">
+                  Class Applying For <span className="text-rose-600">*</span>
+                </label>
                 <select
+                  id="quick-class-applying"
+                  name="classApplying"
                   value={classApplying}
                   onChange={(e) => setClassApplying(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 bg-white"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30 bg-white"
                 >
                   {classesList.map((cls) => (
                     <option key={cls} value={cls}>
@@ -211,34 +236,70 @@ export const QuickEnquiryModal: React.FC<QuickEnquiryModalProps> = ({ isOpen, on
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Email Address (Optional)</label>
+              <label htmlFor="quick-parent-email" className="block font-bold text-slate-700 mb-1">
+                Email Address (Optional)
+              </label>
               <input
+                id="quick-parent-email"
+                name="email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="parent@example.com"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30"
               />
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Queries / Boarding Needs (Optional)</label>
+              <label htmlFor="quick-enquiry-message" className="block font-bold text-slate-700 mb-1">
+                Your Enquiry or Boarding Needs (Optional)
+              </label>
               <textarea
+                id="quick-enquiry-message"
+                name="message"
                 rows={2}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="State any specific questions about hostel, transport, or syllabus..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 resize-none"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30 resize-none"
               />
+            </div>
+
+            {/* Consent & Privacy Notice */}
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={consentAgreed}
+                  onChange={(e) => setConsentAgreed(e.target.checked)}
+                  required
+                  className="mt-0.5 w-4 h-4 rounded text-blue-900 border-slate-300 focus:ring-blue-600 shrink-0 cursor-pointer"
+                />
+                <span className="text-[11px] text-slate-600 leading-snug">
+                  I understand that the information submitted through this form may be used by RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR to respond to my enquiry or process my request. I have read and agree to the{' '}
+                  <a
+                    href="/privacy-policy"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      onClose();
+                      navigate('/privacy-policy');
+                    }}
+                    className="font-bold text-blue-900 underline hover:text-blue-700"
+                  >
+                    Privacy Policy
+                  </a>.
+                </span>
+              </label>
             </div>
 
             <div className="pt-2">
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-2.5 rounded-xl bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50"
+                className="w-full py-2.5 rounded-xl bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
               >
-                {isSubmitting ? 'Registering Enquiry...' : 'Submit Admission Enquiry'}
+                <span>{isSubmitting ? 'Registering Enquiry...' : 'Submit Admission Enquiry'}</span>
               </button>
             </div>
           </form>

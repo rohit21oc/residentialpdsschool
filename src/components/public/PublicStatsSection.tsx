@@ -12,9 +12,9 @@ export const PublicStatsSection: React.FC = () => {
   const stats = [
     {
       id: 'stat-1',
-      number: '100%',
-      label: 'Board Examination Benchmark',
-      sub: 'Consistent academic distinction',
+      number: 'Nursery–8th',
+      label: 'Classes & Academic Wings',
+      sub: 'Comprehensive co-educational schooling',
       icon: Award,
       color: 'text-amber-400',
     },
@@ -52,7 +52,7 @@ export const PublicStatsSection: React.FC = () => {
     },
     {
       id: 'stat-6',
-      number: '100%',
+      number: '24×7',
       label: 'GPS & CCTV Safety Coverage',
       sub: 'Secure transport & campus monitoring',
       icon: Bus,

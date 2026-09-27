@@ -91,7 +91,7 @@ export const PublicManagementProfileModal: React.FC<PublicManagementProfileModal
                 {photoSrc ? (
                   <img
                     src={photoSrc}
-                    alt={member.name}
+                    alt={`${member.name} - ${member.role || 'Management Team Member'}, RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR`}
                     className="w-full h-full object-cover"
                     referrerPolicy="no-referrer"
                   />

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { SchoolSettings } from '../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
+import { navigate } from '../../services/routerService';
 
 interface PublicFooterProps {
   settings: SchoolSettings;
@@ -256,6 +257,44 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
                   <span>Mandatory Public Disclosure</span>
                 </button>
               </li>
+              <li className="pt-2 border-t border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={() => navigate('/privacy-policy')}
+                  className="text-slate-400 hover:text-amber-400 transition-colors cursor-pointer flex items-center gap-1"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Privacy Policy</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate('/terms-and-conditions')}
+                  className="text-slate-400 hover:text-amber-400 transition-colors cursor-pointer flex items-center gap-1"
+                >
+                  <FileText className="w-3.5 h-3.5 text-blue-400" />
+                  <span>Terms & Conditions</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate('/cookie-policy')}
+                  className="text-slate-400 hover:text-amber-400 transition-colors cursor-pointer"
+                >
+                  Cookie Policy
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => navigate('/refund-policy')}
+                  className="text-slate-400 hover:text-amber-400 transition-colors cursor-pointer"
+                >
+                  Refund & Fee Cancellation Policy
+                </button>
+              </li>
             </ul>
           </div>
 
@@ -293,16 +332,48 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
 
       {/* Bottom Bar */}
       <div className="border-t border-slate-900 bg-slate-950/80 py-4 px-4 sm:px-6 text-[11px]">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
-          <p className="text-slate-500 text-center sm:text-left">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3">
+          <p className="text-slate-500 text-center md:text-left">
             &copy; {new Date().getFullYear()} RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR. All rights reserved. Affiliation Code: 10030206405.
           </p>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-slate-400">
+            <button
+              type="button"
+              onClick={() => navigate('/privacy-policy')}
+              className="hover:text-white transition-colors cursor-pointer"
+            >
+              Privacy Policy
+            </button>
+            <span className="text-slate-800">|</span>
+            <button
+              type="button"
+              onClick={() => navigate('/terms-and-conditions')}
+              className="hover:text-white transition-colors cursor-pointer"
+            >
+              Terms & Conditions
+            </button>
+            <span className="text-slate-800">|</span>
+            <button
+              type="button"
+              onClick={() => navigate('/cookie-policy')}
+              className="hover:text-white transition-colors cursor-pointer"
+            >
+              Cookie Policy
+            </button>
+            <span className="text-slate-800">|</span>
+            <button
+              type="button"
+              onClick={() => navigate('/refund-policy')}
+              className="hover:text-white transition-colors cursor-pointer"
+            >
+              Refund Policy
+            </button>
+            <span className="text-slate-800">|</span>
             <button
               type="button"
               onClick={onOpenMandatoryDisclosure}
-              className="text-slate-400 hover:text-white transition-colors cursor-pointer"
+              className="hover:text-white transition-colors cursor-pointer"
             >
               Mandatory Disclosure
             </button>

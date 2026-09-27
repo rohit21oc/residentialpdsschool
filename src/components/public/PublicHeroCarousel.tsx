@@ -192,7 +192,7 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
               {!hasError && imageSrc ? (
                 <img
                   src={imageSrc}
-                  alt={slide.title}
+                  alt={`${slide.title} - RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR`}
                   className="w-full h-full object-cover object-center select-none"
                   loading="eager"
                   decoding="async"
@@ -297,9 +297,9 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
             <div className="pt-6 sm:pt-8 grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 border-t border-white/15">
               <div>
                 <div className="text-xl sm:text-2xl font-black text-[#F3D27A] font-heading">
-                  100%
+                  Nursery–8th
                 </div>
-                <div className="text-[11px] text-slate-200 font-medium">CBSE Pass Benchmark</div>
+                <div className="text-[11px] text-slate-200 font-medium">CBSE Curriculum</div>
               </div>
               <div>
                 <div className="text-xl sm:text-2xl font-black text-white font-heading">1000+</div>
