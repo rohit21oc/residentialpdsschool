@@ -562,8 +562,8 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {feePayments.map((fp) => (
-                        <tr key={fp.id} className="hover:bg-slate-50">
+                      {feePayments.map((fp, idx) => (
+                        <tr key={`${fp.id}-${idx}`} className="hover:bg-slate-50">
                           <td className="p-2.5 font-mono font-bold text-blue-900">{fp.receiptNumber}</td>
                           <td className="p-2.5 text-slate-700">{fp.paymentDate}</td>
                           <td className="p-2.5 text-slate-700">{fp.feeType}</td>
@@ -603,8 +603,8 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {examMarks.length > 0 ? (
-                      examMarks.map((m) => (
-                        <tr key={m.id} className="hover:bg-slate-50">
+                      examMarks.map((m, idx) => (
+                        <tr key={`${m.id}-${idx}`} className="hover:bg-slate-50">
                           <td className="p-2.5 font-semibold text-slate-900">{m.subjectName}</td>
                           <td className="p-2.5 text-slate-600">{m.maxMarks}</td>
                           <td className="p-2.5 font-bold text-slate-900">{m.marksObtained}</td>

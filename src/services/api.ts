@@ -176,6 +176,24 @@ class SchoolApiService {
         if (!this.cache.staffPayroll || !Array.isArray(this.cache.staffPayroll)) {
           this.cache.staffPayroll = [];
         }
+        if (this.cache.feeLedgers && Array.isArray(this.cache.feeLedgers)) {
+          const seen = new Set<string>();
+          this.cache.feeLedgers = this.cache.feeLedgers.filter((l) => {
+            if (!l || !l.id) return false;
+            if (seen.has(l.id)) return false;
+            seen.add(l.id);
+            return true;
+          });
+        }
+        if (this.cache.feePayments && Array.isArray(this.cache.feePayments)) {
+          const seen = new Set<string>();
+          this.cache.feePayments = this.cache.feePayments.filter((p) => {
+            if (!p || !p.id) return false;
+            if (seen.has(p.id)) return false;
+            seen.add(p.id);
+            return true;
+          });
+        }
         if (!this.cache.timetablePeriods || !Array.isArray(this.cache.timetablePeriods) || this.cache.timetablePeriods.length === 0) {
           this.cache.timetablePeriods = [
             { periodNumber: 1, name: 'Period 1', startTime: '08:00 AM', endTime: '08:45 AM' },
@@ -5514,21 +5532,43 @@ class SchoolApiService {
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
-          this.cache.feeLedgers = data;
+          if (!filters || Object.keys(filters).length === 0) {
+            const seen = new Set<string>();
+            this.cache.feeLedgers = data.filter((l) => {
+              if (!l || !l.id) return false;
+              if (seen.has(l.id)) return false;
+              seen.add(l.id);
+              return true;
+            });
+          } else {
+            const existing = this.cache.feeLedgers || [];
+            const updatedMap = new Map<string, FeeLedgerEntry>();
+            existing.forEach((l) => { if (l && l.id) updatedMap.set(l.id, l); });
+            data.forEach((l) => { if (l && l.id) updatedMap.set(l.id, l); });
+            this.cache.feeLedgers = Array.from(updatedMap.values());
+          }
           this.persist();
         }
       }
     } catch (e) {
       console.warn('Failed to fetch fee ledgers from server:', e);
     }
-    return this.cache.feeLedgers || [];
+    return this.getFeeLedgersSync(filters?.studentId);
   }
 
   public getFeeLedgersSync(studentId?: string): FeeLedgerEntry[] {
-    if (studentId) {
-      return (this.cache.feeLedgers || []).filter((l) => l.studentId === studentId);
+    const all = this.cache.feeLedgers || [];
+    const seen = new Set<string>();
+    const unique: FeeLedgerEntry[] = [];
+    for (const l of all) {
+      if (l && l.id && !seen.has(l.id)) {
+        seen.add(l.id);
+        if (!studentId || l.studentId === studentId) {
+          unique.push(l);
+        }
+      }
     }
-    return this.cache.feeLedgers || [];
+    return unique;
   }
 
   public async generateMonthlyFees(payload: {

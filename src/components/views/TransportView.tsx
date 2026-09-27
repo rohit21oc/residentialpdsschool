@@ -60,7 +60,7 @@ export const TransportView: React.FC = () => {
         </div>
       </div>
 
-      {activeTab === 'ROUTES' && (
+      {activeTab === 'ROUTES' ? (
         routes.length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500 space-y-2">
             <Bus className="w-10 h-10 text-slate-300 mx-auto" />
@@ -157,9 +157,9 @@ export const TransportView: React.FC = () => {
             </div>
           </div>
         )
-      )}
+      ) : null}
 
-      {activeTab === 'FLEET' && (
+      {activeTab === 'FLEET' ? (
         vehicles.length === 0 ? (
           <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500 space-y-2">
             <Bus className="w-10 h-10 text-slate-300 mx-auto" />
@@ -168,53 +168,54 @@ export const TransportView: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {vehicles.map((v) => (
-            <div
-              key={v.id}
-              className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3"
-            >
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">{v.model || `School ${v.vehicleType}`}</h3>
-                  <span className="font-mono text-xs font-bold text-blue-900 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 inline-block mt-1">
-                    {v.registrationNumber}
+            {vehicles.map((v) => (
+              <div
+                key={v.id}
+                className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3"
+              >
+                <div className="flex items-start justify-between">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">{v.model || `School ${v.vehicleType}`}</h3>
+                    <span className="font-mono text-xs font-bold text-blue-900 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 inline-block mt-1">
+                      {v.registrationNumber}
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                    {v.status}
                   </span>
                 </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                  {v.status}
-                </span>
-              </div>
 
-              <div className="grid grid-cols-2 gap-2 text-xs border-t border-slate-100 pt-3">
-                <div>
-                  <span className="text-slate-400 block text-[11px]">Driver Name</span>
-                  <span className="font-bold text-slate-800">{v.driverName}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[11px]">Driver Contact</span>
-                  <span className="font-semibold text-slate-800">{v.driverPhone}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[11px]">Capacity</span>
-                  <span className="font-semibold text-slate-800">{v.capacity} Passenger Seats</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[11px]">GPS Device</span>
-                  <span className="font-semibold text-emerald-700">Installed & Transmitting</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[11px]">Fitness Cert Expiry</span>
-                  <span className="font-semibold text-slate-800">{v.fitnessExpiry}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[11px]">Insurance Policy Expiry</span>
-                  <span className="font-semibold text-slate-800">{v.insuranceExpiry}</span>
+                <div className="grid grid-cols-2 gap-2 text-xs border-t border-slate-100 pt-3">
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Driver Name</span>
+                    <span className="font-bold text-slate-800">{v.driverName}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Driver Contact</span>
+                    <span className="font-semibold text-slate-800">{v.driverPhone}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Capacity</span>
+                    <span className="font-semibold text-slate-800">{v.capacity} Passenger Seats</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">GPS Device</span>
+                    <span className="font-semibold text-emerald-700">Installed & Transmitting</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Fitness Cert Expiry</span>
+                    <span className="font-semibold text-slate-800">{v.fitnessExpiry}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[11px]">Insurance Policy Expiry</span>
+                    <span className="font-semibold text-slate-800">{v.insuranceExpiry}</span>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+            ))}
+          </div>
+        )
+      ) : null}
+  </div>
+);
 };

@@ -20,8 +20,16 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
   initialSelectedLedger,
   onPaymentSuccess,
 }) => {
-  // Available unpaid/partial ledgers
-  const pendingLedgers = ledgers.filter((l) => (l.pendingAmount ?? 0) > 0);
+  // Available unpaid/partial ledgers (strictly deduplicated)
+  const pendingLedgers = React.useMemo(() => {
+    const seen = new Set<string>();
+    return ledgers.filter((l) => {
+      if (!l || !l.id || (l.pendingAmount ?? 0) <= 0) return false;
+      if (seen.has(l.id)) return false;
+      seen.add(l.id);
+      return true;
+    });
+  }, [ledgers]);
 
   const [selectedLedgerId, setSelectedLedgerId] = useState<string>(() => {
     if (initialSelectedLedger && (initialSelectedLedger.pendingAmount ?? 0) > 0) {
@@ -178,8 +186,8 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
                 required
               >
-                {pendingLedgers.map((l) => (
-                  <option key={l.id} value={l.id}>
+                {pendingLedgers.map((l, idx) => (
+                  <option key={`${l.id}-${idx}`} value={l.id}>
                     {l.feeMonth || l.feeType} — Due: ₹{(l.pendingAmount || 0).toLocaleString('en-IN')} (Total: ₹
                     {(l.total || l.amount || 0).toLocaleString('en-IN')})
                   </option>

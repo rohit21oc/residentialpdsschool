@@ -7225,7 +7225,15 @@ async function startServer() {
       }
     }
 
-    const normalized = filtered.map((l) => ({
+    const seen = new Set<string>();
+    const deduplicated = filtered.filter((l) => {
+      if (!l || !l.id) return false;
+      if (seen.has(l.id)) return false;
+      seen.add(l.id);
+      return true;
+    });
+
+    const normalized = deduplicated.map((l) => ({
       ...l,
       totalAmount: l.totalAmount ?? l.total ?? l.amount ?? 0,
       paidAmount: l.paidAmount ?? 0,
@@ -7240,7 +7248,14 @@ async function startServer() {
   app.get('/api/fee-ledgers/student/:studentId', (req: Request, res: Response) => {
     const { studentId } = req.params;
     const ledgers = feeLedgers.filter((l) => l.studentId === studentId);
-    const normalized = ledgers.map((l) => ({
+    const seen = new Set<string>();
+    const deduplicated = ledgers.filter((l) => {
+      if (!l || !l.id) return false;
+      if (seen.has(l.id)) return false;
+      seen.add(l.id);
+      return true;
+    });
+    const normalized = deduplicated.map((l) => ({
       ...l,
       totalAmount: l.totalAmount ?? l.total ?? l.amount ?? 0,
       paidAmount: l.paidAmount ?? 0,

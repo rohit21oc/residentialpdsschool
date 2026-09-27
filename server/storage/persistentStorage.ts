@@ -249,7 +249,7 @@ class PersistentStorageManager {
 
   public async loadStudents(): Promise<Student[]> {
     const docs = await StudentModel.find().lean();
-    return docs.map((d) => this.cleanDoc<Student>(d));
+    return this.deduplicateById(docs.map((d) => this.cleanDoc<Student>(d)));
   }
 
   public async saveStudents(students: Student[]): Promise<void> {
@@ -658,7 +658,7 @@ class PersistentStorageManager {
 
   public async loadFeeStructures(): Promise<FeeStructure[]> {
     const docs = await FeeStructureModel.find().lean();
-    return docs.map((d) => this.cleanDoc<FeeStructure>(d));
+    return this.deduplicateById(docs.map((d) => this.cleanDoc<FeeStructure>(d)));
   }
 
   public async saveFeeStructures(structures: FeeStructure[]): Promise<void> {
@@ -684,7 +684,7 @@ class PersistentStorageManager {
 
   public async loadFeePayments(): Promise<FeePayment[]> {
     const docs = await FeePaymentModel.find().lean();
-    return docs.map((d) => this.cleanDoc<FeePayment>(d));
+    return this.deduplicateById(docs.map((d) => this.cleanDoc<FeePayment>(d)));
   }
 
   public async saveFeePayments(payments: FeePayment[]): Promise<void> {
@@ -710,7 +710,7 @@ class PersistentStorageManager {
 
   public async loadFeeConfigurations(): Promise<ClassFeeConfiguration[]> {
     const docs = await ClassFeeConfigModel.find().lean();
-    return docs.map((d) => this.cleanDoc<ClassFeeConfiguration>(d));
+    return this.deduplicateById(docs.map((d) => this.cleanDoc<ClassFeeConfiguration>(d)));
   }
 
   public async saveFeeConfigurations(configs: ClassFeeConfiguration[]): Promise<void> {
@@ -736,7 +736,7 @@ class PersistentStorageManager {
 
   public async loadTransportSlabs(): Promise<TransportSlab[]> {
     const docs = await TransportSlabModel.find().lean();
-    return docs.map((d) => this.cleanDoc<TransportSlab>(d));
+    return this.deduplicateById(docs.map((d) => this.cleanDoc<TransportSlab>(d)));
   }
 
   public async saveTransportSlabs(slabs: TransportSlab[]): Promise<void> {
@@ -762,7 +762,7 @@ class PersistentStorageManager {
 
   public async loadFeeLedgers(): Promise<FeeLedgerEntry[]> {
     const docs = await FeeLedgerModel.find().lean();
-    return docs.map((d) => this.cleanDoc<FeeLedgerEntry>(d));
+    return this.deduplicateById(docs.map((d) => this.cleanDoc<FeeLedgerEntry>(d)));
   }
 
   public async saveFeeLedgers(ledgers: FeeLedgerEntry[]): Promise<void> {

@@ -181,7 +181,12 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({
 
   // Filtered ledgers
   const filteredLedgers = useMemo(() => {
+    const seen = new Set<string>();
     return ledgers.filter((l) => {
+      if (!l || !l.id) return false;
+      if (seen.has(l.id)) return false;
+      seen.add(l.id);
+
       if (statusFilter !== 'ALL' && l.status !== statusFilter) return false;
       if (classFilter !== 'ALL' && l.className !== classFilter) return false;
       if (monthFilter !== 'ALL' && (l.monthYear || l.feeMonth) !== monthFilter) return false;
@@ -357,8 +362,8 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredLedgers.length > 0 ? (
-                filteredLedgers.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50 transition-colors">
+                filteredLedgers.map((item, idx) => (
+                  <tr key={`${item.id}-${idx}`} className="hover:bg-slate-50 transition-colors">
                     <td className="p-3 font-mono font-bold text-blue-900">{item.invoiceNumber || item.receiptNumber || item.id}</td>
                     <td className="p-3">
                       {onSelectStudent ? (

@@ -166,7 +166,11 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
   // Filtered Ledgers
   const filteredLedgers = useMemo(() => {
     const todayStr = new Date().toISOString().substring(0, 10);
+    const seen = new Set<string>();
     return ledgers.filter((l) => {
+      if (!l || !l.id) return false;
+      if (seen.has(l.id)) return false;
+      seen.add(l.id);
       const pending = Number(
         l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))
       );
@@ -648,7 +652,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredLedgers.map((ledger) => {
+                filteredLedgers.map((ledger, idx) => {
                   const total = Number(ledger.total ?? ledger.amount ?? 0);
                   const paid = Number(ledger.paidAmount ?? 0);
                   const balance = Number(
@@ -664,7 +668,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
 
                   return (
                     <tr
-                      key={ledger.id}
+                      key={`${ledger.id}-${idx}`}
                       className="hover:bg-slate-50/70 transition-colors group cursor-pointer"
                       onClick={() => setSelectedLedgerForInvoiceModal(ledger)}
                     >
@@ -820,8 +824,8 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                   </td>
                 </tr>
               ) : (
-                payments.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
+                payments.map((p, idx) => (
+                  <tr key={`${p.id}-${idx}`} className="hover:bg-slate-50/70 transition-colors">
                     <td className="p-3.5 font-mono font-bold text-emerald-900">
                       {p.receiptNumber}
                     </td>

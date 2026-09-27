@@ -268,8 +268,8 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {relatedPayments.map((p) => (
-                      <tr key={p.id}>
+                    {relatedPayments.map((p, idx) => (
+                      <tr key={`${p.id}-${idx}`}>
                         <td className="p-2.5 font-mono font-bold text-emerald-800">{p.receiptNumber}</td>
                         <td className="p-2.5 text-slate-600">{p.paymentDate}</td>
                         <td className="p-2.5">
