@@ -230,7 +230,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Configure central school metadata, BSEB affiliation, CBSE pattern of education, principal credentials, and operating hours.
+            Configure central school metadata, CBSE affiliation, principal credentials, and operating hours.
           </p>
         </div>
 

@@ -39,7 +39,7 @@ export const ContactSettingsTab: React.FC<ContactSettingsTabProps> = ({
     content.contactInfo?.email || settings.email || 'info@pdspublicschool.com'
   );
   const [affiliationCode, setAffiliationCode] = useState(
-    settings.affiliationCode || settings.affiliationNumber || '10030206405'
+    settings.cbseAffiliationNumber || '10030206405'
   );
   const [visitingHours, setVisitingHours] = useState(
     content.contactInfo?.visitingHours || 'Monday - Saturday: 8:00 AM - 04:00 PM'
@@ -70,8 +70,7 @@ export const ContactSettingsTab: React.FC<ContactSettingsTabProps> = ({
         address,
         phone: primaryPhone,
         email,
-        affiliationCode,
-        affiliationNumber: affiliationCode,
+        cbseAffiliationNumber: affiliationCode,
       });
 
       // 2. Update website content contactInfo
@@ -139,7 +138,7 @@ export const ContactSettingsTab: React.FC<ContactSettingsTabProps> = ({
         <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
           <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
             <Building className="w-4 h-4 text-slate-700" />
-            <h4 className="text-sm font-black text-slate-900">Campus Location & Affiliation Code</h4>
+            <h4 className="text-sm font-black text-slate-900">Campus Location & CBSE Code</h4>
           </div>
 
           <div className="space-y-1 text-xs">
@@ -154,7 +153,7 @@ export const ContactSettingsTab: React.FC<ContactSettingsTabProps> = ({
           </div>
 
           <div className="space-y-1 text-xs">
-            <label className="font-bold text-slate-700">Affiliation Code</label>
+            <label className="font-bold text-slate-700">CBSE Affiliation Code</label>
             <input
               type="text"
               value={affiliationCode}

@@ -18,61 +18,6 @@ interface PublicHeroCarouselProps {
   onExploreFacilities: () => void;
 }
 
-const defaultSlides: PublicHeroSlide[] = [
-  {
-    id: 'slide-1',
-    badge: 'Affiliation Code: 10030206405',
-    title: 'LEARN. LEAD. GROW.',
-    subtitle:
-      'Residential PDS Public School provides holistic English-medium education, blending rigorous CBSE pattern curriculum, moral values, and state-of-the-art infrastructure in Sheohar, Bihar.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1580582932707-520aed937b7b?w=1600&auto=format&fit=crop&q=85',
-    primaryCtaText: 'ADMISSION ENQUIRY',
-    primaryCtaAction: 'enquiry',
-    secondaryCtaText: 'EXPLORE SCHOOL',
-    secondaryCtaAction: 'facilities',
-  },
-  {
-    id: 'slide-2',
-    badge: 'Modern Laboratories & Smart Classrooms',
-    title: 'INSPIRING SCIENTIFIC TEMPER & DIGITAL SKILLS',
-    subtitle:
-      'Fully equipped Physics, Chemistry, Biology, and Computer Science laboratories designed to nurture inquisitive intellect and real-world problem-solving.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1562774053-701939374585?w=1600&auto=format&fit=crop&q=85',
-    primaryCtaText: 'ADMISSION ENQUIRY',
-    primaryCtaAction: 'enquiry',
-    secondaryCtaText: 'EXPLORE SCHOOL',
-    secondaryCtaAction: 'facilities',
-  },
-  {
-    id: 'slide-3',
-    badge: '24x7 Safe & Caring Residential Campus',
-    title: 'WHOLESOME LIVING & HOMELIKE DISCIPLINE',
-    subtitle:
-      'Dedicated residential boarding with hygienic dining, round-the-clock pastoral mentorship, supervised evening study hours, and complete security.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1555854877-bab0e564b8d5?w=1600&auto=format&fit=crop&q=85',
-    primaryCtaText: 'ADMISSION ENQUIRY',
-    primaryCtaAction: 'enquiry',
-    secondaryCtaText: 'CHECK RESULTS',
-    secondaryCtaAction: 'results',
-  },
-  {
-    id: 'slide-4',
-    badge: 'Sports, Athletics & Character Building',
-    title: 'NURTURING RESILIENT CHAMPIONS ON & OFF THE FIELD',
-    subtitle:
-      'Expansive sports playground with coaching for athletics, football, cricket, badminton, and yoga, instilling discipline, endurance, and sportsmanship.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1461896836934-ffe607ba8211?w=1600&auto=format&fit=crop&q=85',
-    primaryCtaText: 'ADMISSION ENQUIRY',
-    primaryCtaAction: 'enquiry',
-    secondaryCtaText: 'EXPLORE SCHOOL',
-    secondaryCtaAction: 'facilities',
-  },
-];
-
 export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
   slides: propSlides,
   onOpenEnquiry,
@@ -80,7 +25,7 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
   onGoToLogin,
   onExploreFacilities,
 }) => {
-  const slides = propSlides && propSlides.length > 0 ? propSlides : defaultSlides;
+  const slides = propSlides || [];
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
@@ -105,13 +50,15 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
   }, [slides]);
 
   // Safe index validation
-  const safeIndex = currentIndex >= 0 && currentIndex < slides.length ? currentIndex : 0;
+  const safeIndex = slides.length > 0 && currentIndex >= 0 && currentIndex < slides.length ? currentIndex : 0;
 
   const nextSlide = () => {
+    if (slides.length <= 1) return;
     setCurrentIndex((prev) => (prev + 1) % slides.length);
   };
 
   const prevSlide = () => {
+    if (slides.length <= 1) return;
     setCurrentIndex((prev) => (prev - 1 + slides.length) % slides.length);
   };
 
@@ -159,7 +106,58 @@ export const PublicHeroCarousel: React.FC<PublicHeroCarouselProps> = ({
     else if (action === 'facilities') onExploreFacilities();
   };
 
-  const currentSlide = slides[safeIndex] || defaultSlides[0];
+  if (slides.length === 0) {
+    return (
+      <section
+        className="relative overflow-hidden bg-[#051437] text-white w-full select-none"
+        aria-label="Institutional Showcase"
+      >
+        <div className="relative min-h-[480px] sm:min-h-[520px] md:min-h-[560px] flex items-center justify-center">
+          <div className="absolute inset-0 bg-gradient-to-br from-[#051437] via-[#0B1F4B] to-[#123B8C] opacity-95" />
+          <div className="relative z-20 max-w-4xl mx-auto px-4 sm:px-6 py-16 text-center space-y-6">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-[#D9A441]/40 text-[#F3D27A] text-xs font-bold tracking-wide backdrop-blur-xs">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Affiliation Code: 10030206405 | Sheohar, Bihar</span>
+            </div>
+            <h1 className="text-3xl sm:text-5xl md:text-6xl font-black text-white tracking-tight leading-tight uppercase font-heading">
+              Residential PDS Public School
+            </h1>
+            <p className="text-sm sm:text-base md:text-lg text-slate-200 max-w-2xl mx-auto leading-relaxed">
+              Holistic English-medium schooling blending rigorous academic curriculum, moral integrity, modern laboratories, and complete residential boarding in Sheohar, Bihar.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
+              <button
+                type="button"
+                onClick={onOpenEnquiry}
+                className="px-6 py-3 rounded-xl bg-[#123B8C] hover:bg-[#1D5FD1] text-white text-xs sm:text-sm font-bold uppercase tracking-wider transition-all shadow-lg shadow-blue-900/50 hover:scale-105 cursor-pointer flex items-center gap-2"
+              >
+                <span>ADMISSION ENQUIRY</span>
+                <GraduationCap className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onExploreFacilities}
+                className="px-6 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs sm:text-sm font-bold uppercase tracking-wider transition-all backdrop-blur-xs cursor-pointer flex items-center gap-2"
+              >
+                <span>EXPLORE CAMPUS</span>
+                <Building className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onGoToResults}
+                className="px-6 py-3 rounded-xl bg-[#D9A441] hover:bg-[#E5B555] text-slate-950 text-xs sm:text-sm font-bold uppercase tracking-wider transition-all shadow-md hover:scale-105 cursor-pointer flex items-center gap-2"
+              >
+                <span>CHECK RESULTS</span>
+                <Award className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const currentSlide = slides[safeIndex];
 
   return (
     <section

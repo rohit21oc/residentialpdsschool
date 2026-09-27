@@ -959,7 +959,7 @@ export const LeadershipManagementTab: React.FC<LeadershipManagementTabProps> = (
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. 18+ Years in Senior School Administration (CBSE Pattern)"
+                      placeholder="e.g. 18+ Years in Senior CBSE School Administration"
                       value={experience}
                       onChange={(e) => setExperience(e.target.value)}
                       className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 focus:border-blue-500 focus:outline-hidden"

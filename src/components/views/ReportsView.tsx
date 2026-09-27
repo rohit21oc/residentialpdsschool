@@ -211,7 +211,7 @@ export const ReportsView: React.FC = () => {
           <div className="flex items-center justify-between pb-3 border-b border-slate-200">
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                Mandatory 75% Attendance Compliance (CBSE Pattern)
+                CBSE Mandatory 75% Attendance Compliance
               </h3>
               <p className="text-xs text-slate-500">
                 Students flagged below 75% cumulative attendance for board exam admit card issuance.
@@ -223,7 +223,7 @@ export const ReportsView: React.FC = () => {
           </div>
 
           <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-900">
-            All registered students in the active database currently satisfy the minimum 75% attendance threshold (CBSE Pattern). No admit card disallowances required.
+            All registered students in the active database currently satisfy the CBSE minimum 75% attendance threshold. No admit card disallowances required.
           </div>
         </div>
       )}

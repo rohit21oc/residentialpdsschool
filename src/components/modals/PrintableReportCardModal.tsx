@@ -33,10 +33,15 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
   const marks = api.getExamMarks('ex-1').filter((m) => m.studentId === student.id);
   const attendance = api.getStudentAttendanceSummary(student.id);
 
-  const totalMax = marks.reduce((acc, m) => acc + m.maxMarks, 0) || 500;
-  const totalObtained = marks.reduce((acc, m) => acc + m.marksObtained, 0) || 449;
-  const overallEval = calculateEvaluation(totalObtained, totalMax);
-  const promoStatus = getPromotionalStatus(totalObtained, totalMax);
+  const hasMarks = marks.length > 0;
+  const totalMax = marks.reduce((acc, m) => acc + m.maxMarks, 0);
+  const totalObtained = marks.reduce((acc, m) => acc + m.marksObtained, 0);
+  const overallEval = totalMax > 0
+    ? calculateEvaluation(totalObtained, totalMax)
+    : { grade: 'N/A', gradePoint: 0, status: 'N/A', percentage: 0, remark: 'No marks recorded' };
+  const promoStatus = totalMax > 0
+    ? getPromotionalStatus(totalObtained, totalMax)
+    : { statusText: 'PENDING EVALUATION', badgeText: 'PENDING' };
   const percentage = overallEval.percentage.toFixed(1);
 
   const handlePrint = () => {
@@ -186,8 +191,8 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
                 })
               ) : (
                 <tr>
-                  <td colSpan={5} className="p-4 text-center text-slate-500">
-                    Standard mock subjects loaded: Mathematics (94), English (88), Science (92), Social Science (85), Hindi (90).
+                  <td colSpan={5} className="p-6 text-center text-slate-500 font-sans">
+                    No examination marks recorded for this student in this examination.
                   </td>
                 </tr>
               )}

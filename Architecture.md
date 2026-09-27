@@ -168,7 +168,7 @@ The repository maintains strict Mongoose models in `server/models/index.ts`:
 
 | Model Name | Source File | Collection Name | Purpose |
 | :--- | :--- | :--- | :--- |
-| `SchoolSettingsModel` | `SchoolSettings.ts` | `school_settings` | Institutional identity, affiliation code, address, active session |
+| `SchoolSettingsModel` | `SchoolSettings.ts` | `school_settings` | Institutional identity, CBSE code, address, active session |
 | `UserModel` | `User.ts` | `users` | Multi-role user accounts, bcrypt hashes, lockout, reset tokens |
 | `StudentModel` | `Student.ts` | `students` | Student demographic, admission, parent, and academic data |
 | `StaffModel` | `Staff.ts` | `staff` | Faculty directory, designation, salary, department |

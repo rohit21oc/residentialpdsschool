@@ -94,49 +94,59 @@ export const PublicGallerySection: React.FC = () => {
         </div>
 
         {/* Gallery Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {filteredItems.map((item, idx) => {
-            const imgSrc = getGalleryImageSrc(item);
-            const isError = imageErrors[item.id] || !imgSrc || imgSrc.trim() === '';
+        {filteredItems.length === 0 ? (
+          <div className="text-center py-16 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300 max-w-lg mx-auto space-y-3">
+            <ImageIcon className="w-12 h-12 text-slate-400 mx-auto" />
+            <h3 className="text-lg font-bold text-slate-800">No Gallery Photos Published</h3>
+            <p className="text-xs text-slate-500">
+              Campus and event photographs published through the administrative portal will appear here dynamically.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            {filteredItems.map((item, idx) => {
+              const imgSrc = getGalleryImageSrc(item);
+              const isError = imageErrors[item.id] || !imgSrc || imgSrc.trim() === '';
 
-            return (
-              <div
-                key={item.id}
-                onClick={() => setActivePhotoIndex(idx)}
-                className="group relative rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 aspect-4/3 cursor-pointer shadow-xs hover:shadow-lg transition-all duration-200"
-              >
-                {!isError ? (
-                  <img
-                    src={imgSrc}
-                    alt={item.title ? `${item.title} - RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR` : 'Campus photo - RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    referrerPolicy="no-referrer"
-                    onError={() => setImageErrors((prev) => ({ ...prev, [item.id]: true }))}
-                  />
-                ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-[#051437] via-[#0B1F4B] to-[#123B8C] flex flex-col items-center justify-center p-4 text-white text-center">
-                    <div className="w-10 h-10 rounded-xl bg-white/10 border border-[#D9A441]/40 flex items-center justify-center mb-2 shadow-inner">
-                      <GraduationCap className="w-5 h-5 text-[#F3D27A]" />
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => setActivePhotoIndex(idx)}
+                  className="group relative rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 aspect-4/3 cursor-pointer shadow-xs hover:shadow-lg transition-all duration-200"
+                >
+                  {!isError ? (
+                    <img
+                      src={imgSrc}
+                      alt={item.title ? `${item.title} - RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR` : 'Campus photo - RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      referrerPolicy="no-referrer"
+                      onError={() => setImageErrors((prev) => ({ ...prev, [item.id]: true }))}
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-gradient-to-br from-[#051437] via-[#0B1F4B] to-[#123B8C] flex flex-col items-center justify-center p-4 text-white text-center">
+                      <div className="w-10 h-10 rounded-xl bg-white/10 border border-[#D9A441]/40 flex items-center justify-center mb-2 shadow-inner">
+                        <GraduationCap className="w-5 h-5 text-[#F3D27A]" />
+                      </div>
+                      <span className="text-[10px] font-bold text-[#F3D27A] uppercase tracking-wider mb-1">
+                        {item.category}
+                      </span>
+                      <h4 className="text-xs font-bold text-white line-clamp-2 px-2">{item.title}</h4>
                     </div>
-                    <span className="text-[10px] font-bold text-[#F3D27A] uppercase tracking-wider mb-1">
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col justify-end p-4 text-white">
+                    <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
                       {item.category}
                     </span>
-                    <h4 className="text-xs font-bold text-white line-clamp-2 px-2">{item.title}</h4>
+                    <h4 className="text-xs sm:text-sm font-bold text-white line-clamp-1">{item.title}</h4>
+                    {item.caption && (
+                      <p className="text-[11px] text-slate-300 line-clamp-1 mt-0.5">{item.caption}</p>
+                    )}
                   </div>
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col justify-end p-4 text-white">
-                  <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider">
-                    {item.category}
-                  </span>
-                  <h4 className="text-xs sm:text-sm font-bold text-white line-clamp-1">{item.title}</h4>
-                  {item.caption && (
-                    <p className="text-[11px] text-slate-300 line-clamp-1 mt-0.5">{item.caption}</p>
-                  )}
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Lightbox Modal */}

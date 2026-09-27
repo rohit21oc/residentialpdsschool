@@ -284,9 +284,8 @@ class PersistentStorageManager {
       singleSchool: true,
       schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
       schoolCode: 'PDS-7821',
-      affiliationNumber: '10030206405',
-      affiliationCode: '10030206405',
-      affiliatedBoard: 'BSEB',
+      affiliationNumber: 'CBSE-AFF-2026-8901',
+      affiliatedBoard: 'CBSE',
       principalName: 'Dr. Ramesh Chandra Sharma',
       contactNumber: '+91 94312 87650',
       email: 'principal@pdsresidential.edu.in',
@@ -397,13 +396,6 @@ class PersistentStorageManager {
       };
     });
     await ClassModel.bulkWrite(ops, { ordered: false });
-    if (mongoService.isConnected()) {
-      try {
-        await mongoService.saveAllClasses(classesList);
-      } catch (err: any) {
-        console.warn('[PersistentStorage] Notice syncing classes to mongoService:', err?.message);
-      }
-    }
   }
 
   public saveClassesToDisk(classesList: AcademicClass[]): void {
@@ -432,15 +424,6 @@ class PersistentStorageManager {
       };
     });
     await SubjectModel.bulkWrite(ops, { ordered: false });
-    const activeIds = subjectsList.map((s) => s.id);
-    await SubjectModel.deleteMany({ id: { $nin: activeIds } });
-    if (mongoService.isConnected()) {
-      try {
-        await mongoService.saveAllSubjects(subjectsList);
-      } catch (err: any) {
-        console.warn('[PersistentStorage] Notice syncing subjects to mongoService:', err?.message);
-      }
-    }
   }
 
   public saveSubjectsToDisk(subjectsList: Subject[]): void {

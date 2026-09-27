@@ -1,33 +1,46 @@
-import {
-  initialClasses,
-  initialExamMarks,
-  initialExams,
-  initialFeePayments,
-  initialFeeStructures,
-  initialHomework,
-  initialHostelRooms,
-  initialHostels,
-  initialNotices,
-  initialRoutes,
-  initialSchoolSettings,
-  initialStaff,
-  initialAttendance,
-  initialStaffAttendance,
-  initialStaffLeaves,
-  initialStaffPayroll,
-  initialStudents,
-  initialStudyMaterials,
-  initialSubjects,
-  initialTimetable,
-  initialVehicles,
-  initialAuditLogs,
-  initialAdminAccounts,
-  initialAcademicSessions,
-  initialFeeConfigurations,
-  initialTransportSlabs,
-  initialFeeLedgers,
-} from '../data/mockDatabase';
+// Authoritative School Management System API - Dynamic MongoDB Architecture
+// All production data is synchronized with MongoDB Atlas endpoints.
 import { calculateEvaluation, OFFICIAL_GRADING_SYSTEM } from '../utils/grading';
+import { SchoolSettings } from '../types';
+
+const defaultSchoolSettings: SchoolSettings = {
+  schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+  schoolCode: 'PDS-SHR-6405',
+  affiliationNumber: '10030206405',
+  affiliationCode: '10030206405',
+  affiliatedBoard: 'BSEB',
+  principalName: 'Dr. Ramesh Chandra Sharma',
+  contactNumber: '+91 94312 87650',
+  email: 'principal@pdsresidential.edu.in',
+  schoolAddress: 'Campus-1, Vidya Vihar, Sheohar, Bihar - 843329',
+  currentAcademicSession: '2026-2027',
+  academicSessions: [
+    {
+      id: 'session-2026-2027',
+      name: '2026-2027',
+      startDate: '2026-04-01',
+      endDate: '2027-03-31',
+      status: 'ACTIVE',
+    },
+  ],
+  gradingSystem: OFFICIAL_GRADING_SYSTEM,
+  paymentOptions: {
+    accountName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
+    accountNumber: '10030206405',
+    ifscCode: 'SBIN0001234',
+    bankName: 'State Bank of India',
+    branchName: 'Sheohar Branch',
+    upiId: 'pdsresidential@sbi',
+  },
+  bankDetails: {
+    accountName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
+    accountNumber: '10030206405',
+    ifscCode: 'SBIN0001234',
+    bankName: 'State Bank of India',
+    branchName: 'Sheohar Branch',
+    upiId: 'pdsresidential@sbi',
+  },
+};
 import {
   AcademicClass,
   AcademicSection,
@@ -120,10 +133,18 @@ class SchoolApiService {
         const defaults = this.getDefaults();
         this.cache = { ...defaults, ...parsed };
         if (!this.cache.adminAccounts || !Array.isArray(this.cache.adminAccounts)) {
-          this.cache.adminAccounts = [...initialAdminAccounts];
+          this.cache.adminAccounts = [];
         }
         if (!this.cache.settings.academicSessions || !Array.isArray(this.cache.settings.academicSessions) || this.cache.settings.academicSessions.length === 0) {
-          this.cache.settings.academicSessions = [...initialAcademicSessions];
+          this.cache.settings.academicSessions = [
+            {
+              id: 'session-2026-2027',
+              name: this.cache.settings.currentAcademicSession || '2026-2027',
+              startDate: '2026-04-01',
+              endDate: '2027-03-31',
+              status: 'ACTIVE',
+            },
+          ];
         }
         // Ensure only ONE session is ACTIVE, aligned with currentAcademicSession
         const currentActiveName = this.cache.settings.currentAcademicSession || '2026-2027';
@@ -143,10 +164,10 @@ class SchoolApiService {
           this.cache.settings.currentAcademicSession = finalActive.name;
         }
         if (!this.cache.staffLeaves || !Array.isArray(this.cache.staffLeaves)) {
-          this.cache.staffLeaves = [...initialStaffLeaves];
+          this.cache.staffLeaves = [];
         }
         if (!this.cache.staffPayroll || !Array.isArray(this.cache.staffPayroll)) {
-          this.cache.staffPayroll = [...initialStaffPayroll];
+          this.cache.staffPayroll = [];
         }
         if (!this.cache.timetablePeriods || !Array.isArray(this.cache.timetablePeriods) || this.cache.timetablePeriods.length === 0) {
           this.cache.timetablePeriods = [
@@ -250,39 +271,21 @@ class SchoolApiService {
           });
         }
 
-        // Ensure student photos and parent details are fully populated and preserved
+        // Ensure student photoFileKey and parent details are properly preserved
         if (Array.isArray(this.cache.students)) {
-          const studentPhotoMap: Record<string, string> = {
-            'st-1': 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=400&auto=format&fit=crop&q=80',
-            'st-2': 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80',
-            'st-3': 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=400&auto=format&fit=crop&q=80',
-            'st-4': 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
-            'st-5': 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?w=400&auto=format&fit=crop&q=80',
-            'st-6': 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=400&auto=format&fit=crop&q=80',
-            'st-7': 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400&auto=format&fit=crop&q=80',
-          };
           this.cache.students = this.cache.students.map((stu) => {
-            const initialMatch = initialStudents.find((init) => init.id === stu.id);
-            // If photo was saved as a temporary blob: URL in an earlier session, restore to persistent photoFileKey
             let photo = stu.photo;
             if (photo && photo.startsWith('blob:')) {
               photo = stu.photoFileKey ? stu.photoFileKey : undefined;
             }
-            // If photoFileKey exists, prioritize it
             if (!photo && stu.photoFileKey) {
               photo = stu.photoFileKey;
             }
-            // Only apply static fallback if photo was completely absent and not explicitly removed or set
-            if (photo === undefined || photo === null) {
-              photo = studentPhotoMap[stu.id] || initialMatch?.photo || (stu.gender === 'FEMALE' ? 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=400&auto=format&fit=crop&q=80' : 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=400&auto=format&fit=crop&q=80');
-            }
-            const fatherName = stu.fatherName || initialMatch?.fatherName || stu.parentName || 'Father';
-            const motherName = stu.motherName || initialMatch?.motherName || 'Mother';
             return {
               ...stu,
               photo,
-              fatherName,
-              motherName,
+              fatherName: stu.fatherName || stu.parentName || '',
+              motherName: stu.motherName || '',
             };
           });
         }
@@ -1234,12 +1237,12 @@ class SchoolApiService {
 
   private getDefaults() {
     return {
-      settings: initialSchoolSettings,
-      classes: initialClasses,
-      subjects: initialSubjects,
-      staff: initialStaff,
-      students: initialStudents,
-      timetable: initialTimetable,
+      settings: defaultSchoolSettings,
+      classes: [] as AcademicClass[],
+      subjects: [] as Subject[],
+      staff: [] as TeacherStaff[],
+      students: [] as Student[],
+      timetable: [] as TimetableSlot[],
       timetablePeriods: [
         { periodNumber: 1, name: 'Period 1', startTime: '08:00 AM', endTime: '08:45 AM' },
         { periodNumber: 2, name: 'Period 2', startTime: '08:45 AM', endTime: '09:30 AM' },
@@ -1250,34 +1253,34 @@ class SchoolApiService {
         { periodNumber: 7, name: 'Period 6', startTime: '12:15 PM', endTime: '01:00 PM' },
         { periodNumber: 8, name: 'Period 7', startTime: '01:00 PM', endTime: '01:45 PM' },
       ],
-      attendance: initialAttendance,
-      staffAttendance: initialStaffAttendance,
-      staffLeaves: initialStaffLeaves,
-      staffPayroll: initialStaffPayroll,
+      attendance: [] as AttendanceRecord[],
+      staffAttendance: [] as StaffAttendanceRecord[],
+      staffLeaves: [] as StaffLeave[],
+      staffPayroll: [] as StaffPayrollRecord[],
       holidays: [] as Holiday[],
-      feeStructures: initialFeeStructures,
-      feePayments: initialFeePayments,
-      feeConfigurations: initialFeeConfigurations,
-      transportSlabs: initialTransportSlabs,
-      feeLedgers: initialFeeLedgers,
-      exams: initialExams,
-      examMarks: initialExamMarks,
-      homework: initialHomework,
-      studyMaterials: initialStudyMaterials,
-      hostels: initialHostels,
-      hostelRooms: initialHostelRooms,
-      vehicles: initialVehicles,
-      routes: initialRoutes,
-      notices: initialNotices,
-      auditLogs: initialAuditLogs,
-      adminAccounts: initialAdminAccounts,
+      feeStructures: [] as FeeStructure[],
+      feePayments: [] as FeePayment[],
+      feeConfigurations: [] as ClassFeeConfiguration[],
+      transportSlabs: [] as TransportSlab[],
+      feeLedgers: [] as FeeLedgerEntry[],
+      exams: [] as Exam[],
+      examMarks: [] as ExamMark[],
+      homework: [] as Homework[],
+      studyMaterials: [] as StudyMaterial[],
+      hostels: [] as Hostel[],
+      hostelRooms: [] as HostelRoom[],
+      vehicles: [] as TransportVehicle[],
+      routes: [] as TransportRoute[],
+      notices: [] as Notice[],
+      auditLogs: [] as AuditLog[],
+      adminAccounts: [] as AdminAccount[],
       currentUser: {
-        id: initialAdminAccounts[0]?.id || 'admin-1',
-        username: initialAdminAccounts[0]?.username || 'admin',
-        name: initialAdminAccounts[0]?.name || 'School Administrator',
-        email: initialAdminAccounts[0]?.email || 'residentialpdspublicschool@gmail.com',
-        phone: initialAdminAccounts[0]?.phone || '9507595491',
-        role: (initialAdminAccounts[0]?.role || 'SUPER_ADMIN') as UserRole,
+        id: 'admin',
+        username: 'admin',
+        name: 'School Administrator',
+        email: 'residentialpdspublicschool@gmail.com',
+        phone: '9507595491',
+        role: 'SUPER_ADMIN' as UserRole,
         status: 'ACTIVE' as const,
         createdAt: '2026-01-05T08:00:00.000Z',
       },
@@ -1651,7 +1654,15 @@ class SchoolApiService {
   // ==========================================
   getAcademicSessions(): AcademicSession[] {
     if (!this.cache.settings.academicSessions || !Array.isArray(this.cache.settings.academicSessions) || this.cache.settings.academicSessions.length === 0) {
-      this.cache.settings.academicSessions = [...initialAcademicSessions];
+      this.cache.settings.academicSessions = [
+        {
+          id: 'session-2026-2027',
+          name: this.cache.settings.currentAcademicSession || '2026-2027',
+          startDate: '2026-04-01',
+          endDate: '2027-03-31',
+          status: 'ACTIVE',
+        },
+      ];
       this.persist();
     }
     // Return sorted chronologically by startDate or name descending
@@ -3526,6 +3537,10 @@ class SchoolApiService {
     return [...list].sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
   }
 
+  getActiveClasses(session?: string): AcademicClass[] {
+    return this.getClasses(session, false);
+  }
+
   getAllClasses(session?: string): AcademicClass[] {
     return this.getClasses(session, true);
   }
@@ -3899,6 +3914,10 @@ class SchoolApiService {
       list = list.filter((s) => !s.classIds || s.classIds.length === 0 || s.classIds.includes(classId));
     }
     return [...list];
+  }
+
+  getActiveSubjects(classId?: string, session?: string): Subject[] {
+    return this.getSubjects(classId, session, false);
   }
 
   getAllSubjects(classId?: string, session?: string): Subject[] {
@@ -6396,7 +6415,7 @@ class SchoolApiService {
   }
 
   getAdminAccounts(): AdminAccount[] {
-    return this.cache.adminAccounts || initialAdminAccounts;
+    return this.cache.adminAccounts || [];
   }
 
   async updateAdminAccount(id: string, updates: Partial<AdminAccount>) {
@@ -6616,6 +6635,44 @@ class SchoolApiService {
     } catch {
       return false;
     }
+  }
+
+  // --- Public Website Key Statistics ---
+  async getPublicStats(): Promise<{
+    activeStudents: number;
+    activeStaff: number;
+    activeClasses: number;
+    activeSubjects: number;
+    activeRoutes: number;
+    activeRooms: number;
+    classRange: string;
+  }> {
+    try {
+      const res = await fetch(getApiUrl('/api/public/stats'));
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      console.warn('[api] Failed to get public stats:', err);
+    }
+    // Dynamic fallback calculated from in-memory cache directly
+    const activeStudents = (this.cache.students || []).filter((s) => s.status === 'ACTIVE').length;
+    const activeStaff = (this.cache.staff || []).filter((s) => s.status === 'ACTIVE').length;
+    const activeClasses = (this.cache.classes || []).filter((c) => (c.status ?? 'ACTIVE') === 'ACTIVE').length;
+    const activeSubjects = (this.cache.subjects || []).filter((s) => (s.status ?? 'ACTIVE') === 'ACTIVE').length;
+    const sortedClasses = [...(this.cache.classes || [])].sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
+    const minClass = sortedClasses[0]?.name || 'Nursery';
+    const maxClass = sortedClasses[sortedClasses.length - 1]?.name || 'Class 8';
+
+    return {
+      activeStudents,
+      activeStaff,
+      activeClasses,
+      activeSubjects,
+      activeRoutes: (this.cache.transportRoutes || []).length,
+      activeRooms: (this.cache.hostelRooms || []).length,
+      classRange: sortedClasses.length > 0 ? `${minClass}–${maxClass}` : 'Nursery–Class 8',
+    };
   }
 
   // --- Hero Slider ---

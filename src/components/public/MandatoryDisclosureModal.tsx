@@ -141,7 +141,7 @@ export const MandatoryDisclosureModal: React.FC<MandatoryDisclosureModalProps> =
               </div>
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                 <span className="text-[10px] text-slate-500 uppercase block">Internet & CCTV</span>
-                <span className="font-bold text-slate-900">Full Campus Wi-Fi & 24×7 CCTV</span>
+                <span className="font-bold text-slate-900">100% Campus Wi-Fi & CCTV</span>
               </div>
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
                 <span className="text-[10px] text-slate-500 uppercase block">Transport Fleet</span>

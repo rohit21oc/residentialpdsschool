@@ -31,7 +31,20 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
   onGoToResults,
 }) => {
   const notices: Notice[] = api.getNotices();
+  const [heroSlides, setHeroSlides] = useState<PublicHeroSlide[]>([]);
   const [activeSection, setActiveSection] = useState('home');
+
+  useEffect(() => {
+    let isMounted = true;
+    api.getHeroSlides().then((slides) => {
+      if (isMounted && Array.isArray(slides)) {
+        setHeroSlides(slides);
+      }
+    }).catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Modals state
   const [mandatoryDisclosureOpen, setMandatoryDisclosureOpen] = useState(false);
@@ -106,6 +119,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         {/* 3. Hero Carousel */}
         <div id="home">
           <PublicHeroCarousel
+            slides={heroSlides}
             onOpenEnquiry={() => setEnquiryModalOpen(true)}
             onGoToResults={onGoToResults}
             onGoToLogin={onGoToLogin}

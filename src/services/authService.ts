@@ -1,5 +1,4 @@
 import { User, UserRole } from '../types';
-import { initialAdminAccounts, initialStaff } from '../data/mockDatabase';
 import { api } from './api';
 import { getApiUrl, getAuthToken, getAuthHeaders } from './apiConfig';
 
@@ -478,7 +477,7 @@ class AuthService {
       } else if (storedUser.role === 'STUDENT' && storedUser.studentId) {
         localProfile = api.getStudentById(storedUser.studentId);
       } else if (storedUser.role === 'SUPER_ADMIN' || storedUser.role === 'SCHOOL_ADMIN') {
-        localProfile = initialAdminAccounts.find((a) => a.id === storedUser.id || a.username.toLowerCase() === storedUser.username.toLowerCase());
+        localProfile = api.getAdminAccounts().find((a) => a.id === storedUser.id || a.username.toLowerCase() === storedUser.username.toLowerCase());
       }
       return {
         success: true,
@@ -547,62 +546,19 @@ class AuthService {
         return data;
       }
       throw new Error(data.error || 'Failed to fetch users');
-    } catch (err) {
-      console.warn('[AuthService] Fallback to local user directory:', err);
-      // Local fallback
-      const adminUsers: User[] = initialAdminAccounts.map((a) => ({
-        id: a.id,
-        username: a.username,
-        name: a.name,
-        email: a.email,
-        phone: a.phone,
-        role: a.role,
-        status: (a.accountStatus || a.status || 'ACTIVE') as any,
-        createdAt: a.createdAt,
-      }));
-      const staffUsers: User[] = initialStaff.map((s) => ({
-        id: s.id,
-        username: s.employeeId,
-        name: s.name,
-        email: s.email,
-        phone: s.phone,
-        role: (s.systemRole || s.role || 'TEACHER') as UserRole,
-        employeeId: s.employeeId,
-        status: (s.accountStatus || 'ACTIVE') as any,
-        createdAt: s.joiningDate,
-      }));
-      let list = [...adminUsers, ...staffUsers];
-      if (params.search) {
-        const q = params.search.toLowerCase();
-        list = list.filter(
-          (u) =>
-            u.name.toLowerCase().includes(q) ||
-            u.username.toLowerCase().includes(q) ||
-            u.email.toLowerCase().includes(q) ||
-            u.phone.includes(q)
-        );
-      }
-      if (params.role && params.role !== 'ALL') {
-        list = list.filter((u) => u.role === params.role);
-      }
-      if (params.status && params.status !== 'ALL') {
-        list = list.filter((u) => u.status === params.status);
-      }
-      const page = params.page || 1;
-      const limit = params.limit || 10;
-      const paginated = list.slice((page - 1) * limit, page * limit);
-
+    } catch (err: any) {
+      console.warn('[AuthService] Error fetching users from server:', err?.message);
       return {
-        success: true,
-        users: paginated,
-        total: list.length,
-        page,
-        totalPages: Math.ceil(list.length / limit) || 1,
+        success: false,
+        users: [],
+        total: 0,
+        page: params.page || 1,
+        totalPages: 0,
         stats: {
-          totalUsers: list.length,
-          activeCount: list.filter((u) => u.status === 'ACTIVE').length,
-          inactiveCount: list.filter((u) => u.status === 'INACTIVE').length,
-          suspendedCount: list.filter((u) => u.status === 'SUSPENDED').length,
+          totalUsers: 0,
+          activeCount: 0,
+          inactiveCount: 0,
+          suspendedCount: 0,
         },
       };
     }

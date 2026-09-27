@@ -79,9 +79,9 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
     };
   }, []);
 
-  // Live Collections (includes all configured classes & subjects for academic management)
-  const [classes, setClasses] = useState<AcademicClass[]>(() => api.getAllClasses());
-  const [subjects, setSubjects] = useState<Subject[]>(() => api.getAllSubjects());
+  // Live Collections
+  const [classes, setClasses] = useState<AcademicClass[]>(() => api.getClasses());
+  const [subjects, setSubjects] = useState<Subject[]>(() => api.getSubjects());
   const [staff, setStaff] = useState<TeacherStaff[]>(() => api.getStaff());
   const [students, setStudents] = useState(() => api.getStudents());
 
@@ -117,8 +117,8 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
 
   // Refresh all state from API
   const refreshData = () => {
-    setClasses(api.getAllClasses());
-    setSubjects(api.getAllSubjects());
+    setClasses(api.getClasses());
+    setSubjects(api.getSubjects());
     setStaff(api.getStaff());
     setStudents(api.getStudents());
     setSessions(api.getAcademicSessions());
@@ -161,7 +161,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
 
   const handleClassDeleted = () => {
     refreshData();
-    const updated = api.getAllClasses();
+    const updated = api.getClasses();
     if (selectedClassId === classToDelete?.id) {
       if (updated.length > 0) {
         setSelectedClassId(updated[0].id);
@@ -174,11 +174,6 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
 
   const handleToggleClassStatus = (cls: AcademicClass) => {
     api.toggleClassStatus(cls.id);
-    refreshData();
-  };
-
-  const handleToggleSubjectStatus = (sub: Subject) => {
-    api.toggleSubjectStatus(sub.id);
     refreshData();
   };
 
@@ -263,7 +258,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Dynamic management for Classes 1–12, Sections, Subject syllabi, Weekly Timetables, and CBSE pattern grading.
+                Dynamic management for Classes 1–12, Sections, Subject syllabi, Weekly Timetables, and CBSE grading.
               </p>
             </div>
           </div>
@@ -692,7 +687,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
           {/* Header & Controls */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
             <div>
-              <h3 className="text-base font-bold text-slate-900">CBSE Pattern Curriculum & Subject Registry</h3>
+              <h3 className="text-base font-bold text-slate-900">CBSE Curriculum & Subject Registry</h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Configure subject codes, core vs elective streams, theory/practical breakdown, and class associations.
               </p>
@@ -781,18 +776,18 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                         </span>
                       </td>
                       <td className="p-3 text-slate-700">
-                        <span className="font-bold text-slate-900">{sub.maxMarks ?? 100} Marks</span>{' '}
+                        <span className="font-bold text-slate-900">{sub.maxMarks || 100} Marks</span>{' '}
                         <span className="text-[11px] text-slate-400">
-                          ({sub.theoryMarks ?? 100} Theory + {sub.practicalMarks ?? 0} Practical)
+                          ({sub.theoryMarks || 80} Theory + {sub.practicalMarks || 20} Practical)
                         </span>
                       </td>
-                      <td className="p-3 font-semibold text-emerald-800">{sub.passMarks ?? 33} Marks</td>
-                      <td className="p-3 font-mono font-bold text-slate-800">{sub.credits ?? 4}</td>
+                      <td className="p-3 font-semibold text-emerald-800">{sub.passMarks || 33} Marks</td>
+                      <td className="p-3 font-mono font-bold text-slate-800">{sub.credits || 4}</td>
                       <td className="p-3">
                         <span className="text-slate-600 text-[11px]">
                           {assignedClassNames.length > 0
-                            ? assignedClassNames.length >= classes.filter((c) => c.status === 'ACTIVE').length
-                              ? `All Active Classes (${assignedClassNames.length})`
+                            ? assignedClassNames.length === classes.length
+                              ? 'All Classes (1 to 12)'
                               : assignedClassNames.join(', ')
                             : 'None'}
                         </span>
@@ -810,18 +805,6 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                       </td>
                       <td className="p-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleSubjectStatus(sub)}
-                            className={`px-2 py-1 rounded text-[11px] font-semibold transition-colors cursor-pointer ${
-                              sub.status === 'ACTIVE'
-                                ? 'border border-slate-200 text-slate-700 hover:bg-slate-100'
-                                : 'border border-emerald-300 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 font-bold'
-                            }`}
-                            title={sub.status === 'ACTIVE' ? 'Deactivate Subject' : 'Activate Subject'}
-                          >
-                            {sub.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
-                          </button>
                           <button
                             type="button"
                             onClick={() => handleOpenEditSubject(sub)}
@@ -857,9 +840,9 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-slate-900">CBSE Pattern Continuous Comprehensive Evaluation (CCE)</h3>
+                <h3 className="text-base font-bold text-slate-900">CBSE Continuous Comprehensive Evaluation (CCE)</h3>
                 <span className="text-[11px] font-bold px-2 py-0.5 bg-blue-100 text-blue-800 rounded-full">
-                  8-Tier CBSE Standard (A1 to E)
+                  9-Point Standard
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -896,7 +879,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                       {g.minPercentage}% — {g.maxPercentage}%
                     </td>
                     <td className="p-3 font-mono font-bold text-slate-900">{g.gradePoint}</td>
-                    <td className="p-3 text-slate-700">{g.remark || g.description || (g.status === 'FAIL' ? 'Essential Repeat' : 'Pass')}</td>
+                    <td className="p-3 text-slate-700">{g.description || 'Satisfactory'}</td>
                     <td className="p-3">
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-bold ${
@@ -905,7 +888,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                             : 'bg-red-100 text-red-800'
                         }`}
                       >
-                        {g.status}
+                        {g.status === 'PASS' ? 'PASSING' : 'NEEDS IMPROVEMENT'}
                       </span>
                     </td>
                   </tr>
@@ -959,7 +942,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
         onClose={() => setIsSubjectModalOpen(false)}
         onSaved={() => refreshData()}
         editingSubject={editingSubject}
-        classes={classes.filter((c) => (c.status ?? 'ACTIVE') === 'ACTIVE')}
+        classes={classes}
         currentSession={selectedSession}
       />
 

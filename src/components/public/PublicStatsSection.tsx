@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Award,
   Users,
@@ -7,28 +7,51 @@ import {
   ShieldCheck,
   Bus,
 } from 'lucide-react';
+import { api } from '../../services/api';
 
 export const PublicStatsSection: React.FC = () => {
+  const [statsData, setStatsData] = useState<{
+    activeStudents: number;
+    activeStaff: number;
+    activeClasses: number;
+    activeSubjects: number;
+    activeRoutes: number;
+    activeRooms: number;
+    classRange: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    api.getPublicStats().then((data) => {
+      if (isMounted) {
+        setStatsData(data);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   const stats = [
     {
       id: 'stat-1',
-      number: 'Nursery–8th',
+      number: statsData ? statsData.classRange : 'Nursery–Class 8',
       label: 'Classes & Academic Wings',
-      sub: 'Comprehensive co-educational schooling',
+      sub: statsData ? `${statsData.activeClasses} active graded levels` : 'Comprehensive co-ed schooling',
       icon: Award,
       color: 'text-amber-400',
     },
     {
       id: 'stat-2',
-      number: '1,000+',
+      number: statsData ? String(statsData.activeStudents) : '0',
       label: 'Active Students Enrolled',
-      sub: 'From Nursery to Class 8th',
+      sub: 'Verified institutional enrollment',
       icon: Users,
       color: 'text-blue-400',
     },
     {
       id: 'stat-3',
-      number: '50+',
+      number: statsData ? String(statsData.activeStaff) : '0',
       label: 'Qualified Educators & Staff',
       sub: 'Trained, dedicated & compassionate',
       icon: GraduationCap,
@@ -36,25 +59,25 @@ export const PublicStatsSection: React.FC = () => {
     },
     {
       id: 'stat-4',
-      number: '25+',
-      label: 'Smart Classrooms & Labs',
-      sub: 'Physics, Chemistry, Bio & Computers',
+      number: statsData ? String(statsData.activeClasses) : '0',
+      label: 'Active Class Sections',
+      sub: statsData ? `${statsData.activeSubjects} curriculum subjects taught` : 'CBSE aligned curriculum',
       icon: Building,
       color: 'text-indigo-400',
     },
     {
       id: 'stat-5',
-      number: '24x7',
-      label: 'Residential Hostel Care',
+      number: statsData ? String(statsData.activeRooms) : '0',
+      label: 'Residential Hostel Rooms',
       sub: 'Dormitories, dining & warden support',
       icon: ShieldCheck,
       color: 'text-teal-400',
     },
     {
       id: 'stat-6',
-      number: '24×7',
-      label: 'GPS & CCTV Safety Coverage',
-      sub: 'Secure transport & campus monitoring',
+      number: statsData ? String(statsData.activeRoutes) : '0',
+      label: 'Active Transport Routes',
+      sub: 'Secure transport & GPS monitoring',
       icon: Bus,
       color: 'text-rose-400',
     },

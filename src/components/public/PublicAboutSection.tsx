@@ -99,7 +99,7 @@ export const PublicAboutSection: React.FC = () => {
                 A Beacon of Academic Distinction & Character Building in Sheohar
               </h3>
               <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR is a recognized co-educational residential institution operating under Affiliation Code <strong className="text-slate-900">10030206405</strong>. Strategically situated at BRC Near Shahpur Road, Sheohar (Ward No. 14), Bihar - 843329, our campus provides a tranquil, protected, and intellectually vibrant atmosphere for boys and girls.
+                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR is a premier co-educational residential institution operating under Affiliation Code <strong className="text-slate-900">10030206405</strong>. Strategically situated at BRC Near Shahpur Road, Sheohar (Ward No. 14), Bihar - 843329, our campus provides a tranquil, protected, and intellectually vibrant atmosphere for boys and girls.
               </p>
               <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
                 Our pedagogical approach blends rigorous CBSE syllabi, hands-on scientific experimentation, computerized education, spoken English mastery, and cultural grounding. As a residential school, we ensure continuous mentoring, structured evening prep sessions, and wholesome organic nutrition.
@@ -199,7 +199,7 @@ export const PublicAboutSection: React.FC = () => {
               </div>
               <h3 className="text-xl font-black text-slate-900">Our Vision</h3>
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                To be a dedicated center of educational excellence in Bihar that nurtures young minds into responsible, intellectually enlightened, and morally grounded leaders. We envision every child equipped with critical thinking, scientific curiosity, and a deep sense of social responsibility.
+                To be a premier center of educational excellence in Bihar that nurtures young minds into responsible, intellectually enlightened, and morally grounded leaders. We envision every child equipped with critical thinking, scientific curiosity, and a deep sense of social responsibility.
               </p>
               <ul className="space-y-2 text-xs text-slate-700 pt-2 border-t border-slate-100">
                 <li className="flex items-center gap-2">

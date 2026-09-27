@@ -430,7 +430,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
                     type="text"
                     value={badge}
                     onChange={(e) => setBadge(e.target.value)}
-                    placeholder="e.g. Affiliation Code: 10030206405"
+                    placeholder="e.g. CBSE Affiliation Code: 10030206405"
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:ring-2 focus:ring-amber-500 focus:outline-hidden"
                   />
                 </div>

@@ -360,7 +360,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   const schoolLogoSrc = getSchoolLogoSrc(activeSchoolSettings?.schoolLogo);
   const schoolAddress = activeSchoolSettings?.schoolAddress || '';
   const affiliationNumber = activeSchoolSettings?.affiliationNumber || activeSchoolSettings?.affiliationCode || '';
-  const affiliatedBoard = activeSchoolSettings?.affiliatedBoard || 'BSEB';
+  const affiliatedBoard = activeSchoolSettings?.affiliatedBoard || 'CBSE';
 
   const selectedClassObj = availableClasses.find((c) => c.classId === selectedClassId);
   const currentClassName = selectedClassObj?.className || (selectedClassId ? `Class ${selectedClassId}` : 'All Classes');
@@ -1295,7 +1295,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                   {schoolAddress && (
                     <p className="text-[8pt] text-slate-600 mt-0.5 leading-tight">
                       {schoolAddress}
-                      {affiliationNumber ? ` • Affiliation Code: ${affiliationNumber} (${affiliatedBoard} • CBSE Pattern)` : ''}
+                      {affiliationNumber ? ` • Affiliation No: ${affiliationNumber} (${affiliatedBoard})` : ''}
                     </p>
                   )}
                   <div className="text-[9pt] font-black uppercase text-slate-800 tracking-wider mt-1">

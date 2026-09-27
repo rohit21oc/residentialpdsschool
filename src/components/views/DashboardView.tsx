@@ -1081,7 +1081,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="mt-2.5 pt-2 border-t border-slate-200 text-[11px] flex justify-between text-slate-500">
                 <span>Affiliation Code: <strong className="font-mono text-slate-800">10030206405</strong></span>
-                <span>BSEB • CBSE Pattern</span>
+                <span>CBSE Board</span>
               </div>
             </div>
           </div>
@@ -1108,7 +1108,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
               <span className="inline-flex items-center gap-1.5 text-xs text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 font-medium">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
-                School Operational • Affiliation Code: 10030206405
+                School Operational • CBSE Code: 10030206405
               </span>
             </div>
             <h1 className="text-xl font-bold text-slate-900">
@@ -1957,7 +1957,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="mt-2.5 pt-2 border-t border-slate-200 text-[11px] flex justify-between text-slate-500">
               <span>Affiliation Code: <strong className="font-mono text-slate-800">10030206405</strong></span>
-              <span>BSEB • CBSE Pattern</span>
+              <span>CBSE Board</span>
             </div>
           </div>
         </div>

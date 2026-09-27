@@ -16,9 +16,6 @@ import QRCode from 'qrcode';
 import { Student, SchoolSettings, StudentFeeProfileData } from '../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { api } from '../../services/api';
-import { fileUploadService } from '../../services/fileUploadService';
-import { safePrint } from '../../utils/printUtils';
-import { downloadAdmissionLetterPdf } from '../../utils/admissionLetterPdf';
 
 interface PrintableAdmissionLetterModalProps {
   isOpen: boolean;
@@ -36,20 +33,6 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
   const settings = propSettings || api.getSettings();
   const printAreaRef = useRef<HTMLDivElement>(null);
   const [generatedUpiQr, setGeneratedUpiQr] = useState<string>('');
-  const [printNotice, setPrintNotice] = useState<string | null>(null);
-  const [isGeneratingPdf, setIsGeneratingPdf] = useState<boolean>(false);
-
-  // Isolate print view completely when modal is open
-  useEffect(() => {
-    if (isOpen) {
-      document.body.classList.add('admission-letter-modal-active');
-    } else {
-      document.body.classList.remove('admission-letter-modal-active');
-    }
-    return () => {
-      document.body.classList.remove('admission-letter-modal-active');
-    };
-  }, [isOpen]);
 
   const payment = settings.paymentOptions || {
     accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
@@ -63,19 +46,18 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
 
   // Generate dynamic QR code if upiQrCode image isn't explicitly uploaded
   useEffect(() => {
-    if (!isOpen || !student) return;
     if (payment.upiQrCode) {
       setGeneratedUpiQr(payment.upiQrCode);
     } else if (payment.upiId) {
       const schoolName = settings.schoolName || 'Residential PDS Public School';
-      const upiUrl = `upi://pay?pa=${payment.upiId}&pn=${encodeURIComponent(schoolName)}&cu=INR&tn=Admission%20Fee%20${student.admissionNumber || ''}`;
+      const upiUrl = `upi://pay?pa=${payment.upiId}&pn=${encodeURIComponent(schoolName)}&cu=INR&tn=Admission%20Fee%20${student.admissionNumber}`;
       QRCode.toDataURL(upiUrl, { width: 180, margin: 1 })
         .then((url) => setGeneratedUpiQr(url))
         .catch(() => setGeneratedUpiQr(''));
     }
-  }, [isOpen, payment.upiId, payment.upiQrCode, settings.schoolName, student?.admissionNumber]);
+  }, [payment.upiId, payment.upiQrCode, settings.schoolName, student.admissionNumber]);
 
-  if (!isOpen || !student) return null;
+  if (!isOpen) return null;
 
   // Retrieve fee profile from student record or synthesize from effective class config
   const feeProfile: StudentFeeProfileData = student.feeProfile || (() => {
@@ -138,30 +120,8 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
     (h) => !oneTimeHeads.includes(h) && !monthlyHeads.includes(h)
   );
 
-  const handleDownloadPdf = async () => {
-    setIsGeneratingPdf(true);
-    try {
-      await downloadAdmissionLetterPdf({
-        student,
-        settings,
-        feeProfile,
-        upiQrCodeDataUrl: generatedUpiQr,
-      });
-    } catch (err) {
-      console.error('Error generating admission letter PDF:', err);
-    } finally {
-      setIsGeneratingPdf(false);
-    }
-  };
-
   const handlePrint = () => {
-    const executed = safePrint(() => {
-      setPrintNotice('Direct browser print was blocked or suppressed by the iframe sandbox. Click "Download PDF" for the official, ultra-sharp vector document.');
-      handleDownloadPdf();
-    });
-    if (executed) {
-      setPrintNotice(null);
-    }
+    window.print();
   };
 
   return (
@@ -192,16 +152,6 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
             </button>
             <button
               type="button"
-              onClick={handleDownloadPdf}
-              disabled={isGeneratingPdf}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
-              title="Download ultra-sharp multi-page vector PDF"
-            >
-              <Download className="w-4 h-4" />
-              <span>{isGeneratingPdf ? 'Generating PDF...' : 'Download PDF'}</span>
-            </button>
-            <button
-              type="button"
               onClick={onClose}
               className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
             >
@@ -210,27 +160,9 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
           </div>
         </div>
 
-        {/* Sandboxed Print Notice Banner */}
-        {printNotice && (
-          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs text-amber-800 flex items-center justify-between gap-3 animate-fadeIn print:hidden">
-            <div className="flex items-center gap-2">
-              <span className="font-bold">ℹ️ Note:</span>
-              <span>{printNotice}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setPrintNotice(null)}
-              className="text-amber-600 hover:text-amber-900 font-bold text-xs p-1"
-            >
-              ✕
-            </button>
-          </div>
-        )}
-
         {/* Printable Paper Canvas Area (A4 Layout) */}
         <div className="overflow-y-auto p-6 sm:p-8 bg-slate-100/50 print:bg-white print:p-0 print:overflow-visible">
           <div
-            id="printable-admission-letter-container"
             ref={printAreaRef}
             className="bg-white text-slate-900 p-8 sm:p-10 max-w-[210mm] mx-auto shadow-lg print:shadow-none border border-slate-200 print:border-none rounded-xl print:rounded-none font-sans"
             style={{ minHeight: '297mm' }}
@@ -255,8 +187,8 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
                   {settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL'}
                 </h1>
                 <p className="text-xs text-slate-700 font-semibold mt-0.5">
-                  Affiliated to {settings.affiliatedBoard || 'BSEB'} (CBSE Pattern of Education) • Affiliation Code:{' '}
-                  {settings.affiliationCode || settings.affiliationNumber || '10030206405'} • School Code: {settings.schoolCode || 'PDS-SHR-6405'}
+                  Affiliated to {settings.affiliatedBoard || 'CBSE'}, New Delhi • Affiliation No:{' '}
+                  {settings.affiliationNumber || settings.affiliationCode || '10030206405'} • School Code: {settings.schoolCode || 'PDS-SHR-6405'}
                 </p>
                 <p className="text-[11px] text-slate-600 mt-0.5">
                   {settings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329'}
@@ -297,73 +229,60 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
             </div>
 
             {/* Candidate & Enrolment Particulars Table */}
-            <div className="admission-letter-section mb-5 break-inside-avoid print:break-inside-avoid">
-              <div className="bg-slate-100 px-3 py-1.5 rounded-t-md border-t border-x border-slate-300 font-bold text-[11px] text-slate-900 uppercase flex items-center justify-between">
-                <span>Section A: Candidate Enrolment Particulars</span>
-                <span className="text-[10px] text-slate-500 font-medium">Institutional Record</span>
+            <div className="mb-5">
+              <div className="bg-slate-100 px-3 py-1.5 rounded-t-md border-t border-x border-slate-300 font-bold text-[11px] text-slate-900 uppercase">
+                Section A: Candidate Enrolment Particulars
               </div>
-              <div className="flex border border-slate-300">
-                <table className="flex-1 text-xs border-collapse">
-                  <tbody>
-                    <tr className="border-b border-slate-200">
-                      <td className="p-2 font-bold bg-slate-50 w-1/4 border-r border-slate-300">Official Admission No.</td>
-                      <td className="p-2 font-mono font-black text-blue-900 text-sm">{student.admissionNumber}</td>
-                      <td className="p-2 font-bold bg-slate-50 w-1/4 border-r border-slate-300 border-l">Registration Code</td>
-                      <td className="p-2 font-mono font-bold text-slate-900">{student.registrationNumber}</td>
-                    </tr>
-                    <tr className="border-b border-slate-200">
-                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Candidate Full Name</td>
-                      <td className="p-2 font-bold uppercase text-slate-950">{student.name}</td>
-                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Class & Section</td>
-                      <td className="p-2 font-bold">{student.className} — Section {student.section} (Roll #{student.rollNumber})</td>
-                    </tr>
-                    <tr className="border-b border-slate-200">
-                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Date of Birth & Gender</td>
-                      <td className="p-2">{student.dob} • {student.gender}</td>
-                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Social Category & Blood</td>
-                      <td className="p-2">{student.category || 'GENERAL'} • {student.bloodGroup || 'B+'}</td>
-                    </tr>
-                    <tr className="border-b border-slate-200">
-                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Father / Guardian</td>
-                      <td className="p-2">{student.fatherName || student.parentName} ({student.fatherOccupation || student.parentOccupation || 'Business'})</td>
-                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Mother's Name</td>
-                      <td className="p-2">{student.motherName || 'N/A'} ({student.motherOccupation || 'Homemaker'})</td>
-                    </tr>
-                    <tr className="border-b border-slate-200">
-                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Registered Mobile</td>
-                      <td className="p-2 font-mono font-bold">{student.parentPhone || student.fatherMobile || student.mobile}</td>
-                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Date of Admission</td>
-                      <td className="p-2 font-bold">{student.admissionDate}</td>
-                    </tr>
-                    <tr>
-                      <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Transport & Boarding</td>
-                      <td colSpan={3} className="p-2">
-                        {student.transportRequired
-                          ? `School Bus: Route ${student.transportRouteId} (${student.transportStopName})`
-                          : 'Day Scholar (No Bus)'}{' '}
-                        •{' '}
-                        {student.hostelRequired
-                          ? `Hostel Residency: ${student.hostelName} (Room ${student.hostelRoomId}, Bed ${student.hostelBedNumber})`
-                          : 'Resides at Home'}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-                {(student.photo || student.photoFileKey) && (
-                  <div className="w-28 border-l border-slate-300 bg-slate-50 p-2 flex flex-col items-center justify-center text-center shrink-0">
-                    <img
-                      src={fileUploadService.getFileUrl(student.photo || student.photoFileKey)}
-                      alt={student.name}
-                      className="w-24 h-28 object-cover rounded border border-slate-300 shadow-2xs bg-white"
-                    />
-                    <span className="text-[8px] text-slate-500 font-semibold uppercase mt-1">Candidate Photo</span>
-                  </div>
-                )}
-              </div>
+              <table className="w-full text-xs border-collapse border border-slate-300">
+                <tbody>
+                  <tr className="border-b border-slate-200">
+                    <td className="p-2 font-bold bg-slate-50 w-1/4 border-r border-slate-300">Official Admission No.</td>
+                    <td className="p-2 font-mono font-black text-blue-900 text-sm">{student.admissionNumber}</td>
+                    <td className="p-2 font-bold bg-slate-50 w-1/4 border-r border-slate-300 border-l">Registration Code</td>
+                    <td className="p-2 font-mono font-bold text-slate-900">{student.registrationNumber}</td>
+                  </tr>
+                  <tr className="border-b border-slate-200">
+                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Candidate Full Name</td>
+                    <td className="p-2 font-bold uppercase text-slate-950">{student.name}</td>
+                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Class & Section</td>
+                    <td className="p-2 font-bold">{student.className} — Section {student.section} (Roll #{student.rollNumber})</td>
+                  </tr>
+                  <tr className="border-b border-slate-200">
+                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Date of Birth & Gender</td>
+                    <td className="p-2">{student.dob} • {student.gender}</td>
+                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Social Category & Blood</td>
+                    <td className="p-2">{student.category || 'GENERAL'} • {student.bloodGroup || 'B+'}</td>
+                  </tr>
+                  <tr className="border-b border-slate-200">
+                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Father / Guardian</td>
+                    <td className="p-2">{student.fatherName || student.parentName} ({student.fatherOccupation || student.parentOccupation || 'Business'})</td>
+                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Mother's Name</td>
+                    <td className="p-2">{student.motherName || 'N/A'} ({student.motherOccupation || 'Homemaker'})</td>
+                  </tr>
+                  <tr className="border-b border-slate-200">
+                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Registered Mobile</td>
+                    <td className="p-2 font-mono font-bold">{student.parentPhone || student.fatherMobile || student.mobile}</td>
+                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Date of Admission</td>
+                    <td className="p-2 font-bold">{student.admissionDate}</td>
+                  </tr>
+                  <tr>
+                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Transport & Boarding</td>
+                    <td colSpan={3} className="p-2">
+                      {student.transportRequired
+                        ? `School Bus: Route ${student.transportRouteId} (${student.transportStopName})`
+                        : 'Day Scholar (No Bus)'}{' '}
+                      •{' '}
+                      {student.hostelRequired
+                        ? `Hostel Residency: ${student.hostelName} (Room ${student.hostelRoomId}, Bed ${student.hostelBedNumber})`
+                        : 'Resides at Home'}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
 
             {/* Applicable Fee Structure & Schedule Table */}
-            <div className="admission-letter-section mb-5 break-inside-avoid print:break-inside-avoid">
+            <div className="mb-5">
               <div className="bg-slate-100 px-3 py-1.5 rounded-t-md border-t border-x border-slate-300 font-bold text-[11px] text-slate-900 uppercase flex items-center justify-between">
                 <span>Section B: Applicable Fee Structure & Payment Breakdown</span>
                 <span className="text-[10px] text-slate-500 font-medium lowercase">session {student.academicSession}</span>
@@ -470,7 +389,7 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
             </div>
 
             {/* Section C: Official School Payment Channels (Bank Details + UPI Details) */}
-            <div className="admission-letter-section mb-5 border border-slate-300 rounded-lg overflow-hidden break-inside-avoid print:break-inside-avoid">
+            <div className="mb-5 border border-slate-300 rounded-lg overflow-hidden">
               <div className="bg-slate-900 text-white px-3 py-1.5 font-bold text-[11px] uppercase flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <CreditCard className="w-3.5 h-3.5 text-amber-300" />
@@ -545,48 +464,35 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
               </div>
             </div>
 
-            {/* Section D: Portal Access & Mandatory Directives */}
-            <div className="admission-letter-section mb-5 border border-slate-300 rounded-lg p-3 bg-slate-50 break-inside-avoid print:break-inside-avoid">
-              <div className="font-bold text-[10px] uppercase text-slate-900 pb-1.5 border-b border-slate-200 mb-2 flex items-center justify-between">
-                <span>Section D: Institutional ERP Portal Access & Directives</span>
-                <span className="text-[9px] text-slate-500 font-mono">Confidential Credentials</span>
+            {/* Portal Login Credentials Box */}
+            <div className="p-3 bg-slate-50 border border-slate-300 rounded-lg text-xs mb-6 grid grid-cols-2 gap-4">
+              <div>
+                <span className="font-bold text-slate-900 block text-[11px] uppercase">
+                  Student Portal Access:
+                </span>
+                <span className="text-slate-600 block text-[10px]">
+                  User ID: <strong className="font-mono text-blue-900">{student.admissionNumber}</strong> | Password:{' '}
+                  <strong className="font-mono text-slate-800">{student.dob}</strong> (DOB)
+                </span>
               </div>
-              <div className="grid grid-cols-2 gap-4 text-xs mb-3">
-                <div className="bg-white p-2.5 rounded border border-slate-200">
-                  <span className="font-bold text-slate-900 block text-[11px] uppercase">
-                    Student Portal Access:
-                  </span>
-                  <span className="text-slate-600 block text-[10px] mt-0.5">
-                    User ID: <strong className="font-mono text-blue-900">{student.admissionNumber}</strong> | Password:{' '}
-                    <strong className="font-mono text-slate-800">{student.dob}</strong> (DOB)
-                  </span>
-                </div>
-                <div className="bg-white p-2.5 rounded border border-slate-200">
-                  <span className="font-bold text-slate-900 block text-[11px] uppercase">
-                    Parent Portal Access:
-                  </span>
-                  <span className="text-slate-600 block text-[10px] mt-0.5">
-                    User ID: <strong className="font-mono text-purple-900">{student.parentPhone || student.fatherMobile || 'Registered Mobile'}</strong> | Password:{' '}
-                    <strong className="font-mono text-slate-800">PDS123</strong>
-                  </span>
-                </div>
-              </div>
-              <div className="text-[9.5px] text-slate-600 space-y-1 bg-white p-2.5 rounded border border-slate-200">
-                <p className="font-bold text-slate-800 uppercase text-[9px]">Mandatory Institutional Directives & Terms:</p>
-                <p>1. <strong>Monthly Fee Remittance:</strong> Regular tuition & facility dues must be remitted by the 10th of every calendar month.</p>
-                <p>2. <strong>Admission Verification:</strong> Enrolment is provisional and confirmed upon physical verification of original Transfer Certificate (TC), birth certificate, and previous academic records.</p>
-                <p>3. <strong>Attendance Discipline:</strong> Minimum 75% biometric/digital attendance is mandatory for academic term evaluation and board compliance.</p>
-                <p>4. <strong>Facility Opt-out Policy:</strong> Transport or hostel facility changes require minimum 30 days prior written notice.</p>
+              <div>
+                <span className="font-bold text-slate-900 block text-[11px] uppercase">
+                  Parent Portal Access:
+                </span>
+                <span className="text-slate-600 block text-[10px]">
+                  User ID: <strong className="font-mono text-purple-900">{student.parentPhone || student.fatherMobile}</strong> | Password:{' '}
+                  <strong className="font-mono text-slate-800">PDS123</strong>
+                </span>
               </div>
             </div>
 
-            {/* Section E: Signatures & Seal */}
-            <div className="admission-letter-section pt-6 grid grid-cols-3 gap-6 text-center text-xs break-inside-avoid print:break-inside-avoid">
+            {/* Signatures & Seal */}
+            <div className="pt-8 grid grid-cols-3 gap-6 text-center text-xs">
               <div>
                 <div className="border-t border-slate-500 pt-1 font-bold text-slate-900">
                   Parent / Guardian Signature
                 </div>
-                <span className="text-[10px] text-slate-500">I accept institutional rules & fee schedule</span>
+                <span className="text-[10px] text-slate-500">I accept the institutional rules & fee schedule</span>
               </div>
 
               <div>
@@ -607,16 +513,10 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
                   <div className="h-10" />
                 )}
                 <div className="w-full border-t border-slate-500 pt-1 font-bold text-slate-900">
-                  {settings.principalName || 'Principal / Head of Institution'}
+                  Principal / Head of Institution
                 </div>
-                <span className="text-[10px] text-slate-500">{settings.schoolName || 'Residential PDS Public School'}</span>
+                <span className="text-[10px] text-slate-500">Residential PDS Public School</span>
               </div>
-            </div>
-
-            {/* Document Verification & System Generation Footer */}
-            <div className="admission-letter-section mt-6 pt-3 border-t border-slate-300 flex items-center justify-between text-[9px] text-slate-500 break-inside-avoid print:break-inside-avoid">
-              <span>Official Institutional Document • Generated on {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} • Residential PDS Public School</span>
-              <span className="font-mono">Ref: PDS/ADM/{student.admissionNumber}</span>
             </div>
           </div>
         </div>

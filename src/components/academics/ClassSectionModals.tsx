@@ -248,7 +248,7 @@ export const ClassModal: React.FC<ClassModalProps> = ({
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g. CBSE pattern middle school curriculum"
+              placeholder="e.g. CBSE Board Secondary Stream curriculum"
               className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -531,8 +531,8 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
   const [type, setType] = useState<'CORE' | 'ELECTIVE' | 'OPTIONAL' | 'ACTIVITY'>('CORE');
   const [classIds, setClassIds] = useState<string[]>([]);
   const [maxMarks, setMaxMarks] = useState<number>(100);
-  const [theoryMarks, setTheoryMarks] = useState<number>(100);
-  const [practicalMarks, setPracticalMarks] = useState<number>(0);
+  const [theoryMarks, setTheoryMarks] = useState<number>(80);
+  const [practicalMarks, setPracticalMarks] = useState<number>(20);
   const [passMarks, setPassMarks] = useState<number>(33);
   const [credits, setCredits] = useState<number>(4);
   const [status, setStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
@@ -545,10 +545,10 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
       setCode(editingSubject.code);
       setType(editingSubject.type || 'CORE');
       setClassIds(editingSubject.classIds || []);
-      const max = editingSubject.maxMarks ?? 100;
+      const max = editingSubject.maxMarks || 100;
       setMaxMarks(max);
-      setTheoryMarks(editingSubject.theoryMarks ?? max);
-      setPracticalMarks(editingSubject.practicalMarks ?? 0);
+      setTheoryMarks(editingSubject.theoryMarks ?? Math.round(max * 0.8));
+      setPracticalMarks(editingSubject.practicalMarks ?? Math.round(max * 0.2));
       setPassMarks(editingSubject.passMarks ?? 33);
       setCredits(editingSubject.credits ?? 4);
       setStatus(editingSubject.status || 'ACTIVE');
@@ -559,8 +559,8 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
       setType('CORE');
       setClassIds(classes.map((c) => c.id));
       setMaxMarks(100);
-      setTheoryMarks(100);
-      setPracticalMarks(0);
+      setTheoryMarks(80);
+      setPracticalMarks(20);
       setPassMarks(33);
       setCredits(4);
       setStatus('ACTIVE');
@@ -573,8 +573,9 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
 
   const handleMaxMarksChange = (val: number) => {
     setMaxMarks(val);
-    setTheoryMarks(val);
-    setPracticalMarks(0);
+    const theory = Math.round(val * 0.8);
+    setTheoryMarks(theory);
+    setPracticalMarks(val - theory);
     setPassMarks(Math.round(val * 0.33));
   };
 
@@ -599,7 +600,7 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
       return;
     }
     if (!code.trim()) {
-      setError('Please provide a subject code (e.g. MATH-08, SCI-08).');
+      setError('Please provide a subject code (e.g. MATH-10, SCI-CBSE).');
       return;
     }
     if (theoryMarks + practicalMarks !== maxMarks) {
@@ -1259,7 +1260,6 @@ export const PeriodConfigModal: React.FC<PeriodConfigModalProps> = ({
   const [workingDays, setWorkingDays] = useState<string[]>(initialDays);
   const [startTime, setStartTime] = useState(schoolTiming.startTime || '08:00 AM');
   const [endTime, setEndTime] = useState(schoolTiming.endTime || '02:00 PM');
-  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     setPeriods(initialPeriods);
@@ -1305,6 +1305,8 @@ export const PeriodConfigModal: React.FC<PeriodConfigModalProps> = ({
     }));
     setPeriods(filtered);
   };
+
+  const [isSaving, setIsSaving] = useState(false);
 
   const handleSave = async () => {
     setIsSaving(true);

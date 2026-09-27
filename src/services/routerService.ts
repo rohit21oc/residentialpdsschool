@@ -15,16 +15,7 @@ export interface ParsedRoute {
   fullPath: string;
   queryParams: URLSearchParams;
   type: 'public' | 'auth' | 'portal';
-  view:
-    | 'website'
-    | 'login'
-    | 'results'
-    | 'reset-password'
-    | 'portal'
-    | 'privacy-policy'
-    | 'terms-and-conditions'
-    | 'cookie-policy'
-    | 'refund-policy';
+  view: 'website' | 'login' | 'results' | 'reset-password' | 'portal';
   module: string;
   subTab?: string;
   resetToken?: string | null;
@@ -131,7 +122,7 @@ export function pathToModuleInfo(pathname: string): { module: string; subTab?: s
     return { module: 'students' };
   }
 
-  if (primary === 'student-admission' || primary === 'admission-desk' || primary === 'admission' || primary === 'enrollment') {
+  if (primary === 'student-admission' || primary === 'admission-desk') {
     return { module: 'students', subTab: 'admission' };
   }
 
@@ -202,9 +193,6 @@ export function moduleToPath(moduleId: string, subTab?: string): string {
     case 'students':
       if (subTab === 'admission' || subTab === 'enrollment') return '/students/admission';
       return '/students';
-    case 'admission':
-    case 'student-admission':
-      return '/students/admission';
     case 'teachers':
       return '/staff';
     case 'academics':
@@ -314,55 +302,6 @@ export function parseCurrentRoute(): ParsedRoute {
     };
   }
 
-  // 3b. Trust & Compliance Policy Pages (Public routes)
-  if (normalizedPath === '/privacy-policy') {
-    return {
-      pathname,
-      search,
-      fullPath,
-      queryParams,
-      type: 'public',
-      view: 'privacy-policy',
-      module: 'privacy-policy',
-    };
-  }
-
-  if (normalizedPath === '/terms-and-conditions' || normalizedPath === '/terms') {
-    return {
-      pathname,
-      search,
-      fullPath,
-      queryParams,
-      type: 'public',
-      view: 'terms-and-conditions',
-      module: 'terms-and-conditions',
-    };
-  }
-
-  if (normalizedPath === '/cookie-policy' || normalizedPath === '/cookies') {
-    return {
-      pathname,
-      search,
-      fullPath,
-      queryParams,
-      type: 'public',
-      view: 'cookie-policy',
-      module: 'cookie-policy',
-    };
-  }
-
-  if (normalizedPath === '/refund-policy' || normalizedPath === '/refunds') {
-    return {
-      pathname,
-      search,
-      fullPath,
-      queryParams,
-      type: 'public',
-      view: 'refund-policy',
-      module: 'refund-policy',
-    };
-  }
-
   // 4. Landing Website routes (Public pages)
   if (normalizedPath.startsWith('/management') || normalizedPath.startsWith('/leadership')) {
     const parts = normalizedPath.split('/').filter(Boolean);
@@ -388,6 +327,7 @@ export function parseCurrentRoute(): ParsedRoute {
     '/management',
     '/leadership',
     '/admissions',
+    '/admission',
     '/facilities',
     '/gallery',
     '/campus',

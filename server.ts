@@ -21,33 +21,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { createServer as createViteServer } from 'vite';
-import {
-  initialClasses,
-  initialExamMarks,
-  initialExams,
-  initialFeePayments,
-  initialFeeStructures,
-  initialHomework,
-  initialHostelRooms,
-  initialHostels,
-  initialNotices,
-  initialRoutes,
-  initialSchoolSettings,
-  initialStaff,
-  initialStaffAttendance,
-  initialStudents,
-  initialSubjects,
-  initialTimetable,
-  initialVehicles,
-  initialAuditLogs,
-  initialAdminAccounts,
-  initialStudyMaterials,
-  initialFeeConfigurations,
-  initialTransportSlabs,
-  initialFeeLedgers,
-  initialStaffLeaves,
-  initialStaffPayroll,
-} from './src/data/mockDatabase.ts';
+import { OFFICIAL_GRADING_SYSTEM } from './src/utils/grading.ts';
 import {
   AttendanceRecord,
   StaffAttendanceRecord,
@@ -84,6 +58,7 @@ import {
   RealtimeEntityType,
   RealtimeAction,
   Holiday,
+  SchoolSettings,
 } from './src/types/index.ts';
 import { r2StorageService } from './server/storage/R2StorageService.ts';
 import { mongoService } from './server/db/mongo.ts';
@@ -102,88 +77,67 @@ import {
 // Central in-memory state for school holidays (authoritative MongoDB persistence)
 let holidays: Holiday[] = [];
 
-// Central in-memory state for the single school
-let schoolSettings = { ...initialSchoolSettings };
-let classes = [...initialClasses];
-let subjects = [...initialSubjects];
-let staff = [...initialStaff];
-let students: Student[] = [...initialStudents];
+// Default institutional configuration for Residential PDS Public School Sheohar
+const DEFAULT_SCHOOL_SETTINGS: SchoolSettings = {
+  schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+  schoolCode: 'PDS-SHR-6405',
+  affiliationNumber: '10030206405',
+  affiliationCode: '10030206405',
+  affiliatedBoard: 'BSEB',
+  principalName: 'Dr. Ramesh Chandra Sharma',
+  contactNumber: '+91 94312 87650',
+  email: 'principal@pdsresidential.edu.in',
+  schoolAddress: 'Campus-1, Vidya Vihar, Sheohar, Bihar - 843329',
+  currentAcademicSession: '2026-2027',
+  paymentOptions: {
+    accountName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
+    accountNumber: '10030206405',
+    ifscCode: 'SBIN0001234',
+    bankName: 'State Bank of India',
+    branchName: 'Sheohar Branch',
+    upiId: 'pdsresidential@sbi',
+  },
+  bankDetails: {
+    accountName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
+    accountNumber: '10030206405',
+    ifscCode: 'SBIN0001234',
+    bankName: 'State Bank of India',
+    branchName: 'Sheohar Branch',
+    upiId: 'pdsresidential@sbi',
+  },
+  gradingSystem: OFFICIAL_GRADING_SYSTEM,
+};
+
+// Central in-memory state for the single school (Authoritative source: MongoDB Atlas)
+let schoolSettings: SchoolSettings = { ...DEFAULT_SCHOOL_SETTINGS };
+let classes: AcademicClass[] = [];
+let subjects: Subject[] = [];
+let staff: TeacherStaff[] = [];
+let students: Student[] = [];
 let fileMetadataStore: R2FileMetadata[] = [];
 const mockR2StorageBucket = new Map<string, { data: Buffer; contentType: string }>();
 
-let timetable = [...initialTimetable];
+let timetable: TimetableSlot[] = [];
 let timetablePeriods: TimetablePeriodConfig[] = [];
-let attendance: AttendanceRecord[] = [
-  {
-    id: 'att-1',
-    date: '2026-09-12',
-    classId: 'c-10',
-    section: 'A',
-    studentId: 'st-1',
-    studentName: 'Aarav Gupta',
-    rollNumber: '1',
-    status: 'PRESENT',
-  },
-  {
-    id: 'att-2',
-    date: '2026-09-12',
-    classId: 'c-10',
-    section: 'A',
-    studentId: 'st-2',
-    studentName: 'Ananya Sharma',
-    rollNumber: '2',
-    status: 'PRESENT',
-  },
-  {
-    id: 'att-3',
-    date: '2026-09-12',
-    classId: 'c-10',
-    section: 'A',
-    studentId: 'st-3',
-    studentName: 'Devansh Singhania',
-    rollNumber: '3',
-    status: 'ABSENT',
-    remarks: 'Medical Leave',
-  },
-  {
-    id: 'att-4',
-    date: '2026-09-12',
-    classId: 'c-10',
-    section: 'A',
-    studentId: 'st-4',
-    studentName: 'Diya Patel',
-    rollNumber: '4',
-    status: 'PRESENT',
-  },
-  {
-    id: 'att-5',
-    date: '2026-09-12',
-    classId: 'c-10',
-    section: 'A',
-    studentId: 'st-5',
-    studentName: 'Kavya Nair',
-    rollNumber: '5',
-    status: 'PRESENT',
-  },
-];
-let staffAttendance = [...initialStaffAttendance];
-let staffLeaves: StaffLeave[] = [...initialStaffLeaves];
-let staffPayroll: StaffPayrollRecord[] = [...initialStaffPayroll];
-let feeStructures = [...initialFeeStructures];
-let feePayments = [...initialFeePayments];
-let feeConfigurations: ClassFeeConfiguration[] = [...initialFeeConfigurations];
-let transportSlabs: TransportSlab[] = [...initialTransportSlabs];
-let feeLedgers: FeeLedgerEntry[] = [...initialFeeLedgers];
-let exams = [...initialExams];
-let examMarks = [...initialExamMarks];
-let homework = [...initialHomework];
-let hostels = [...initialHostels];
-let hostelRooms = [...initialHostelRooms];
-let transportVehicles = [...initialVehicles];
-let transportRoutes = [...initialRoutes];
-let notices = [...initialNotices];
-let studyMaterials: StudyMaterial[] = [...initialStudyMaterials];
-let auditLogs: AuditLog[] = [...initialAuditLogs];
+let attendance: AttendanceRecord[] = [];
+let staffAttendance: StaffAttendanceRecord[] = [];
+let staffLeaves: StaffLeave[] = [];
+let staffPayroll: StaffPayrollRecord[] = [];
+let feeStructures: FeeStructure[] = [];
+let feePayments: FeePayment[] = [];
+let feeConfigurations: ClassFeeConfiguration[] = [];
+let transportSlabs: TransportSlab[] = [];
+let feeLedgers: FeeLedgerEntry[] = [];
+let exams: Exam[] = [];
+let examMarks: ExamMark[] = [];
+let homework: Homework[] = [];
+let hostels: Hostel[] = [];
+let hostelRooms: HostelRoom[] = [];
+let transportVehicles: TransportVehicle[] = [];
+let transportRoutes: TransportRoute[] = [];
+let notices: Notice[] = [];
+let studyMaterials: StudyMaterial[] = [];
+let auditLogs: AuditLog[] = [];
 let facilities: any[] = [];
 let gallery: any[] = [];
 let admissionEnquiries: any[] = [];
@@ -339,11 +293,7 @@ interface InternalParentAccount extends ParentAccount {
   passwordResetExpires?: number;
 }
 
-let adminAccounts: InternalAdminAccount[] = initialAdminAccounts.map((a) => ({
-  ...a,
-  passwordHash: DEFAULT_PASSWORD_HASH,
-  failedLoginAttempts: 0,
-}));
+let adminAccounts: InternalAdminAccount[] = [];
 
 let parentAccounts = new Map<string, InternalParentAccount>();
 
@@ -939,18 +889,18 @@ export async function reconcileStaffWithUserModel(): Promise<void> {
 }
 
 async function startServer() {
-  // Initialize persistent storage (local disk, MongoDB, Cloudflare R2)
+  // Initialize persistent storage directly from MongoDB Atlas (single production source of truth)
   try {
     await persistentStorage.initialize();
     students = await persistentStorage.loadStudents();
     schoolSettings = await persistentStorage.loadSchoolSettings();
     if (!schoolSettings.paymentOptions || !schoolSettings.paymentOptions.accountNumber) {
       schoolSettings.paymentOptions = {
-        ...initialSchoolSettings.paymentOptions,
+        ...DEFAULT_SCHOOL_SETTINGS.paymentOptions,
         ...(schoolSettings.paymentOptions || {}),
       };
       schoolSettings.bankDetails = {
-        ...initialSchoolSettings.paymentOptions,
+        ...DEFAULT_SCHOOL_SETTINGS.paymentOptions,
         ...(schoolSettings.bankDetails || {}),
       };
       persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
@@ -962,113 +912,23 @@ async function startServer() {
       !schoolSettings.gradingSystem.some((g) => g.grade === 'E/F' && g.status === 'FAIL') ||
       schoolSettings.gradingSystem.some((g) => (g.grade === 'E/F' || g.grade === 'E') && g.status === 'PASS')
     ) {
-      schoolSettings.gradingSystem = [...initialSchoolSettings.gradingSystem];
+      schoolSettings.gradingSystem = [...OFFICIAL_GRADING_SYSTEM];
       persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     }
     staff = await persistentStorage.loadStaff();
-    if (staff && staff.length > 0) {
-      // Reconcile duplicate legacy test IDs so initialStaff accounts map accurately
-      for (const s of staff) {
-        if (s.id === 't-1789975305012' && s.employeeId === 'PDS0008') {
-          s.employeeId = 'PDS0010';
-        }
-        if (s.id === 't-1789975368118' && s.employeeId === 'PDS0009') {
-          s.employeeId = 'PDS0011';
-        }
-      }
-      // Ensure all 10 roles from initialStaff exist
-      for (const initS of initialStaff) {
-        const existingIdx = staff.findIndex((s) => s.id === initS.id);
-        if (existingIdx === -1) {
-          staff.push(initS);
-        } else if (initS.systemRole && staff[existingIdx].systemRole !== initS.systemRole) {
-          staff[existingIdx].systemRole = initS.systemRole;
-        }
-      }
-      persistentStorage.saveStaffToDisk(staff);
-    } else {
-      staff = [...initialStaff];
-    }
     await reconcileStaffWithUserModel();
     classes = await persistentStorage.loadClasses();
+    classes.sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
     subjects = await persistentStorage.loadSubjects();
-
-    // Reconcile and synchronize official Academic Structure for Residential PDS Public School Sheohar
-    // 1. Classes: Ensure official pre-primary (Nursery, LKG, UKG, ELP) and primary/middle (Class 1-8) are active
-    for (const initC of initialClasses) {
-      const existingIdx = classes.findIndex((c) => c.id === initC.id || c.name.toLowerCase() === initC.name.toLowerCase());
-      if (existingIdx === -1) {
-        classes.push(initC);
-      } else {
-        classes[existingIdx] = {
-          ...classes[existingIdx],
-          id: initC.id,
-          name: initC.name,
-          numericOrder: initC.numericOrder,
-          status: initC.status,
-          sections: initC.sections,
-          detailedSections: initC.detailedSections || classes[existingIdx].detailedSections,
-          academicSession: initC.academicSession || '2026-2027',
-        };
-      }
-    }
-    // Prune legacy temp classes (e.g. c-1790262481702) that are replaced by official IDs
-    const validClassIds = new Set(initialClasses.map((c) => c.id));
-    classes = classes.filter((c) => validClassIds.has(c.id));
-    classes.sort((a, b) => a.numericOrder - b.numericOrder);
-    await persistentStorage.saveClasses(classes);
-
-    // 2. Subjects: Synchronize official 14 subjects without duplicates
-    const reconciledSubjects: Subject[] = [];
-    for (const initSub of initialSubjects) {
-      const existing = subjects.find(
-        (s) => s.id === initSub.id || s.name.toLowerCase() === initSub.name.toLowerCase()
-      );
-      if (existing) {
-        reconciledSubjects.push({
-          ...existing,
-          id: initSub.id,
-          name: initSub.name,
-          code: initSub.code,
-          type: initSub.type,
-          classIds: initSub.classIds,
-          maxMarks: initSub.maxMarks ?? 100,
-          theoryMarks: initSub.theoryMarks ?? 100,
-          practicalMarks: initSub.practicalMarks ?? 0,
-          passMarks: initSub.passMarks ?? 33,
-          credits: initSub.credits ?? 4,
-          status: 'ACTIVE',
-          department: initSub.department || existing.department,
-          academicSession: initSub.academicSession || '2026-2027',
-        });
-      } else {
-        reconciledSubjects.push(initSub);
-      }
-    }
-    subjects = reconciledSubjects;
-    await persistentStorage.saveSubjects(subjects);
+    subjects.sort((a, b) => (a.code || '').localeCompare(b.code || ''));
     timetable = await persistentStorage.loadTimetable();
     timetablePeriods = await persistentStorage.loadTimetablePeriods();
     attendance = await persistentStorage.loadAttendance();
     staffAttendance = await persistentStorage.loadStaffAttendance();
     const loadedHolidays = await persistentStorage.loadHolidays();
-    if (loadedHolidays && loadedHolidays.length > 0) {
-      holidays = loadedHolidays;
-    } else {
-      holidays = [];
-    }
-    const loadedLeaves = await persistentStorage.loadStaffLeaves();
-    if (loadedLeaves && loadedLeaves.length > 0) {
-      staffLeaves = loadedLeaves;
-    } else if (staffLeaves.length > 0) {
-      persistentStorage.saveStaffLeavesToDisk(staffLeaves);
-    }
-    const loadedPayroll = await persistentStorage.loadStaffPayroll();
-    if (loadedPayroll && loadedPayroll.length > 0) {
-      staffPayroll = loadedPayroll;
-    } else if (staffPayroll.length > 0) {
-      persistentStorage.saveStaffPayrollToDisk(staffPayroll);
-    }
+    holidays = loadedHolidays && loadedHolidays.length > 0 ? loadedHolidays : [];
+    staffLeaves = await persistentStorage.loadStaffLeaves();
+    staffPayroll = await persistentStorage.loadStaffPayroll();
     feeStructures = await persistentStorage.loadFeeStructures();
     feePayments = await persistentStorage.loadFeePayments();
     feeConfigurations = await persistentStorage.loadFeeConfigurations();
@@ -8589,6 +8449,29 @@ async function startServer() {
       return res.json({ success: true, message: 'Enquiry deleted successfully' });
     }
     res.status(404).json({ error: 'Enquiry not found' });
+  });
+
+  // --- Public Website Key Statistics (Dynamic from MongoDB source of truth) ---
+  app.get('/api/public/stats', (req: Request, res: Response) => {
+    const activeStudents = students.filter((s) => s.status === 'ACTIVE').length;
+    const activeStaff = staff.filter((s) => s.status === 'ACTIVE').length;
+    const activeClasses = classes.filter((c) => (c.status ?? 'ACTIVE') === 'ACTIVE').length;
+    const activeSubjects = subjects.filter((s) => (s.status ?? 'ACTIVE') === 'ACTIVE').length;
+    const activeRoutes = transportRoutes.length;
+    const activeRooms = hostelRooms.length;
+    const sortedClasses = [...classes].sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
+    const minClass = sortedClasses[0]?.name || 'Nursery';
+    const maxClass = sortedClasses[sortedClasses.length - 1]?.name || 'Class 8';
+
+    res.json({
+      activeStudents,
+      activeStaff,
+      activeClasses,
+      activeSubjects,
+      activeRoutes,
+      activeRooms,
+      classRange: sortedClasses.length > 0 ? `${minClass}–${maxClass}` : 'Nursery–Class 8',
+    });
   });
 
   // --- Public Website Hero Slides ---

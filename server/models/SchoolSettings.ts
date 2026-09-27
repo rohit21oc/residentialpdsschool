@@ -34,7 +34,6 @@ const GradeDefinitionSchema = new Schema(
     gradePoint: { type: Number, required: true },
     status: { type: String, enum: ['PASS', 'FAIL'], default: 'PASS' },
     description: { type: String, default: '' },
-    remark: { type: String, default: '' },
     academicSession: { type: String },
   },
   { _id: false }
@@ -62,7 +61,7 @@ const SchoolSettingsSchema = new Schema<SchoolSettingsDoc>(
     schoolCode: { type: String, required: true, trim: true },
     affiliationNumber: { type: String, required: true, trim: true },
     affiliationCode: { type: String, trim: true },
-    affiliatedBoard: { type: String, default: 'BSEB' },
+    affiliatedBoard: { type: String, default: 'CBSE' },
     classesOffered: { type: String },
     headerContacts: [{ type: String }],
     footerContacts: [{ type: String }],

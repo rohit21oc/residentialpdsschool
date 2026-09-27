@@ -102,7 +102,16 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
         </div>
 
         {/* Facilities Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {filteredFacilities.length === 0 ? (
+          <div className="text-center py-16 px-4 bg-slate-50 rounded-2xl border border-dashed border-slate-300 max-w-lg mx-auto space-y-3">
+            <Building className="w-12 h-12 text-slate-400 mx-auto" />
+            <h3 className="text-lg font-bold text-slate-800">No Facilities Published</h3>
+            <p className="text-xs text-slate-500">
+              Campus facilities published through the administrative portal will appear here dynamically.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredFacilities.map((fac) => {
             const Icon = getFacilityIcon(fac);
             const imgSrc = getFacilityImageSrc(fac);
@@ -169,6 +178,7 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
             );
           })}
         </div>
+        )}
 
         {/* Residential Highlight Banner */}
         <div className="mt-12 p-6 sm:p-8 rounded-2xl bg-gradient-to-r from-blue-950 to-indigo-950 text-white grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">

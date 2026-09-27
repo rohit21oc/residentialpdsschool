@@ -8,7 +8,7 @@
 ### 1. Current Project State
 
 * **System Status:** Production Ready & Operational
-* **Institutional Context:** Single-School Campus ERP for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR (Affiliation Code: 10030206405 • BSEB Affiliated • CBSE Pattern).
+* **Institutional Context:** Single-School Campus ERP for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR (CBSE Affiliation Code: 10030206405).
 * **Current Core Frameworks:**
   - Frontend: React 19, TypeScript ~5.8.2, Vite 6, Tailwind CSS v4.
   - Backend: Node.js Express 4 bundled with esbuild into `dist/server.cjs`.
@@ -325,36 +325,6 @@
     2. Added an inline custom year input mode ("✏️ Enter Any Year...") so administrators and staff can directly enter and navigate to any arbitrary calendar year.
     3. Fully functional across all attendance views: faculty personal attendance register, student classroom register, and profile registers.
 
-#### 7.11 Dedicated Full-Page Student Admission Workflow & MongoDB Persistence
-* **Full-Page Route & View Conversion (`/students/admission`):**
-  - Converted the Student Admission and Enrollment system from a modal/popup into a dedicated, responsive, full-page screen (`StudentAdmissionView.tsx`).
-  - Integrated canonical routing in `src/services/routerService.ts`: `/students/admission`, `/admission`, `/student-admission`, and `/admission-desk` reliably resolve to `{ module: 'students', subTab: 'admission' }`. Direct browser refresh and deep-linking work cleanly.
-  - Wired up dashboard navigation (`DashboardView.tsx`): clicking "Admit Student" calls `onNavigate('students', 'admission')`, forwarded by `App.tsx` via `onNavigate={(mod, subTab) => handleNavigate(mod, subTab)}`.
-  - Wired up student directory navigation (`StudentsView.tsx`): clicking "Admit Student" opens the full-page view and updates the browser route to `/students/admission`.
-  - Fully eliminated duplicate `<StudentAdmissionModal>` component mounts and references from `StudentsView.tsx`.
-* **Complete 6-Step Admission Architecture:**
-  - **Step 1 (Personal Vitals & Photo):** Legal names, DOB, gender, blood group, Aadhaar number, social category, religion, identification mark, mobile/email, and passport photograph with Cloudflare R2 upload and instant local preview.
-  - **Step 2 (Parents, Guardian & Address):** Father, Mother, and Guardian names, contact numbers, occupations, sibling/parent search & auto-fill, residential street address, state, district, 6-digit PIN code, and emergency contacts.
-  - **Step 3 (Academics & Previous School):** Target class and section, academic session, admission date, previous school, previous class, and marks percentage.
-  - **Step 4 (Fee Structure & Logistics):** Live integration with `FeeStructureStep`, class-wise fee configurations (`api.getEffectiveFeeConfig`), customized fee heads, discounts, distance transport slabs, bus stop assignment, and hostel residency with automated room and bed allocation.
-  - **Step 5 (Document Uploads):** `FileUploadComponent` supporting PDF and image uploads for Birth Certificates, Transfer Certificates, and secondary documentation directly to Cloudflare R2 with secure preview and file key association.
-  - **Step 6 (Portal Access & Credentials):** Automatic student and parent ERP login account provisioning with initial password generation and credential toggles.
-  - **Preview & Verification Stage:** High-fidelity `AdmissionPreviewPage` allowing full dossier review before submission.
-  - **Navigation & Actions:** Sticky footer and top header containing Back to Students, Cancel / Exit, Save Draft (localStorage draft recovery), Preview Dossier, and Review & Complete Admission.
-* **Backend REST & MongoDB Persistence:**
-  - Added Authorization bearer headers via `...getAuthHeaders()` in `src/services/api.ts` `admitStudentAsync` to securely authorize `POST /api/students`.
-  - Real-time MongoDB persistence via `mongoService.insertStudent` and disk synchronization with `persistentStorage.saveStudentsToDisk`.
-  - Automatic generation of the initial admission fee ledger with one-time dues (admission fee, dress code, books kit, ID card) and monthly dues.
-  - Automated bed allocation update in `hostelRooms` collection when hostel residency is opted in.
-* **Verification & Test Results (`scripts/verify-student-admission-workflow.ts`):**
-  - **Test 1 (Route Resolution & Mappings):** All canonical routes (`/students/admission`, `/admission`, `/student-admission`) verified.
-  - **Test 2 (Old Modal Elimination):** Confirmed zero instances of `<StudentAdmissionModal>` in `StudentsView.tsx`.
-  - **Test 3 (RBAC Enforcement):** Unauthenticated POST rejected with HTTP 401; admin authentication accepted.
-  - **Test 4 & 5 (MongoDB Creation & Reload):** Full student created via REST API with all 6 steps data; reloaded from database and confirmed 100% field integrity including feeProfile with 8 fee heads, transport route, hostel bed allocation, and 2 attached documents.
-  - **Test 6 (Fee Ledger Generation):** Confirmed automated fee ledger creation upon admission.
-  - **Test 7 (Cleanup):** Verified clean deletion of test student record from MongoDB.
-  - All 7 tests passed (100%).
-
 ---
 
 ### 8. Verification & Build Status Log
@@ -363,8 +333,6 @@
 * **Linting / Typecheck:** `tsc --noEmit` (`lint_applet`) PASSED with 0 errors.
 * **Port Configuration:** Dev server listening on port 3000.
 * **Test Suites Passing 100%:**
-  - `scripts/verify-student-admission-workflow.ts`: 7 / 7 passed (100%).
-  - `scripts/verify-mongodb-crud.ts`: 9 / 9 passed (100%).
   - `scripts/verify-my-profile-suite.ts`: 26 / 26 passed (100%).
   - `scripts/verify-my-profile-flow.ts`: 100% passed.
   - `scripts/test-all-10-roles.ts`: 40 / 40 passed (100%).

@@ -299,7 +299,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
             {settings.name || 'Pradnya Devi Public School'}
           </h1>
           <p className="text-xs text-slate-300 max-w-xs mx-auto">
-            {settings.tagline || 'Residential School • BSEB Affiliated • CBSE Pattern of Education'}
+            {settings.tagline || 'Residential Senior Secondary School • Affiliated with CBSE'}
           </p>
           <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300">
             <School className="w-3.5 h-3.5 text-blue-400" />

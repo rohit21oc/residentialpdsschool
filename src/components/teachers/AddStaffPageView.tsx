@@ -1252,7 +1252,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               {/* Classes Qualified to Teach */}
               <div className="space-y-2 pt-2 border-t border-slate-100">
                 <label className="block text-xs font-bold text-slate-700">
-                  Classes Qualified to Teach <span className="text-[11px] text-slate-400 font-normal">(Curriculum pattern permitted)</span>
+                  Classes Qualified to Teach <span className="text-[11px] text-slate-400 font-normal">(CBSE levels permitted)</span>
                 </label>
                 <div className="flex flex-wrap gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl min-h-[48px]">
                   {academicClasses.map((cls) => {

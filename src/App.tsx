@@ -23,10 +23,6 @@ import { LoginView } from './components/auth/LoginView';
 import { ResetPasswordPage } from './components/auth/ResetPasswordPage';
 import { PublicLandingPage } from './components/public/PublicLandingPage';
 import { PublicResultCheckPage } from './components/public/PublicResultCheckPage';
-import { PrivacyPolicyPage } from './components/public/PrivacyPolicyPage';
-import { TermsAndConditionsPage } from './components/public/TermsAndConditionsPage';
-import { CookiePolicyPage } from './components/public/CookiePolicyPage';
-import { RefundPolicyPage } from './components/public/RefundPolicyPage';
 import { MyProfileModal } from './components/modals/MyProfileModal';
 import { MyProfilePageView } from './components/views/MyProfilePageView';
 import { api } from './services/api';
@@ -195,9 +191,9 @@ export default function App() {
       if (staff) {
         return {
           ...currentUser,
-          name: currentUser.name || staff.name,
-          employeeId: currentUser.employeeId || staff.employeeId,
-          avatar: currentUser.avatar || staff.photo || staff.photoFileKey,
+          name: staff.name || currentUser.name,
+          employeeId: staff.employeeId || currentUser.employeeId,
+          avatar: staff.photo || staff.photoFileKey || currentUser.avatar,
         };
       }
     }
@@ -238,50 +234,6 @@ export default function App() {
       <PublicResultCheckPage
         settings={settings}
         onBackToHome={() => navigate(currentUser ? '/dashboard' : '/')}
-        onGoToLogin={() => navigate('/login')}
-      />
-    );
-  }
-
-  // 2b. Privacy Policy Page (/privacy-policy)
-  if (currentRoute.view === 'privacy-policy') {
-    return (
-      <PrivacyPolicyPage
-        settings={settings}
-        onBackToHome={() => navigate('/')}
-        onGoToLogin={() => navigate('/login')}
-      />
-    );
-  }
-
-  // 2c. Terms & Conditions Page (/terms-and-conditions)
-  if (currentRoute.view === 'terms-and-conditions') {
-    return (
-      <TermsAndConditionsPage
-        settings={settings}
-        onBackToHome={() => navigate('/')}
-        onGoToLogin={() => navigate('/login')}
-      />
-    );
-  }
-
-  // 2d. Cookie Policy Page (/cookie-policy)
-  if (currentRoute.view === 'cookie-policy') {
-    return (
-      <CookiePolicyPage
-        settings={settings}
-        onBackToHome={() => navigate('/')}
-        onGoToLogin={() => navigate('/login')}
-      />
-    );
-  }
-
-  // 2e. Refund Policy Page (/refund-policy)
-  if (currentRoute.view === 'refund-policy') {
-    return (
-      <RefundPolicyPage
-        settings={settings}
-        onBackToHome={() => navigate('/')}
         onGoToLogin={() => navigate('/login')}
       />
     );
@@ -402,7 +354,7 @@ export default function App() {
               <DashboardView
                 user={effectiveUser}
                 settings={settings}
-                onNavigate={(mod, subTab) => handleNavigate(mod, subTab)}
+                onNavigate={(mod) => handleNavigate(mod)}
               />
             )}
 

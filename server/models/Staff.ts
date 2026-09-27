@@ -128,11 +128,6 @@ const StaffSchema = new Schema(
     passwordResetExpires: { type: Number },
     attachedDocuments: { type: [Schema.Types.Mixed], default: [] },
     biometricId: { type: String },
-    mobile: { type: String },
-    totalExperience: { type: String },
-    classesQualifiedToTeach: { type: String },
-    classTeacherOf: { type: String },
-    salaryAmount: { type: Number },
   },
   {
     timestamps: true,

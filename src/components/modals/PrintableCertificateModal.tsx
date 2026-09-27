@@ -65,7 +65,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
               <img src="${getSchoolLogoSrc(settings.schoolLogo)}" style="max-height: 70px; margin-bottom: 8px; object-fit: contain;" />
               <h1>${settings.schoolName}</h1>
               <p>${settings.schoolAddress}</p>
-              <p>Affiliated to ${settings.affiliatedBoard || 'BSEB'} (CBSE Pattern) • Affiliation Code: ${settings.affiliationCode || settings.affiliationNumber || '10030206405'} • School Code: ${settings.schoolCode}</p>
+              <p>Affiliated to ${settings.affiliatedBoard} • Affiliation No: ${settings.affiliationNumber} • School Code: ${settings.schoolCode}</p>
               <div class="badge">
                 ${currentCertType === 'TC' ? 'TRANSFER CERTIFICATE / SCHOOL LEAVING CERTIFICATE' : currentCertType === 'CHARACTER' ? 'CHARACTER & CONDUCT CERTIFICATE' : 'BONAFIDE STUDY CERTIFICATE'}
               </div>
@@ -210,7 +210,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
             </h2>
             <p className="text-xs font-sans text-slate-700 mt-1">{settings.schoolAddress}</p>
             <p className="text-[11px] font-sans text-slate-500">
-              Affiliated to {settings.affiliatedBoard || 'BSEB'} (CBSE Pattern) • Affiliation Code: {settings.affiliationCode || settings.affiliationNumber || '10030206405'} • School Code: {settings.schoolCode}
+              Affiliated to {settings.affiliatedBoard} • Affiliation No: {settings.affiliationNumber} • School Code: {settings.schoolCode}
             </p>
             <div className="mt-4 inline-block border-2 border-slate-900 px-6 py-1 text-sm font-bold uppercase tracking-widest bg-slate-50 font-sans shadow-2xs">
               {currentCertType === 'TC'

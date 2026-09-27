@@ -14,29 +14,42 @@ export const QuickEnquiryModal: React.FC<QuickEnquiryModalProps> = ({ isOpen, on
   const [studentName, setStudentName] = useState('');
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
-  const [classApplying, setClassApplying] = useState('Class 1');
+  const [classApplying, setClassApplying] = useState('');
   const [message, setMessage] = useState('');
   const [consentAgreed, setConsentAgreed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [enquiryResult, setEnquiryResult] = useState<AdmissionEnquiry | null>(null);
   const [copied, setCopied] = useState(false);
+  const [classesList, setClassesList] = useState<string[]>([]);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    const active = api.getActiveClasses();
+    if (active && active.length > 0) {
+      setClassesList(active.map((c) => c.name));
+      if (!classApplying) setClassApplying(active[0]?.name || '');
+    } else {
+      fetch('/api/classes')
+        .then((res) => res.json())
+        .then((data) => {
+          if (isMounted && Array.isArray(data)) {
+            const act = data
+              .filter((c: any) => (c.status ?? 'ACTIVE') === 'ACTIVE')
+              .sort((a: any, b: any) => (a.numericOrder || 0) - (b.numericOrder || 0))
+              .map((c: any) => c.name);
+            setClassesList(act);
+            if (!classApplying && act.length > 0) setClassApplying(act[0]);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   if (!isOpen) return null;
-
-  const classesList = [
-    'Nursery',
-    'LKG',
-    'UKG',
-    'Class 1',
-    'Class 2',
-    'Class 3',
-    'Class 4',
-    'Class 5',
-    'Class 6',
-    'Class 7',
-    'Class 8',
-  ];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

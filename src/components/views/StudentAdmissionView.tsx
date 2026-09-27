@@ -258,12 +258,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
       if (savedDraftRaw) {
         const draft = JSON.parse(savedDraftRaw);
         if (draft && draft.formData) {
-          const restoredFormData = { ...draft.formData };
-          // If photo was saved as a temporary blob URL from an earlier session, restore using persistent photoFileKey
-          if (restoredFormData.photo && restoredFormData.photo.startsWith('blob:')) {
-            restoredFormData.photo = restoredFormData.photoFileKey || '';
-          }
-          setFormData(restoredFormData);
+          setFormData(draft.formData);
           if (draft.currentStep) {
             setCurrentStep(draft.currentStep);
           }
@@ -649,7 +644,6 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     }
 
     setIsSubmitting(true);
-    setValidationError(null);
     try {
       const effectiveName =
         formData.name ||
@@ -1084,9 +1078,9 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
 
                       <div className="relative group">
                         <div className="w-28 h-32 rounded-xl bg-slate-200 border-2 border-white shadow-md flex items-center justify-center overflow-hidden">
-                          {formData.photo || formData.photoFileKey ? (
+                          {formData.photo ? (
                             <img
-                              src={fileUploadService.getFileUrl(formData.photo || formData.photoFileKey)}
+                              src={formData.photo}
                               alt="Student Preview"
                               className="w-full h-full object-cover"
                             />
@@ -1711,32 +1705,19 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                               </span>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            {doc.fileKey && (
-                              <a
-                                href={fileUploadService.getFileUrl(doc.fileKey)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-blue-50 transition-colors"
-                                title="View Document"
-                              >
-                                <Eye className="w-4 h-4" />
-                              </a>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setFormData((prev) => ({
-                                  ...prev,
-                                  documents: prev.documents?.filter((_, i) => i !== idx),
-                                }));
-                              }}
-                              className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
-                              title="Remove Document"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFormData((prev) => ({
+                                ...prev,
+                                documents: prev.documents?.filter((_, i) => i !== idx),
+                              }));
+                            }}
+                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors"
+                            title="Remove Document"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
                         </div>
                       ))}
                     </div>
@@ -1890,16 +1871,6 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
               >
                 <Save className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Save Draft</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onBack}
-                className="px-3.5 py-2 rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Cancel admission and return to students directory"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Cancel</span>
               </button>
             </div>
 

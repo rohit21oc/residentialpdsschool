@@ -110,7 +110,7 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
               {settings.schoolName}
             </h2>
             <p className="text-[8px] font-bold text-amber-300 tracking-wide uppercase mt-0.5">
-              (Govt. Recognised) • BSEB Affiliated • CBSE Pattern
+              (Govt. Recognised) • Affiliated to {settings.affiliatedBoard}
             </p>
           </div>
         </div>

@@ -78,38 +78,14 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
 
     setFoundStudent(match);
 
-    // Retrieve or synthesize realistic subject marks for this student and exam
+    // Retrieve real recorded marks for this student and exam from database
     const recordedMarks = api.getExamMarks(selectedExamId);
     const existing = recordedMarks.filter((m) => m.studentId === match.id);
 
     if (existing.length > 0) {
       setStudentMarks(existing);
     } else {
-      // Generate standard benchmark marks for public demonstration
-      const benchmarkMarks: ExamMark[] = subjects.slice(0, 5).map((subj, index) => {
-        const scores = [92, 88, 95, 84, 90];
-        const score = scores[index % scores.length];
-        const evalRes = calculateEvaluation(score, 100);
-        return {
-          id: `em-pub-${match.id}-${subj.id}`,
-          examId: selectedExamId,
-          classId: match.classId,
-          subjectId: subj.id,
-          studentId: match.id,
-          studentName: match.name,
-          admissionNumber: match.admissionNumber,
-          rollNumber: match.rollNumber,
-          section: match.section,
-          subjectName: subj.name,
-          marksObtained: score,
-          maxMarks: 100,
-          grade: evalRes.grade,
-          gradePoint: evalRes.gradePoint,
-          remark: evalRes.remark,
-          status: evalRes.status,
-        };
-      });
-      setStudentMarks(benchmarkMarks);
+      setStudentMarks([]);
     }
   };
 
@@ -418,11 +394,11 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px] uppercase font-bold">Date of Birth</span>
-                  <span className="font-medium text-slate-800">{foundStudent.dob || '2012-05-15'}</span>
+                  <span className="font-medium text-slate-800">{foundStudent.dob || 'N/A'}</span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px] uppercase font-bold">Registration No</span>
-                  <span className="font-mono text-slate-700">{foundStudent.registrationNumber || 'PDS2026100001'}</span>
+                  <span className="font-mono text-slate-700">{foundStudent.registrationNumber || 'N/A'}</span>
                 </div>
               </div>
             </div>
@@ -441,37 +417,45 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 font-medium">
-                  {studentMarks.map((m, idx) => {
-                    const subj = subjects.find((s) => s.id === m.subjectId);
-                    return (
-                      <tr key={m.id || idx} className="hover:bg-slate-50">
-                        <td className="p-2.5 border border-slate-200 font-mono text-slate-500">
-                          {subj?.code || `SUB-${idx + 1}`}
-                        </td>
-                        <td className="p-2.5 border border-slate-200 font-bold text-slate-900">
-                          {subj?.name || 'Subject ' + (idx + 1)}
-                        </td>
-                        <td className="p-2.5 text-center border border-slate-200">{m.maxMarks}</td>
-                        <td className="p-2.5 text-center border border-slate-200 font-bold text-slate-900">
-                          {m.marksObtained}
-                        </td>
-                        <td className="p-2.5 text-center border border-slate-200">
-                          <span
-                            className={`px-2 py-0.5 rounded font-bold text-[11px] font-mono border ${
-                              m.status === 'FAIL' || m.grade === 'E/F'
-                                ? 'bg-red-50 text-red-700 border-red-200'
-                                : 'bg-blue-50 text-blue-800 border-blue-200'
-                            }`}
-                          >
-                            {m.grade}
-                          </span>
-                        </td>
-                        <td className="p-2.5 border border-slate-200 text-slate-600">
-                          {m.remark || getGradeRemark(m.grade)}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {studentMarks.length > 0 ? (
+                    studentMarks.map((m, idx) => {
+                      const subj = subjects.find((s) => s.id === m.subjectId);
+                      return (
+                        <tr key={m.id || idx} className="hover:bg-slate-50">
+                          <td className="p-2.5 border border-slate-200 font-mono text-slate-500">
+                            {subj?.code || `SUB-${idx + 1}`}
+                          </td>
+                          <td className="p-2.5 border border-slate-200 font-bold text-slate-900">
+                            {subj?.name || 'Subject ' + (idx + 1)}
+                          </td>
+                          <td className="p-2.5 text-center border border-slate-200">{m.maxMarks}</td>
+                          <td className="p-2.5 text-center border border-slate-200 font-bold text-slate-900">
+                            {m.marksObtained}
+                          </td>
+                          <td className="p-2.5 text-center border border-slate-200">
+                            <span
+                              className={`px-2 py-0.5 rounded font-bold text-[11px] font-mono border ${
+                                m.status === 'FAIL' || m.grade === 'E/F'
+                                  ? 'bg-red-50 text-red-700 border-red-200'
+                                  : 'bg-blue-50 text-blue-800 border-blue-200'
+                              }`}
+                            >
+                              {m.grade}
+                            </span>
+                          </td>
+                          <td className="p-2.5 border border-slate-200 text-slate-600">
+                            {m.remark || getGradeRemark(m.grade)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={6} className="p-6 text-center text-slate-500 font-sans">
+                        No examination marks recorded for this student in this examination.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
                 <tfoot className="bg-slate-100 font-bold text-slate-900">
                   <tr>
