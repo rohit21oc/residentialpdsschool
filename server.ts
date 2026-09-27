@@ -900,7 +900,17 @@ async function startServer() {
   // Initialize persistent storage directly from MongoDB Atlas (single production source of truth)
   try {
     await persistentStorage.initialize();
-    students = await persistentStorage.loadStudents();
+    students = (await persistentStorage.loadStudents()).map((s: Student) => {
+      const enrollmentDate = s.enrollmentDate || s.admissionDate || '2026-04-01';
+      const feeStartDate = s.feeStartDate || enrollmentDate;
+      const portalEntryDate = s.portalEntryDate || s.admissionDate || '2026-10-01';
+      return {
+        ...s,
+        enrollmentDate,
+        feeStartDate,
+        portalEntryDate,
+      };
+    });
     schoolSettings = await persistentStorage.loadSchoolSettings();
     if (!schoolSettings.paymentOptions || !schoolSettings.paymentOptions.accountNumber) {
       schoolSettings.paymentOptions = {
@@ -5083,6 +5093,10 @@ async function startServer() {
       : (studentData.photoFileKey || '');
     const cleanPhotoKey = studentData.photoFileKey || (cleanPhoto ? cleanPhoto : '');
 
+    const effectiveEnrollmentDate = studentData.enrollmentDate || studentData.admissionDate || new Date().toISOString().substring(0, 10);
+    const effectiveFeeStartDate = studentData.feeStartDate || effectiveEnrollmentDate;
+    const effectivePortalEntryDate = studentData.portalEntryDate || new Date().toISOString().substring(0, 10);
+
     const newStudent: Student = {
       ...studentData,
       id: studentData.id || `st-${Date.now()}`,
@@ -5090,6 +5104,11 @@ async function startServer() {
       admissionNumber: studentData.admissionNumber || admissionNumber,
       registrationNumber: studentData.registrationNumber || registrationNumber,
       rollNumber: studentData.rollNumber || rollNumber, // backend auto-generated, guarantees uniqueness
+      admissionDate: studentData.admissionDate || effectiveEnrollmentDate,
+      enrollmentDate: effectiveEnrollmentDate,
+      feeStartDate: effectiveFeeStartDate,
+      portalEntryDate: effectivePortalEntryDate,
+      feeProfile: studentData.feeProfile,
       className: currentClass ? currentClass.name : studentData.className || 'Class 10',
       classId: currentClass ? currentClass.id : studentData.classId || 'c-10',
       academicSession: studentData.academicSession || schoolSettings.currentAcademicSession,
@@ -5296,6 +5315,11 @@ async function startServer() {
     // Preserve existing documents unless explicitly provided with non-empty array
     if ((!updates.documents || !Array.isArray(updates.documents) || updates.documents.length === 0) && existing.documents?.length) {
       updates.documents = existing.documents;
+    }
+
+    // Core rule: Fee Start Date automatically syncs with Enrollment Date
+    if (updates.enrollmentDate && !updates.feeStartDate) {
+      updates.feeStartDate = updates.enrollmentDate;
     }
 
     students[index] = {
@@ -7266,6 +7290,57 @@ async function startServer() {
     res.json(normalized);
   });
 
+  // Helper functions for Enrollment Date & Monthly Billing comparison
+  function parseYearMonthServer(str?: string | null): { year: number; month: number } | null {
+    if (!str || typeof str !== 'string') return null;
+    const s = str.trim();
+    if (!s) return null;
+
+    const isoMatch = s.match(/^(\d{4})[/-](\d{1,2})(?:[/-]\d{1,2})?/);
+    if (isoMatch) {
+      const y = parseInt(isoMatch[1], 10);
+      const m = parseInt(isoMatch[2], 10);
+      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) return { year: y, month: m };
+    }
+
+    const inMatch = s.match(/^\d{1,2}[/-](\d{1,2})[/-](\d{4})/);
+    if (inMatch) {
+      const m = parseInt(inMatch[1], 10);
+      const y = parseInt(inMatch[2], 10);
+      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) return { year: y, month: m };
+    }
+
+    const MONTH_MAP_SERVER: Record<string, number> = {
+      january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4,
+      may: 5, june: 6, jun: 6, july: 7, jul: 7, august: 8, aug: 8,
+      september: 9, sep: 9, sept: 9, october: 10, oct: 10, november: 11, nov: 11, december: 12, dec: 12,
+    };
+
+    const namedMatch = s.match(/([a-zA-Z]+)[\s,.-]+(\d{4})/);
+    if (namedMatch) {
+      const m = MONTH_MAP_SERVER[namedMatch[1].toLowerCase()];
+      const y = parseInt(namedMatch[2], 10);
+      if (m && !isNaN(y)) return { year: y, month: m };
+    }
+
+    const reverseNamedMatch = s.match(/(\d{4})[\s,.-]+([a-zA-Z]+)/);
+    if (reverseNamedMatch) {
+      const y = parseInt(reverseNamedMatch[1], 10);
+      const m = MONTH_MAP_SERVER[reverseNamedMatch[2].toLowerCase()];
+      if (m && !isNaN(y)) return { year: y, month: m };
+    }
+
+    return null;
+  }
+
+  function isMonthOnOrAfterEnrollmentDateServer(targetMonth: string, enrollmentDate?: string | null): boolean {
+    if (!enrollmentDate) return true;
+    const targetYM = parseYearMonthServer(targetMonth);
+    const enrollYM = parseYearMonthServer(enrollmentDate);
+    if (!targetYM || !enrollYM) return true;
+    return targetYM.year * 12 + targetYM.month >= enrollYM.year * 12 + enrollYM.month;
+  }
+
   // Monthly Fee Generation Engine: Generates recurring monthly fees for students
   app.post('/api/fee-ledgers/generate-monthly', (req: Request, res: Response) => {
     const { academicSession, feeMonth, monthYear, dueDate, classId } = req.body;
@@ -7280,8 +7355,16 @@ async function startServer() {
 
     const newlyGenerated: FeeLedgerEntry[] = [];
     let skippedCount = 0;
+    let excludedBeforeEnrollmentCount = 0;
 
     for (const student of eligibleStudents) {
+      // Core Rule: Monthly fee starts only from the student's Enrollment Date onward
+      const studentEnrollment = student.enrollmentDate || student.feeStartDate || student.admissionDate || '2026-04-01';
+      if (!isMonthOnOrAfterEnrollmentDateServer(targetMonth, studentEnrollment)) {
+        excludedBeforeEnrollmentCount++;
+        continue;
+      }
+
       // Check if bill for this student and feeMonth already exists to prevent duplicate generation
       const exists = feeLedgers.some(
         (l) => l.studentId === student.id && (l.feeMonth === targetMonth || l.monthYear === targetMonth || l.billingPeriod === targetMonth)
@@ -7609,6 +7692,14 @@ async function startServer() {
     const targetSession = academicSession || schoolSettings.currentAcademicSession;
     const targetMonth = monthYear || bodyTargetMonth || feeMonth || 'October 2026';
     const targetDueDate = dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10);
+
+    // Core Rule: Monthly fee starts strictly from the student's Enrollment Date onward
+    const studentEnrollment = student.enrollmentDate || student.feeStartDate || student.admissionDate || '2026-04-01';
+    if (!isMonthOnOrAfterEnrollmentDateServer(targetMonth, studentEnrollment)) {
+      return res.status(400).json({
+        error: `Fee billing cannot start before Enrollment Date (${studentEnrollment}). Monthly fees can only be generated from ${targetMonth} if on or after the enrollment date.`,
+      });
+    }
 
     // Prevent duplicate billing for the same month
     const exists = feeLedgers.some(

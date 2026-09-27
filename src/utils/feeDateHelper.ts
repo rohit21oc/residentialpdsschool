@@ -1,0 +1,182 @@
+/**
+ * Utility helper functions for Enrollment Date and Fee Billing Date calculations.
+ *
+ * Core Rule: Fee starts from Enrollment Date.
+ * - Before Enrollment Date -> No fee
+ * - From Enrollment Date -> applicable monthly fee starts
+ * - Fee Start Date = Enrollment Date automatically
+ */
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+const MONTH_MAP: Record<string, number> = {
+  january: 1,
+  jan: 1,
+  february: 2,
+  feb: 2,
+  march: 3,
+  mar: 3,
+  april: 4,
+  apr: 4,
+  may: 5,
+  june: 6,
+  jun: 6,
+  july: 7,
+  jul: 7,
+  august: 8,
+  aug: 8,
+  september: 9,
+  sep: 9,
+  sept: 9,
+  october: 10,
+  oct: 10,
+  november: 11,
+  nov: 11,
+  december: 12,
+  dec: 12,
+};
+
+/**
+ * Extracts year and month (1-12) from various date/month string representations:
+ * e.g. "2025-01-15", "15-01-2025", "2025-01", "January 2025", "Oct 2026"
+ */
+export function parseYearMonth(str?: string | null): { year: number; month: number } | null {
+  if (!str || typeof str !== 'string') return null;
+  const s = str.trim();
+  if (!s) return null;
+
+  // Check ISO format YYYY-MM-DD or YYYY-MM
+  const isoMatch = s.match(/^(\d{4})[/-](\d{1,2})(?:[/-]\d{1,2})?/);
+  if (isoMatch) {
+    const y = parseInt(isoMatch[1], 10);
+    const m = parseInt(isoMatch[2], 10);
+    if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) {
+      return { year: y, month: m };
+    }
+  }
+
+  // Check Indian format DD-MM-YYYY or DD/MM/YYYY
+  const inMatch = s.match(/^\d{1,2}[/-](\d{1,2})[/-](\d{4})/);
+  if (inMatch) {
+    const m = parseInt(inMatch[1], 10);
+    const y = parseInt(inMatch[2], 10);
+    if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) {
+      return { year: y, month: m };
+    }
+  }
+
+  // Check Name of month + Year (e.g., "January 2025" or "Oct 2026" or "2025 January")
+  const namedMatch = s.match(/([a-zA-Z]+)[\s,.-]+(\d{4})/);
+  if (namedMatch) {
+    const namePart = namedMatch[1].toLowerCase();
+    const y = parseInt(namedMatch[2], 10);
+    const m = MONTH_MAP[namePart];
+    if (m && !isNaN(y)) {
+      return { year: y, month: m };
+    }
+  }
+
+  const reverseNamedMatch = s.match(/(\d{4})[\s,.-]+([a-zA-Z]+)/);
+  if (reverseNamedMatch) {
+    const y = parseInt(reverseNamedMatch[1], 10);
+    const namePart = reverseNamedMatch[2].toLowerCase();
+    const m = MONTH_MAP[namePart];
+    if (m && !isNaN(y)) {
+      return { year: y, month: m };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Checks if target billing month/date is on or after the student's enrollment date.
+ * Rules:
+ * - Before Enrollment Date -> false (No fee)
+ * - From Enrollment Date -> true (applicable monthly fee starts)
+ */
+export function isMonthOnOrAfterEnrollmentDate(
+  targetMonthOrDate: string,
+  enrollmentDateStr?: string | null
+): boolean {
+  if (!enrollmentDateStr) return true; // If unknown, default allow
+
+  const targetYM = parseYearMonth(targetMonthOrDate);
+  const enrollYM = parseYearMonth(enrollmentDateStr);
+
+  if (!targetYM || !enrollYM) return true; // fallback if unparseable
+
+  const targetCode = targetYM.year * 12 + targetYM.month;
+  const enrollCode = enrollYM.year * 12 + enrollYM.month;
+
+  return targetCode >= enrollCode;
+}
+
+/**
+ * Returns human-friendly month and year e.g. "January 2025"
+ */
+export function getMonthYearDisplay(year: number, month: number): string {
+  const mName = MONTH_NAMES[month - 1] || 'Month';
+  return `${mName} ${year}`;
+}
+
+/**
+ * Formats a date into DD-MM-YYYY display for consistent Indian educational ERP standards
+ */
+export function formatDateDisplay(dateStr?: string | null): string {
+  if (!dateStr) return 'N/A';
+  const ym = parseYearMonth(dateStr);
+  if (!ym) return dateStr;
+
+  // If day is present
+  const isoMatch = dateStr.match(/^\d{4}-\d{2}-(\d{2})/);
+  if (isoMatch) {
+    return `${isoMatch[1]}-${String(ym.month).padStart(2, '0')}-${ym.year}`;
+  }
+  const inMatch = dateStr.match(/^(\d{2})-\d{2}-\d{4}/);
+  if (inMatch) {
+    return dateStr;
+  }
+  return `${String(ym.month).padStart(2, '0')}/${ym.year}`;
+}
+
+/**
+ * Generates an array of selectable billing months starting from the student's Enrollment Date
+ * up through current date + next academic cycle.
+ */
+export function getApplicableBillingMonths(
+  enrollmentDateStr?: string | null,
+  futureMonthsCount: number = 6
+): string[] {
+  const now = new Date();
+  const currentYM = { year: now.getFullYear(), month: now.getMonth() + 1 };
+
+  const enrollYM = parseYearMonth(enrollmentDateStr) || { year: currentYM.year, month: 4 };
+
+  const startCode = enrollYM.year * 12 + enrollYM.month;
+  const endCode = currentYM.year * 12 + currentYM.month + futureMonthsCount;
+
+  const result: string[] = [];
+
+  for (let c = startCode; c <= endCode; c++) {
+    const y = Math.floor((c - 1) / 12);
+    const m = ((c - 1) % 12) + 1;
+    result.push(getMonthYearDisplay(y, m));
+  }
+
+  // Reverse so newest/current is first, but keep all available down to enrollment
+  return result.reverse();
+}

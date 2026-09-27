@@ -1,7 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { X, FileText, Calendar, Plus, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, FileText, Calendar, Plus, CheckCircle2, AlertCircle, ShieldAlert } from 'lucide-react';
 import { Student, FeeLedgerEntry, ClassFeeConfiguration, TransportSlab } from '../../types';
 import { api } from '../../services/api';
+import {
+  isMonthOnOrAfterEnrollmentDate,
+  getApplicableBillingMonths,
+  formatDateDisplay,
+} from '../../utils/feeDateHelper';
 
 interface GenerateInvoiceModalProps {
   isOpen: boolean;
@@ -11,21 +16,6 @@ interface GenerateInvoiceModalProps {
   onInvoiceGenerated: (newLedger: FeeLedgerEntry) => void;
 }
 
-const MONTHS = [
-  'April 2026',
-  'May 2026',
-  'June 2026',
-  'July 2026',
-  'August 2026',
-  'September 2026',
-  'October 2026',
-  'November 2026',
-  'December 2026',
-  'January 2027',
-  'February 2027',
-  'March 2027',
-];
-
 export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
   isOpen,
   onClose,
@@ -33,7 +23,20 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
   existingLedgers,
   onInvoiceGenerated,
 }) => {
-  const [selectedMonth, setSelectedMonth] = useState<string>('October 2026');
+  const effectiveEnrollmentDate = student.enrollmentDate || student.feeStartDate || student.admissionDate || '2026-04-01';
+  const effectiveFeeStartDate = student.feeStartDate || effectiveEnrollmentDate;
+
+  const applicableMonths = useMemo(() => {
+    return getApplicableBillingMonths(effectiveEnrollmentDate, 12);
+  }, [effectiveEnrollmentDate]);
+
+  const defaultMonth = useMemo(() => {
+    const now = new Date();
+    const current = now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    return applicableMonths.includes(current) ? current : (applicableMonths[0] || 'October 2026');
+  }, [applicableMonths]);
+
+  const [selectedMonth, setSelectedMonth] = useState<string>(defaultMonth);
   const [dueDate, setDueDate] = useState<string>(
     new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10)
   );
@@ -45,6 +48,11 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Check enrollment constraint
+  const isBeforeEnrollment = useMemo(() => {
+    return !isMonthOnOrAfterEnrollmentDate(selectedMonth, effectiveEnrollmentDate);
+  }, [selectedMonth, effectiveEnrollmentDate]);
 
   // Pull class fee configuration and transport slab
   // Pull effective class fee configuration (Section override > Class default) and transport slabs
@@ -145,6 +153,11 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isBeforeEnrollment) {
+      setErrorMsg(`Monthly fee cannot be generated for ${selectedMonth}: Student was enrolled on ${formatDateDisplay(effectiveEnrollmentDate)}. Applicable monthly fee starts from enrollment date onward.`);
+      return;
+    }
+
     if (alreadyExists) {
       setErrorMsg(`An invoice for ${selectedMonth} has already been issued for this student.`);
       return;
@@ -245,16 +258,45 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-5 overflow-y-auto space-y-4 text-xs">
+          {/* Enrollment Timeline Banner */}
+          <div className="p-3 bg-gradient-to-r from-emerald-50 to-blue-50 border border-emerald-200 rounded-xl text-xs flex items-center justify-between gap-3 shadow-2xs">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-slate-800">Enrollment Date:</span>
+                <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded text-[11px]">
+                  {formatDateDisplay(effectiveEnrollmentDate)}
+                </span>
+                <span className="text-slate-400">•</span>
+                <span className="font-bold text-slate-800">Fee Start Date:</span>
+                <span className="bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded text-[11px]">
+                  {formatDateDisplay(effectiveFeeStartDate)}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 mt-1">
+                Core rule: Monthly fee billing starts from the student's Enrollment Date onward.
+              </p>
+            </div>
+          </div>
+
           {errorMsg && (
             <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg font-medium">
               {errorMsg}
             </div>
           )}
 
+          {isBeforeEnrollment && (
+            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-lg font-medium flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>
+                Cannot bill {selectedMonth}: Student was enrolled on {formatDateDisplay(effectiveEnrollmentDate)}. Monthly fees can only be generated from enrollment date onward.
+              </span>
+            </div>
+          )}
+
           {alreadyExists && (
             <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg font-medium flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-              <span>An invoice for {selectedMonth} already exists for this student.</span>
+              <span>An invoice for {selectedMonth} already exists for this student. Duplicate billing prevented.</span>
             </div>
           )}
 
@@ -267,7 +309,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
                 onChange={(e) => setSelectedMonth(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-slate-900 font-medium focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
               >
-                {MONTHS.map((m) => (
+                {applicableMonths.map((m) => (
                   <option key={m} value={m}>
                     {m}
                   </option>
@@ -363,7 +405,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || alreadyExists}
+              disabled={isSubmitting || alreadyExists || isBeforeEnrollment}
               className="px-5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:bg-blue-300 text-white font-semibold shadow-xs transition-colors inline-flex items-center gap-1.5"
             >
               {isSubmitting ? (

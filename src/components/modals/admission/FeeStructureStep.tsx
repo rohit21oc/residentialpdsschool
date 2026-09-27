@@ -473,6 +473,29 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
         </div>
       </div>
 
+      {/* Billing Timeline Callout */}
+      <div className="p-3 bg-gradient-to-r from-emerald-50 to-blue-50 border border-emerald-200 rounded-xl flex items-center justify-between gap-3 text-xs shadow-2xs">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-emerald-700 text-white flex items-center justify-center font-bold shrink-0">
+            <Calendar className="w-4 h-4" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-slate-900">Fee Billing Timeline:</span>
+              <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded">
+                Enrollment Date: {formData.enrollmentDate || formData.admissionDate || 'Today'}
+              </span>
+              <span className="bg-blue-100 text-blue-800 text-[10px] font-bold px-2 py-0.5 rounded">
+                Fee Start Date: {formData.feeStartDate || formData.enrollmentDate || formData.admissionDate || 'Today'}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-600 mt-0.5">
+              Monthly fees start strictly from the student's Enrollment Date onward. No fees apply prior to enrollment date.
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* Dynamic Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
         <div className="p-3 bg-blue-50/80 rounded-xl border border-blue-200 shadow-2xs">

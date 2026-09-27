@@ -129,6 +129,9 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     section: 'A',
     academicSession: api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '2026-2027',
     admissionDate: new Date().toISOString().substring(0, 10),
+    enrollmentDate: new Date().toISOString().substring(0, 10),
+    feeStartDate: new Date().toISOString().substring(0, 10),
+    portalEntryDate: new Date().toISOString().substring(0, 10),
     previousClassPassed: 'Yes',
     previousSchool: '',
     previousClass: '',
@@ -667,6 +670,10 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
 
       const student = await api.admitStudentAsync({
         ...formData,
+        admissionDate: formData.admissionDate,
+        enrollmentDate: formData.enrollmentDate || formData.admissionDate,
+        feeStartDate: formData.feeStartDate || formData.enrollmentDate || formData.admissionDate,
+        portalEntryDate: formData.portalEntryDate || new Date().toISOString().substring(0, 10),
         admissionNumber: previewData.admissionNumber,
         registrationNumber: previewData.registrationNumber,
         rollNumber: previewData.rollNumber,
@@ -1556,6 +1563,50 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                       onChange={(e) => setFormData({ ...formData, admissionDate: e.target.value })}
                       className="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-blue-600"
                     />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-bold text-slate-700">Enrollment Date *</label>
+                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                        Fee Billing Starts Here
+                      </span>
+                    </div>
+                    <input
+                      type="date"
+                      required
+                      value={formData.enrollmentDate}
+                      onChange={(e) => {
+                        const newDate = e.target.value;
+                        setFormData({
+                          ...formData,
+                          enrollmentDate: newDate,
+                          feeStartDate: newDate,
+                        });
+                      }}
+                      className="w-full px-3.5 py-2.5 border border-emerald-300 bg-emerald-50/30 rounded-xl text-xs sm:text-sm focus:ring-2 focus:ring-emerald-600 font-semibold text-slate-900"
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Defaults to current date. Admin can select any past or future date. Fee calculation starts here.
+                    </p>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-bold text-slate-700">Fee Start Date</label>
+                      <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                        Auto-Synchronized
+                      </span>
+                    </div>
+                    <input
+                      type="date"
+                      readOnly
+                      value={formData.feeStartDate}
+                      className="w-full px-3.5 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-700 font-semibold cursor-not-allowed"
+                    />
+                    <p className="text-[11px] text-blue-600 mt-1">
+                      Fee Start Date = Enrollment Date automatically.
+                    </p>
                   </div>
 
                   <div>

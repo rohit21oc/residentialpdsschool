@@ -123,6 +123,9 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
     section: 'A',
     academicSession: api.getActiveAcademicSession()?.name || api.getSettings().currentAcademicSession || '2026-2027',
     admissionDate: new Date().toISOString().substring(0, 10),
+    enrollmentDate: new Date().toISOString().substring(0, 10),
+    feeStartDate: new Date().toISOString().substring(0, 10),
+    portalEntryDate: new Date().toISOString().substring(0, 10),
     previousClassPassed: 'Yes',
     previousSchool: '',
     previousClass: '',
@@ -680,6 +683,10 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
 
       const student = await api.admitStudentAsync({
         ...formData,
+        admissionDate: formData.admissionDate,
+        enrollmentDate: formData.enrollmentDate || formData.admissionDate,
+        feeStartDate: formData.feeStartDate || formData.enrollmentDate || formData.admissionDate,
+        portalEntryDate: formData.portalEntryDate || new Date().toISOString().substring(0, 10),
         admissionNumber: previewData.admissionNumber,
         registrationNumber: previewData.registrationNumber,
         rollNumber: previewData.rollNumber,
@@ -1586,6 +1593,50 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                         onChange={(e) => setFormData({ ...formData, admissionDate: e.target.value })}
                         className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
                       />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block font-bold text-slate-700 text-xs">Enrollment Date *</label>
+                        <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                          Fee Billing Start
+                        </span>
+                      </div>
+                      <input
+                        type="date"
+                        required
+                        value={formData.enrollmentDate}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData({
+                            ...formData,
+                            enrollmentDate: val,
+                            feeStartDate: val,
+                          });
+                        }}
+                        className="w-full px-3 py-2 border border-emerald-300 bg-emerald-50/20 rounded-lg text-xs font-semibold"
+                      />
+                      <span className="text-[10px] text-slate-500 block mt-1">
+                        Default: today. Admin can pick any past/future date.
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block font-bold text-slate-700 text-xs">Fee Start Date</label>
+                        <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                          Auto-Linked
+                        </span>
+                      </div>
+                      <input
+                        type="date"
+                        readOnly
+                        value={formData.feeStartDate}
+                        className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-700 font-semibold cursor-not-allowed"
+                      />
+                      <span className="text-[10px] text-blue-600 block mt-1">
+                        Automatically matches Enrollment Date.
+                      </span>
                     </div>
 
                     {/* 5. Previous Class Passed (Yes / No dropdown) */}

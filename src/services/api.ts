@@ -1,6 +1,7 @@
 // Authoritative School Management System API - Dynamic MongoDB Architecture
 // All production data is synchronized with MongoDB Atlas endpoints.
 import { calculateEvaluation, OFFICIAL_GRADING_SYSTEM } from '../utils/grading';
+import { isMonthOnOrAfterEnrollmentDate } from '../utils/feeDateHelper';
 
 const defaultSchoolSettings: any = {
   schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
@@ -2325,6 +2326,10 @@ class SchoolApiService {
       mobile: data.mobile || '',
       email: data.email || '',
       admissionDate: data.admissionDate || new Date().toISOString().substring(0, 10),
+      enrollmentDate: data.enrollmentDate || data.admissionDate || new Date().toISOString().substring(0, 10),
+      feeStartDate: data.feeStartDate || data.enrollmentDate || data.admissionDate || new Date().toISOString().substring(0, 10),
+      portalEntryDate: data.portalEntryDate || new Date().toISOString().substring(0, 10),
+      feeProfile: data.feeProfile,
       classId: currentClass ? currentClass.id : data.classId || 'c-10',
       className: currentClass ? currentClass.name : data.className || 'Class 10',
       section: data.section || 'A',
@@ -2450,6 +2455,10 @@ class SchoolApiService {
       const docsToKeep = (Array.isArray(updates.documents) && updates.documents.length > 0)
         ? updates.documents
         : (existing.documents || []);
+
+      if (updates.enrollmentDate && !updates.feeStartDate) {
+        updates.feeStartDate = updates.enrollmentDate;
+      }
 
       const merged: Student = {
         ...existing,
@@ -5611,6 +5620,12 @@ class SchoolApiService {
     const newLedgers: FeeLedgerEntry[] = [];
 
     for (const student of targetStudents) {
+      // Core Rule: Monthly fee starts strictly from Enrollment Date onward
+      const studentEnrollment = student.enrollmentDate || student.feeStartDate || student.admissionDate;
+      if (!isMonthOnOrAfterEnrollmentDate(payload.monthYear, studentEnrollment)) {
+        continue;
+      }
+
       const alreadyBilled = existingLedgers.some(
         (l) =>
           l.studentId === student.id &&

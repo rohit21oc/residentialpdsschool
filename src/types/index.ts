@@ -301,6 +301,9 @@ export interface Student {
   mobile: string;
   email?: string;
   admissionDate: string;
+  enrollmentDate?: string; // Controlling date for fee billing
+  feeStartDate?: string; // Fee Start Date = Enrollment Date automatically
+  portalEntryDate?: string; // Date student record was entered into ERP portal
   classId: string;
   className: string;
   section: string;

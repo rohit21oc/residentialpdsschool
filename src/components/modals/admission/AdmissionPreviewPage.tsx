@@ -75,6 +75,9 @@ export interface AdmissionFormData {
   section: string;
   academicSession: string;
   admissionDate: string;
+  enrollmentDate: string;
+  feeStartDate: string;
+  portalEntryDate?: string;
   previousClassPassed: 'Yes' | 'No' | '';
   previousSchool: string;
   previousClass: string;
@@ -394,6 +397,16 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
           <div>
             <span className="text-slate-400 block text-[10px] uppercase font-semibold">Date of Admission</span>
             <strong className="text-slate-900">{formData.admissionDate}</strong>
+          </div>
+          <div>
+            <span className="text-slate-400 block text-[10px] uppercase font-semibold">Enrollment Date</span>
+            <strong className="text-slate-900 text-emerald-800">{formData.enrollmentDate || formData.admissionDate}</strong>
+            <span className="block text-[9px] text-emerald-600 font-medium">Controlling Fee Date</span>
+          </div>
+          <div>
+            <span className="text-slate-400 block text-[10px] uppercase font-semibold">Fee Start Date</span>
+            <strong className="text-slate-900 text-blue-800">{formData.feeStartDate || formData.enrollmentDate || formData.admissionDate}</strong>
+            <span className="block text-[9px] text-blue-600 font-medium">Billing starts here</span>
           </div>
 
           <div className="col-span-2 sm:col-span-4 border-t border-slate-100 pt-2.5">

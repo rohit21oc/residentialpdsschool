@@ -422,6 +422,54 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
                   <option value="WITHDRAWN">LEFT SCHOOL / WITHDRAWN</option>
                 </select>
               </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Admission Date</label>
+                <input
+                  type="date"
+                  value={formData.admissionDate || ''}
+                  onChange={(e) => setFormData({ ...formData, admissionDate: e.target.value })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Enrollment Date * <span className="text-[10px] text-emerald-700 font-bold">(Controls Fee)</span>
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={formData.enrollmentDate || formData.admissionDate || ''}
+                  onChange={(e) => {
+                    const newD = e.target.value;
+                    setFormData({
+                      ...formData,
+                      enrollmentDate: newD,
+                      feeStartDate: newD, // Fee Start Date = Enrollment Date automatically
+                    });
+                  }}
+                  className="w-full px-3 py-2 border border-emerald-300 bg-emerald-50/20 rounded-lg focus:ring-2 focus:ring-emerald-600 focus:outline-hidden font-semibold"
+                />
+                <span className="text-[10px] text-slate-500 block mt-0.5">
+                  Monthly fee billing starts from this date.
+                </span>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Fee Start Date <span className="text-[10px] text-blue-700 font-semibold">(Auto)</span>
+                </label>
+                <input
+                  type="date"
+                  readOnly
+                  value={formData.feeStartDate || formData.enrollmentDate || formData.admissionDate || ''}
+                  className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-lg text-slate-700 font-semibold cursor-not-allowed"
+                />
+                <span className="text-[10px] text-blue-600 block mt-0.5">
+                  Synchronized with Enrollment Date.
+                </span>
+              </div>
             </div>
           </div>
 
