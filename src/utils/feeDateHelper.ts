@@ -99,6 +99,19 @@ export function parseYearMonth(str?: string | null): { year: number; month: numb
     }
   }
 
+  // Check any recognized month word + 4-digit year in string (e.g. "Monthly School Fee (October 2026)")
+  const monthWordMatch = s.match(
+    /\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec)\b/i
+  );
+  const yearWordMatch = s.match(/\b(19\d{2}|20\d{2})\b/);
+  if (monthWordMatch && yearWordMatch) {
+    const m = MONTH_MAP[monthWordMatch[1].toLowerCase()];
+    const y = parseInt(yearWordMatch[1], 10);
+    if (m && !isNaN(y)) {
+      return { year: y, month: m };
+    }
+  }
+
   return null;
 }
 
@@ -167,7 +180,8 @@ export function getApplicableBillingMonths(
   const enrollYM = parseYearMonth(enrollmentDateStr) || { year: currentYM.year, month: 4 };
 
   const startCode = enrollYM.year * 12 + enrollYM.month;
-  const endCode = currentYM.year * 12 + currentYM.month + futureMonthsCount;
+  const standardEndCode = currentYM.year * 12 + currentYM.month + futureMonthsCount;
+  const endCode = Math.max(standardEndCode, startCode + 3);
 
   const result: string[] = [];
 

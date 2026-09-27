@@ -485,6 +485,14 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                   <span className="font-semibold text-slate-900">{student.admissionDate}</span>
                 </div>
                 <div>
+                  <span className="text-slate-400 block text-[11px]">Enrollment Date</span>
+                  <span className="font-semibold text-emerald-800">{student.enrollmentDate || student.admissionDate}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[11px]">Fee Start Date</span>
+                  <span className="font-semibold text-blue-800">{student.feeStartDate || student.enrollmentDate || student.admissionDate}</span>
+                </div>
+                <div>
                   <span className="text-slate-400 block text-[11px]">Academic Session</span>
                   <span className="font-semibold text-slate-900">{student.academicSession}</span>
                 </div>
@@ -535,6 +543,21 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
 
           {activeTab === 'FEES' && (
             <div className="space-y-4">
+              <div className="p-3 bg-gradient-to-r from-emerald-50 to-blue-50 border border-emerald-200 rounded-lg text-xs flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-slate-800">Enrollment Date:</span>
+                  <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded text-[11px]">
+                    {student.enrollmentDate || student.admissionDate}
+                  </span>
+                  <span className="text-slate-400">•</span>
+                  <span className="font-bold text-slate-800">Fee Start Date:</span>
+                  <span className="bg-blue-100 text-blue-800 font-bold px-2 py-0.5 rounded text-[11px]">
+                    {student.feeStartDate || student.enrollmentDate || student.admissionDate}
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-500 font-medium">Monthly billing starts from enrollment date onward</span>
+              </div>
+
               <div className="flex items-center justify-between p-4 bg-blue-50 border border-blue-200 rounded-lg">
                 <div>
                   <span className="text-xs text-blue-900 font-bold block">Fee Account Balance</span>

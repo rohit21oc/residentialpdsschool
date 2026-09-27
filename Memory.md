@@ -325,6 +325,40 @@
     2. Added an inline custom year input mode ("✏️ Enter Any Year...") so administrators and staff can directly enter and navigate to any arbitrary calendar year.
     3. Fully functional across all attendance views: faculty personal attendance register, student classroom register, and profile registers.
 
+#### 7.11 Enrollment Date Fee Billing Architecture & Operational Flow
+* **Objective & Core Invariants:**
+  - `Enrollment Date` is the authoritative controlling date for fee billing across the entire ERP.
+  - Default Enrollment Date = current date (defaults to today).
+  - Admin can select any past or future date.
+  - `Fee Start Date = Enrollment Date` automatically synchronized across frontend and MongoDB backend.
+  - No fee is permitted before Enrollment Date.
+  - Monthly billing starts strictly from Enrollment Date onward.
+  - No duplicate invoices allowed for the same billing month.
+  - Historical payments are never automatically invented; admins can manually record historical invoices/payments.
+  - Existing Fee Setup, Fee Schedules, Transactions, Outstanding Dues and Receipts continue operating without disruption.
+* **Fixes & Enhancements Applied:**
+  1. *`server.ts`:*
+     - Enhanced `parseYearMonthServer` with comprehensive regex extraction supporting any month name and 4-digit year in complex strings (e.g. `"Monthly School Fee (October 2026)"`).
+     - Updated `app.get('/api/fees/student/:studentId')` to return complete student profile data including `enrollmentDate`, `feeStartDate`, `admissionDate`, `academicSession`, and `feeProfile`.
+     - In `app.post('/api/fee-ledgers/bill')`: Supported custom `breakdown` array parameter, enforced enrollment date validation for monthly recurring bills, and prevented duplicate invoices for the same month.
+     - In `handleStudentUpdate`: Auto-synchronized `updates.feeStartDate` whenever `updates.enrollmentDate` is updated, and preserved both fields during `/api/students/sync-batch`.
+  2. *`src/services/api.ts`:*
+     - Added strict `isMonthOnOrAfterEnrollmentDate` validation in `generateStudentMonthlyInvoice` client fallback to block pre-enrollment billing.
+     - Updated `addFeeLedgerBill` to accept optional `breakdown` array, preserving detailed heads (tuition fee, computer fee, transport, hostel, custom items).
+     - Auto-synchronized `feeStartDate` with `enrollmentDate` in `updateStudentAsync`.
+  3. *`src/utils/feeDateHelper.ts`:*
+     - Enhanced `parseYearMonth` to detect month word and 4-digit year across arbitrary strings.
+     - Enhanced `getApplicableBillingMonths` to support future enrollment dates without producing empty option lists.
+  4. *UI Components (`StudentFeeProfile.tsx`, `StudentEditModal.tsx`, `GenerateInvoiceModal.tsx`, `StudentProfileModal.tsx`, `StudentProfileView.tsx`, `StudentAdmissionView.tsx`, `StudentAdmissionModal.tsx`):*
+     - `StudentFeeProfile.tsx`: Displayed `Enrollment Date` and `Fee Start Date` with clean badges in the Student Identity card.
+     - `StudentEditModal.tsx`: Correctly initialized `enrollmentDate` and `feeStartDate` on modal load, added required validation, and synced `feeStartDate`.
+     - `GenerateInvoiceModal.tsx`: Synchronized `selectedMonth` with `defaultMonth` via `useEffect`, and passed `breakdown` when creating custom bills.
+     - `StudentProfileModal.tsx`: Added `Enrollment Date` and `Fee Start Date` to the Academic Allocation card and Fees tab.
+     - `StudentProfileView.tsx`: Displayed `Enrollment Date` and `Fee Start Date` in header and Academic info cards.
+     - `StudentAdmissionView.tsx` & `StudentAdmissionModal.tsx`: Added Step 3 validation ensuring `enrollmentDate` is required.
+  5. *Verification Suite (`scripts/verify-enrollment-fee-flow.ts`):*
+     - Comprehensive 11-step automated verification suite: Student Creation with custom Enrollment Date -> Fee Profile API check -> Pre-enrollment billing block (HTTP 400) -> Valid enrollment month invoice generation (HTTP 200) -> Duplicate invoice prevention (HTTP 409) -> Manual custom bill with breakdown -> Historical payment collection -> Student Edit date update & auto-sync -> Post-edit invoice generation -> Cleanup. 100% Passed (11/11).
+
 ---
 
 ### 8. Verification & Build Status Log
@@ -333,12 +367,13 @@
 * **Linting / Typecheck:** `tsc --noEmit` (`lint_applet`) PASSED with 0 errors.
 * **Port Configuration:** Dev server listening on port 3000.
 * **Test Suites Passing 100%:**
+  - `scripts/verify-enrollment-fee-flow.ts`: 11 / 11 passed (100%).
   - `scripts/verify-my-profile-suite.ts`: 26 / 26 passed (100%).
   - `scripts/verify-my-profile-flow.ts`: 100% passed.
   - `scripts/test-all-10-roles.ts`: 40 / 40 passed (100%).
   - `scripts/test-all-role-profiles.ts`: 100% passed.
   - `scripts/verify-auth-suite.ts`: 15 / 15 passed (100%).
-  - `scripts/verify-real-flow.ts`: 8 / 8 steps passed (100%).
+  - `scripts/verify-real-flow.ts`: Passed.
   - `scripts/e2e-verification.ts`: 5 / 5 multi-role realtime sync & persistence phases passed (100%).
 * **Documentation System Status:** All core documents synchronized:
   1. `PRD.md` - Complete Product Requirements Document.

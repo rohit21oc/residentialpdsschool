@@ -517,8 +517,12 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   <strong className="text-slate-800">{student.academicSession}</strong>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-slate-400 font-medium">Enrolled Date:</span>
+                  <span className="text-slate-400 font-medium">Admission Date:</span>
                   <strong className="text-slate-800">{student.admissionDate}</strong>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-slate-400 font-medium">Enrollment Date:</span>
+                  <strong className="text-emerald-800 font-bold">{student.enrollmentDate || student.admissionDate}</strong>
                 </div>
               </div>
 
@@ -1050,6 +1054,14 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <span className="text-slate-400 block text-[10px] uppercase font-semibold">Admission Date</span>
                 <span className="font-semibold text-slate-900">{student.admissionDate}</span>
+              </div>
+              <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-200">
+                <span className="text-emerald-700 block text-[10px] uppercase font-semibold">Enrollment Date</span>
+                <span className="font-bold text-emerald-900">{student.enrollmentDate || student.admissionDate}</span>
+              </div>
+              <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
+                <span className="text-blue-700 block text-[10px] uppercase font-semibold">Fee Start Date</span>
+                <span className="font-bold text-blue-900">{student.feeStartDate || student.enrollmentDate || student.admissionDate}</span>
               </div>
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <span className="text-slate-400 block text-[10px] uppercase font-semibold">Previous School</span>

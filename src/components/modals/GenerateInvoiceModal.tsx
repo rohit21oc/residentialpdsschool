@@ -37,6 +37,10 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
   }, [applicableMonths]);
 
   const [selectedMonth, setSelectedMonth] = useState<string>(defaultMonth);
+
+  React.useEffect(() => {
+    setSelectedMonth(defaultMonth);
+  }, [defaultMonth]);
   const [dueDate, setDueDate] = useState<string>(
     new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10)
   );
@@ -205,6 +209,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
           frequency: 'MONTHLY',
           applicableMonth: selectedMonth,
           academicSession: student.academicSession,
+          breakdown,
         });
 
         if (res.success && res.ledger) {

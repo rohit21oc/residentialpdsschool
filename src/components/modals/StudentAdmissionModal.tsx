@@ -594,6 +594,11 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
       setCurrentStep(3);
       return false;
     }
+    if (!formData.enrollmentDate?.trim()) {
+      setValidationError('Enrollment Date is required under Step 3 as it controls fee billing.');
+      setCurrentStep(3);
+      return false;
+    }
     if (!formData.previousClassPassed) {
       setValidationError('Please select whether Previous Class was Passed (Yes or No) under Step 3.');
       setCurrentStep(3);

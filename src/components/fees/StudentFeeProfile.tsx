@@ -27,6 +27,7 @@ import { Student, FeeLedgerEntry, FeePayment, SchoolSettings } from '../../types
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
+import { formatDateDisplay } from '../../utils/feeDateHelper';
 import { InvoiceDetailModal } from '../modals/InvoiceDetailModal';
 import { AddBillModal } from '../modals/AddBillModal';
 import { CollectPaymentModal } from '../modals/CollectPaymentModal';
@@ -390,6 +391,18 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                   <span className="font-semibold text-slate-700">Session:</span>{' '}
                   <span className="text-slate-800 font-medium">
                     {student.academicSession || settings.currentAcademicSession || '2026-2027'}
+                  </span>
+                </p>
+                <p>
+                  <span className="font-semibold text-slate-700">Enrollment Date:</span>{' '}
+                  <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                    {formatDateDisplay(student.enrollmentDate || student.admissionDate)}
+                  </span>
+                </p>
+                <p>
+                  <span className="font-semibold text-slate-700">Fee Start Date:</span>{' '}
+                  <span className="font-bold text-blue-800 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                    {formatDateDisplay(student.feeStartDate || student.enrollmentDate || student.admissionDate)}
                   </span>
                 </p>
               </div>

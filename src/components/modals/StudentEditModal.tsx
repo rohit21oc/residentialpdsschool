@@ -38,6 +38,8 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
         lastName,
         fatherName: student.fatherName || student.parentName || '',
         fatherMobile: student.fatherMobile || student.parentPhone || '',
+        enrollmentDate: student.enrollmentDate || student.admissionDate || '',
+        feeStartDate: student.feeStartDate || student.enrollmentDate || student.admissionDate || '',
       });
       setValidationError(null);
       setIsSuccess(false);
@@ -73,6 +75,11 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
     const effectiveParentPhone = formData.parentPhone || formData.fatherMobile || formData.mobile;
     if (!effectiveParentPhone?.trim()) {
       setValidationError('Parent mobile number is required.');
+      return;
+    }
+
+    if (!formData.enrollmentDate?.trim()) {
+      setValidationError('Enrollment Date is required as it controls fee billing.');
       return;
     }
 
@@ -114,6 +121,8 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
         photo: photoToSave,
         photoFileKey: photoFileKeyToSave,
         documents: documentsToSave,
+        enrollmentDate: formData.enrollmentDate,
+        feeStartDate: formData.feeStartDate || formData.enrollmentDate,
         name: effectiveName,
         parentName: effectiveParentName,
         parentPhone: effectiveParentPhone,

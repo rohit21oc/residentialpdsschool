@@ -5318,8 +5318,10 @@ async function startServer() {
     }
 
     // Core rule: Fee Start Date automatically syncs with Enrollment Date
-    if (updates.enrollmentDate && !updates.feeStartDate) {
+    if (updates.enrollmentDate) {
       updates.feeStartDate = updates.enrollmentDate;
+    } else if (updates.feeStartDate && !updates.enrollmentDate) {
+      updates.enrollmentDate = updates.feeStartDate;
     }
 
     students[index] = {
@@ -5435,6 +5437,10 @@ async function startServer() {
           }
           if (clientStu.documents !== undefined) {
             students[idx].documents = clientStu.documents;
+          }
+          if (clientStu.enrollmentDate !== undefined) {
+            students[idx].enrollmentDate = clientStu.enrollmentDate;
+            students[idx].feeStartDate = clientStu.feeStartDate || clientStu.enrollmentDate;
           }
         } else if (clientStu.id && clientStu.admissionNumber) {
           students.push(clientStu);
@@ -6991,7 +6997,29 @@ async function startServer() {
     res.json({
       success: true,
       studentId: targetId,
-      student: stu ? { id: stu.id, name: stu.name, admissionNumber: stu.admissionNumber, className: stu.className, section: stu.section } : null,
+      student: stu
+        ? {
+            id: stu.id,
+            name: stu.name,
+            admissionNumber: stu.admissionNumber,
+            registrationNumber: stu.registrationNumber,
+            rollNumber: stu.rollNumber,
+            className: stu.className,
+            classId: stu.classId,
+            section: stu.section,
+            academicSession: stu.academicSession,
+            admissionDate: stu.admissionDate,
+            enrollmentDate: stu.enrollmentDate || stu.admissionDate,
+            feeStartDate: stu.feeStartDate || stu.enrollmentDate || stu.admissionDate,
+            feeProfile: stu.feeProfile,
+            transportRequired: stu.transportRequired,
+            transportMonthlyFee: stu.transportMonthlyFee,
+            hostelRequired: stu.hostelRequired,
+            hostelMonthlyFee: stu.hostelMonthlyFee,
+            messMonthlyFee: stu.messMonthlyFee,
+            status: stu.status,
+          }
+        : null,
       payments,
       ledgers,
     });
@@ -7330,6 +7358,16 @@ async function startServer() {
       if (m && !isNaN(y)) return { year: y, month: m };
     }
 
+    const monthWordMatch = s.match(
+      /\b(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec)\b/i
+    );
+    const yearWordMatch = s.match(/\b(19\d{2}|20\d{2})\b/);
+    if (monthWordMatch && yearWordMatch) {
+      const m = MONTH_MAP_SERVER[monthWordMatch[1].toLowerCase()];
+      const y = parseInt(yearWordMatch[1], 10);
+      if (m && !isNaN(y)) return { year: y, month: m };
+    }
+
     return null;
   }
 
@@ -7603,6 +7641,7 @@ async function startServer() {
       applicableMonth,
       remarks,
       academicSession,
+      breakdown,
     } = req.body;
 
     if (!studentId || !feeType || amount === undefined) {
@@ -7623,6 +7662,41 @@ async function startServer() {
     const targetDueDate =
       dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10);
 
+    // If this is a monthly recurring invoice, enforce enrollment date and duplicate check
+    if (frequency === 'MONTHLY' || feeType.includes('Monthly')) {
+      const studentEnrollment = student.enrollmentDate || student.feeStartDate || student.admissionDate || '2026-04-01';
+      if (!isMonthOnOrAfterEnrollmentDateServer(monthLabel, studentEnrollment)) {
+        return res.status(400).json({
+          error: `Fee billing cannot start before Enrollment Date (${studentEnrollment}). Monthly fees can only be generated from ${monthLabel} if on or after the enrollment date.`,
+        });
+      }
+
+      const exists = feeLedgers.some(
+        (l) =>
+          l.studentId === student.id &&
+          (l.feeMonth === monthLabel ||
+            l.monthYear === monthLabel ||
+            l.billingPeriod === monthLabel ||
+            (l.feeType && l.feeType.includes(monthLabel)))
+      );
+      if (exists) {
+        return res.status(409).json({
+          error: `Fee invoice for ${monthLabel} already exists for ${student.name}.`,
+        });
+      }
+    }
+
+    const effectiveBreakdown =
+      Array.isArray(breakdown) && breakdown.length > 0
+        ? breakdown
+        : [
+            {
+              head: description || feeType,
+              amount: numAmount,
+              isOneTime: frequency === 'ONE_TIME',
+            },
+          ];
+
     const newLedger: FeeLedgerEntry = {
       id: `fl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
       invoiceNumber,
@@ -7636,17 +7710,12 @@ async function startServer() {
       monthYear: monthLabel,
       billingPeriod: frequency,
       feeType,
-      breakdown: [
-        {
-          head: description || feeType,
-          amount: numAmount,
-          isOneTime: frequency === 'ONE_TIME',
-        },
-      ],
+      breakdown: effectiveBreakdown,
       amount: numAmount,
       discount: 0,
       fine: 0,
       total: numAmount,
+      totalAmount: numAmount,
       paidAmount: 0,
       pendingAmount: numAmount,
       status: 'PENDING',

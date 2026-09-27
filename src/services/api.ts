@@ -2456,8 +2456,10 @@ class SchoolApiService {
         ? updates.documents
         : (existing.documents || []);
 
-      if (updates.enrollmentDate && !updates.feeStartDate) {
+      if (updates.enrollmentDate) {
         updates.feeStartDate = updates.enrollmentDate;
+      } else if (updates.feeStartDate && !updates.enrollmentDate) {
+        updates.enrollmentDate = updates.feeStartDate;
       }
 
       const merged: Student = {
@@ -5808,6 +5810,7 @@ class SchoolApiService {
     applicableMonth?: string;
     remarks?: string;
     academicSession?: string;
+    breakdown?: { head: string; amount: number; isOneTime?: boolean }[];
   }): Promise<{ success: boolean; ledger: FeeLedgerEntry }> {
     try {
       const res = await fetch(getApiUrl('/api/fee-ledgers/bill'), {
@@ -5836,6 +5839,17 @@ class SchoolApiService {
     const targetDueDate =
       payload.dueDate || new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10);
 
+    const effectiveBreakdown =
+      payload.breakdown && payload.breakdown.length > 0
+        ? payload.breakdown
+        : [
+            {
+              head: payload.description || payload.feeType,
+              amount: numAmount,
+              isOneTime: payload.frequency === 'ONE_TIME',
+            },
+          ];
+
     const newLedger: FeeLedgerEntry = {
       id: `fl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
       invoiceNumber,
@@ -5850,13 +5864,7 @@ class SchoolApiService {
       monthYear: monthLabel,
       billingPeriod: payload.frequency || 'ONE_TIME',
       feeType: payload.feeType,
-      breakdown: [
-        {
-          head: payload.description || payload.feeType,
-          amount: numAmount,
-          isOneTime: payload.frequency === 'ONE_TIME',
-        },
-      ],
+      breakdown: effectiveBreakdown,
       amount: numAmount,
       discount: 0,
       fine: 0,
@@ -5906,6 +5914,16 @@ class SchoolApiService {
     if (!student) return { success: false, error: 'Student not found' };
 
     const targetMonth = payload.monthYear || 'October 2026';
+
+    // Core rule: Fee billing cannot start before Enrollment Date
+    const studentEnrollment = student.enrollmentDate || student.feeStartDate || student.admissionDate;
+    if (!isMonthOnOrAfterEnrollmentDate(targetMonth, studentEnrollment)) {
+      return {
+        success: false,
+        error: `Fee billing cannot start before Enrollment Date (${studentEnrollment}). Monthly fees can only be generated from ${targetMonth} if on or after the enrollment date.`,
+      };
+    }
+
     const exists = (this.cache.feeLedgers || []).some(
       (l) =>
         l.studentId === student.id &&
