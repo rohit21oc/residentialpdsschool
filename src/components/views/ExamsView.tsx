@@ -128,7 +128,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Record subject evaluations, auto-compute 9-point CBSE pattern grades, and issue verified report cards.
+            Record subject evaluations, auto-compute 8-tier CBSE pattern grades (A1 to E/F, 33% Pass, E/F Fail), and issue verified report cards.
           </p>
         </div>
 

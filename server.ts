@@ -955,6 +955,16 @@ async function startServer() {
       };
       persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     }
+    // Reconcile and ensure exact 8-tier grading system (A1 to E/F, E/F is FAIL, 32% FAIL, 33% PASS)
+    if (
+      !schoolSettings.gradingSystem ||
+      schoolSettings.gradingSystem.length !== 8 ||
+      !schoolSettings.gradingSystem.some((g) => g.grade === 'E/F' && g.status === 'FAIL') ||
+      schoolSettings.gradingSystem.some((g) => (g.grade === 'E/F' || g.grade === 'E') && g.status === 'PASS')
+    ) {
+      schoolSettings.gradingSystem = [...initialSchoolSettings.gradingSystem];
+      persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+    }
     staff = await persistentStorage.loadStaff();
     if (staff && staff.length > 0) {
       // Reconcile duplicate legacy test IDs so initialStaff accounts map accurately
@@ -4629,6 +4639,21 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Invalid settings payload.' });
     }
     const { _id, ...cleanBody } = req.body || {};
+    if (Array.isArray(cleanBody.gradingSystem)) {
+      cleanBody.gradingSystem = cleanBody.gradingSystem.map((g: any) => {
+        const isFail = Number(g.minPercentage) < 33 || g.grade === 'E/F' || g.grade === 'E' || g.grade === 'F';
+        return {
+          ...g,
+          grade: isFail ? 'E/F' : g.grade,
+          minPercentage: isFail ? 0 : Number(g.minPercentage),
+          maxPercentage: isFail ? 32 : Number(g.maxPercentage),
+          gradePoint: isFail ? 0 : Number(g.gradePoint),
+          status: isFail ? 'FAIL' : 'PASS',
+          remark: isFail ? 'Essential Repeat' : (g.remark || g.description || 'Pass'),
+          description: isFail ? 'Essential Repeat' : (g.description || g.remark || 'Pass'),
+        };
+      });
+    }
     schoolSettings = { ...schoolSettings, ...cleanBody, singleSchool: true };
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     if (mongoService.isConnected()) {
@@ -8032,16 +8057,58 @@ async function startServer() {
         marksObtained = maxMarks;
       }
 
-      // calculate grade
+      // calculate grade and evaluation according to official 8-tier scale
       const pct = maxMarks > 0 ? (marksObtained / maxMarks) * 100 : 0;
       let calculatedGrade = 'E/F';
-      for (const g of schoolSettings.gradingSystem || []) {
-        if (pct >= g.minPercentage && pct <= g.maxPercentage) {
-          calculatedGrade = g.grade;
-          break;
-        }
+      let calculatedGradePoint = 0;
+      let calculatedRemark = 'Essential Repeat';
+      let calculatedStatus: 'PASS' | 'FAIL' = 'FAIL';
+
+      if (pct >= 91) {
+        calculatedGrade = 'A1';
+        calculatedGradePoint = 10;
+        calculatedRemark = 'Outstanding';
+        calculatedStatus = 'PASS';
+      } else if (pct >= 81) {
+        calculatedGrade = 'A2';
+        calculatedGradePoint = 9;
+        calculatedRemark = 'Excellent';
+        calculatedStatus = 'PASS';
+      } else if (pct >= 71) {
+        calculatedGrade = 'B1';
+        calculatedGradePoint = 8;
+        calculatedRemark = 'Very Good';
+        calculatedStatus = 'PASS';
+      } else if (pct >= 61) {
+        calculatedGrade = 'B2';
+        calculatedGradePoint = 7;
+        calculatedRemark = 'Good';
+        calculatedStatus = 'PASS';
+      } else if (pct >= 51) {
+        calculatedGrade = 'C1';
+        calculatedGradePoint = 6;
+        calculatedRemark = 'Fair';
+        calculatedStatus = 'PASS';
+      } else if (pct >= 41) {
+        calculatedGrade = 'C2';
+        calculatedGradePoint = 5;
+        calculatedRemark = 'Average';
+        calculatedStatus = 'PASS';
+      } else if (pct >= 33) {
+        calculatedGrade = 'D';
+        calculatedGradePoint = 4;
+        calculatedRemark = 'Pass';
+        calculatedStatus = 'PASS';
+      } else {
+        // Critical rule: 32% = FAIL, 32.99% = FAIL, E/F = FAIL
+        calculatedGrade = 'E/F';
+        calculatedGradePoint = 0;
+        calculatedRemark = 'Essential Repeat';
+        calculatedStatus = 'FAIL';
       }
 
+      // Critical rule: 32% = FAIL, 32.99% = FAIL, E/F = FAIL
+      const isFail = pct < 33 || calculatedGrade === 'E/F' || item.grade === 'E/F' || item.grade === 'E' || item.grade === 'F';
       const markRecord: any = {
         ...item,
         examId: eId,
@@ -8050,7 +8117,10 @@ async function startServer() {
         section: item.section || section,
         marksObtained,
         maxMarks,
-        grade: item.grade || calculatedGrade,
+        grade: isFail ? 'E/F' : (item.grade || calculatedGrade),
+        gradePoint: isFail ? 0 : (item.gradePoint !== undefined ? item.gradePoint : calculatedGradePoint),
+        remark: isFail ? 'Essential Repeat' : (item.remark || calculatedRemark),
+        status: isFail ? 'FAIL' : 'PASS',
       };
 
       const existingIndex = examMarks.findIndex(

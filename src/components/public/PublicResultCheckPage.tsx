@@ -18,6 +18,7 @@ import { Exam, ExamMark, SchoolSettings, Student, Subject } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
+import { calculateEvaluation, getGradeRemark, getPromotionalStatus } from '../../utils/grading';
 
 interface PublicResultCheckPageProps {
   settings: SchoolSettings;
@@ -88,6 +89,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
       const benchmarkMarks: ExamMark[] = subjects.slice(0, 5).map((subj, index) => {
         const scores = [92, 88, 95, 84, 90];
         const score = scores[index % scores.length];
+        const evalRes = calculateEvaluation(score, 100);
         return {
           id: `em-pub-${match.id}-${subj.id}`,
           examId: selectedExamId,
@@ -101,7 +103,10 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
           subjectName: subj.name,
           marksObtained: score,
           maxMarks: 100,
-          grade: score >= 91 ? 'A1' : score >= 81 ? 'A2' : 'B1',
+          grade: evalRes.grade,
+          gradePoint: evalRes.gradePoint,
+          remark: evalRes.remark,
+          status: evalRes.status,
         };
       });
       setStudentMarks(benchmarkMarks);
@@ -109,17 +114,29 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
   };
 
   const calculateOverallStats = () => {
-    if (studentMarks.length === 0) return { total: 0, max: 0, pct: 0, grade: 'N/A', status: 'PASS' };
+    if (studentMarks.length === 0) {
+      return {
+        total: 0,
+        max: 0,
+        pct: 0,
+        grade: 'N/A',
+        status: 'FAIL' as const,
+        promoBadge: 'FAIL / ESSENTIAL REPEAT',
+        isPass: false,
+      };
+    }
     const total = studentMarks.reduce((acc, m) => acc + m.marksObtained, 0);
     const max = studentMarks.reduce((acc, m) => acc + m.maxMarks, 0);
-    const pct = max > 0 ? Math.round((total / max) * 100 * 10) / 10 : 0;
-    const grade = pct >= 91 ? 'A1' : pct >= 81 ? 'A2' : pct >= 71 ? 'B1' : pct >= 61 ? 'B2' : 'C1';
+    const evalRes = calculateEvaluation(total, max);
+    const promo = getPromotionalStatus(total, max);
     return {
       total,
       max,
-      pct,
-      grade,
-      status: pct >= 33 ? 'PASS / PROMOTED' : 'NEEDS IMPROVEMENT',
+      pct: evalRes.percentage,
+      grade: evalRes.grade,
+      status: evalRes.status,
+      promoBadge: promo.badgeText,
+      isPass: evalRes.status === 'PASS',
     };
   };
 
@@ -439,16 +456,18 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
                           {m.marksObtained}
                         </td>
                         <td className="p-2.5 text-center border border-slate-200">
-                          <span className="px-2 py-0.5 rounded font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                          <span
+                            className={`px-2 py-0.5 rounded font-bold text-[11px] font-mono border ${
+                              m.status === 'FAIL' || m.grade === 'E/F'
+                                ? 'bg-red-50 text-red-700 border-red-200'
+                                : 'bg-blue-50 text-blue-800 border-blue-200'
+                            }`}
+                          >
                             {m.grade}
                           </span>
                         </td>
                         <td className="p-2.5 border border-slate-200 text-slate-600">
-                          {m.marksObtained >= 90
-                            ? 'Outstanding performance'
-                            : m.marksObtained >= 80
-                            ? 'Excellent grasp'
-                            : 'Good effort'}
+                          {m.remark || getGradeRemark(m.grade)}
                         </td>
                       </tr>
                     );
@@ -463,9 +482,11 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
                     <td className="p-2.5 text-center border border-slate-300 text-blue-900 text-sm">
                       {stats.total}
                     </td>
-                    <td className="p-2.5 text-center border border-slate-300 text-sm">{stats.grade}</td>
-                    <td className="p-2.5 border border-slate-300 text-emerald-700 uppercase font-black">
-                      {stats.status}
+                    <td className={`p-2.5 text-center border border-slate-300 text-sm font-black ${stats.isPass ? 'text-blue-900' : 'text-red-700'}`}>
+                      {stats.grade}
+                    </td>
+                    <td className={`p-2.5 border border-slate-300 uppercase font-black ${stats.isPass ? 'text-emerald-700' : 'text-red-700'}`}>
+                      {stats.promoBadge}
                     </td>
                   </tr>
                 </tfoot>
@@ -480,15 +501,15 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
               </div>
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                 <span className="text-[10px] uppercase font-bold text-slate-400">Percentage</span>
-                <p className="text-base font-black text-blue-700">{stats.pct}%</p>
+                <p className={`text-base font-black ${stats.isPass ? 'text-blue-700' : 'text-red-700'}`}>{stats.pct}%</p>
               </div>
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                 <span className="text-[10px] uppercase font-bold text-slate-400">Overall Grade</span>
-                <p className="text-base font-black text-slate-900">{stats.grade}</p>
+                <p className={`text-base font-black ${stats.isPass ? 'text-slate-900' : 'text-red-700'}`}>{stats.grade}</p>
               </div>
-              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
-                <span className="text-[10px] uppercase font-bold text-emerald-600">Result Status</span>
-                <p className="text-base font-black text-emerald-800">PASS</p>
+              <div className={`p-3 rounded-xl border ${stats.isPass ? 'bg-emerald-50 border-emerald-200' : 'bg-red-50 border-red-200'}`}>
+                <span className={`text-[10px] uppercase font-bold ${stats.isPass ? 'text-emerald-600' : 'text-red-600'}`}>Result Status</span>
+                <p className={`text-base font-black ${stats.isPass ? 'text-emerald-800' : 'text-red-800'}`}>{stats.status}</p>
               </div>
             </div>
 

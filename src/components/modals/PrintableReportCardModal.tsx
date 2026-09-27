@@ -4,6 +4,7 @@ import { SchoolSettings, Student } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
+import { calculateEvaluation, getGradeRemark, getPromotionalStatus } from '../../utils/grading';
 
 interface PrintableReportCardModalProps {
   student: Student | null;
@@ -34,7 +35,9 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
 
   const totalMax = marks.reduce((acc, m) => acc + m.maxMarks, 0) || 500;
   const totalObtained = marks.reduce((acc, m) => acc + m.marksObtained, 0) || 449;
-  const percentage = totalMax > 0 ? ((totalObtained / totalMax) * 100).toFixed(1) : '89.8';
+  const overallEval = calculateEvaluation(totalObtained, totalMax);
+  const promoStatus = getPromotionalStatus(totalObtained, totalMax);
+  const percentage = overallEval.percentage.toFixed(1);
 
   const handlePrint = () => {
     window.print();
@@ -164,17 +167,23 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
             </thead>
             <tbody>
               {marks.length > 0 ? (
-                marks.map((m) => (
-                  <tr key={m.id} className="border-b border-slate-300">
-                    <td className="border border-slate-900 p-2 font-semibold">{m.subjectName}</td>
-                    <td className="border border-slate-900 p-2 text-center">{m.maxMarks}</td>
-                    <td className="border border-slate-900 p-2 text-center font-bold">{m.marksObtained}</td>
-                    <td className="border border-slate-900 p-2 text-center font-bold text-blue-900">{m.grade}</td>
-                    <td className="border border-slate-900 p-2 text-center text-slate-600">
-                      {m.grade === 'A1' ? 'Outstanding' : m.grade === 'A2' ? 'Excellent' : 'Very Good'}
-                    </td>
-                  </tr>
-                ))
+                marks.map((m) => {
+                  const evalRes = calculateEvaluation(m.marksObtained, m.maxMarks);
+                  const isPass = evalRes.status === 'PASS';
+                  return (
+                    <tr key={m.id} className="border-b border-slate-300">
+                      <td className="border border-slate-900 p-2 font-semibold">{m.subjectName}</td>
+                      <td className="border border-slate-900 p-2 text-center">{m.maxMarks}</td>
+                      <td className="border border-slate-900 p-2 text-center font-bold">{m.marksObtained}</td>
+                      <td className={`border border-slate-900 p-2 text-center font-bold ${isPass ? 'text-blue-900' : 'text-red-700'}`}>
+                        {evalRes.grade}
+                      </td>
+                      <td className="border border-slate-900 p-2 text-center text-slate-700">
+                        {evalRes.remark}
+                      </td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
                   <td colSpan={5} className="p-4 text-center text-slate-500">
@@ -186,11 +195,11 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
                 <td className="border border-slate-900 p-2">Grand Total / Overall</td>
                 <td className="border border-slate-900 p-2 text-center">{totalMax}</td>
                 <td className="border border-slate-900 p-2 text-center text-slate-900">{totalObtained}</td>
-                <td className="border border-slate-900 p-2 text-center text-emerald-800 font-bold">
-                  {Number(percentage) >= 90 ? 'A1' : 'A2'}
+                <td className={`border border-slate-900 p-2 text-center font-bold ${overallEval.status === 'PASS' ? 'text-emerald-800' : 'text-red-700'}`}>
+                  {overallEval.grade}
                 </td>
-                <td className="border border-slate-900 p-2 text-center text-emerald-800 font-bold">
-                  {percentage}% (PASS)
+                <td className={`border border-slate-900 p-2 text-center font-bold ${overallEval.status === 'PASS' ? 'text-emerald-800' : 'text-red-700'}`}>
+                  {percentage}% ({overallEval.status})
                 </td>
               </tr>
             </tbody>
@@ -201,13 +210,15 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
             <div className="border border-slate-300 p-3 rounded">
               <span className="font-bold text-slate-700 block mb-1">Class Teacher's Remarks:</span>
               <p className="italic text-slate-800">
-                "Displays exceptional analytical acumen, diligent class participation, and leadership qualities."
+                {overallEval.status === 'PASS'
+                  ? '"Displays exceptional analytical acumen, diligent class participation, and leadership qualities."'
+                  : '"Essential repeat required. Student needs intensive remedial guidance and academic re-evaluation."'}
               </p>
             </div>
             <div className="border border-slate-300 p-3 rounded">
-              <span className="font-bold text-slate-700 block mb-1">Principal's Observations:</span>
+              <span className="font-bold text-slate-700 block mb-1">Principal's Observations & Promotional Status:</span>
               <p className="italic text-slate-800">
-                "Commendable progress. Recommended for academic merit honors."
+                {promoStatus.remark} ({promoStatus.badgeText})
               </p>
             </div>
           </div>

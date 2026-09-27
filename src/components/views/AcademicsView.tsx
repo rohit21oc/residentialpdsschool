@@ -896,7 +896,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                       {g.minPercentage}% — {g.maxPercentage}%
                     </td>
                     <td className="p-3 font-mono font-bold text-slate-900">{g.gradePoint}</td>
-                    <td className="p-3 text-slate-700">{g.description || 'Satisfactory'}</td>
+                    <td className="p-3 text-slate-700">{g.remark || g.description || (g.status === 'FAIL' ? 'Essential Repeat' : 'Pass')}</td>
                     <td className="p-3">
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-bold ${
@@ -905,7 +905,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                             : 'bg-red-100 text-red-800'
                         }`}
                       >
-                        {g.status === 'PASS' ? 'PASSING' : 'NEEDS IMPROVEMENT'}
+                        {g.status}
                       </span>
                     </td>
                   </tr>

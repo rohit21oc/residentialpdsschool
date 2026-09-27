@@ -34,6 +34,7 @@ const GradeDefinitionSchema = new Schema(
     gradePoint: { type: Number, required: true },
     status: { type: String, enum: ['PASS', 'FAIL'], default: 'PASS' },
     description: { type: String, default: '' },
+    remark: { type: String, default: '' },
     academicSession: { type: String },
   },
   { _id: false }

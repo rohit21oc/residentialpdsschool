@@ -52,6 +52,7 @@ import { fileUploadService } from '../../services/fileUploadService';
 import { PrintableStudentProfileModal } from '../modals/PrintableStudentProfileModal';
 import { PrintableAdmissionLetterModal } from '../modals/PrintableAdmissionLetterModal';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
+import { calculateEvaluation, getGradeRemark } from '../../utils/grading';
 
 interface StudentProfileViewProps {
   student: Student;
@@ -1438,20 +1439,27 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {examMarks.map((m) => {
-                      const pct = Math.round((m.marksObtained / m.maxMarks) * 100);
+                      const evalRes = calculateEvaluation(m.marksObtained, m.maxMarks);
+                      const isPass = evalRes.status === 'PASS';
                       return (
                         <tr key={m.id} className="hover:bg-slate-50/50">
                           <td className="py-3 px-4 font-bold text-slate-900">{m.subjectName}</td>
                           <td className="py-3 px-4 text-slate-500">{m.maxMarks}</td>
                           <td className="py-3 px-4 font-black text-slate-900 text-sm">{m.marksObtained}</td>
-                          <td className="py-3 px-4 font-bold text-blue-700">{pct}%</td>
+                          <td className="py-3 px-4 font-bold text-blue-700">{evalRes.percentage}%</td>
                           <td className="py-3 px-4">
-                            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                              {m.grade}
+                            <span
+                              className={`px-2 py-0.5 rounded text-[11px] font-bold font-mono border ${
+                                isPass
+                                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                  : 'bg-red-50 text-red-700 border-red-200'
+                              }`}
+                            >
+                              {evalRes.grade}
                             </span>
                           </td>
                           <td className="py-3 px-4 text-slate-600">
-                            {pct >= 90 ? 'Outstanding grasp of concepts' : pct >= 75 ? 'Good consistency' : 'Satisfactory progress'}
+                            {m.remark || evalRes.remark}
                           </td>
                         </tr>
                       );

@@ -32,6 +32,7 @@ import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
+import { calculateEvaluation } from '../../utils/grading';
 
 interface StudentProfileModalProps {
   student: Student;
@@ -603,18 +604,28 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {examMarks.length > 0 ? (
-                      examMarks.map((m) => (
-                        <tr key={m.id} className="hover:bg-slate-50">
-                          <td className="p-2.5 font-semibold text-slate-900">{m.subjectName}</td>
-                          <td className="p-2.5 text-slate-600">{m.maxMarks}</td>
-                          <td className="p-2.5 font-bold text-slate-900">{m.marksObtained}</td>
-                          <td className="p-2.5">
-                            <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-blue-50 text-blue-700 border border-blue-200">
-                              {m.grade}
-                            </span>
-                          </td>
-                        </tr>
-                      ))
+                      examMarks.map((m) => {
+                        const evalRes = calculateEvaluation(m.marksObtained, m.maxMarks);
+                        const isPass = evalRes.status === 'PASS';
+                        return (
+                          <tr key={m.id} className="hover:bg-slate-50">
+                            <td className="p-2.5 font-semibold text-slate-900">{m.subjectName}</td>
+                            <td className="p-2.5 text-slate-600">{m.maxMarks}</td>
+                            <td className="p-2.5 font-bold text-slate-900">{m.marksObtained}</td>
+                            <td className="p-2.5">
+                              <span
+                                className={`px-2 py-0.5 rounded font-bold text-[10px] font-mono border ${
+                                  isPass
+                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                    : 'bg-red-50 text-red-700 border-red-200'
+                                }`}
+                              >
+                                {evalRes.grade}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
                     ) : (
                       <tr>
                         <td colSpan={4} className="p-4 text-center text-slate-400">

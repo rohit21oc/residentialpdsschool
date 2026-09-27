@@ -13,49 +13,73 @@
       "grade": "A1",
       "minPercentage": 91,
       "maxPercentage": 100,
-      "description": "Outstanding"
+      "gradePoint": 10,
+      "remark": "Outstanding",
+      "description": "Outstanding",
+      "status": "PASS"
     },
     {
       "grade": "A2",
       "minPercentage": 81,
       "maxPercentage": 90,
-      "description": "Excellent"
+      "gradePoint": 9,
+      "remark": "Excellent",
+      "description": "Excellent",
+      "status": "PASS"
     },
     {
       "grade": "B1",
       "minPercentage": 71,
       "maxPercentage": 80,
-      "description": "Very Good"
+      "gradePoint": 8,
+      "remark": "Very Good",
+      "description": "Very Good",
+      "status": "PASS"
     },
     {
       "grade": "B2",
       "minPercentage": 61,
       "maxPercentage": 70,
-      "description": "Good"
+      "gradePoint": 7,
+      "remark": "Good",
+      "description": "Good",
+      "status": "PASS"
     },
     {
       "grade": "C1",
       "minPercentage": 51,
       "maxPercentage": 60,
-      "description": "Fair"
+      "gradePoint": 6,
+      "remark": "Fair",
+      "description": "Fair",
+      "status": "PASS"
     },
     {
       "grade": "C2",
       "minPercentage": 41,
       "maxPercentage": 50,
-      "description": "Average"
+      "gradePoint": 5,
+      "remark": "Average",
+      "description": "Average",
+      "status": "PASS"
     },
     {
       "grade": "D",
       "minPercentage": 33,
       "maxPercentage": 40,
-      "description": "Pass"
+      "gradePoint": 4,
+      "remark": "Pass",
+      "description": "Pass",
+      "status": "PASS"
     },
     {
       "grade": "E/F",
       "minPercentage": 0,
       "maxPercentage": 32,
-      "description": "Essential Repeat"
+      "gradePoint": 0,
+      "remark": "Essential Repeat",
+      "description": "Essential Repeat",
+      "status": "FAIL"
     }
   ],
   "logoFileKey": "school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png",

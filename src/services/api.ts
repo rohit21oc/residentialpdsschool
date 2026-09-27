@@ -27,6 +27,7 @@ import {
   initialTransportSlabs,
   initialFeeLedgers,
 } from '../data/mockDatabase';
+import { calculateEvaluation, OFFICIAL_GRADING_SYSTEM } from '../utils/grading';
 import {
   AcademicClass,
   AcademicSection,
@@ -203,16 +204,17 @@ class SchoolApiService {
           });
         }
 
-        // Normalize grading system to 8-tier CBSE standard scale (A1 to E)
+        // Normalize grading system to exact 8-tier CBSE scale (A1 to E/F, E/F is FAIL)
         if (
           this.cache.settings &&
           (!this.cache.settings.gradingSystem ||
             this.cache.settings.gradingSystem.length !== 8 ||
             !this.cache.settings.gradingSystem.some((g) => g.grade === 'D' && g.minPercentage === 33) ||
-            this.cache.settings.gradingSystem.some((g) => g.grade === 'E1') ||
+            !this.cache.settings.gradingSystem.some((g) => g.grade === 'E/F' && g.status === 'FAIL') ||
+            this.cache.settings.gradingSystem.some((g) => (g.grade === 'E/F' || g.grade === 'E') && g.status === 'PASS') ||
             !(this.cache.settings.gradingSystem[0] as any).gradePoint)
         ) {
-          this.cache.settings.gradingSystem = [...initialSchoolSettings.gradingSystem];
+          this.cache.settings.gradingSystem = [...OFFICIAL_GRADING_SYSTEM];
         }
 
         // Normalize staff salary if it was previously stored as a number or missing net
@@ -4051,13 +4053,60 @@ class SchoolApiService {
 
   // Grading System
   getGradingSystem(session?: string): GradeDefinition[] {
-    const system = this.cache.settings.gradingSystem || [];
-    return [...system];
+    let system = this.cache.settings.gradingSystem;
+    if (
+      !system ||
+      system.length !== 8 ||
+      system.some((g) => (g.grade === 'E/F' || g.grade === 'E') && g.status === 'PASS') ||
+      !system.some((g) => g.grade === 'E/F' && g.status === 'FAIL') ||
+      !system.some((g) => g.grade === 'D' && g.minPercentage === 33)
+    ) {
+      this.cache.settings.gradingSystem = [...OFFICIAL_GRADING_SYSTEM];
+      system = this.cache.settings.gradingSystem;
+    }
+    return system.map((g) => {
+      const isFail = g.grade === 'E/F' || g.grade === 'E' || g.grade === 'F' || g.minPercentage < 33;
+      if (isFail) {
+        return {
+          ...g,
+          grade: 'E/F',
+          minPercentage: 0,
+          maxPercentage: 32,
+          gradePoint: 0,
+          status: 'FAIL' as const,
+          remark: 'Essential Repeat',
+          description: 'Essential Repeat',
+        };
+      }
+      return {
+        ...g,
+        status: 'PASS' as const,
+      };
+    });
   }
 
   saveGradingSystem(grades: GradeDefinition[]): GradeDefinition[] {
-    this.cache.settings.gradingSystem = grades;
-    this.addAudit('GRADING_SYSTEM_UPDATED', 'SchoolSettings', 'settings', `Updated grading system scale (${grades.length} grades)`);
+    const sanitized = grades.map((g) => {
+      const isFail = g.grade === 'E/F' || g.grade === 'E' || g.grade === 'F' || g.minPercentage < 33;
+      if (isFail) {
+        return {
+          ...g,
+          grade: 'E/F',
+          minPercentage: 0,
+          maxPercentage: 32,
+          gradePoint: 0,
+          status: 'FAIL' as const,
+          remark: 'Essential Repeat',
+          description: 'Essential Repeat',
+        };
+      }
+      return {
+        ...g,
+        status: 'PASS' as const,
+      };
+    });
+    this.cache.settings.gradingSystem = sanitized;
+    this.addAudit('GRADING_SYSTEM_UPDATED', 'SchoolSettings', 'settings', `Updated grading system scale (${sanitized.length} grades)`);
     this.persist();
 
     fetch(getApiUrl('/api/settings'), {
@@ -4066,7 +4115,7 @@ class SchoolApiService {
       body: JSON.stringify(this.cache.settings),
     }).catch(() => {});
 
-    return grades;
+    return sanitized;
   }
 
   addGrade(grade: Omit<GradeDefinition, 'id'>): GradeDefinition {
@@ -5973,15 +6022,7 @@ class SchoolApiService {
     marksList.forEach((item) => {
       // Validate marks against max marks
       const safeMarks = Math.min(item.marksObtained, item.maxMarks);
-      const pct = (safeMarks / item.maxMarks) * 100;
-
-      let grade = 'E/F';
-      for (const g of this.cache.settings.gradingSystem) {
-        if (pct >= g.minPercentage && pct <= g.maxPercentage) {
-          grade = g.grade;
-          break;
-        }
-      }
+      const evalRes = calculateEvaluation(safeMarks, item.maxMarks);
 
       const existingIndex = this.cache.examMarks.findIndex(
         (m) =>
@@ -5993,7 +6034,10 @@ class SchoolApiService {
       const record: ExamMark = {
         ...item,
         marksObtained: safeMarks,
-        grade,
+        grade: evalRes.grade,
+        gradePoint: evalRes.gradePoint,
+        remark: evalRes.remark,
+        status: evalRes.status,
         id: existingIndex >= 0 ? this.cache.examMarks[existingIndex].id : `em-${Date.now()}-${Math.random().toString(36).substring(7)}`,
       };
 

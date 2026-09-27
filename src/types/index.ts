@@ -180,6 +180,7 @@ export interface GradeDefinition {
   gradePoint: number;
   status: 'PASS' | 'FAIL';
   description: string;
+  remark?: string;
   academicSession?: string;
 }
 
