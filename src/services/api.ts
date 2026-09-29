@@ -6112,11 +6112,130 @@ class SchoolApiService {
 
   // Exams & Marks
   getExams(): Exam[] {
-    return this.cache.exams;
+    return this.cache.exams || [];
+  }
+
+  async createExam(examData: Partial<Exam>): Promise<Exam> {
+    const examName = examData.name || examData.title || 'Examination';
+    const newExam: Exam = {
+      id: examData.id || `ex-${Date.now()}`,
+      name: examName,
+      title: examName,
+      term: examData.term || 'First Term',
+      examType: examData.examType || 'MID_TERM',
+      academicSession: examData.academicSession || this.getActiveAcademicSession()?.name || this.cache.settings?.currentAcademicSession || '2026-2027',
+      startDate: examData.startDate || new Date().toISOString().substring(0, 10),
+      endDate: examData.endDate || new Date().toISOString().substring(0, 10),
+      classIds: Array.isArray(examData.classIds) ? examData.classIds : (examData.classIds ? [examData.classIds] : []),
+      section: examData.section || 'ALL',
+      status: examData.status || 'DRAFT',
+      admitCardStatus: examData.admitCardStatus || 'DRAFT',
+      resultsStatus: examData.resultsStatus || 'DRAFT',
+      isApprovedByPrincipal: !!examData.isApprovedByPrincipal,
+      instructions: examData.instructions || '',
+      roomVenue: examData.roomVenue || 'School Examination Center',
+      schedule: Array.isArray(examData.schedule) ? examData.schedule : [],
+      description: examData.description || '',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (!this.cache.exams) this.cache.exams = [];
+    this.cache.exams.unshift(newExam);
+    this.addAudit('EXAM_CREATED', 'Exam', newExam.id, `Created exam schedule: ${newExam.title}`);
+    this.persist();
+
+    try {
+      const res = await fetch(getApiUrl('/api/exams'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify(newExam),
+      });
+      if (res.ok) {
+        const saved = await res.json();
+        const idx = this.cache.exams.findIndex((e) => e.id === newExam.id);
+        if (idx !== -1) this.cache.exams[idx] = saved;
+        return saved;
+      }
+    } catch (err) {
+      console.error('[API] Error creating exam on server:', err);
+    }
+    return newExam;
+  }
+
+  async updateExam(id: string, examData: Partial<Exam>): Promise<Exam> {
+    if (!this.cache.exams) this.cache.exams = [];
+    const idx = this.cache.exams.findIndex((e) => e.id === id);
+    if (idx === -1) throw new Error('Exam not found');
+
+    const examName = examData.name || examData.title || this.cache.exams[idx].name || this.cache.exams[idx].title;
+    const updated: Exam = {
+      ...this.cache.exams[idx],
+      ...examData,
+      name: examName,
+      title: examName,
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.cache.exams[idx] = updated;
+    this.addAudit('EXAM_UPDATED', 'Exam', id, `Updated exam details: ${updated.title}`);
+    this.persist();
+
+    try {
+      const res = await fetch(getApiUrl(`/api/exams/${id}`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify(updated),
+      });
+      if (res.ok) {
+        const saved = await res.json();
+        this.cache.exams[idx] = saved;
+        return saved;
+      }
+    } catch (err) {
+      console.error('[API] Error updating exam on server:', err);
+    }
+    return updated;
+  }
+
+  async deleteExam(id: string): Promise<boolean> {
+    if (!this.cache.exams) return false;
+    const exam = this.cache.exams.find((e) => e.id === id);
+    this.cache.exams = this.cache.exams.filter((e) => e.id !== id);
+    this.cache.examMarks = (this.cache.examMarks || []).filter((m) => m.examId !== id);
+    // Remove notices
+    this.cache.notices = (this.cache.notices || []).filter(
+      (n) => n.id !== `notice-exam-${id}` && n.id !== `notice-result-${id}`
+    );
+    this.addAudit('EXAM_DELETED', 'Exam', id, `Deleted exam: ${exam?.title || id}`);
+    this.persist();
+
+    try {
+      const res = await fetch(getApiUrl(`/api/exams/${id}`), {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+      return res.ok;
+    } catch (err) {
+      console.error('[API] Error deleting exam on server:', err);
+      return false;
+    }
+  }
+
+  async publishExam(id: string, status: 'DRAFT' | 'PUBLISHED' | 'COMPLETED' = 'PUBLISHED'): Promise<Exam> {
+    return this.updateExam(id, { status });
+  }
+
+  async publishAdmitCards(id: string, status: 'DRAFT' | 'PUBLISHED' = 'PUBLISHED'): Promise<Exam> {
+    return this.updateExam(id, { admitCardStatus: status });
+  }
+
+  async publishResults(id: string, status: 'DRAFT' | 'PUBLISHED' = 'PUBLISHED'): Promise<Exam> {
+    return this.updateExam(id, { resultsStatus: status });
   }
 
   getExamMarks(examId: string, classId?: string, subjectId?: string): ExamMark[] {
-    let marks = this.cache.examMarks.filter((m) => m.examId === examId);
+    let marks = (this.cache.examMarks || []).filter((m) => m.examId === examId);
     if (classId) marks = marks.filter((m) => m.classId === classId);
     if (subjectId) marks = marks.filter((m) => m.subjectId === subjectId);
     return marks;
@@ -6126,9 +6245,12 @@ class SchoolApiService {
     const updated: ExamMark[] = [];
 
     marksList.forEach((item) => {
-      // Validate marks against max marks
-      const safeMarks = Math.min(item.marksObtained, item.maxMarks);
-      const evalRes = calculateEvaluation(safeMarks, item.maxMarks);
+      // Validate marks against max marks and non-negative bounds
+      const isAbsent = !!item.isAbsent;
+      const safeMarks = isAbsent ? 0 : Math.max(0, Math.min(item.marksObtained, item.maxMarks));
+      const evalRes = isAbsent
+        ? { grade: 'E/F', gradePoint: 0, status: 'FAIL' as const, percentage: 0, remark: 'Absent' }
+        : calculateEvaluation(safeMarks, item.maxMarks);
 
       const existingIndex = this.cache.examMarks.findIndex(
         (m) =>
@@ -6140,6 +6262,7 @@ class SchoolApiService {
       const record: ExamMark = {
         ...item,
         marksObtained: safeMarks,
+        isAbsent,
         grade: evalRes.grade,
         gradePoint: evalRes.gradePoint,
         remark: evalRes.remark,

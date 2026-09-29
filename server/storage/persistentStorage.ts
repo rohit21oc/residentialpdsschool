@@ -816,6 +816,11 @@ class PersistentStorageManager {
     });
   }
 
+  public async deleteExam(id: string): Promise<void> {
+    await ExamModel.deleteOne({ id });
+    await ExamMarkModel.deleteMany({ examId: id });
+  }
+
   public async loadExamMarks(): Promise<ExamMark[]> {
     const docs = await ExamMarkModel.find().lean();
     return docs.map((d) => this.cleanDoc<ExamMark>(d));

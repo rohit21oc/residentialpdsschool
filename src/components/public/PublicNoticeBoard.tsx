@@ -37,6 +37,9 @@ export const PublicNoticeBoard: React.FC<PublicNoticeBoardProps> = ({ notices })
     if (selectedCategory !== 'ALL') {
       list = list.filter((n) => {
         const cat = (n.category || 'GENERAL').toUpperCase();
+        if (selectedCategory === 'EXAMINATION') {
+          return cat === 'EXAMINATION' || cat === 'EXAM' || cat === 'RESULT';
+        }
         return cat === selectedCategory;
       });
     }
@@ -205,7 +208,7 @@ export const PublicNoticeBoard: React.FC<PublicNoticeBoardProps> = ({ notices })
                     {activeNotice.category || 'School Circular'}
                   </span>
                   <div className="text-xs text-[#667085]">
-                    Dated: {new Date(activeNotice.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
+                    Dated: {new Date(activeNotice.publishedDate || (activeNotice as any).date || Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
                   </div>
                 </div>
               </div>

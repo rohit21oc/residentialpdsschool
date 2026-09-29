@@ -8162,20 +8162,151 @@ async function startServer() {
     });
   });
 
+  // Helper to synchronize exam notices and result notices without duplicates
+  const syncExamNotice = (exam: any) => {
+    if (!exam || !exam.id) return;
+    const noticeId = `notice-exam-${exam.id}`;
+    if (exam.status === 'PUBLISHED') {
+      const scheduleLines = Array.isArray(exam.schedule) && exam.schedule.length > 0
+        ? exam.schedule.map((s: any) => `• ${s.className || 'Class'}${s.section && s.section !== 'ALL' ? ` (Sec ${s.section})` : ''} - ${s.subjectName || 'Subject'}: ${s.date} [${s.startTime || ''} to ${s.endTime || ''}]${s.roomNumber ? ` (Room: ${s.roomNumber})` : ''}`).join('\n')
+        : 'Class-wise schedule will be updated shortly.';
+
+      const noticeContent = `OFFICIAL EXAMINATION SCHEDULE\n====================================\nExamination: ${exam.name || exam.title}\nAcademic Session: ${exam.academicSession}\nExam Type: ${exam.examType ? exam.examType.replace('_', ' ') : 'Term Exam'}\nDuration: ${exam.startDate || 'TBA'} to ${exam.endDate || 'TBA'}\nVenue/Center: ${exam.roomVenue || 'School Examination Center'}\n\nEXAMINATION TIMETABLE:\n${scheduleLines}\n\nIMPORTANT INSTRUCTIONS:\n${exam.instructions || 'Students must report 15 minutes before time in proper school uniform with valid Admit Card. Mobile phones, smartwatches, and electronic gadgets are strictly prohibited in the examination hall.'}`;
+
+      const existingIdx = notices.findIndex((n: any) => n.id === noticeId);
+      const noticeObj = {
+        id: noticeId,
+        title: `Examination Notice: ${exam.name || exam.title}`,
+        content: noticeContent,
+        targetAudience: 'ALL' as const,
+        category: 'EXAM' as const,
+        publishedDate: new Date().toISOString().substring(0, 10),
+        publishedBy: 'Controller of Examinations',
+        isUrgent: true,
+        priority: 'URGENT' as const,
+        isActive: true,
+        showOnHomepage: true,
+        showInTicker: true,
+      };
+      if (existingIdx !== -1) {
+        notices[existingIdx] = { ...notices[existingIdx], ...noticeObj };
+      } else {
+        notices.unshift(noticeObj);
+      }
+      persistentStorage.saveNoticesToDisk(notices);
+      broadcastRealtimeEvent('NOTICE', 'CREATE', noticeObj, { description: `Published examination notice for ${exam.name || exam.title}` });
+    } else {
+      const existingIdx = notices.findIndex((n: any) => n.id === noticeId);
+      if (existingIdx !== -1) {
+        notices.splice(existingIdx, 1);
+        persistentStorage.saveNoticesToDisk(notices);
+      }
+    }
+
+    // Result Notice Sync
+    const resultNoticeId = `notice-result-${exam.id}`;
+    if (exam.resultsStatus === 'PUBLISHED') {
+      const resultNoticeContent = `OFFICIAL RESULT DECLARATION\n====================================\nThe official results and marks evaluations for ${exam.name || exam.title} (${exam.academicSession}) have been formally published.\n\nStudents and parents may now access and download their verified report cards and marksheets through the Student & Parent Portals or via the School Results Portal using their Admission Number / Roll Number.`;
+      const existingResIdx = notices.findIndex((n: any) => n.id === resultNoticeId);
+      const resultNoticeObj = {
+        id: resultNoticeId,
+        title: `Official Results Declared: ${exam.name || exam.title}`,
+        content: resultNoticeContent,
+        targetAudience: 'ALL' as const,
+        category: 'RESULT' as const,
+        publishedDate: new Date().toISOString().substring(0, 10),
+        publishedBy: 'Principal Secretariat',
+        isUrgent: true,
+        priority: 'IMPORTANT' as const,
+        isActive: true,
+        showOnHomepage: true,
+        showInTicker: true,
+      };
+      if (existingResIdx !== -1) {
+        notices[existingResIdx] = { ...notices[existingResIdx], ...resultNoticeObj };
+      } else {
+        notices.unshift(resultNoticeObj);
+      }
+      persistentStorage.saveNoticesToDisk(notices);
+      broadcastRealtimeEvent('NOTICE', 'CREATE', resultNoticeObj, { description: `Published results notice for ${exam.name || exam.title}` });
+    } else {
+      const existingResIdx = notices.findIndex((n: any) => n.id === resultNoticeId);
+      if (existingResIdx !== -1) {
+        notices.splice(existingResIdx, 1);
+        persistentStorage.saveNoticesToDisk(notices);
+      }
+    }
+  };
+
   // Exams & Marks
   app.get('/api/exams', (req: Request, res: Response) => {
-    res.json(exams);
+    const { user, session } = getAuthContext(req);
+    const { status, academicSession, classId } = req.query;
+
+    let result = [...exams];
+
+    // Role-based visibility
+    if (!session && !user) {
+      // Public website visitors only see published exams
+      result = result.filter((e) => e.status !== 'DRAFT');
+    } else if (session?.role === 'STUDENT') {
+      // Student portal: only published exams applicable to student's class
+      const st = students.find((s) => s.id === session.studentId || (session.userId && (s.id === session.userId || s.admissionNumber === session.userId)));
+      result = result.filter((e) => e.status !== 'DRAFT');
+      if (st) {
+        result = result.filter((e) => {
+          const matchClass = !e.classIds || e.classIds.length === 0 || e.classIds.includes(st.classId);
+          const matchSchedule = Array.isArray(e.schedule) && e.schedule.some((s: any) => s.classId === st.classId);
+          return matchClass || matchSchedule;
+        });
+      }
+    } else if (session?.role === 'PARENT') {
+      // Parent portal: only published exams applicable to any linked children
+      result = result.filter((e) => e.status !== 'DRAFT');
+      const linkedIds = session.linkedStudentIds || (session.studentId ? [session.studentId] : []);
+      const parentStudents = students.filter((s) => linkedIds.includes(s.id) || linkedIds.includes(s.admissionNumber));
+      if (parentStudents.length > 0) {
+        const classIds = parentStudents.map((s) => s.classId);
+        result = result.filter((e) => {
+          const matchClass = !e.classIds || e.classIds.length === 0 || e.classIds.some((cid: string) => classIds.includes(cid));
+          const matchSchedule = Array.isArray(e.schedule) && e.schedule.some((s: any) => classIds.includes(s.classId));
+          return matchClass || matchSchedule;
+        });
+      }
+    }
+
+    if (status) {
+      result = result.filter((e) => e.status === status);
+    }
+    if (academicSession) {
+      result = result.filter((e) => e.academicSession === academicSession);
+    }
+    if (classId) {
+      result = result.filter((e) => (!e.classIds || e.classIds.includes(classId as string)) || (Array.isArray(e.schedule) && e.schedule.some((s: any) => s.classId === classId)));
+    }
+
+    res.json(result);
   });
 
-  app.post('/api/exams', (req: Request, res: Response) => {
+  app.post('/api/exams', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), (req: Request, res: Response) => {
+    const examName = req.body.name || req.body.title || 'Examination';
     const newExam = {
       ...req.body,
       id: req.body.id || `ex-${Date.now()}`,
+      name: examName,
+      title: examName,
       academicSession: req.body.academicSession || schoolSettings.currentAcademicSession,
+      status: req.body.status || 'DRAFT',
+      admitCardStatus: req.body.admitCardStatus || 'DRAFT',
+      resultsStatus: req.body.resultsStatus || 'DRAFT',
       isApprovedByPrincipal: req.body.isApprovedByPrincipal || false,
+      schedule: Array.isArray(req.body.schedule) ? req.body.schedule : [],
+      classIds: Array.isArray(req.body.classIds) ? req.body.classIds : (req.body.classId ? [req.body.classId] : []),
     };
     exams.push(newExam);
     persistentStorage.saveExamsToDisk(exams);
+    syncExamNotice(newExam);
+
     broadcastRealtimeEvent('EXAM', 'CREATE', newExam, {
       academicSession: newExam.academicSession,
       description: `Scheduled exam ${newExam.title}`,
@@ -8183,12 +8314,20 @@ async function startServer() {
     res.status(201).json(newExam);
   });
 
-  app.put('/api/exams/:id', (req: Request, res: Response) => {
+  app.put('/api/exams/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = exams.findIndex((e) => e.id === id);
     if (idx !== -1) {
-      exams[idx] = { ...exams[idx], ...req.body };
+      const examName = req.body.name || req.body.title || exams[idx].name || exams[idx].title;
+      exams[idx] = {
+        ...exams[idx],
+        ...req.body,
+        name: examName,
+        title: examName,
+      };
       persistentStorage.saveExamsToDisk(exams);
+      syncExamNotice(exams[idx]);
+
       broadcastRealtimeEvent('EXAM', 'UPDATE', exams[idx], {
         academicSession: exams[idx].academicSession,
         description: `Updated exam ${exams[idx].title}`,
@@ -8198,24 +8337,68 @@ async function startServer() {
     res.status(404).json({ error: 'Exam not found' });
   });
 
-  app.delete('/api/exams/:id', (req: Request, res: Response) => {
+  app.delete('/api/exams/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), (req: Request, res: Response) => {
     const { id } = req.params;
     const targetExam = exams.find((e) => e.id === id);
     exams = exams.filter((e) => e.id !== id);
     examMarks = examMarks.filter((m) => m.examId !== id);
+    persistentStorage.deleteExam(id).catch(console.error);
     persistentStorage.saveExamsToDisk(exams);
     persistentStorage.saveExamMarksToDisk(examMarks);
+
+    // Remove notices
+    notices = notices.filter((n) => n.id !== `notice-exam-${id}` && n.id !== `notice-result-${id}`);
+    persistentStorage.saveNoticesToDisk(notices);
+
     broadcastRealtimeEvent('EXAM', 'DELETE', { id }, { description: `Deleted exam ${targetExam?.title || id}` });
     broadcastRealtimeEvent('EXAM_MARK', 'DELETE', { examId: id });
+    broadcastRealtimeEvent('NOTICE', 'DELETE', { id: `notice-exam-${id}` });
     res.json({ success: true, message: `Exam ${id} deleted` });
   });
 
-  app.put('/api/exams/:id/approve', (req: Request, res: Response) => {
+  app.post('/api/exams/:id/publish', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), (req: Request, res: Response) => {
+    const { id } = req.params;
+    const targetStatus = req.body.status || 'PUBLISHED';
+    const exam = exams.find((e) => e.id === id);
+    if (!exam) return res.status(404).json({ error: 'Exam not found' });
+    exam.status = targetStatus;
+    persistentStorage.saveExamsToDisk(exams);
+    syncExamNotice(exam);
+    broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} status changed to ${targetStatus}` });
+    res.json({ success: true, exam });
+  });
+
+  app.post('/api/exams/:id/publish-admit-card', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), (req: Request, res: Response) => {
+    const { id } = req.params;
+    const targetStatus = req.body.status || 'PUBLISHED';
+    const exam = exams.find((e) => e.id === id);
+    if (!exam) return res.status(404).json({ error: 'Exam not found' });
+    exam.admitCardStatus = targetStatus;
+    persistentStorage.saveExamsToDisk(exams);
+    broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} admit card status changed to ${targetStatus}` });
+    res.json({ success: true, exam });
+  });
+
+  app.post('/api/exams/:id/publish-results', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), (req: Request, res: Response) => {
+    const { id } = req.params;
+    const targetStatus = req.body.status || 'PUBLISHED';
+    const exam = exams.find((e) => e.id === id);
+    if (!exam) return res.status(404).json({ error: 'Exam not found' });
+    exam.resultsStatus = targetStatus;
+    persistentStorage.saveExamsToDisk(exams);
+    syncExamNotice(exam);
+    broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} results status changed to ${targetStatus}` });
+    res.json({ success: true, exam });
+  });
+
+  app.put('/api/exams/:id/approve', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), (req: Request, res: Response) => {
     const { id } = req.params;
     const exam = exams.find((e) => e.id === id);
     if (exam) {
       exam.isApprovedByPrincipal = true;
+      exam.resultsStatus = 'PUBLISHED';
       persistentStorage.saveExamsToDisk(exams);
+      syncExamNotice(exam);
       logAudit('Dr. Rajeshwar Sharma', 'PRINCIPAL', 'EXAM_RESULTS_APPROVED', 'Exam', id, `Approved official results for ${exam.title}`);
       broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Principal approved results for ${exam.title}` });
     }
@@ -8226,6 +8409,14 @@ async function startServer() {
     const { user, session } = getAuthContext(req);
     const { examId, classId, subjectId, studentId } = req.query;
     let result = [...examMarks];
+
+    // Controlled Visibility: Students and Parents can only see marks if exam resultsStatus === 'PUBLISHED'
+    if (session?.role === 'STUDENT' || session?.role === 'PARENT') {
+      const publishedExamIds = new Set(
+        exams.filter((e) => e.resultsStatus === 'PUBLISHED' && e.status !== 'DRAFT').map((e) => e.id)
+      );
+      result = result.filter((m) => publishedExamIds.has(m.examId));
+    }
 
     if (session?.role === 'STUDENT' && session.studentId) {
       result = result.filter((m) => m.studentId === session.studentId);
@@ -8257,12 +8448,26 @@ async function startServer() {
     marksList.forEach((item: any) => {
       const eId = item.examId || examId;
       const sId = item.subjectId || subjectId;
+      const cId = item.classId || classId;
+
+      // Inactive class / subject protection
+      const targetClass = classes.find((c) => c.id === cId);
+      if (targetClass && targetClass.status === 'INACTIVE') {
+        return;
+      }
+      const targetSub = subjects.find((s) => s.id === sId);
+      if (targetSub && targetSub.status === 'INACTIVE') {
+        return;
+      }
+
       const maxMarks = Number(item.maxMarks || 100);
       let marksObtained = Number(item.marksObtained || 0);
+      const isAbsent = !!item.isAbsent;
 
-      // validate max marks
-      if (marksObtained > maxMarks) {
-        marksObtained = maxMarks;
+      // Validate bounds: non-negative and <= maxMarks
+      marksObtained = Math.max(0, Math.min(maxMarks, isNaN(marksObtained) ? 0 : marksObtained));
+      if (isAbsent) {
+        marksObtained = 0;
       }
 
       // calculate grade and evaluation according to official 8-tier scale
@@ -8272,62 +8477,67 @@ async function startServer() {
       let calculatedRemark = 'Essential Repeat';
       let calculatedStatus: 'PASS' | 'FAIL' = 'FAIL';
 
-      if (pct >= 91) {
-        calculatedGrade = 'A1';
-        calculatedGradePoint = 10;
-        calculatedRemark = 'Outstanding';
-        calculatedStatus = 'PASS';
-      } else if (pct >= 81) {
-        calculatedGrade = 'A2';
-        calculatedGradePoint = 9;
-        calculatedRemark = 'Excellent';
-        calculatedStatus = 'PASS';
-      } else if (pct >= 71) {
-        calculatedGrade = 'B1';
-        calculatedGradePoint = 8;
-        calculatedRemark = 'Very Good';
-        calculatedStatus = 'PASS';
-      } else if (pct >= 61) {
-        calculatedGrade = 'B2';
-        calculatedGradePoint = 7;
-        calculatedRemark = 'Good';
-        calculatedStatus = 'PASS';
-      } else if (pct >= 51) {
-        calculatedGrade = 'C1';
-        calculatedGradePoint = 6;
-        calculatedRemark = 'Fair';
-        calculatedStatus = 'PASS';
-      } else if (pct >= 41) {
-        calculatedGrade = 'C2';
-        calculatedGradePoint = 5;
-        calculatedRemark = 'Average';
-        calculatedStatus = 'PASS';
-      } else if (pct >= 33) {
-        calculatedGrade = 'D';
-        calculatedGradePoint = 4;
-        calculatedRemark = 'Pass';
-        calculatedStatus = 'PASS';
+      if (!isAbsent) {
+        if (pct >= 91) {
+          calculatedGrade = 'A1';
+          calculatedGradePoint = 10;
+          calculatedRemark = 'Outstanding';
+          calculatedStatus = 'PASS';
+        } else if (pct >= 81) {
+          calculatedGrade = 'A2';
+          calculatedGradePoint = 9;
+          calculatedRemark = 'Excellent';
+          calculatedStatus = 'PASS';
+        } else if (pct >= 71) {
+          calculatedGrade = 'B1';
+          calculatedGradePoint = 8;
+          calculatedRemark = 'Very Good';
+          calculatedStatus = 'PASS';
+        } else if (pct >= 61) {
+          calculatedGrade = 'B2';
+          calculatedGradePoint = 7;
+          calculatedRemark = 'Good';
+          calculatedStatus = 'PASS';
+        } else if (pct >= 51) {
+          calculatedGrade = 'C1';
+          calculatedGradePoint = 6;
+          calculatedRemark = 'Fair';
+          calculatedStatus = 'PASS';
+        } else if (pct >= 41) {
+          calculatedGrade = 'C2';
+          calculatedGradePoint = 5;
+          calculatedRemark = 'Average';
+          calculatedStatus = 'PASS';
+        } else if (pct >= 33) {
+          calculatedGrade = 'D';
+          calculatedGradePoint = 4;
+          calculatedRemark = 'Pass';
+          calculatedStatus = 'PASS';
+        } else {
+          // Critical rule: 32% = FAIL, 32.99% = FAIL, E/F = FAIL
+          calculatedGrade = 'E/F';
+          calculatedGradePoint = 0;
+          calculatedRemark = 'Essential Repeat';
+          calculatedStatus = 'FAIL';
+        }
       } else {
-        // Critical rule: 32% = FAIL, 32.99% = FAIL, E/F = FAIL
-        calculatedGrade = 'E/F';
-        calculatedGradePoint = 0;
-        calculatedRemark = 'Essential Repeat';
-        calculatedStatus = 'FAIL';
+        calculatedRemark = 'Absent';
       }
 
       // Critical rule: 32% = FAIL, 32.99% = FAIL, E/F = FAIL
-      const isFail = pct < 33 || calculatedGrade === 'E/F' || item.grade === 'E/F' || item.grade === 'E' || item.grade === 'F';
+      const isFail = isAbsent || pct < 33 || calculatedGrade === 'E/F' || item.grade === 'E/F' || item.grade === 'E' || item.grade === 'F';
       const markRecord: any = {
         ...item,
         examId: eId,
         subjectId: sId,
-        classId: item.classId || classId,
+        classId: cId,
         section: item.section || section,
         marksObtained,
         maxMarks,
+        isAbsent,
         grade: isFail ? 'E/F' : (item.grade || calculatedGrade),
         gradePoint: isFail ? 0 : (item.gradePoint !== undefined ? item.gradePoint : calculatedGradePoint),
-        remark: isFail ? 'Essential Repeat' : (item.remark || calculatedRemark),
+        remark: isAbsent ? 'Absent' : (isFail ? 'Essential Repeat' : (item.remark || calculatedRemark)),
         status: isFail ? 'FAIL' : 'PASS',
       };
 

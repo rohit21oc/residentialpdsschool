@@ -127,6 +127,28 @@
     background: #ffffff !important;
   }
 
+  /* When admit card modal is active during print */
+  body.admit-card-modal-active * {
+    visibility: hidden;
+  }
+  body.admit-card-modal-active .admit-card-modal-root,
+  body.admit-card-modal-active .admit-card-modal-root * {
+    visibility: visible;
+  }
+  body.admit-card-modal-active .admit-card-modal-root {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+  body.admit-card-modal-active .admit-card-page {
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+
   /* When attendance register is printing */
   body.attendance-register-print-active * {
     visibility: hidden !important;

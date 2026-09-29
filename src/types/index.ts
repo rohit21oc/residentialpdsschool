@@ -841,17 +841,44 @@ export interface FeePayment {
   remarks?: string;
 }
 
+export interface ExamScheduleItem {
+  id?: string;
+  classId: string;
+  className: string;
+  section?: string; // 'ALL' or specific section
+  subjectId: string;
+  subjectName: string;
+  date: string; // YYYY-MM-DD
+  startTime: string; // e.g. "10:00 AM"
+  endTime: string; // e.g. "01:00 PM"
+  maxMarks: number;
+  passMarks: number;
+  roomNumber?: string; // Room / Venue
+  instructions?: string;
+}
+
 export interface Exam {
   id: string;
   title: string; // e.g. "Mid-Term Examination 2026"
   name?: string;
-  examType: 'UNIT_TEST' | 'MID_TERM' | 'FINAL_TERM' | 'PRE_BOARD';
+  term?: string;
+  examType: 'UNIT_TEST' | 'MID_TERM' | 'FINAL_TERM' | 'PRE_BOARD' | 'PERIODIC_TEST' | 'ANNUAL' | string;
   type?: string;
   classIds: string[];
+  section?: string;
   startDate: string;
   endDate: string;
   academicSession: string;
+  status?: 'DRAFT' | 'PUBLISHED' | 'COMPLETED' | 'UPCOMING' | 'ONGOING';
+  admitCardStatus?: 'DRAFT' | 'PUBLISHED';
+  resultsStatus?: 'DRAFT' | 'PUBLISHED';
   isApprovedByPrincipal: boolean;
+  instructions?: string;
+  roomVenue?: string;
+  schedule?: ExamScheduleItem[];
+  description?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ExamMark {
@@ -867,10 +894,13 @@ export interface ExamMark {
   subjectName: string;
   maxMarks: number;
   marksObtained: number;
+  isAbsent?: boolean;
   grade: string;
   gradePoint?: number;
   remark?: string;
-  status?: 'PASS' | 'FAIL' | 'N/A';
+  remarks?: string;
+  status?: 'PASS' | 'FAIL' | 'ABSENT' | 'N/A';
+  academicSession?: string;
 }
 
 export interface ExamResult {

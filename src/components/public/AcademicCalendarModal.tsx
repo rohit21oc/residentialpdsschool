@@ -1,5 +1,6 @@
 import React from 'react';
 import { X, Calendar, Clock, BookOpen, Award, CheckCircle2 } from 'lucide-react';
+import { api } from '../../services/api';
 
 interface AcademicCalendarModalProps {
   isOpen: boolean;
@@ -119,6 +120,81 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
                 <p className="text-[11px] text-slate-500">Final annual examinations, report cards and new session promotions</p>
               </div>
             </div>
+          </div>
+
+          {/* Dynamic Published Examination Timetable Section */}
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <Clock className="w-4 h-4 text-blue-700" />
+                <span>Published Examination Timetables & Schedules</span>
+              </h4>
+              <span className="text-[10px] font-bold text-blue-800 bg-blue-100 px-2.5 py-0.5 rounded-full">
+                Live Timetables
+              </span>
+            </div>
+
+            {(() => {
+              const publishedExams = api.getExams().filter((e) => e.status !== 'DRAFT');
+              if (publishedExams.length === 0) {
+                return (
+                  <div className="p-4 text-center bg-white rounded-lg border border-slate-200 text-slate-500 text-xs">
+                    No active examinations scheduled for this period. Formal circulars will appear here when scheduled.
+                  </div>
+                );
+              }
+
+              return (
+                <div className="space-y-4">
+                  {publishedExams.map((ex) => (
+                    <div key={ex.id} className="p-3 bg-white rounded-xl border border-slate-200 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <strong className="text-slate-900 text-xs">{ex.name || ex.title}</strong>
+                          <span className="text-slate-500 text-[11px] ml-2">
+                            ({ex.startDate} to {ex.endDate})
+                          </span>
+                        </div>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                          {ex.examType?.replace('_', ' ') || 'EXAMINATION'}
+                        </span>
+                      </div>
+
+                      {ex.schedule && ex.schedule.length > 0 ? (
+                        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                          <table className="w-full text-left text-[11px] font-sans">
+                            <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                              <tr>
+                                <th className="p-2">Class</th>
+                                <th className="p-2">Subject</th>
+                                <th className="p-2">Date</th>
+                                <th className="p-2">Timing</th>
+                                <th className="p-2">Room / Hall</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {ex.schedule.map((paper, pIdx) => (
+                                <tr key={paper.id || pIdx} className="hover:bg-slate-50">
+                                  <td className="p-2 font-semibold text-slate-800">
+                                    {paper.className}{paper.section && paper.section !== 'ALL' ? ` (${paper.section})` : ''}
+                                  </td>
+                                  <td className="p-2 font-bold text-blue-900">{paper.subjectName}</td>
+                                  <td className="p-2 text-slate-700">{paper.date}</td>
+                                  <td className="p-2 text-slate-600">{paper.startTime} - {paper.endTime}</td>
+                                  <td className="p-2 text-slate-500">{paper.roomNumber || 'Exam Center'}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-slate-500 italic">Class-wise detailed timetable will be issued shortly.</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
 
           {/* Note */}

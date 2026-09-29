@@ -75,6 +75,14 @@
 * ✅ **Staff/Teacher Profile Attendance & Leave System:** Dedicated Attendance section inside the Staff/Teacher Profile (`MyProfilePageView`, `TeacherProfileDetailModal`, `StaffFullProfileView`). Displays monthly attendance calendar with visual indicators (🟢 Present, 🔴 Absent, 🟠 Approved Leave, 🟡 Late, ⚪ Holiday, ⚪ Not Marked) and detailed summaries (Working days, Present days, Absent days, Approved leave days, Holiday count, Late count, Attendance percentage).
 * ✅ **Staff Leave Application & Admin Approval Flow:** In-profile leave application with Leave Type, Date Range, Duration, Reason, and optional Cloudflare R2 supporting document upload. Real-time status tracking (PENDING, APPROVED, REJECTED) with admin remarks. Approved leaves automatically reflect as 🟠 Leave (L) on faculty calendars and MongoDB attendance records; rejected leaves are excluded.
 * ✅ **Staff Attendance Access Restrictions:** Staff attendance management is strictly reserved for SUPER_ADMIN, SCHOOL_ADMIN, and PRINCIPAL (VICE_PRINCIPAL). Normal teachers are prevented from viewing or modifying other staff members' attendance records or managing staff attendance (403 Forbidden). All data persists across re-login and browser refresh.
+* ✅ **Comprehensive Examination, Marks, Admit Card & Results Lifecycle:**
+  - **Dynamic Exam Management (`ExamCreateEditModal.tsx`):** Create and edit exams with Exam Name, Session, Type (UNIT_TEST, MID_TERM, FINAL_TERM, PERIODIC_TEST, PRE_BOARD, ANNUAL), active classes only, sections, venue, and general instructions. Supports class-wise and subject-wise scheduled papers with specific dates, start/end timings, max marks, pass marks, and room numbers.
+  - **Auto-Synchronized Notice Generation:** Publishing an exam automatically generates or updates deterministic notice `notice-exam-${id}` in MongoDB with full timetables, instructions, and target audience `ALL`, with zero duplication. Result publishing creates `notice-result-${id}`.
+  - **Class-Wise Responsive Admit Card Generator (`PrintableAdmitCardModal.tsx`):** Preview and generate official high-resolution admit cards dynamically populated with school branding, student particulars, photograph, seat/hall allocation, complete timetable matrix, candidate rules, and authorized signatures. Includes batch printable view (`isBulkViewAll`) with page-break CSS for bulk class printing.
+  - **Dynamic Marks Evaluation Register (`ExamsView.tsx`):** Filter by Exam → Class → Section → Subject → Student. Shows only enrolled students in active classes and subjects. Validates that obtained marks cannot exceed maximum marks, supports absent tracking, and calculates official CBSE 9-point grades (A1: 91-100 = 10, A2: 81-90 = 9, B1: 71-80 = 8, B2: 61-70 = 7, C1: 51-60 = 6, C2: 41-50 = 5, D: 33-40 = 4, E/F: 0-32 = 0 FAIL, where 32% = FAIL and 33%+ = PASS). Commits directly to MongoDB Atlas.
+  - **Controlled Visibility & Multi-Portal Role Isolation:** Unauthenticated public visitors and DRAFT exams are strictly segregated. Students and Parents only see published exams for their enrolled class, cannot view unpublished admit cards, and can only access marks and marksheets once results are explicitly published by the administration.
+  - **Class-Wise Consolidated Tabulation Sheet & Report Cards:** Generates full class tabulation sheet with individual and aggregate totals, pass/fail status, and direct printable official marksheet dialog (`PrintableReportCardModal.tsx`).
+  - **Automated Verification:** Verified by `scripts/verify-exam-workflow.ts` passing all 10 criteria end-to-end against live MongoDB Atlas.
 
 ---
 
@@ -367,6 +375,7 @@
 * **Linting / Typecheck:** `tsc --noEmit` (`lint_applet`) PASSED with 0 errors.
 * **Port Configuration:** Dev server listening on port 3000.
 * **Test Suites Passing 100%:**
+  - `scripts/verify-exam-workflow.ts`: 10 / 10 passed (100% end-to-end: Exam creation, scheduling, notices, admit card, marks entry, CBSE 9-point grading, results publishing, student/parent portals, and MongoDB Atlas persistence).
   - `scripts/verify-enrollment-fee-flow.ts`: 11 / 11 passed (100%).
   - `scripts/verify-my-profile-suite.ts`: 26 / 26 passed (100%).
   - `scripts/verify-my-profile-flow.ts`: 100% passed.

@@ -31,9 +31,11 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
   onBackToHome,
   onGoToLogin,
 }) => {
-  const exams = api.getExams();
-  const classes = api.getClasses();
-  const subjects = api.getSubjects();
+  const allRawExams = api.getExams();
+  // Controlled visibility: Only exams where status !== 'DRAFT' and resultsStatus === 'PUBLISHED'
+  const exams = allRawExams.filter((e) => e.status !== 'DRAFT' && e.resultsStatus === 'PUBLISHED');
+  const classes = api.getClasses().filter((c) => (c.status || 'ACTIVE') === 'ACTIVE');
+  const subjects = api.getSubjects().filter((s) => (s.status || 'ACTIVE') === 'ACTIVE');
   const allStudents = api.getStudents();
 
   const [academicSession, setAcademicSession] = useState(settings.currentAcademicSession || '2026-2027');
@@ -52,6 +54,12 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
     e.preventDefault();
     setSearchAttempted(true);
     setErrorMessage(null);
+
+    if (exams.length === 0 || !activeExam) {
+      setErrorMessage('No published examination results are available for public verification at this time.');
+      setFoundStudent(null);
+      return;
+    }
 
     const q = queryId.trim().toLowerCase();
     if (!q) {
