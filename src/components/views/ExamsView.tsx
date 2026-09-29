@@ -172,13 +172,23 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
     [rawExams, selectedExamId]
   );
 
-  // Available subjects for the currently selected class
+  // Available subjects for the currently selected class - strictly database-driven
   const classAvailableSubjects = useMemo(() => {
-    if (!selectedClassId) return activeSubjects;
+    if (!selectedClassId) return [];
     return activeSubjects.filter(
-      (s) => !s.classIds || s.classIds.length === 0 || s.classIds.includes(selectedClassId)
+      (s) =>
+        (s.status || 'ACTIVE') === 'ACTIVE' &&
+        Array.isArray(s.classIds) &&
+        s.classIds.includes(selectedClassId)
     );
   }, [selectedClassId, activeSubjects]);
+
+  // Dynamically reload subjects when selectedClassId changes
+  useEffect(() => {
+    if (selectedClassId) {
+      api.fetchClassSubjects(selectedClassId).catch(() => {});
+    }
+  }, [selectedClassId]);
 
   // Ensure selectedSubjectId is valid for selected class
   useEffect(() => {
@@ -1117,35 +1127,55 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                         {scheduleCount === 0 ? (
                           <p className="text-xs text-slate-500 italic">No papers configured in this exam.</p>
                         ) : (
-                          <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white">
-                            <table className="w-full text-left text-xs font-sans">
-                              <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-                                <tr>
-                                  <th className="p-2.5">Class</th>
-                                  <th className="p-2.5">Section</th>
-                                  <th className="p-2.5">Subject</th>
-                                  <th className="p-2.5">Date</th>
-                                  <th className="p-2.5">Timing</th>
-                                  <th className="p-2.5 text-center">Max</th>
-                                  <th className="p-2.5 text-center">Pass</th>
-                                  <th className="p-2.5">Room</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100">
-                                {ex.schedule.map((paper, pIdx) => (
-                                  <tr key={paper.id || pIdx} className="hover:bg-slate-50">
-                                    <td className="p-2.5 font-semibold text-slate-800">{paper.className}</td>
-                                    <td className="p-2.5">{paper.section || 'ALL'}</td>
-                                    <td className="p-2.5 font-bold text-blue-900">{paper.subjectName}</td>
-                                    <td className="p-2.5 font-medium text-slate-700">{paper.date}</td>
-                                    <td className="p-2.5 text-slate-600">{paper.startTime} - {paper.endTime}</td>
-                                    <td className="p-2.5 text-center font-bold text-slate-800">{paper.maxMarks || 100}</td>
-                                    <td className="p-2.5 text-center font-bold text-red-700">{paper.passMarks || 33}</td>
-                                    <td className="p-2.5 text-slate-600">{paper.roomNumber || 'Exam Hall'}</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
+                          <div className="space-y-4">
+                            {Array.from(new Set(ex.schedule.map((p) => p.classId || 'default'))).map((classId) => {
+                              const classPapers = ex.schedule.filter((p) => (p.classId || 'default') === classId);
+                              const className =
+                                classPapers[0]?.className ||
+                                activeClasses.find((c) => c.id === classId)?.name ||
+                                'Class';
+                              return (
+                                <div
+                                  key={classId}
+                                  className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-xs"
+                                >
+                                  <div className="bg-slate-100/90 px-3.5 py-2 border-b border-slate-200 font-bold text-xs text-slate-900 flex items-center gap-2">
+                                    <span className="w-2 h-2 rounded-full bg-blue-700"></span>
+                                    <span>{className} — Examination Schedule</span>
+                                  </div>
+                                  <div className="overflow-x-auto">
+                                    <table className="w-full text-left text-xs font-sans">
+                                      <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                                        <tr>
+                                          <th className="p-2.5">Subject</th>
+                                          <th className="p-2.5 w-20">Section</th>
+                                          <th className="p-2.5">Exam Date</th>
+                                          <th className="p-2.5 w-24">Start</th>
+                                          <th className="p-2.5 w-24">End</th>
+                                          <th className="p-2.5 w-16 text-center">Max</th>
+                                          <th className="p-2.5 w-16 text-center">Pass</th>
+                                          <th className="p-2.5">Room/Venue</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-100">
+                                        {classPapers.map((paper, pIdx) => (
+                                          <tr key={paper.id || pIdx} className="hover:bg-slate-50">
+                                            <td className="p-2.5 font-bold text-blue-900">{paper.subjectName}</td>
+                                            <td className="p-2.5">{paper.section || 'ALL'}</td>
+                                            <td className="p-2.5 font-medium text-slate-700">{paper.date}</td>
+                                            <td className="p-2.5 text-slate-600">{paper.startTime}</td>
+                                            <td className="p-2.5 text-slate-600">{paper.endTime}</td>
+                                            <td className="p-2.5 text-center font-bold text-slate-800">{paper.maxMarks || 100}</td>
+                                            <td className="p-2.5 text-center font-bold text-red-700">{paper.passMarks || 33}</td>
+                                            <td className="p-2.5 text-slate-600">{paper.roomNumber || 'School Examination Center'}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </div>

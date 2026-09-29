@@ -3946,7 +3946,7 @@ class SchoolApiService {
 
   // Academics (Subjects & Curriculum)
   getSubjects(classId?: string, session?: string, includeInactive = false): Subject[] {
-    let list = this.cache.subjects;
+    let list = this.cache.subjects || [];
     if (!includeInactive) {
       list = list.filter((s) => (s.status ?? 'ACTIVE') === 'ACTIVE');
     }
@@ -3954,13 +3954,40 @@ class SchoolApiService {
       list = list.filter((s) => !s.academicSession || s.academicSession === session);
     }
     if (classId) {
-      list = list.filter((s) => !s.classIds || s.classIds.length === 0 || s.classIds.includes(classId));
+      list = list.filter((s) => Array.isArray(s.classIds) && s.classIds.includes(classId));
     }
     return [...list];
   }
 
   getActiveSubjects(classId?: string, session?: string): Subject[] {
     return this.getSubjects(classId, session, false);
+  }
+
+  async fetchClassSubjects(classId: string): Promise<Subject[]> {
+    try {
+      const res = await fetch(getApiUrl(`/api/classes/${classId}/subjects`), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const subs = await res.json();
+        if (Array.isArray(subs)) {
+          // Update subjects cache with fresh data
+          subs.forEach((freshSub: Subject) => {
+            const idx = (this.cache.subjects || []).findIndex((s) => s.id === freshSub.id);
+            if (idx !== -1) {
+              this.cache.subjects[idx] = freshSub;
+            } else {
+              this.cache.subjects.push(freshSub);
+            }
+          });
+          this.persist();
+          return subs;
+        }
+      }
+    } catch (e) {
+      console.error('[API] Error fetching class subjects:', e);
+    }
+    return this.getActiveSubjects(classId);
   }
 
   getAllSubjects(classId?: string, session?: string): Subject[] {

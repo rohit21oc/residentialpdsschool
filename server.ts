@@ -5981,7 +5981,32 @@ async function startServer() {
         }
       } catch (e) {}
     }
-    res.json(classes);
+    const { status } = req.query;
+    let filtered = [...classes];
+    if (status) {
+      filtered = filtered.filter((c) => (c.status || 'ACTIVE') === status);
+    }
+    filtered.sort((a, b) => (a.numericOrder ?? 0) - (b.numericOrder ?? 0));
+    res.json(filtered);
+  });
+
+  app.get('/api/classes/:id/subjects', async (req: Request, res: Response) => {
+    if (mongoService.isConnected()) {
+      try {
+        const dbSubjects = await mongoService.getSubjects();
+        if (Array.isArray(dbSubjects) && dbSubjects.length > 0) {
+          subjects = dbSubjects;
+        }
+      } catch (e) {}
+    }
+    const targetClassId = req.params.id;
+    const classSubs = subjects.filter(
+      (s) =>
+        (s.status || 'ACTIVE') === 'ACTIVE' &&
+        Array.isArray(s.classIds) &&
+        s.classIds.includes(targetClassId)
+    );
+    res.json(classSubs);
   });
 
   app.post('/api/classes', (req: Request, res: Response) => {
@@ -6030,7 +6055,20 @@ async function startServer() {
         }
       } catch (e) {}
     }
-    res.json(subjects);
+    const { classId, status, session } = req.query;
+    let filtered = [...subjects];
+    if (status) {
+      filtered = filtered.filter((s) => (s.status || 'ACTIVE') === status);
+    }
+    if (classId) {
+      filtered = filtered.filter(
+        (s) => Array.isArray(s.classIds) && s.classIds.includes(classId as string)
+      );
+    }
+    if (session) {
+      filtered = filtered.filter((s) => !s.academicSession || s.academicSession === session);
+    }
+    res.json(filtered);
   });
 
   app.post('/api/subjects', (req: Request, res: Response) => {

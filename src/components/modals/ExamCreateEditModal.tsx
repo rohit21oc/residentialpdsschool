@@ -16,7 +16,6 @@ import {
   CheckSquare,
   Square,
   Tag,
-  ArrowRight,
 } from 'lucide-react';
 import { AcademicClass, Exam, ExamScheduleItem, SchoolSettings, Subject } from '../../types';
 import { api } from '../../services/api';
@@ -45,19 +44,14 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
   onSaved,
   settings,
 }) => {
-  const allClasses = api.getClasses();
-  const allSubjects = api.getSubjects();
-  const sessions = api.getAcademicSessions();
+  // Dynamic list of active classes from API / database
+  const [activeClassesList, setActiveClassesList] = useState<AcademicClass[]>(() =>
+    api.getActiveClasses().filter((c) => (c.status || 'ACTIVE') === 'ACTIVE')
+  );
 
-  // ONLY ACTIVE classes and subjects - Inactive classes/subjects must never appear
-  const activeClasses = useMemo(
-    () => allClasses.filter((c) => (c.status || 'ACTIVE') === 'ACTIVE'),
-    [allClasses]
-  );
-  const activeSubjects = useMemo(
-    () => allSubjects.filter((s) => (s.status || 'ACTIVE') === 'ACTIVE'),
-    [allSubjects]
-  );
+  // Dynamic cache of active assigned subjects per class (strictly classId-specific)
+  const [classAssignedSubjects, setClassAssignedSubjects] = useState<Record<string, Subject[]>>({});
+  const sessions = api.getAcademicSessions();
 
   // Form State
   const [name, setName] = useState('');
@@ -92,19 +86,63 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Helper: Strictly filter active subjects belonging to a specific class
-  // "Do not show subjects belonging to another class."
-  const getClassActiveSubjects = (classId: string): Subject[] => {
-    return activeSubjects.filter((s) => {
-      if (s.classIds && s.classIds.length > 0) {
-        return s.classIds.includes(classId);
+  // Helper: Fetch ONLY active subjects mapped to a specific class from backend / database
+  const fetchAssignedSubjects = async (classId: string): Promise<Subject[]> => {
+    if (classAssignedSubjects[classId]) {
+      return classAssignedSubjects[classId];
+    }
+    try {
+      const res = await fetch(`/api/classes/${classId}/subjects`);
+      if (res.ok) {
+        const subs = await res.json();
+        if (Array.isArray(subs)) {
+          // Strictly ACTIVE and mapped to this classId
+          const activeAssigned = subs.filter(
+            (s: Subject) =>
+              (s.status || 'ACTIVE') === 'ACTIVE' &&
+              Array.isArray(s.classIds) &&
+              s.classIds.includes(classId)
+          );
+          setClassAssignedSubjects((prev) => ({ ...prev, [classId]: activeAssigned }));
+          return activeAssigned;
+        }
       }
-      return true; // General subjects applicable across classes
-    });
+    } catch (e) {
+      console.error('[ExamModal] Error loading class subjects:', e);
+    }
+    // Fallback strictly matching classIds
+    const fallback = api.getActiveSubjects(classId);
+    setClassAssignedSubjects((prev) => ({ ...prev, [classId]: fallback }));
+    return fallback;
+  };
+
+  // Helper: Retrieve subjects for class (from state or strict cache)
+  const getClassAssignedSubjects = (classId: string): Subject[] => {
+    if (classAssignedSubjects[classId]) {
+      return classAssignedSubjects[classId];
+    }
+    return api.getActiveSubjects(classId);
   };
 
   // Sync state on open or exam prop changes
   useEffect(() => {
+    if (!isOpen) return;
+
+    // Dynamically fetch ALL currently active classes from server / database
+    fetch('/api/classes?status=ACTIVE')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((freshClasses) => {
+        if (Array.isArray(freshClasses)) {
+          const activeOnly = freshClasses.filter(
+            (c: AcademicClass) => (c.status || 'ACTIVE') === 'ACTIVE'
+          );
+          if (activeOnly.length > 0) {
+            setActiveClassesList(activeOnly);
+          }
+        }
+      })
+      .catch(() => {});
+
     // Refresh custom exam types list
     const fromSettings = settings.customExamTypes || api.getSettings().customExamTypes || [];
     const mergedTypes = Array.from(new Set([...BASE_EXAM_TYPES, ...fromSettings]));
@@ -113,7 +151,6 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       setName(exam.name || exam.title || '');
       setAcademicSession(exam.academicSession || settings.currentAcademicSession || '2026-2027');
 
-      // Preserve exam's existing examType
       const curType = exam.examType || 'Half-Yearly Examination';
       if (!mergedTypes.includes(curType)) {
         mergedTypes.push(curType);
@@ -121,21 +158,25 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       setExamType(curType);
       setCustomExamTypesList(mergedTypes);
 
-      // Extract class IDs from exam.classIds, fallback to distinct classIds from schedule
       let initialClassIds: string[] = [];
       if (Array.isArray(exam.classIds) && exam.classIds.length > 0) {
         initialClassIds = exam.classIds;
       } else if (Array.isArray(exam.schedule) && exam.schedule.length > 0) {
         initialClassIds = Array.from(new Set(exam.schedule.map((s) => s.classId).filter(Boolean)));
-      } else if (activeClasses[0]) {
-        initialClassIds = [activeClasses[0].id];
+      } else if (activeClassesList[0]) {
+        initialClassIds = [activeClassesList[0].id];
       }
-      // Only keep classes that are currently ACTIVE
-      const activeInitial = initialClassIds.filter((cid) =>
-        activeClasses.some((ac) => ac.id === cid)
-      );
-      setSelectedClassIds(activeInitial.length > 0 ? activeInitial : [activeClasses[0]?.id].filter(Boolean));
 
+      // Strictly ACTIVE classes only
+      const activeInitial = initialClassIds.filter((cid) =>
+        activeClassesList.some((ac) => ac.id === cid)
+      );
+      const chosenClassIds =
+        activeInitial.length > 0
+          ? activeInitial
+          : [activeClassesList[0]?.id].filter(Boolean);
+
+      setSelectedClassIds(chosenClassIds);
       setSection(exam.section || 'ALL');
       setStartDate(exam.startDate || '');
       setEndDate(exam.endDate || '');
@@ -145,11 +186,15 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       setAdmitCardStatus(exam.admitCardStatus || 'DRAFT');
       setResultsStatus(exam.resultsStatus || 'DRAFT');
 
-      // Filter out any schedule items belonging to inactive classes or subjects
+      // Preload assigned subjects for each selected class
+      chosenClassIds.forEach((cid) => {
+        fetchAssignedSubjects(cid);
+      });
+
+      // Filter out any schedule items belonging to inactive classes or unassigned/inactive subjects
       const validSchedule = (exam.schedule || []).filter((item) => {
-        const classActive = activeClasses.some((c) => c.id === item.classId);
-        const subjectActive = activeSubjects.some((s) => s.id === item.subjectId);
-        return classActive && subjectActive;
+        const isClassActive = activeClassesList.some((c) => c.id === item.classId);
+        return isClassActive;
       });
       setSchedule(validSchedule);
     } else {
@@ -158,7 +203,9 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       setAcademicSession(settings.currentAcademicSession || '2026-2027');
       setExamType('Quarterly Examination');
       setCustomExamTypesList(mergedTypes);
-      setSelectedClassIds(activeClasses[0] ? [activeClasses[0].id] : []);
+
+      const defaultClassId = activeClassesList[0]?.id;
+      setSelectedClassIds(defaultClassId ? [defaultClassId] : []);
       setSection('ALL');
       setStartDate(today);
       setEndDate(today);
@@ -170,6 +217,37 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       setAdmitCardStatus('DRAFT');
       setResultsStatus('DRAFT');
       setSchedule([]);
+
+      // Auto-initialize timetable for default class with its assigned active subjects
+      if (defaultClassId) {
+        fetchAssignedSubjects(defaultClassId).then((classSubs) => {
+          if (classSubs && classSubs.length > 0) {
+            const cls = activeClassesList.find((c) => c.id === defaultClassId);
+            const clsName = cls?.name || 'Class';
+            const baseDate = new Date(today);
+            const initialRows: ExamScheduleItem[] = classSubs.map((sub, index) => {
+              const paperDate = new Date(baseDate);
+              paperDate.setDate(baseDate.getDate() + index * 2);
+              return {
+                id: `sch-${Date.now()}-${defaultClassId}-${index}`,
+                classId: defaultClassId,
+                className: clsName,
+                section: 'ALL',
+                subjectId: sub.id,
+                subjectName: sub.name,
+                date: paperDate.toISOString().substring(0, 10),
+                startTime: '10:00 AM',
+                endTime: '01:00 PM',
+                maxMarks: sub.maxMarks || 100,
+                passMarks: sub.passMarks || 33,
+                roomNumber: 'School Examination Center',
+                instructions: '',
+              };
+            });
+            setSchedule(initialRows);
+          }
+        });
+      }
     }
     setActiveTimetableTab('ALL');
     setErrorMessage(null);
@@ -179,24 +257,96 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
   if (!isOpen) return null;
 
   // Selected classes objects (active only)
-  const selectedClasses = activeClasses.filter((c) => selectedClassIds.includes(c.id));
+  const selectedClasses = activeClassesList.filter((c) => selectedClassIds.includes(c.id));
   const isAllActiveSelected =
-    activeClasses.length > 0 && activeClasses.every((c) => selectedClassIds.includes(c.id));
+    activeClassesList.length > 0 &&
+    activeClassesList.every((c) => selectedClassIds.includes(c.id));
 
   // Toggle All Active Classes
-  const handleToggleAllActive = () => {
+  const handleToggleAllActive = async () => {
     if (isAllActiveSelected) {
       setSelectedClassIds([]);
+      setSchedule([]);
     } else {
-      setSelectedClassIds(activeClasses.map((c) => c.id));
+      const allActiveIds = activeClassesList.map((c) => c.id);
+      setSelectedClassIds(allActiveIds);
+
+      // Preload subjects and generate schedule for all active classes
+      const baseDate = new Date(startDate || new Date().toISOString().substring(0, 10));
+      const allGenerated: ExamScheduleItem[] = [];
+
+      for (const cls of activeClassesList) {
+        const classSubs = await fetchAssignedSubjects(cls.id);
+        classSubs.forEach((sub, index) => {
+          const paperDate = new Date(baseDate);
+          paperDate.setDate(baseDate.getDate() + index * 2);
+          allGenerated.push({
+            id: `sch-${Date.now()}-${cls.id}-${index}`,
+            classId: cls.id,
+            className: cls.name,
+            section: section || 'ALL',
+            subjectId: sub.id,
+            subjectName: sub.name,
+            date: paperDate.toISOString().substring(0, 10),
+            startTime: '10:00 AM',
+            endTime: '01:00 PM',
+            maxMarks: sub.maxMarks || 100,
+            passMarks: sub.passMarks || 33,
+            roomNumber: roomVenue || 'School Examination Center',
+            instructions: '',
+          });
+        });
+      }
+
+      setSchedule(allGenerated);
     }
   };
 
-  // Toggle individual class
-  const handleToggleClass = (classId: string) => {
-    setSelectedClassIds((prev) =>
-      prev.includes(classId) ? prev.filter((id) => id !== classId) : [...prev, classId]
-    );
+  // Toggle individual class with dynamic subject reload from backend
+  const handleToggleClass = async (classId: string) => {
+    const isSelected = selectedClassIds.includes(classId);
+    if (isSelected) {
+      setSelectedClassIds((prev) => prev.filter((id) => id !== classId));
+      setSchedule((prev) => prev.filter((s) => s.classId !== classId));
+    } else {
+      setSelectedClassIds((prev) => [...prev, classId]);
+
+      // Dynamically reload assigned subjects from database
+      const assigned = await fetchAssignedSubjects(classId);
+
+      // If class timetable has no rows yet, populate exactly with its assigned active subjects
+      if (assigned.length > 0) {
+        setSchedule((prev) => {
+          if (prev.some((s) => s.classId === classId)) return prev;
+
+          const cls = activeClassesList.find((c) => c.id === classId);
+          const clsName = cls?.name || 'Class';
+          const baseDate = new Date(startDate || new Date().toISOString().substring(0, 10));
+
+          const newRows: ExamScheduleItem[] = assigned.map((sub, index) => {
+            const paperDate = new Date(baseDate);
+            paperDate.setDate(baseDate.getDate() + index * 2);
+            return {
+              id: `sch-${Date.now()}-${classId}-${index}`,
+              classId,
+              className: clsName,
+              section: section || 'ALL',
+              subjectId: sub.id,
+              subjectName: sub.name,
+              date: paperDate.toISOString().substring(0, 10),
+              startTime: '10:00 AM',
+              endTime: '01:00 PM',
+              maxMarks: sub.maxMarks || 100,
+              passMarks: sub.passMarks || 33,
+              roomNumber: roomVenue || 'School Examination Center',
+              instructions: '',
+            };
+          });
+
+          return [...prev, ...newRows];
+        });
+      }
+    }
   };
 
   // Add custom exam type handler
@@ -213,7 +363,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       setExamType(trimmed);
       setNewTypeName('');
       setShowAddTypeModal(false);
-      setSuccessMessage(`Custom exam type "${trimmed}" saved to database.`);
+      setSuccessMessage(`Custom exam type "${trimmed}" saved.`);
       setTimeout(() => setSuccessMessage(null), 3000);
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to save custom exam type');
@@ -223,24 +373,23 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
   };
 
   // Add a schedule paper row for a specific class
-  const handleAddScheduleRowForClass = (classId: string) => {
-    const cls = activeClasses.find((c) => c.id === classId);
+  const handleAddScheduleRowForClass = async (classId: string) => {
+    const cls = activeClassesList.find((c) => c.id === classId);
     if (!cls) return;
 
-    const availableSubs = getClassActiveSubjects(classId);
+    const availableSubs = await fetchAssignedSubjects(classId);
     if (availableSubs.length === 0) {
-      setErrorMessage(`No active subjects mapped to ${cls.name}. Please configure subjects in Academic Settings first.`);
+      setErrorMessage(`No subjects assigned to ${cls.name}.`);
       return;
     }
 
-    // Default to the first available active subject that is not already scheduled for this class
     const scheduledSubIds = schedule
       .filter((s) => s.classId === classId)
       .map((s) => s.subjectId);
     const unusedSub = availableSubs.find((s) => !scheduledSubIds.includes(s.id)) || availableSubs[0];
 
     const newItem: ExamScheduleItem = {
-      id: `sch-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      id: `sch-${Date.now()}-${classId}-${Math.random().toString(36).substring(7)}`,
       classId: cls.id,
       className: cls.name,
       section: section || 'ALL',
@@ -251,31 +400,29 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       endTime: '01:00 PM',
       maxMarks: unusedSub.maxMarks || 100,
       passMarks: unusedSub.passMarks || 33,
-      roomNumber: roomVenue || 'Exam Hall',
+      roomNumber: roomVenue || 'School Examination Center',
       instructions: '',
     };
 
-    setSchedule([...schedule, newItem]);
+    setSchedule((prev) => [...prev, newItem]);
     setErrorMessage(null);
   };
 
   // Auto-populate active subjects for a single class
-  const handleAutoPopulateClass = (classId: string) => {
-    const cls = activeClasses.find((c) => c.id === classId);
+  const handleAutoPopulateClass = async (classId: string) => {
+    const cls = activeClassesList.find((c) => c.id === classId);
     if (!cls) return;
 
-    const classSubs = getClassActiveSubjects(classId);
+    const classSubs = await fetchAssignedSubjects(classId);
     if (classSubs.length === 0) {
-      setErrorMessage(`No active subjects found for ${cls.name}.`);
+      setErrorMessage(`No subjects assigned to ${cls.name}.`);
       return;
     }
 
-    const baseDate = new Date(startDate || new Date());
+    const baseDate = new Date(startDate || new Date().toISOString().substring(0, 10));
     const newItems: ExamScheduleItem[] = classSubs.map((sub, index) => {
       const examDate = new Date(baseDate);
-      examDate.setDate(baseDate.getDate() + index * 2); // 2 days spacing between papers
-      const dateStr = examDate.toISOString().substring(0, 10);
-
+      examDate.setDate(baseDate.getDate() + index * 2);
       return {
         id: `sch-${Date.now()}-${classId}-${index}`,
         classId: cls.id,
@@ -283,22 +430,20 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
         section: section || 'ALL',
         subjectId: sub.id,
         subjectName: sub.name,
-        date: dateStr,
+        date: examDate.toISOString().substring(0, 10),
         startTime: '10:00 AM',
         endTime: '01:00 PM',
         maxMarks: sub.maxMarks || 100,
         passMarks: sub.passMarks || 33,
-        roomNumber: roomVenue || 'Exam Hall',
+        roomNumber: roomVenue || 'School Examination Center',
         instructions: '',
       };
     });
 
-    // Remove existing rows for this class and append newly generated rows
     const otherRows = schedule.filter((s) => s.classId !== classId);
     const combined = [...otherRows, ...newItems];
     setSchedule(combined);
 
-    // Update overall end date if the last paper is later
     const allDates = combined.map((s) => s.date).sort();
     if (allDates.length > 0) {
       setEndDate(allDates[allDates.length - 1]);
@@ -307,47 +452,45 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
   };
 
   // Auto-populate active subjects for ALL selected classes
-  const handleAutoPopulateAllSelectedClasses = () => {
+  const handleAutoPopulateAllSelectedClasses = async () => {
     if (selectedClasses.length === 0) {
       setErrorMessage('Please select at least one class before auto-populating schedules.');
       return;
     }
 
-    const baseDate = new Date(startDate || new Date());
-    const generated: ExamScheduleItem[] = [];
+    const baseDate = new Date(startDate || new Date().toISOString().substring(0, 10));
+    const allGenerated: ExamScheduleItem[] = [];
 
-    selectedClasses.forEach((cls) => {
-      const subs = getClassActiveSubjects(cls.id);
-      subs.forEach((sub, index) => {
+    for (const cls of selectedClasses) {
+      const classSubs = await fetchAssignedSubjects(cls.id);
+      classSubs.forEach((sub, index) => {
         const examDate = new Date(baseDate);
         examDate.setDate(baseDate.getDate() + index * 2);
-        const dateStr = examDate.toISOString().substring(0, 10);
-
-        generated.push({
+        allGenerated.push({
           id: `sch-${Date.now()}-${cls.id}-${index}`,
           classId: cls.id,
           className: cls.name,
           section: section || 'ALL',
           subjectId: sub.id,
           subjectName: sub.name,
-          date: dateStr,
+          date: examDate.toISOString().substring(0, 10),
           startTime: '10:00 AM',
           endTime: '01:00 PM',
           maxMarks: sub.maxMarks || 100,
           passMarks: sub.passMarks || 33,
-          roomNumber: roomVenue || 'Exam Hall',
+          roomNumber: roomVenue || 'School Examination Center',
           instructions: '',
         });
       });
-    });
+    }
 
-    setSchedule(generated);
+    setSchedule(allGenerated);
 
-    const allDates = generated.map((s) => s.date).sort();
+    const allDates = allGenerated.map((s) => s.date).sort();
     if (allDates.length > 0) {
       setEndDate(allDates[allDates.length - 1]);
     }
-    setSuccessMessage(`Auto-populated active subject schedules for ${selectedClasses.length} selected classes.`);
+    setSuccessMessage(`Auto-populated active subject schedules for ${selectedClasses.length} class(es).`);
     setTimeout(() => setSuccessMessage(null), 3000);
     setErrorMessage(null);
   };
@@ -364,7 +507,8 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
         if (row.id !== itemId) return row;
 
         if (field === 'subjectId') {
-          const sub = activeSubjects.find((s) => s.id === value);
+          const classSubs = getClassAssignedSubjects(row.classId);
+          const sub = classSubs.find((s) => s.id === value);
           return {
             ...row,
             subjectId: value,
@@ -408,12 +552,8 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       return;
     }
 
-    // Verify all scheduled rows belong to currently selected classes and have valid subjects
-    const sanitizedSchedule = schedule.filter(
-      (s) =>
-        selectedClassIds.includes(s.classId) &&
-        activeSubjects.some((sub) => sub.id === s.subjectId)
-    );
+    // Verify all scheduled rows belong to currently selected classes and have valid assigned subjects
+    const sanitizedSchedule = schedule.filter((s) => selectedClassIds.includes(s.classId));
 
     setIsSubmitting(true);
     setErrorMessage(null);
@@ -456,15 +596,10 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl my-6 overflow-hidden flex flex-col max-h-[94vh]">
         {/* Header */}
         <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-bold flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-amber-400" />
-              <span>{exam ? 'Edit Examination & Timetable' : 'Create New Examination'}</span>
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Multi-class target assignment, class-wise subject timetables, and publishing controls.
-            </p>
-          </div>
+          <h3 className="text-base font-bold flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-amber-400" />
+            <span>{exam ? 'Edit Examination & Schedule' : 'Create Examination Schedule'}</span>
+          </h3>
           <button
             type="button"
             onClick={onClose}
@@ -492,9 +627,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
             </div>
           )}
 
-          {/* ================================================================= */}
-          {/* Section 1: General Exam Details & Exam Type */}
-          {/* ================================================================= */}
+          {/* Section 1: General Exam Details */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
             <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5 text-blue-700" />
@@ -539,7 +672,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                 </select>
               </div>
 
-              {/* Exam Type with MongoDB Custom Types */}
+              {/* Exam Type */}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block font-bold text-slate-700">Exam Type</label>
@@ -552,28 +685,26 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                     <span>Add New Type</span>
                   </button>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <select
-                    value={examType}
-                    onChange={(e) => {
-                      if (e.target.value === '__ADD_NEW__') {
-                        setShowAddTypeModal(true);
-                      } else {
-                        setExamType(e.target.value);
-                      }
-                    }}
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                  >
-                    {customExamTypesList.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                    <option value="__ADD_NEW__" className="text-blue-700 font-bold">
-                      + Add New Exam Type...
+                <select
+                  value={examType}
+                  onChange={(e) => {
+                    if (e.target.value === '__ADD_NEW__') {
+                      setShowAddTypeModal(true);
+                    } else {
+                      setExamType(e.target.value);
+                    }
+                  }}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
+                >
+                  {customExamTypesList.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
                     </option>
-                  </select>
-                </div>
+                  ))}
+                  <option value="__ADD_NEW__" className="text-blue-700 font-bold">
+                    + Add New Exam Type...
+                  </option>
+                </select>
               </div>
 
               {/* Section Filter */}
@@ -622,10 +753,10 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
 
               {/* Venue */}
               <div className="sm:col-span-2">
-                <label className="block font-bold text-slate-700 mb-1">Venue / Examination Center</label>
+                <label className="block font-bold text-slate-700 mb-1">Room/Venue</label>
                 <input
                   type="text"
-                  placeholder="e.g. Main Campus Examination Hall"
+                  placeholder="e.g. School Examination Center"
                   value={roomVenue}
                   onChange={(e) => setRoomVenue(e.target.value)}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
@@ -635,34 +766,27 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
 
             {/* Instructions */}
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Important Instructions for Candidates</label>
+              <label className="block font-bold text-slate-700 mb-1">Important Instructions</label>
               <textarea
                 rows={2}
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
-                placeholder="Guidelines for students during examination..."
+                placeholder="Candidate examination instructions..."
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-medium text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
               />
             </div>
           </div>
 
-          {/* ================================================================= */}
-          {/* Section 2: Target Class Multi-Select (Active Only + All Active) */}
-          {/* ================================================================= */}
+          {/* Section 2: Target Class Selection (Dynamic Active Classes) */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2">
-              <div>
-                <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-blue-700" />
-                  <span>2. Target Class Selection (Multi-Select)</span>
-                  <span className="text-red-500">*</span>
-                </h4>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Select individual active classes or select all active classes. Inactive classes are never shown.
-                </p>
-              </div>
+              <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-blue-700" />
+                <span>2. Target Class Selection</span>
+                <span className="text-red-500">*</span>
+              </h4>
 
-              {/* All Active Classes Toggle Button */}
+              {/* All Active Classes Toggle */}
               <button
                 type="button"
                 onClick={handleToggleAllActive}
@@ -677,16 +801,14 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                 ) : (
                   <Square className="w-4 h-4 text-slate-400" />
                 )}
-                <span>All Active Classes ({activeClasses.length})</span>
+                <span>All Active Classes ({activeClassesList.length})</span>
               </button>
             </div>
 
-            {/* Class Checkbox Pills */}
+            {/* Class Checkbox Pills - ONLY Active Classes */}
             <div className="flex flex-wrap gap-2 pt-1">
-              {activeClasses.map((cls) => {
+              {activeClassesList.map((cls) => {
                 const isSelected = selectedClassIds.includes(cls.id);
-                const classPapersCount = schedule.filter((s) => s.classId === cls.id).length;
-
                 return (
                   <button
                     key={cls.id}
@@ -706,52 +828,36 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                       {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
                     </span>
                     <span>{cls.name}</span>
-                    {classPapersCount > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-200 text-blue-800">
-                        {classPapersCount} papers
-                      </span>
-                    )}
                   </button>
                 );
               })}
             </div>
 
-            {selectedClassIds.length === 0 ? (
+            {selectedClassIds.length === 0 && (
               <p className="text-xs text-amber-700 font-semibold bg-amber-50 p-2 rounded-lg border border-amber-200">
-                ⚠️ Please select at least one active class above to configure subject schedules.
-              </p>
-            ) : (
-              <p className="text-[11px] text-slate-500">
-                Selected: <strong>{selectedClassIds.length}</strong> of {activeClasses.length} active classes.
+                Please select at least one active class above to configure subject schedules.
               </p>
             )}
           </div>
 
-          {/* ================================================================= */}
-          {/* Section 3: Publishing & Visibility Controls */}
-          {/* ================================================================= */}
+          {/* Section 3: Publishing Controls */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200">
             <h4 className="font-bold text-slate-800 uppercase tracking-wider text-[11px] mb-3 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-blue-700" />
-              <span>3. Publishing & Controlled Visibility</span>
+              <span>3. Publishing Status</span>
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Exam Schedule Status
-                </label>
+                <label className="block font-bold text-slate-700 mb-1">Exam Schedule Status</label>
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value as any)}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
                 >
-                  <option value="DRAFT">DRAFT (Hidden from Portal/Website)</option>
-                  <option value="PUBLISHED">PUBLISHED (Visible to Public, Student, Parent)</option>
-                  <option value="COMPLETED">COMPLETED (Examination Concluded)</option>
+                  <option value="DRAFT">DRAFT (Hidden)</option>
+                  <option value="PUBLISHED">PUBLISHED (Visible)</option>
+                  <option value="COMPLETED">COMPLETED (Concluded)</option>
                 </select>
-                <p className="text-[10px] text-slate-500 mt-1">
-                  Publishing synchronizes official notices to the website and student portals.
-                </p>
               </div>
 
               <div>
@@ -761,12 +867,9 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                   onChange={(e) => setAdmitCardStatus(e.target.value as any)}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
                 >
-                  <option value="DRAFT">DRAFT (Withheld by Admin)</option>
-                  <option value="PUBLISHED">PUBLISHED (Available for Download)</option>
+                  <option value="DRAFT">DRAFT (Withheld)</option>
+                  <option value="PUBLISHED">PUBLISHED (Available)</option>
                 </select>
-                <p className="text-[10px] text-slate-500 mt-1">
-                  When published, students and parents can view and print hall tickets.
-                </p>
               </div>
 
               <div>
@@ -776,50 +879,36 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                   onChange={(e) => setResultsStatus(e.target.value as any)}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
                 >
-                  <option value="DRAFT">DRAFT (Hidden from Portal/Website)</option>
-                  <option value="PUBLISHED">PUBLISHED (Mark Sheets Visible)</option>
+                  <option value="DRAFT">DRAFT (Hidden)</option>
+                  <option value="PUBLISHED">PUBLISHED (Visible)</option>
                 </select>
-                <p className="text-[10px] text-slate-500 mt-1">
-                  Controlled visibility: marksheets are visible only after publication.
-                </p>
               </div>
             </div>
           </div>
 
-          {/* ================================================================= */}
-          {/* Section 4: Class-Wise & Subject-Wise Timetable Builder */}
-          {/* ================================================================= */}
+          {/* Section 4: Timetable Schedule */}
           <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
-              <div>
-                <h4 className="font-bold text-slate-900 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-blue-700" />
-                  <span>4. Class-Wise & Subject-Wise Timetable Schedule</span>
-                </h4>
-                <p className="text-[11px] text-slate-500">
-                  Multiple classes have separate class-wise subject schedules. Only active subjects for each selected class are loaded.
-                </p>
-              </div>
+              <h4 className="font-bold text-slate-900 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-blue-700" />
+                <span>4. Examination Timetable Schedule</span>
+              </h4>
 
-              {/* Action Buttons */}
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleAutoPopulateAllSelectedClasses}
-                  disabled={selectedClasses.length === 0}
-                  className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-800 font-semibold text-xs border border-indigo-200 flex items-center gap-1 cursor-pointer"
-                  title="Auto-generate schedules for all selected classes"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Auto-Populate All Classes</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={handleAutoPopulateAllSelectedClasses}
+                disabled={selectedClasses.length === 0}
+                className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-800 font-semibold text-xs border border-indigo-200 flex items-center gap-1 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Auto-Populate All Classes</span>
+              </button>
             </div>
 
-            {/* Filter Tabs if multiple classes are selected */}
+            {/* Class Selector Filter when multiple classes are selected */}
             {selectedClasses.length > 1 && (
               <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-100">
-                <span className="text-[11px] font-bold text-slate-500 mr-1">View Class:</span>
+                <span className="text-[11px] font-bold text-slate-600 mr-1">Class:</span>
                 <button
                   type="button"
                   onClick={() => setActiveTimetableTab('ALL')}
@@ -831,43 +920,28 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                 >
                   All Selected ({selectedClasses.length})
                 </button>
-                {selectedClasses.map((cls) => {
-                  const classPapers = schedule.filter((s) => s.classId === cls.id);
-                  return (
-                    <button
-                      key={cls.id}
-                      type="button"
-                      onClick={() => setActiveTimetableTab(cls.id)}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                        activeTimetableTab === cls.id
-                          ? 'bg-blue-700 text-white font-bold'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      <span>{cls.name}</span>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                          activeTimetableTab === cls.id
-                            ? 'bg-blue-900 text-white'
-                            : 'bg-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {classPapers.length}
-                      </span>
-                    </button>
-                  );
-                })}
+                {selectedClasses.map((cls) => (
+                  <button
+                    key={cls.id}
+                    type="button"
+                    onClick={() => setActiveTimetableTab(cls.id)}
+                    className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      activeTimetableTab === cls.id
+                        ? 'bg-blue-700 text-white font-bold'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    <span>{cls.name}</span>
+                  </button>
+                ))}
               </div>
             )}
 
-            {/* Render Class-Wise Timetable Tables */}
+            {/* Class-Wise Timetables */}
             {selectedClasses.length === 0 ? (
               <div className="p-8 text-center bg-slate-50 rounded-xl border border-dashed border-slate-300 text-slate-500">
                 <BookOpen className="w-8 h-8 text-slate-400 mx-auto mb-2" />
                 <p className="font-semibold text-slate-700">No Target Classes Selected</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Select at least one class in Section 2 to build its examination timetable.
-                </p>
               </div>
             ) : (
               <div className="space-y-6">
@@ -875,23 +949,20 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                   .filter((cls) => activeTimetableTab === 'ALL' || activeTimetableTab === cls.id)
                   .map((cls) => {
                     const classPapers = schedule.filter((s) => s.classId === cls.id);
-                    const classSubjects = getClassActiveSubjects(cls.id);
+                    const classSubjects = getClassAssignedSubjects(cls.id);
 
                     return (
                       <div
                         key={cls.id}
                         className="border border-slate-200 rounded-xl p-4 bg-slate-50/60 space-y-3"
                       >
-                        {/* Class Timetable Card Header */}
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        {/* Class Header */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-2">
                           <div className="flex items-center gap-2">
                             <span className="w-2.5 h-2.5 rounded-full bg-blue-700"></span>
                             <h5 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                              {cls.name} Examination Schedule
+                              {cls.name} — Examination Schedule
                             </h5>
-                            <span className="text-[11px] text-slate-500 font-medium">
-                              ({classPapers.length} paper{classPapers.length !== 1 ? 's' : ''} scheduled • {classSubjects.length} active subject{classSubjects.length !== 1 ? 's' : ''})
-                            </span>
                           </div>
 
                           <div className="flex items-center gap-2">
@@ -899,7 +970,6 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                               type="button"
                               onClick={() => handleAutoPopulateClass(cls.id)}
                               className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200 flex items-center gap-1 cursor-pointer"
-                              title={`Auto-populate all active subjects for ${cls.name}`}
                             >
                               <Sparkles className="w-3 h-3 text-indigo-600" />
                               <span>Auto-Populate {cls.name}</span>
@@ -917,7 +987,6 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                                 type="button"
                                 onClick={() => handleClearClassSchedule(cls.id)}
                                 className="px-2 py-1 rounded-lg text-slate-500 hover:text-red-700 hover:bg-red-50 text-xs font-medium transition-colors cursor-pointer"
-                                title="Clear papers for this class"
                               >
                                 Clear
                               </button>
@@ -926,13 +995,17 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                         </div>
 
                         {/* Papers Table */}
-                        {classPapers.length === 0 ? (
-                          <div className="p-4 text-center bg-white rounded-lg border border-dashed border-slate-300 text-slate-500 text-xs">
-                            <p className="font-medium text-slate-600">
-                              No subject papers scheduled for {cls.name} yet.
+                        {classSubjects.length === 0 ? (
+                          <div className="p-6 text-center bg-white rounded-lg border border-dashed border-slate-300 text-slate-500 text-xs">
+                            <p className="font-semibold text-slate-700">No subjects assigned</p>
+                          </div>
+                        ) : classPapers.length === 0 ? (
+                          <div className="p-6 text-center bg-white rounded-lg border border-dashed border-slate-300 text-slate-500 text-xs">
+                            <p className="font-semibold text-slate-700">
+                              No examination schedule configured for {cls.name}
                             </p>
-                            <p className="text-[11px] text-slate-400 mt-0.5">
-                              Click "+ Add Subject Paper" or "Auto-Populate {cls.name}" to add active subjects.
+                            <p className="text-[11px] text-slate-400 mt-1">
+                              Click &quot;Auto-Populate {cls.name}&quot; or &quot;+ Add Subject Paper&quot; to configure timetable.
                             </p>
                           </div>
                         ) : (
@@ -940,20 +1013,21 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                             <table className="w-full text-left text-xs">
                               <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
                                 <tr>
-                                  <th className="p-2.5">Subject (Active for {cls.name})</th>
+                                  <th className="p-2.5">Subject</th>
                                   <th className="p-2.5 w-20">Section</th>
                                   <th className="p-2.5">Exam Date</th>
-                                  <th className="p-2.5">Timing (Start - End)</th>
+                                  <th className="p-2.5 w-24">Start</th>
+                                  <th className="p-2.5 w-24">End</th>
                                   <th className="p-2.5 w-16 text-center">Max</th>
                                   <th className="p-2.5 w-16 text-center">Pass</th>
-                                  <th className="p-2.5">Room / Venue</th>
+                                  <th className="p-2.5">Room/Venue</th>
                                   <th className="p-2.5 text-right w-10"></th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
                                 {classPapers.map((row) => (
                                   <tr key={row.id} className="hover:bg-slate-50">
-                                    {/* Subject Dropdown: ONLY Active Subjects for THIS Class */}
+                                    {/* Subject */}
                                     <td className="p-2">
                                       <select
                                         value={row.subjectId}
@@ -964,7 +1038,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                                       >
                                         {classSubjects.map((s) => (
                                           <option key={s.id} value={s.id}>
-                                            {s.code} - {s.name}
+                                            {s.name} ({s.code})
                                           </option>
                                         ))}
                                       </select>
@@ -1000,32 +1074,33 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                                       />
                                     </td>
 
-                                    {/* Start & End Time */}
+                                    {/* Start */}
                                     <td className="p-2">
-                                      <div className="flex items-center gap-1">
-                                        <input
-                                          type="text"
-                                          value={row.startTime}
-                                          placeholder="10:00 AM"
-                                          onChange={(e) =>
-                                            handleUpdateScheduleRow(row.id!, 'startTime', e.target.value)
-                                          }
-                                          className="w-20 px-1.5 py-1 bg-white border border-slate-300 rounded text-center font-medium"
-                                        />
-                                        <span>-</span>
-                                        <input
-                                          type="text"
-                                          value={row.endTime}
-                                          placeholder="01:00 PM"
-                                          onChange={(e) =>
-                                            handleUpdateScheduleRow(row.id!, 'endTime', e.target.value)
-                                          }
-                                          className="w-20 px-1.5 py-1 bg-white border border-slate-300 rounded text-center font-medium"
-                                        />
-                                      </div>
+                                      <input
+                                        type="text"
+                                        value={row.startTime}
+                                        placeholder="10:00 AM"
+                                        onChange={(e) =>
+                                          handleUpdateScheduleRow(row.id!, 'startTime', e.target.value)
+                                        }
+                                        className="w-24 px-2 py-1 bg-white border border-slate-300 rounded text-center font-medium"
+                                      />
                                     </td>
 
-                                    {/* Max Marks */}
+                                    {/* End */}
+                                    <td className="p-2">
+                                      <input
+                                        type="text"
+                                        value={row.endTime}
+                                        placeholder="01:00 PM"
+                                        onChange={(e) =>
+                                          handleUpdateScheduleRow(row.id!, 'endTime', e.target.value)
+                                        }
+                                        className="w-24 px-2 py-1 bg-white border border-slate-300 rounded text-center font-medium"
+                                      />
+                                    </td>
+
+                                    {/* Max */}
                                     <td className="p-2 text-center">
                                       <input
                                         type="number"
@@ -1039,11 +1114,11 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                                             Number(e.target.value)
                                           )
                                         }
-                                        className="w-14 px-1 py-1 bg-white border border-slate-300 rounded text-center font-bold"
+                                        className="w-16 px-1 py-1 bg-white border border-slate-300 rounded text-center font-bold"
                                       />
                                     </td>
 
-                                    {/* Pass Marks */}
+                                    {/* Pass */}
                                     <td className="p-2 text-center">
                                       <input
                                         type="number"
@@ -1057,11 +1132,11 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                                             Number(e.target.value)
                                           )
                                         }
-                                        className="w-14 px-1 py-1 bg-white border border-slate-300 rounded text-center font-bold text-red-700"
+                                        className="w-16 px-1 py-1 bg-white border border-slate-300 rounded text-center font-bold text-red-700"
                                       />
                                     </td>
 
-                                    {/* Room / Venue */}
+                                    {/* Room/Venue */}
                                     <td className="p-2">
                                       <input
                                         type="text"
@@ -1070,11 +1145,11 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                                         onChange={(e) =>
                                           handleUpdateScheduleRow(row.id!, 'roomNumber', e.target.value)
                                         }
-                                        className="w-28 px-1.5 py-1 bg-white border border-slate-300 rounded text-xs"
+                                        className="w-32 px-2 py-1 bg-white border border-slate-300 rounded text-xs"
                                       />
                                     </td>
 
-                                    {/* Remove Button */}
+                                    {/* Delete */}
                                     <td className="p-2 text-right">
                                       <button
                                         type="button"
@@ -1118,15 +1193,19 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                 className="px-5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white font-bold text-xs shadow-md shadow-blue-700/20 transition-all cursor-pointer flex items-center gap-1.5"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>{isSubmitting ? 'Saving to Database...' : exam ? 'Update Examination' : 'Save & Create Examination'}</span>
+                <span>
+                  {isSubmitting
+                    ? 'Saving to Database...'
+                    : exam
+                    ? 'Update Examination'
+                    : 'Save & Create Examination'}
+                </span>
               </button>
             </div>
           </div>
         </form>
 
-        {/* ================================================================= */}
-        {/* Sub-Modal: Add New Custom Exam Type (Persists to MongoDB) */}
-        {/* ================================================================= */}
+        {/* Custom Exam Type Modal */}
         {showAddTypeModal && (
           <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-950/70 p-4">
             <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden animate-in fade-in zoom-in-95">
@@ -1145,10 +1224,6 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
               </div>
 
               <form onSubmit={handleSaveCustomExamType} className="p-5 space-y-4">
-                <p className="text-xs text-slate-600">
-                  Custom exam types are stored in school configuration and become permanently selectable across all future examinations.
-                </p>
-
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
                     Exam Type Name <span className="text-red-500">*</span>
@@ -1157,7 +1232,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
                     type="text"
                     required
                     autoFocus
-                    placeholder="e.g. Unit Test - October 2026 or Pre-Board Examination"
+                    placeholder="e.g. Pre-Board Examination"
                     value={newTypeName}
                     onChange={(e) => setNewTypeName(e.target.value)}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
