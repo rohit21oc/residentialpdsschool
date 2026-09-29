@@ -49,6 +49,10 @@ class AuthService {
     return getAuthToken();
   }
 
+  public getCurrentUser(): User | null {
+    return this.getStoredUser();
+  }
+
   public getStoredUser(): User | null {
     // Ensure active token exists and is valid before returning stored user
     if (!this.getToken()) {

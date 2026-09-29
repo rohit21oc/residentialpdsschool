@@ -90,9 +90,12 @@ export interface AdmissionFormData {
   transportStopName: string;
   transportMonthlyFee?: number;
   hostelRequired: boolean;
+  hostelId?: string;
   hostelName: string;
   hostelRoomId: string;
+  hostelFloor?: number;
   hostelBedNumber: string;
+  hostelWarden?: string;
   hostelMonthlyFee?: number;
   messMonthlyFee?: number;
 

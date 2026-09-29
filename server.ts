@@ -45,6 +45,8 @@ import {
   Homework,
   Hostel,
   HostelRoom,
+  HostelBed,
+  HostelAllocation,
   TransportVehicle,
   TransportRoute,
   R2FileMetadata,
@@ -72,6 +74,9 @@ import {
   StaffAttendanceModel,
   StaffLeaveModel,
   HolidayModel,
+  HostelModel,
+  HostelRoomModel,
+  HostelAllocationModel,
 } from './server/models/index.ts';
 
 // Central in-memory state for school holidays (authoritative MongoDB persistence)
@@ -141,6 +146,7 @@ let examMarks: ExamMark[] = [];
 let homework: Homework[] = [];
 let hostels: Hostel[] = [];
 let hostelRooms: HostelRoom[] = [];
+let hostelAllocations: HostelAllocation[] = [];
 let transportVehicles: TransportVehicle[] = [];
 let transportRoutes: TransportRoute[] = [];
 let notices: Notice[] = [];
@@ -957,6 +963,57 @@ async function startServer() {
     homework = await persistentStorage.loadHomework();
     hostels = await persistentStorage.loadHostels();
     hostelRooms = await persistentStorage.loadHostelRooms();
+    hostelAllocations = await persistentStorage.loadHostelAllocations();
+
+    // Ensure dynamic floors and accurate room bed occupancy
+    for (const h of hostels) {
+      if (!Array.isArray(h.floors) || h.floors.length === 0) {
+        const rFloors = hostelRooms
+          .filter((r) => r.hostelId === h.id)
+          .map((r) => Number(r.floor) || 1);
+        h.floors = Array.from(new Set(rFloors.length > 0 ? rFloors : [1])).sort((a, b) => a - b);
+      }
+      h.totalRooms = hostelRooms.filter((r) => r.hostelId === h.id).length;
+    }
+    for (const r of hostelRooms) {
+      if (!Array.isArray(r.beds)) r.beds = [];
+      r.capacity = r.capacity || r.capacityBeds || (r.beds.length > 0 ? r.beds.length : 2);
+      r.capacityBeds = r.capacity;
+      r.occupiedBeds = r.beds.filter((b) => Boolean(b.allocatedStudentId)).length;
+      if (r.occupiedBeds >= r.capacity && r.status === 'AVAILABLE') {
+        r.status = 'FULL';
+      }
+    }
+
+    // Sync student active allocations into hostelAllocations if not already present
+    for (const st of students.filter((s) => s.hostelRequired && s.hostelRoomId && s.hostelBedNumber)) {
+      const existingAlloc = hostelAllocations.find(
+        (a) => a.studentId === st.id && a.status === 'ACTIVE'
+      );
+      if (!existingAlloc) {
+        const rm = hostelRooms.find((r) => r.id === st.hostelRoomId);
+        const hst = hostels.find((h) => h.id === rm?.hostelId);
+        hostelAllocations.push({
+          id: `ha-${st.id}-${Date.now()}`,
+          studentId: st.id,
+          studentName: st.name,
+          admissionNumber: st.admissionNumber,
+          hostelId: rm?.hostelId || st.hostelId || hst?.id || 'hst-1',
+          hostelName: rm?.hostelName || st.hostelName || hst?.name || 'Hostel',
+          roomId: rm?.id || st.hostelRoomId,
+          roomNumber: rm?.roomNumber || '101',
+          floor: Number(rm?.floor) || Number(st.hostelFloor) || 1,
+          bedNumber: st.hostelBedNumber,
+          allocationDate: st.hostelAllocationDate || st.admissionDate || new Date().toISOString().substring(0, 10),
+          monthlyRent: rm?.monthlyFee || st.hostelMonthlyFee || 0,
+          messFee: st.messMonthlyFee || hst?.messFee || 0,
+          status: 'ACTIVE',
+        });
+      }
+    }
+    persistentStorage.saveHostelsToDisk(hostels);
+    persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+    persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
     transportVehicles = await persistentStorage.loadVehicles();
     transportRoutes = await persistentStorage.loadRoutes();
     notices = await persistentStorage.loadNotices();
@@ -5053,12 +5110,97 @@ async function startServer() {
       [studentData.firstName, studentData.middleName, studentData.lastName].filter(Boolean).join(' ') ||
       'Unnamed Student';
 
+    // Strict Anti-Double-Booking validation during admission
+    if (studentData.hostelRequired && studentData.hostelRoomId && studentData.hostelBedNumber) {
+      const targetRoom = hostelRooms.find((r) => r.id === studentData.hostelRoomId);
+      if (!targetRoom) {
+        return res.status(400).json({ error: 'Selected hostel room was not found.' });
+      }
+      const targetBed = targetRoom.beds?.find((b) => String(b.bedNumber) === String(studentData.hostelBedNumber));
+      if (!targetBed) {
+        return res.status(400).json({ error: `Bed ${studentData.hostelBedNumber} was not found in Room ${targetRoom.roomNumber}.` });
+      }
+      const currentTargetStudentId = studentData.id || '';
+      if (targetBed.allocatedStudentId && targetBed.allocatedStudentId !== currentTargetStudentId) {
+        return res.status(409).json({
+          error: 'BED_ALREADY_OCCUPIED',
+          message: `Bed ${studentData.hostelBedNumber} in Room ${targetRoom.roomNumber} is already occupied by ${targetBed.allocatedStudentName || 'another student'}. Please select an available bed.`,
+        });
+      }
+    } else if (!studentData.hostelRequired) {
+      // Explicitly clear hostel fields when not opted in
+      studentData.hostelRequired = false;
+      studentData.hostelId = undefined;
+      studentData.hostelName = undefined;
+      studentData.hostelRoomId = undefined;
+      studentData.hostelFloor = undefined;
+      studentData.hostelBedNumber = undefined;
+      studentData.hostelWarden = undefined;
+      studentData.hostelAllocationDate = undefined;
+      studentData.hostelStatus = undefined;
+      studentData.hostelMonthlyFee = 0;
+      studentData.messMonthlyFee = 0;
+    }
+
     // Check if student with same ID or admissionNumber already exists to prevent duplicates
     const existingIndex = students.findIndex(
       (s) => (studentData.id && s.id === studentData.id) || (studentData.admissionNumber && s.admissionNumber === studentData.admissionNumber)
     );
     if (existingIndex !== -1) {
       const existing = students[existingIndex];
+
+      // Handle hostel bed changes if updating
+      if (existing.hostelRequired && existing.hostelRoomId && existing.hostelBedNumber) {
+        const hasHostelChanged =
+          !studentData.hostelRequired ||
+          studentData.hostelRoomId !== existing.hostelRoomId ||
+          studentData.hostelBedNumber !== existing.hostelBedNumber;
+        if (hasHostelChanged) {
+          const oldRoom = hostelRooms.find((r) => r.id === existing.hostelRoomId);
+          if (oldRoom) {
+            const oldBed = oldRoom.beds?.find((b) => String(b.bedNumber) === String(existing.hostelBedNumber));
+            if (oldBed && oldBed.allocatedStudentId === existing.id) {
+              oldBed.allocatedStudentId = undefined;
+              oldBed.allocatedStudentName = undefined;
+              oldBed.allocatedAdmissionNo = undefined;
+              oldBed.allocationDate = undefined;
+              oldBed.status = 'AVAILABLE';
+              oldRoom.occupiedBeds = (oldRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+              oldRoom.status = 'AVAILABLE';
+              persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+            }
+          }
+          const prevAlloc = hostelAllocations.find((a) => a.studentId === existing.id && a.status === 'ACTIVE');
+          if (prevAlloc) {
+            prevAlloc.status = 'VACATED';
+            prevAlloc.vacateDate = new Date().toISOString().substring(0, 10);
+            persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+          }
+        }
+      }
+
+      if (studentData.hostelRequired && studentData.hostelRoomId && studentData.hostelBedNumber) {
+        const newRoom = hostelRooms.find((r) => r.id === studentData.hostelRoomId);
+        if (newRoom) {
+          const newBed = newRoom.beds?.find((b) => String(b.bedNumber) === String(studentData.hostelBedNumber));
+          if (newBed) {
+            newBed.allocatedStudentId = existing.id;
+            newBed.allocatedStudentName = fullName;
+            newBed.allocatedAdmissionNo = existing.admissionNumber;
+            newBed.allocationDate = new Date().toISOString().substring(0, 10);
+            newBed.status = 'OCCUPIED';
+            newRoom.occupiedBeds = (newRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+            if (newRoom.occupiedBeds >= (newRoom.capacity || newRoom.capacityBeds)) newRoom.status = 'FULL';
+            persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+          }
+          studentData.hostelId = newRoom.hostelId;
+          studentData.hostelName = newRoom.hostelName;
+          studentData.hostelFloor = newRoom.floor;
+          studentData.hostelStatus = 'ACTIVE';
+          studentData.hostelAllocationDate = existing.hostelAllocationDate || new Date().toISOString().substring(0, 10);
+        }
+      }
+
       const photoToKeep = (studentData.photo && !studentData.photo.startsWith('blob:') && !studentData.photo.startsWith('data:'))
         ? studentData.photo
         : (studentData.photoFileKey || existing.photo);
@@ -5130,14 +5272,37 @@ async function startServer() {
     if (newStudent.hostelRequired && newStudent.hostelRoomId && newStudent.hostelBedNumber) {
       const roomIdx = hostelRooms.findIndex((r) => r.id === newStudent.hostelRoomId);
       if (roomIdx !== -1) {
-        const targetBed = hostelRooms[roomIdx].beds?.find((b) => String(b.bedNumber) === String(newStudent.hostelBedNumber));
+        const room = hostelRooms[roomIdx];
+        const targetBed = room.beds?.find((b) => String(b.bedNumber) === String(newStudent.hostelBedNumber));
         if (targetBed) {
           targetBed.allocatedStudentId = newStudent.id;
           targetBed.allocatedStudentName = newStudent.name;
           targetBed.allocatedAdmissionNo = newStudent.admissionNumber;
+          targetBed.allocationDate = newStudent.admissionDate || new Date().toISOString().substring(0, 10);
+          targetBed.status = 'OCCUPIED';
         }
-        hostelRooms[roomIdx].occupiedBeds = (hostelRooms[roomIdx].beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+        room.occupiedBeds = (room.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+        if (room.occupiedBeds >= (room.capacity || room.capacityBeds)) room.status = 'FULL';
         persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+
+        const newAllocation: HostelAllocation = {
+          id: `ha-${newStudent.id}-${Date.now()}`,
+          studentId: newStudent.id,
+          studentName: newStudent.name,
+          admissionNumber: newStudent.admissionNumber,
+          hostelId: room.hostelId,
+          hostelName: room.hostelName || newStudent.hostelName || 'Hostel',
+          roomId: room.id,
+          roomNumber: room.roomNumber,
+          floor: room.floor,
+          bedNumber: newStudent.hostelBedNumber,
+          allocationDate: newStudent.admissionDate || new Date().toISOString().substring(0, 10),
+          monthlyRent: room.monthlyFee || newStudent.hostelMonthlyFee || 0,
+          messFee: newStudent.messMonthlyFee || 0,
+          status: 'ACTIVE',
+        };
+        hostelAllocations.push(newAllocation);
+        persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
       }
     }
 
@@ -8280,53 +8445,867 @@ async function startServer() {
     res.json({ success: true, message: `Study material ${id} deleted` });
   });
 
-  // Hostel Management
+  // ==========================================
+  // Campus Hostel Management & Dynamic Allocations
+  // ==========================================
+
+  function calculateHostelStatistics(hostelsList: Hostel[], roomsList: HostelRoom[]) {
+    const totalHostels = hostelsList.length;
+    const uniqueFloors = new Set<string>();
+    let totalRooms = 0;
+    let totalBeds = 0;
+    let occupiedBeds = 0;
+
+    const hostelBreakdown = hostelsList.map((h) => {
+      const hRooms = roomsList.filter((r) => r.hostelId === h.id);
+      let hBeds = 0;
+      let hOccupied = 0;
+      const hFloors = new Set<number>(Array.isArray(h.floors) ? h.floors : []);
+      for (const r of hRooms) {
+        const cap = r.capacity || r.capacityBeds || (r.beds?.length ?? 2);
+        const occ = r.occupiedBeds ?? (r.beds?.filter((b) => Boolean(b.allocatedStudentId)).length ?? 0);
+        hBeds += cap;
+        hOccupied += occ;
+        hFloors.add(Number(r.floor) || 1);
+        uniqueFloors.add(`${h.id}-${r.floor}`);
+      }
+      const occPct = hBeds > 0 ? Number(((hOccupied / hBeds) * 100).toFixed(1)) : 0;
+      return {
+        hostelId: h.id,
+        hostelName: h.name,
+        type: h.type,
+        wardenName: h.wardenName,
+        wardenPhone: h.wardenPhone,
+        emergencyPhone: h.emergencyPhone,
+        totalRooms: hRooms.length,
+        totalBeds: hBeds,
+        occupiedBeds: hOccupied,
+        availableBeds: Math.max(0, hBeds - hOccupied),
+        occupancyPercentage: occPct,
+        floors: Array.from(hFloors).sort((a, b) => a - b),
+        status: h.status || 'ACTIVE',
+      };
+    });
+
+    for (const r of roomsList) {
+      totalRooms++;
+      const cap = r.capacity || r.capacityBeds || (r.beds?.length ?? 2);
+      const occ = r.occupiedBeds ?? (r.beds?.filter((b) => Boolean(b.allocatedStudentId)).length ?? 0);
+      totalBeds += cap;
+      occupiedBeds += occ;
+    }
+
+    const availableBeds = Math.max(0, totalBeds - occupiedBeds);
+    const occupancyPercentage = totalBeds > 0 ? Number(((occupiedBeds / totalBeds) * 100).toFixed(1)) : 0;
+
+    // Floor-wise breakdown across hostels
+    const floorMap = new Map<number, { floor: number; rooms: number; beds: number; occupied: number }>();
+    for (const r of roomsList) {
+      const flNum = Number(r.floor) || 1;
+      const existing = floorMap.get(flNum) || { floor: flNum, rooms: 0, beds: 0, occupied: 0 };
+      const cap = r.capacity || r.capacityBeds || (r.beds?.length ?? 2);
+      const occ = r.occupiedBeds ?? (r.beds?.filter((b) => Boolean(b.allocatedStudentId)).length ?? 0);
+      existing.rooms++;
+      existing.beds += cap;
+      existing.occupied += occ;
+      floorMap.set(flNum, existing);
+    }
+    const floorBreakdown = Array.from(floorMap.values())
+      .sort((a, b) => a.floor - b.floor)
+      .map((f) => ({
+        ...f,
+        available: Math.max(0, f.beds - f.occupied),
+        occupancyPercentage: f.beds > 0 ? Number(((f.occupied / f.beds) * 100).toFixed(1)) : 0,
+      }));
+
+    return {
+      totalHostels,
+      totalFloors: uniqueFloors.size || (hostelBreakdown.reduce((sum, h) => sum + h.floors.length, 0) || 0),
+      totalRooms,
+      totalBeds,
+      occupiedBeds,
+      availableBeds,
+      occupancyPercentage,
+      hostelBreakdown,
+      floorBreakdown,
+    };
+  }
+
+  // 1. Get Hostels, Rooms, Allocations, and live statistics
   app.get('/api/hostels', (req: Request, res: Response) => {
-    res.json({ hostels, rooms: hostelRooms });
+    const stats = calculateHostelStatistics(hostels, hostelRooms);
+    res.json({
+      hostels,
+      rooms: hostelRooms,
+      allocations: hostelAllocations,
+      stats,
+    });
   });
 
-  app.post('/api/hostels/allocate', (req: Request, res: Response) => {
-    const { roomId, bedNumber, studentId } = req.body;
+  // 2. Create Hostel
+  app.post('/api/hostels', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), (req: Request, res: Response) => {
+    const {
+      name,
+      type,
+      wardenName,
+      wardenPhone,
+      emergencyPhone,
+      address,
+      floors,
+      monthlyFee,
+      messFee,
+      status,
+    } = req.body;
+
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Hostel Name is required.' });
+    }
+    if (!type || !['BOYS', 'GIRLS', 'CO_ED'].includes(type)) {
+      return res.status(400).json({ error: 'Valid Hostel Type (BOYS or GIRLS) is required.' });
+    }
+    if (!wardenName || !wardenName.trim()) {
+      return res.status(400).json({ error: 'Chief Warden Name is required.' });
+    }
+    if (!wardenPhone || !wardenPhone.trim()) {
+      return res.status(400).json({ error: 'Warden Phone Number is required.' });
+    }
+
+    const parsedFloors: number[] = Array.isArray(floors) && floors.length > 0
+      ? Array.from(new Set(floors.map((f: any) => Number(f)).filter((f: number) => !isNaN(f) && f > 0))).sort((a, b) => a - b)
+      : [1];
+
+    const newHostel: Hostel = {
+      id: req.body.id || `hst-${Date.now()}`,
+      name: name.trim(),
+      type,
+      wardenName: wardenName.trim(),
+      wardenPhone: wardenPhone.trim(),
+      emergencyPhone: emergencyPhone ? String(emergencyPhone).trim() : undefined,
+      address: address ? String(address).trim() : undefined,
+      floors: parsedFloors,
+      totalRooms: 0,
+      capacity: 0,
+      monthlyFee: Number(monthlyFee) || 0,
+      messFee: Number(messFee) || 0,
+      status: status || 'ACTIVE',
+    };
+
+    hostels.push(newHostel);
+    persistentStorage.saveHostelsToDisk(hostels);
+    logAudit(wardenName, 'HOSTEL_WARDEN', 'HOSTEL_CREATED', 'Hostel', newHostel.id, `Created hostel ${newHostel.name}`);
+    broadcastRealtimeEvent('HOSTEL', 'CREATE', newHostel, { description: `Created new hostel block: ${newHostel.name}` });
+
+    res.status(201).json(newHostel);
+  });
+
+  // 3. Update Hostel
+  app.put('/api/hostels/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), (req: Request, res: Response) => {
+    const { id } = req.params;
+    const hIdx = hostels.findIndex((h) => h.id === id);
+    if (hIdx === -1) {
+      return res.status(404).json({ error: 'Hostel not found.' });
+    }
+
+    const prev = hostels[hIdx];
+    const {
+      name,
+      type,
+      wardenName,
+      wardenPhone,
+      emergencyPhone,
+      address,
+      floors,
+      monthlyFee,
+      messFee,
+      status,
+    } = req.body;
+
+    const parsedFloors: number[] = Array.isArray(floors) && floors.length > 0
+      ? Array.from(new Set(floors.map((f: any) => Number(f)).filter((f: number) => !isNaN(f) && f > 0))).sort((a, b) => a - b)
+      : prev.floors || [1];
+
+    const updatedHostel: Hostel = {
+      ...prev,
+      name: name !== undefined ? String(name).trim() : prev.name,
+      type: type !== undefined ? type : prev.type,
+      wardenName: wardenName !== undefined ? String(wardenName).trim() : prev.wardenName,
+      wardenPhone: wardenPhone !== undefined ? String(wardenPhone).trim() : prev.wardenPhone,
+      emergencyPhone: emergencyPhone !== undefined ? String(emergencyPhone).trim() : prev.emergencyPhone,
+      address: address !== undefined ? String(address).trim() : prev.address,
+      floors: parsedFloors,
+      monthlyFee: monthlyFee !== undefined ? Number(monthlyFee) : prev.monthlyFee,
+      messFee: messFee !== undefined ? Number(messFee) : prev.messFee,
+      status: status !== undefined ? status : prev.status,
+    };
+
+    hostels[hIdx] = updatedHostel;
+
+    // Cascade name changes to rooms and allocations
+    if (updatedHostel.name !== prev.name) {
+      for (const r of hostelRooms.filter((rm) => rm.hostelId === id)) {
+        r.hostelName = updatedHostel.name;
+      }
+      for (const a of hostelAllocations.filter((al) => al.hostelId === id)) {
+        a.hostelName = updatedHostel.name;
+      }
+      for (const s of students.filter((st) => st.hostelId === id)) {
+        s.hostelName = updatedHostel.name;
+      }
+      persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+      persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+      persistentStorage.saveStudentsToDisk(students);
+    }
+
+    persistentStorage.saveHostelsToDisk(hostels);
+    broadcastRealtimeEvent('HOSTEL', 'UPDATE', updatedHostel, { description: `Updated hostel ${updatedHostel.name}` });
+    res.json(updatedHostel);
+  });
+
+  // 4. Delete Hostel (only if no occupied rooms)
+  app.delete('/api/hostels/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const hostel = hostels.find((h) => h.id === id);
+    if (!hostel) {
+      return res.status(404).json({ error: 'Hostel not found.' });
+    }
+
+    const occupiedRoom = hostelRooms.find(
+      (r) => r.hostelId === id && r.beds?.some((b) => Boolean(b.allocatedStudentId))
+    );
+    if (occupiedRoom) {
+      return res.status(400).json({
+        error: `Cannot delete hostel: Room ${occupiedRoom.roomNumber} has active occupied beds. Please vacate students first.`,
+      });
+    }
+
+    hostelRooms = hostelRooms.filter((r) => r.hostelId !== id);
+    hostels = hostels.filter((h) => h.id !== id);
+
+    await persistentStorage.deleteHostel(id);
+    persistentStorage.saveHostelsToDisk(hostels);
+    persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+
+    logAudit('Admin', 'HOSTEL_WARDEN', 'HOSTEL_DELETED', 'Hostel', id, `Deleted hostel ${hostel.name}`);
+    broadcastRealtimeEvent('HOSTEL', 'DELETE', { id }, { description: `Deleted hostel ${hostel.name}` });
+
+    res.json({ success: true, message: `Hostel ${hostel.name} deleted successfully.` });
+  });
+
+  // 5. Add Floor to Hostel (Both :hostelId and :id parameters supported)
+  app.post(['/api/hostels/:hostelId/floors', '/api/hostels/:id/floors'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN', 'ADMIN', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const hostelId = req.params.hostelId || req.params.id;
+    if (!hostelId || !String(hostelId).trim()) {
+      return res.status(400).json({ success: false, error: 'hostelId is required.' });
+    }
+
+    const hostel = hostels.find((h) => h.id === hostelId);
+    if (!hostel) {
+      return res.status(404).json({ success: false, error: 'Hostel not found.' });
+    }
+
+    const rawFloor = req.body?.floor;
+    if (rawFloor === undefined || rawFloor === null || String(rawFloor).trim() === '') {
+      return res.status(400).json({ success: false, error: 'Floor number is required.' });
+    }
+
+    const floorNum = Number(rawFloor);
+    if (isNaN(floorNum) || !Number.isInteger(floorNum) || floorNum <= 0) {
+      return res.status(400).json({ success: false, error: 'Floor must be a positive integer.' });
+    }
+
+    const currentFloors = Array.isArray(hostel.floors) ? hostel.floors : [1];
+    if (currentFloors.includes(floorNum)) {
+      return res.status(409).json({ success: false, error: `Floor ${floorNum} already exists in ${hostel.name}.`, hostel });
+    }
+
+    hostel.floors = [...currentFloors, floorNum].sort((a, b) => a - b);
+    await persistentStorage.saveHostels(hostels);
+    persistentStorage.saveHostelsToDisk(hostels);
+
+    logAudit('Admin', 'HOSTEL_WARDEN', 'HOSTEL_FLOOR_ADDED', 'Hostel', hostel.id, `Added Floor ${floorNum} to ${hostel.name}`);
+    broadcastRealtimeEvent('HOSTEL', 'UPDATE', hostel, { description: `Added Floor ${floorNum} to ${hostel.name}` });
+
+    res.status(201).json(hostel);
+  });
+
+  // 6. Create Room in Hostel (Both /api/hostels/rooms and /api/hostels/:hostelId/rooms supported)
+  app.post(['/api/hostels/rooms', '/api/hostels/:hostelId/rooms'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN', 'ADMIN', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const targetHostelId = req.body?.hostelId || req.params?.hostelId || req.params?.id;
+    if (!targetHostelId || !String(targetHostelId).trim()) {
+      return res.status(400).json({ success: false, error: 'hostelId is required.' });
+    }
+
+    const hostel = hostels.find((h) => h.id === String(targetHostelId).trim());
+    if (!hostel) {
+      return res.status(404).json({ success: false, error: 'Hostel not found.' });
+    }
+
+    if (!req.body?.roomNumber || !String(req.body.roomNumber).trim()) {
+      return res.status(400).json({ success: false, error: 'Room number is required.' });
+    }
+
+    const cleanRoomNo = String(req.body.roomNumber).trim();
+    const existingRoom = hostelRooms.find(
+      (r) => r.hostelId === hostel.id && r.roomNumber.toLowerCase() === cleanRoomNo.toLowerCase()
+    );
+    if (existingRoom) {
+      return res.status(409).json({ success: false, error: `Room ${cleanRoomNo} already exists in ${hostel.name}.`, existingRoom });
+    }
+
+    const rawFloor = req.body?.floor;
+    const parsedFloor = Number(rawFloor);
+    if (rawFloor !== undefined && (isNaN(parsedFloor) || !Number.isInteger(parsedFloor) || parsedFloor <= 0)) {
+      return res.status(400).json({ success: false, error: 'Floor must be a positive integer.' });
+    }
+    const effectiveFloor = isNaN(parsedFloor) || parsedFloor <= 0 ? 1 : parsedFloor;
+
+    const rawCap = req.body?.capacity !== undefined ? req.body.capacity : req.body?.capacityBeds;
+    const parsedCapacity = Number(rawCap);
+    if (rawCap !== undefined && (isNaN(parsedCapacity) || !Number.isInteger(parsedCapacity) || parsedCapacity <= 0)) {
+      return res.status(400).json({ success: false, error: 'Capacity must be a positive integer.' });
+    }
+    const effectiveCapacity = Math.max(1, Math.min(10, isNaN(parsedCapacity) || parsedCapacity <= 0 ? 2 : parsedCapacity));
+
+    const rawRent = req.body?.monthlyFee;
+    const parsedRent = rawRent !== undefined ? Number(rawRent) : (Number(hostel.monthlyFee) || 0);
+    if (rawRent !== undefined && (isNaN(parsedRent) || parsedRent < 0)) {
+      return res.status(400).json({ success: false, error: 'Monthly rent must be a non-negative number.' });
+    }
+
+    // Generate bed slots with identifiers
+    let bedsList: HostelBed[] = [];
+    if (Array.isArray(req.body?.bedIdentifiers) && req.body.bedIdentifiers.length > 0) {
+      bedsList = req.body.bedIdentifiers.slice(0, effectiveCapacity).map((idStr: string) => ({
+        bedNumber: String(idStr).trim() || 'Bed',
+        status: 'AVAILABLE',
+      }));
+      while (bedsList.length < effectiveCapacity) {
+        bedsList.push({
+          bedNumber: `Bed ${String.fromCharCode(65 + bedsList.length)}`,
+          status: 'AVAILABLE',
+        });
+      }
+    } else {
+      bedsList = Array.from({ length: effectiveCapacity }).map((_, idx) => ({
+        bedNumber: `Bed ${String.fromCharCode(65 + idx)}`,
+        status: 'AVAILABLE',
+      }));
+    }
+
+    const newRoom: HostelRoom = {
+      id: req.body?.id || `hr-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      hostelId: hostel.id,
+      hostelName: hostel.name,
+      roomNumber: cleanRoomNo,
+      floor: effectiveFloor,
+      capacityBeds: effectiveCapacity,
+      capacity: effectiveCapacity,
+      occupiedBeds: 0,
+      roomType: req.body?.roomType ? String(req.body.roomType).trim() : 'Standard Non-AC',
+      monthlyFee: parsedRent,
+      amenities: Array.isArray(req.body?.amenities) ? req.body.amenities : ['Bed & Mattress', 'Wardrobe', 'Study Desk'],
+      status: req.body?.status || 'AVAILABLE',
+      beds: bedsList,
+    };
+
+    hostelRooms.push(newRoom);
+
+    // Keep hostel metadata up to date
+    hostel.totalRooms = hostelRooms.filter((r) => r.hostelId === hostel.id).length;
+    if (!Array.isArray(hostel.floors)) hostel.floors = [1];
+    if (!hostel.floors.includes(effectiveFloor)) {
+      hostel.floors.push(effectiveFloor);
+      hostel.floors.sort((a, b) => a - b);
+    }
+
+    await persistentStorage.saveHostels(hostels);
+    await persistentStorage.saveHostelRooms(hostelRooms);
+    persistentStorage.saveHostelsToDisk(hostels);
+    persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+
+    logAudit('Admin', 'HOSTEL_WARDEN', 'HOSTEL_ROOM_CREATED', 'HostelRoom', newRoom.id, `Created Room ${newRoom.roomNumber} in ${hostel.name}`);
+    broadcastRealtimeEvent('HOSTEL', 'UPDATE', { room: newRoom }, { description: `Created Room ${newRoom.roomNumber} in ${hostel.name}` });
+
+    res.status(201).json(newRoom);
+  });
+
+  // 7. Update Room
+  app.put('/api/hostels/rooms/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), (req: Request, res: Response) => {
+    const { id } = req.params;
+    const rIdx = hostelRooms.findIndex((r) => r.id === id);
+    if (rIdx === -1) {
+      return res.status(404).json({ error: 'Room not found.' });
+    }
+
+    const prevRoom = hostelRooms[rIdx];
+    const {
+      roomNumber,
+      floor,
+      roomType,
+      monthlyFee,
+      capacity,
+      status,
+      amenities,
+    } = req.body;
+
+    const currentOccupied = (prevRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+    const newCap = capacity !== undefined ? Math.max(1, Number(capacity)) : prevRoom.capacity || prevRoom.capacityBeds || 2;
+
+    if (newCap < currentOccupied) {
+      return res.status(400).json({
+        error: `Cannot reduce room capacity to ${newCap}. Room currently has ${currentOccupied} occupied bed(s). Vacate students first.`,
+      });
+    }
+
+    let updatedBeds = [...(prevRoom.beds || [])];
+    if (newCap > updatedBeds.length) {
+      const startIdx = updatedBeds.length;
+      for (let i = startIdx; i < newCap; i++) {
+        updatedBeds.push({
+          bedNumber: `Bed ${String.fromCharCode(65 + i)}`,
+          status: 'AVAILABLE',
+        });
+      }
+    } else if (newCap < updatedBeds.length) {
+      // Remove empty beds from the tail
+      const diff = updatedBeds.length - newCap;
+      let removed = 0;
+      for (let i = updatedBeds.length - 1; i >= 0 && removed < diff; i--) {
+        if (!updatedBeds[i].allocatedStudentId) {
+          updatedBeds.splice(i, 1);
+          removed++;
+        }
+      }
+    }
+
+    const updatedOccupied = updatedBeds.filter((b) => Boolean(b.allocatedStudentId)).length;
+    let roomStatus = status !== undefined ? status : prevRoom.status;
+    if (roomStatus === 'AVAILABLE' && updatedOccupied >= newCap) {
+      roomStatus = 'FULL';
+    } else if (roomStatus === 'FULL' && updatedOccupied < newCap) {
+      roomStatus = 'AVAILABLE';
+    }
+
+    const updatedRoom: HostelRoom = {
+      ...prevRoom,
+      roomNumber: roomNumber !== undefined ? String(roomNumber).trim() : prevRoom.roomNumber,
+      floor: floor !== undefined ? Number(floor) : prevRoom.floor,
+      roomType: roomType !== undefined ? String(roomType).trim() : prevRoom.roomType,
+      monthlyFee: monthlyFee !== undefined ? Number(monthlyFee) : prevRoom.monthlyFee,
+      capacityBeds: newCap,
+      capacity: newCap,
+      occupiedBeds: updatedOccupied,
+      status: roomStatus,
+      amenities: amenities !== undefined && Array.isArray(amenities) ? amenities : prevRoom.amenities,
+      beds: updatedBeds,
+    };
+
+    hostelRooms[rIdx] = updatedRoom;
+    persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+
+    broadcastRealtimeEvent('HOSTEL', 'UPDATE', { room: updatedRoom }, { description: `Updated Room ${updatedRoom.roomNumber}` });
+    res.json(updatedRoom);
+  });
+
+  // 8. Delete Room
+  app.delete('/api/hostels/rooms/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const room = hostelRooms.find((r) => r.id === id);
+    if (!room) {
+      return res.status(404).json({ error: 'Room not found.' });
+    }
+
+    const isOccupied = (room.beds || []).some((b) => Boolean(b.allocatedStudentId));
+    if (isOccupied) {
+      return res.status(400).json({
+        error: `Cannot delete Room ${room.roomNumber}: active students are currently allocated. Please vacate students first.`,
+      });
+    }
+
+    hostelRooms = hostelRooms.filter((r) => r.id !== id);
+    const hostel = hostels.find((h) => h.id === room.hostelId);
+    if (hostel) {
+      hostel.totalRooms = hostelRooms.filter((r) => r.hostelId === hostel.id).length;
+      persistentStorage.saveHostelsToDisk(hostels);
+    }
+
+    await persistentStorage.deleteHostelRoom(id);
+    persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+
+    broadcastRealtimeEvent('HOSTEL', 'UPDATE', { deletedRoomId: id }, { description: `Deleted Room ${room.roomNumber}` });
+    res.json({ success: true, message: `Room ${room.roomNumber} deleted successfully.` });
+  });
+
+  // 9. Allocate Bed with Multi-Level Anti-Double-Booking Protection
+  app.post('/api/hostels/allocate', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), async (req: Request, res: Response) => {
+    let { roomId, bedNumber, studentId, remarks } = req.body;
+
+    // Parameter ordering tolerance if called as (studentId, roomId, bedNumber)
+    if (students.some((s) => s.id === roomId)) {
+      const temp = roomId;
+      roomId = bedNumber;
+      bedNumber = studentId || 'Bed A';
+      studentId = temp;
+    }
+
+    if (!roomId || !bedNumber || !studentId) {
+      return res.status(400).json({ error: 'roomId, bedNumber, and studentId are required.' });
+    }
+
     const room = hostelRooms.find((r) => r.id === roomId);
     if (!room) {
-      res.status(404).json({ error: 'Room not found' });
-      return;
+      return res.status(404).json({ error: 'Room not found.' });
     }
 
-    const bed = room.beds.find((b) => b.bedNumber === bedNumber);
+    const bed = room.beds?.find((b) => String(b.bedNumber) === String(bedNumber));
     if (!bed) {
-      res.status(404).json({ error: 'Bed not found' });
-      return;
+      return res.status(404).json({ error: `Bed ${bedNumber} not found in Room ${room.roomNumber}.` });
     }
 
+    // Critical Anti-Double-Booking check: in-memory state
     if (bed.allocatedStudentId && bed.allocatedStudentId !== studentId) {
-      res.status(409).json({ error: 'BED_ALREADY_OCCUPIED', message: `Bed ${bedNumber} in Room ${room.roomNumber} is already occupied.` });
-      return;
+      return res.status(409).json({
+        error: 'BED_ALREADY_OCCUPIED',
+        message: `Bed ${bedNumber} in Room ${room.roomNumber} is already occupied by ${bed.allocatedStudentName || 'another student'}.`,
+      });
     }
 
     const student = students.find((s) => s.id === studentId);
-    if (student) {
-      bed.allocatedStudentId = student.id;
-      bed.allocatedStudentName = student.name;
-      bed.allocatedAdmissionNo = student.admissionNumber;
-      student.hostelRoomId = roomId;
-      student.hostelBedNumber = bedNumber;
-      persistentStorage.saveHostelRoomsToDisk(hostelRooms);
-      persistentStorage.saveStudentsToDisk(students);
-      logAudit('Col. Jagdish Narain', 'HOSTEL_WARDEN', 'HOSTEL_BED_ALLOCATED', 'HostelRoom', `${room.roomNumber}-${bedNumber}`, `Allocated to ${student.name}`);
-      broadcastRealtimeEvent('HOSTEL', 'UPDATE', { roomId, bedNumber, studentId }, {
-        studentId,
-        description: `Allocated bed ${bedNumber} in Room ${room.roomNumber} to ${student.name}`,
-      });
-      broadcastRealtimeEvent('STUDENT', 'UPDATE', student, {
-        studentId: student.id,
-        classId: student.classId,
-        section: student.section,
-        description: `Hostel room updated for ${student.name}`,
+    if (!student) {
+      return res.status(404).json({ error: 'Student not found.' });
+    }
+
+    const hostel = hostels.find((h) => h.id === room.hostelId);
+
+    // Database-level Anti-Double-Booking isolation:
+    // If MongoDB Atlas is connected, insert an active HostelAllocation document.
+    // The partial unique index on { roomId: 1, bedNumber: 1, status: 'ACTIVE' }
+    // guarantees concurrency-safe prevention of double-booking across simultaneous requests.
+    if (mongoService.isConnected()) {
+      try {
+        await HostelAllocationModel.create({
+          id: `ha-${student.id}-${Date.now()}`,
+          studentId: student.id,
+          studentName: student.name,
+          admissionNumber: student.admissionNumber,
+          hostelId: room.hostelId,
+          hostelName: room.hostelName || hostel?.name || 'Hostel',
+          roomId: room.id,
+          roomNumber: room.roomNumber,
+          floor: room.floor,
+          bedNumber,
+          allocationDate: new Date().toISOString().substring(0, 10),
+          monthlyRent: room.monthlyFee || hostel?.monthlyFee || 0,
+          messFee: hostel?.messFee || 0,
+          status: 'ACTIVE',
+          remarks,
+        });
+      } catch (dbErr: any) {
+        if (dbErr.code === 11000) {
+          return res.status(409).json({
+            error: 'BED_ALREADY_OCCUPIED',
+            message: `Database unique constraint prevented allocation: Bed ${bedNumber} in Room ${room.roomNumber} is already occupied.`,
+          });
+        }
+        console.warn('[Hostel] Allocation DB insert warning:', dbErr?.message);
+      }
+    }
+
+    // If student was previously allocated to another bed, vacate the previous bed first
+    if (student.hostelRoomId && student.hostelBedNumber && (student.hostelRoomId !== roomId || student.hostelBedNumber !== bedNumber)) {
+      const oldRoom = hostelRooms.find((r) => r.id === student.hostelRoomId);
+      if (oldRoom) {
+        const oldBed = oldRoom.beds?.find((b) => String(b.bedNumber) === String(student.hostelBedNumber));
+        if (oldBed && oldBed.allocatedStudentId === student.id) {
+          oldBed.allocatedStudentId = undefined;
+          oldBed.allocatedStudentName = undefined;
+          oldBed.allocatedAdmissionNo = undefined;
+          oldBed.allocationDate = undefined;
+          oldBed.status = 'AVAILABLE';
+          oldRoom.occupiedBeds = (oldRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+          oldRoom.status = 'AVAILABLE';
+        }
+      }
+      const prevAlloc = hostelAllocations.find((a) => a.studentId === student.id && a.status === 'ACTIVE');
+      if (prevAlloc) {
+        prevAlloc.status = 'TRANSFERRED';
+        prevAlloc.vacateDate = new Date().toISOString().substring(0, 10);
+      }
+    }
+
+    // Allocate target bed
+    bed.allocatedStudentId = student.id;
+    bed.allocatedStudentName = student.name;
+    bed.allocatedAdmissionNo = student.admissionNumber;
+    bed.allocationDate = new Date().toISOString().substring(0, 10);
+    bed.status = 'OCCUPIED';
+
+    room.occupiedBeds = (room.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+    if (room.occupiedBeds >= (room.capacity || room.capacityBeds)) {
+      room.status = 'FULL';
+    }
+
+    // Update Student record
+    student.hostelRequired = true;
+    student.hostelId = room.hostelId;
+    student.hostelName = room.hostelName || hostel?.name || 'Hostel';
+    student.hostelRoomId = roomId;
+    student.hostelFloor = room.floor;
+    student.hostelBedNumber = bedNumber;
+    student.hostelWarden = hostel?.wardenName || 'Hostel Warden';
+    student.hostelAllocationDate = new Date().toISOString().substring(0, 10);
+    student.hostelStatus = 'ACTIVE';
+    student.hostelMonthlyFee = room.monthlyFee || hostel?.monthlyFee || 0;
+    student.messMonthlyFee = hostel?.messFee || 0;
+
+    // Track allocation in memory
+    const newAllocation: HostelAllocation = {
+      id: `ha-${student.id}-${Date.now()}`,
+      studentId: student.id,
+      studentName: student.name,
+      admissionNumber: student.admissionNumber,
+      hostelId: room.hostelId,
+      hostelName: room.hostelName || hostel?.name || 'Hostel',
+      roomId: room.id,
+      roomNumber: room.roomNumber,
+      floor: room.floor,
+      bedNumber,
+      allocationDate: new Date().toISOString().substring(0, 10),
+      monthlyRent: room.monthlyFee || hostel?.monthlyFee || 0,
+      messFee: hostel?.messFee || 0,
+      status: 'ACTIVE',
+      remarks,
+    };
+    hostelAllocations.push(newAllocation);
+
+    persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+    persistentStorage.saveStudentsToDisk(students);
+    persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+
+    logAudit('Hostel Office', 'HOSTEL_WARDEN', 'HOSTEL_BED_ALLOCATED', 'HostelRoom', `${room.roomNumber}-${bedNumber}`, `Allocated to ${student.name}`);
+    broadcastRealtimeEvent('HOSTEL', 'UPDATE', { roomId, bedNumber, studentId }, {
+      studentId,
+      description: `Allocated Bed ${bedNumber} in Room ${room.roomNumber} to ${student.name}`,
+    });
+    broadcastRealtimeEvent('STUDENT', 'UPDATE', student, {
+      studentId: student.id,
+      classId: student.classId,
+      section: student.section,
+      description: `Hostel bed updated for ${student.name}`,
+    });
+
+    res.json({
+      success: true,
+      message: `Bed ${bedNumber} in Room ${room.roomNumber} allocated to ${student.name}.`,
+      room,
+      student,
+      allocation: newAllocation,
+    });
+  });
+
+  // 10. Vacate Bed
+  app.post('/api/hostels/vacate', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), (req: Request, res: Response) => {
+    const { studentId, remarks } = req.body;
+    if (!studentId) {
+      return res.status(400).json({ error: 'studentId is required.' });
+    }
+
+    const student = students.find((s) => s.id === studentId);
+    if (!student) {
+      return res.status(404).json({ error: 'Student not found.' });
+    }
+
+    let vacatedRoomNumber = '';
+    let vacatedBedNumber = student.hostelBedNumber || '';
+
+    // Free bed in hostelRooms
+    if (student.hostelRoomId) {
+      const room = hostelRooms.find((r) => r.id === student.hostelRoomId);
+      if (room) {
+        vacatedRoomNumber = room.roomNumber;
+        const bed = room.beds?.find((b) => b.allocatedStudentId === student.id || String(b.bedNumber) === String(student.hostelBedNumber));
+        if (bed) {
+          vacatedBedNumber = bed.bedNumber;
+          bed.allocatedStudentId = undefined;
+          bed.allocatedStudentName = undefined;
+          bed.allocatedAdmissionNo = undefined;
+          bed.allocationDate = undefined;
+          bed.status = 'AVAILABLE';
+        }
+        room.occupiedBeds = (room.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+        if (room.status === 'FULL') {
+          room.status = 'AVAILABLE';
+        }
+        persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+      }
+    }
+
+    // Update active allocation history
+    const activeAlloc = hostelAllocations.find((a) => a.studentId === student.id && a.status === 'ACTIVE');
+    if (activeAlloc) {
+      activeAlloc.status = 'VACATED';
+      activeAlloc.vacateDate = new Date().toISOString().substring(0, 10);
+      if (remarks) activeAlloc.remarks = remarks;
+      persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+      if (mongoService.isConnected()) {
+        HostelAllocationModel.updateOne(
+          { id: activeAlloc.id },
+          { $set: { status: 'VACATED', vacateDate: activeAlloc.vacateDate, remarks: activeAlloc.remarks } }
+        ).catch(() => {});
+      }
+    }
+
+    // Update Student record to Day Scholar / Vacated
+    student.hostelRequired = false;
+    student.hostelStatus = 'VACATED';
+    student.hostelRoomId = undefined;
+    student.hostelBedNumber = undefined;
+    persistentStorage.saveStudentsToDisk(students);
+
+    logAudit('Hostel Office', 'HOSTEL_WARDEN', 'HOSTEL_BED_VACATED', 'Student', student.id, `Vacated student ${student.name} from Room ${vacatedRoomNumber} (${vacatedBedNumber})`);
+    broadcastRealtimeEvent('HOSTEL', 'UPDATE', { studentId, vacatedRoomNumber, vacatedBedNumber }, {
+      studentId: student.id,
+      description: `Student ${student.name} vacated hostel bed ${vacatedBedNumber}`,
+    });
+    broadcastRealtimeEvent('STUDENT', 'UPDATE', student, {
+      studentId: student.id,
+      classId: student.classId,
+      section: student.section,
+      description: `Hostel residency vacated for ${student.name}`,
+    });
+
+    res.json({
+      success: true,
+      message: `Student ${student.name} vacated hostel bed successfully. Bed is now available.`,
+      student,
+    });
+  });
+
+  // 11. Change Bed
+  app.post('/api/hostels/change-bed', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), async (req: Request, res: Response) => {
+    const { studentId, targetRoomId, targetBedNumber, remarks } = req.body;
+    if (!studentId || !targetRoomId || !targetBedNumber) {
+      return res.status(400).json({ error: 'studentId, targetRoomId, and targetBedNumber are required.' });
+    }
+
+    const student = students.find((s) => s.id === studentId);
+    if (!student) {
+      return res.status(404).json({ error: 'Student not found.' });
+    }
+
+    const targetRoom = hostelRooms.find((r) => r.id === targetRoomId);
+    if (!targetRoom) {
+      return res.status(404).json({ error: 'Target room not found.' });
+    }
+
+    const targetBed = targetRoom.beds?.find((b) => String(b.bedNumber) === String(targetBedNumber));
+    if (!targetBed) {
+      return res.status(404).json({ error: `Bed ${targetBedNumber} not found in Room ${targetRoom.roomNumber}.` });
+    }
+
+    if (targetBed.allocatedStudentId && targetBed.allocatedStudentId !== studentId) {
+      return res.status(409).json({
+        error: 'BED_ALREADY_OCCUPIED',
+        message: `Bed ${targetBedNumber} in Room ${targetRoom.roomNumber} is already occupied by ${targetBed.allocatedStudentName}.`,
       });
     }
 
-    res.json({ success: true, room });
+    // Vacate current bed if any
+    if (student.hostelRoomId) {
+      const oldRoom = hostelRooms.find((r) => r.id === student.hostelRoomId);
+      if (oldRoom) {
+        const oldBed = oldRoom.beds?.find((b) => b.allocatedStudentId === student.id || String(b.bedNumber) === String(student.hostelBedNumber));
+        if (oldBed) {
+          oldBed.allocatedStudentId = undefined;
+          oldBed.allocatedStudentName = undefined;
+          oldBed.allocatedAdmissionNo = undefined;
+          oldBed.allocationDate = undefined;
+          oldBed.status = 'AVAILABLE';
+        }
+        oldRoom.occupiedBeds = (oldRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+        if (oldRoom.status === 'FULL') oldRoom.status = 'AVAILABLE';
+      }
+    }
+
+    // Mark previous allocation as TRANSFERRED
+    const prevAlloc = hostelAllocations.find((a) => a.studentId === student.id && a.status === 'ACTIVE');
+    if (prevAlloc) {
+      prevAlloc.status = 'TRANSFERRED';
+      prevAlloc.vacateDate = new Date().toISOString().substring(0, 10);
+      if (mongoService.isConnected()) {
+        HostelAllocationModel.updateOne({ id: prevAlloc.id }, { $set: { status: 'TRANSFERRED', vacateDate: prevAlloc.vacateDate } }).catch(() => {});
+      }
+    }
+
+    // Allocate target bed
+    targetBed.allocatedStudentId = student.id;
+    targetBed.allocatedStudentName = student.name;
+    targetBed.allocatedAdmissionNo = student.admissionNumber;
+    targetBed.allocationDate = new Date().toISOString().substring(0, 10);
+    targetBed.status = 'OCCUPIED';
+
+    targetRoom.occupiedBeds = (targetRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+    if (targetRoom.occupiedBeds >= (targetRoom.capacity || targetRoom.capacityBeds)) {
+      targetRoom.status = 'FULL';
+    }
+
+    const hostel = hostels.find((h) => h.id === targetRoom.hostelId);
+
+    // Update Student
+    student.hostelRequired = true;
+    student.hostelId = targetRoom.hostelId;
+    student.hostelName = targetRoom.hostelName;
+    student.hostelRoomId = targetRoom.id;
+    student.hostelFloor = targetRoom.floor;
+    student.hostelBedNumber = targetBedNumber;
+    student.hostelWarden = hostel?.wardenName;
+    student.hostelAllocationDate = new Date().toISOString().substring(0, 10);
+    student.hostelStatus = 'ACTIVE';
+    student.hostelMonthlyFee = targetRoom.monthlyFee || hostel?.monthlyFee || 0;
+    student.messMonthlyFee = hostel?.messFee || 0;
+
+    const newAlloc: HostelAllocation = {
+      id: `ha-${student.id}-${Date.now()}`,
+      studentId: student.id,
+      studentName: student.name,
+      admissionNumber: student.admissionNumber,
+      hostelId: targetRoom.hostelId,
+      hostelName: targetRoom.hostelName,
+      roomId: targetRoom.id,
+      roomNumber: targetRoom.roomNumber,
+      floor: targetRoom.floor,
+      bedNumber: targetBedNumber,
+      allocationDate: new Date().toISOString().substring(0, 10),
+      monthlyRent: targetRoom.monthlyFee || hostel?.monthlyFee || 0,
+      messFee: hostel?.messFee || 0,
+      status: 'ACTIVE',
+      remarks: remarks || 'Bed transferred',
+    };
+    hostelAllocations.push(newAlloc);
+
+    persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+    persistentStorage.saveStudentsToDisk(students);
+    persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+
+    logAudit('Hostel Office', 'HOSTEL_WARDEN', 'HOSTEL_BED_CHANGED', 'Student', student.id, `Transferred ${student.name} to Room ${targetRoom.roomNumber} (${targetBedNumber})`);
+    broadcastRealtimeEvent('HOSTEL', 'UPDATE', { studentId, targetRoomId, targetBedNumber }, {
+      studentId: student.id,
+      description: `Student ${student.name} changed bed to Room ${targetRoom.roomNumber} (${targetBedNumber})`,
+    });
+    broadcastRealtimeEvent('STUDENT', 'UPDATE', student, {
+      studentId: student.id,
+      classId: student.classId,
+      section: student.section,
+      description: `Hostel bed transferred for ${student.name}`,
+    });
+
+    res.json({
+      success: true,
+      message: `Bed changed successfully for ${student.name}.`,
+      room: targetRoom,
+      student,
+      allocation: newAlloc,
+    });
   });
 
   // Transport Management

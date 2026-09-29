@@ -334,11 +334,15 @@ export interface Student {
   previousSession?: string;
   academicSession: string;
   status: StudentStatus;
+  hostelRequired?: boolean;
+  hostelId?: string;
   hostelRoomId?: string;
+  hostelFloor?: number;
   hostelBedNumber?: string;
   hostelName?: string;
   hostelWarden?: string;
-  hostelRequired?: boolean;
+  hostelAllocationDate?: string;
+  hostelStatus?: 'ACTIVE' | 'VACATED';
   hostelMonthlyFee?: number;
   messMonthlyFee?: number;
   transportRouteId?: string;
@@ -908,7 +912,23 @@ export interface Hostel {
   type: 'BOYS' | 'GIRLS';
   wardenName: string;
   wardenPhone: string;
+  emergencyPhone?: string;
+  floors?: number[];
   totalRooms: number;
+  capacity?: number;
+  monthlyFee?: number;
+  messFee?: number;
+  status?: 'ACTIVE' | 'INACTIVE';
+  address?: string;
+}
+
+export interface HostelBed {
+  bedNumber: string;
+  allocatedStudentId?: string;
+  allocatedStudentName?: string;
+  allocatedAdmissionNo?: string;
+  allocationDate?: string;
+  status?: 'AVAILABLE' | 'OCCUPIED' | 'MAINTENANCE' | 'INACTIVE';
 }
 
 export interface HostelRoom {
@@ -922,12 +942,28 @@ export interface HostelRoom {
   occupiedBeds?: number;
   roomType?: string;
   monthlyFee?: number;
-  beds: {
-    bedNumber: string;
-    allocatedStudentId?: string;
-    allocatedStudentName?: string;
-    allocatedAdmissionNo?: string;
-  }[];
+  status?: 'AVAILABLE' | 'FULL' | 'MAINTENANCE' | 'INACTIVE';
+  amenities?: string[];
+  beds: HostelBed[];
+}
+
+export interface HostelAllocation {
+  id: string;
+  studentId: string;
+  studentName: string;
+  admissionNumber: string;
+  hostelId: string;
+  hostelName: string;
+  roomId: string;
+  roomNumber: string;
+  floor: number;
+  bedNumber: string;
+  allocationDate: string;
+  vacateDate?: string;
+  monthlyRent?: number;
+  messFee?: number;
+  status: 'ACTIVE' | 'VACATED' | 'TRANSFERRED';
+  remarks?: string;
 }
 
 export interface TransportVehicle {

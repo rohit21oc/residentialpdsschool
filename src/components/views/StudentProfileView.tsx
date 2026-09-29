@@ -2,6 +2,10 @@ import React, { useState, useMemo, useEffect } from 'react';
 import {
   ArrowLeft,
   Building2,
+  Bed,
+  DoorOpen,
+  ArrowRightLeft,
+  LogOut,
   Bus,
   Calendar,
   Camera,
@@ -125,6 +129,28 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   const [portalMsg, setPortalMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isResettingStudentPass, setIsResettingStudentPass] = useState(false);
   const [isResettingParentPass, setIsResettingParentPass] = useState(false);
+
+  // Current user & hostel authorization
+  const currentUser = api.getCurrentUser();
+  const canManageHostel = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN'].includes(currentUser?.role || '');
+
+  // Hostel modal states
+  const [isHostelDetailsOpen, setIsHostelDetailsOpen] = useState(false);
+  const [isChangeBedModalOpen, setIsChangeBedModalOpen] = useState(false);
+  const [isVacateBedModalOpen, setIsVacateBedModalOpen] = useState(false);
+  const [isAllocateBedModalOpen, setIsAllocateBedModalOpen] = useState(false);
+  const [hostelActionMsg, setHostelActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [hostelActionLoading, setHostelActionLoading] = useState(false);
+
+  // Form fields for hostel actions
+  const [vacateRemarks, setVacateRemarks] = useState('Relocation / session completed');
+  const [changeTargetRoomId, setChangeTargetRoomId] = useState('');
+  const [changeTargetBedNumber, setChangeTargetBedNumber] = useState('');
+  const [changeRemarks, setChangeRemarks] = useState('');
+  const [allocTargetHostelId, setAllocTargetHostelId] = useState('');
+  const [allocTargetRoomId, setAllocTargetRoomId] = useState('');
+  const [allocTargetBedNumber, setAllocTargetBedNumber] = useState('');
+  const [allocRemarks, setAllocRemarks] = useState('Student opted in for hostel residency');
 
   // Associated Data
   const attendanceSummary = api.getStudentAttendanceSummary(student.id);
@@ -1623,42 +1649,170 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               </div>
 
               {/* Hostel Card */}
-              <div className="p-5 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                  <span className="font-bold text-slate-900 flex items-center gap-2 text-sm">
-                    <Building2 className="w-4 h-4 text-indigo-600" />
-                    Campus Hostel Residency
-                  </span>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${student.hostelRequired ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-700'}`}>
-                    {student.hostelRequired ? 'Hostel Resident' : 'Day Scholar'}
-                  </span>
-                </div>
+              {(() => {
+                const currentHostelRooms = api.getHostelRooms();
+                const currentHostels = api.getHostels();
+                const currentRoom = currentHostelRooms.find((r) => r.id === student.hostelRoomId);
+                const currentHostel = currentHostels.find(
+                  (h) => h.id === student.hostelId || h.name === student.hostelName || h.id === currentRoom?.hostelId
+                );
+                const currentAlloc = api.getHostelAllocations().find(
+                  (a) => a.studentId === student.id && a.status === 'ACTIVE'
+                );
 
-                {student.hostelRequired ? (
-                  <div className="space-y-2">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Hostel Wing:</span>
-                      <strong className="text-slate-900">{student.hostelName || 'Vivekananda Boys Hostel'}</strong>
+                return (
+                  <div className="p-5 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                      <span className="font-bold text-slate-900 flex items-center gap-2 text-sm">
+                        <Building2 className="w-4 h-4 text-indigo-600" />
+                        Campus Hostel Residency
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          student.hostelRequired ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {student.hostelRequired ? 'Hostel Resident' : 'Day Scholar'}
+                      </span>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Room Allocation:</span>
-                      <strong className="text-slate-900">Room {student.hostelRoomId || 'HR-101'}</strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Bed Number:</span>
-                      <strong className="text-slate-900 font-mono">{student.hostelBedNumber || 'Bed-1'}</strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Chief Warden:</span>
-                      <strong className="text-slate-900">{student.hostelWarden || 'Shri Manoj Tiwary'}</strong>
-                    </div>
+
+                    {hostelActionMsg && (
+                      <div
+                        className={`p-2.5 rounded-lg text-xs flex items-center gap-2 ${
+                          hostelActionMsg.type === 'success'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : 'bg-red-50 text-red-800 border border-red-200'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{hostelActionMsg.text}</span>
+                      </div>
+                    )}
+
+                    {student.hostelRequired ? (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                          <div className="flex justify-between p-2 rounded-lg bg-white border border-slate-200">
+                            <span className="text-slate-500 font-medium">Hostel Wing:</span>
+                            <strong className="text-slate-900">{student.hostelName || currentHostel?.name || '—'}</strong>
+                          </div>
+                          <div className="flex justify-between p-2 rounded-lg bg-white border border-slate-200">
+                            <span className="text-slate-500 font-medium">Floor & Room:</span>
+                            <strong className="text-slate-900">
+                              Floor {student.hostelFloor || currentRoom?.floor || '—'} • Room {currentRoom?.roomNumber || student.hostelRoomId || '—'}
+                            </strong>
+                          </div>
+                          <div className="flex justify-between p-2 rounded-lg bg-white border border-slate-200">
+                            <span className="text-slate-500 font-medium">Bed Identifier:</span>
+                            <strong className="text-indigo-900 font-mono font-bold">{student.hostelBedNumber || '—'}</strong>
+                          </div>
+                          <div className="flex justify-between p-2 rounded-lg bg-white border border-slate-200">
+                            <span className="text-slate-500 font-medium">Hostel Status:</span>
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                              {student.hostelStatus || 'ACTIVE'}
+                            </span>
+                          </div>
+                          <div className="flex justify-between p-2 rounded-lg bg-white border border-slate-200">
+                            <span className="text-slate-500 font-medium">Allocation Date:</span>
+                            <strong className="text-slate-900">
+                              {student.hostelAllocationDate || currentAlloc?.allocationDate || student.admissionDate || '—'}
+                            </strong>
+                          </div>
+                          <div className="flex justify-between p-2 rounded-lg bg-white border border-slate-200">
+                            <span className="text-slate-500 font-medium">Chief Warden:</span>
+                            <strong className="text-slate-900">
+                              {student.hostelWarden || currentHostel?.wardenName || '—'}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between p-2.5 rounded-lg bg-indigo-50 border border-indigo-100 text-xs">
+                          <span className="text-indigo-900 font-medium">Monthly Boarding Charges:</span>
+                          <strong className="text-indigo-950 font-bold font-mono">
+                            ₹{((student.hostelMonthlyFee || currentRoom?.monthlyFee || 0) + (student.messMonthlyFee || currentHostel?.messFee || 0)).toLocaleString('en-IN')}/mo
+                            <span className="text-[10px] font-normal text-slate-500 ml-1">
+                              (Room Rent: ₹{student.hostelMonthlyFee || currentRoom?.monthlyFee || 0} + Mess: ₹{student.messMonthlyFee || currentHostel?.messFee || 0})
+                            </span>
+                          </strong>
+                        </div>
+
+                        {canManageHostel && (
+                          <div className="pt-2 border-t border-slate-200 flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setIsHostelDetailsOpen(true)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-slate-500" />
+                              <span>View</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHostelActionMsg(null);
+                                setChangeRemarks('');
+                                const availRooms = currentHostelRooms.filter(
+                                  (r) => r.beds?.some((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE')
+                                );
+                                setChangeTargetRoomId(availRooms[0]?.id || '');
+                                const firstBed = availRooms[0]?.beds?.find((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE');
+                                setChangeTargetBedNumber(firstBed?.bedNumber || '');
+                                setIsChangeBedModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-800 text-xs font-semibold shadow-2xs cursor-pointer"
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5 text-blue-600" />
+                              <span>Change Bed</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHostelActionMsg(null);
+                                setVacateRemarks('Relocation / session completed');
+                                setIsVacateBedModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 hover:bg-red-100 text-red-800 text-xs font-semibold shadow-2xs cursor-pointer"
+                            >
+                              <LogOut className="w-3.5 h-3.5 text-red-600" />
+                              <span>Vacate Bed</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <p className="text-slate-500 italic py-2 text-xs">
+                          Student resides at home with parents in Sheohar area (Day Scholar).
+                        </p>
+                        {canManageHostel && (
+                          <div className="pt-2 border-t border-slate-200">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHostelActionMsg(null);
+                                setAllocRemarks('Hostel accommodation opted by student');
+                                const activeH = currentHostels.filter((h) => h.status !== 'INACTIVE');
+                                setAllocTargetHostelId(activeH[0]?.id || '');
+                                const hRooms = currentHostelRooms.filter(
+                                  (r) => r.hostelId === activeH[0]?.id && r.beds?.some((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE')
+                                );
+                                setAllocTargetRoomId(hRooms[0]?.id || '');
+                                const firstB = hRooms[0]?.beds?.find((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE');
+                                setAllocTargetBedNumber(firstB?.bedNumber || '');
+                                setIsAllocateBedModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+                            >
+                              <Bed className="w-3.5 h-3.5" />
+                              <span>Allocate Hostel Bed</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <p className="text-slate-500 italic py-2">
-                    Student resides at home with parents in Sheohar.
-                  </p>
-                )}
-              </div>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -2143,6 +2297,463 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         onClose={() => setIsAdmissionLetterOpen(false)}
         settings={settings}
       />
+
+      {/* 1. Hostel Residency Full Details Modal */}
+      {isHostelDetailsOpen && (() => {
+        const hRooms = api.getHostelRooms();
+        const hList = api.getHostels();
+        const currentRoom = hRooms.find((r) => r.id === student.hostelRoomId);
+        const currentHostel = hList.find((h) => h.id === student.hostelId || h.name === student.hostelName || h.id === currentRoom?.hostelId);
+        const currentAlloc = api.getHostelAllocations().find((a) => a.studentId === student.id && a.status === 'ACTIVE');
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+            <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg p-6 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <Building2 className="w-5 h-5 text-indigo-600" />
+                  <h3 className="font-bold text-base text-slate-900">Hostel Residency Dossier</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsHostelDetailsOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 font-bold p-1 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div className="p-3 bg-indigo-50/60 rounded-xl border border-indigo-100 flex items-center justify-between">
+                  <div>
+                    <h4 className="font-bold text-slate-900 text-sm">{student.name}</h4>
+                    <p className="text-[11px] text-slate-500 font-mono">Adm No: {student.admissionNumber} • Roll: {student.rollNumber}</p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                    {student.hostelStatus || 'ACTIVE'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50">
+                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Hostel Block</span>
+                    <strong className="text-slate-900">{student.hostelName || currentHostel?.name || '—'}</strong>
+                    <span className="text-[10px] text-slate-500 block">Type: {currentHostel?.type || 'BOYS'}</span>
+                  </div>
+                  <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50">
+                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Floor & Room</span>
+                    <strong className="text-slate-900">Floor {student.hostelFloor || currentRoom?.floor || '1'} • Room {currentRoom?.roomNumber || student.hostelRoomId}</strong>
+                    <span className="text-[10px] text-slate-500 block">Type: {currentRoom?.roomType || 'Standard'}</span>
+                  </div>
+                  <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50">
+                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Bed Identifier</span>
+                    <strong className="text-indigo-900 font-mono text-sm font-bold">{student.hostelBedNumber || 'Bed A'}</strong>
+                  </div>
+                  <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50">
+                    <span className="text-slate-400 block text-[10px] uppercase font-bold">Allocation Date</span>
+                    <strong className="text-slate-900 font-mono">{student.hostelAllocationDate || currentAlloc?.allocationDate || student.admissionDate}</strong>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-lg border border-slate-200 bg-slate-50 space-y-1.5">
+                  <span className="text-slate-400 block text-[10px] uppercase font-bold">Warden Administration</span>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Chief Warden:</span>
+                    <strong className="text-slate-900">{student.hostelWarden || currentHostel?.wardenName || 'Shri Manoj Tiwary'}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Phone:</span>
+                    <strong className="text-slate-900 font-mono">{currentHostel?.wardenPhone || '—'}</strong>
+                  </div>
+                  {currentHostel?.emergencyPhone && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Emergency Contact:</span>
+                      <strong className="text-red-700 font-mono font-bold">{currentHostel.emergencyPhone}</strong>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3 rounded-lg border border-indigo-100 bg-indigo-50/50 space-y-1">
+                  <span className="text-indigo-900 block text-[10px] uppercase font-bold">Fee Profile</span>
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Monthly Room Rent:</span>
+                    <strong className="text-slate-900 font-mono">₹{student.hostelMonthlyFee || currentRoom?.monthlyFee || 0}/mo</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Monthly Mess & Dining:</span>
+                    <strong className="text-slate-900 font-mono">₹{student.messMonthlyFee || currentHostel?.messFee || 0}/mo</strong>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsHostelDetailsOpen(false)}
+                  className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-semibold text-xs cursor-pointer shadow-xs"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 2. Change Bed Modal */}
+      {isChangeBedModalOpen && (() => {
+        const allRooms = api.getHostelRooms();
+        const availableRooms = allRooms.filter(
+          (r) => r.status !== 'INACTIVE' && r.status !== 'MAINTENANCE' && r.beds?.some((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE')
+        );
+        const selectedRoom = availableRooms.find((r) => r.id === changeTargetRoomId) || availableRooms[0];
+        const availableBeds = selectedRoom?.beds?.filter(
+          (b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE'
+        ) || [];
+
+        const handleSubmitChange = async (e: React.FormEvent) => {
+          e.preventDefault();
+          if (!selectedRoom || !changeTargetBedNumber) return;
+          setHostelActionLoading(true);
+          const res = await api.changeHostelBed(student.id, selectedRoom.id, changeTargetBedNumber, changeRemarks);
+          setHostelActionLoading(false);
+          if (!res.success) {
+            setHostelActionMsg({ type: 'error', text: res.error || 'Failed to change bed.' });
+          } else {
+            if (res.student) onUpdate(res.student);
+            setIsChangeBedModalOpen(false);
+            setHostelActionMsg({
+              type: 'success',
+              text: `Bed changed successfully to Room ${res.room?.roomNumber} (${changeTargetBedNumber}).`,
+            });
+          }
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+            <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <ArrowRightLeft className="w-5 h-5 text-blue-600" />
+                  <h3 className="font-bold text-base text-slate-900">Change Student Bed</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsChangeBedModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 font-bold p-1 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs">
+                <span className="text-slate-500">Current Bed:</span>{' '}
+                <strong className="text-slate-900">{student.hostelName} • Room {student.hostelRoomId} • {student.hostelBedNumber}</strong>
+              </div>
+
+              {availableRooms.length === 0 ? (
+                <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>No other rooms with available beds found in active hostels.</span>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitChange} className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Target Room (Available Slots)</label>
+                    <select
+                      value={selectedRoom?.id || ''}
+                      onChange={(e) => {
+                        setChangeTargetRoomId(e.target.value);
+                        const r = availableRooms.find((rm) => rm.id === e.target.value);
+                        const fb = r?.beds?.find((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE');
+                        setChangeTargetBedNumber(fb?.bedNumber || '');
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium"
+                    >
+                      {availableRooms.map((r) => {
+                        const freeSlots = r.beds?.filter((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE').length || 0;
+                        return (
+                          <option key={r.id} value={r.id}>
+                            {r.hostelName} • Room {r.roomNumber} (Floor {r.floor} • {freeSlots} free beds)
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Target Bed Identifier</label>
+                    <select
+                      value={changeTargetBedNumber || (availableBeds[0]?.bedNumber || '')}
+                      onChange={(e) => setChangeTargetBedNumber(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono font-medium"
+                    >
+                      {availableBeds.map((b) => (
+                        <option key={b.bedNumber} value={b.bedNumber}>
+                          {b.bedNumber} (Available)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Transfer Reason / Remarks</label>
+                    <input
+                      type="text"
+                      value={changeRemarks}
+                      onChange={(e) => setChangeRemarks(e.target.value)}
+                      placeholder="e.g. Requested lower floor / medical comfort"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setIsChangeBedModalOpen(false)}
+                      className="px-4 py-2 border border-slate-300 rounded-lg font-semibold text-slate-700 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={hostelActionLoading}
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      {hostelActionLoading ? 'Transferring...' : 'Confirm Bed Change'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 3. Vacate Bed Modal */}
+      {isVacateBedModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <LogOut className="w-5 h-5 text-red-600" />
+                <h3 className="font-bold text-base text-slate-900">Vacate Hostel Bed</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsVacateBedModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 font-bold p-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800 space-y-1">
+              <p className="font-bold">Vacate Student from Campus Hostel Residency?</p>
+              <p>
+                Student <strong>{student.name}</strong> will be transitioned to <strong>Day Scholar</strong>.
+                Bed <strong>{student.hostelBedNumber}</strong> in <strong>{student.hostelName} (Room {student.hostelRoomId})</strong> will immediately become available for other students.
+              </p>
+            </div>
+
+            <div className="text-xs space-y-1">
+              <label className="block font-semibold text-slate-700">Vacation Reason / Remarks</label>
+              <input
+                type="text"
+                value={vacateRemarks}
+                onChange={(e) => setVacateRemarks(e.target.value)}
+                placeholder="e.g. Relocated to parental home in Sheohar"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 text-xs">
+              <button
+                type="button"
+                onClick={() => setIsVacateBedModalOpen(false)}
+                className="px-4 py-2 border border-slate-300 rounded-lg font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={hostelActionLoading}
+                onClick={async () => {
+                  setHostelActionLoading(true);
+                  const res = await api.vacateHostelBed(student.id, vacateRemarks);
+                  setHostelActionLoading(false);
+                  if (!res.success) {
+                    setHostelActionMsg({ type: 'error', text: res.error || 'Failed to vacate bed.' });
+                  } else {
+                    if (res.student) onUpdate(res.student);
+                    setIsVacateBedModalOpen(false);
+                    setHostelActionMsg({ type: 'success', text: `Student vacated hostel bed successfully. Bed is now available.` });
+                  }
+                }}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg font-bold shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {hostelActionLoading ? 'Vacating...' : 'Confirm Vacate'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4. Allocate Bed to Day Scholar Modal */}
+      {isAllocateBedModalOpen && (() => {
+        const activeHostels = api.getHostels().filter((h) => h.status !== 'INACTIVE');
+        const activeRooms = api.getHostelRooms().filter((r) => r.status !== 'INACTIVE' && r.status !== 'MAINTENANCE');
+        const currentHId = allocTargetHostelId || activeHostels[0]?.id;
+        const hRooms = activeRooms.filter(
+          (r) => r.hostelId === currentHId && r.beds?.some((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE')
+        );
+        const selectedRoom = hRooms.find((r) => r.id === allocTargetRoomId) || hRooms[0];
+        const availableBeds = selectedRoom?.beds?.filter(
+          (b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE'
+        ) || [];
+
+        const handleSubmitAllocate = async (e: React.FormEvent) => {
+          e.preventDefault();
+          if (!selectedRoom || !allocTargetBedNumber) return;
+          setHostelActionLoading(true);
+          const res = await api.allocateHostelBed(selectedRoom.id, allocTargetBedNumber, student.id, allocRemarks);
+          setHostelActionLoading(false);
+          if (!res.success) {
+            setHostelActionMsg({ type: 'error', text: res.error || 'Failed to allocate bed.' });
+          } else {
+            if (res.student) onUpdate(res.student);
+            setIsAllocateBedModalOpen(false);
+            setHostelActionMsg({
+              type: 'success',
+              text: `Allocated Bed ${allocTargetBedNumber} in Room ${res.room?.roomNumber} to ${student.name}.`,
+            });
+          }
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+            <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <Bed className="w-5 h-5 text-indigo-600" />
+                  <h3 className="font-bold text-base text-slate-900">Allocate Hostel Bed</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAllocateBedModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 font-bold p-1 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              {activeHostels.length === 0 ? (
+                <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-xs">
+                  No active hostels configured. Please configure hostels first.
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitAllocate} className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Select Hostel Block</label>
+                    <select
+                      value={currentHId}
+                      onChange={(e) => {
+                        setAllocTargetHostelId(e.target.value);
+                        const nextRooms = activeRooms.filter(
+                          (r) => r.hostelId === e.target.value && r.beds?.some((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE')
+                        );
+                        setAllocTargetRoomId(nextRooms[0]?.id || '');
+                        const fb = nextRooms[0]?.beds?.find((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE');
+                        setAllocTargetBedNumber(fb?.bedNumber || '');
+                      }}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium"
+                    >
+                      {activeHostels.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.name} ({h.type === 'BOYS' ? 'Boys' : 'Girls'} Wing)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {hRooms.length === 0 ? (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-[11px]">
+                      No rooms with available beds in this hostel. Please select another hostel.
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Available Room</label>
+                        <select
+                          value={selectedRoom?.id || ''}
+                          onChange={(e) => {
+                            setAllocTargetRoomId(e.target.value);
+                            const rm = hRooms.find((r) => r.id === e.target.value);
+                            const fb = rm?.beds?.find((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE');
+                            setAllocTargetBedNumber(fb?.bedNumber || '');
+                          }}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium"
+                        >
+                          {hRooms.map((r) => {
+                            const freeSlots = r.beds?.filter((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE').length || 0;
+                            return (
+                              <option key={r.id} value={r.id}>
+                                Room {r.roomNumber} (Floor {r.floor} • {r.roomType || 'Standard'} • {freeSlots} free)
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Available Bed Identifier</label>
+                        <select
+                          value={allocTargetBedNumber || (availableBeds[0]?.bedNumber || '')}
+                          onChange={(e) => setAllocTargetBedNumber(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-mono font-medium"
+                        >
+                          {availableBeds.map((b) => (
+                            <option key={b.bedNumber} value={b.bedNumber}>
+                              {b.bedNumber} (Available)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Remarks</label>
+                        <input
+                          type="text"
+                          value={allocRemarks}
+                          onChange={(e) => setAllocRemarks(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
+                        />
+                      </div>
+
+                      <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setIsAllocateBedModalOpen(false)}
+                          className="px-4 py-2 border border-slate-300 rounded-lg font-semibold text-slate-700 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={hostelActionLoading}
+                          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                        >
+                          {hostelActionLoading ? 'Allocating...' : 'Allocate Bed'}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </form>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

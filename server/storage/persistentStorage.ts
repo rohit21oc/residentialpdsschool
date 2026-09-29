@@ -22,6 +22,7 @@ import {
   Homework,
   Hostel,
   HostelRoom,
+  HostelAllocation,
   TransportVehicle,
   TransportRoute,
   AuditLog,
@@ -55,6 +56,7 @@ import {
   TransportSlabModel,
   HostelModel,
   HostelRoomModel,
+  HostelAllocationModel,
   ExamModel,
   ExamMarkModel,
   HomeworkModel,
@@ -947,6 +949,43 @@ class PersistentStorageManager {
   public saveHostelRoomsToDisk(list: HostelRoom[]): void {
     this.saveHostelRooms(list).catch((err) => {
       console.error('[PersistentStorage] Error saving hostel rooms to MongoDB:', err);
+    });
+  }
+
+  public async deleteHostel(id: string): Promise<void> {
+    await HostelModel.deleteOne({ id });
+    await HostelRoomModel.deleteMany({ hostelId: id });
+  }
+
+  public async deleteHostelRoom(id: string): Promise<void> {
+    await HostelRoomModel.deleteOne({ id });
+  }
+
+  // --- Hostel Allocations ---
+
+  public async loadHostelAllocations(): Promise<HostelAllocation[]> {
+    const docs = await HostelAllocationModel.find().lean();
+    return docs.map((d) => this.cleanDoc<HostelAllocation>(d));
+  }
+
+  public async saveHostelAllocations(list: HostelAllocation[]): Promise<void> {
+    if (!Array.isArray(list) || list.length === 0) return;
+    const ops = list.map((a) => {
+      const { _id, ...clean } = a as any;
+      return {
+        updateOne: {
+          filter: { id: clean.id },
+          update: { $set: clean },
+          upsert: true,
+        },
+      };
+    });
+    await HostelAllocationModel.bulkWrite(ops, { ordered: false });
+  }
+
+  public saveHostelAllocationsToDisk(list: HostelAllocation[]): void {
+    this.saveHostelAllocations(list).catch((err) => {
+      console.error('[PersistentStorage] Error saving hostel allocations to MongoDB:', err);
     });
   }
 

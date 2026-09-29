@@ -98,10 +98,14 @@ const StudentSchema = new Schema(
     previousSession: { type: String },
     // Hostel
     hostelRequired: { type: Boolean, default: false },
+    hostelId: { type: String, ref: 'Hostel' },
     hostelRoomId: { type: String, ref: 'HostelRoom' },
+    hostelFloor: { type: Number },
     hostelBedNumber: { type: String },
     hostelName: { type: String },
     hostelWarden: { type: String },
+    hostelAllocationDate: { type: String },
+    hostelStatus: { type: String, enum: ['ACTIVE', 'VACATED'], default: 'ACTIVE' },
     hostelMonthlyFee: { type: Number },
     messMonthlyFee: { type: Number },
     // Transport

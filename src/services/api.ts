@@ -67,6 +67,8 @@ import {
   Homework,
   Hostel,
   HostelRoom,
+  HostelBed,
+  HostelAllocation,
   Notice,
   SchoolSettings,
   StaffAttendanceRecord,
@@ -124,6 +126,7 @@ class SchoolApiService {
     studyMaterials: StudyMaterial[];
     hostels: Hostel[];
     hostelRooms: HostelRoom[];
+    hostelAllocations: HostelAllocation[];
     vehicles: TransportVehicle[];
     routes: TransportRoute[];
     notices: Notice[];
@@ -947,6 +950,7 @@ class SchoolApiService {
         const data = await res.json();
         if (Array.isArray(data.hostels)) this.cache.hostels = data.hostels;
         if (Array.isArray(data.rooms)) this.cache.hostelRooms = data.rooms;
+        if (Array.isArray(data.allocations)) this.cache.hostelAllocations = data.allocations;
         this.persist();
       }
     } catch (err) {
@@ -1295,6 +1299,7 @@ class SchoolApiService {
       studyMaterials: [] as StudyMaterial[],
       hostels: [] as Hostel[],
       hostelRooms: [] as HostelRoom[],
+      hostelAllocations: [] as HostelAllocation[],
       vehicles: [] as TransportVehicle[],
       routes: [] as TransportRoute[],
       notices: [] as Notice[],
@@ -6250,7 +6255,7 @@ class SchoolApiService {
     return true;
   }
 
-  // Hostel
+  // Hostel Management
   getHostels(): Hostel[] {
     return this.cache.hostels;
   }
@@ -6259,11 +6264,153 @@ class SchoolApiService {
     return this.cache.hostelRooms;
   }
 
-  getHostelsData() {
-    return { hostels: this.cache.hostels, rooms: this.cache.hostelRooms };
+  getHostelAllocations(): HostelAllocation[] {
+    return this.cache.hostelAllocations || [];
   }
 
-  allocateHostelBed(roomIdOrStudentId: string, bedNumberOrRoomId: string, studentIdOrBedNumber?: string): { success: boolean; error?: string } {
+  getHostelsData() {
+    return {
+      hostels: this.cache.hostels,
+      rooms: this.cache.hostelRooms,
+      allocations: this.cache.hostelAllocations || [],
+    };
+  }
+
+  async createHostel(data: Partial<Hostel>): Promise<Hostel> {
+    const res = await fetch(getApiUrl('/api/hostels'), {
+      method: 'POST',
+      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Failed to create hostel' }));
+      throw new Error(err.error || err.message || 'Failed to create hostel');
+    }
+    const created: Hostel = await res.json();
+    this.cache.hostels.push(created);
+    this.persist();
+    return created;
+  }
+
+  async updateHostel(id: string, data: Partial<Hostel>): Promise<Hostel> {
+    const res = await fetch(getApiUrl(`/api/hostels/${id}`), {
+      method: 'PUT',
+      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Failed to update hostel' }));
+      throw new Error(err.error || err.message || 'Failed to update hostel');
+    }
+    const updated: Hostel = await res.json();
+    const idx = this.cache.hostels.findIndex((h) => h.id === id);
+    if (idx !== -1) {
+      this.cache.hostels[idx] = updated;
+    }
+    this.persist();
+    return updated;
+  }
+
+  async deleteHostel(id: string): Promise<boolean> {
+    const res = await fetch(getApiUrl(`/api/hostels/${id}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Failed to delete hostel' }));
+      throw new Error(err.error || err.message || 'Failed to delete hostel');
+    }
+    this.cache.hostels = this.cache.hostels.filter((h) => h.id !== id);
+    this.cache.hostelRooms = this.cache.hostelRooms.filter((r) => r.hostelId !== id);
+    this.persist();
+    return true;
+  }
+
+  async addHostelFloor(hostelId: string, floor: number): Promise<Hostel> {
+    const res = await fetch(getApiUrl(`/api/hostels/${hostelId}/floors`), {
+      method: 'POST',
+      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ floor }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Failed to add floor' }));
+      throw new Error(err.error || err.message || 'Failed to add floor');
+    }
+    const updated: Hostel = await res.json();
+    const idx = this.cache.hostels.findIndex((h) => h.id === hostelId);
+    if (idx !== -1) {
+      this.cache.hostels[idx] = updated;
+    }
+    this.persist();
+    return updated;
+  }
+
+  async createHostelRoom(data: any): Promise<HostelRoom> {
+    const res = await fetch(getApiUrl('/api/hostels/rooms'), {
+      method: 'POST',
+      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Failed to create room' }));
+      throw new Error(err.error || err.message || 'Failed to create room');
+    }
+    const created: HostelRoom = await res.json();
+    this.cache.hostelRooms.push(created);
+    const hostel = this.cache.hostels.find((h) => h.id === created.hostelId);
+    if (hostel) {
+      hostel.totalRooms = this.cache.hostelRooms.filter((r) => r.hostelId === hostel.id).length;
+    }
+    this.persist();
+    return created;
+  }
+
+  async updateHostelRoom(id: string, data: any): Promise<HostelRoom> {
+    const res = await fetch(getApiUrl(`/api/hostels/rooms/${id}`), {
+      method: 'PUT',
+      headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Failed to update room' }));
+      throw new Error(err.error || err.message || 'Failed to update room');
+    }
+    const updated: HostelRoom = await res.json();
+    const idx = this.cache.hostelRooms.findIndex((r) => r.id === id);
+    if (idx !== -1) {
+      this.cache.hostelRooms[idx] = updated;
+    }
+    this.persist();
+    return updated;
+  }
+
+  async deleteHostelRoom(id: string): Promise<boolean> {
+    const res = await fetch(getApiUrl(`/api/hostels/rooms/${id}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Failed to delete room' }));
+      throw new Error(err.error || err.message || 'Failed to delete room');
+    }
+    const targetRoom = this.cache.hostelRooms.find((r) => r.id === id);
+    this.cache.hostelRooms = this.cache.hostelRooms.filter((r) => r.id !== id);
+    if (targetRoom) {
+      const hostel = this.cache.hostels.find((h) => h.id === targetRoom.hostelId);
+      if (hostel) {
+        hostel.totalRooms = this.cache.hostelRooms.filter((r) => r.hostelId === hostel.id).length;
+      }
+    }
+    this.persist();
+    return true;
+  }
+
+  async allocateHostelBed(
+    roomIdOrStudentId: string,
+    bedNumberOrRoomId: string,
+    studentIdOrBedNumber?: string,
+    remarks?: string
+  ): Promise<{ success: boolean; error?: string; room?: HostelRoom; student?: Student }> {
     let roomId = roomIdOrStudentId;
     let bedNumber = bedNumberOrRoomId;
     let studentId = studentIdOrBedNumber || '';
@@ -6275,36 +6422,93 @@ class SchoolApiService {
       bedNumber = studentIdOrBedNumber || 'Bed A';
     }
 
-    const room = this.cache.hostelRooms.find((r) => r.id === roomId);
-    if (!room) return { success: false, error: 'Room not found' };
+    try {
+      const res = await fetch(getApiUrl('/api/hostels/allocate'), {
+        method: 'POST',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId, bedNumber, studentId, remarks }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { success: false, error: data.message || data.error || 'Failed to allocate bed.' };
+      }
 
-    const bed = room.beds.find((b) => b.bedNumber === bedNumber);
-    if (!bed) return { success: false, error: 'Bed not found' };
-
-    if (bed.allocatedStudentId && bed.allocatedStudentId !== studentId) {
-      return { success: false, error: `Bed ${bedNumber} is already occupied by ${bed.allocatedStudentName}.` };
+      // Sync local cache
+      if (data.room) {
+        const rIdx = this.cache.hostelRooms.findIndex((r) => r.id === roomId);
+        if (rIdx !== -1) this.cache.hostelRooms[rIdx] = data.room;
+      }
+      if (data.student) {
+        const sIdx = this.cache.students.findIndex((s) => s.id === studentId);
+        if (sIdx !== -1) this.cache.students[sIdx] = data.student;
+      }
+      if (data.allocation) {
+        this.cache.hostelAllocations = [
+          data.allocation,
+          ...(this.cache.hostelAllocations || []).filter((a) => a.id !== data.allocation.id),
+        ];
+      }
+      this.persist();
+      return { success: true, room: data.room, student: data.student };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error allocating bed' };
     }
+  }
 
-    const student = this.cache.students.find((s) => s.id === studentId);
-    if (!student) return { success: false, error: 'Student not found' };
+  async vacateHostelBed(
+    studentId: string,
+    remarks?: string
+  ): Promise<{ success: boolean; error?: string; student?: Student }> {
+    try {
+      const res = await fetch(getApiUrl('/api/hostels/vacate'), {
+        method: 'POST',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId, remarks }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { success: false, error: data.message || data.error || 'Failed to vacate bed.' };
+      }
 
-    bed.allocatedStudentId = student.id;
-    bed.allocatedStudentName = student.name;
-    bed.allocatedAdmissionNo = student.admissionNumber;
+      await this.syncHostel();
+      const sIdx = this.cache.students.findIndex((s) => s.id === studentId);
+      if (sIdx !== -1 && data.student) {
+        this.cache.students[sIdx] = data.student;
+      }
+      this.persist();
+      return { success: true, student: data.student };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error vacating bed' };
+    }
+  }
 
-    student.hostelRoomId = roomId;
-    student.hostelBedNumber = bedNumber;
+  async changeHostelBed(
+    studentId: string,
+    targetRoomId: string,
+    targetBedNumber: string,
+    remarks?: string
+  ): Promise<{ success: boolean; error?: string; room?: HostelRoom; student?: Student }> {
+    try {
+      const res = await fetch(getApiUrl('/api/hostels/change-bed'), {
+        method: 'POST',
+        headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentId, targetRoomId, targetBedNumber, remarks }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return { success: false, error: data.message || data.error || 'Failed to change bed.' };
+      }
 
-    this.addAudit('HOSTEL_ALLOCATED', 'HostelRoom', `${room.roomNumber}-${bedNumber}`, `Allocated to ${student.name}`);
-    this.persist();
-
-    fetch(getApiUrl('/api/hostels/allocate'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomId, bedNumber, studentId }),
-    }).catch(() => {});
-
-    return { success: true };
+      await this.syncHostel();
+      if (data.student) {
+        const sIdx = this.cache.students.findIndex((s) => s.id === studentId);
+        if (sIdx !== -1) this.cache.students[sIdx] = data.student;
+      }
+      this.persist();
+      return { success: true, room: data.room, student: data.student };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Network error changing bed' };
+    }
   }
 
   // Transport

@@ -26,6 +26,8 @@ import {
   User,
   Users,
   X,
+  LogOut,
+  Bed,
 } from 'lucide-react';
 import { AttachedDocument, Student, StudentStatus, CertificateType, Holiday } from '../../types';
 import { api } from '../../services/api';
@@ -74,6 +76,19 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const [portalMsg, setPortalMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isResettingStudentPass, setIsResettingStudentPass] = useState(false);
   const [isResettingParentPass, setIsResettingParentPass] = useState(false);
+
+  // Hostel management state
+  const [hostelActionMsg, setHostelActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [isHostelVacateOpen, setIsHostelVacateOpen] = useState(false);
+  const [hostelVacateRemarks, setHostelVacateRemarks] = useState('Session completed / relocated');
+  const [isHostelChangeBedOpen, setIsHostelChangeBedOpen] = useState(false);
+  const [hostelChangeTargetRoomId, setHostelChangeTargetRoomId] = useState('');
+  const [hostelChangeTargetBedNumber, setHostelChangeTargetBedNumber] = useState('');
+  const [hostelChangeRemarks, setHostelChangeRemarks] = useState('Room reassignment');
+  const [isHostelAllocateOpen, setIsHostelAllocateOpen] = useState(false);
+  const [hostelAllocHostelId, setHostelAllocHostelId] = useState('');
+  const [hostelAllocRoomId, setHostelAllocRoomId] = useState('');
+  const [hostelAllocBedNumber, setHostelAllocBedNumber] = useState('');
 
   if (!isOpen) return null;
 
@@ -823,21 +838,409 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                 )}
               </div>
 
-              <div className="p-4 border border-slate-200 rounded-lg bg-slate-50">
-                <div className="flex items-center gap-2 mb-2">
-                  <Building2 className="w-4 h-4 text-stone-700" />
-                  <h6 className="font-bold text-slate-900">Hostel Allocation</h6>
-                </div>
-                {student.hostelRoomId ? (
-                  <div className="text-xs space-y-1 text-slate-700">
-                    <div>Hostel: <strong>Vivekananda Boys Hostel</strong></div>
-                    <div>Room: <strong>Room 101</strong> (Floor 1)</div>
-                    <div>Bed: <strong>{student.hostelBedNumber}</strong></div>
+              {(() => {
+                const currentHostelRooms = api.getHostelRooms();
+                const currentHostels = api.getHostels();
+                const currentRoom = currentHostelRooms.find((r) => r.id === student.hostelRoomId);
+                const currentHostel = currentHostels.find(
+                  (h) => h.id === student.hostelId || h.name === student.hostelName || h.id === currentRoom?.hostelId
+                );
+
+                const handleExecuteVacate = async () => {
+                  try {
+                    const res = await api.vacateHostelBed(student.id, hostelVacateRemarks);
+                    if (res.success && res.student) {
+                      onUpdate(res.student);
+                      setHostelActionMsg({ type: 'success', text: `Bed ${student.hostelBedNumber} vacated successfully.` });
+                      setIsHostelVacateOpen(false);
+                    } else {
+                      setHostelActionMsg({ type: 'error', text: res.error || 'Failed to vacate bed.' });
+                    }
+                  } catch (e: any) {
+                    setHostelActionMsg({ type: 'error', text: e.message || 'Error vacating bed.' });
+                  }
+                  setTimeout(() => setHostelActionMsg(null), 4000);
+                };
+
+                const handleExecuteChangeBed = async () => {
+                  if (!hostelChangeTargetRoomId || !hostelChangeTargetBedNumber) {
+                    setHostelActionMsg({ type: 'error', text: 'Select target room and bed.' });
+                    return;
+                  }
+                  try {
+                    const res = await api.changeHostelBed(
+                      student.id,
+                      hostelChangeTargetRoomId,
+                      hostelChangeTargetBedNumber,
+                      hostelChangeRemarks
+                    );
+                    if (res.success && res.student) {
+                      onUpdate(res.student);
+                      setHostelActionMsg({ type: 'success', text: `Changed to Bed ${hostelChangeTargetBedNumber} successfully.` });
+                      setIsHostelChangeBedOpen(false);
+                    } else {
+                      setHostelActionMsg({ type: 'error', text: res.error || 'Failed to change bed.' });
+                    }
+                  } catch (e: any) {
+                    setHostelActionMsg({ type: 'error', text: e.message || 'Error changing bed.' });
+                  }
+                  setTimeout(() => setHostelActionMsg(null), 4000);
+                };
+
+                const handleExecuteAllocate = async () => {
+                  if (!hostelAllocRoomId || !hostelAllocBedNumber) {
+                    setHostelActionMsg({ type: 'error', text: 'Select room and bed to allocate.' });
+                    return;
+                  }
+                  try {
+                    const res = await api.allocateHostelBed(
+                      hostelAllocRoomId,
+                      hostelAllocBedNumber,
+                      student.id,
+                      'Allotted from Student Profile'
+                    );
+                    if (res.success && res.student) {
+                      onUpdate(res.student);
+                      setHostelActionMsg({ type: 'success', text: `Bed ${hostelAllocBedNumber} allocated successfully.` });
+                      setIsHostelAllocateOpen(false);
+                    } else {
+                      setHostelActionMsg({ type: 'error', text: res.error || 'Failed to allocate bed.' });
+                    }
+                  } catch (e: any) {
+                    setHostelActionMsg({ type: 'error', text: e.message || 'Error allocating bed.' });
+                  }
+                  setTimeout(() => setHostelActionMsg(null), 4000);
+                };
+
+                return (
+                  <div className="p-4 border border-slate-200 rounded-lg bg-slate-50 space-y-3">
+                    <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                      <div className="flex items-center gap-2">
+                        <Building2 className="w-4 h-4 text-stone-700" />
+                        <h6 className="font-bold text-slate-900">Campus Hostel Residency</h6>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          student.hostelRequired && student.hostelRoomId
+                            ? 'bg-indigo-100 text-indigo-800'
+                            : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {student.hostelRequired && student.hostelRoomId ? 'Hostel Resident' : 'Day Scholar'}
+                      </span>
+                    </div>
+
+                    {hostelActionMsg && (
+                      <div
+                        className={`p-2 rounded text-xs flex items-center gap-1.5 ${
+                          hostelActionMsg.type === 'success'
+                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            : 'bg-red-50 text-red-800 border border-red-200'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{hostelActionMsg.text}</span>
+                      </div>
+                    )}
+
+                    {student.hostelRequired && student.hostelRoomId ? (
+                      <div className="space-y-2 text-xs text-slate-700">
+                        <div className="grid grid-cols-2 gap-2 bg-white p-2.5 rounded-lg border border-slate-200">
+                          <div>
+                            <span className="text-slate-400 block text-[10px]">Hostel Wing</span>
+                            <strong className="text-slate-900">{student.hostelName || currentHostel?.name || '—'}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[10px]">Floor & Room</span>
+                            <strong className="text-slate-900">
+                              Floor {student.hostelFloor || currentRoom?.floor || 1} • Room {currentRoom?.roomNumber || student.hostelRoomId}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[10px]">Bed Identifier</span>
+                            <strong className="text-indigo-900 font-mono font-bold">{student.hostelBedNumber || '—'}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[10px]">Hostel Status</span>
+                            <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 inline-block">
+                              {student.hostelStatus || 'ACTIVE'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[10px]">Allocation Date</span>
+                            <strong className="text-slate-900">{student.hostelAllocationDate || student.admissionDate || '—'}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[10px]">Chief Warden</span>
+                            <strong className="text-slate-900">{student.hostelWarden || currentHostel?.wardenName || '—'}</strong>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between p-2 rounded bg-indigo-50 border border-indigo-100 text-[11px]">
+                          <span className="text-indigo-900 font-medium">Monthly Boarding Fee:</span>
+                          <strong className="text-indigo-950 font-bold font-mono">
+                            ₹{((student.hostelMonthlyFee || currentRoom?.monthlyFee || 0) + (student.messMonthlyFee || currentHostel?.messFee || 0)).toLocaleString('en-IN')}/mo
+                          </strong>
+                        </div>
+
+                        {/* Action buttons: Change Bed | Vacate Bed */}
+                        <div className="pt-2 border-t border-slate-200 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const availRooms = currentHostelRooms.filter(
+                                (r) => r.beds?.some((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE')
+                              );
+                              setHostelChangeTargetRoomId(availRooms[0]?.id || '');
+                              const firstFree = availRooms[0]?.beds?.find((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE');
+                              setHostelChangeTargetBedNumber(firstFree?.bedNumber || '');
+                              setIsHostelChangeBedOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-800 text-xs font-semibold cursor-pointer"
+                          >
+                            <ArrowRightLeft className="w-3.5 h-3.5 text-blue-600" />
+                            <span>Change Bed</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setIsHostelVacateOpen(true)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 border border-red-200 hover:bg-red-100 text-red-800 text-xs font-semibold cursor-pointer"
+                          >
+                            <LogOut className="w-3.5 h-3.5 text-red-600" />
+                            <span>Vacate Bed</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2 text-xs">
+                        <p className="text-slate-500 italic">Day scholar student (Not residing in campus hostel).</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const activeH = currentHostels.filter((h) => h.status !== 'INACTIVE');
+                            setHostelAllocHostelId(activeH[0]?.id || '');
+                            const hRooms = currentHostelRooms.filter(
+                              (r) => r.hostelId === activeH[0]?.id && r.beds?.some((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE')
+                            );
+                            setHostelAllocRoomId(hRooms[0]?.id || '');
+                            const firstFree = hRooms[0]?.beds?.find((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE');
+                            setHostelAllocBedNumber(firstFree?.bedNumber || '');
+                            setIsHostelAllocateOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-900 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <Bed className="w-3.5 h-3.5" />
+                          <span>Allocate Hostel Bed</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Change Bed Modal Inside Profile */}
+                    {isHostelChangeBedOpen && (
+                      <div className="p-3 bg-white border border-blue-300 rounded-lg space-y-2 shadow-2xs mt-2">
+                        <div className="font-bold text-slate-800 text-xs flex justify-between">
+                          <span>Change Bed Allotment</span>
+                          <button onClick={() => setIsHostelChangeBedOpen(false)} className="text-slate-400">✕</button>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Available Room</label>
+                          <select
+                            value={hostelChangeTargetRoomId}
+                            onChange={(e) => {
+                              const rId = e.target.value;
+                              setHostelChangeTargetRoomId(rId);
+                              const targetRoom = currentHostelRooms.find((r) => r.id === rId);
+                              const firstFree = targetRoom?.beds?.find((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE');
+                              setHostelChangeTargetBedNumber(firstFree?.bedNumber || '');
+                            }}
+                            className="w-full p-1.5 border border-slate-300 rounded text-xs bg-white"
+                          >
+                            {currentHostelRooms
+                              .filter((r) => r.beds?.some((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE'))
+                              .map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  Room {r.roomNumber} ({r.hostelName} • Floor {r.floor})
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+
+                        {(() => {
+                          const targetRoom = currentHostelRooms.find((r) => r.id === hostelChangeTargetRoomId);
+                          const freeBeds = (targetRoom?.beds || []).filter(
+                            (b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE'
+                          );
+
+                          return (
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Available Bed</label>
+                              <select
+                                value={hostelChangeTargetBedNumber}
+                                onChange={(e) => setHostelChangeTargetBedNumber(e.target.value)}
+                                className="w-full p-1.5 border border-slate-300 rounded text-xs bg-white font-mono"
+                              >
+                                {freeBeds.map((b) => (
+                                  <option key={b.bedNumber} value={b.bedNumber}>
+                                    {b.bedNumber} (Free)
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })()}
+
+                        <div className="flex justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setIsHostelChangeBedOpen(false)}
+                            className="px-2 py-1 border border-slate-300 rounded text-xs text-slate-600"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleExecuteChangeBed}
+                            className="px-3 py-1 bg-blue-600 text-white rounded text-xs font-semibold"
+                          >
+                            Confirm Change
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Vacate Bed Confirm Inside Profile */}
+                    {isHostelVacateOpen && (
+                      <div className="p-3 bg-red-50 border border-red-300 rounded-lg space-y-2 mt-2">
+                        <div className="font-bold text-red-900 text-xs">Confirm Vacating Bed</div>
+                        <p className="text-[11px] text-red-800">
+                          Bed {student.hostelBedNumber} will be vacated immediately and returned to available inventory.
+                        </p>
+                        <input
+                          type="text"
+                          value={hostelVacateRemarks}
+                          onChange={(e) => setHostelVacateRemarks(e.target.value)}
+                          placeholder="Reason for vacating"
+                          className="w-full p-1.5 border border-red-300 rounded text-xs bg-white"
+                        />
+                        <div className="flex justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setIsHostelVacateOpen(false)}
+                            className="px-2 py-1 border border-slate-300 rounded text-xs text-slate-600 bg-white"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleExecuteVacate}
+                            className="px-3 py-1 bg-red-600 text-white rounded text-xs font-semibold"
+                          >
+                            Confirm Vacate
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Allocate Bed Modal Inside Profile for Day Scholar */}
+                    {isHostelAllocateOpen && (
+                      <div className="p-3 bg-white border border-stone-300 rounded-lg space-y-2 shadow-2xs mt-2">
+                        <div className="font-bold text-slate-800 text-xs flex justify-between">
+                          <span>Allocate Hostel Accommodation</span>
+                          <button onClick={() => setIsHostelAllocateOpen(false)} className="text-slate-400">✕</button>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Select Hostel</label>
+                          <select
+                            value={hostelAllocHostelId}
+                            onChange={(e) => {
+                              const hId = e.target.value;
+                              setHostelAllocHostelId(hId);
+                              const hRooms = currentHostelRooms.filter(
+                                (r) => r.hostelId === hId && r.beds?.some((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE')
+                              );
+                              setHostelAllocRoomId(hRooms[0]?.id || '');
+                              const firstFree = hRooms[0]?.beds?.find((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE');
+                              setHostelAllocBedNumber(firstFree?.bedNumber || '');
+                            }}
+                            className="w-full p-1.5 border border-slate-300 rounded text-xs bg-white"
+                          >
+                            {currentHostels.filter((h) => h.status !== 'INACTIVE').map((h) => (
+                              <option key={h.id} value={h.id}>
+                                {h.name} ({h.type === 'BOYS' ? 'Boys' : 'Girls'})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Available Room</label>
+                          <select
+                            value={hostelAllocRoomId}
+                            onChange={(e) => {
+                              const rId = e.target.value;
+                              setHostelAllocRoomId(rId);
+                              const targetRoom = currentHostelRooms.find((r) => r.id === rId);
+                              const firstFree = targetRoom?.beds?.find((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE');
+                              setHostelAllocBedNumber(firstFree?.bedNumber || '');
+                            }}
+                            className="w-full p-1.5 border border-slate-300 rounded text-xs bg-white"
+                          >
+                            {currentHostelRooms
+                              .filter((r) => r.hostelId === hostelAllocHostelId && r.beds?.some((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE'))
+                              .map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  Room {r.roomNumber} (Floor {r.floor} • {r.roomType || 'Standard'})
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+
+                        {(() => {
+                          const targetRoom = currentHostelRooms.find((r) => r.id === hostelAllocRoomId);
+                          const freeBeds = (targetRoom?.beds || []).filter(
+                            (b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE'
+                          );
+
+                          return (
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">Available Bed</label>
+                              <select
+                                value={hostelAllocBedNumber}
+                                onChange={(e) => setHostelAllocBedNumber(e.target.value)}
+                                className="w-full p-1.5 border border-slate-300 rounded text-xs bg-white font-mono"
+                              >
+                                {freeBeds.map((b) => (
+                                  <option key={b.bedNumber} value={b.bedNumber}>
+                                    {b.bedNumber} (Free)
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })()}
+
+                        <div className="flex justify-end gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setIsHostelAllocateOpen(false)}
+                            className="px-2 py-1 border border-slate-300 rounded text-xs text-slate-600"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleExecuteAllocate}
+                            className="px-3 py-1 bg-stone-800 text-white rounded text-xs font-semibold"
+                          >
+                            Confirm Allocation
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <div className="text-xs text-slate-500">Day scholar student (Not residing in campus hostel).</div>
-                )}
-              </div>
+                );
+              })()}
             </div>
           )}
 
