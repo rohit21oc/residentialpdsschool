@@ -4609,6 +4609,32 @@ async function startServer() {
   app.put(['/api/settings', '/api/school-settings'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
   app.patch(['/api/settings', '/api/school-settings'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
 
+  app.post(['/api/settings/exam-types', '/api/exam-types'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), async (req: Request, res: Response) => {
+    const rawName = (req.body?.name || req.body?.examType || '').trim();
+    if (!rawName) {
+      return res.status(400).json({ error: 'Exam type name is required.' });
+    }
+
+    if (!Array.isArray(schoolSettings.customExamTypes)) {
+      schoolSettings.customExamTypes = [];
+    }
+
+    if (!schoolSettings.customExamTypes.includes(rawName)) {
+      schoolSettings.customExamTypes.push(rawName);
+      persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
+      if (mongoService.isConnected()) {
+        try {
+          await mongoService.saveSchoolSettings(schoolSettings);
+        } catch (err) {
+          console.warn('[server] Error syncing settings to MongoDB:', err);
+        }
+      }
+      broadcastRealtimeEvent('SETTINGS', 'UPDATE', schoolSettings, { description: `Added custom exam type: ${rawName}` });
+    }
+
+    res.json({ success: true, customExamTypes: schoolSettings.customExamTypes, added: rawName });
+  });
+
   // Academic Sessions
   app.get('/api/academic-sessions', (req: Request, res: Response) => {
     if (!schoolSettings.academicSessions || schoolSettings.academicSessions.length === 0) {
@@ -8337,12 +8363,22 @@ async function startServer() {
     res.status(404).json({ error: 'Exam not found' });
   });
 
-  app.delete('/api/exams/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), (req: Request, res: Response) => {
+  app.delete('/api/exams/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const targetExam = exams.find((e) => e.id === id);
+    if (!targetExam) {
+      return res.status(404).json({ error: 'Exam not found' });
+    }
+
     exams = exams.filter((e) => e.id !== id);
     examMarks = examMarks.filter((m) => m.examId !== id);
-    persistentStorage.deleteExam(id).catch(console.error);
+
+    try {
+      await persistentStorage.deleteExam(id);
+    } catch (err) {
+      console.error('[server] Error deleting exam from MongoDB:', err);
+    }
+
     persistentStorage.saveExamsToDisk(exams);
     persistentStorage.saveExamMarksToDisk(examMarks);
 
@@ -8350,7 +8386,10 @@ async function startServer() {
     notices = notices.filter((n) => n.id !== `notice-exam-${id}` && n.id !== `notice-result-${id}`);
     persistentStorage.saveNoticesToDisk(notices);
 
-    broadcastRealtimeEvent('EXAM', 'DELETE', { id }, { description: `Deleted exam ${targetExam?.title || id}` });
+    const currentUser = (req as any).currentUser;
+    logAudit(currentUser?.name || 'Administrator', currentUser?.role || 'SUPER_ADMIN', 'EXAM_DELETED', 'Exam', id, `Deleted exam ${targetExam.name || targetExam.title || id}`);
+
+    broadcastRealtimeEvent('EXAM', 'DELETE', { id }, { description: `Deleted exam ${targetExam.title || id}` });
     broadcastRealtimeEvent('EXAM_MARK', 'DELETE', { examId: id });
     broadcastRealtimeEvent('NOTICE', 'DELETE', { id: `notice-exam-${id}` });
     res.json({ success: true, message: `Exam ${id} deleted` });

@@ -158,6 +158,7 @@ export interface SchoolSettings {
   googleMapsUrl?: string;
   paymentOptions?: SchoolPaymentDetails;
   bankDetails?: SchoolPaymentDetails;
+  customExamTypes?: string[];
 }
 
 export interface AcademicSession {

@@ -819,6 +819,12 @@ class PersistentStorageManager {
   public async deleteExam(id: string): Promise<void> {
     await ExamModel.deleteOne({ id });
     await ExamMarkModel.deleteMany({ examId: id });
+    try {
+      const { NoticeModel } = await import('../models/Notice');
+      await NoticeModel.deleteMany({ id: { $in: [`notice-exam-${id}`, `notice-result-${id}`] } });
+    } catch (e) {
+      console.warn('[PersistentStorage] Error deleting exam notices from MongoDB:', e);
+    }
   }
 
   public async loadExamMarks(): Promise<ExamMark[]> {

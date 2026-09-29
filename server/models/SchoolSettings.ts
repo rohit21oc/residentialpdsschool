@@ -95,6 +95,7 @@ const SchoolSettingsSchema = new Schema<SchoolSettingsDoc>(
     googleMapsUrl: { type: String },
     paymentOptions: { type: SchoolPaymentDetailsSchema, default: () => ({}) },
     bankDetails: { type: SchoolPaymentDetailsSchema, default: () => ({}) },
+    customExamTypes: [{ type: String }],
   },
   {
     timestamps: true,
