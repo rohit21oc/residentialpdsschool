@@ -51,6 +51,7 @@ import {
 } from 'lucide-react';
 import { AttachedDocument, CertificateType, SchoolSettings, Student, StudentStatus } from '../../types';
 import { api } from '../../services/api';
+import { calculateGradeFromMarks } from '../../utils/grading';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
 import { PrintableStudentProfileModal } from '../modals/PrintableStudentProfileModal';
@@ -1471,12 +1472,19 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                       <th className="py-2.5 px-4">Marks Scored</th>
                       <th className="py-2.5 px-4">Percentage</th>
                       <th className="py-2.5 px-4">Letter Grade</th>
+                      <th className="py-2.5 px-4">Grade Point</th>
                       <th className="py-2.5 px-4">Performance Remark</th>
+                      <th className="py-2.5 px-4">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {examMarks.map((m) => {
+                      const markEval = calculateGradeFromMarks(m.marksObtained, m.maxMarks);
                       const pct = Math.round((m.marksObtained / m.maxMarks) * 100);
+                      const grade = m.grade || markEval.grade;
+                      const gp = m.gradePoint ?? markEval.gradePoint;
+                      const remark = m.remarks || markEval.remark;
+                      const isPass = markEval.isPass;
                       return (
                         <tr key={m.id} className="hover:bg-slate-50/50">
                           <td className="py-3 px-4 font-bold text-slate-900">{m.subjectName}</td>
@@ -1485,11 +1493,19 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                           <td className="py-3 px-4 font-bold text-blue-700">{pct}%</td>
                           <td className="py-3 px-4">
                             <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                              {m.grade}
+                              {grade}
                             </span>
                           </td>
+                          <td className="py-3 px-4 font-mono font-bold text-slate-900">
+                            {gp}
+                          </td>
                           <td className="py-3 px-4 text-slate-600">
-                            {pct >= 90 ? 'Outstanding grasp of concepts' : pct >= 75 ? 'Good consistency' : 'Satisfactory progress'}
+                            {remark}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${isPass ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>
+                              {isPass ? 'PASS' : 'FAIL'}
+                            </span>
                           </td>
                         </tr>
                       );

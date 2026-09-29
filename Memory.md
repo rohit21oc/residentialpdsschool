@@ -369,12 +369,44 @@
 
 ---
 
-### 8. Verification & Build Status Log
+### 8. Exam Results & Tabulation Module (Detailed Ledger)
+
+* **Key Deliverables & Implementations Completed:**
+  1. **Class → Subject Mapping:**
+     - Enforced strictly database-driven active subject assignment for every class.
+     - Only active subjects with matching `classIds` are retrieved; global fallbacks, duplicates, and inactive subjects are completely excluded.
+     - Verified across all real classes in MongoDB: Nursery (5 active subjects), LKG (6 active subjects), UKG (7 active subjects), Class 1 (8 active subjects), and Class 5 (9 active subjects).
+  2. **Dynamic MongoDB Loading & Deduplication:**
+     - Exams, classes, and sections are dynamically loaded from MongoDB Atlas via REST endpoints (`/api/exams`, `/api/classes`, `/api/classes/:classId/subjects`).
+     - Strict deduplication enforced by unique ID on both server-side routes and React UI selectors to prevent any duplicate entries.
+  3. **Official Tabulation & Result Sheet (Print & Download):**
+     - Fully functional **Download Result Sheet** action exporting a standalone, self-contained HTML document styled for A4 Landscape with official institution branding, affiliated board credentials, subject-wise marks, totals, %, grades, PASS/FAIL status, candidate statistics, and signatory lines.
+     - Working **Print Result Sheet** with A4 Landscape `@page` styling, sharp vectors, and print isolation (`result-sheet-print-active`) that hides all web chrome and dashboard navigation.
+  4. **Official Student Marksheet (Single & Bulk):**
+     - Single Marksheet: High-fidelity preview modal (`PrintableReportCardModal`) and standalone HTML download (`downloadSingleMarksheet`) with student photograph/avatar, academic details, attendance percentage, subject-wise breakdown, grand total, percentage, grade, teacher/promotional remarks, and Principal signature.
+     - Bulk Marksheets: Working **Download All Marksheets** (`downloadBulkMarksheets`) and **Print All Marksheets** (`isBulkReportModalOpen`) generating one student marksheet per page with clean CSS page breaks (`break-after: page; page-break-inside: avoid;`), no student duplication, and responsive A4 portrait layout.
+  5. **Grading Rule Exact Preservation:**
+     - Strictly preserved official grading rules: **32% or below = FAIL / Essential Repeat (Grade E/F)**; **33% or above = PASS (Grade D minimum)**; up to 91%+ = Grade A1 (Outstanding).
+  6. **Zero Static JSON Runtime Dependency:**
+     - Verified that static files (`data/classes.json`, `data/subjects.json`) are NOT used at production runtime. All data flows exclusively through MongoDB Atlas Mongoose models and authenticated REST API endpoints.
+  7. **Clean UI & Print Experience:**
+     - Removed any debug or temporary UI text.
+     - All modal action bars and buttons are strictly marked with `print:hidden` to ensure zero UI controls leak into print or PDF outputs.
+  8. **Comprehensive Verification:**
+     - Created `scripts/test-exam-results-classes.ts` verifying Nursery, LKG, UKG, Class 1, and Class 5 for subject assignments, dynamic MongoDB exam retrieval, Result Sheet generation, Bulk Marksheet generation, and 32%/33% grading rules (6/6 tests passing 100%).
+     - Verified `scripts/verify-exam-workflow.ts` (10/10 tests passing 100%).
+     - `tsc --noEmit` passed with 0 errors.
+     - `compile_applet` passed successfully.
+
+---
+
+### 9. Verification & Build Status Log
 
 * **Compilation:** `compile_applet` PASSED cleanly (Vite + esbuild bundle).
 * **Linting / Typecheck:** `tsc --noEmit` (`lint_applet`) PASSED with 0 errors.
 * **Port Configuration:** Dev server listening on port 3000.
 * **Test Suites Passing 100%:**
+  - `scripts/test-exam-results-classes.ts`: 6 / 6 passed (100%: Class-to-subject mappings for Nursery, LKG, UKG, Class 1, Class 5; MongoDB dynamic loading; Result Sheet HTML generation; Bulk Marksheets; and 32% FAIL / 33% PASS grading rules).
   - `scripts/verify-exam-workflow.ts`: 10 / 10 passed (100% end-to-end: Exam creation, scheduling, notices, admit card, marks entry, CBSE 9-point grading, results publishing, student/parent portals, and MongoDB Atlas persistence).
   - `scripts/verify-enrollment-fee-flow.ts`: 11 / 11 passed (100%).
   - `scripts/verify-my-profile-suite.ts`: 26 / 26 passed (100%).

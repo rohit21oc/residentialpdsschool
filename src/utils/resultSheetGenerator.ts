@@ -48,11 +48,10 @@ export function generateResultSheetHtml(options: ResultSheetOptions): string {
   const sectionLabel = section === 'ALL' || !section ? 'All Sections' : `Section ${section}`;
   const logoSrc = getSchoolLogoSrc(settings.schoolLogo) || '';
 
-  // Check if any results or students exist
+  // Check if students exist
   const hasStudents = students && students.length > 0;
   const studentIds = new Set(students.map((s) => s.id));
   const relevantMarks = marksList.filter((m) => m.examId === exam.id && studentIds.has(m.studentId));
-  const hasResultData = hasStudents && relevantMarks.length > 0;
 
   let totalAppeared = 0;
   let totalPassed = 0;
@@ -62,7 +61,6 @@ export function generateResultSheetHtml(options: ResultSheetOptions): string {
     const stMarks = relevantMarks.filter((m) => m.studentId === st.id);
     let stObtained = 0;
     let stMax = 0;
-    let isStudentAbsentAll = stMarks.length > 0 && stMarks.every((m) => m.isAbsent);
 
     const subjectCells = subjects.map((sub) => {
       const markEntry = stMarks.find((m) => m.subjectId === sub.id);
@@ -93,10 +91,10 @@ export function generateResultSheetHtml(options: ResultSheetOptions): string {
       student: st,
       subjectCells,
       totalObtained: stMax > 0 ? stObtained : 0,
-      totalMax,
+      totalMax: stMax,
       percentage: evalRes ? evalRes.percentage : '—',
       grade: evalRes ? evalRes.grade : '—',
-      status: evalRes ? evalRes.status : '—',
+      status: evalRes ? evalRes.status : 'Pending',
     };
   });
 
@@ -110,7 +108,7 @@ export function generateResultSheetHtml(options: ResultSheetOptions): string {
   <style>
     @page { size: A4 landscape; margin: 8mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background: #ffffff; color: #0f172a; line-height: 1.3; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background: #ffffff; color: #0f172a; line-height: 1.3; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .sheet-wrapper { width: 100%; max-width: 1100px; margin: 0 auto; padding: 12px; }
     .header-box { border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between; }
     .header-left { display: flex; align-items: center; gap: 12px; }
@@ -181,8 +179,8 @@ export function generateResultSheetHtml(options: ResultSheetOptions): string {
     </div>
 
     ${
-      !hasResultData
-        ? `<div class="empty-msg">No result data available</div>`
+      !hasStudents
+        ? `<div class="empty-msg">No enrolled students found in this class</div>`
         : `
     <table class="result-table">
       <thead>
@@ -531,7 +529,7 @@ export function generateBulkMarksheetHtml(options: BulkMarksheetOptions): string
   <style>
     @page { size: A4 portrait; margin: 10mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Times New Roman', Times, serif; background: #ffffff; color: #0f172a; line-height: 1.4; }
+    body { font-family: 'Times New Roman', Times, serif; background: #ffffff; color: #0f172a; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .report-card-page { width: 100%; max-width: 800px; margin: 0 auto 30px auto; padding: 24px; border: 1.5px solid #0f172a; background: #ffffff; page-break-after: always; break-after: page; page-break-inside: avoid; break-inside: avoid; }
     .report-card-page:last-child { page-break-after: auto; break-after: auto; margin-bottom: 0; }
     .school-header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 14px; }
@@ -607,7 +605,7 @@ export function downloadSingleMarksheet(options: SingleMarksheetOptions): void {
   <style>
     @page { size: A4 portrait; margin: 10mm; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: 'Times New Roman', Times, serif; background: #ffffff; color: #0f172a; line-height: 1.4; }
+    body { font-family: 'Times New Roman', Times, serif; background: #ffffff; color: #0f172a; line-height: 1.4; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .report-card-page { width: 100%; max-width: 800px; margin: 0 auto; padding: 24px; border: 1.5px solid #0f172a; background: #ffffff; }
     .school-header { text-align: center; border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 14px; }
     .header-content { display: flex; align-items: center; justify-content: center; gap: 16px; margin-bottom: 8px; }

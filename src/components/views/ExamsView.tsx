@@ -50,6 +50,7 @@ import { ExamCreateEditModal } from '../modals/ExamCreateEditModal';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { calculateEvaluation } from '../../utils/grading';
 import { fileUploadService } from '../../services/fileUploadService';
+import { getSchoolLogoSrc } from '../../constants/schoolLogo';
 import {
   generateResultSheetHtml,
   downloadResultSheet,
@@ -247,9 +248,8 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
     }
     setClassAssignedSubjects(initialList);
 
-    // 2. Fetch fresh from backend endpoint
-    fetch(`/api/classes/${selectedClassId}/subjects`)
-      .then((r) => (r.ok ? r.json() : []))
+    // 2. Fetch fresh from backend endpoint via api service
+    api.fetchClassSubjects(selectedClassId)
       .then((fresh) => {
         if (Array.isArray(fresh)) {
           const freshMatched = fresh.filter(
@@ -459,11 +459,8 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       return;
     }
 
-    const hasAnyMarks = marksList.some((m) =>
-      enrolledStudents.some((st) => st.id === m.studentId)
-    );
-    if (!hasAnyMarks) {
-      setFeedbackMessage({ type: 'error', text: 'No result data available' });
+    if (enrolledStudents.length === 0) {
+      setFeedbackMessage({ type: 'error', text: 'No students enrolled in this class' });
       setTimeout(() => setFeedbackMessage(null), 3500);
       return;
     }
@@ -485,15 +482,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
   // Class-wise result sheet print
   const handlePrintResultSheet = () => {
     if (!activeExam || !selectedClassId || enrolledStudents.length === 0) {
-      setFeedbackMessage({ type: 'error', text: 'No result data available' });
-      setTimeout(() => setFeedbackMessage(null), 3500);
-      return;
-    }
-    const hasAnyMarks = marksList.some((m) =>
-      enrolledStudents.some((st) => st.id === m.studentId)
-    );
-    if (!hasAnyMarks) {
-      setFeedbackMessage({ type: 'error', text: 'No result data available' });
+      setFeedbackMessage({ type: 'error', text: 'No students enrolled in this class' });
       setTimeout(() => setFeedbackMessage(null), 3500);
       return;
     }
@@ -509,7 +498,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
   // Download All Marksheets (one student per page)
   const handleDownloadAllMarksheets = () => {
     if (!activeExam || !selectedClassId || enrolledStudents.length === 0) {
-      setFeedbackMessage({ type: 'error', text: 'No result data available' });
+      setFeedbackMessage({ type: 'error', text: 'No students enrolled in this class' });
       setTimeout(() => setFeedbackMessage(null), 3500);
       return;
     }
@@ -520,6 +509,9 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       students: enrolledStudents,
       marksList,
       getStudentSubjects: (st) => {
+        if (st.classId === selectedClassId && classAvailableSubjects.length > 0) {
+          return classAvailableSubjects;
+        }
         const subs = api.getActiveSubjects(st.classId).filter(
           (s) => (s.status || 'ACTIVE') === 'ACTIVE' && Array.isArray(s.classIds) && s.classIds.includes(st.classId)
         );
@@ -531,7 +523,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             list.push(sub);
           }
         }
-        return list.length > 0 ? list : classAvailableSubjects;
+        return list;
       },
       getStudentAttendance: (id) => api.getStudentAttendanceSummary(id),
     });
@@ -548,9 +540,11 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
 
   const handleDownloadSingleMarksheetAction = (st: Student) => {
     if (!activeExam) return;
-    const subs = api.getActiveSubjects(st.classId).filter(
-      (s) => (s.status || 'ACTIVE') === 'ACTIVE' && Array.isArray(s.classIds) && s.classIds.includes(st.classId)
-    );
+    const subs = (st.classId === selectedClassId && classAvailableSubjects.length > 0)
+      ? classAvailableSubjects
+      : api.getActiveSubjects(st.classId).filter(
+          (s) => (s.status || 'ACTIVE') === 'ACTIVE' && Array.isArray(s.classIds) && s.classIds.includes(st.classId)
+        );
     const seen = new Set<string>();
     const list: Subject[] = [];
     for (const sub of subs) {
@@ -564,7 +558,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       settings,
       exam: activeExam,
       student: st,
-      subjects: list.length > 0 ? list : classAvailableSubjects,
+      subjects: list,
       marksList,
       attendancePercentage: api.getStudentAttendanceSummary(st.id)?.percentage || 100,
     });
@@ -1152,7 +1146,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       {/* ===================================================================== */}
       {activeTab === 'SCHEDULES' && (
         <div className="space-y-4">
-          {rawExams.length === 0 ? (
+          {uniqueExams.length === 0 ? (
             <div className="p-12 text-center bg-white rounded-2xl border border-slate-200">
               <Calendar className="w-12 h-12 text-slate-300 mx-auto mb-3" />
               <h3 className="text-base font-bold text-slate-800">No examination schedules registered</h3>
@@ -1175,7 +1169,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             </div>
           ) : (
             <div className="space-y-3">
-              {rawExams.map((ex) => {
+              {uniqueExams.map((ex) => {
                 const isExpanded = expandedExamScheduleId === ex.id;
                 const scheduleCount = ex.schedule?.length || 0;
 
@@ -1430,10 +1424,10 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                 onChange={(e) => setSelectedExamId(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-900 bg-white focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
               >
-                {rawExams.length === 0 ? (
+                {uniqueExams.length === 0 ? (
                   <option value="">No examinations available</option>
                 ) : (
-                  rawExams.map((ex) => (
+                  uniqueExams.map((ex) => (
                     <option key={ex.id} value={ex.id}>
                       {ex.name || ex.title} • {ex.academicSession || selectedSession}
                     </option>
@@ -1676,7 +1670,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                 onChange={(e) => setSelectedExamId(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-900 bg-white"
               >
-                {rawExams.map((ex) => (
+                {uniqueExams.map((ex) => (
                   <option key={ex.id} value={ex.id}>
                     {ex.name || ex.title} ({ex.admitCardStatus || 'DRAFT'})
                   </option>
@@ -1857,7 +1851,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                 onChange={(e) => setSelectedExamId(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-900 bg-white"
               >
-                {rawExams.map((ex) => (
+                {uniqueExams.map((ex) => (
                   <option key={ex.id} value={ex.id}>
                     {ex.name || ex.title} ({ex.resultsStatus || 'DRAFT'})
                   </option>
@@ -1896,7 +1890,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
           </div>
 
           {/* Results Publishing & Summary Strip */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-slate-900">
@@ -1917,12 +1911,55 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              {activeExam && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadResultSheet}
+                className="px-3 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Download complete class tabulation & result sheet as standalone HTML"
+              >
+                <Download className="w-4 h-4 text-slate-600" />
+                <span>Download Result Sheet</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrintResultSheet}
+                className="px-3 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-700 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Print complete class tabulation & result sheet (A4 Landscape)"
+              >
+                <Printer className="w-4 h-4 text-slate-600" />
+                <span>Print Result Sheet</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleDownloadAllMarksheets}
+                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                title="Download all student marksheets in one file (1 student per page)"
+              >
+                <FileText className="w-4 h-4 text-amber-400" />
+                <span>Download All Marksheets</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkReportStudents(enrolledStudents);
+                  setIsBulkReportModalOpen(true);
+                }}
+                className="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Preview and print all marksheets in the class (one student per page)"
+              >
+                <Eye className="w-4 h-4 text-blue-700" />
+                <span>Print All Marksheets</span>
+              </button>
+
+              {activeExam && canManageExams && (
                 <button
                   type="button"
                   onClick={() => handleToggleResultsPublish(activeExam)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
                     activeExam.resultsStatus === 'PUBLISHED'
                       ? 'bg-amber-100 hover:bg-amber-200 text-amber-900'
                       : 'bg-blue-700 hover:bg-blue-800 text-white shadow-md shadow-blue-700/20'
@@ -1931,8 +1968,8 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                   <Award className="w-4 h-4" />
                   <span>
                     {activeExam.resultsStatus === 'PUBLISHED'
-                      ? 'Revert to DRAFT (Hide from Portals)'
-                      : 'Publish Official Results'}
+                      ? 'Revert to DRAFT'
+                      : 'Publish Results'}
                   </span>
                 </button>
               )}
@@ -1951,6 +1988,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                     {classAvailableSubjects.map((sub) => (
                       <th key={sub.id} className="p-3 text-center">
                         {sub.code || sub.name}
+                        <div className="font-normal text-[10px] text-slate-500">({sub.maxMarks || 100})</div>
                       </th>
                     ))}
                     <th className="p-3 text-center">Total Marks</th>
@@ -1970,8 +2008,10 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                   ) : (
                     enrolledStudents.map((st) => {
                       const stMarks = marksList.filter((m) => m.studentId === st.id);
-                      const totalMax = stMarks.reduce((acc, m) => acc + m.maxMarks, 0);
-                      const totalObtained = stMarks.reduce((acc, m) => acc + m.marksObtained, 0);
+                      const activeSubIds = new Set(classAvailableSubjects.map((s) => s.id));
+                      const relevantMarks = stMarks.filter((m) => activeSubIds.has(m.subjectId));
+                      const totalMax = relevantMarks.reduce((acc, m) => acc + (m.maxMarks || 100), 0);
+                      const totalObtained = relevantMarks.reduce((acc, m) => acc + (m.isAbsent ? 0 : m.marksObtained || 0), 0);
                       const evalRes = totalMax > 0 ? calculateEvaluation(totalObtained, totalMax) : null;
 
                       return (
@@ -2022,17 +2062,28 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                             )}
                           </td>
                           <td className="p-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReportStudent(st);
-                                setIsReportModalOpen(true);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold transition-colors cursor-pointer text-xs"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              <span>Print Card</span>
-                            </button>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReportStudent(st);
+                                  setIsReportModalOpen(true);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold transition-colors cursor-pointer text-xs"
+                                title="Preview and print official marksheet"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>Print Card</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDownloadSingleMarksheetAction(st)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer text-xs"
+                                title="Download standalone HTML marksheet"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -2040,6 +2091,191 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                   )}
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          {/* Standalone Printable Result Sheet Container (Rendered during Print Result Sheet) */}
+          <div id="printable-result-sheet" className="hidden print:block font-sans text-slate-900 bg-white p-4">
+            <div className="border-b-2 border-slate-900 pb-3 mb-4 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                {getSchoolLogoSrc(settings.schoolLogo) && (
+                  <img
+                    src={getSchoolLogoSrc(settings.schoolLogo)}
+                    className="w-14 h-14 object-contain"
+                    alt={settings.schoolName}
+                  />
+                )}
+                <div>
+                  <h1 className="text-base font-extrabold uppercase text-[#0b1f4b] tracking-wide">
+                    {settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}
+                  </h1>
+                  <p className="text-[10px] text-slate-600">{settings.schoolAddress}</p>
+                  <p className="text-[10px] font-semibold text-slate-700">
+                    Affiliated to {settings.affiliatedBoard || 'CBSE'} • Affiliation Code: {settings.affiliationCode || settings.affiliationNumber || '10030206405'} • School Code: {settings.schoolCode || 'PDS-7821'}
+                  </p>
+                </div>
+              </div>
+              <div className="text-right">
+                <h2 className="text-xs font-extrabold uppercase text-slate-900 tracking-wide">
+                  Official Tabulation & Result Sheet
+                </h2>
+                <p className="text-[10px] font-bold text-slate-700 mt-0.5">
+                  {activeExam?.name || activeExam?.title} • Session {activeExam?.academicSession || settings.currentAcademicSession || '2026-2027'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between bg-slate-50 border border-slate-300 px-3 py-1.5 text-[11px] mb-3 rounded">
+              <div>Class: <strong className="text-slate-900">{selectedClass?.name || 'Class'}</strong></div>
+              <div>Section: <strong className="text-slate-900">{selectedSection === 'ALL' || !selectedSection ? 'All Sections' : `Section ${selectedSection}`}</strong></div>
+              <div>Total Candidates: <strong className="text-slate-900">{enrolledStudents.length}</strong></div>
+              <div>Assigned Subjects: <strong className="text-slate-900">{classAvailableSubjects.length}</strong></div>
+              <div>Generated: <strong className="text-slate-900">{new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</strong></div>
+            </div>
+
+            <table className="w-full border-collapse border border-slate-800 text-[10px] mb-3">
+              <thead>
+                <tr className="bg-slate-200 text-slate-900 font-bold uppercase text-center">
+                  <th className="border border-slate-700 p-1.5 w-8">Roll</th>
+                  <th className="border border-slate-700 p-1.5 text-left w-36">Student Name</th>
+                  <th className="border border-slate-700 p-1.5 w-20">Admission No</th>
+                  {classAvailableSubjects.map((sub) => (
+                    <th key={sub.id} className="border border-slate-700 p-1.5 text-center">
+                      {sub.code || sub.name}
+                      <div className="font-normal text-[8px] text-slate-600">({sub.maxMarks || 100})</div>
+                    </th>
+                  ))}
+                  <th className="border border-slate-700 p-1.5 w-16">Total Marks</th>
+                  <th className="border border-slate-700 p-1.5 w-12">%</th>
+                  <th className="border border-slate-700 p-1.5 w-12">Grade</th>
+                  <th className="border border-slate-700 p-1.5 w-14">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {enrolledStudents.map((st) => {
+                  const stMarks = marksList.filter((m) => m.studentId === st.id);
+                  const activeSubIds = new Set(classAvailableSubjects.map((s) => s.id));
+                  const relevantMarks = stMarks.filter((m) => activeSubIds.has(m.subjectId));
+                  const totalMax = relevantMarks.reduce((acc, m) => acc + (m.maxMarks || 100), 0);
+                  const totalObtained = relevantMarks.reduce((acc, m) => acc + (m.isAbsent ? 0 : m.marksObtained || 0), 0);
+                  const evalRes = totalMax > 0 ? calculateEvaluation(totalObtained, totalMax) : null;
+
+                  return (
+                    <tr key={st.id} className="border-b border-slate-400">
+                      <td className="border border-slate-400 p-1 text-center font-bold">{st.rollNumber || '—'}</td>
+                      <td className="border border-slate-400 p-1 text-left font-bold">{st.name}</td>
+                      <td className="border border-slate-400 p-1 text-center font-mono">{st.admissionNumber}</td>
+                      {classAvailableSubjects.map((sub) => {
+                        const sm = stMarks.find((m) => m.subjectId === sub.id);
+                        return (
+                          <td key={sub.id} className="border border-slate-400 p-1 text-center font-semibold">
+                            {sm ? (
+                              sm.isAbsent ? (
+                                <span className="text-red-700 font-bold">AB</span>
+                              ) : (
+                                sm.marksObtained
+                              )
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className="border border-slate-400 p-1 text-center font-bold">
+                        {totalMax > 0 ? `${totalObtained} / ${totalMax}` : '—'}
+                      </td>
+                      <td className="border border-slate-400 p-1 text-center font-semibold">
+                        {evalRes ? `${evalRes.percentage}%` : '—'}
+                      </td>
+                      <td className={`border border-slate-400 p-1 text-center font-bold ${evalRes?.status === 'PASS' ? 'text-emerald-800' : 'text-red-700'}`}>
+                        {evalRes?.grade || '—'}
+                      </td>
+                      <td className={`border border-slate-400 p-1 text-center font-bold ${evalRes?.status === 'PASS' ? 'text-emerald-800' : 'text-red-700'}`}>
+                        {evalRes?.status || 'Pending'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            {/* Summary Statistics */}
+            <div className="grid grid-cols-5 gap-2 text-[10px] mb-4">
+              <div className="border border-slate-300 p-2 rounded bg-slate-50 text-center">
+                <span className="text-slate-500 uppercase block text-[8.5px]">Total Enrolled</span>
+                <span className="font-bold text-slate-900 text-xs">{enrolledStudents.length}</span>
+              </div>
+              <div className="border border-slate-300 p-2 rounded bg-slate-50 text-center">
+                <span className="text-slate-500 uppercase block text-[8.5px]">Appeared</span>
+                <span className="font-bold text-slate-900 text-xs">
+                  {enrolledStudents.filter((st) => marksList.some((m) => m.studentId === st.id)).length}
+                </span>
+              </div>
+              <div className="border border-slate-300 p-2 rounded bg-slate-50 text-center">
+                <span className="text-slate-500 uppercase block text-[8.5px]">Passed</span>
+                <span className="font-bold text-emerald-800 text-xs">
+                  {enrolledStudents.filter((st) => {
+                    const rel = marksList.filter((m) => m.studentId === st.id && classAvailableSubjects.some((s) => s.id === m.subjectId));
+                    const totMax = rel.reduce((acc, m) => acc + (m.maxMarks || 100), 0);
+                    const totObt = rel.reduce((acc, m) => acc + (m.isAbsent ? 0 : m.marksObtained || 0), 0);
+                    return totMax > 0 && calculateEvaluation(totObt, totMax).status === 'PASS';
+                  }).length}
+                </span>
+              </div>
+              <div className="border border-slate-300 p-2 rounded bg-slate-50 text-center">
+                <span className="text-slate-500 uppercase block text-[8.5px]">Failed / Repeat</span>
+                <span className="font-bold text-red-700 text-xs">
+                  {enrolledStudents.filter((st) => {
+                    const rel = marksList.filter((m) => m.studentId === st.id && classAvailableSubjects.some((s) => s.id === m.subjectId));
+                    const totMax = rel.reduce((acc, m) => acc + (m.maxMarks || 100), 0);
+                    const totObt = rel.reduce((acc, m) => acc + (m.isAbsent ? 0 : m.marksObtained || 0), 0);
+                    return totMax > 0 && calculateEvaluation(totObt, totMax).status === 'FAIL';
+                  }).length}
+                </span>
+              </div>
+              <div className="border border-slate-300 p-2 rounded bg-slate-50 text-center">
+                <span className="text-slate-500 uppercase block text-[8.5px]">Pass %</span>
+                <span className="font-bold text-blue-900 text-xs">
+                  {(() => {
+                    const appeared = enrolledStudents.filter((st) => marksList.some((m) => m.studentId === st.id)).length;
+                    const passed = enrolledStudents.filter((st) => {
+                      const rel = marksList.filter((m) => m.studentId === st.id && classAvailableSubjects.some((s) => s.id === m.subjectId));
+                      const totMax = rel.reduce((acc, m) => acc + (m.maxMarks || 100), 0);
+                      const totObt = rel.reduce((acc, m) => acc + (m.isAbsent ? 0 : m.marksObtained || 0), 0);
+                      return totMax > 0 && calculateEvaluation(totObt, totMax).status === 'PASS';
+                    }).length;
+                    return appeared > 0 ? `${Math.round((passed / appeared) * 1000) / 10}%` : '0%';
+                  })()}
+                </span>
+              </div>
+            </div>
+
+            {/* Signatures */}
+            <div className="grid grid-cols-4 gap-4 text-center text-[9px] pt-4 mt-4">
+              <div>
+                <div className="h-8 border-b border-dashed border-slate-500 mb-1"></div>
+                <span className="font-semibold text-slate-700 uppercase">Class Teacher</span>
+              </div>
+              <div>
+                <div className="h-8 border-b border-dashed border-slate-500 mb-1"></div>
+                <span className="font-semibold text-slate-700 uppercase">Tabulator</span>
+              </div>
+              <div>
+                <div className="h-8 border-b border-dashed border-slate-500 mb-1"></div>
+                <span className="font-semibold text-slate-700 uppercase">Examination Incharge</span>
+              </div>
+              <div>
+                <div className="h-8 border-b border-dashed border-slate-500 mb-1 flex items-end justify-center">
+                  {settings.principalSignature && (
+                    <img
+                      src={fileUploadService.getFileUrl(settings.principalSignature)}
+                      alt="Principal Signature"
+                      className="max-h-7 object-contain"
+                    />
+                  )}
+                </div>
+                <span className="font-bold text-slate-900 uppercase">{settings.principalName || 'Principal'}</span>
+              </div>
             </div>
           </div>
         </div>
@@ -2077,10 +2313,26 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       {reportStudent && isReportModalOpen && (
         <PrintableReportCardModal
           student={reportStudent}
+          subjects={classAvailableSubjects}
           isOpen={isReportModalOpen}
           onClose={() => {
             setReportStudent(null);
             setIsReportModalOpen(false);
+          }}
+          settings={settings}
+          examId={selectedExamId}
+        />
+      )}
+
+      {isBulkReportModalOpen && (
+        <PrintableReportCardModal
+          students={bulkReportStudents || enrolledStudents}
+          subjects={classAvailableSubjects}
+          isBulk={true}
+          isOpen={isBulkReportModalOpen}
+          onClose={() => {
+            setBulkReportStudents(null);
+            setIsBulkReportModalOpen(false);
           }}
           settings={settings}
           examId={selectedExamId}

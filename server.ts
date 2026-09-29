@@ -5990,25 +5990,6 @@ async function startServer() {
     res.json(filtered);
   });
 
-  app.get('/api/classes/:id/subjects', async (req: Request, res: Response) => {
-    if (mongoService.isConnected()) {
-      try {
-        const dbSubjects = await mongoService.getSubjects();
-        if (Array.isArray(dbSubjects) && dbSubjects.length > 0) {
-          subjects = dbSubjects;
-        }
-      } catch (e) {}
-    }
-    const targetClassId = req.params.id;
-    const classSubs = subjects.filter(
-      (s) =>
-        (s.status || 'ACTIVE') === 'ACTIVE' &&
-        Array.isArray(s.classIds) &&
-        s.classIds.includes(targetClassId)
-    );
-    res.json(classSubs);
-  });
-
   app.post('/api/classes', (req: Request, res: Response) => {
     const newClass = {
       ...req.body,
@@ -6046,8 +6027,8 @@ async function startServer() {
     res.json({ success: true, message: `Class ${id} deleted` });
   });
 
-  app.get('/api/classes/:classId/subjects', async (req: Request, res: Response) => {
-    const { classId } = req.params;
+  app.get(['/api/classes/:classId/subjects', '/api/classes/:id/subjects'], async (req: Request, res: Response) => {
+    const classId = req.params.classId || req.params.id;
     if (mongoService.isConnected()) {
       try {
         const dbSubjects = await mongoService.getSubjects();
@@ -8335,7 +8316,15 @@ async function startServer() {
   };
 
   // Exams & Marks
-  app.get('/api/exams', (req: Request, res: Response) => {
+  app.get('/api/exams', async (req: Request, res: Response) => {
+    if (mongoService.isConnected()) {
+      try {
+        const dbExams = await mongoService.getExams();
+        if (Array.isArray(dbExams) && dbExams.length > 0) {
+          exams = dbExams;
+        }
+      } catch (e) {}
+    }
     const { user, session } = getAuthContext(req);
     const { status, academicSession, classId } = req.query;
 
@@ -8381,7 +8370,25 @@ async function startServer() {
       result = result.filter((e) => (!e.classIds || e.classIds.includes(classId as string)) || (Array.isArray(e.schedule) && e.schedule.some((s: any) => s.classId === classId)));
     }
 
-    res.json(result);
+    // Deduplicate strictly by unique ID and normalize fields
+    const seen = new Set<string>();
+    const uniqueResult: any[] = [];
+    for (const e of result) {
+      if (e && e.id && !seen.has(e.id)) {
+        seen.add(e.id);
+        const name = e.name || e.title || 'Examination';
+        uniqueResult.push({
+          ...e,
+          name,
+          title: e.title || name,
+          status: e.status || 'PUBLISHED',
+          admitCardStatus: e.admitCardStatus || (e.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT'),
+          resultsStatus: e.resultsStatus || (e.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT'),
+        });
+      }
+    }
+
+    res.json(uniqueResult);
   });
 
   app.post('/api/exams', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {

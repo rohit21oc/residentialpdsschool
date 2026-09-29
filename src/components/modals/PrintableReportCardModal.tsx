@@ -10,6 +10,7 @@ import { downloadBulkMarksheets, downloadSingleMarksheet } from '../../utils/res
 interface PrintableReportCardModalProps {
   student?: Student | null;
   students?: Student[];
+  subjects?: Subject[];
   isOpen: boolean;
   onClose: () => void;
   settings: SchoolSettings;
@@ -20,6 +21,7 @@ interface PrintableReportCardModalProps {
 export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> = ({
   student,
   students = [],
+  subjects = [],
   isOpen,
   onClose,
   settings,
@@ -98,12 +100,18 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
     }
   }, [examIdToUse]);
 
+  const [subjectsRevision, setSubjectsRevision] = useState(0);
+
   // Pre-fetch class subjects for all student classes
   useEffect(() => {
-    const classIds = Array.from(new Set(studentList.map((s) => s.classId).filter(Boolean)));
-    classIds.forEach((cid) => {
-      api.fetchClassSubjects(cid).catch(() => {});
-    });
+    const classIds = Array.from(new Set(studentList.map((s) => s.classId).filter(Boolean))) as string[];
+    if (classIds.length > 0) {
+      Promise.all(classIds.map((cid: string) => api.fetchClassSubjects(cid)))
+        .then(() => {
+          setSubjectsRevision((prev) => prev + 1);
+        })
+        .catch(() => {});
+    }
   }, [studentList]);
 
   if (!isOpen || studentList.length === 0) return null;
@@ -116,11 +124,33 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
   // Helper: Get strictly active subjects assigned to a student's class
   const getStudentClassSubjects = (st: Student): Subject[] => {
     if (!st.classId) return [];
-    const subjects = api.getActiveSubjects(st.classId);
+
+    // Prioritize explicitly passed subjects if matching student's class
+    if (subjects && subjects.length > 0) {
+      const matched = subjects.filter(
+        (s) =>
+          (s.status || 'ACTIVE') === 'ACTIVE' &&
+          Array.isArray(s.classIds) &&
+          s.classIds.includes(st.classId)
+      );
+      if (matched.length > 0) {
+        const seen = new Set<string>();
+        const list: Subject[] = [];
+        for (const sub of matched) {
+          if (!seen.has(sub.id)) {
+            seen.add(sub.id);
+            list.push(sub);
+          }
+        }
+        return list;
+      }
+    }
+
+    const apiSubs = api.getActiveSubjects(st.classId);
     // Deduplicate by ID
     const seen = new Set<string>();
     const list: Subject[] = [];
-    for (const sub of subjects) {
+    for (const sub of apiSubs) {
       if (
         (sub.status || 'ACTIVE') === 'ACTIVE' &&
         Array.isArray(sub.classIds) &&

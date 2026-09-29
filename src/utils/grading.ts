@@ -108,6 +108,14 @@ export function calculateEvaluation(obtained: number, max: number): EvaluationRe
   }
 }
 
+export function calculateGradeFromMarks(obtained: number, max: number) {
+  const evalRes = calculateEvaluation(obtained, max);
+  return {
+    ...evalRes,
+    isPass: evalRes.status === 'PASS',
+  };
+}
+
 export function getGradeRemark(grade: string): string {
   switch (grade) {
     case 'A1':
