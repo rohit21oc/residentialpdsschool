@@ -945,7 +945,9 @@ class SchoolApiService {
 
   public async syncHostel(): Promise<void> {
     try {
-      const res = await fetch(getApiUrl('/api/hostels'));
+      const res = await fetch(getApiUrl('/api/hostels'), {
+        headers: getAuthHeaders(),
+      });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data.hostels)) this.cache.hostels = data.hostels;

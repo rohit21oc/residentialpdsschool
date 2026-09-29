@@ -8543,7 +8543,7 @@ async function startServer() {
   });
 
   // 2. Create Hostel
-  app.post('/api/hostels', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), (req: Request, res: Response) => {
+  app.post('/api/hostels', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN', 'ADMIN', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const {
       name,
       type,
@@ -8557,17 +8557,22 @@ async function startServer() {
       status,
     } = req.body;
 
-    if (!name || !name.trim()) {
-      return res.status(400).json({ error: 'Hostel Name is required.' });
+    if (!name || !String(name).trim()) {
+      return res.status(400).json({ success: false, error: 'Hostel Name is required.' });
     }
+    const cleanName = String(name).trim();
+    if (hostels.some((h) => h.name.toLowerCase() === cleanName.toLowerCase())) {
+      return res.status(409).json({ success: false, error: `A hostel with name "${cleanName}" already exists.` });
+    }
+
     if (!type || !['BOYS', 'GIRLS', 'CO_ED'].includes(type)) {
-      return res.status(400).json({ error: 'Valid Hostel Type (BOYS or GIRLS) is required.' });
+      return res.status(400).json({ success: false, error: 'Valid Hostel Type (BOYS or GIRLS) is required.' });
     }
-    if (!wardenName || !wardenName.trim()) {
-      return res.status(400).json({ error: 'Chief Warden Name is required.' });
+    if (!wardenName || !String(wardenName).trim()) {
+      return res.status(400).json({ success: false, error: 'Chief Warden Name is required.' });
     }
-    if (!wardenPhone || !wardenPhone.trim()) {
-      return res.status(400).json({ error: 'Warden Phone Number is required.' });
+    if (!wardenPhone || !String(wardenPhone).trim()) {
+      return res.status(400).json({ success: false, error: 'Warden Phone Number is required.' });
     }
 
     const parsedFloors: number[] = Array.isArray(floors) && floors.length > 0
@@ -8575,11 +8580,11 @@ async function startServer() {
       : [1];
 
     const newHostel: Hostel = {
-      id: req.body.id || `hst-${Date.now()}`,
-      name: name.trim(),
+      id: req.body.id || `hst-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      name: cleanName,
       type,
-      wardenName: wardenName.trim(),
-      wardenPhone: wardenPhone.trim(),
+      wardenName: String(wardenName).trim(),
+      wardenPhone: String(wardenPhone).trim(),
       emergencyPhone: emergencyPhone ? String(emergencyPhone).trim() : undefined,
       address: address ? String(address).trim() : undefined,
       floors: parsedFloors,
@@ -8591,6 +8596,7 @@ async function startServer() {
     };
 
     hostels.push(newHostel);
+    await persistentStorage.saveHostels(hostels);
     persistentStorage.saveHostelsToDisk(hostels);
     logAudit(wardenName, 'HOSTEL_WARDEN', 'HOSTEL_CREATED', 'Hostel', newHostel.id, `Created hostel ${newHostel.name}`);
     broadcastRealtimeEvent('HOSTEL', 'CREATE', newHostel, { description: `Created new hostel block: ${newHostel.name}` });
