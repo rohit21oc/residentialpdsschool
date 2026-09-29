@@ -1,5 +1,33 @@
 [
   {
+    "id": "c-nursery",
+    "name": "Nursery",
+    "numericOrder": 0,
+    "sections": [
+      "A",
+      "B"
+    ],
+    "maxCapacity": 30,
+    "status": "ACTIVE",
+    "academicSession": "2026-2027",
+    "detailedSections": [
+      {
+        "id": "sec-cnur-a",
+        "name": "A",
+        "maxCapacity": 30,
+        "roomNumber": "Pre-Primary 1",
+        "status": "ACTIVE"
+      },
+      {
+        "id": "sec-cnur-b",
+        "name": "B",
+        "maxCapacity": 30,
+        "roomNumber": "Pre-Primary 2",
+        "status": "ACTIVE"
+      }
+    ]
+  },
+  {
     "_id": "6ab265d65873cc85ee99ff3f",
     "id": "c-1",
     "name": "Class 1",

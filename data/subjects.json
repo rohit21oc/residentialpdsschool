@@ -6,6 +6,7 @@
     "code": "MATH-041",
     "type": "CORE",
     "classIds": [
+      "c-1",
       "c-6",
       "c-7",
       "c-8",
@@ -241,53 +242,145 @@
     "theoryMarks": 40,
     "practicalMarks": 60,
     "credits": 4,
-    "id": "s-1790075661497"
+    "status": "ACTIVE",
+    "department": "Computer Science",
+    "academicSession": "2026-2027",
+    "id": "s-11"
   },
   {
-    "_id": "6ab265d65873cc85ee99ff56",
-    "name": "Robotics & AI",
-    "code": "ROB-101",
-    "type": "ELECTIVE",
+    "id": "s-12",
+    "name": "Computer Studies",
+    "code": "COMP-001",
+    "type": "CORE",
     "classIds": [
-      "c-9",
-      "c-10"
+      "c-1"
     ],
     "maxMarks": 100,
     "passMarks": 33,
-    "theoryMarks": 40,
-    "practicalMarks": 60,
-    "credits": 4,
-    "id": "s-1790076195617"
+    "theoryMarks": 50,
+    "practicalMarks": 50,
+    "credits": 3,
+    "status": "ACTIVE",
+    "department": "Computer Science",
+    "academicSession": "2026-2027"
   },
   {
-    "_id": "6ab265d65873cc85ee99ff57",
-    "name": "Robotics & AI",
-    "code": "ROB-101",
-    "type": "ELECTIVE",
+    "id": "s-13",
+    "name": "General Knowledge",
+    "code": "GK-001",
+    "type": "CORE",
     "classIds": [
-      "c-9",
-      "c-10"
+      "c-1"
     ],
     "maxMarks": 100,
     "passMarks": 33,
-    "theoryMarks": 40,
-    "practicalMarks": 60,
-    "credits": 4,
-    "id": "s-1790076374422"
+    "theoryMarks": 100,
+    "practicalMarks": 0,
+    "credits": 2,
+    "status": "ACTIVE",
+    "department": "General",
+    "academicSession": "2026-2027"
   },
   {
-    "name": "Robotics & AI",
-    "code": "ROB-101",
-    "type": "ELECTIVE",
+    "id": "s-14",
+    "name": "Art & Drawing",
+    "code": "ART-101",
+    "type": "ACTIVITY",
     "classIds": [
-      "c-9",
-      "c-10"
+      "c-1"
     ],
     "maxMarks": 100,
     "passMarks": 33,
-    "theoryMarks": 40,
-    "practicalMarks": 60,
-    "credits": 4,
-    "id": "s-1790173578002"
+    "theoryMarks": 20,
+    "practicalMarks": 80,
+    "credits": 2,
+    "status": "ACTIVE",
+    "department": "Arts",
+    "academicSession": "2026-2027"
+  },
+  {
+    "id": "s-nur-1",
+    "name": "English Rhymes & Oral",
+    "code": "NUR-ENG",
+    "type": "CORE",
+    "classIds": [
+      "c-nursery"
+    ],
+    "maxMarks": 100,
+    "passMarks": 33,
+    "theoryMarks": 50,
+    "practicalMarks": 50,
+    "credits": 2,
+    "status": "ACTIVE",
+    "department": "Pre-Primary",
+    "academicSession": "2026-2027"
+  },
+  {
+    "id": "s-nur-2",
+    "name": "Number Work & Math Readiness",
+    "code": "NUR-MATH",
+    "type": "CORE",
+    "classIds": [
+      "c-nursery"
+    ],
+    "maxMarks": 100,
+    "passMarks": 33,
+    "theoryMarks": 50,
+    "practicalMarks": 50,
+    "credits": 2,
+    "status": "ACTIVE",
+    "department": "Pre-Primary",
+    "academicSession": "2026-2027"
+  },
+  {
+    "id": "s-nur-3",
+    "name": "Hindi Akshar Gyan",
+    "code": "NUR-HIN",
+    "type": "CORE",
+    "classIds": [
+      "c-nursery"
+    ],
+    "maxMarks": 100,
+    "passMarks": 33,
+    "theoryMarks": 50,
+    "practicalMarks": 50,
+    "credits": 2,
+    "status": "ACTIVE",
+    "department": "Pre-Primary",
+    "academicSession": "2026-2027"
+  },
+  {
+    "id": "s-nur-4",
+    "name": "General Awareness & EVS",
+    "code": "NUR-EVS",
+    "type": "CORE",
+    "classIds": [
+      "c-nursery"
+    ],
+    "maxMarks": 100,
+    "passMarks": 33,
+    "theoryMarks": 50,
+    "practicalMarks": 50,
+    "credits": 2,
+    "status": "ACTIVE",
+    "department": "Pre-Primary",
+    "academicSession": "2026-2027"
+  },
+  {
+    "id": "s-nur-5",
+    "name": "Art & Craft",
+    "code": "NUR-ART",
+    "type": "ACTIVITY",
+    "classIds": [
+      "c-nursery"
+    ],
+    "maxMarks": 100,
+    "passMarks": 33,
+    "theoryMarks": 20,
+    "practicalMarks": 80,
+    "credits": 2,
+    "status": "ACTIVE",
+    "department": "Pre-Primary",
+    "academicSession": "2026-2027"
   }
 ]

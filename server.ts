@@ -6046,6 +6046,34 @@ async function startServer() {
     res.json({ success: true, message: `Class ${id} deleted` });
   });
 
+  app.get('/api/classes/:classId/subjects', async (req: Request, res: Response) => {
+    const { classId } = req.params;
+    if (mongoService.isConnected()) {
+      try {
+        const dbSubjects = await mongoService.getSubjects();
+        if (Array.isArray(dbSubjects) && dbSubjects.length > 0) {
+          subjects = dbSubjects;
+        }
+      } catch (e) {}
+    }
+    const matched = subjects.filter(
+      (s) =>
+        (s.status || 'ACTIVE') === 'ACTIVE' &&
+        Array.isArray(s.classIds) &&
+        s.classIds.includes(classId)
+    );
+    // Deduplicate strictly by ID
+    const unique: any[] = [];
+    const seen = new Set<string>();
+    for (const s of matched) {
+      if (!seen.has(s.id)) {
+        seen.add(s.id);
+        unique.push(s);
+      }
+    }
+    res.json(unique);
+  });
+
   app.get('/api/subjects', async (req: Request, res: Response) => {
     if (mongoService.isConnected()) {
       try {
@@ -8486,7 +8514,7 @@ async function startServer() {
     res.json(exam);
   });
 
-  app.get('/api/marks', (req: Request, res: Response) => {
+  const handleGetMarksList = (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { examId, classId, subjectId, studentId } = req.query;
     let result = [...examMarks];
@@ -8515,9 +8543,12 @@ async function startServer() {
     if (classId) result = result.filter((m) => m.classId === classId);
     if (subjectId) result = result.filter((m) => m.subjectId === subjectId);
     res.json(result);
-  });
+  };
 
-  app.post(['/api/marks', '/api/exams/marks'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), (req: Request, res: Response) => {
+  app.get('/api/marks', handleGetMarksList);
+  app.get('/api/exam-marks', handleGetMarksList);
+
+  const handlePostMarksList = (req: Request, res: Response) => {
     const rawList = req.body.marksList || req.body.marks || [];
     const examId = req.body.examId;
     const classId = req.body.classId;
@@ -8644,7 +8675,11 @@ async function startServer() {
     broadcastRealtimeEvent('EXAM', 'UPDATE', { count: marksList.length, examId, subjectId }, { description: `Submitted marks for ${marksList.length} students` });
     broadcastRealtimeEvent('EXAM_MARK', 'UPDATE', { count: marksList.length, examId, subjectId }, { description: `Submitted marks for ${marksList.length} students` });
     res.json({ success: true, count: marksList.length });
-  });
+  };
+
+  app.post('/api/marks', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), handlePostMarksList);
+  app.post('/api/exam-marks', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), handlePostMarksList);
+  app.post('/api/exams/marks', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), handlePostMarksList);
 
   // Homework
   app.get('/api/homework', (req: Request, res: Response) => {

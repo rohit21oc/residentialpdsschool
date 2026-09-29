@@ -6301,6 +6301,37 @@ class SchoolApiService {
     return marks;
   }
 
+  async fetchExamMarks(examId?: string, classId?: string, subjectId?: string): Promise<ExamMark[]> {
+    try {
+      const params = new URLSearchParams();
+      if (examId) params.append('examId', examId);
+      if (classId) params.append('classId', classId);
+      if (subjectId) params.append('subjectId', subjectId);
+      const queryStr = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetch(getApiUrl(`/api/marks${queryStr}`), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const list = await res.json();
+        if (Array.isArray(list)) {
+          list.forEach((freshMark: ExamMark) => {
+            const idx = (this.cache.examMarks || []).findIndex((m) => m.id === freshMark.id);
+            if (idx >= 0) {
+              this.cache.examMarks[idx] = freshMark;
+            } else {
+              this.cache.examMarks.push(freshMark);
+            }
+          });
+          this.persist();
+          return list;
+        }
+      }
+    } catch (e) {
+      console.error('[API] Error fetching exam marks:', e);
+    }
+    return this.getExamMarks(examId || '', classId, subjectId);
+  }
+
   saveExamMarks(marksList: Omit<ExamMark, 'id' | 'grade'>[]): ExamMark[] {
     const updated: ExamMark[] = [];
 

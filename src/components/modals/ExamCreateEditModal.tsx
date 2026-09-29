@@ -103,17 +103,39 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
               Array.isArray(s.classIds) &&
               s.classIds.includes(classId)
           );
-          setClassAssignedSubjects((prev) => ({ ...prev, [classId]: activeAssigned }));
-          return activeAssigned;
+          // Deduplicate by ID
+          const uniqueSubs: Subject[] = [];
+          const seen = new Set<string>();
+          for (const s of activeAssigned) {
+            if (!seen.has(s.id)) {
+              seen.add(s.id);
+              uniqueSubs.push(s);
+            }
+          }
+          setClassAssignedSubjects((prev) => ({ ...prev, [classId]: uniqueSubs }));
+          return uniqueSubs;
         }
       }
     } catch (e) {
       console.error('[ExamModal] Error loading class subjects:', e);
     }
     // Fallback strictly matching classIds
-    const fallback = api.getActiveSubjects(classId);
-    setClassAssignedSubjects((prev) => ({ ...prev, [classId]: fallback }));
-    return fallback;
+    const fallback = api.getActiveSubjects(classId).filter(
+      (s) =>
+        (s.status || 'ACTIVE') === 'ACTIVE' &&
+        Array.isArray(s.classIds) &&
+        s.classIds.includes(classId)
+    );
+    const uniqueFallback: Subject[] = [];
+    const seenFallback = new Set<string>();
+    for (const s of fallback) {
+      if (!seenFallback.has(s.id)) {
+        seenFallback.add(s.id);
+        uniqueFallback.push(s);
+      }
+    }
+    setClassAssignedSubjects((prev) => ({ ...prev, [classId]: uniqueFallback }));
+    return uniqueFallback;
   };
 
   // Helper: Retrieve subjects for class (from state or strict cache)
@@ -121,7 +143,21 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
     if (classAssignedSubjects[classId]) {
       return classAssignedSubjects[classId];
     }
-    return api.getActiveSubjects(classId);
+    const fallback = api.getActiveSubjects(classId).filter(
+      (s) =>
+        (s.status || 'ACTIVE') === 'ACTIVE' &&
+        Array.isArray(s.classIds) &&
+        s.classIds.includes(classId)
+    );
+    const uniqueFallback: Subject[] = [];
+    const seen = new Set<string>();
+    for (const s of fallback) {
+      if (!seen.has(s.id)) {
+        seen.add(s.id);
+        uniqueFallback.push(s);
+      }
+    }
+    return uniqueFallback;
   };
 
   // Sync state on open or exam prop changes
@@ -186,17 +222,23 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       setAdmitCardStatus(exam.admitCardStatus || 'DRAFT');
       setResultsStatus(exam.resultsStatus || 'DRAFT');
 
-      // Preload assigned subjects for each selected class
-      chosenClassIds.forEach((cid) => {
-        fetchAssignedSubjects(cid);
+      // Preload assigned subjects for each selected class and strictly filter schedule
+      Promise.all(chosenClassIds.map((cid) => fetchAssignedSubjects(cid))).then((results) => {
+        const classSubsMap: Record<string, Subject[]> = {};
+        chosenClassIds.forEach((cid, idx) => {
+          classSubsMap[cid] = results[idx] || [];
+        });
+        const validSchedule = (exam.schedule || []).filter((item) => {
+          const isClassActive = activeClassesList.some((c) => c.id === item.classId);
+          if (!isClassActive) return false;
+          const assigned = classSubsMap[item.classId] || getClassAssignedSubjects(item.classId);
+          if (assigned.length > 0) {
+            return assigned.some((s) => s.id === item.subjectId);
+          }
+          return false;
+        });
+        setSchedule(validSchedule);
       });
-
-      // Filter out any schedule items belonging to inactive classes or unassigned/inactive subjects
-      const validSchedule = (exam.schedule || []).filter((item) => {
-        const isClassActive = activeClassesList.some((c) => c.id === item.classId);
-        return isClassActive;
-      });
-      setSchedule(validSchedule);
     } else {
       const today = new Date().toISOString().substring(0, 10);
       setName('');

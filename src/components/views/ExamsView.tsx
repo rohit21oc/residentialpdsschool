@@ -50,6 +50,12 @@ import { ExamCreateEditModal } from '../modals/ExamCreateEditModal';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { calculateEvaluation } from '../../utils/grading';
 import { fileUploadService } from '../../services/fileUploadService';
+import {
+  generateResultSheetHtml,
+  downloadResultSheet,
+  downloadSingleMarksheet,
+  downloadBulkMarksheets,
+} from '../../utils/resultSheetGenerator';
 
 interface ExamsViewProps {
   userRole: UserRole;
@@ -107,6 +113,8 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
   const [selectedClassId, setSelectedClassId] = useState<string>(() => activeClasses[0]?.id || '');
   const [selectedSection, setSelectedSection] = useState<string>('ALL');
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>(() => activeSubjects[0]?.id || '');
+  const [selectedTimetableClassId, setSelectedTimetableClassId] = useState<string>('ALL');
+  const [isPrintingResultSheet, setIsPrintingResultSheet] = useState(false);
 
   // Marks state
   const [marksList, setMarksList] = useState<ExamMark[]>([]);
@@ -123,6 +131,8 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
   const [isAdmitCardModalOpen, setIsAdmitCardModalOpen] = useState(false);
   const [reportStudent, setReportStudent] = useState<Student | null>(null);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [bulkReportStudents, setBulkReportStudents] = useState<Student[] | null>(null);
+  const [isBulkReportModalOpen, setIsBulkReportModalOpen] = useState(false);
   const [expandedExamScheduleId, setExpandedExamScheduleId] = useState<string | null>(null);
 
   // Parent linked children state
@@ -157,38 +167,112 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
     return null;
   }, [isStudent, isParent, currentUser, parentActiveStudentId, allStudents]);
 
-  // Synchronize selected exam when exams change
-  useEffect(() => {
-    if (rawExams.length > 0) {
-      if (!selectedExamId || !rawExams.some((e) => e.id === selectedExamId)) {
-        setSelectedExamId(rawExams[0].id);
+  // Deduplicated examinations from MongoDB - unique database ID
+  const uniqueExams = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Exam[] = [];
+    for (const ex of rawExams) {
+      if (ex && ex.id && !seen.has(ex.id)) {
+        seen.add(ex.id);
+        list.push(ex);
       }
     }
-  }, [rawExams, selectedExamId]);
+    return list;
+  }, [rawExams]);
+
+  // Synchronize selected exam when exams change
+  useEffect(() => {
+    if (uniqueExams.length > 0) {
+      if (!selectedExamId || !uniqueExams.some((e) => e.id === selectedExamId)) {
+        setSelectedExamId(uniqueExams[0].id);
+      }
+    }
+  }, [uniqueExams, selectedExamId]);
 
   // Active exam object
   const activeExam = useMemo(
-    () => rawExams.find((e) => e.id === selectedExamId) || rawExams[0] || null,
-    [rawExams, selectedExamId]
+    () => uniqueExams.find((e) => e.id === selectedExamId) || uniqueExams[0] || null,
+    [uniqueExams, selectedExamId]
   );
 
-  // Available subjects for the currently selected class - strictly database-driven
-  const classAvailableSubjects = useMemo(() => {
-    if (!selectedClassId) return [];
-    return activeSubjects.filter(
+  const selectedClass = useMemo(
+    () => activeClasses.find((c) => c.id === selectedClassId),
+    [activeClasses, selectedClassId]
+  );
+
+  const availableSections = useMemo(() => {
+    if (selectedClass && Array.isArray(selectedClass.sections) && selectedClass.sections.length > 0) {
+      return selectedClass.sections;
+    }
+    return ['A', 'B'];
+  }, [selectedClass]);
+
+  useEffect(() => {
+    if (selectedSection !== 'ALL' && !availableSections.includes(selectedSection)) {
+      setSelectedSection('ALL');
+    }
+  }, [availableSections, selectedSection]);
+
+  // Synchronize selected class if not valid
+  useEffect(() => {
+    if (activeClasses.length > 0) {
+      if (!selectedClassId || !activeClasses.some((c) => c.id === selectedClassId)) {
+        setSelectedClassId(activeClasses[0].id);
+      }
+    }
+  }, [activeClasses, selectedClassId]);
+
+  // Available subjects for the currently selected class - strictly database-driven, deduplicated
+  const [classAssignedSubjects, setClassAssignedSubjects] = useState<Subject[]>([]);
+
+  useEffect(() => {
+    if (!selectedClassId) {
+      setClassAssignedSubjects([]);
+      return;
+    }
+    // 1. Immediately populate from cached active subjects assigned to selectedClassId
+    const cached = activeSubjects.filter(
       (s) =>
         (s.status || 'ACTIVE') === 'ACTIVE' &&
         Array.isArray(s.classIds) &&
         s.classIds.includes(selectedClassId)
     );
-  }, [selectedClassId, activeSubjects]);
-
-  // Dynamically reload subjects when selectedClassId changes
-  useEffect(() => {
-    if (selectedClassId) {
-      api.fetchClassSubjects(selectedClassId).catch(() => {});
+    const seen = new Set<string>();
+    const initialList: Subject[] = [];
+    for (const s of cached) {
+      if (!seen.has(s.id)) {
+        seen.add(s.id);
+        initialList.push(s);
+      }
     }
-  }, [selectedClassId]);
+    setClassAssignedSubjects(initialList);
+
+    // 2. Fetch fresh from backend endpoint
+    fetch(`/api/classes/${selectedClassId}/subjects`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((fresh) => {
+        if (Array.isArray(fresh)) {
+          const freshMatched = fresh.filter(
+            (s: Subject) =>
+              (s.status || 'ACTIVE') === 'ACTIVE' &&
+              Array.isArray(s.classIds) &&
+              s.classIds.includes(selectedClassId)
+          );
+          const freshSeen = new Set<string>();
+          const freshList: Subject[] = [];
+          for (const s of freshMatched) {
+            if (!freshSeen.has(s.id)) {
+              freshSeen.add(s.id);
+              freshList.push(s);
+            }
+          }
+          setClassAssignedSubjects(freshList);
+        }
+      })
+      .catch(() => {});
+  }, [selectedClassId, activeSubjects, realtimeRevision]);
+
+  const classAvailableSubjects = classAssignedSubjects;
 
   // Ensure selectedSubjectId is valid for selected class
   useEffect(() => {
@@ -204,19 +288,36 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
     if (selectedExamId) {
       const recorded = api.getExamMarks(selectedExamId);
       setMarksList(recorded);
+      api.fetchExamMarks(selectedExamId).then((fresh) => {
+        if (Array.isArray(fresh)) {
+          setMarksList(fresh);
+        }
+      });
     } else {
       setMarksList([]);
     }
   }, [selectedExamId, realtimeRevision]);
 
-  // Filter enrolled students for selected class and section
+  // Filter enrolled students for selected class and section - deduplicated and roll sorted
   const enrolledStudents = useMemo(() => {
     if (!selectedClassId) return [];
-    return allStudents.filter((s) => {
-      const matchClass = s.classId === selectedClassId;
-      const matchSection = selectedSection === 'ALL' || !selectedSection || s.section === selectedSection;
-      return matchClass && matchSection;
-    });
+    const seen = new Set<string>();
+    return allStudents
+      .filter((s) => {
+        const matchClass = s.classId === selectedClassId;
+        const matchSection = selectedSection === 'ALL' || !selectedSection || s.section === selectedSection;
+        if (!matchClass || !matchSection) return false;
+        const key = s.id || s.admissionNumber;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) => {
+        const rollA = parseInt(a.rollNumber || '0', 10);
+        const rollB = parseInt(b.rollNumber || '0', 10);
+        if (!isNaN(rollA) && !isNaN(rollB) && rollA !== rollB) return rollA - rollB;
+        return (a.name || '').localeCompare(b.name || '');
+      });
   }, [allStudents, selectedClassId, selectedSection]);
 
   // Active subject object
@@ -348,6 +449,133 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
     } catch (err: any) {
       setFeedbackMessage({ type: 'error', text: err.message || 'Failed to update results status.' });
     }
+  };
+
+  // Class-wise result sheet CSV download
+  const handleDownloadResultSheet = () => {
+    if (!activeExam || !selectedClassId || enrolledStudents.length === 0) {
+      setFeedbackMessage({ type: 'error', text: 'No result data available' });
+      setTimeout(() => setFeedbackMessage(null), 3500);
+      return;
+    }
+
+    const hasAnyMarks = marksList.some((m) =>
+      enrolledStudents.some((st) => st.id === m.studentId)
+    );
+    if (!hasAnyMarks) {
+      setFeedbackMessage({ type: 'error', text: 'No result data available' });
+      setTimeout(() => setFeedbackMessage(null), 3500);
+      return;
+    }
+
+    downloadResultSheet({
+      settings,
+      exam: activeExam,
+      selectedClass,
+      section: selectedSection,
+      subjects: classAvailableSubjects,
+      students: enrolledStudents,
+      marksList,
+    });
+
+    setFeedbackMessage({ type: 'success', text: 'Result sheet downloaded successfully!' });
+    setTimeout(() => setFeedbackMessage(null), 3000);
+  };
+
+  // Class-wise result sheet print
+  const handlePrintResultSheet = () => {
+    if (!activeExam || !selectedClassId || enrolledStudents.length === 0) {
+      setFeedbackMessage({ type: 'error', text: 'No result data available' });
+      setTimeout(() => setFeedbackMessage(null), 3500);
+      return;
+    }
+    const hasAnyMarks = marksList.some((m) =>
+      enrolledStudents.some((st) => st.id === m.studentId)
+    );
+    if (!hasAnyMarks) {
+      setFeedbackMessage({ type: 'error', text: 'No result data available' });
+      setTimeout(() => setFeedbackMessage(null), 3500);
+      return;
+    }
+    setIsPrintingResultSheet(true);
+    document.body.classList.add('result-sheet-print-active');
+    window.print();
+    setTimeout(() => {
+      document.body.classList.remove('result-sheet-print-active');
+      setIsPrintingResultSheet(false);
+    }, 1000);
+  };
+
+  // Download All Marksheets (one student per page)
+  const handleDownloadAllMarksheets = () => {
+    if (!activeExam || !selectedClassId || enrolledStudents.length === 0) {
+      setFeedbackMessage({ type: 'error', text: 'No result data available' });
+      setTimeout(() => setFeedbackMessage(null), 3500);
+      return;
+    }
+
+    downloadBulkMarksheets({
+      settings,
+      exam: activeExam,
+      students: enrolledStudents,
+      marksList,
+      getStudentSubjects: (st) => {
+        const subs = api.getActiveSubjects(st.classId).filter(
+          (s) => (s.status || 'ACTIVE') === 'ACTIVE' && Array.isArray(s.classIds) && s.classIds.includes(st.classId)
+        );
+        const seen = new Set<string>();
+        const list: Subject[] = [];
+        for (const sub of subs) {
+          if (!seen.has(sub.id)) {
+            seen.add(sub.id);
+            list.push(sub);
+          }
+        }
+        return list.length > 0 ? list : classAvailableSubjects;
+      },
+      getStudentAttendance: (id) => api.getStudentAttendanceSummary(id),
+    });
+
+    setFeedbackMessage({ type: 'success', text: `Downloaded marksheets for ${enrolledStudents.length} students!` });
+    setTimeout(() => setFeedbackMessage(null), 3500);
+  };
+
+  // Single student marksheet actions
+  const handlePreviewSingleMarksheet = (st: Student) => {
+    setReportStudent(st);
+    setIsReportModalOpen(true);
+  };
+
+  const handleDownloadSingleMarksheetAction = (st: Student) => {
+    if (!activeExam) return;
+    const subs = api.getActiveSubjects(st.classId).filter(
+      (s) => (s.status || 'ACTIVE') === 'ACTIVE' && Array.isArray(s.classIds) && s.classIds.includes(st.classId)
+    );
+    const seen = new Set<string>();
+    const list: Subject[] = [];
+    for (const sub of subs) {
+      if (!seen.has(sub.id)) {
+        seen.add(sub.id);
+        list.push(sub);
+      }
+    }
+
+    downloadSingleMarksheet({
+      settings,
+      exam: activeExam,
+      student: st,
+      subjects: list.length > 0 ? list : classAvailableSubjects,
+      marksList,
+      attendancePercentage: api.getStudentAttendanceSummary(st.id)?.percentage || 100,
+    });
+  };
+
+  const handlePrintSingleMarksheetAction = (st: Student) => {
+    setReportStudent(st);
+    setIsReportModalOpen(true);
+    setTimeout(() => {
+      window.print();
+    }, 400);
   };
 
   // Delete Exam (Admin RBAC + In-App Modal Confirmation)
@@ -915,7 +1143,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
           }`}
         >
           <Award className="w-4 h-4" />
-          <span>Results & Tabulation Sheet</span>
+          <span>Results & Tabulation</span>
         </button>
       </div>
 
