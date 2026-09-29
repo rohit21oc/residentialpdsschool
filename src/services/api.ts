@@ -6234,6 +6234,39 @@ class SchoolApiService {
     return this.updateExam(id, { resultsStatus: status });
   }
 
+  async addCustomExamType(name: string): Promise<string[]> {
+    const rawName = name.trim();
+    if (!rawName) return this.cache.settings?.customExamTypes || [];
+    if (!this.cache.settings) {
+      this.cache.settings = {} as any;
+    }
+    if (!Array.isArray(this.cache.settings.customExamTypes)) {
+      this.cache.settings.customExamTypes = [];
+    }
+    if (!this.cache.settings.customExamTypes.includes(rawName)) {
+      this.cache.settings.customExamTypes.push(rawName);
+    }
+    this.persist();
+
+    try {
+      const res = await fetch(getApiUrl('/api/settings/exam-types'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ name: rawName }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.customExamTypes)) {
+          this.cache.settings.customExamTypes = data.customExamTypes;
+          this.persist();
+        }
+      }
+    } catch (err) {
+      console.error('[API] Error saving custom exam type:', err);
+    }
+    return this.cache.settings.customExamTypes || [];
+  }
+
   getExamMarks(examId: string, classId?: string, subjectId?: string): ExamMark[] {
     let marks = (this.cache.examMarks || []).filter((m) => m.examId === examId);
     if (classId) marks = marks.filter((m) => m.classId === classId);

@@ -4609,7 +4609,11 @@ async function startServer() {
   app.put(['/api/settings', '/api/school-settings'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
   app.patch(['/api/settings', '/api/school-settings'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
 
-  app.post(['/api/settings/exam-types', '/api/exam-types'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), async (req: Request, res: Response) => {
+  app.get(['/api/settings/exam-types', '/api/exam-types'], (req: Request, res: Response) => {
+    res.json({ success: true, customExamTypes: schoolSettings.customExamTypes || [] });
+  });
+
+  app.post(['/api/settings/exam-types', '/api/exam-types'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const rawName = (req.body?.name || req.body?.examType || '').trim();
     if (!rawName) {
       return res.status(400).json({ error: 'Exam type name is required.' });
@@ -8314,7 +8318,7 @@ async function startServer() {
     res.json(result);
   });
 
-  app.post('/api/exams', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), (req: Request, res: Response) => {
+  app.post('/api/exams', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
     const examName = req.body.name || req.body.title || 'Examination';
     const newExam = {
       ...req.body,
@@ -8340,7 +8344,7 @@ async function startServer() {
     res.status(201).json(newExam);
   });
 
-  app.put('/api/exams/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), (req: Request, res: Response) => {
+  app.put('/api/exams/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = exams.findIndex((e) => e.id === id);
     if (idx !== -1) {
@@ -8363,7 +8367,7 @@ async function startServer() {
     res.status(404).json({ error: 'Exam not found' });
   });
 
-  app.delete('/api/exams/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), async (req: Request, res: Response) => {
+  app.delete('/api/exams/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const targetExam = exams.find((e) => e.id === id);
     if (!targetExam) {
@@ -8395,7 +8399,7 @@ async function startServer() {
     res.json({ success: true, message: `Exam ${id} deleted` });
   });
 
-  app.post('/api/exams/:id/publish', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), (req: Request, res: Response) => {
+  app.post('/api/exams/:id/publish', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
     const { id } = req.params;
     const targetStatus = req.body.status || 'PUBLISHED';
     const exam = exams.find((e) => e.id === id);
@@ -8407,7 +8411,7 @@ async function startServer() {
     res.json({ success: true, exam });
   });
 
-  app.post('/api/exams/:id/publish-admit-card', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), (req: Request, res: Response) => {
+  app.post('/api/exams/:id/publish-admit-card', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
     const { id } = req.params;
     const targetStatus = req.body.status || 'PUBLISHED';
     const exam = exams.find((e) => e.id === id);
@@ -8418,7 +8422,7 @@ async function startServer() {
     res.json({ success: true, exam });
   });
 
-  app.post('/api/exams/:id/publish-results', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR']), (req: Request, res: Response) => {
+  app.post('/api/exams/:id/publish-results', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
     const { id } = req.params;
     const targetStatus = req.body.status || 'PUBLISHED';
     const exam = exams.find((e) => e.id === id);
@@ -8430,7 +8434,7 @@ async function startServer() {
     res.json({ success: true, exam });
   });
 
-  app.put('/api/exams/:id/approve', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), (req: Request, res: Response) => {
+  app.put('/api/exams/:id/approve', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
     const { id } = req.params;
     const exam = exams.find((e) => e.id === id);
     if (exam) {
