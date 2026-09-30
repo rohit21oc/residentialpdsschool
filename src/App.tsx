@@ -23,6 +23,7 @@ import { LoginView } from './components/auth/LoginView';
 import { ResetPasswordPage } from './components/auth/ResetPasswordPage';
 import { PublicLandingPage } from './components/public/PublicLandingPage';
 import { PublicResultCheckPage } from './components/public/PublicResultCheckPage';
+import { PublicAllNoticesPage } from './components/public/PublicAllNoticesPage';
 import { MyProfileModal } from './components/modals/MyProfileModal';
 import { MyProfilePageView } from './components/views/MyProfilePageView';
 import { api } from './services/api';
@@ -235,6 +236,19 @@ export default function App() {
         settings={settings}
         onBackToHome={() => navigate(currentUser ? '/dashboard' : '/')}
         onGoToLogin={() => navigate('/login')}
+      />
+    );
+  }
+
+  // 2.5. Dedicated Public Notices Page (/notices, /all-notices)
+  if (currentRoute.view === 'notices') {
+    return (
+      <PublicAllNoticesPage
+        settings={settings}
+        onBackToHome={() => navigate('/')}
+        onGoToLogin={() => navigate(currentUser ? '/dashboard' : '/login')}
+        onGoToResults={() => navigate('/results')}
+        effectiveUser={effectiveUser}
       />
     );
   }

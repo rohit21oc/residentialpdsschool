@@ -464,3 +464,55 @@
   - Verified `GET /api/public/media-library` returning 73 live objects with complete metadata schema.
   - Verified search and filter logic handling populated and empty states cleanly without errors.
 
+---
+
+### 11. School Notice Board & Circulars Update Ledger
+
+* **User Directive:** Update the existing School Notice Board & Circulars section:
+  1. Show notices in a clean row/list layout, not cards.
+  2. Display only the latest 4–5 notices, newest first.
+  3. Load notices dynamically from the existing API/MongoDB.
+  4. Add a clear "View All Notices" button/link.
+  5. Clicking "View All Notices" should open a dedicated page showing all published notices, newest first.
+  6. Keep existing notice details, categories, dates, attachments/downloads and responsive behavior.
+  7. Do not use mock/static notices.
+  8. Do not create a duplicate notice system.
+  9. Keep UI clean with only necessary text, following anti-slop rules.
+  10. Verify mobile and desktop layouts and ensure existing notice APIs continue working.
+* **Architecture & Implementation Details:**
+  1. **`PublicNoticeBoard.tsx` (Homepage Section):**
+     - Replaced the previous 3-column card grid (`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3`) with a clean, high-density row/list layout (`divide-y divide-slate-200 border border-[#E4E7EC] rounded-xl bg-white`).
+     - Display strictly the latest 5 notices (`slice(0, 5)`) sorted newest first by timestamp.
+     - Dynamic loading state with spinner and auto-fetch from `api.syncNotices()` if cache is unpopulated.
+     - Zero-pill metadata design (`Category · Date · Audience · Urgent tag`) with typographic separators (`·`).
+     - Minimalist editorial date block (`day` and uppercase `month`).
+     - Direct attachment indicator and download button using `getFileContentUrl()`.
+     - Prominent "View All Notices" buttons: in the section header and in the section footer CTA card.
+     - Full detail modal for reading complete notice text with attachment downloads and printing.
+  2. **`PublicAllNoticesPage.tsx` (Dedicated Notices Page):**
+     - Dedicated full-page route at `/notices` (also handles `/all-notices`, `/circulars`, `/notice-board`).
+     - Loads all published notices dynamically from MongoDB Atlas (`api.syncNotices()`).
+     - Interactive search bar (filters title, content, category, author).
+     - Category filter tabs (`ALL`, `ACADEMIC`, `EXAMINATION`, `EVENT`, `CIRCULAR`, `GENERAL`).
+     - Displays all published notices in row/list layout, newest first.
+     - Top navigation bar with School Logo, "Back to Home", "Verify Results", and "Portal Login".
+     - Notice modal with complete text, official attachment downloads, and print action.
+     - Integrated `PublicFooter`.
+  3. **`routerService.ts` & `App.tsx`:**
+     - Extended `ParsedRoute.view` union to include `'notices'`.
+     - Added `/notices`, `/all-notices`, `/circulars`, `/notice-board` handling to `parseCurrentRoute()`.
+     - Mounted `PublicAllNoticesPage` under `currentRoute.view === 'notices'` in `App.tsx`.
+     - Maintained ERP session indicator bar for authenticated users viewing the notices archive.
+  4. **`PublicLandingPage.tsx`:**
+     - Converted `notices` from static/synchronous getter to reactive state with `useEffect` invoking `api.syncNotices()`.
+     - Added listener for `pradnya_entity_notices` realtime event updates.
+     - Passed `onViewAllNotices={() => navigate('/notices')}` and loading indicator to `PublicNoticeBoard`.
+* **Verification:**
+  - Ran `tsc --noEmit` (`lint_applet`): 0 errors.
+  - Ran `compile_applet`: Build succeeded.
+  - Ran production build (`npm run build`): Generated `dist/server.cjs` and Vite bundle in 17s with pre-generated static routes for `/notices`.
+  - Integration script tested:
+    - `GET /api/notices` returned 40 live notices from MongoDB Atlas.
+    - Verified newest-first sorting and latest 5 slice.
+    - `GET /notices` served HTML with HTTP 200.
+

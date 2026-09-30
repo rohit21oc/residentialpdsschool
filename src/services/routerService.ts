@@ -15,7 +15,7 @@ export interface ParsedRoute {
   fullPath: string;
   queryParams: URLSearchParams;
   type: 'public' | 'auth' | 'portal';
-  view: 'website' | 'login' | 'results' | 'reset-password' | 'portal';
+  view: 'website' | 'login' | 'results' | 'reset-password' | 'portal' | 'notices';
   module: string;
   subTab?: string;
   resetToken?: string | null;
@@ -302,6 +302,24 @@ export function parseCurrentRoute(): ParsedRoute {
     };
   }
 
+  // 3.5. Dedicated Public Notices Page (/notices, /all-notices, /circulars)
+  if (
+    normalizedPath === '/notices' ||
+    normalizedPath === '/all-notices' ||
+    normalizedPath === '/circulars' ||
+    normalizedPath === '/notice-board'
+  ) {
+    return {
+      pathname,
+      search,
+      fullPath,
+      queryParams,
+      type: 'public',
+      view: 'notices',
+      module: 'notices',
+    };
+  }
+
   // 4. Landing Website routes (Public pages)
   if (normalizedPath.startsWith('/management') || normalizedPath.startsWith('/leadership')) {
     const parts = normalizedPath.split('/').filter(Boolean);
@@ -331,7 +349,6 @@ export function parseCurrentRoute(): ParsedRoute {
     '/facilities',
     '/gallery',
     '/campus',
-    '/notices',
     '/contact',
     '/contact-us',
     '/enquiry',

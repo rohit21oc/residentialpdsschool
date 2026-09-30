@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { SchoolSettings, Notice, PublicHeroSlide } from '../../types';
 import { api } from '../../services/api';
+import { navigate } from '../../services/routerService';
 import { PublicTopBar } from './PublicTopBar';
 import { PublicNavbar } from './PublicNavbar';
 import { PublicHeroCarousel } from './PublicHeroCarousel';
@@ -30,19 +31,45 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
   onGoToLogin,
   onGoToResults,
 }) => {
-  const notices: Notice[] = api.getNotices();
+  const [notices, setNotices] = useState<Notice[]>(() => api.getNotices());
+  const [isLoadingNotices, setIsLoadingNotices] = useState<boolean>(false);
   const [heroSlides, setHeroSlides] = useState<PublicHeroSlide[]>([]);
   const [activeSection, setActiveSection] = useState('home');
 
   useEffect(() => {
     let isMounted = true;
+    setIsLoadingNotices(true);
+
+    api
+      .syncNotices()
+      .then((data) => {
+        if (isMounted && Array.isArray(data)) {
+          setNotices(data);
+        }
+      })
+      .catch(() => {
+        if (isMounted) setNotices(api.getNotices());
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingNotices(false);
+      });
+
+    const handleNoticeChange = () => {
+      if (isMounted) {
+        setNotices(api.getNotices());
+      }
+    };
+    window.addEventListener('pradnya_entity_notices', handleNoticeChange);
+
     api.getHeroSlides().then((slides) => {
       if (isMounted && Array.isArray(slides)) {
         setHeroSlides(slides);
       }
     }).catch(() => {});
+
     return () => {
       isMounted = false;
+      window.removeEventListener('pradnya_entity_notices', handleNoticeChange);
     };
   }, []);
 
@@ -138,7 +165,11 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
         />
 
         {/* 5. Live Notice Board & Circulars */}
-        <PublicNoticeBoard notices={notices} />
+        <PublicNoticeBoard
+          notices={notices}
+          isLoading={isLoadingNotices}
+          onViewAllNotices={() => navigate('/notices')}
+        />
 
         {/* 6. About Us & Leadership Messages */}
         <PublicAboutSection />
