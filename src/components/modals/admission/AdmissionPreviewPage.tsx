@@ -88,7 +88,11 @@ export interface AdmissionFormData {
   transportRequired: boolean;
   transportRouteId: string;
   transportStopName: string;
+  transportStopId?: string;
   transportMonthlyFee?: number;
+  vehicleNumber?: string;
+  driverName?: string;
+  driverContact?: string;
   hostelRequired: boolean;
   hostelId?: string;
   hostelName: string;

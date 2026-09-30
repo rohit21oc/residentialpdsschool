@@ -21,6 +21,8 @@ export type RealtimeEntityType =
   | 'DOCUMENT'
   | 'HOSTEL'
   | 'TRANSPORT'
+  | 'TRANSPORT_VEHICLE'
+  | 'TRANSPORT_ROUTE'
   | 'SETTINGS'
   | 'SESSION'
   | 'AUDIT_LOG'
@@ -30,7 +32,7 @@ export type RealtimeEntityType =
   | 'WEBSITE'
   | 'HOLIDAY';
 
-export type RealtimeAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'ACTIVATE';
+export type RealtimeAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'ACTIVATE' | 'ALLOCATE' | 'DEALLOCATE';
 
 export type RealtimeConnectionStatus = 'CONNECTED' | 'CONNECTING' | 'DISCONNECTED' | 'FALLBACK_POLLING';
 

@@ -618,10 +618,9 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
       setCurrentStep(4);
       return false;
     }
-      if (formData.hostelRequired && (!formData.hostelRoomId.trim() || !formData.hostelBedNumber.trim())) {
-        setValidationError('Hostel Room Number and Bed Number are required when Hostel Residency is opted in under Step 4.');
-        return false;
-      }
+    if (formData.hostelRequired && (!formData.hostelRoomId.trim() || !formData.hostelBedNumber.trim())) {
+      setValidationError('Hostel Room Number and Bed Number are required when Hostel Residency is opted in under Step 4.');
+      return false;
     }
 
     return true;

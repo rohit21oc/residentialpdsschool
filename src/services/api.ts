@@ -82,6 +82,7 @@ import {
   TimetablePeriodConfig,
   TimetableSlot,
   TransportRoute,
+  RouteStop,
   TransportVehicle,
   User,
   UserRole,

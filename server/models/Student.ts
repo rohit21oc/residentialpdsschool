@@ -112,6 +112,7 @@ const StudentSchema = new Schema(
     transportRequired: { type: Boolean, default: false },
     transportRouteId: { type: String, ref: 'TransportRoute' },
     transportStopName: { type: String },
+    transportStopId: { type: String },
     transportSlabId: { type: String, ref: 'TransportSlab' },
     transportDistanceKm: { type: Number },
     transportMonthlyFee: { type: Number },

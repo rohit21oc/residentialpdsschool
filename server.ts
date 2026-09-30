@@ -56,6 +56,7 @@ import {
   HostelAllocation,
   TransportVehicle,
   TransportRoute,
+  RouteStop,
   R2FileMetadata,
   StudentStatus,
   User,
@@ -5389,13 +5390,27 @@ async function startServer() {
       // Transport fee if required
       if (newStudent.transportRequired) {
         let transportFee = Number(newStudent.transportMonthlyFee || 0);
-        if (!transportFee) {
+        if (!transportFee && newStudent.transportRouteId) {
+          const route = transportRoutes.find((r) => r.id === newStudent.transportRouteId || r.routeName === newStudent.transportRouteId);
+          if (route) {
+            const stop = (route.stops || []).find((s) => s.id === newStudent.transportStopId || s.stopName === newStudent.transportStopName || s.name === newStudent.transportStopName);
+            if (stop) {
+              transportFee = Number(stop.monthlyFare ?? stop.fare ?? stop.fee ?? 0);
+              newStudent.transportMonthlyFee = transportFee;
+              if (!newStudent.transportStopName) newStudent.transportStopName = stop.stopName;
+            }
+            if (!newStudent.vehicleNumber && route.vehicleNumber) newStudent.vehicleNumber = route.vehicleNumber;
+            if (!newStudent.driverName && route.driverName) newStudent.driverName = route.driverName;
+            if (!newStudent.driverContact && route.driverPhone) newStudent.driverContact = route.driverPhone;
+          }
+        }
+        if (!transportFee && newStudent.transportSlabId) {
           const slab = transportSlabs.find((s) => s.id === newStudent.transportSlabId || s.id === newStudent.transportRouteId);
           transportFee = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
         }
         if (transportFee > 0) {
           breakdownItems.push({
-            head: `Transport Fee (${newStudent.transportStopName || 'Bus Route'})`,
+            head: `Transport Fee`,
             amount: transportFee,
           });
         }
@@ -5534,7 +5549,88 @@ async function startServer() {
       registrationNumber: immutableRegistrationNumber,
     };
 
+    // Synchronize transport fee in feeProfile if transport is toggled/edited
+    if (updates.transportRequired !== undefined || updates.transportRouteId !== undefined || updates.transportMonthlyFee !== undefined) {
+      const s = students[index];
+      if (s.transportRequired) {
+        let tFee = Number(s.transportMonthlyFee || 0);
+        if (!tFee && s.transportRouteId) {
+          const r = transportRoutes.find((rt) => rt.id === s.transportRouteId || rt.routeName === s.transportRouteId);
+          if (r) {
+            const stp = (r.stops || []).find((st) => st.id === s.transportStopId || st.stopName === s.transportStopName || st.name === s.transportStopName);
+            if (stp) {
+              tFee = Number(stp.monthlyFare ?? stp.fare ?? stp.fee ?? 0);
+              s.transportMonthlyFee = tFee;
+              s.transportStopName = stp.stopName;
+            }
+            if (!s.vehicleNumber && r.vehicleNumber) s.vehicleNumber = r.vehicleNumber;
+            if (!s.driverName && r.driverName) s.driverName = r.driverName;
+            if (!s.driverContact && r.driverPhone) s.driverContact = r.driverPhone;
+          }
+        }
+        if (!s.feeProfile) {
+          s.feeProfile = {
+            feeHeads: [],
+            totalOneTimeFee: 0,
+            totalMonthlyFee: 0,
+            totalYearlyFee: 0,
+            monthlyPayableAmount: 0,
+            totalApplicableFee: 0,
+            transportIncluded: true,
+          };
+        }
+        if (!Array.isArray(s.feeProfile.feeHeads)) {
+          s.feeProfile.feeHeads = [];
+        }
+        const existingHead = s.feeProfile.feeHeads.find((h) => h.head === 'Transport Fee');
+        if (existingHead) {
+          existingHead.amount = tFee;
+          existingHead.selected = true;
+        } else {
+          s.feeProfile.feeHeads.push({
+            id: `head-transport-${Date.now()}`,
+            head: 'Transport Fee',
+            category: 'FACILITY',
+            frequency: 'Monthly',
+            amount: tFee,
+            selected: true,
+            isDefault: false,
+            remarks: `School Bus ${s.transportStopName || ''}`,
+          });
+        }
+        s.feeProfile.transportIncluded = true;
+      } else if (s.feeProfile && Array.isArray(s.feeProfile.feeHeads)) {
+        s.transportMonthlyFee = 0;
+        s.transportRouteId = '';
+        s.transportStopName = '';
+        s.transportStopId = '';
+        s.feeProfile.transportIncluded = false;
+        s.feeProfile.feeHeads.forEach((h) => {
+          if (h.head === 'Transport Fee') {
+            h.selected = false;
+          }
+        });
+      }
+      if (s.feeProfile && Array.isArray(s.feeProfile.feeHeads)) {
+        let oneTime = 0, monthly = 0, yearly = 0;
+        for (const h of s.feeProfile.feeHeads) {
+          if (!h.selected) continue;
+          const amt = Number(h.amount) || 0;
+          const freq = String(h.frequency);
+          if (h.category === 'ONE_TIME' || freq === 'One Time') oneTime += amt;
+          else if (h.category === 'MONTHLY' || freq === 'Monthly' || (h.category === 'FACILITY' && freq === 'Monthly')) monthly += amt;
+          else yearly += amt;
+        }
+        s.feeProfile.totalOneTimeFee = oneTime;
+        s.feeProfile.totalMonthlyFee = monthly;
+        s.feeProfile.totalYearlyFee = yearly;
+        s.feeProfile.monthlyPayableAmount = monthly;
+      }
+      syncRouteStudentCounts();
+    }
+
     persistentStorage.saveStudentsToDisk(students);
+    await persistentStorage.saveStudent(students[index]);
     if (mongoService.isConnected()) {
       await mongoService.updateStudent(targetId, students[index]);
     }
@@ -10315,45 +10411,56 @@ async function startServer() {
     student.driverName = route.driverName || vehicle?.driverName || '';
     student.driverContact = route.driverPhone || vehicle?.driverPhone || '';
 
-    // Update feeProfile feeHeads if present
-    if (student.feeProfile) {
-      if (!Array.isArray(student.feeProfile.feeHeads)) {
-        student.feeProfile.feeHeads = [];
-      }
-      const existingHead = student.feeProfile.feeHeads.find((h) => h.head === 'Transport Fee');
-      if (existingHead) {
-        existingHead.amount = monthlyFare;
-        existingHead.selected = true;
-      } else {
-        student.feeProfile.feeHeads.push({
-          id: `head-transport-${Date.now()}`,
-          head: 'Transport Fee',
-          category: 'FACILITY',
-          frequency: 'Monthly',
-          amount: monthlyFare,
-          selected: true,
-          isDefault: false,
-          remarks: `School Bus ${route.routeName} (${stop.stopName})`,
-        });
-      }
-      student.feeProfile.transportIncluded = true;
-      // Recalculate totals
-      let oneTime = 0, monthly = 0, yearly = 0;
-      for (const h of student.feeProfile.feeHeads) {
-        if (!h.selected) continue;
-        const amt = Number(h.amount) || 0;
-        if (h.category === 'ONE_TIME' || h.frequency === 'One Time') oneTime += amt;
-        else if (h.category === 'MONTHLY' || h.frequency === 'Monthly' || (h.category === 'FACILITY' && h.frequency === 'Monthly')) monthly += amt;
-        else yearly += amt;
-      }
-      student.feeProfile.totalOneTimeFee = oneTime;
-      student.feeProfile.totalMonthlyFee = monthly;
-      student.feeProfile.totalYearlyFee = yearly;
-      student.feeProfile.monthlyPayableAmount = monthly;
-      student.feeProfile.totalApplicableFee = oneTime + monthly * 12 + yearly;
+    // Update or initialize feeProfile feeHeads
+    if (!student.feeProfile) {
+      student.feeProfile = {
+        feeHeads: [],
+        totalOneTimeFee: 0,
+        totalMonthlyFee: 0,
+        totalYearlyFee: 0,
+        monthlyPayableAmount: 0,
+        totalApplicableFee: 0,
+        transportIncluded: true,
+      };
     }
+    if (!Array.isArray(student.feeProfile.feeHeads)) {
+      student.feeProfile.feeHeads = [];
+    }
+    const existingHead = student.feeProfile.feeHeads.find((h) => h.head === 'Transport Fee');
+    if (existingHead) {
+      existingHead.amount = monthlyFare;
+      existingHead.selected = true;
+    } else {
+      student.feeProfile.feeHeads.push({
+        id: `head-transport-${Date.now()}`,
+        head: 'Transport Fee',
+        category: 'FACILITY',
+        frequency: 'Monthly',
+        amount: monthlyFare,
+        selected: true,
+        isDefault: false,
+        remarks: `School Bus ${route.routeName} (${stop.stopName})`,
+      });
+    }
+    student.feeProfile.transportIncluded = true;
+    // Recalculate totals
+    let oneTime = 0, monthly = 0, yearly = 0;
+    for (const h of student.feeProfile.feeHeads) {
+      if (!h.selected) continue;
+      const amt = Number(h.amount) || 0;
+      const freq = String(h.frequency);
+      if (h.category === 'ONE_TIME' || freq === 'One Time') oneTime += amt;
+      else if (h.category === 'MONTHLY' || freq === 'Monthly' || (h.category === 'FACILITY' && freq === 'Monthly')) monthly += amt;
+      else yearly += amt;
+    }
+    student.feeProfile.totalOneTimeFee = oneTime;
+    student.feeProfile.totalMonthlyFee = monthly;
+    student.feeProfile.totalYearlyFee = yearly;
+    student.feeProfile.monthlyPayableAmount = monthly;
+    student.feeProfile.totalApplicableFee = oneTime + monthly * 12 + yearly;
 
     syncRouteStudentCounts();
+    await persistentStorage.saveStudent(student);
     persistentStorage.saveStudentsToDisk(students);
     persistentStorage.saveRoutesToDisk(transportRoutes);
 
@@ -10410,8 +10517,9 @@ async function startServer() {
       for (const h of student.feeProfile.feeHeads) {
         if (!h.selected) continue;
         const amt = Number(h.amount) || 0;
-        if (h.category === 'ONE_TIME' || h.frequency === 'One Time') oneTime += amt;
-        else if (h.category === 'MONTHLY' || h.frequency === 'Monthly' || (h.category === 'FACILITY' && h.frequency === 'Monthly')) monthly += amt;
+        const freq = String(h.frequency);
+        if (h.category === 'ONE_TIME' || freq === 'One Time') oneTime += amt;
+        else if (h.category === 'MONTHLY' || freq === 'Monthly' || (h.category === 'FACILITY' && freq === 'Monthly')) monthly += amt;
         else yearly += amt;
       }
       student.feeProfile.totalOneTimeFee = oneTime;
@@ -10422,6 +10530,7 @@ async function startServer() {
     }
 
     syncRouteStudentCounts();
+    await persistentStorage.saveStudent(student);
     persistentStorage.saveStudentsToDisk(students);
     persistentStorage.saveRoutesToDisk(transportRoutes);
 
@@ -10445,6 +10554,12 @@ async function startServer() {
     try {
       const dbNotices = await persistentStorage.loadNotices();
       if (Array.isArray(dbNotices) && dbNotices.length > 0) {
+        const dbMap = new Map(dbNotices.map((n) => [n.id, n]));
+        notices.forEach((n) => {
+          if (!dbMap.has(n.id)) {
+            dbNotices.unshift(n);
+          }
+        });
         notices = dbNotices;
       }
     } catch (e: any) {

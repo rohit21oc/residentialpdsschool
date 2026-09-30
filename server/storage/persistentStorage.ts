@@ -330,6 +330,15 @@ class PersistentStorageManager {
     });
   }
 
+  public async saveStudent(student: Student): Promise<void> {
+    const { _id, ...clean } = student as any;
+    try {
+      await StudentModel.updateOne({ id: clean.id }, { $set: clean }, { upsert: true }).maxTimeMS(5000);
+    } catch (err: any) {
+      console.warn('[PersistentStorage] saveStudent notice:', err?.message);
+    }
+  }
+
   // --- School Settings ---
 
   public async loadSchoolSettings(): Promise<SchoolSettings> {

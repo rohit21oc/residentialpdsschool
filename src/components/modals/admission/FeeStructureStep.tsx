@@ -23,6 +23,7 @@ import {
   StudentFeeProfileData,
   StudentApplicableFeeHead,
   TransportSlab,
+  TransportRoute,
   Hostel,
   HostelRoom,
   HostelBed,

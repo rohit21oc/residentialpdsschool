@@ -19,6 +19,8 @@ import {
   Compass,
   FileText,
   AlertCircle,
+  Search,
+  UserPlus,
 } from 'lucide-react';
 import { RouteStop, TransportDashboardStats, TransportRoute, TransportVehicle } from '../../types';
 import { api } from '../../services/api';
@@ -67,6 +69,14 @@ export const TransportView: React.FC = () => {
     subId?: string;
     title: string;
   } | null>(null);
+
+  // Student Allocation State
+  const [isAllocateModalOpen, setIsAllocateModalOpen] = useState<boolean>(false);
+  const [allocStudentId, setAllocStudentId] = useState<string>('');
+  const [allocStopId, setAllocStopId] = useState<string>('');
+  const [allocSearchQuery, setAllocSearchQuery] = useState<string>('');
+  const [isAllocating, setIsAllocating] = useState<boolean>(false);
+  const [deallocConfirm, setDeallocConfirm] = useState<{ studentId: string; studentName: string } | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -142,6 +152,22 @@ export const TransportView: React.FC = () => {
   const selectedRoute = useMemo(() => {
     return routes.find((r) => r.id === selectedRouteId) || routes[0] || null;
   }, [routes, selectedRouteId]);
+
+  // Route assigned vehicle resolution
+  const assignedVehicle = useMemo(() => {
+    if (!selectedRoute) return null;
+    return vehicles.find((v) => v.id === selectedRoute.vehicleId || v.vehicleNumber === selectedRoute.vehicleNumber) || null;
+  }, [selectedRoute, vehicles]);
+
+  // Students allocated to selected route
+  const allocatedStudents = useMemo(() => {
+    if (!selectedRoute) return [];
+    return students.filter(
+      (s) => s.status === 'ACTIVE' && s.transportRequired && (s.transportRouteId === selectedRoute.id || s.transportRouteId === selectedRoute.routeName)
+    );
+  }, [students, selectedRoute]);
+
+  const isBusFull = assignedVehicle ? allocatedStudents.length >= assignedVehicle.capacity : false;
 
   // Dynamic Dashboard Stats calculated from live MongoDB data
   const stats: TransportDashboardStats = useMemo(() => {
@@ -468,6 +494,46 @@ export const TransportView: React.FC = () => {
       setRoutes((prev) => prev.map((r) => (r.id === updatedRoute.id ? updatedRoute : r)));
     } catch (err: any) {
       showNotification(err.message || 'Failed to reorder stops', true);
+    }
+  };
+
+  // --- Student Allocation Handlers ---
+  const handleOpenAllocateModal = () => {
+    setAllocStudentId('');
+    const firstStop = (selectedRoute?.stops || []).find((s) => s.status !== 'INACTIVE' && s.active !== false);
+    setAllocStopId(firstStop?.id || '');
+    setAllocSearchQuery('');
+    setIsAllocateModalOpen(true);
+  };
+
+  const handleAllocateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRoute || !allocStudentId || !allocStopId) return;
+    const targetStop = (selectedRoute.stops || []).find((s) => s.id === allocStopId);
+    if (!targetStop) return;
+    setIsAllocating(true);
+    try {
+      await api.allocateTransport(allocStudentId, selectedRoute.id, targetStop.stopName, targetStop.id);
+      setIsAllocateModalOpen(false);
+      showNotification(`Student successfully allocated to ${selectedRoute.routeName} at ${targetStop.stopName}!`);
+      setStudents(api.getStudents());
+      await loadTransportData();
+    } catch (err: any) {
+      showNotification(err?.message || 'Failed to allocate student to route', true);
+    } finally {
+      setIsAllocating(false);
+    }
+  };
+
+  const handleDeallocateStudent = async (studentId: string, studentName: string) => {
+    try {
+      await api.deallocateTransport(studentId);
+      setDeallocConfirm(null);
+      showNotification(`Transport removed for ${studentName}.`);
+      setStudents(api.getStudents());
+      await loadTransportData();
+    } catch (err: any) {
+      showNotification(err?.message || 'Failed to deallocate student', true);
     }
   };
 
@@ -864,6 +930,138 @@ export const TransportView: React.FC = () => {
                     )}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Bus Capacity & Route Passenger Allocation Section */}
+              <div className="pt-4 border-t border-slate-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                        <Users className="w-4 h-4 text-purple-600" />
+                        <span>Enrolled Student Passengers ({allocatedStudents.length})</span>
+                      </h4>
+                      {isBusFull && (
+                        <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-bold">
+                          Bus at Full Capacity
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Roster of students allocated to bus stops along {selectedRoute?.routeName || 'this corridor'}.
+                    </p>
+                  </div>
+
+                  {canManage && selectedRoute && (
+                    <button
+                      type="button"
+                      onClick={handleOpenAllocateModal}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Allocate Student</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Bus Capacity Bar */}
+                {assignedVehicle && (
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-700">
+                        Bus {assignedVehicle.vehicleNumber} ({assignedVehicle.model || 'Campus Shuttle'}) Seating
+                      </span>
+                      <span className="font-bold text-slate-800 font-mono">
+                        {allocatedStudents.length} / {assignedVehicle.capacity} Seats ({Math.round((allocatedStudents.length / Math.max(1, assignedVehicle.capacity)) * 100)}%)
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-300 ${
+                          isBusFull ? 'bg-red-500' : allocatedStudents.length / assignedVehicle.capacity > 0.85 ? 'bg-amber-500' : 'bg-emerald-500'
+                        }`}
+                        style={{
+                          width: `${Math.min(100, Math.round((allocatedStudents.length / Math.max(1, assignedVehicle.capacity)) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* Passenger List Table */}
+                <div className="border border-slate-200 rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                      <tr>
+                        <th className="p-3">Student Name</th>
+                        <th className="p-3">Admission No</th>
+                        <th className="p-3">Class & Section</th>
+                        <th className="p-3">Designated Stop</th>
+                        <th className="p-3 text-right">Monthly Fare</th>
+                        <th className="p-3">Parent Phone</th>
+                        {canManage && <th className="p-3 text-right">Actions</th>}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {allocatedStudents.length === 0 ? (
+                        <tr>
+                          <td colSpan={canManage ? 7 : 6} className="p-6 text-center text-slate-400">
+                            <Users className="w-7 h-7 text-slate-300 mx-auto mb-1.5" />
+                            <p className="font-semibold text-slate-600 text-xs">No students currently allocated to this route.</p>
+                            {canManage && (
+                              <button
+                                type="button"
+                                onClick={handleOpenAllocateModal}
+                                className="mt-1.5 text-xs text-purple-600 font-bold hover:underline cursor-pointer"
+                              >
+                                + Allocate student passenger to route
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ) : (
+                        allocatedStudents.map((st) => (
+                          <tr key={st.id} className="hover:bg-slate-50/80 transition-colors">
+                            <td className="p-3">
+                              <span className="font-bold text-slate-900 block">{st.name}</span>
+                              <span className="text-[10px] text-slate-400 font-mono">Roll: {st.rollNumber || '—'}</span>
+                            </td>
+                            <td className="p-3 font-mono font-bold text-slate-700">{st.admissionNumber}</td>
+                            <td className="p-3">
+                              <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-bold text-[10px] border border-blue-200">
+                                {st.className} - {st.section}
+                              </span>
+                            </td>
+                            <td className="p-3">
+                              <div className="flex items-center gap-1.5">
+                                <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                                <span className="font-semibold text-slate-800">{st.transportStopName || 'Assigned Stop'}</span>
+                              </div>
+                            </td>
+                            <td className="p-3 text-right font-bold text-emerald-700 font-mono">
+                              ₹{Number(st.transportMonthlyFee || 0).toLocaleString('en-IN')}/mo
+                            </td>
+                            <td className="p-3 font-mono text-slate-600">
+                              {st.primaryPhone || st.parentPhone || st.emergencyContact || '—'}
+                            </td>
+                            {canManage && (
+                              <td className="p-3 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => setDeallocConfirm({ studentId: st.id, studentName: st.name })}
+                                  className="px-2 py-1 text-[11px] font-semibold text-red-600 hover:text-red-800 hover:bg-red-50 rounded transition-colors cursor-pointer"
+                                  title="Deallocate from Bus Route"
+                                >
+                                  Remove
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           </div>
@@ -1525,6 +1723,180 @@ export const TransportView: React.FC = () => {
               >
                 {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 <span>Delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- MODAL: Allocate Student to Route --- */}
+      {isAllocateModalOpen && selectedRoute && (() => {
+        const availableStops = (selectedRoute.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false);
+        const selectedStop = availableStops.find((s) => s.id === allocStopId) || availableStops[0];
+        const fare = Number(selectedStop?.monthlyFare ?? selectedStop?.fare ?? selectedStop?.fee ?? 0);
+
+        // Filter active students for selection
+        const candidateStudents = students.filter((s) => {
+          if (s.status !== 'ACTIVE') return false;
+          if (!allocSearchQuery.trim()) return true;
+          const q = allocSearchQuery.toLowerCase();
+          return (
+            s.name.toLowerCase().includes(q) ||
+            s.admissionNumber.toLowerCase().includes(q) ||
+            (s.className && s.className.toLowerCase().includes(q))
+          );
+        });
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+            <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg p-6 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <UserPlus className="w-5 h-5 text-purple-600" />
+                  <div>
+                    <h3 className="font-bold text-base text-slate-900">Allocate Student to Route</h3>
+                    <p className="text-xs text-slate-500">{selectedRoute.routeName}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAllocateModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 font-bold p-1 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {isBusFull && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-800 text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                  <span>
+                    Warning: Bus <strong>{assignedVehicle?.vehicleNumber}</strong> has reached full capacity ({assignedVehicle?.capacity} seats).
+                  </span>
+                </div>
+              )}
+
+              <form onSubmit={handleAllocateSubmit} className="space-y-4 text-xs">
+                {/* Student Selection with Search */}
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Search & Select Student</label>
+                  <div className="relative mb-2">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      placeholder="Filter by name, admission no, or class..."
+                      value={allocSearchQuery}
+                      onChange={(e) => setAllocSearchQuery(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+                    />
+                  </div>
+                  <select
+                    value={allocStudentId}
+                    onChange={(e) => setAllocStudentId(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium"
+                    required
+                  >
+                    <option value="">-- Choose active student --</option>
+                    {candidateStudents.slice(0, 50).map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name} ({st.admissionNumber} • {st.className}-{st.section}) {st.transportRequired ? '• Currently on bus' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Designated Stop */}
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Designated Bus Stop</label>
+                  <select
+                    value={allocStopId}
+                    onChange={(e) => setAllocStopId(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium"
+                    required
+                  >
+                    {availableStops.length === 0 ? (
+                      <option value="">No stops configured for this route</option>
+                    ) : (
+                      availableStops.map((sp) => (
+                        <option key={sp.id} value={sp.id}>
+                          {sp.stopName} (Pickup: {sp.pickupTime}, Drop: {sp.dropTime}) — ₹{Number(sp.monthlyFare ?? sp.fare ?? sp.fee ?? 0).toLocaleString('en-IN')}/mo
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
+                {/* Summary Card */}
+                {selectedRoute && (
+                  <div className="p-3 bg-purple-50/70 border border-purple-200 rounded-lg space-y-1.5 text-[11px] text-slate-700">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Bus / Vehicle:</span>
+                      <strong className="font-mono text-slate-900">{selectedRoute.vehicleNumber || 'No Bus Assigned'}</strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Driver & Contact:</span>
+                      <strong className="text-slate-900">{selectedRoute.driverName || 'N/A'} {selectedRoute.driverPhone ? `(${selectedRoute.driverPhone})` : ''}</strong>
+                    </div>
+                    <div className="flex justify-between pt-1 border-t border-purple-200/60 font-semibold">
+                      <span className="text-slate-600">Monthly Transport Fare:</span>
+                      <strong className="text-emerald-800 font-mono text-xs">₹{fare.toLocaleString('en-IN')} / mo</strong>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setIsAllocateModalOpen(false)}
+                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isAllocating || !allocStudentId || !allocStopId}
+                    className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg font-bold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isAllocating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Allocate Student</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* --- MODAL: Deallocate Student Confirmation --- */}
+      {deallocConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2 rounded-full bg-amber-100 text-amber-700 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-slate-900">Remove Transport Allocation</h4>
+                <p className="text-xs text-slate-500 mt-1">
+                  Are you sure you want to remove school bus transport for <strong className="text-slate-800">{deallocConfirm.studentName}</strong>? The student will be marked as a Day Scholar and their Transport Fee head will be deactivated in their fee profile.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 text-xs">
+              <button
+                type="button"
+                onClick={() => setDeallocConfirm(null)}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeallocateStudent(deallocConfirm.studentId, deallocConfirm.studentName)}
+                className="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg font-semibold shadow-xs cursor-pointer"
+              >
+                Confirm Removal
               </button>
             </div>
           </div>

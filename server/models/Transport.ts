@@ -14,6 +14,8 @@ const TransportVehicleSchema = new Schema(
     driverLicense: { type: String, default: '' },
     helperName: { type: String, default: '' },
     helperPhone: { type: String, default: '' },
+    conductorName: { type: String, default: '' },
+    conductorPhone: { type: String, default: '' },
     permitDetails: { type: String, default: '' },
     rcNumber: { type: String, default: '' },
     insuranceExpiry: { type: String, default: '' },

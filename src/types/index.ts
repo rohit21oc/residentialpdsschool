@@ -348,6 +348,7 @@ export interface Student {
   messMonthlyFee?: number;
   transportRouteId?: string;
   transportStopName?: string;
+  transportStopId?: string;
   transportRequired?: boolean;
   transportSlabId?: string;
   transportDistanceKm?: number;

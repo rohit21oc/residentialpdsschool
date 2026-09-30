@@ -134,6 +134,15 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   // Current user & hostel authorization
   const currentUser = api.getCurrentUser();
   const canManageHostel = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN'].includes(currentUser?.role || '');
+  const canManageTransport = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TRANSPORT_MANAGER', 'ADMIN', 'ACCOUNTANT'].includes(currentUser?.role || '');
+
+  // Transport modal states
+  const [isManageTransportModalOpen, setIsManageTransportModalOpen] = useState(false);
+  const [transportRouteId, setTransportRouteId] = useState(student.transportRouteId || '');
+  const [transportStopId, setTransportStopId] = useState(student.transportStopId || '');
+  const [transportRequired, setTransportRequired] = useState(!!student.transportRequired);
+  const [transportActionMsg, setTransportActionMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [transportActionLoading, setTransportActionLoading] = useState(false);
 
   // Hostel modal states
   const [isHostelDetailsOpen, setIsHostelDetailsOpen] = useState(false);
@@ -1633,10 +1642,44 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                     <Bus className="w-4 h-4 text-amber-600" />
                     School Bus Transport
                   </span>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${student.transportRequired ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
-                    {student.transportRequired ? 'Allocated' : 'Not Requested'}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${student.transportRequired ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
+                      {student.transportRequired ? 'Allocated' : 'Not Requested'}
+                    </span>
+                    {canManageTransport && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTransportRequired(!!student.transportRequired);
+                          setTransportRouteId(student.transportRouteId || '');
+                          setTransportStopId(student.transportStopId || '');
+                          setTransportActionMsg(null);
+                          setIsManageTransportModalOpen(true);
+                        }}
+                        className="px-2.5 py-1 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-md transition-colors cursor-pointer"
+                      >
+                        Manage Transport
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {transportActionMsg && (
+                  <div
+                    className={`p-2.5 rounded-lg text-xs font-medium flex items-center gap-1.5 ${
+                      transportActionMsg.type === 'success'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-red-50 text-red-800 border border-red-200'
+                    }`}
+                  >
+                    {transportActionMsg.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                    )}
+                    <span>{transportActionMsg.text}</span>
+                  </div>
+                )}
 
                 {student.transportRequired ? (() => {
                   const routes = api.getRoutes();
@@ -2784,6 +2827,182 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   )}
                 </form>
               )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MANAGE TRANSPORT ALLOCATION MODAL */}
+      {isManageTransportModalOpen && (() => {
+        const activeRoutes = api.getRoutes().filter((r) => (r.status || 'ACTIVE') === 'ACTIVE');
+        const selectedRoute = activeRoutes.find((r) => r.id === transportRouteId) || activeRoutes[0];
+        const availableStops = (selectedRoute?.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false);
+        const selectedStop = availableStops.find((s) => s.id === transportStopId || s.stopName === transportStopId) || availableStops[0];
+        const monthlyFare = Number(selectedStop?.monthlyFare ?? selectedStop?.fare ?? selectedStop?.fee ?? 0);
+
+        const handleSaveTransport = async (e: React.FormEvent) => {
+          e.preventDefault();
+          setTransportActionLoading(true);
+          setTransportActionMsg(null);
+          try {
+            if (transportRequired) {
+              if (!selectedRoute) {
+                throw new Error('Please select an active transit route.');
+              }
+              if (!selectedStop) {
+                throw new Error('Please select a designated bus stop.');
+              }
+              const res = await api.allocateTransport(student.id, selectedRoute.id, selectedStop.stopName, selectedStop.id);
+              if (res.student) onUpdate(res.student);
+              setIsManageTransportModalOpen(false);
+              setTransportActionMsg({
+                type: 'success',
+                text: `Transport allocated on ${selectedRoute.routeName} at ${selectedStop.stopName} (₹${monthlyFare}/mo).`,
+              });
+            } else {
+              const res = await api.deallocateTransport(student.id);
+              if (res.student) onUpdate(res.student);
+              setIsManageTransportModalOpen(false);
+              setTransportActionMsg({
+                type: 'success',
+                text: `Transport deallocated for ${student.name}. Designated as Day Scholar.`,
+              });
+            }
+          } catch (err: any) {
+            setTransportActionMsg({ type: 'error', text: err?.message || 'Failed to update transport allocation.' });
+          } finally {
+            setTransportActionLoading(false);
+          }
+        };
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+            <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg p-6 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <Bus className="w-5 h-5 text-amber-600" />
+                  <div>
+                    <h3 className="font-bold text-base text-slate-900">Manage Transport Allocation</h3>
+                    <p className="text-xs text-slate-500">{student.name} • {student.admissionNumber} • {student.className}-{student.section}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsManageTransportModalOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 font-bold p-1 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveTransport} className="space-y-4 text-xs">
+                {/* Opt In / Out Toggle */}
+                <div className="flex items-center justify-between p-3 rounded-lg border border-slate-200 bg-slate-50">
+                  <div>
+                    <span className="font-bold text-slate-900 block">School Bus Facility</span>
+                    <span className="text-[11px] text-slate-500">
+                      {transportRequired ? 'Student requires daily school bus transit' : 'Student travels via self conveyance / day scholar'}
+                    </span>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={transportRequired}
+                      onChange={(e) => setTransportRequired(e.target.checked)}
+                      className="w-4 h-4 text-blue-600 rounded border-slate-300 cursor-pointer"
+                    />
+                    <span className="ml-2 font-bold text-slate-700">
+                      {transportRequired ? 'Opted In' : 'Opt Out'}
+                    </span>
+                  </label>
+                </div>
+
+                {transportRequired && (
+                  <div className="space-y-3">
+                    {activeRoutes.length === 0 ? (
+                      <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-xs">
+                        No active transport routes available. Please create routes first in the Transport module.
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Transit Route</label>
+                          <select
+                            value={selectedRoute?.id || ''}
+                            onChange={(e) => {
+                              setTransportRouteId(e.target.value);
+                              const rt = activeRoutes.find((r) => r.id === e.target.value);
+                              const fStop = (rt?.stops || []).find((s) => s.status !== 'INACTIVE' && s.active !== false);
+                              setTransportStopId(fStop?.id || '');
+                            }}
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium"
+                          >
+                            {activeRoutes.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.routeName || r.name} {r.vehicleNumber ? `(${r.vehicleNumber})` : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Designated Bus Stop</label>
+                          <select
+                            value={selectedStop?.id || ''}
+                            onChange={(e) => setTransportStopId(e.target.value)}
+                            className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium"
+                          >
+                            {availableStops.length === 0 ? (
+                              <option value="">No stops configured for this route</option>
+                            ) : (
+                              availableStops.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.stopName} (Pickup: {s.pickupTime}, Drop: {s.dropTime}) — ₹{Number(s.monthlyFare ?? s.fare ?? s.fee ?? 0).toLocaleString('en-IN')}/mo
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </div>
+
+                        {/* Route & Vehicle Summary Card */}
+                        {selectedRoute && (
+                          <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-lg space-y-1.5 text-[11px] text-slate-700">
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">Assigned Bus:</span>
+                              <strong className="font-mono text-slate-900">{selectedRoute.vehicleNumber || 'No Bus Assigned'}</strong>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">Driver & Phone:</span>
+                              <strong className="text-slate-900">{selectedRoute.driverName || 'N/A'} {selectedRoute.driverPhone ? `(${selectedRoute.driverPhone})` : ''}</strong>
+                            </div>
+                            <div className="flex justify-between pt-1 border-t border-amber-200/60 font-semibold">
+                              <span className="text-slate-600">Monthly Transport Fare:</span>
+                              <strong className="text-emerald-800 font-mono text-xs">₹{monthlyFare.toLocaleString('en-IN')} / mo</strong>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setIsManageTransportModalOpen(false)}
+                    className="px-4 py-2 border border-slate-300 rounded-lg font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={transportActionLoading || (transportRequired && (!selectedRoute || !selectedStop))}
+                    className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {transportActionLoading ? 'Saving...' : transportRequired ? 'Save Allocation' : 'Deallocate Transport'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         );
