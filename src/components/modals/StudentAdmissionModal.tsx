@@ -134,9 +134,13 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
     // Step 4: Fee Structure & Facilities
     feeProfile: undefined,
     transportRequired: false,
-    transportRouteId: 'TR-1',
-    transportStopName: 'Shahpur Road Crossing',
-    transportMonthlyFee: 800,
+    transportRouteId: '',
+    transportStopName: '',
+    transportStopId: '',
+    transportMonthlyFee: 0,
+    vehicleNumber: '',
+    driverName: '',
+    driverContact: '',
     hostelRequired: false,
     hostelId: '',
     hostelName: '',
@@ -609,11 +613,11 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
     }
 
     // Step 4: Fee Structure & Facilities
-    if (currentStep === 4) {
-      if (formData.transportRequired && !formData.transportStopName.trim()) {
-        setValidationError('Designated Bus Stop is required when School Bus Transport is opted in under Step 4.');
-        return false;
-      }
+    if (formData.transportRequired && (!formData.transportRouteId || !formData.transportStopName.trim())) {
+      setValidationError('Please select an active Transit Route and Designated Bus Stop under Step 4.');
+      setCurrentStep(4);
+      return false;
+    }
       if (formData.hostelRequired && (!formData.hostelRoomId.trim() || !formData.hostelBedNumber.trim())) {
         setValidationError('Hostel Room Number and Bed Number are required when Hostel Residency is opted in under Step 4.');
         return false;

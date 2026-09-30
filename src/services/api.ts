@@ -6727,35 +6727,253 @@ class SchoolApiService {
     }
   }
 
-  // Transport
+  // Transport Management & Bus Fleet
   getVehicles(): TransportVehicle[] {
-    return this.cache.vehicles;
+    return this.cache.vehicles || [];
   }
 
   getRoutes(): TransportRoute[] {
-    return this.cache.routes;
+    return this.cache.routes || [];
   }
 
   getTransport() {
+    return { vehicles: this.cache.vehicles || [], routes: this.cache.routes || [] };
+  }
+
+  async fetchTransport(): Promise<{ vehicles: TransportVehicle[]; routes: TransportRoute[]; stats?: any }> {
+    try {
+      const res = await fetch(getApiUrl('/api/transport'), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.vehicles)) this.cache.vehicles = data.vehicles;
+        if (Array.isArray(data.routes)) this.cache.routes = data.routes;
+        this.persist();
+        return data;
+      }
+    } catch (err) {
+      console.warn('[Transport] fetchTransport error:', err);
+    }
     return { vehicles: this.cache.vehicles, routes: this.cache.routes };
   }
 
-  allocateTransport(studentId: string, routeId: string, stopName: string) {
-    const student = this.cache.students.find((s) => s.id === studentId);
-    if (!student) throw new Error('Student not found');
-
-    student.transportRouteId = routeId;
-    student.transportStopName = stopName;
-    this.addAudit('TRANSPORT_ALLOCATED', 'TransportRoute', routeId, `Allocated ${student.name} to stop ${stopName}`);
-    this.persist();
-
-    fetch(getApiUrl('/api/transport/allocate'), {
+  async createVehicle(data: Partial<TransportVehicle>): Promise<TransportVehicle> {
+    const res = await fetch(getApiUrl('/api/transport/vehicles'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentId, routeId, stopName }),
-    }).catch(() => {});
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to create vehicle');
+    }
+    const result = await res.json();
+    const created: TransportVehicle = result.vehicle || result;
+    this.cache.vehicles = [created, ...(this.cache.vehicles || []).filter((v) => v.id !== created.id)];
+    this.persist();
+    return created;
+  }
 
-    return student;
+  async updateVehicle(id: string, data: Partial<TransportVehicle>): Promise<TransportVehicle> {
+    const res = await fetch(getApiUrl(`/api/transport/vehicles/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to update vehicle');
+    }
+    const result = await res.json();
+    const updated: TransportVehicle = result.vehicle || result;
+    this.cache.vehicles = (this.cache.vehicles || []).map((v) => (v.id === id ? updated : v));
+    this.persist();
+    return updated;
+  }
+
+  async deleteVehicle(id: string): Promise<{ success: boolean; message?: string }> {
+    const res = await fetch(getApiUrl(`/api/transport/vehicles/${id}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to delete vehicle');
+    }
+    this.cache.vehicles = (this.cache.vehicles || []).filter((v) => v.id !== id);
+    // Unassign from routes
+    (this.cache.routes || []).forEach((r) => {
+      if (r.vehicleId === id) {
+        r.vehicleId = '';
+        r.vehicleNumber = '';
+        r.vehicleRegNumber = '';
+        r.driverName = '';
+        r.driverPhone = '';
+      }
+    });
+    this.persist();
+    return await res.json();
+  }
+
+  async createRoute(data: Partial<TransportRoute>): Promise<TransportRoute> {
+    const res = await fetch(getApiUrl('/api/transport/routes'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to create route');
+    }
+    const result = await res.json();
+    const created: TransportRoute = result.route || result;
+    this.cache.routes = [created, ...(this.cache.routes || []).filter((r) => r.id !== created.id)];
+    this.persist();
+    return created;
+  }
+
+  async updateRoute(id: string, data: Partial<TransportRoute>): Promise<TransportRoute> {
+    const res = await fetch(getApiUrl(`/api/transport/routes/${id}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to update route');
+    }
+    const result = await res.json();
+    const updated: TransportRoute = result.route || result;
+    this.cache.routes = (this.cache.routes || []).map((r) => (r.id === id ? updated : r));
+    this.persist();
+    return updated;
+  }
+
+  async deleteRoute(id: string): Promise<{ success: boolean; message?: string }> {
+    const res = await fetch(getApiUrl(`/api/transport/routes/${id}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to delete route');
+    }
+    this.cache.routes = (this.cache.routes || []).filter((r) => r.id !== id);
+    this.persist();
+    return await res.json();
+  }
+
+  async addRouteStop(routeId: string, stopData: Partial<RouteStop>): Promise<{ stop: RouteStop; route: TransportRoute }> {
+    const res = await fetch(getApiUrl(`/api/transport/routes/${routeId}/stops`), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify(stopData),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to add route stop');
+    }
+    const result = await res.json();
+    if (result.route) {
+      this.cache.routes = (this.cache.routes || []).map((r) => (r.id === routeId ? result.route : r));
+      this.persist();
+    }
+    return result;
+  }
+
+  async updateRouteStop(routeId: string, stopId: string, stopData: Partial<RouteStop>): Promise<{ stop: RouteStop; route: TransportRoute }> {
+    const res = await fetch(getApiUrl(`/api/transport/routes/${routeId}/stops/${stopId}`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify(stopData),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to update route stop');
+    }
+    const result = await res.json();
+    if (result.route) {
+      this.cache.routes = (this.cache.routes || []).map((r) => (r.id === routeId ? result.route : r));
+      this.persist();
+    }
+    return result;
+  }
+
+  async deleteRouteStop(routeId: string, stopId: string): Promise<{ success: boolean; route: TransportRoute }> {
+    const res = await fetch(getApiUrl(`/api/transport/routes/${routeId}/stops/${stopId}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to delete route stop');
+    }
+    const result = await res.json();
+    if (result.route) {
+      this.cache.routes = (this.cache.routes || []).map((r) => (r.id === routeId ? result.route : r));
+      this.persist();
+    }
+    return result;
+  }
+
+  async reorderRouteStops(routeId: string, stopIds: string[]): Promise<TransportRoute> {
+    const res = await fetch(getApiUrl(`/api/transport/routes/${routeId}/stops-reorder`), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify({ stopIds }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to reorder route stops');
+    }
+    const result = await res.json();
+    const updated = result.route;
+    this.cache.routes = (this.cache.routes || []).map((r) => (r.id === routeId ? updated : r));
+    this.persist();
+    return updated;
+  }
+
+  async allocateTransport(studentId: string, routeId: string, stopName: string, stopId?: string) {
+    const res = await fetch(getApiUrl('/api/transport/allocate'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify({ studentId, routeId, stopName, stopId }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || err.message || 'Failed to allocate transport');
+    }
+    const result = await res.json();
+    if (result.student) {
+      const idx = this.cache.students.findIndex((s) => s.id === studentId);
+      if (idx !== -1) {
+        this.cache.students[idx] = result.student;
+      }
+      this.persist();
+    }
+    return result;
+  }
+
+  async deallocateTransport(studentId: string) {
+    const res = await fetch(getApiUrl('/api/transport/deallocate'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify({ studentId }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || err.message || 'Failed to deallocate transport');
+    }
+    const result = await res.json();
+    if (result.student) {
+      const idx = this.cache.students.findIndex((s) => s.id === studentId);
+      if (idx !== -1) {
+        this.cache.students[idx] = result.student;
+      }
+      this.persist();
+    }
+    return result;
   }
 
   // Communication & Notices

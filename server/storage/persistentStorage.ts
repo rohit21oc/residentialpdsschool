@@ -1062,6 +1062,28 @@ class PersistentStorageManager {
     return docs.map((d) => this.cleanDoc<TransportVehicle>(d));
   }
 
+  public async saveVehicle(vehicle: TransportVehicle): Promise<void> {
+    const { _id, ...clean } = vehicle as any;
+    try {
+      await TransportVehicleModel.updateOne({ id: clean.id }, { $set: clean }, { upsert: true }).maxTimeMS(5000);
+    } catch (err: any) {
+      console.warn('[PersistentStorage] saveVehicle notice:', err?.message);
+    }
+  }
+
+  public async deleteVehicle(id: string): Promise<void> {
+    try {
+      await TransportVehicleModel.deleteOne({ id }).maxTimeMS(5000);
+      // Also unassign this vehicle from any routes
+      await TransportRouteModel.updateMany(
+        { vehicleId: id },
+        { $set: { vehicleId: '', vehicleNumber: '', vehicleRegNumber: '', driverName: '', driverPhone: '' } }
+      ).maxTimeMS(5000).catch(() => {});
+    } catch (err: any) {
+      console.warn('[PersistentStorage] deleteVehicle notice:', err?.message);
+    }
+  }
+
   public async saveVehicles(list: TransportVehicle[]): Promise<void> {
     if (!Array.isArray(list) || list.length === 0) return;
     const ops = list.map((v) => {
@@ -1086,6 +1108,23 @@ class PersistentStorageManager {
   public async loadRoutes(): Promise<TransportRoute[]> {
     const docs = await TransportRouteModel.find().lean();
     return docs.map((d) => this.cleanDoc<TransportRoute>(d));
+  }
+
+  public async saveRoute(route: TransportRoute): Promise<void> {
+    const { _id, ...clean } = route as any;
+    try {
+      await TransportRouteModel.updateOne({ id: clean.id }, { $set: clean }, { upsert: true }).maxTimeMS(5000);
+    } catch (err: any) {
+      console.warn('[PersistentStorage] saveRoute notice:', err?.message);
+    }
+  }
+
+  public async deleteRoute(id: string): Promise<void> {
+    try {
+      await TransportRouteModel.deleteOne({ id }).maxTimeMS(5000);
+    } catch (err: any) {
+      console.warn('[PersistentStorage] deleteRoute notice:', err?.message);
+    }
   }
 
   public async saveRoutes(list: TransportRoute[]): Promise<void> {

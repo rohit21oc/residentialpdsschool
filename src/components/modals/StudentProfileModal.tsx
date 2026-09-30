@@ -827,14 +827,34 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                   <Bus className="w-4 h-4 text-cyan-700" />
                   <h6 className="font-bold text-slate-900">School Bus Transport</h6>
                 </div>
-                {student.transportRouteId ? (
-                  <div className="text-xs space-y-1 text-slate-700">
-                    <div>Route: <strong>Route 1 - Rohini Sector 11, 13, 15 Express</strong></div>
-                    <div>Designated Stop: <strong>{student.transportStopName}</strong></div>
-                    <div>Pickup Time: <strong>07:05 AM</strong> • Drop Time: <strong>02:25 PM</strong></div>
-                  </div>
-                ) : (
-                  <div className="text-xs text-slate-500">Student uses private transport.</div>
+                {student.transportRequired || student.transportRouteId ? (() => {
+                  const routes = api.getRoutes();
+                  const matchedRoute = routes.find((r) => r.id === student.transportRouteId || r.routeName === student.transportRouteId);
+                  const matchedStop = (matchedRoute?.stops || []).find(
+                    (s) => s.id === student.transportStopId || s.stopName === student.transportStopName || s.name === student.transportStopName
+                  );
+                  const fare = student.transportMonthlyFee ?? matchedStop?.monthlyFare ?? matchedStop?.fare ?? 0;
+                  const busNum = student.vehicleNumber || matchedRoute?.vehicleNumber || 'Campus Bus';
+                  const drvName = student.driverName || matchedRoute?.driverName || 'Designated Driver';
+                  const drvPhone = student.driverContact || matchedRoute?.driverPhone;
+
+                  return (
+                    <div className="text-xs space-y-1.5 text-slate-700">
+                      <div>Route: <strong className="text-slate-900">{matchedRoute?.routeName || student.transportRouteId || 'Assigned Route'}</strong></div>
+                      <div>Designated Stop: <strong className="text-slate-900">{matchedStop?.stopName || student.transportStopName || 'Assigned Stop'}</strong></div>
+                      <div>
+                        Pickup Time: <strong className="text-blue-900">{matchedStop?.pickupTime || 'Scheduled'}</strong> • Drop Time: <strong className="text-slate-900">{matchedStop?.dropTime || 'Scheduled'}</strong>
+                      </div>
+                      <div>
+                        Assigned Bus: <strong className="font-mono text-slate-900">{busNum}</strong> • Driver: <strong>{drvName} {drvPhone ? `(${drvPhone})` : ''}</strong>
+                      </div>
+                      <div className="pt-1 text-[11px] text-emerald-800 font-bold">
+                        Monthly Transport Fare: ₹{Number(fare).toLocaleString('en-IN')} / month
+                      </div>
+                    </div>
+                  );
+                })() : (
+                  <div className="text-xs text-slate-500">Student uses private / parent conveyance (Day Scholar).</div>
                 )}
               </div>
 

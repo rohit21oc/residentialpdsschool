@@ -9654,31 +9654,790 @@ async function startServer() {
     });
   });
 
-  // Transport Management
-  app.get('/api/transport', (req: Request, res: Response) => {
-    res.json({ vehicles: transportVehicles, routes: transportRoutes });
+  // Transport Management & Bus Fleet
+  const calculateTransportStats = () => {
+    const activeVehicles = transportVehicles.filter((v) => v.status === 'ACTIVE');
+    const activeRoutesList = transportRoutes.filter((r) => (r.status || 'ACTIVE') === 'ACTIVE');
+    let totalStopsCount = 0;
+    activeRoutesList.forEach((r) => {
+      totalStopsCount += (r.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false).length;
+    });
+    const studentsUsingTransport = students.filter(
+      (s) => s.status === 'ACTIVE' && s.transportRequired
+    ).length;
+    const totalCapacity = activeVehicles.reduce((acc, v) => acc + (Number(v.capacity) || 0), 0);
+    const availableCapacity = Math.max(0, totalCapacity - studentsUsingTransport);
+
+    return {
+      activeBuses: activeVehicles.length,
+      activeRoutes: activeRoutesList.length,
+      totalStops: totalStopsCount,
+      studentsUsingTransport,
+      availableCapacity,
+      totalCapacity,
+      totalVehicles: transportVehicles.length,
+      totalRoutes: transportRoutes.length,
+    };
+  };
+
+  const syncRouteStudentCounts = () => {
+    transportRoutes.forEach((r) => {
+      r.assignedStudentsCount = students.filter(
+        (s) => s.status === 'ACTIVE' && s.transportRequired && (s.transportRouteId === r.id || s.transportRouteId === r.routeName)
+      ).length;
+    });
+  };
+
+  app.get('/api/transport', async (req: Request, res: Response) => {
+    try {
+      const dbVehicles = await persistentStorage.loadVehicles();
+      if (Array.isArray(dbVehicles) && dbVehicles.length > 0) {
+        transportVehicles = dbVehicles;
+      }
+      const dbRoutes = await persistentStorage.loadRoutes();
+      if (Array.isArray(dbRoutes) && dbRoutes.length > 0) {
+        transportRoutes = dbRoutes;
+      }
+    } catch (e: any) {
+      console.warn('[Transport] Error loading from MongoDB Atlas, using cache:', e?.message);
+    }
+    syncRouteStudentCounts();
+    const stats = calculateTransportStats();
+    res.json({ success: true, vehicles: transportVehicles, routes: transportRoutes, stats });
   });
 
-  app.post('/api/transport/allocate', (req: Request, res: Response) => {
-    const { studentId, routeId, stopName } = req.body;
-    const student = students.find((s) => s.id === studentId);
-    if (student) {
-      student.transportRouteId = routeId;
-      student.transportStopName = stopName;
-      persistentStorage.saveStudentsToDisk(students);
-      logAudit('Harpreet Singh', 'TRANSPORT_MANAGER', 'TRANSPORT_ALLOCATED', 'TransportRoute', routeId, `Allocated ${student.name} to ${stopName}`);
-      broadcastRealtimeEvent('TRANSPORT', 'UPDATE', { studentId, routeId, stopName }, {
-        studentId,
-        description: `Allocated transport stop ${stopName} to ${student.name}`,
-      });
-      broadcastRealtimeEvent('STUDENT', 'UPDATE', student, {
-        studentId: student.id,
-        classId: student.classId,
-        section: student.section,
-        description: `Transport route updated for ${student.name}`,
-      });
+  app.get('/api/transport/dashboard', (req: Request, res: Response) => {
+    syncRouteStudentCounts();
+    const stats = calculateTransportStats();
+    res.json({ success: true, stats });
+  });
+
+  // Vehicles CRUD
+  app.get('/api/transport/vehicles', async (req: Request, res: Response) => {
+    try {
+      const dbVehicles = await persistentStorage.loadVehicles();
+      if (Array.isArray(dbVehicles) && dbVehicles.length > 0) {
+        transportVehicles = dbVehicles;
+      }
+    } catch (e: any) {
+      console.warn('[Transport] Error loading vehicles from MongoDB:', e?.message);
     }
-    res.json({ success: true, student });
+    res.json(transportVehicles);
+  });
+
+  app.post('/api/transport/vehicles', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const { vehicleNumber, capacity, driverName, driverPhone } = req.body;
+    if (!vehicleNumber || !String(vehicleNumber).trim()) {
+      return res.status(400).json({ error: 'Vehicle registration number is required.' });
+    }
+    if (!capacity || Number(capacity) <= 0) {
+      return res.status(400).json({ error: 'Valid seating capacity (greater than 0) is required.' });
+    }
+    if (!driverName || !String(driverName).trim()) {
+      return res.status(400).json({ error: 'Driver name is required.' });
+    }
+    if (!driverPhone || !String(driverPhone).trim()) {
+      return res.status(400).json({ error: 'Driver contact phone number is required.' });
+    }
+
+    const cleanNum = String(vehicleNumber).trim().toUpperCase();
+    const existing = transportVehicles.find((v) => v.vehicleNumber?.toUpperCase() === cleanNum || v.registrationNumber?.toUpperCase() === cleanNum);
+    if (existing) {
+      return res.status(409).json({ error: `Vehicle with number "${cleanNum}" already exists.` });
+    }
+
+    const newVehicle: TransportVehicle = {
+      id: req.body.id || `v-${Date.now()}`,
+      registrationNumber: cleanNum,
+      vehicleNumber: cleanNum,
+      busName: (req.body.busName || '').trim(),
+      busCode: (req.body.busCode || '').trim(),
+      model: (req.body.model || '').trim(),
+      vehicleType: req.body.vehicleType || 'BUS',
+      capacity: Number(capacity),
+      driverName: String(driverName).trim(),
+      driverPhone: String(driverPhone).trim(),
+      driverContact: String(driverPhone).trim(),
+      conductorName: (req.body.conductorName || '').trim(),
+      helperName: (req.body.helperName || req.body.conductorName || '').trim(),
+      helperPhone: (req.body.helperPhone || '').trim(),
+      permitDetails: (req.body.permitDetails || '').trim(),
+      rcNumber: (req.body.rcNumber || '').trim(),
+      insuranceExpiry: req.body.insuranceExpiry || '',
+      fitnessExpiry: req.body.fitnessExpiry || '',
+      permitExpiry: req.body.permitExpiry || '',
+      pollutionExpiry: req.body.pollutionExpiry || '',
+      status: req.body.status || 'ACTIVE',
+      gpsDeviceId: (req.body.gpsDeviceId || '').trim(),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    transportVehicles.unshift(newVehicle);
+    await persistentStorage.saveVehicle(newVehicle);
+    persistentStorage.saveVehiclesToDisk(transportVehicles);
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'VEHICLE_CREATED', 'TransportVehicle', newVehicle.id, `Created vehicle ${cleanNum} (${newVehicle.capacity} seats)`);
+    broadcastRealtimeEvent('TRANSPORT_VEHICLE', 'CREATE', newVehicle, {
+      description: `New vehicle ${cleanNum} added to fleet`,
+    });
+
+    res.status(201).json({ success: true, vehicle: newVehicle });
+  });
+
+  app.put('/api/transport/vehicles/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const vehicle = transportVehicles.find((v) => v.id === id);
+    if (!vehicle) {
+      return res.status(404).json({ error: 'Vehicle not found.' });
+    }
+
+    const { vehicleNumber, capacity, driverName, driverPhone } = req.body;
+    if (vehicleNumber && String(vehicleNumber).trim()) {
+      const cleanNum = String(vehicleNumber).trim().toUpperCase();
+      const duplicate = transportVehicles.find((v) => v.id !== id && (v.vehicleNumber?.toUpperCase() === cleanNum || v.registrationNumber?.toUpperCase() === cleanNum));
+      if (duplicate) {
+        return res.status(409).json({ error: `Vehicle number "${cleanNum}" is already used by another vehicle.` });
+      }
+      vehicle.vehicleNumber = cleanNum;
+      vehicle.registrationNumber = cleanNum;
+    }
+
+    if (capacity !== undefined && Number(capacity) > 0) {
+      vehicle.capacity = Number(capacity);
+    }
+    if (driverName !== undefined) vehicle.driverName = String(driverName).trim();
+    if (driverPhone !== undefined) {
+      vehicle.driverPhone = String(driverPhone).trim();
+      vehicle.driverContact = String(driverPhone).trim();
+    }
+    if (req.body.busName !== undefined) vehicle.busName = String(req.body.busName).trim();
+    if (req.body.busCode !== undefined) vehicle.busCode = String(req.body.busCode).trim();
+    if (req.body.model !== undefined) vehicle.model = String(req.body.model).trim();
+    if (req.body.vehicleType !== undefined) vehicle.vehicleType = req.body.vehicleType;
+    if (req.body.helperName !== undefined) vehicle.helperName = String(req.body.helperName).trim();
+    if (req.body.conductorName !== undefined) vehicle.conductorName = String(req.body.conductorName).trim();
+    if (req.body.helperPhone !== undefined) vehicle.helperPhone = String(req.body.helperPhone).trim();
+    if (req.body.permitDetails !== undefined) vehicle.permitDetails = String(req.body.permitDetails).trim();
+    if (req.body.rcNumber !== undefined) vehicle.rcNumber = String(req.body.rcNumber).trim();
+    if (req.body.insuranceExpiry !== undefined) vehicle.insuranceExpiry = req.body.insuranceExpiry;
+    if (req.body.fitnessExpiry !== undefined) vehicle.fitnessExpiry = req.body.fitnessExpiry;
+    if (req.body.permitExpiry !== undefined) vehicle.permitExpiry = req.body.permitExpiry;
+    if (req.body.pollutionExpiry !== undefined) vehicle.pollutionExpiry = req.body.pollutionExpiry;
+    if (req.body.status !== undefined) vehicle.status = req.body.status;
+    if (req.body.gpsDeviceId !== undefined) vehicle.gpsDeviceId = String(req.body.gpsDeviceId).trim();
+    vehicle.updatedAt = new Date().toISOString();
+
+    // Synchronize assigned routes
+    let routesUpdated = false;
+    transportRoutes.forEach((r) => {
+      if (r.vehicleId === id) {
+        r.vehicleNumber = vehicle.vehicleNumber;
+        r.vehicleRegNumber = vehicle.registrationNumber;
+        r.driverName = vehicle.driverName;
+        r.driverPhone = vehicle.driverPhone;
+        r.driverContact = vehicle.driverPhone;
+        routesUpdated = true;
+      }
+    });
+
+    await persistentStorage.saveVehicle(vehicle);
+    persistentStorage.saveVehiclesToDisk(transportVehicles);
+    if (routesUpdated) {
+      await persistentStorage.saveRoutes(transportRoutes);
+      persistentStorage.saveRoutesToDisk(transportRoutes);
+    }
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'VEHICLE_UPDATED', 'TransportVehicle', id, `Updated vehicle ${vehicle.vehicleNumber}`);
+    broadcastRealtimeEvent('TRANSPORT_VEHICLE', 'UPDATE', vehicle, {
+      description: `Vehicle ${vehicle.vehicleNumber} updated`,
+    });
+
+    res.json({ success: true, vehicle });
+  });
+
+  app.delete('/api/transport/vehicles/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = transportVehicles.findIndex((v) => v.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Vehicle not found.' });
+    }
+
+    const [removed] = transportVehicles.splice(idx, 1);
+
+    // Unassign from routes
+    transportRoutes.forEach((r) => {
+      if (r.vehicleId === id) {
+        r.vehicleId = '';
+        r.vehicleNumber = '';
+        r.vehicleRegNumber = '';
+        r.driverName = '';
+        r.driverPhone = '';
+        r.driverContact = '';
+      }
+    });
+
+    await persistentStorage.deleteVehicle(id);
+    persistentStorage.saveVehiclesToDisk(transportVehicles);
+    persistentStorage.saveRoutesToDisk(transportRoutes);
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'VEHICLE_DELETED', 'TransportVehicle', id, `Deleted vehicle ${removed.vehicleNumber}`);
+    broadcastRealtimeEvent('TRANSPORT_VEHICLE', 'DELETE', { id }, {
+      description: `Vehicle ${removed.vehicleNumber} removed from fleet`,
+    });
+
+    res.json({ success: true, message: `Vehicle ${removed.vehicleNumber} deleted successfully.`, id });
+  });
+
+  // Routes CRUD
+  app.get('/api/transport/routes', async (req: Request, res: Response) => {
+    try {
+      const dbRoutes = await persistentStorage.loadRoutes();
+      if (Array.isArray(dbRoutes) && dbRoutes.length > 0) {
+        transportRoutes = dbRoutes;
+      }
+    } catch (e: any) {
+      console.warn('[Transport] Error loading routes from MongoDB:', e?.message);
+    }
+    syncRouteStudentCounts();
+    res.json(transportRoutes);
+  });
+
+  app.post('/api/transport/routes', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const { routeName, startPoint, endPoint, vehicleId } = req.body;
+    if (!routeName || !String(routeName).trim()) {
+      return res.status(400).json({ error: 'Route Name is required.' });
+    }
+    if (!startPoint || !String(startPoint).trim()) {
+      return res.status(400).json({ error: 'Starting Point is required.' });
+    }
+    if (!endPoint || !String(endPoint).trim()) {
+      return res.status(400).json({ error: 'Destination / Campus is required.' });
+    }
+
+    const assignedVehicle = vehicleId ? transportVehicles.find((v) => v.id === vehicleId) : null;
+
+    const newRoute: TransportRoute = {
+      id: req.body.id || `tr-${Date.now()}`,
+      routeName: String(routeName).trim(),
+      name: String(routeName).trim(),
+      routeNumber: (req.body.routeNumber || '').trim(),
+      startPoint: String(startPoint).trim(),
+      endPoint: String(endPoint).trim(),
+      vehicleId: assignedVehicle?.id || '',
+      vehicleRegNumber: assignedVehicle?.registrationNumber || assignedVehicle?.vehicleNumber || '',
+      vehicleNumber: assignedVehicle?.vehicleNumber || assignedVehicle?.registrationNumber || '',
+      driverName: assignedVehicle?.driverName || (req.body.driverName || '').trim(),
+      driverPhone: assignedVehicle?.driverPhone || (req.body.driverPhone || '').trim(),
+      driverContact: assignedVehicle?.driverPhone || (req.body.driverPhone || '').trim(),
+      status: req.body.status || 'ACTIVE',
+      stops: Array.isArray(req.body.stops) ? req.body.stops : [],
+      assignedStudentsCount: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    transportRoutes.unshift(newRoute);
+    await persistentStorage.saveRoute(newRoute);
+    persistentStorage.saveRoutesToDisk(transportRoutes);
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'ROUTE_CREATED', 'TransportRoute', newRoute.id, `Created route ${newRoute.routeName}`);
+    broadcastRealtimeEvent('TRANSPORT_ROUTE', 'CREATE', newRoute, {
+      description: `New route ${newRoute.routeName} added`,
+    });
+
+    res.status(201).json({ success: true, route: newRoute });
+  });
+
+  app.put('/api/transport/routes/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const route = transportRoutes.find((r) => r.id === id);
+    if (!route) {
+      return res.status(404).json({ error: 'Route not found.' });
+    }
+
+    const { routeName, startPoint, endPoint, vehicleId, status, routeNumber } = req.body;
+    if (routeName !== undefined && String(routeName).trim()) {
+      route.routeName = String(routeName).trim();
+      route.name = String(routeName).trim();
+    }
+    if (startPoint !== undefined && String(startPoint).trim()) {
+      route.startPoint = String(startPoint).trim();
+    }
+    if (endPoint !== undefined && String(endPoint).trim()) {
+      route.endPoint = String(endPoint).trim();
+    }
+    if (routeNumber !== undefined) {
+      route.routeNumber = String(routeNumber).trim();
+    }
+    if (status !== undefined) {
+      route.status = status;
+    }
+
+    if (vehicleId !== undefined) {
+      if (vehicleId) {
+        const vehicle = transportVehicles.find((v) => v.id === vehicleId);
+        route.vehicleId = vehicle?.id || vehicleId;
+        route.vehicleNumber = vehicle?.vehicleNumber || vehicle?.registrationNumber || '';
+        route.vehicleRegNumber = vehicle?.registrationNumber || vehicle?.vehicleNumber || '';
+        route.driverName = vehicle?.driverName || '';
+        route.driverPhone = vehicle?.driverPhone || '';
+        route.driverContact = vehicle?.driverPhone || '';
+      } else {
+        route.vehicleId = '';
+        route.vehicleNumber = '';
+        route.vehicleRegNumber = '';
+        route.driverName = '';
+        route.driverPhone = '';
+        route.driverContact = '';
+      }
+    }
+
+    if (req.body.driverName !== undefined && !route.vehicleId) {
+      route.driverName = String(req.body.driverName).trim();
+    }
+    if (req.body.driverPhone !== undefined && !route.vehicleId) {
+      route.driverPhone = String(req.body.driverPhone).trim();
+      route.driverContact = String(req.body.driverPhone).trim();
+    }
+
+    route.updatedAt = new Date().toISOString();
+
+    await persistentStorage.saveRoute(route);
+    persistentStorage.saveRoutesToDisk(transportRoutes);
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'ROUTE_UPDATED', 'TransportRoute', id, `Updated route ${route.routeName}`);
+    broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
+      description: `Route ${route.routeName} updated`,
+    });
+
+    res.json({ success: true, route });
+  });
+
+  app.delete('/api/transport/routes/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const idx = transportRoutes.findIndex((r) => r.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Route not found.' });
+    }
+
+    const [removed] = transportRoutes.splice(idx, 1);
+
+    // Deallocate students using this route
+    let studentsUpdated = false;
+    students.forEach((s) => {
+      if (s.transportRouteId === id) {
+        s.transportRequired = false;
+        s.transportRouteId = '';
+        s.transportStopName = '';
+        s.transportStopId = '';
+        s.transportMonthlyFee = 0;
+        s.vehicleNumber = '';
+        s.driverName = '';
+        s.driverContact = '';
+        if (s.feeProfile?.feeHeads) {
+          const tfHead = s.feeProfile.feeHeads.find((h) => h.head === 'Transport Fee');
+          if (tfHead) tfHead.selected = false;
+        }
+        studentsUpdated = true;
+      }
+    });
+
+    await persistentStorage.deleteRoute(id);
+    persistentStorage.saveRoutesToDisk(transportRoutes);
+    if (studentsUpdated) {
+      persistentStorage.saveStudentsToDisk(students);
+    }
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'ROUTE_DELETED', 'TransportRoute', id, `Deleted route ${removed.routeName}`);
+    broadcastRealtimeEvent('TRANSPORT_ROUTE', 'DELETE', { id }, {
+      description: `Route ${removed.routeName} deleted`,
+    });
+
+    res.json({ success: true, message: `Route ${removed.routeName} deleted successfully.`, id });
+  });
+
+  // Route Stops Management (Add, Edit, Delete, Reorder)
+  app.post('/api/transport/routes/:id/stops', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const route = transportRoutes.find((r) => r.id === id);
+    if (!route) {
+      return res.status(404).json({ error: 'Route not found.' });
+    }
+
+    const { stopName, landmark, pickupTime, dropTime, monthlyFare, fare, fee, stopOrder, status } = req.body;
+    if (!stopName || !String(stopName).trim()) {
+      return res.status(400).json({ error: 'Stop Name is required.' });
+    }
+    if (!pickupTime || !String(pickupTime).trim()) {
+      return res.status(400).json({ error: 'Pickup Time is required.' });
+    }
+    if (!dropTime || !String(dropTime).trim()) {
+      return res.status(400).json({ error: 'Drop Time is required.' });
+    }
+
+    const effectiveFare = Number(monthlyFare ?? fare ?? fee) || 0;
+    const existingStops = route.stops || [];
+    const effectiveOrder = Number(stopOrder) || existingStops.length + 1;
+
+    const newStop: RouteStop = {
+      id: req.body.id || `stp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      stopName: String(stopName).trim(),
+      name: String(stopName).trim(),
+      landmark: (landmark || '').trim(),
+      pickupTime: String(pickupTime).trim(),
+      dropTime: String(dropTime).trim(),
+      monthlyFare: effectiveFare,
+      fare: effectiveFare,
+      fee: effectiveFare,
+      stopOrder: effectiveOrder,
+      status: status || 'ACTIVE',
+      active: status !== 'INACTIVE',
+      distanceKm: Number(req.body.distanceKm) || 0,
+      slabId: req.body.slabId || '',
+    };
+
+    existingStops.push(newStop);
+    existingStops.sort((a, b) => (a.stopOrder || 0) - (b.stopOrder || 0));
+    route.stops = existingStops;
+    route.updatedAt = new Date().toISOString();
+
+    await persistentStorage.saveRoute(route);
+    persistentStorage.saveRoutesToDisk(transportRoutes);
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'STOP_ADDED', 'TransportRoute', route.id, `Added stop ${newStop.stopName} (₹${effectiveFare}) to route ${route.routeName}`);
+    broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
+      description: `Added stop ${newStop.stopName} to route ${route.routeName}`,
+    });
+
+    res.status(201).json({ success: true, stop: newStop, route });
+  });
+
+  app.put('/api/transport/routes/:id/stops/:stopId', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const { id, stopId } = req.params;
+    const route = transportRoutes.find((r) => r.id === id);
+    if (!route) {
+      return res.status(404).json({ error: 'Route not found.' });
+    }
+
+    const stop = (route.stops || []).find((s) => s.id === stopId);
+    if (!stop) {
+      return res.status(404).json({ error: 'Stop not found in this route.' });
+    }
+
+    const oldStopName = stop.stopName;
+    const { stopName, landmark, pickupTime, dropTime, monthlyFare, fare, fee, stopOrder, status } = req.body;
+    if (stopName !== undefined && String(stopName).trim()) {
+      stop.stopName = String(stopName).trim();
+      stop.name = String(stopName).trim();
+    }
+    if (landmark !== undefined) stop.landmark = String(landmark).trim();
+    if (pickupTime !== undefined && String(pickupTime).trim()) stop.pickupTime = String(pickupTime).trim();
+    if (dropTime !== undefined && String(dropTime).trim()) stop.dropTime = String(dropTime).trim();
+
+    if (monthlyFare !== undefined || fare !== undefined || fee !== undefined) {
+      const effectiveFare = Number(monthlyFare ?? fare ?? fee) || 0;
+      stop.monthlyFare = effectiveFare;
+      stop.fare = effectiveFare;
+      stop.fee = effectiveFare;
+    }
+
+    if (stopOrder !== undefined && Number(stopOrder) > 0) {
+      stop.stopOrder = Number(stopOrder);
+    }
+    if (status !== undefined) {
+      stop.status = status;
+      stop.active = status !== 'INACTIVE';
+    }
+
+    (route.stops || []).sort((a, b) => (a.stopOrder || 0) - (b.stopOrder || 0));
+    route.updatedAt = new Date().toISOString();
+
+    // Synchronize students who use this stop
+    let studentsUpdated = false;
+    students.forEach((s) => {
+      if (s.transportRouteId === route.id && (s.transportStopId === stopId || s.transportStopName === oldStopName)) {
+        s.transportStopName = stop.stopName;
+        s.transportMonthlyFee = stop.monthlyFare;
+        if (s.feeProfile?.feeHeads) {
+          const tfHead = s.feeProfile.feeHeads.find((h) => h.head === 'Transport Fee');
+          if (tfHead) tfHead.amount = stop.monthlyFare;
+        }
+        studentsUpdated = true;
+      }
+    });
+
+    await persistentStorage.saveRoute(route);
+    persistentStorage.saveRoutesToDisk(transportRoutes);
+    if (studentsUpdated) {
+      persistentStorage.saveStudentsToDisk(students);
+    }
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'STOP_UPDATED', 'TransportRoute', route.id, `Updated stop ${stop.stopName} on route ${route.routeName}`);
+    broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
+      description: `Updated stop ${stop.stopName} on route ${route.routeName}`,
+    });
+
+    res.json({ success: true, stop, route });
+  });
+
+  app.delete('/api/transport/routes/:id/stops/:stopId', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const { id, stopId } = req.params;
+    const route = transportRoutes.find((r) => r.id === id);
+    if (!route) {
+      return res.status(404).json({ error: 'Route not found.' });
+    }
+
+    const idx = (route.stops || []).findIndex((s) => s.id === stopId);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Stop not found.' });
+    }
+
+    const [removedStop] = (route.stops || []).splice(idx, 1);
+    (route.stops || []).forEach((s, i) => {
+      s.stopOrder = i + 1;
+    });
+    route.updatedAt = new Date().toISOString();
+
+    await persistentStorage.saveRoute(route);
+    persistentStorage.saveRoutesToDisk(transportRoutes);
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'STOP_DELETED', 'TransportRoute', route.id, `Deleted stop ${removedStop.stopName} from route ${route.routeName}`);
+    broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
+      description: `Deleted stop ${removedStop.stopName} from route ${route.routeName}`,
+    });
+
+    res.json({ success: true, message: `Stop ${removedStop.stopName} deleted.`, route });
+  });
+
+  app.put('/api/transport/routes/:id/stops-reorder', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const route = transportRoutes.find((r) => r.id === id);
+    if (!route) {
+      return res.status(404).json({ error: 'Route not found.' });
+    }
+
+    const { stopIds } = req.body;
+    if (!Array.isArray(stopIds)) {
+      return res.status(400).json({ error: 'Expected array of stop IDs in stopIds' });
+    }
+
+    const stopMap = new Map((route.stops || []).map((s) => [s.id, s]));
+    const reordered: RouteStop[] = [];
+
+    stopIds.forEach((sId, index) => {
+      const s = stopMap.get(sId);
+      if (s) {
+        s.stopOrder = index + 1;
+        reordered.push(s);
+        stopMap.delete(sId);
+      }
+    });
+
+    // Append any stops not explicitly in stopIds
+    stopMap.forEach((s) => {
+      s.stopOrder = reordered.length + 1;
+      reordered.push(s);
+    });
+
+    route.stops = reordered;
+    route.updatedAt = new Date().toISOString();
+
+    await persistentStorage.saveRoute(route);
+    persistentStorage.saveRoutesToDisk(transportRoutes);
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'STOPS_REORDERED', 'TransportRoute', route.id, `Reordered stops on route ${route.routeName}`);
+    broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
+      description: `Reordered stops on route ${route.routeName}`,
+    });
+
+    res.json({ success: true, route });
+  });
+
+  // Student Transport Allocation & Deallocation
+  app.post('/api/transport/allocate', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT']), async (req: Request, res: Response) => {
+    const { studentId, routeId, stopId, stopName } = req.body;
+    if (!studentId) {
+      return res.status(400).json({ error: 'studentId is required.' });
+    }
+    if (!routeId) {
+      return res.status(400).json({ error: 'routeId is required.' });
+    }
+
+    const student = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+    if (!student) {
+      return res.status(404).json({ error: 'Student not found.' });
+    }
+
+    const route = transportRoutes.find((r) => r.id === routeId || r.routeName === routeId);
+    if (!route) {
+      return res.status(404).json({ error: 'Transport route not found.' });
+    }
+    if (route.status === 'INACTIVE') {
+      return res.status(400).json({ error: `Cannot allocate: Route "${route.routeName}" is currently inactive.` });
+    }
+
+    const stops = route.stops || [];
+    const stop = stops.find((s) => s.id === stopId || s.stopName === stopName || s.name === stopName);
+    if (!stop) {
+      return res.status(404).json({ error: 'Designated stop not found on the selected route.' });
+    }
+    if (stop.status === 'INACTIVE' || stop.active === false) {
+      return res.status(400).json({ error: `Cannot allocate: Stop "${stop.stopName}" is currently inactive.` });
+    }
+
+    // Bus Capacity Validation
+    const vehicle = transportVehicles.find((v) => v.id === route.vehicleId || v.vehicleNumber === route.vehicleNumber);
+    if (vehicle) {
+      if (vehicle.status === 'INACTIVE') {
+        return res.status(400).json({ error: `Cannot allocate: Bus ${vehicle.vehicleNumber} is marked INACTIVE.` });
+      }
+      const currentlyAllocated = students.filter(
+        (s) => s.id !== student.id && s.status === 'ACTIVE' && s.transportRequired && (s.transportRouteId === route.id || s.vehicleNumber === vehicle.vehicleNumber)
+      ).length;
+
+      if (currentlyAllocated >= vehicle.capacity) {
+        return res.status(409).json({
+          error: 'BUS_FULL',
+          message: `Bus ${vehicle.vehicleNumber} has reached full capacity (${vehicle.capacity} passenger seats). Cannot allocate additional students.`,
+        });
+      }
+    }
+
+    const monthlyFare = Number(stop.monthlyFare ?? stop.fare ?? stop.fee) || 0;
+
+    student.transportRequired = true;
+    student.transportRouteId = route.id;
+    student.transportStopName = stop.stopName;
+    student.transportStopId = stop.id;
+    student.transportMonthlyFee = monthlyFare;
+    student.vehicleNumber = route.vehicleNumber || vehicle?.vehicleNumber || '';
+    student.driverName = route.driverName || vehicle?.driverName || '';
+    student.driverContact = route.driverPhone || vehicle?.driverPhone || '';
+
+    // Update feeProfile feeHeads if present
+    if (student.feeProfile) {
+      if (!Array.isArray(student.feeProfile.feeHeads)) {
+        student.feeProfile.feeHeads = [];
+      }
+      const existingHead = student.feeProfile.feeHeads.find((h) => h.head === 'Transport Fee');
+      if (existingHead) {
+        existingHead.amount = monthlyFare;
+        existingHead.selected = true;
+      } else {
+        student.feeProfile.feeHeads.push({
+          id: `head-transport-${Date.now()}`,
+          head: 'Transport Fee',
+          category: 'FACILITY',
+          frequency: 'Monthly',
+          amount: monthlyFare,
+          selected: true,
+          isDefault: false,
+          remarks: `School Bus ${route.routeName} (${stop.stopName})`,
+        });
+      }
+      student.feeProfile.transportIncluded = true;
+      // Recalculate totals
+      let oneTime = 0, monthly = 0, yearly = 0;
+      for (const h of student.feeProfile.feeHeads) {
+        if (!h.selected) continue;
+        const amt = Number(h.amount) || 0;
+        if (h.category === 'ONE_TIME' || h.frequency === 'One Time') oneTime += amt;
+        else if (h.category === 'MONTHLY' || h.frequency === 'Monthly' || (h.category === 'FACILITY' && h.frequency === 'Monthly')) monthly += amt;
+        else yearly += amt;
+      }
+      student.feeProfile.totalOneTimeFee = oneTime;
+      student.feeProfile.totalMonthlyFee = monthly;
+      student.feeProfile.totalYearlyFee = yearly;
+      student.feeProfile.monthlyPayableAmount = monthly;
+      student.feeProfile.totalApplicableFee = oneTime + monthly * 12 + yearly;
+    }
+
+    syncRouteStudentCounts();
+    persistentStorage.saveStudentsToDisk(students);
+    persistentStorage.saveRoutesToDisk(transportRoutes);
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'TRANSPORT_ALLOCATED', 'TransportRoute', route.id, `Allocated ${student.name} to Route ${route.routeName} at ${stop.stopName} (₹${monthlyFare}/mo)`);
+    broadcastRealtimeEvent('TRANSPORT', 'ALLOCATE', {
+      studentId: student.id,
+      routeId: route.id,
+      stopName: stop.stopName,
+      fare: monthlyFare,
+    }, {
+      studentId: student.id,
+      description: `Transport allocated: ${student.name} assigned to ${stop.stopName}`,
+    });
+    broadcastRealtimeEvent('STUDENT', 'UPDATE', student, {
+      studentId: student.id,
+      classId: student.classId,
+      section: student.section,
+      description: `Transport route allocated for ${student.name}`,
+    });
+
+    res.json({ success: true, student, route, stop, fare: monthlyFare });
+  });
+
+  app.post('/api/transport/deallocate', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT']), async (req: Request, res: Response) => {
+    const { studentId } = req.body;
+    if (!studentId) {
+      return res.status(400).json({ error: 'studentId is required.' });
+    }
+
+    const student = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+    if (!student) {
+      return res.status(404).json({ error: 'Student not found.' });
+    }
+
+    const prevRouteId = student.transportRouteId;
+    const prevStop = student.transportStopName;
+
+    student.transportRequired = false;
+    student.transportRouteId = '';
+    student.transportStopName = '';
+    student.transportStopId = '';
+    student.transportMonthlyFee = 0;
+    student.vehicleNumber = '';
+    student.driverName = '';
+    student.driverContact = '';
+
+    if (student.feeProfile?.feeHeads) {
+      const existingHead = student.feeProfile.feeHeads.find((h) => h.head === 'Transport Fee');
+      if (existingHead) {
+        existingHead.selected = false;
+      }
+      student.feeProfile.transportIncluded = false;
+      let oneTime = 0, monthly = 0, yearly = 0;
+      for (const h of student.feeProfile.feeHeads) {
+        if (!h.selected) continue;
+        const amt = Number(h.amount) || 0;
+        if (h.category === 'ONE_TIME' || h.frequency === 'One Time') oneTime += amt;
+        else if (h.category === 'MONTHLY' || h.frequency === 'Monthly' || (h.category === 'FACILITY' && h.frequency === 'Monthly')) monthly += amt;
+        else yearly += amt;
+      }
+      student.feeProfile.totalOneTimeFee = oneTime;
+      student.feeProfile.totalMonthlyFee = monthly;
+      student.feeProfile.totalYearlyFee = yearly;
+      student.feeProfile.monthlyPayableAmount = monthly;
+      student.feeProfile.totalApplicableFee = oneTime + monthly * 12 + yearly;
+    }
+
+    syncRouteStudentCounts();
+    persistentStorage.saveStudentsToDisk(students);
+    persistentStorage.saveRoutesToDisk(transportRoutes);
+
+    logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'TRANSPORT_DEALLOCATED', 'Student', student.id, `Deallocated transport for ${student.name} (Previously: ${prevRouteId} - ${prevStop})`);
+    broadcastRealtimeEvent('TRANSPORT', 'DEALLOCATE', { studentId: student.id }, {
+      studentId: student.id,
+      description: `Transport removed for ${student.name}`,
+    });
+    broadcastRealtimeEvent('STUDENT', 'UPDATE', student, {
+      studentId: student.id,
+      classId: student.classId,
+      section: student.section,
+      description: `Transport deallocated for ${student.name}`,
+    });
+
+    res.json({ success: true, message: `Transport deallocated for ${student.name}`, student });
   });
 
   // Notices

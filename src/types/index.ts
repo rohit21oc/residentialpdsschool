@@ -1000,35 +1000,77 @@ export interface HostelAllocation {
 export interface TransportVehicle {
   id: string;
   registrationNumber: string;
-  vehicleType: 'BUS' | 'MINI_BUS' | 'VAN';
+  vehicleNumber?: string;
+  busName?: string;
+  busCode?: string;
+  vehicleType: 'BUS' | 'MINI_BUS' | 'VAN' | string;
   model?: string;
   capacity: number;
   driverName: string;
   driverPhone: string;
-  conductorName: string;
+  driverContact?: string;
+  conductorName?: string;
+  helperName?: string;
+  helperPhone?: string;
+  driverLicense?: string;
+  permitDetails?: string;
+  rcNumber?: string;
   insuranceExpiry: string;
   fitnessExpiry: string;
-  status: 'ACTIVE' | 'MAINTENANCE';
+  permitExpiry?: string;
+  pollutionExpiry?: string;
+  status: 'ACTIVE' | 'MAINTENANCE' | 'INACTIVE';
+  gpsDeviceId?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RouteStop {
+  id: string;
+  stopName: string;
+  name?: string;
+  landmark?: string;
+  pickupTime: string;
+  dropTime: string;
+  monthlyFare: number;
+  fare?: number;
+  fee?: number;
+  stopOrder: number;
+  status: 'ACTIVE' | 'INACTIVE';
+  active?: boolean;
+  distanceKm?: number;
+  slabId?: string;
 }
 
 export interface TransportRoute {
   id: string;
   routeName: string;
   name?: string;
+  routeNumber?: string;
   startPoint?: string;
   endPoint?: string;
   vehicleId: string;
   vehicleRegNumber: string;
-  stops: {
-    id?: string;
-    stopName: string;
-    name?: string;
-    pickupTime: string;
-    dropTime: string;
-    fee: number;
-    fare?: number;
-  }[];
+  vehicleNumber?: string;
+  driverName?: string;
+  driverPhone?: string;
+  driverContact?: string;
+  stops: RouteStop[];
+  status?: 'ACTIVE' | 'INACTIVE';
   assignedStudentsCount: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface TransportDashboardStats {
+  activeBuses: number;
+  activeRoutes: number;
+  totalStops: number;
+  studentsUsingTransport: number;
+  availableCapacity: number;
+  totalCapacity: number;
+  totalVehicles: number;
+  totalRoutes: number;
 }
 
 export interface Notice {

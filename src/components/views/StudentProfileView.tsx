@@ -1638,27 +1638,45 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   </span>
                 </div>
 
-                {student.transportRequired ? (
-                  <div className="space-y-2">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Route Code:</span>
-                      <strong className="text-slate-900">Route #{student.transportRouteId || 'TR-1'}</strong>
+                {student.transportRequired ? (() => {
+                  const routes = api.getRoutes();
+                  const matchedRoute = routes.find((r) => r.id === student.transportRouteId || r.routeName === student.transportRouteId);
+                  const matchedStop = (matchedRoute?.stops || []).find(
+                    (s) => s.id === student.transportStopId || s.stopName === student.transportStopName || s.name === student.transportStopName
+                  );
+                  const fare = student.transportMonthlyFee ?? matchedStop?.monthlyFare ?? matchedStop?.fare ?? 0;
+                  const busNum = student.vehicleNumber || matchedRoute?.vehicleNumber || 'Campus Bus';
+                  const drvName = student.driverName || matchedRoute?.driverName || 'Designated Driver';
+                  const drvPhone = student.driverContact || matchedRoute?.driverPhone;
+
+                  return (
+                    <div className="space-y-2 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Transit Route:</span>
+                        <strong className="text-slate-900">{matchedRoute?.routeName || student.transportRouteId || 'Assigned Route'}</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Designated Stop:</span>
+                        <strong className="text-slate-900">{matchedStop?.stopName || student.transportStopName || 'Assigned Stop'}</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Vehicle Number:</span>
+                        <strong className="text-slate-900 font-mono">{busNum}</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Driver & Contact:</span>
+                        <strong className="text-slate-900">{drvName} {drvPhone ? `(${drvPhone})` : ''}</strong>
+                      </div>
+                      {fare > 0 && (
+                        <div className="flex justify-between pt-1 border-t border-slate-100">
+                          <span className="text-slate-500">Monthly Transport Fare:</span>
+                          <strong className="text-emerald-700 font-bold font-mono">₹{Number(fare).toLocaleString('en-IN')} / mo</strong>
+                        </div>
+                      )}
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Designated Stop:</span>
-                      <strong className="text-slate-900">{student.transportStopName || 'Shahpur Road Crossing'}</strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Vehicle Number:</span>
-                      <strong className="text-slate-900 font-mono">{student.vehicleNumber || 'BR-06-P-6401'}</strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Driver & Contact:</span>
-                      <strong className="text-slate-900">{student.driverName || 'Ramesh Singh'} ({student.driverContact || '98765 00111'})</strong>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-slate-500 italic py-2">
+                  );
+                })() : (
+                  <p className="text-slate-500 italic py-2 text-xs">
                     Student travels via self-conveyance / day scholar transport.
                   </p>
                 )}

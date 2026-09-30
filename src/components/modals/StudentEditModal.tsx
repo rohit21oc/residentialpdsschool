@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, CheckCircle2, AlertCircle, ShieldAlert, FileText, Lock, Loader2 } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle, ShieldAlert, FileText, Lock, Loader2, Bus } from 'lucide-react';
 import { AcademicClass, Student, AttachedDocument, StudentStatus } from '../../types';
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
@@ -659,6 +659,155 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
               )}
             </div>
           </div>
+
+          {/* Section 5: Campus Transport & Bus Fleet Allocation */}
+          {(() => {
+            const transportRoutes = api.getRoutes().filter((r) => (r.status || 'ACTIVE') === 'ACTIVE');
+            const selectedRoute = transportRoutes.find((r) => r.id === formData.transportRouteId) || transportRoutes[0];
+            const availableStops = (selectedRoute?.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false);
+
+            return (
+              <div className="bg-slate-50/50 p-4 rounded-xl border border-slate-200">
+                <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-200">
+                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <Bus className="w-4 h-4 text-amber-600" />
+                    <span>5. Campus Transport Allocation</span>
+                  </h4>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!!formData.transportRequired}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        if (!checked) {
+                          setFormData((prev) => ({
+                            ...prev,
+                            transportRequired: false,
+                            transportRouteId: '',
+                            transportStopName: '',
+                            transportStopId: '',
+                            transportMonthlyFee: 0,
+                            vehicleNumber: '',
+                            driverName: '',
+                            driverContact: '',
+                          }));
+                        } else {
+                          const defaultRoute = selectedRoute || transportRoutes[0];
+                          const stops = (defaultRoute?.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false);
+                          const defaultStop = stops[0];
+                          const fare = Number(defaultStop?.monthlyFare ?? defaultStop?.fare ?? defaultStop?.fee ?? 0);
+                          setFormData((prev) => ({
+                            ...prev,
+                            transportRequired: true,
+                            transportRouteId: defaultRoute?.id || '',
+                            transportStopName: defaultStop?.stopName || '',
+                            transportStopId: defaultStop?.id || '',
+                            transportMonthlyFee: fare,
+                            vehicleNumber: defaultRoute?.vehicleNumber || '',
+                            driverName: defaultRoute?.driverName || '',
+                            driverContact: defaultRoute?.driverPhone || '',
+                          }));
+                        }
+                      }}
+                      className="w-4 h-4 text-blue-600 rounded border-slate-300 cursor-pointer"
+                    />
+                    <span className="ml-2 text-xs font-bold text-slate-700">
+                      {formData.transportRequired ? 'Opted In' : 'Not Opted In'}
+                    </span>
+                  </label>
+                </div>
+
+                {formData.transportRequired ? (
+                  <div className="space-y-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Transit Route</label>
+                        <select
+                          value={formData.transportRouteId || selectedRoute?.id || ''}
+                          onChange={(e) => {
+                            const route = transportRoutes.find((r) => r.id === e.target.value);
+                            const stops = (route?.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false);
+                            const firstStop = stops[0];
+                            const fare = Number(firstStop?.monthlyFare ?? firstStop?.fare ?? firstStop?.fee ?? 0);
+                            setFormData((prev) => ({
+                              ...prev,
+                              transportRouteId: route?.id || '',
+                              transportStopName: firstStop?.stopName || '',
+                              transportStopId: firstStop?.id || '',
+                              transportMonthlyFee: fare,
+                              vehicleNumber: route?.vehicleNumber || '',
+                              driverName: route?.driverName || '',
+                              driverContact: route?.driverPhone || '',
+                            }));
+                          }}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-medium bg-white"
+                        >
+                          {transportRoutes.length === 0 ? (
+                            <option value="">No active routes available</option>
+                          ) : (
+                            transportRoutes.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.routeName || r.name} {r.vehicleNumber ? `(${r.vehicleNumber})` : ''}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Designated Bus Stop</label>
+                        <select
+                          value={formData.transportStopId || formData.transportStopName || ''}
+                          onChange={(e) => {
+                            const stop = availableStops.find((s) => s.id === e.target.value || s.stopName === e.target.value);
+                            const fare = Number(stop?.monthlyFare ?? stop?.fare ?? stop?.fee ?? 0);
+                            setFormData((prev) => ({
+                              ...prev,
+                              transportStopName: stop?.stopName || '',
+                              transportStopId: stop?.id || '',
+                              transportMonthlyFee: fare,
+                              vehicleNumber: selectedRoute?.vehicleNumber || '',
+                              driverName: selectedRoute?.driverName || '',
+                              driverContact: selectedRoute?.driverPhone || '',
+                            }));
+                          }}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-medium bg-white"
+                        >
+                          {availableStops.length === 0 ? (
+                            <option value="">No stops configured for this route</option>
+                          ) : (
+                            availableStops.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.stopName} (Pickup: {s.pickupTime}, Drop: {s.dropTime}) — ₹{s.monthlyFare || s.fare || s.fee}/mo
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-amber-50/60 rounded-lg border border-amber-200 text-slate-700">
+                      <div className="flex items-center gap-2">
+                        <span>Assigned Bus: <strong className="font-mono text-slate-900">{formData.vehicleNumber || selectedRoute?.vehicleNumber || 'Unassigned'}</strong></span>
+                        <span>•</span>
+                        <span>Driver: <strong className="text-slate-900">{formData.driverName || selectedRoute?.driverName || 'Not Set'} ({formData.driverContact || selectedRoute?.driverPhone || 'N/A'})</strong></span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-slate-600 font-medium">Monthly Fare:</span>
+                        <strong className="text-emerald-800 font-mono font-bold bg-white px-2 py-0.5 rounded border border-emerald-200">
+                          ₹{Number(formData.transportMonthlyFee || 0).toLocaleString('en-IN')} / mo
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-slate-500 italic text-xs">
+                    Student uses private / personal conveyance (Day Scholar).
+                  </p>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Footer actions */}
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 shrink-0">
