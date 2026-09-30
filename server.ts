@@ -9769,11 +9769,11 @@ async function startServer() {
     res.json(facilities);
   });
 
-  app.post('/api/facilities', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), (req: Request, res: Response) => {
+  app.post('/api/facilities', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
     const newFacility = {
       ...req.body,
       id: req.body.id || `fac-${Date.now()}`,
-      displayOrder: req.body.displayOrder || facilities.length + 1,
+      displayOrder: Number(req.body.displayOrder) || facilities.length + 1,
       isActive: req.body.isActive !== false,
     };
     facilities.push(newFacility);
@@ -9782,11 +9782,17 @@ async function startServer() {
     res.status(201).json(newFacility);
   });
 
-  app.put('/api/facilities/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), (req: Request, res: Response) => {
+  app.put('/api/facilities/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = facilities.findIndex((f) => f.id === id);
     if (idx !== -1) {
-      facilities[idx] = { ...facilities[idx], ...req.body };
+      const oldImg = facilities[idx].imageFileKey || facilities[idx].image;
+      const newImg = req.body.imageFileKey || req.body.image;
+      if (oldImg && newImg && oldImg !== newImg) {
+        await persistentStorage.deleteFile(oldImg.replace(/^\/+/, '')).catch(() => {});
+      }
+
+      facilities[idx] = { ...facilities[idx], ...req.body, updatedAt: new Date().toISOString() };
       persistentStorage.saveFacilitiesToDisk(facilities);
       broadcastRealtimeEvent('WEBSITE', 'UPDATE', facilities[idx], { description: `Updated facility ${facilities[idx].title}` });
       return res.json(facilities[idx]);
@@ -9794,13 +9800,21 @@ async function startServer() {
     res.status(404).json({ error: 'Facility not found' });
   });
 
-  app.delete('/api/facilities/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), (req: Request, res: Response) => {
+  app.delete('/api/facilities/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const target = facilities.find((f) => f.id === id);
-    facilities = facilities.filter((f) => f.id !== id);
-    persistentStorage.saveFacilitiesToDisk(facilities);
-    broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'facility' }, { description: `Deleted facility ${target?.title || id}` });
-    res.json({ success: true });
+    if (target) {
+      const img = target.imageFileKey || target.image;
+      if (img) {
+        await persistentStorage.deleteFile(img.replace(/^\/+/, '')).catch(() => {});
+      }
+      await persistentStorage.deleteFacility(id);
+      facilities = facilities.filter((f) => f.id !== id);
+      persistentStorage.saveFacilitiesToDisk(facilities);
+      broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'facility' }, { description: `Deleted facility ${target?.title || id}` });
+      return res.json({ success: true, message: 'Facility deleted successfully' });
+    }
+    res.status(404).json({ error: 'Facility not found' });
   });
 
   // --- Gallery ---
@@ -9812,11 +9826,11 @@ async function startServer() {
     res.json(gallery);
   });
 
-  app.post('/api/gallery', (req: Request, res: Response) => {
+  app.post('/api/gallery', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
     const newItem = {
       ...req.body,
       id: req.body.id || `gal-${Date.now()}`,
-      displayOrder: req.body.displayOrder || gallery.length + 1,
+      displayOrder: Number(req.body.displayOrder) || gallery.length + 1,
       isActive: req.body.isActive !== false,
       createdAt: req.body.createdAt || new Date().toISOString().substring(0, 10),
     };
@@ -9826,11 +9840,17 @@ async function startServer() {
     res.status(201).json(newItem);
   });
 
-  app.put('/api/gallery/:id', (req: Request, res: Response) => {
+  app.put('/api/gallery/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = gallery.findIndex((g) => g.id === id);
     if (idx !== -1) {
-      gallery[idx] = { ...gallery[idx], ...req.body };
+      const oldImg = gallery[idx].fileKey || gallery[idx].image;
+      const newImg = req.body.fileKey || req.body.image;
+      if (oldImg && newImg && oldImg !== newImg) {
+        await persistentStorage.deleteFile(oldImg.replace(/^\/+/, '')).catch(() => {});
+      }
+
+      gallery[idx] = { ...gallery[idx], ...req.body, updatedAt: new Date().toISOString() };
       persistentStorage.saveGalleryToDisk(gallery);
       broadcastRealtimeEvent('WEBSITE', 'UPDATE', gallery[idx], { description: `Updated gallery item ${gallery[idx].title}` });
       return res.json(gallery[idx]);
@@ -9838,13 +9858,21 @@ async function startServer() {
     res.status(404).json({ error: 'Gallery item not found' });
   });
 
-  app.delete('/api/gallery/:id', (req: Request, res: Response) => {
+  app.delete('/api/gallery/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const target = gallery.find((g) => g.id === id);
-    gallery = gallery.filter((g) => g.id !== id);
-    persistentStorage.saveGalleryToDisk(gallery);
-    broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'gallery' }, { description: `Deleted gallery item ${target?.title || id}` });
-    res.json({ success: true });
+    if (target) {
+      const img = target.fileKey || target.image;
+      if (img) {
+        await persistentStorage.deleteFile(img.replace(/^\/+/, '')).catch(() => {});
+      }
+      await persistentStorage.deleteGalleryItem(id);
+      gallery = gallery.filter((g) => g.id !== id);
+      persistentStorage.saveGalleryToDisk(gallery);
+      broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'gallery' }, { description: `Deleted gallery item ${target?.title || id}` });
+      return res.json({ success: true, message: 'Gallery item deleted successfully' });
+    }
+    res.status(404).json({ error: 'Gallery item not found' });
   });
 
   // --- Admission Enquiries (Public & Portal) ---
@@ -9866,8 +9894,10 @@ async function startServer() {
       parentName: parentName.trim(),
       studentName: studentName.trim(),
       mobile: cleanPhone,
+      phone: cleanPhone,
       email: email ? email.trim() : undefined,
       classApplying: classApplying.trim(),
+      classSeeking: classApplying.trim(),
       currentSchool: currentSchool ? currentSchool.trim() : undefined,
       message: message ? message.trim() : undefined,
       status: 'SUBMITTED',
@@ -9909,7 +9939,7 @@ async function startServer() {
 
     const matches = admissionEnquiries.filter((e) => {
       if (refClean && e.referenceNumber.toUpperCase() === refClean) return true;
-      if (phoneClean && normalizePhone(e.mobile) === phoneClean) return true;
+      if (phoneClean && normalizePhone(e.mobile || (e as any).phone) === phoneClean) return true;
       return false;
     });
 
@@ -9920,11 +9950,11 @@ async function startServer() {
     res.json({ success: true, count: matches.length, enquiries: matches });
   });
 
-  app.get('/api/enquiries', (req: Request, res: Response) => {
+  app.get('/api/enquiries', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
     res.json(admissionEnquiries);
   });
 
-  app.put('/api/enquiries/:id', (req: Request, res: Response) => {
+  app.put('/api/enquiries/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = admissionEnquiries.findIndex((e) => e.id === id);
     if (idx !== -1) {
@@ -9940,11 +9970,12 @@ async function startServer() {
     res.status(404).json({ error: 'Enquiry not found' });
   });
 
-  app.delete('/api/enquiries/:id', (req: Request, res: Response) => {
+  app.delete('/api/enquiries/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const initialLen = admissionEnquiries.length;
     admissionEnquiries = admissionEnquiries.filter((e) => e.id !== id);
     if (admissionEnquiries.length < initialLen) {
+      await persistentStorage.deleteAdmissionEnquiry(id);
       persistentStorage.saveAdmissionEnquiriesToDisk(admissionEnquiries);
       broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'enquiry' }, { description: `Deleted enquiry ${id}` });
       return res.json({ success: true, message: 'Enquiry deleted successfully' });
@@ -9987,7 +10018,7 @@ async function startServer() {
     res.json(active);
   });
 
-  app.post('/api/public/hero-slides', (req: Request, res: Response) => {
+  app.post('/api/public/hero-slides', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
     const newSlide = {
       ...req.body,
       id: req.body.id || `slide-${Date.now()}`,
@@ -10001,10 +10032,22 @@ async function startServer() {
     res.status(201).json(newSlide);
   });
 
-  app.put('/api/public/hero-slides/:id', (req: Request, res: Response) => {
+  app.put('/api/public/hero-slides/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = heroSlides.findIndex((s) => s.id === id);
     if (idx !== -1) {
+      // Clean up replaced images in storage
+      const oldDesktop = heroSlides[idx].desktopImageFileKey;
+      const newDesktop = req.body.desktopImageFileKey;
+      if (oldDesktop && newDesktop && oldDesktop !== newDesktop) {
+        await persistentStorage.deleteFile(oldDesktop.replace(/^\/+/, '')).catch(() => {});
+      }
+      const oldMobile = heroSlides[idx].mobileImageFileKey;
+      const newMobile = req.body.mobileImageFileKey;
+      if (oldMobile && newMobile && oldMobile !== newMobile) {
+        await persistentStorage.deleteFile(oldMobile.replace(/^\/+/, '')).catch(() => {});
+      }
+
       heroSlides[idx] = {
         ...heroSlides[idx],
         ...req.body,
@@ -10017,29 +10060,22 @@ async function startServer() {
     res.status(404).json({ error: 'Slide not found' });
   });
 
-  app.delete('/api/public/hero-slides/:id', async (req: Request, res: Response) => {
+  app.delete('/api/public/hero-slides/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const slide = heroSlides.find((s) => s.id === id);
     if (!slide) {
       return res.status(404).json({ error: 'Slide not found' });
     }
 
-    // Attempt clean up of associated storage images if clean keys are provided
+    // Clean up associated storage images
     if (slide.desktopImageFileKey) {
-      try {
-        await persistentStorage.deleteFile(slide.desktopImageFileKey.replace(/^\/+/, ''));
-      } catch (err) {
-        console.warn('Could not delete desktop image file:', err);
-      }
+      await persistentStorage.deleteFile(slide.desktopImageFileKey.replace(/^\/+/, '')).catch(() => {});
     }
     if (slide.mobileImageFileKey) {
-      try {
-        await persistentStorage.deleteFile(slide.mobileImageFileKey.replace(/^\/+/, ''));
-      } catch (err) {
-        console.warn('Could not delete mobile image file:', err);
-      }
+      await persistentStorage.deleteFile(slide.mobileImageFileKey.replace(/^\/+/, '')).catch(() => {});
     }
 
+    await persistentStorage.deleteHeroSlide(id);
     heroSlides = heroSlides.filter((s) => s.id !== id);
     persistentStorage.saveHeroSlidesToDisk(heroSlides);
     broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'hero-slide' }, { description: `Deleted hero slide ${slide.title}` });
@@ -10073,7 +10109,7 @@ async function startServer() {
   app.get('/api/public/leadership/:id', handleGetLeadershipById);
   app.get('/api/public-website/leadership/:id', handleGetLeadershipById);
 
-  app.post(['/api/public/leadership', '/api/public-website/leadership'], (req: Request, res: Response) => {
+  app.post(['/api/public/leadership', '/api/public-website/leadership'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
     const newProfile = {
       ...req.body,
       id: req.body.id || `lead-${Date.now()}`,
@@ -10089,20 +10125,16 @@ async function startServer() {
     res.status(201).json(newProfile);
   });
 
-  app.put(['/api/public/leadership/:id', '/api/public-website/leadership/:id'], async (req: Request, res: Response) => {
+  app.put(['/api/public/leadership/:id', '/api/public-website/leadership/:id'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = leadership.findIndex((l) => l.id === id);
     if (idx !== -1) {
-      const oldPhotoFileKey = leadership[idx].photoFileKey;
-      const newPhotoFileKey = req.body.photoFileKey;
+      const oldPhotoFileKey = leadership[idx].photoFileKey || leadership[idx].photo;
+      const newPhotoFileKey = req.body.photoFileKey || req.body.photo;
 
       // Photo replacement lifecycle: if photo was replaced, remove old photo from storage
       if (newPhotoFileKey && oldPhotoFileKey && newPhotoFileKey !== oldPhotoFileKey) {
-        try {
-          await persistentStorage.deleteFile(oldPhotoFileKey.replace(/^\/+/, ''));
-        } catch (err) {
-          console.warn('Could not delete old leadership photo file during replacement:', err);
-        }
+        await persistentStorage.deleteFile(oldPhotoFileKey.replace(/^\/+/, '')).catch(() => {});
       }
 
       leadership[idx] = {
@@ -10117,21 +10149,19 @@ async function startServer() {
     res.status(404).json({ error: 'Leadership profile not found' });
   });
 
-  app.delete(['/api/public/leadership/:id', '/api/public-website/leadership/:id'], async (req: Request, res: Response) => {
+  app.delete(['/api/public/leadership/:id', '/api/public-website/leadership/:id'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const profile = leadership.find((l) => l.id === id);
     if (!profile) {
       return res.status(404).json({ error: 'Leadership profile not found' });
     }
 
-    if (profile.photoFileKey) {
-      try {
-        await persistentStorage.deleteFile(profile.photoFileKey.replace(/^\/+/, ''));
-      } catch (err) {
-        console.warn('Could not delete leadership photo file:', err);
-      }
+    const photoKey = profile.photoFileKey || profile.photo;
+    if (photoKey) {
+      await persistentStorage.deleteFile(photoKey.replace(/^\/+/, '')).catch(() => {});
     }
 
+    await persistentStorage.deleteLeadership(id);
     leadership = leadership.filter((l) => l.id !== id);
     persistentStorage.saveLeadershipToDisk(leadership);
     broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'leadership' }, { description: `Deleted leadership profile for ${profile.name}` });
@@ -10150,7 +10180,7 @@ async function startServer() {
     res.json(active);
   });
 
-  app.post('/api/public/events', (req: Request, res: Response) => {
+  app.post('/api/public/events', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
     const newEvent = {
       ...req.body,
       id: req.body.id || `evt-${Date.now()}`,
@@ -10164,10 +10194,16 @@ async function startServer() {
     res.status(201).json(newEvent);
   });
 
-  app.put('/api/public/events/:id', (req: Request, res: Response) => {
+  app.put('/api/public/events/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = websiteEvents.findIndex((e) => e.id === id);
     if (idx !== -1) {
+      const oldImg = websiteEvents[idx].imageFileKey || websiteEvents[idx].image;
+      const newImg = req.body.imageFileKey || req.body.image;
+      if (oldImg && newImg && oldImg !== newImg) {
+        await persistentStorage.deleteFile(oldImg.replace(/^\/+/, '')).catch(() => {});
+      }
+
       websiteEvents[idx] = {
         ...websiteEvents[idx],
         ...req.body,
@@ -10180,21 +10216,19 @@ async function startServer() {
     res.status(404).json({ error: 'Event not found' });
   });
 
-  app.delete('/api/public/events/:id', async (req: Request, res: Response) => {
+  app.delete('/api/public/events/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const evt = websiteEvents.find((e) => e.id === id);
     if (!evt) {
       return res.status(404).json({ error: 'Event not found' });
     }
 
-    if (evt.imageFileKey) {
-      try {
-        await persistentStorage.deleteFile(evt.imageFileKey.replace(/^\/+/, ''));
-      } catch (err) {
-        console.warn('Could not delete event image file:', err);
-      }
+    const imgKey = evt.imageFileKey || evt.image;
+    if (imgKey) {
+      await persistentStorage.deleteFile(imgKey.replace(/^\/+/, '')).catch(() => {});
     }
 
+    await persistentStorage.deleteEvent(id);
     websiteEvents = websiteEvents.filter((e) => e.id !== id);
     persistentStorage.saveEventsToDisk(websiteEvents);
     broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'event' }, { description: `Deleted event ${evt.title}` });
@@ -10221,7 +10255,7 @@ async function startServer() {
     res.json(websiteContent || {});
   });
 
-  app.put('/api/public/content', (req: Request, res: Response) => {
+  app.put('/api/public/content', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
     websiteContent = {
       ...(websiteContent || {}),
       ...req.body,
@@ -10237,10 +10271,10 @@ async function startServer() {
     const allMetadata = persistentStorage.getAllFileMetadata();
 
     // Map files into categorized media items with usages
-    const mediaItems = allMetadata.map((meta) => {
+    const mediaItems = (allMetadata || []).map((meta) => {
       let category: 'HERO' | 'GALLERY' | 'LEADERSHIP' | 'EVENTS' | 'FACILITIES' | 'NOTICES' | 'OTHER' = 'OTHER';
-      const folder = meta.folder.toLowerCase();
-      const fileKey = meta.fileKey.toLowerCase();
+      const folder = (meta.folder || '').toLowerCase();
+      const fileKey = (meta.fileKey || '').toLowerCase();
 
       if (folder.includes('hero') || fileKey.includes('hero')) category = 'HERO';
       else if (folder.includes('gallery') || fileKey.includes('gallery')) category = 'GALLERY';
@@ -10251,7 +10285,7 @@ async function startServer() {
 
       // Find usages in database
       const usages: string[] = [];
-      const cleanKey = meta.fileKey.replace(/^\/+/, '');
+      const cleanKey = (meta.fileKey || '').replace(/^\/+/, '');
 
       heroSlides.forEach((s) => {
         if (s.desktopImageFileKey === cleanKey || s.imageUrl?.includes(cleanKey) || s.desktopImage?.includes(cleanKey)) {
@@ -10287,13 +10321,13 @@ async function startServer() {
       return {
         id: meta.fileKey,
         fileKey: meta.fileKey,
-        fileName: meta.originalFileName,
-        contentType: meta.contentType,
-        fileSize: meta.fileSize,
+        fileName: meta.originalFileName || meta.fileKey,
+        contentType: meta.contentType || 'application/octet-stream',
+        fileSize: meta.fileSize || 0,
         url: `/api/files/content?key=${encodeURIComponent(meta.fileKey)}`,
-        folder: meta.folder,
+        folder: meta.folder || 'general',
         category,
-        uploadedAt: meta.uploadedAt,
+        uploadedAt: meta.uploadedAt || new Date().toISOString(),
         usedIn: usages,
       };
     });

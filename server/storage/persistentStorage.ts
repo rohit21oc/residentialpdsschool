@@ -78,6 +78,7 @@ class PersistentStorageManager {
   private inMemoryCache = new Map<string, { data: Buffer; contentType: string }>();
   private fileMetadataMap = new Map<string, R2FileMetadata>();
   private initialized = false;
+  private keepAliveTimer: any = null;
 
   public async initialize(): Promise<void> {
     if (this.initialized) return;
@@ -92,9 +93,46 @@ class PersistentStorageManager {
     if (mongoose.connection.readyState !== 1) {
       await mongoose.connect(cleanUri, {
         dbName: 'pds_school_erp',
-        serverSelectionTimeoutMS: 8000,
+        maxPoolSize: 20,
+        minPoolSize: 2,
+        maxIdleTimeMS: 45000,
+        socketTimeoutMS: 45000,
+        serverSelectionTimeoutMS: 10000,
+        heartbeatFrequencyMS: 10000,
+        autoIndex: false,
       });
       console.log('[PersistentStorage] Mongoose connected successfully to database:', mongoose.connection.name);
+    }
+
+    mongoose.connection.on('disconnected', () => {
+      console.warn('[PersistentStorage] Mongoose connection disconnected. Attempting auto-reconnect in 2s...');
+      setTimeout(() => {
+        this.ensureConnected().catch((err) =>
+          console.warn('[PersistentStorage] Reconnect failed:', err?.message)
+        );
+      }, 2000);
+    });
+    mongoose.connection.on('error', (err) => {
+      console.error('[PersistentStorage] Mongoose connection error:', err?.message);
+    });
+
+    // Start background database keep-alive ping loop every 45s to prevent idle NAT timeouts
+    if (!this.keepAliveTimer) {
+      this.keepAliveTimer = setInterval(async () => {
+        try {
+          if (mongoose.connection.readyState === 1 && mongoose.connection.db) {
+            await mongoose.connection.db.admin().ping();
+          } else if (mongoose.connection.readyState === 0 || mongoose.connection.readyState === 3) {
+            await this.ensureConnected();
+          }
+        } catch (e: any) {
+          console.warn('[PersistentStorage] Database keep-alive ping detected stale connection, refreshing:', e?.message);
+          try {
+            await mongoose.disconnect();
+            await this.ensureConnected();
+          } catch {}
+        }
+      }, 45000);
     }
 
     // Connect native MongoService
@@ -214,6 +252,7 @@ class PersistentStorageManager {
       await r2StorageService.deleteObject(sanitizedKey).catch(() => {});
     }
     await this.deleteFileMetadata(sanitizedKey).catch(() => {});
+    await mongoService.deleteFileBinary(sanitizedKey).catch(() => {});
     return true;
   }
 
@@ -1153,17 +1192,64 @@ class PersistentStorageManager {
     });
   }
 
+  // --- Connection Resilience & Auto-Reconnect ---
+  public async ensureConnected(): Promise<void> {
+    if (mongoose.connection.readyState === 1) {
+      try {
+        if (mongoose.connection.db) {
+          await mongoose.connection.db.admin().ping();
+          return;
+        }
+      } catch {
+        console.warn('[PersistentStorage] Connection ping failed, reconnecting...');
+        try {
+          await mongoose.disconnect();
+        } catch {}
+      }
+    }
+    const rawUri = process.env.MONGODB_URI;
+    if (!rawUri) return;
+    const cleanUri = sanitizeMongoUri(rawUri);
+    try {
+      if (mongoose.connection.readyState === 0 || mongoose.connection.readyState === 3) {
+        await mongoose.connect(cleanUri, {
+          dbName: 'pds_school_erp',
+          maxPoolSize: 20,
+          minPoolSize: 2,
+          maxIdleTimeMS: 45000,
+          socketTimeoutMS: 45000,
+          serverSelectionTimeoutMS: 10000,
+          heartbeatFrequencyMS: 10000,
+          autoIndex: false,
+        });
+        console.log('[PersistentStorage] Reconnected to MongoDB Atlas successfully.');
+      }
+    } catch (e: any) {
+      console.warn('[PersistentStorage] ensureConnected reconnect failed:', e?.message);
+    }
+  }
+
   // --- Public Website Models ---
 
   public async loadFacilities(): Promise<any[]> {
+    await this.ensureConnected();
     const docs = await FacilityModel.find().sort({ displayOrder: 1 }).lean();
     return docs.map((d) => this.cleanDoc(d));
   }
 
   public async saveFacilities(facilities: any[]): Promise<void> {
-    if (!Array.isArray(facilities) || facilities.length === 0) return;
+    await this.ensureConnected();
+    if (!Array.isArray(facilities)) return;
+    if (facilities.length === 0) {
+      await FacilityModel.deleteMany({});
+      return;
+    }
+    const currentIds = facilities.map((f) => f.id).filter(Boolean);
+    if (currentIds.length > 0) {
+      await FacilityModel.deleteMany({ id: { $nin: currentIds } });
+    }
     const ops = facilities.map((f) => {
-      const { _id, ...clean } = f as any;
+      const { _id, __v, ...clean } = f as any;
       return {
         updateOne: {
           filter: { id: clean.id },
@@ -1181,15 +1267,31 @@ class PersistentStorageManager {
     });
   }
 
+  public async deleteFacility(id: string): Promise<boolean> {
+    await this.ensureConnected();
+    const res = await FacilityModel.deleteOne({ id });
+    return res.deletedCount > 0;
+  }
+
   public async loadGallery(): Promise<any[]> {
+    await this.ensureConnected();
     const docs = await GalleryItemModel.find().sort({ displayOrder: 1 }).lean();
     return docs.map((d) => this.cleanDoc(d));
   }
 
   public async saveGallery(gallery: any[]): Promise<void> {
-    if (!Array.isArray(gallery) || gallery.length === 0) return;
+    await this.ensureConnected();
+    if (!Array.isArray(gallery)) return;
+    if (gallery.length === 0) {
+      await GalleryItemModel.deleteMany({});
+      return;
+    }
+    const currentIds = gallery.map((g) => g.id).filter(Boolean);
+    if (currentIds.length > 0) {
+      await GalleryItemModel.deleteMany({ id: { $nin: currentIds } });
+    }
     const ops = gallery.map((g) => {
-      const { _id, ...clean } = g as any;
+      const { _id, __v, ...clean } = g as any;
       return {
         updateOne: {
           filter: { id: clean.id },
@@ -1207,15 +1309,31 @@ class PersistentStorageManager {
     });
   }
 
+  public async deleteGalleryItem(id: string): Promise<boolean> {
+    await this.ensureConnected();
+    const res = await GalleryItemModel.deleteOne({ id });
+    return res.deletedCount > 0;
+  }
+
   public async loadAdmissionEnquiries(): Promise<any[]> {
+    await this.ensureConnected();
     const docs = await AdmissionEnquiryModel.find().sort({ submittedAt: -1 }).lean();
     return docs.map((d) => this.cleanDoc(d));
   }
 
   public async saveAdmissionEnquiries(enquiries: any[]): Promise<void> {
-    if (!Array.isArray(enquiries) || enquiries.length === 0) return;
+    await this.ensureConnected();
+    if (!Array.isArray(enquiries)) return;
+    if (enquiries.length === 0) {
+      await AdmissionEnquiryModel.deleteMany({});
+      return;
+    }
+    const currentIds = enquiries.map((e) => e.id).filter(Boolean);
+    if (currentIds.length > 0) {
+      await AdmissionEnquiryModel.deleteMany({ id: { $nin: currentIds } });
+    }
     const ops = enquiries.map((e) => {
-      const { _id, ...clean } = e as any;
+      const { _id, __v, ...clean } = e as any;
       return {
         updateOne: {
           filter: { id: clean.id },
@@ -1233,15 +1351,31 @@ class PersistentStorageManager {
     });
   }
 
+  public async deleteAdmissionEnquiry(id: string): Promise<boolean> {
+    await this.ensureConnected();
+    const res = await AdmissionEnquiryModel.deleteOne({ id });
+    return res.deletedCount > 0;
+  }
+
   public async loadHeroSlides(): Promise<any[]> {
+    await this.ensureConnected();
     const docs = await HeroSlideModel.find().sort({ displayOrder: 1 }).lean();
     return docs.map((d) => this.cleanDoc(d));
   }
 
   public async saveHeroSlides(slides: any[]): Promise<void> {
-    if (!Array.isArray(slides) || slides.length === 0) return;
+    await this.ensureConnected();
+    if (!Array.isArray(slides)) return;
+    if (slides.length === 0) {
+      await HeroSlideModel.deleteMany({});
+      return;
+    }
+    const currentIds = slides.map((s) => s.id).filter(Boolean);
+    if (currentIds.length > 0) {
+      await HeroSlideModel.deleteMany({ id: { $nin: currentIds } });
+    }
     const ops = slides.map((s) => {
-      const { _id, ...clean } = s as any;
+      const { _id, __v, ...clean } = s as any;
       return {
         updateOne: {
           filter: { id: clean.id },
@@ -1259,15 +1393,31 @@ class PersistentStorageManager {
     });
   }
 
+  public async deleteHeroSlide(id: string): Promise<boolean> {
+    await this.ensureConnected();
+    const res = await HeroSlideModel.deleteOne({ id });
+    return res.deletedCount > 0;
+  }
+
   public async loadLeadership(): Promise<any[]> {
+    await this.ensureConnected();
     const docs = await LeadershipProfileModel.find().sort({ displayOrder: 1 }).lean();
     return docs.map((d) => this.cleanDoc(d));
   }
 
   public async saveLeadership(leadership: any[]): Promise<void> {
-    if (!Array.isArray(leadership) || leadership.length === 0) return;
+    await this.ensureConnected();
+    if (!Array.isArray(leadership)) return;
+    if (leadership.length === 0) {
+      await LeadershipProfileModel.deleteMany({});
+      return;
+    }
+    const currentIds = leadership.map((l) => l.id).filter(Boolean);
+    if (currentIds.length > 0) {
+      await LeadershipProfileModel.deleteMany({ id: { $nin: currentIds } });
+    }
     const ops = leadership.map((l) => {
-      const { _id, ...clean } = l as any;
+      const { _id, __v, ...clean } = l as any;
       return {
         updateOne: {
           filter: { id: clean.id },
@@ -1285,15 +1435,47 @@ class PersistentStorageManager {
     });
   }
 
+  public async deleteLeadership(id: string): Promise<boolean> {
+    await this.ensureConnected();
+    const res = await LeadershipProfileModel.deleteOne({ id });
+    return res.deletedCount > 0;
+  }
+
   public async loadEvents(): Promise<any[]> {
-    const docs = await WebsiteEventModel.find().sort({ displayOrder: 1 }).lean();
-    return docs.map((d) => this.cleanDoc(d));
+    await this.ensureConnected();
+    let docs = await WebsiteEventModel.find().sort({ displayOrder: 1 }).lean();
+    // Check legacy 'events' collection if website_events is currently empty
+    if (!docs || docs.length === 0) {
+      try {
+        const legacyDocs = await mongoose.connection.collection('events').find().sort({ displayOrder: 1 }).toArray();
+        if (legacyDocs && legacyDocs.length > 0) {
+          docs = legacyDocs as any;
+          // Migrate to website_events collection
+          await WebsiteEventModel.insertMany(legacyDocs.map((d: any) => {
+            const { _id, ...clean } = d;
+            return clean;
+          })).catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return (docs || []).map((d) => this.cleanDoc(d));
   }
 
   public async saveEvents(events: any[]): Promise<void> {
-    if (!Array.isArray(events) || events.length === 0) return;
+    await this.ensureConnected();
+    if (!Array.isArray(events)) return;
+    if (events.length === 0) {
+      await WebsiteEventModel.deleteMany({});
+      return;
+    }
+    const currentIds = events.map((e) => e.id).filter(Boolean);
+    if (currentIds.length > 0) {
+      await WebsiteEventModel.deleteMany({ id: { $nin: currentIds } });
+    }
     const ops = events.map((e) => {
-      const { _id, ...clean } = e as any;
+      const { _id, __v, ...clean } = e as any;
       return {
         updateOne: {
           filter: { id: clean.id },
@@ -1311,7 +1493,14 @@ class PersistentStorageManager {
     });
   }
 
+  public async deleteEvent(id: string): Promise<boolean> {
+    await this.ensureConnected();
+    const res = await WebsiteEventModel.deleteOne({ id });
+    return res.deletedCount > 0;
+  }
+
   public async loadWebsiteContent(): Promise<any> {
+    await this.ensureConnected();
     const doc = await WebsiteContentModel.findOne({ singleRecord: true }).lean();
     if (doc) {
       return this.cleanDoc(doc);
@@ -1320,12 +1509,29 @@ class PersistentStorageManager {
       singleRecord: true,
       aboutSchool: 'A premier educational institution dedicated to excellence in academics, character, and leadership.',
       vision: 'To foster visionary leaders grounded in values, curiosity, and global perspective.',
+      visionStatement: 'To foster visionary leaders grounded in values, curiosity, and global perspective.',
+      visionPoints: [
+        'Academic excellence through holistic and inquiry-based pedagogy.',
+        'Character building anchored in discipline, empathy, and integrity.',
+        'Modern scientific acumen with traditional Indian moral values.'
+      ],
       mission: 'To empower students through holistic education and rigorous scholarship.',
+      missionStatement: 'To empower students through holistic education and rigorous scholarship.',
+      missionPoints: [
+        'State-of-the-art laboratory and digital classroom infrastructure.',
+        'Continuous mentor-student guidance in a safe residential boarding environment.',
+        'Affordable, accessible, high-caliber CBSE curriculum in Sheohar, Bihar.'
+      ],
+      chairmanMessage: 'Welcome to RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR. Our vision is to empower every child with knowledge, confidence, and leadership.',
+      principalMessage: 'Education is the most powerful catalyst for institutional and societal transformation. We nurture every student with academic diligence and character.',
+      academicsOverview: 'CBSE affiliated curriculum from Pre-Primary through Senior Secondary with experiential learning, smart classrooms, and individualized mentorship.',
+      hostelOverview: 'Safe, disciplined, and comfortable residential hostel wings with modern amenities, nutritious dining, dedicated study hours, and 24x7 supervision.',
     });
     return this.cleanDoc(created);
   }
 
   public async saveWebsiteContent(content: any): Promise<void> {
+    await this.ensureConnected();
     const { _id, ...clean } = content as any;
     await WebsiteContentModel.findOneAndUpdate(
       { singleRecord: true },

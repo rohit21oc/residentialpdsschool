@@ -25,8 +25,8 @@ interface MediaLibraryTabProps {
 }
 
 export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
-  mediaItems,
-  totalStorageBytes,
+  mediaItems = [],
+  totalStorageBytes = 0,
   onRefresh,
   onDeleteItem,
 }) => {
@@ -46,7 +46,8 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
     return `${mb.toFixed(2)} MB`;
   };
 
-  const filteredMedia = mediaItems.filter((m) => {
+  const safeMediaItems = Array.isArray(mediaItems) ? mediaItems : [];
+  const filteredMedia = safeMediaItems.filter((m) => {
     const matchesSearch =
       m.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       m.url.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -173,7 +174,7 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
 
       {/* Grid of Media Assets */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-        {filteredMedia.map((item) => {
+        {(filteredMedia || []).map((item) => {
           const isImage =
             item.mimeType?.startsWith('image/') ||
             item.url.match(/\.(jpeg|jpg|png|webp|gif)$/i);

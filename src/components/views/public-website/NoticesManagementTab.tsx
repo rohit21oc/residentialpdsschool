@@ -28,7 +28,7 @@ interface NoticesManagementTabProps {
 }
 
 export const NoticesManagementTab: React.FC<NoticesManagementTabProps> = ({
-  notices,
+  notices = [],
   onSaveNotice,
   onUpdateNotice,
   onDeleteNotice,
@@ -57,7 +57,8 @@ export const NoticesManagementTab: React.FC<NoticesManagementTabProps> = ({
   const [attachmentName, setAttachmentName] = useState('');
   const [attachmentFileKey, setAttachmentFileKey] = useState('');
 
-  const filteredNotices = notices.filter((n) => {
+  const safeNotices = Array.isArray(notices) ? notices : [];
+  const filteredNotices = safeNotices.filter((n) => {
     const matchesSearch =
       n.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       n.content.toLowerCase().includes(searchTerm.toLowerCase());

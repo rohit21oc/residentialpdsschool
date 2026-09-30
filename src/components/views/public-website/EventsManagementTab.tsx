@@ -24,7 +24,7 @@ interface EventsManagementTabProps {
 }
 
 export const EventsManagementTab: React.FC<EventsManagementTabProps> = ({
-  events,
+  events = [],
   onSaveEvent,
   onUpdateEvent,
   onDeleteEvent,
@@ -170,7 +170,7 @@ export const EventsManagementTab: React.FC<EventsManagementTabProps> = ({
 
       {/* Events List */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {events.map((ev) => (
+        {(events || []).map((ev) => (
           <div
             key={ev.id}
             className={`p-5 rounded-2xl bg-white border transition shadow-xs flex flex-col justify-between space-y-4 ${

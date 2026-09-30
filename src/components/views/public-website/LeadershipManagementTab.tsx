@@ -36,7 +36,7 @@ interface LeadershipManagementTabProps {
 }
 
 export const LeadershipManagementTab: React.FC<LeadershipManagementTabProps> = ({
-  leadership,
+  leadership = [],
   onSaveProfile,
   onUpdateProfile,
   onDeleteProfile,
@@ -84,7 +84,8 @@ export const LeadershipManagementTab: React.FC<LeadershipManagementTabProps> = (
   };
 
   // Sort leadership by displayOrder
-  const sortedLeadership = [...leadership].sort(
+  const safeLeadership = Array.isArray(leadership) ? leadership : [];
+  const sortedLeadership = [...safeLeadership].sort(
     (a, b) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0)
   );
 

@@ -7104,7 +7104,9 @@ class SchoolApiService {
 
   async getAdmissionEnquiries(): Promise<AdmissionEnquiry[]> {
     try {
-      const res = await fetch(getApiUrl('/api/enquiries'));
+      const res = await fetch(getApiUrl('/api/enquiries'), {
+        headers: getAuthHeaders(),
+      });
       if (res.ok) {
         return await res.json();
       }
@@ -7117,7 +7119,7 @@ class SchoolApiService {
   async updateAdmissionEnquiry(id: string, updates: Partial<AdmissionEnquiry>): Promise<AdmissionEnquiry> {
     const res = await fetch(getApiUrl(`/api/enquiries/${id}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(updates),
     });
     if (!res.ok) {
@@ -7130,6 +7132,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/enquiries/${id}`), {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       return res.ok;
     } catch {
@@ -7192,7 +7195,7 @@ class SchoolApiService {
   async createHeroSlide(slide: Partial<PublicHeroSlide>): Promise<PublicHeroSlide> {
     const res = await fetch(getApiUrl('/api/public/hero-slides'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(slide),
     });
     if (!res.ok) throw new Error('Failed to create hero slide');
@@ -7202,7 +7205,7 @@ class SchoolApiService {
   async updateHeroSlide(id: string, updates: Partial<PublicHeroSlide>): Promise<PublicHeroSlide> {
     const res = await fetch(getApiUrl(`/api/public/hero-slides/${id}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(updates),
     });
     if (!res.ok) throw new Error('Failed to update hero slide');
@@ -7213,6 +7216,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/public/hero-slides/${id}`), {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       return res.ok;
     } catch {
@@ -7251,7 +7255,7 @@ class SchoolApiService {
   async createLeadershipProfile(profile: Partial<PublicLeadershipProfile>): Promise<PublicLeadershipProfile> {
     const res = await fetch(getApiUrl('/api/public/leadership'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(profile),
     });
     if (!res.ok) throw new Error('Failed to create leadership profile');
@@ -7261,7 +7265,7 @@ class SchoolApiService {
   async updateLeadershipProfile(id: string, updates: Partial<PublicLeadershipProfile>): Promise<PublicLeadershipProfile> {
     const res = await fetch(getApiUrl(`/api/public/leadership/${id}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(updates),
     });
     if (!res.ok) throw new Error('Failed to update leadership profile');
@@ -7272,6 +7276,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/public/leadership/${id}`), {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       return res.ok;
     } catch {
@@ -7296,7 +7301,7 @@ class SchoolApiService {
   async createWebsiteEvent(event: Partial<PublicWebsiteEvent>): Promise<PublicWebsiteEvent> {
     const res = await fetch(getApiUrl('/api/public/events'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(event),
     });
     if (!res.ok) throw new Error('Failed to create website event');
@@ -7306,7 +7311,7 @@ class SchoolApiService {
   async updateWebsiteEvent(id: string, updates: Partial<PublicWebsiteEvent>): Promise<PublicWebsiteEvent> {
     const res = await fetch(getApiUrl(`/api/public/events/${id}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(updates),
     });
     if (!res.ok) throw new Error('Failed to update website event');
@@ -7317,6 +7322,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/public/events/${id}`), {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       return res.ok;
     } catch {
@@ -7340,7 +7346,7 @@ class SchoolApiService {
   async updateWebsiteContent(content: Partial<PublicWebsiteContent>): Promise<PublicWebsiteContent> {
     const res = await fetch(getApiUrl('/api/public/content'), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(content),
     });
     if (!res.ok) throw new Error('Failed to update website content');
@@ -7351,7 +7357,7 @@ class SchoolApiService {
   async createGalleryItem(data: Partial<PublicGalleryItem>): Promise<PublicGalleryItem> {
     const res = await fetch(getApiUrl('/api/gallery'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(data),
     });
     if (!res.ok) throw new Error('Failed to create gallery item');
@@ -7361,7 +7367,7 @@ class SchoolApiService {
   async updateGalleryItem(id: string, updates: Partial<PublicGalleryItem>): Promise<PublicGalleryItem> {
     const res = await fetch(getApiUrl(`/api/gallery/${id}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(updates),
     });
     if (!res.ok) throw new Error('Failed to update gallery item');
@@ -7372,6 +7378,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/gallery/${id}`), {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       return res.ok;
     } catch {
@@ -7383,7 +7390,7 @@ class SchoolApiService {
   async createFacility(data: Partial<PublicFacility>): Promise<PublicFacility> {
     const res = await fetch(getApiUrl('/api/facilities'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(data),
     });
     if (!res.ok) throw new Error('Failed to create facility');
@@ -7393,7 +7400,7 @@ class SchoolApiService {
   async updateFacility(id: string, updates: Partial<PublicFacility>): Promise<PublicFacility> {
     const res = await fetch(getApiUrl(`/api/facilities/${id}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(updates),
     });
     if (!res.ok) throw new Error('Failed to update facility');
@@ -7404,6 +7411,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/facilities/${id}`), {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       return res.ok;
     } catch {
@@ -7420,7 +7428,7 @@ class SchoolApiService {
     }
     const res = await fetch(getApiUrl(`/api/notices/${id}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(updates),
     });
     if (!res.ok) throw new Error('Failed to update notice');
@@ -7436,6 +7444,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/notices/${id}`), {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       });
       return res.ok;
     } catch {
@@ -7479,7 +7488,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl('/api/notices'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(created),
       });
       if (res.ok) {
@@ -7507,15 +7516,16 @@ class SchoolApiService {
 
   async getPublicMediaLibrary(): Promise<{ items: PublicMediaItem[]; totalSizeBytes: number }> {
     const items = await this.getMediaLibrary();
-    const totalSizeBytes = items.reduce((acc, curr) => acc + (curr.fileSize || 0), 0);
-    return { items, totalSizeBytes };
+    const safeItems = Array.isArray(items) ? items : [];
+    const totalSizeBytes = safeItems.reduce((acc, curr) => acc + (curr.fileSize || 0), 0);
+    return { items: safeItems, totalSizeBytes };
   }
 
   async deleteMediaItem(fileKey: string): Promise<boolean> {
     try {
       const res = await fetch(getApiUrl('/api/files'), {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ fileKey }),
       });
       return res.ok;

@@ -87,8 +87,13 @@ class MongoService {
     try {
       console.log('[MongoDB] Connecting to centralized school database...');
       this.client = new MongoClient(sanitizedUri, {
-        serverSelectionTimeoutMS: 5000,
-        connectTimeoutMS: 5000,
+        serverSelectionTimeoutMS: 10000,
+        connectTimeoutMS: 10000,
+        maxPoolSize: 20,
+        minPoolSize: 2,
+        maxIdleTimeMS: 45000,
+        socketTimeoutMS: 45000,
+        heartbeatFrequencyMS: 10000,
       });
 
       await this.client.connect();

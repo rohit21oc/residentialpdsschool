@@ -36,7 +36,7 @@ interface GalleryManagementTabProps {
 }
 
 export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
-  gallery,
+  gallery = [],
   onSaveItem,
   onUpdateItem,
   onDeleteItem,
@@ -56,10 +56,11 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
   const [fileKey, setFileKey] = useState('');
   const [isActive, setIsActive] = useState(true);
 
+  const safeGallery = Array.isArray(gallery) ? gallery : [];
   const filteredGallery =
     activeCategory === 'All'
-      ? gallery
-      : gallery.filter((item) => item.category === activeCategory);
+      ? safeGallery
+      : safeGallery.filter((item) => item.category === activeCategory);
 
   const openAddModal = () => {
     setEditingItem(null);
@@ -190,8 +191,8 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
               }`}
             >
               {cat === 'All'
-                ? gallery.length
-                : gallery.filter((g) => g.category === cat).length}
+                ? safeGallery.length
+                : safeGallery.filter((g) => g.category === cat).length}
             </span>
           </button>
         ))}
@@ -199,7 +200,7 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
 
       {/* Photo Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-        {filteredGallery.map((item) => {
+        {(filteredGallery || []).map((item) => {
           const img = item.imageUrl || item.image;
           return (
             <div

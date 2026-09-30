@@ -30,7 +30,7 @@ interface EnquiriesManagementTabProps {
 }
 
 export const EnquiriesManagementTab: React.FC<EnquiriesManagementTabProps> = ({
-  enquiries,
+  enquiries = [],
   onUpdateStatus,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -40,7 +40,8 @@ export const EnquiriesManagementTab: React.FC<EnquiriesManagementTabProps> = ({
   const [adminNotes, setAdminNotes] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
 
-  const filteredEnquiries = enquiries.filter((enq) => {
+  const safeEnquiries = Array.isArray(enquiries) ? enquiries : [];
+  const filteredEnquiries = safeEnquiries.filter((enq) => {
     const term = searchTerm.toLowerCase();
     const matchesSearch =
       enq.studentName.toLowerCase().includes(term) ||
@@ -220,7 +221,7 @@ export const EnquiriesManagementTab: React.FC<EnquiriesManagementTabProps> = ({
             className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-700 font-bold focus:outline-hidden"
           >
             <option value="ALL">All Classes</option>
-            {Array.from(new Set(enquiries.map((e) => e.classApplying))).map((cls) => (
+            {Array.from(new Set(safeEnquiries.map((e) => e.classApplying))).map((cls) => (
               <option key={cls} value={cls}>
                 Class {cls}
               </option>
@@ -244,7 +245,7 @@ export const EnquiriesManagementTab: React.FC<EnquiriesManagementTabProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredEnquiries.map((enq) => (
+              {(filteredEnquiries || []).map((enq) => (
                 <tr
                   key={enq.id}
                   className="hover:bg-slate-50/80 transition cursor-pointer"

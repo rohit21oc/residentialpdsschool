@@ -40,22 +40,30 @@ interface WebsiteDashboardTabProps {
 }
 
 export const WebsiteDashboardTab: React.FC<WebsiteDashboardTabProps> = ({
-  slides,
-  gallery,
-  leadership,
-  events,
-  notices,
-  enquiries,
-  mediaItems,
-  storageUsageBytes,
+  slides = [],
+  gallery = [],
+  leadership = [],
+  events = [],
+  notices = [],
+  enquiries = [],
+  mediaItems = [],
+  storageUsageBytes = 0,
   onNavigateTab,
   onOpenLivePreview,
 }) => {
-  const activeSlides = slides.filter((s) => s.isActive !== false);
-  const activeGallery = gallery.filter((g) => g.isActive !== false);
-  const activeLeadership = leadership.filter((l) => l.isActive !== false);
-  const activeEvents = events.filter((e) => e.isActive !== false);
-  const pendingEnquiries = enquiries.filter(
+  const safeSlides = Array.isArray(slides) ? slides : [];
+  const safeGallery = Array.isArray(gallery) ? gallery : [];
+  const safeLeadership = Array.isArray(leadership) ? leadership : [];
+  const safeEvents = Array.isArray(events) ? events : [];
+  const safeNotices = Array.isArray(notices) ? notices : [];
+  const safeEnquiries = Array.isArray(enquiries) ? enquiries : [];
+  const safeMedia = Array.isArray(mediaItems) ? mediaItems : [];
+
+  const activeSlides = safeSlides.filter((s) => s.isActive !== false);
+  const activeGallery = safeGallery.filter((g) => g.isActive !== false);
+  const activeLeadership = safeLeadership.filter((l) => l.isActive !== false);
+  const activeEvents = safeEvents.filter((e) => e.isActive !== false);
+  const pendingEnquiries = safeEnquiries.filter(
     (e) => e.status === 'SUBMITTED' || e.status === 'UNDER_REVIEW'
   );
 
@@ -320,7 +328,7 @@ export const WebsiteDashboardTab: React.FC<WebsiteDashboardTabProps> = ({
           </div>
 
           <div className="space-y-2.5 my-2 flex-1">
-            {enquiries.slice(0, 4).map((enq) => (
+            {(safeEnquiries || []).slice(0, 4).map((enq) => (
               <div
                 key={enq.id}
                 onClick={() => onNavigateTab('enquiries')}

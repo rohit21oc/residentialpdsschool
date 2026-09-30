@@ -26,7 +26,7 @@ interface HeroSliderTabProps {
 }
 
 export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
-  slides,
+  slides = [],
   onSaveSlide,
   onUpdateSlide,
   onDeleteSlide,
@@ -203,7 +203,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
 
       {/* Slides list */}
       <div className="space-y-4">
-        {slides.map((slide, idx) => {
+        {(slides || []).map((slide, idx) => {
           const img = (slide.desktopImage?.trim() || slide.imageUrl?.trim() || slide.image?.trim()) || null;
           return (
             <div
