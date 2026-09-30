@@ -26,6 +26,7 @@ import {
 import { Student, FeeLedgerEntry, FeePayment, SchoolSettings } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
+import { getApiUrl, getFileContentUrl } from '../../services/apiConfig';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { formatDateDisplay } from '../../utils/feeDateHelper';
 import { InvoiceDetailModal } from '../modals/InvoiceDetailModal';
@@ -48,7 +49,21 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
   settings,
 }) => {
   const students = api.getStudents();
-  const student = students.find((s) => s.id === studentId);
+  const initialStudent = students.find((s) => s.id === studentId);
+  const [student, setStudent] = useState<Student | undefined>(initialStudent);
+
+  useEffect(() => {
+    const cached = api.getStudents().find((s) => s.id === studentId);
+    if (cached) setStudent(cached);
+    fetch(getApiUrl(`/api/students/${encodeURIComponent(studentId)}`))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && data.id) {
+          setStudent(data);
+        }
+      })
+      .catch(() => {});
+  }, [studentId]);
 
   const [ledgers, setLedgers] = useState<FeeLedgerEntry[]>(() =>
     api.getFeeLedgersSync(studentId)
@@ -69,6 +84,17 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
   const [selectedLedgerForInvoiceModal, setSelectedLedgerForInvoiceModal] =
     useState<FeeLedgerEntry | null>(null);
   const [receiptToPrint, setReceiptToPrint] = useState<FeePayment | null>(null);
+  const [receiptLedger, setReceiptLedger] = useState<FeeLedgerEntry | null>(null);
+  const [photoError, setPhotoError] = useState(false);
+
+  const photoKey = student?.photoFileKey || student?.photo;
+  useEffect(() => {
+    setPhotoError(false);
+  }, [studentId, photoKey]);
+
+  const studentPhotoUrl = !photoError && photoKey
+    ? (getFileContentUrl(photoKey) || fileUploadService.getFileUrl(photoKey))
+    : '';
 
   // Filter for Invoices table
   const [invoiceFilter, setInvoiceFilter] = useState<'ALL' | 'PENDING' | 'PAID' | 'OVERDUE'>('ALL');
@@ -333,15 +359,13 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
           {/* Student Identity Block */}
           <div className="flex items-start gap-4">
-            {student.photo && fileUploadService.getFileUrl(student.photo) ? (
+            {studentPhotoUrl ? (
               <img
-                src={fileUploadService.getFileUrl(student.photo)}
+                src={studentPhotoUrl}
                 alt={student.name}
                 className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-emerald-100 shadow-xs shrink-0"
                 referrerPolicy="no-referrer"
-                onError={(e) => {
-                  (e.target as HTMLElement).style.display = 'none';
-                }}
+                onError={() => setPhotoError(true)}
               />
             ) : (
               <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-emerald-700 text-white flex items-center justify-center font-bold text-2xl shrink-0 shadow-xs">
@@ -887,6 +911,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         initialSelectedLedger={selectedLedgerForPayment}
         onPaymentSuccess={(payment, updatedLedger) => {
           setReceiptToPrint(payment);
+          setReceiptLedger(updatedLedger);
           refreshData();
           setNotification(
             `Payment of ₹${Number(payment.amount).toLocaleString(
@@ -945,9 +970,13 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
       {/* 5. A4 Printable Dual-Slip Receipt Modal */}
       <PrintableReceiptModal
         isOpen={!!receiptToPrint}
-        onClose={() => setReceiptToPrint(null)}
+        onClose={() => {
+          setReceiptToPrint(null);
+          setReceiptLedger(null);
+        }}
         payment={receiptToPrint}
         student={student}
+        ledger={receiptLedger}
         settings={settings}
       />
     </div>

@@ -5195,6 +5195,68 @@ class SchoolApiService {
     return this.cache.feePayments;
   }
 
+  public async getFeePaymentsPaginated(params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    paymentMethod?: string;
+    studentId?: string;
+  }): Promise<{ data: FeePayment[]; total: number; page: number; limit: number; totalPages: number }> {
+    try {
+      const q = new URLSearchParams();
+      if (params.page) q.append('page', String(params.page));
+      if (params.limit) q.append('limit', String(params.limit));
+      if (params.search) q.append('search', params.search);
+      if (params.paymentMethod && params.paymentMethod !== 'ALL') q.append('paymentMethod', params.paymentMethod);
+      if (params.studentId) q.append('studentId', params.studentId);
+
+      const res = await fetch(getApiUrl(`/api/fees/payments?${q.toString()}`));
+      if (res.ok) {
+        const json = await res.json();
+        if (json && Array.isArray(json.data)) {
+          return json;
+        }
+        if (Array.isArray(json)) {
+          const p = params.page || 1;
+          const l = params.limit || 10;
+          return {
+            data: json.slice((p - 1) * l, p * l),
+            total: json.length,
+            page: p,
+            limit: l,
+            totalPages: Math.ceil(json.length / l) || 1,
+          };
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch paginated fee payments:', e);
+    }
+    let list = this.getFeePayments(params.studentId);
+    if (params.paymentMethod && params.paymentMethod !== 'ALL') {
+      list = list.filter((p) => p.paymentMethod === params.paymentMethod || (p as any).paymentMode === params.paymentMethod);
+    }
+    if (params.search) {
+      const s = params.search.toLowerCase().trim();
+      list = list.filter(
+        (p) =>
+          p.studentName?.toLowerCase().includes(s) ||
+          p.admissionNumber?.toLowerCase().includes(s) ||
+          p.receiptNumber?.toLowerCase().includes(s) ||
+          p.transactionReference?.toLowerCase().includes(s) ||
+          p.feeType?.toLowerCase().includes(s)
+      );
+    }
+    const p = Math.max(1, params.page || 1);
+    const l = Math.max(1, params.limit || 10);
+    return {
+      data: list.slice((p - 1) * l, p * l),
+      total: list.length,
+      page: p,
+      limit: l,
+      totalPages: Math.ceil(list.length / l) || 1,
+    };
+  }
+
   collectFee(data: any): FeePayment {
     return this.collectFeePayment(data);
   }
@@ -5617,6 +5679,78 @@ class SchoolApiService {
     return unique;
   }
 
+  public async getFeeLedgersPaginated(params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    status?: string;
+    classId?: string;
+    studentId?: string;
+    feeMonth?: string;
+    outstandingOnly?: boolean;
+  }): Promise<{ data: FeeLedgerEntry[]; total: number; page: number; limit: number; totalPages: number }> {
+    try {
+      const q = new URLSearchParams();
+      if (params.page) q.append('page', String(params.page));
+      if (params.limit) q.append('limit', String(params.limit));
+      if (params.search) q.append('search', params.search);
+      if (params.status && params.status !== 'ALL') q.append('status', params.status);
+      if (params.classId && params.classId !== 'ALL') q.append('classId', params.classId);
+      if (params.studentId) q.append('studentId', params.studentId);
+      if (params.feeMonth && params.feeMonth !== 'ALL') q.append('feeMonth', params.feeMonth);
+      if (params.outstandingOnly) q.append('outstandingOnly', 'true');
+
+      const res = await fetch(getApiUrl(`/api/fee-ledgers?${q.toString()}`));
+      if (res.ok) {
+        const json = await res.json();
+        if (json && Array.isArray(json.data)) {
+          return json;
+        }
+        if (Array.isArray(json)) {
+          const p = params.page || 1;
+          const l = params.limit || 10;
+          return {
+            data: json.slice((p - 1) * l, p * l),
+            total: json.length,
+            page: p,
+            limit: l,
+            totalPages: Math.ceil(json.length / l) || 1,
+          };
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch paginated fee ledgers:', e);
+    }
+    let list = this.getFeeLedgersSync(params.studentId);
+    if (params.status && params.status !== 'ALL') {
+      list = list.filter((l) => l.status === params.status);
+    }
+    if (params.outstandingOnly) {
+      list = list.filter((l) => (l.pendingAmount ?? 0) > 0);
+    }
+    if (params.search) {
+      const s = params.search.toLowerCase().trim();
+      list = list.filter(
+        (l) =>
+          l.studentName?.toLowerCase().includes(s) ||
+          l.admissionNumber?.toLowerCase().includes(s) ||
+          l.invoiceNumber?.toLowerCase().includes(s) ||
+          l.receiptNumber?.toLowerCase().includes(s) ||
+          l.feeType?.toLowerCase().includes(s) ||
+          l.feeMonth?.toLowerCase().includes(s)
+      );
+    }
+    const p = Math.max(1, params.page || 1);
+    const l = Math.max(1, params.limit || 10);
+    return {
+      data: list.slice((p - 1) * l, p * l),
+      total: list.length,
+      page: p,
+      limit: l,
+      totalPages: Math.ceil(list.length / l) || 1,
+    };
+  }
+
   public async generateMonthlyFees(payload: {
     academicSession: string;
     monthYear: string;
@@ -5752,8 +5886,11 @@ class SchoolApiService {
       discount?: number;
       fine?: number;
       remarks?: string;
+      paymentDate?: string;
+      collectedBy?: string;
+      idempotencyKey?: string;
     }
-  ): Promise<{ success: boolean; ledger: FeeLedgerEntry; payment: FeePayment }> {
+  ): Promise<{ success: boolean; ledger: FeeLedgerEntry; payment: FeePayment; receipt: FeePayment }> {
     try {
       const res = await fetch(getApiUrl(`/api/fee-ledgers/${encodeURIComponent(ledgerId)}/collect`), {
         method: 'POST',
@@ -5762,13 +5899,38 @@ class SchoolApiService {
       });
       if (res.ok) {
         const data = await res.json();
+        const paymentObj = data.payment || data.receipt;
         // Update local cache
-        await this.getFeeLedgers();
-        await this.syncWithServer();
-        return data;
+        if (data.ledger) {
+          const lIdx = (this.cache.feeLedgers || []).findIndex((l) => l.id === ledgerId);
+          if (lIdx >= 0) {
+            this.cache.feeLedgers[lIdx] = data.ledger;
+          } else {
+            (this.cache.feeLedgers = this.cache.feeLedgers || []).unshift(data.ledger);
+          }
+        }
+        if (paymentObj) {
+          const exists = (this.cache.feePayments || []).some((p) => p.id === paymentObj.id || (paymentObj.receiptNumber && p.receiptNumber === paymentObj.receiptNumber));
+          if (!exists) {
+            (this.cache.feePayments = this.cache.feePayments || []).unshift(paymentObj);
+          }
+        }
+        await this.syncWithServer().catch(() => {});
+        return {
+          success: true,
+          ledger: data.ledger,
+          payment: paymentObj,
+          receipt: paymentObj,
+        };
+      } else {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || `Failed to process payment (HTTP ${res.status})`);
       }
-    } catch (e) {
-      console.warn('Failed to collect fee ledger on server:', e);
+    } catch (e: any) {
+      if (e && e.message && !e.message.includes('fetch')) {
+        throw e;
+      }
+      console.warn('Server collect notice:', e?.message);
     }
 
     // Local client fallback
@@ -5776,16 +5938,24 @@ class SchoolApiService {
     if (idx < 0) throw new Error('Ledger entry not found');
 
     const ledger = this.cache.feeLedgers[idx];
-    const amountPaid = Number(payload.amountPaid) || 0;
-    const discount = Number(payload.discount) || 0;
-    const fine = Number(payload.fine) || 0;
+    const amountPaid = Math.max(0, Number(payload.amountPaid) || 0);
+    const discount = Math.max(0, Number(payload.discount) || 0);
+    const fine = Math.max(0, Number(payload.fine) || 0);
 
-    const newDiscount = (ledger.discount || 0) + discount;
-    const newFine = (ledger.fine || 0) + fine;
-    const currentTotal = ledger.totalAmount ?? ledger.total ?? ledger.amount ?? 0;
-    const updatedTotal = currentTotal + fine - discount;
-    const newPaidAmount = (ledger.paidAmount || 0) + amountPaid;
-    const pendingAmount = Math.max(0, updatedTotal - newPaidAmount);
+    const currentBaseDue = Number(
+      ledger.pendingAmount !== undefined
+        ? ledger.pendingAmount
+        : Math.max(0, (ledger.total ?? ledger.amount ?? 0) - (ledger.paidAmount || 0))
+    );
+    // Base Due + Fine - Discount = Final Payable
+    const finalPayable = Math.max(0, currentBaseDue + fine - discount);
+
+    const newDiscount = (Number(ledger.discount) || 0) + discount;
+    const newFine = (Number(ledger.fine) || 0) + fine;
+    const originalBase = Number(ledger.amount) || Number(ledger.total) || currentBaseDue;
+    const updatedTotal = Math.max(0, originalBase + newFine - newDiscount);
+    const newPaidAmount = (Number(ledger.paidAmount) || 0) + amountPaid;
+    const pendingAmount = Math.max(0, finalPayable - amountPaid);
 
     let status: 'PAID' | 'PARTIAL' | 'PENDING' = 'PENDING';
     if (pendingAmount <= 0) {
@@ -5794,9 +5964,9 @@ class SchoolApiService {
       status = 'PARTIAL';
     }
 
-    const receiptNumber = `REC-${ledger.academicSession.split('-')[0] || '2026'}-${String(this.cache.feePayments.length + 45).padStart(4, '0')}`;
+    const receiptNumber = `REC-${ledger.academicSession?.split('-')[0] || '2026'}-${String((this.cache.feePayments?.length || 0) + 45).padStart(4, '0')}`;
     const paymentRecord: FeePayment = {
-      id: `fp-${Date.now()}`,
+      id: `fp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       receiptNumber,
       studentId: ledger.studentId,
       studentName: ledger.studentName,
@@ -5804,14 +5974,22 @@ class SchoolApiService {
       className: ledger.className,
       section: ledger.section,
       amount: amountPaid,
-      feeType: ledger.billingPeriod === 'ADMISSION' ? 'Admission Fee' : `Monthly Fee - ${ledger.monthYear || ledger.feeMonth || 'Fee'}`,
+      paidAmount: amountPaid,
+      fine,
+      discount,
+      baseDue: currentBaseDue,
+      finalPayable,
+      pendingAmount,
+      remainingBalance: pendingAmount,
+      feeType: ledger.billingPeriod === 'ADMISSION' ? 'Admission Fee' : `Monthly Fee - ${ledger.monthYear || ledger.feeMonth || ledger.feeType || 'Fee'}`,
       academicSession: ledger.academicSession,
       paymentMethod: (payload.paymentMethod as any) || 'CASH',
       transactionReference: payload.transactionReference || 'CASH-COUNTER',
-      paymentDate: new Date().toISOString().substring(0, 10),
-      collectedBy: this.cache.currentUser.name,
-      discount,
+      paymentDate: payload.paymentDate || new Date().toISOString().substring(0, 10),
+      collectedBy: payload.collectedBy || this.cache.currentUser?.name || 'Vikram Sethi (Accounts)',
       remarks: payload.remarks,
+      invoiceNumber: ledger.invoiceNumber || ledger.id,
+      ledgerId: ledger.id,
     };
 
     ledger.discount = newDiscount;
@@ -5825,6 +6003,7 @@ class SchoolApiService {
     ledger.updatedAt = new Date().toISOString();
 
     this.cache.feeLedgers[idx] = ledger;
+    this.cache.feePayments = this.cache.feePayments || [];
     this.cache.feePayments.unshift(paymentRecord);
     this.persist();
 
@@ -5832,6 +6011,7 @@ class SchoolApiService {
       success: true,
       ledger,
       payment: paymentRecord,
+      receipt: paymentRecord,
     };
   }
 

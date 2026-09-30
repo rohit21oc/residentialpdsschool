@@ -1,25 +1,27 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDownToLine,
   CheckCircle2,
   CreditCard,
-  Download,
-  Filter,
   Layers,
   PlusCircle,
   Printer,
   Receipt,
   Search,
+  FileText,
+  UserCheck,
 } from 'lucide-react';
-import { FeePayment, FeeStructure, SchoolSettings, Student, UserRole } from '../../types';
+import { FeePayment, FeeStructure, FeeLedgerEntry, SchoolSettings, Student, UserRole } from '../../types';
 import { api } from '../../services/api';
 import { PrintableReceiptModal } from '../modals/PrintableReceiptModal';
+import { CollectPaymentModal } from '../modals/CollectPaymentModal';
+import { InvoiceDetailModal } from '../modals/InvoiceDetailModal';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { ClassFeeConfigPanel } from '../fees/ClassFeeConfigPanel';
-import { MonthlyFeeLedgerPanel } from '../fees/MonthlyFeeLedgerPanel';
 import { StudentFeeProfile } from '../fees/StudentFeeProfile';
 import { StudentFeeSearchPanel } from '../fees/StudentFeeSearchPanel';
+import { StudentFeeLedgerInvoicesPanel } from '../fees/StudentFeeLedgerInvoicesPanel';
+import { PaymentReceiptHistoryPanel } from '../fees/PaymentReceiptHistoryPanel';
 
 interface FeesViewProps {
   userRole: UserRole;
@@ -35,9 +37,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
   onTabChange,
 }) => {
   const [payments, setPayments] = useState<FeePayment[]>(() => api.getFeePayments());
-  const [feeStructures, setFeeStructures] = useState<FeeStructure[]>(() =>
-    api.getFeeStructures()
-  );
+  const [feeStructures, setFeeStructures] = useState<FeeStructure[]>(() => api.getFeeStructures());
   const students = api.getStudents();
   const classes = api.getClasses();
 
@@ -57,7 +57,9 @@ export const FeesView: React.FC<FeesViewProps> = ({
     }
   }, [initialTab]);
 
-  const handleTabChange = (tab: 'STUDENT_LEDGER' | 'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS') => {
+  const handleTabChange = (
+    tab: 'STUDENT_LEDGER' | 'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS'
+  ) => {
     setActiveTab(tab);
     if (onTabChange) {
       onTabChange(tab);
@@ -66,39 +68,46 @@ export const FeesView: React.FC<FeesViewProps> = ({
 
   const [selectedStudentForProfile, setSelectedStudentForProfile] = useState<string | null>(null);
 
-  // Collect Fee Modal State
-  const [isCollectModalOpen, setIsCollectModalOpen] = useState(false);
-  const [selectedStudentId, setSelectedStudentId] = useState(students[0]?.id || '');
-  const [selectedFeeType, setSelectedFeeType] = useState('Tuition Fee (Q2)');
-  const [paymentAmount, setPaymentAmount] = useState<number>(18500);
-  const [paymentMode, setPaymentMode] = useState<
-    'CASH' | 'ONLINE_UPI' | 'BANK_TRANSFER' | 'CHEQUE'
-  >('ONLINE_UPI');
-  const [transactionRef, setTransactionRef] = useState('UPI/2026/899120');
+  // Modals state
+  const [isCollectModalOpen, setIsCollectModalOpen] = useState<boolean>(false);
+  const [collectTargetLedger, setCollectTargetLedger] = useState<FeeLedgerEntry | null>(null);
+  const [collectTargetStudent, setCollectTargetStudent] = useState<Student | null>(null);
+  const [collectAvailableLedgers, setCollectAvailableLedgers] = useState<FeeLedgerEntry[]>([]);
 
-  // Printable Receipt State
+  const [invoiceDetailTarget, setInvoiceDetailTarget] = useState<FeeLedgerEntry | null>(null);
   const [receiptToPrint, setReceiptToPrint] = useState<FeePayment | null>(null);
+  const [receiptLedger, setReceiptLedger] = useState<FeeLedgerEntry | null>(null);
+
+  // Sub-tabs under Outstanding Balance
+  const [outstandingSubTab, setOutstandingSubTab] = useState<'INVOICES' | 'PAYMENTS' | 'SUMMARY'>('INVOICES');
 
   const totalCollected = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
-  const handleCollectFeeSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const st = students.find((s) => s.id === selectedStudentId);
-    if (!st) return;
+  // Quick Action to open Collect Payment Modal for any specific ledger bill
+  const handleOpenCollectPayment = (ledger: FeeLedgerEntry) => {
+    const student = students.find((s) => s.id === ledger.studentId) || null;
+    const studentLedgers = api.getFeeLedgersSync(ledger.studentId);
+    setCollectTargetLedger(ledger);
+    setCollectTargetStudent(student);
+    setCollectAvailableLedgers(studentLedgers.length > 0 ? studentLedgers : [ledger]);
+    setIsCollectModalOpen(true);
+  };
 
-    const newPayment = api.collectFee({
-      studentId: st.id,
-      studentName: st.name,
-      amount: Number(paymentAmount),
-      paymentMethod: paymentMode,
-      transactionReference: transactionRef,
-      feeType: selectedFeeType,
-      collectedBy: 'Vikram Sethi (Accountant)',
-    });
+  // Generic Collect Payment from top header button
+  const handleOpenGenericCollect = () => {
+    const targetStudent = students[0] || null;
+    if (!targetStudent) return;
+    const studentLedgers = api.getFeeLedgersSync(targetStudent.id);
+    setCollectTargetStudent(targetStudent);
+    setCollectTargetLedger(studentLedgers[0] || null);
+    setCollectAvailableLedgers(studentLedgers);
+    setIsCollectModalOpen(true);
+  };
 
-    setPayments(api.getFeePayments());
-    setIsCollectModalOpen(false);
-    setReceiptToPrint(newPayment);
+  const handlePaymentSuccess = (payment: FeePayment, updatedLedger: FeeLedgerEntry) => {
+    setReceiptToPrint(payment);
+    setReceiptLedger(updatedLedger);
+    setPayments([...api.getFeePayments()]);
   };
 
   return (
@@ -109,7 +118,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
           <div className="flex items-center gap-2">
             <h2 className="text-lg font-bold text-slate-900">Fee Management & Accounts</h2>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-              Total MTD: ₹{(totalCollected || 0).toLocaleString('en-IN')}
+              Total Realized MTD: ₹{(totalCollected || 0).toLocaleString('en-IN')}
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -121,7 +130,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
           {userRole !== 'STUDENT' && (
             <button
               id="btn-collect-fee"
-              onClick={() => setIsCollectModalOpen(true)}
+              onClick={handleOpenGenericCollect}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold shadow-xs transition-colors"
             >
               <PlusCircle className="w-3.5 h-3.5" />
@@ -142,7 +151,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
               : 'border-transparent hover:text-slate-900'
           }`}
         >
-          Student Fee Profile & Ledger
+          Student Fee Profile
         </button>
         <button
           id="tab-monthly-ledger"
@@ -153,18 +162,7 @@ export const FeesView: React.FC<FeesViewProps> = ({
               : 'border-transparent hover:text-slate-900'
           }`}
         >
-          All Invoices & Monthly Ledger
-        </button>
-        <button
-          id="tab-fee-configurations"
-          onClick={() => handleTabChange('CONFIG')}
-          className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
-            activeTab === 'CONFIG'
-              ? 'border-emerald-600 text-emerald-800 font-bold'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          Fee Setup & Dynamic Configuration
+          Student Fee Ledger & Invoices
         </button>
         <button
           id="tab-payment-transactions"
@@ -175,7 +173,29 @@ export const FeesView: React.FC<FeesViewProps> = ({
               : 'border-transparent hover:text-slate-900'
           }`}
         >
-          Payment Transactions ({payments.length})
+          Payment & Receipt History
+        </button>
+        <button
+          id="tab-fee-defaulters"
+          onClick={() => handleTabChange('DEFAULTERS')}
+          className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
+            activeTab === 'DEFAULTERS'
+              ? 'border-emerald-600 text-emerald-800 font-bold'
+              : 'border-transparent hover:text-slate-900'
+          }`}
+        >
+          Outstanding Balance
+        </button>
+        <button
+          id="tab-fee-configurations"
+          onClick={() => handleTabChange('CONFIG')}
+          className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
+            activeTab === 'CONFIG'
+              ? 'border-emerald-600 text-emerald-800 font-bold'
+              : 'border-transparent hover:text-slate-900'
+          }`}
+        >
+          Fee Setup & Configuration
         </button>
         <button
           id="tab-fee-structures"
@@ -188,19 +208,9 @@ export const FeesView: React.FC<FeesViewProps> = ({
         >
           Fee Schedules
         </button>
-        <button
-          id="tab-fee-defaulters"
-          onClick={() => handleTabChange('DEFAULTERS')}
-          className={`py-2.5 px-4 border-b-2 whitespace-nowrap transition-colors ${
-            activeTab === 'DEFAULTERS'
-              ? 'border-emerald-600 text-emerald-800 font-bold'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          Outstanding Dues
-        </button>
       </div>
 
+      {/* TAB 1: Student Fee Profile */}
       {activeTab === 'STUDENT_LEDGER' && (
         selectedStudentForProfile ? (
           <StudentFeeProfile
@@ -217,10 +227,27 @@ export const FeesView: React.FC<FeesViewProps> = ({
         )
       )}
 
+      {/* TAB 2: Student Fee Ledger & Invoices (Server-Side Paginated) */}
       {activeTab === 'LEDGER' && (
-        <MonthlyFeeLedgerPanel
-          onOpenReceipt={(payment) => setReceiptToPrint(payment)}
+        <StudentFeeLedgerInvoicesPanel
           classes={classes}
+          onCollectPayment={handleOpenCollectPayment}
+          onViewInvoice={(ledger) => setInvoiceDetailTarget(ledger)}
+          onSelectStudent={(sId) => {
+            setSelectedStudentForProfile(sId);
+            setActiveTab('STUDENT_LEDGER');
+          }}
+          initialOutstandingOnly={false}
+        />
+      )}
+
+      {/* TAB 3: Payment & Receipt History (Server-Side Paginated) */}
+      {activeTab === 'TRANSACTIONS' && (
+        <PaymentReceiptHistoryPanel
+          onOpenReceipt={(payment) => {
+            setReceiptToPrint(payment);
+            setReceiptLedger(null);
+          }}
           onSelectStudent={(sId) => {
             setSelectedStudentForProfile(sId);
             setActiveTab('STUDENT_LEDGER');
@@ -228,75 +255,209 @@ export const FeesView: React.FC<FeesViewProps> = ({
         />
       )}
 
-      {activeTab === 'CONFIG' && <ClassFeeConfigPanel />}
+      {/* TAB 4: Outstanding Balance (with two independent pages/tabs) */}
+      {activeTab === 'DEFAULTERS' && (
+        <div className="space-y-4">
+          {/* Sub-tab navigation under Outstanding Balance */}
+          <div className="bg-white rounded-xl border border-slate-200 p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold">
+              <button
+                id="btn-subtab-invoices"
+                onClick={() => setOutstandingSubTab('INVOICES')}
+                className={`px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
+                  outstandingSubTab === 'INVOICES'
+                    ? 'bg-rose-100 text-rose-800 font-bold border border-rose-300'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Student Fee Ledger & Invoices (Unpaid Dues)</span>
+              </button>
 
-      {activeTab === 'TRANSACTIONS' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                <tr>
-                  <th className="p-3">Receipt No</th>
-                  <th className="p-3">Student Name</th>
-                  <th className="p-3">Date</th>
-                  <th className="p-3">Fee Head</th>
-                  <th className="p-3">Mode</th>
-                  <th className="p-3">Reference</th>
-                  <th className="p-3 text-right">Amount (₹)</th>
-                  <th className="p-3 text-center">Receipt</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {payments.map((p) => {
+              <button
+                id="btn-subtab-payments"
+                onClick={() => setOutstandingSubTab('PAYMENTS')}
+                className={`px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
+                  outstandingSubTab === 'PAYMENTS'
+                    ? 'bg-emerald-100 text-emerald-800 font-bold border border-emerald-300'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>Payment & Receipt History</span>
+              </button>
+
+              <button
+                id="btn-subtab-summary"
+                onClick={() => setOutstandingSubTab('SUMMARY')}
+                className={`px-3.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${
+                  outstandingSubTab === 'SUMMARY'
+                    ? 'bg-blue-100 text-blue-800 font-bold border border-blue-300'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>Defaulters by Student</span>
+              </button>
+            </div>
+
+            <div className="text-[11px] text-slate-500 font-medium">
+              Server-side real-time balance tracking
+            </div>
+          </div>
+
+          {/* Sub-tab 1: Student Fee Ledger & Invoices (with Dues Only enabled) */}
+          {outstandingSubTab === 'INVOICES' && (
+            <StudentFeeLedgerInvoicesPanel
+              classes={classes}
+              onCollectPayment={handleOpenCollectPayment}
+              onViewInvoice={(ledger) => setInvoiceDetailTarget(ledger)}
+              onSelectStudent={(sId) => {
+                setSelectedStudentForProfile(sId);
+                setActiveTab('STUDENT_LEDGER');
+              }}
+              initialOutstandingOnly={true}
+            />
+          )}
+
+          {/* Sub-tab 2: Payment & Receipt History */}
+          {outstandingSubTab === 'PAYMENTS' && (
+            <PaymentReceiptHistoryPanel
+              onOpenReceipt={(payment) => {
+                setReceiptToPrint(payment);
+                setReceiptLedger(null);
+              }}
+              onSelectStudent={(sId) => {
+                setSelectedStudentForProfile(sId);
+                setActiveTab('STUDENT_LEDGER');
+              }}
+            />
+          )}
+
+          {/* Sub-tab 3: Defaulter Summary by Student */}
+          {outstandingSubTab === 'SUMMARY' && (
+            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600" />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Outstanding Fee Dues & Defaulter Tracking
+                  </h3>
+                </div>
+                <span className="text-xs text-slate-500">Live database-backed records</span>
+              </div>
+
+              {(() => {
+                const allLedgers = api.getFeeLedgersSync();
+                const defaulterMap: Record<
+                  string,
+                  { student: Student; pendingTotal: number; overdueTotal: number; unpaidBillsCount: number }
+                > = {};
+                const today = new Date().toISOString().substring(0, 10);
+
+                allLedgers.forEach((l) => {
+                  const pending = Number(
+                    l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))
+                  );
+                  if (pending > 0) {
+                    const st = students.find((s) => s.id === l.studentId);
+                    if (st) {
+                      if (!defaulterMap[st.id]) {
+                        defaulterMap[st.id] = {
+                          student: st,
+                          pendingTotal: 0,
+                          overdueTotal: 0,
+                          unpaidBillsCount: 0,
+                        };
+                      }
+                      defaulterMap[st.id].pendingTotal += pending;
+                      defaulterMap[st.id].unpaidBillsCount += 1;
+                      if (l.dueDate && l.dueDate < today) {
+                        defaulterMap[st.id].overdueTotal += pending;
+                      }
+                    }
+                  }
+                });
+
+                const defaulterList = Object.values(defaulterMap);
+
+                if (defaulterList.length === 0) {
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50">
-                      <td className="p-3 font-mono font-bold text-blue-900">{p.receiptNumber}</td>
-                      <td className="p-3">
-                        {p.studentId ? (
+                    <div className="p-8 text-center text-slate-400">
+                      <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto mb-2" />
+                      <p className="font-bold text-slate-700">No outstanding fee defaulters!</p>
+                      <p className="text-xs text-slate-500 mt-0.5">All student accounts are fully settled.</p>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="space-y-3">
+                    {defaulterList.map(({ student, pendingTotal, overdueTotal, unpaidBillsCount }) => (
+                      <div
+                        key={student.id}
+                        className="p-4 bg-rose-50/50 border border-rose-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => {
+                                setSelectedStudentForProfile(student.id);
+                                setActiveTab('STUDENT_LEDGER');
+                              }}
+                              className="font-bold text-slate-900 hover:text-emerald-700 hover:underline text-left text-sm"
+                            >
+                              {student.name}
+                            </button>
+                            <span className="font-mono text-[11px] font-bold text-rose-800 bg-rose-100 px-2 py-0.5 rounded">
+                              {student.admissionNumber}
+                            </span>
+                            <span className="text-xs text-slate-600">
+                              Class {student.className} ({student.section || 'A'})
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600 mt-1">
+                            Parent: {student.fatherName || student.parentName || 'N/A'} • Mobile:{' '}
+                            {student.mobile || student.parentPhone || 'N/A'} • {unpaidBillsCount} unpaid bill{unpaidBillsCount === 1 ? '' : 's'}
+                          </p>
+                          {overdueTotal > 0 && (
+                            <span className="inline-block mt-1 text-[11px] text-rose-700 font-semibold">
+                              ⚠️ ₹{overdueTotal.toLocaleString('en-IN')} is strictly overdue past due date.
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-3 self-end sm:self-center">
+                          <div className="text-right">
+                            <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Due</span>
+                            <span className="text-base font-black font-mono text-rose-700">
+                              ₹{pendingTotal.toLocaleString('en-IN')}
+                            </span>
+                          </div>
                           <button
                             onClick={() => {
-                              setSelectedStudentForProfile(p.studentId);
+                              setSelectedStudentForProfile(student.id);
                               setActiveTab('STUDENT_LEDGER');
                             }}
-                            className="font-bold text-slate-900 hover:text-emerald-700 hover:underline text-left"
+                            className="px-3.5 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold text-xs transition-colors shadow-xs"
                           >
-                            {p.studentName}
+                            View Student Ledger
                           </button>
-                        ) : (
-                          <span className="font-bold text-slate-900">{p.studentName}</span>
-                        )}
-                      </td>
-                      <td className="p-3 text-slate-600">{p.paymentDate}</td>
-                      <td className="p-3 text-slate-700">{p.feeType}</td>
-                      <td className="p-3">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                          {p.paymentMethod}
-                        </span>
-                      </td>
-                      <td className="p-3 font-mono text-slate-500">
-                        {p.transactionReference || 'Cash Counter'}
-                      </td>
-                      <td className="p-3 text-right font-bold text-emerald-700">
-                        ₹{(Number(p.amount) || 0).toLocaleString('en-IN')}
-                      </td>
-                      <td className="p-3 text-center">
-                        <button
-                          onClick={() => setReceiptToPrint(p)}
-                          className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-md transition-colors"
-                          title="Print Receipt"
-                        >
-                          <Printer className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
         </div>
       )}
 
+      {/* TAB 5: Fee Setup & Configuration */}
+      {activeTab === 'CONFIG' && <ClassFeeConfigPanel />}
+
+      {/* TAB 6: Fee Schedules */}
       {activeTab === 'STRUCTURES' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {feeStructures.map((fs) => (
@@ -344,238 +505,50 @@ export const FeesView: React.FC<FeesViewProps> = ({
         </div>
       )}
 
-      {activeTab === 'DEFAULTERS' && (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-rose-600" />
-              <h3 className="text-sm font-bold text-slate-900">
-                Outstanding Fee Dues & Defaulter Tracking
-              </h3>
-            </div>
-            <span className="text-xs text-slate-500">Live database-backed ledger records</span>
-          </div>
-
-          {/* Group real ledgers with pending balance by student */}
-          {(() => {
-            const allLedgers = api.getFeeLedgersSync();
-            const defaulterMap: Record<
-              string,
-              { student: Student; pendingTotal: number; overdueTotal: number; unpaidBillsCount: number }
-            > = {};
-            const todayStr = new Date().toISOString().substring(0, 10);
-
-            allLedgers.forEach((l) => {
-              const pending = Number(
-                l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))
-              );
-              if (pending > 0) {
-                const st = students.find((s) => s.id === l.studentId);
-                if (st) {
-                  if (!defaulterMap[st.id]) {
-                    defaulterMap[st.id] = {
-                      student: st,
-                      pendingTotal: 0,
-                      overdueTotal: 0,
-                      unpaidBillsCount: 0,
-                    };
-                  }
-                  defaulterMap[st.id].pendingTotal += pending;
-                  defaulterMap[st.id].unpaidBillsCount += 1;
-                  if (l.dueDate && l.dueDate < todayStr) {
-                    defaulterMap[st.id].overdueTotal += pending;
-                  }
-                }
-              }
-            });
-
-            const defaulterList = Object.values(defaulterMap);
-
-            if (defaulterList.length === 0) {
-              return (
-                <div className="p-8 text-center text-slate-400">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto mb-2" />
-                  <p className="font-bold text-slate-700">No outstanding fee defaulters!</p>
-                  <p className="text-xs text-slate-500 mt-0.5">All student accounts are fully paid.</p>
-                </div>
-              );
-            }
-
-            return (
-              <div className="space-y-3">
-                {defaulterList.map(({ student, pendingTotal, overdueTotal, unpaidBillsCount }) => (
-                  <div
-                    key={student.id}
-                    className="p-4 bg-rose-50/50 border border-rose-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => {
-                            setSelectedStudentForProfile(student.id);
-                            setActiveTab('STUDENT_LEDGER');
-                          }}
-                          className="font-bold text-slate-900 hover:text-emerald-700 hover:underline text-left text-sm"
-                        >
-                          {student.name}
-                        </button>
-                        <span className="font-mono text-[11px] font-bold text-rose-800 bg-rose-100 px-2 py-0.5 rounded">
-                          {student.admissionNumber}
-                        </span>
-                        <span className="text-xs text-slate-600">
-                          Class {student.className} ({student.section || 'A'})
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600 mt-1">
-                        Parent: {student.fatherName || student.parentName || 'N/A'} • Mobile:{' '}
-                        {student.mobile || student.parentPhone || 'N/A'} • {unpaidBillsCount} unpaid bill{unpaidBillsCount === 1 ? '' : 's'}
-                      </p>
-                      {overdueTotal > 0 && (
-                        <span className="inline-block mt-1 text-[11px] text-rose-700 font-semibold">
-                          ⚠️ ₹{overdueTotal.toLocaleString('en-IN')} is strictly overdue past due date.
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-3 self-end sm:self-center">
-                      <div className="text-right">
-                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Due</span>
-                        <span className="text-base font-black font-mono text-rose-700">
-                          ₹{pendingTotal.toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                      <button
-                        onClick={() => {
-                          setSelectedStudentForProfile(student.id);
-                          setActiveTab('STUDENT_LEDGER');
-                        }}
-                        className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-2xs transition-colors"
-                      >
-                        Open Fee Profile
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            );
-          })()}
-        </div>
+      {/* Modals */}
+      {/* 1. Collect Payment Modal */}
+      {isCollectModalOpen && collectTargetStudent && (
+        <CollectPaymentModal
+          isOpen={isCollectModalOpen}
+          onClose={() => {
+            setIsCollectModalOpen(false);
+            setCollectTargetLedger(null);
+            setCollectTargetStudent(null);
+          }}
+          student={collectTargetStudent}
+          ledgers={collectAvailableLedgers}
+          initialSelectedLedger={collectTargetLedger}
+          onPaymentSuccess={handlePaymentSuccess}
+        />
       )}
 
-      {/* Collect Fee Dialog */}
-      {isCollectModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg p-6 space-y-4">
-            <div className="flex items-start justify-between pb-3 border-b border-slate-200">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Fee Collection Counter</h3>
-                <p className="text-xs text-slate-500">Record cash / digital transaction and print receipt</p>
-              </div>
-              <button
-                onClick={() => setIsCollectModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-sm font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleCollectFeeSubmit} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Select Student</label>
-                <select
-                  value={selectedStudentId}
-                  onChange={(e) => setSelectedStudentId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                >
-                  {students.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.name} ({st.className}-{st.section} • Adm: {st.admissionNumber})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Fee Head</label>
-                  <select
-                    value={selectedFeeType}
-                    onChange={(e) => setSelectedFeeType(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                  >
-                    <option value="Tuition Fee (Q2)">Tuition Fee (Q2)</option>
-                    <option value="Annual Charges">Annual Charges</option>
-                    <option value="Hostel & Mess Dues">Hostel & Mess Dues</option>
-                    <option value="Transport Bus Fee">Transport Bus Fee</option>
-                    <option value="Examination Fee">Examination Fee</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Amount (₹)</label>
-                  <input
-                    type="number"
-                    required
-                    value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-bold"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Payment Method</label>
-                  <select
-                    value={paymentMode}
-                    onChange={(e) => setPaymentMode(e.target.value as any)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
-                  >
-                    <option value="ONLINE_UPI">Online UPI (PhonePe / GPay / Paytm)</option>
-                    <option value="CASH">Cash at Counter</option>
-                    <option value="BANK_TRANSFER">Bank Transfer (NEFT / IMPS)</option>
-                    <option value="CHEQUE">Bank Cheque / DD</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Transaction Ref / Cheque No</label>
-                  <input
-                    type="text"
-                    value={transactionRef}
-                    onChange={(e) => setTransactionRef(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setIsCollectModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 font-semibold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-semibold shadow-xs"
-                >
-                  Deposit & Generate Receipt
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {/* 2. Invoice Detail Modal */}
+      {invoiceDetailTarget && (
+        <InvoiceDetailModal
+          isOpen={!!invoiceDetailTarget}
+          onClose={() => setInvoiceDetailTarget(null)}
+          ledger={invoiceDetailTarget}
+          student={students.find((s) => s.id === invoiceDetailTarget.studentId)}
+          settings={settings}
+          payments={payments}
+          onCollectPayment={(l) => {
+            setInvoiceDetailTarget(null);
+            handleOpenCollectPayment(l);
+          }}
+        />
       )}
 
-      {/* Printable Receipt Modal */}
+      {/* 3. A4 Printable Receipt Modal (Preview | Download | Print) */}
       {receiptToPrint && (
         <PrintableReceiptModal
           payment={receiptToPrint}
           student={students.find((s) => s.id === receiptToPrint.studentId)}
+          ledger={receiptLedger}
           isOpen={true}
-          onClose={() => setReceiptToPrint(null)}
+          onClose={() => {
+            setReceiptToPrint(null);
+            setReceiptLedger(null);
+          }}
           settings={settings}
         />
       )}

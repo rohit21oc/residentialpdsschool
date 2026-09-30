@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { Student, FeeLedgerEntry, SchoolSettings } from '../../types';
 import { api } from '../../services/api';
+import { getFileContentUrl } from '../../services/apiConfig';
+import { fileUploadService } from '../../services/fileUploadService';
 
 interface StudentFeeSearchPanelProps {
   onSelectStudent: (studentId: string) => void;
@@ -278,6 +280,9 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
                   const totalBilled = bal?.totalBilled || 0;
                   const totalPaid = bal?.totalPaid || 0;
 
+                  const photoKey = student.photoFileKey || student.photo;
+                  const studentPhotoUrl = photoKey ? (getFileContentUrl(photoKey) || fileUploadService.getFileUrl(photoKey)) : '';
+
                   return (
                     <tr
                       key={student.id}
@@ -287,14 +292,16 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
                       {/* Student Details */}
                       <td className="py-2.5 px-3.5">
                         <div className="flex items-center gap-2.5">
-                          {student.photo ? (
+                          {studentPhotoUrl ? (
                             <img
-                              src={student.photo}
+                              src={studentPhotoUrl}
                               alt={student.name}
                               className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
                               referrerPolicy="no-referrer"
                               onError={(e) => {
-                                (e.target as HTMLElement).style.display = 'none';
+                                const target = e.target as HTMLImageElement;
+                                target.onerror = null;
+                                target.src = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="%23047857"/><text x="50%" y="54%" text-anchor="middle" dominant-baseline="middle" fill="%23ffffff" font-family="sans-serif" font-size="22" font-weight="bold">${encodeURIComponent((student.name || 'ST').substring(0, 2).toUpperCase())}</text></svg>`;
                               }}
                             />
                           ) : (

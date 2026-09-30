@@ -833,13 +833,21 @@ export interface FeePayment {
   className: string;
   section: string;
   amount: number;
+  paidAmount?: number;
   feeType: string;
   academicSession?: string;
-  paymentMethod: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'ONLINE';
+  paymentMethod: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'ONLINE' | 'CHEQUE';
   transactionReference: string;
   paymentDate: string;
   collectedBy: string;
   discount: number;
+  fine?: number;
+  baseDue?: number;
+  finalPayable?: number;
+  pendingAmount?: number;
+  remainingBalance?: number;
+  invoiceNumber?: string;
+  ledgerId?: string;
   remarks?: string;
 }
 

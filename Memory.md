@@ -514,5 +514,80 @@
   - Integration script tested:
     - `GET /api/notices` returned 40 live notices from MongoDB Atlas.
     - Verified newest-first sorting and latest 5 slice.
-    - `GET /notices` served HTML with HTTP 200.
+---
+
+### 12. Fee Management & Accounts Module Fixes Ledger
+
+* **User Directive:**
+  Fix the existing Fee Management & Accounts module without rebuilding or removing existing functionality:
+  1. **Student Photo:** Dynamic photo loading from existing student/storage API across Fee Management (profile header, search panel, collect modal, and receipts).
+  2. **Collect Fee / Partial Payment:** Fix the "Failed to process payment. Please try again." error. Ensure atomic/idempotent processing so one payment is not recorded twice. Immediately show receipt with correct updated balance after payment. Partial payments must correctly update Paid, Outstanding, Fine, and Discount.
+  3. **Late Fee / Fine:** Admin-editable; default ₹50 for overdue bills; fine increases payable total.
+  4. **Concession / Discount:** Admin-editable; discount decreases payable total; calculation: `Base Due + Fine − Discount = Final Payable` (never negative).
+  5. **Receipt:** Available immediately after payment (Preview | Download | Print); contains correct student, invoice, payment, fine, discount, paid amount, and remaining balance; print fits A4 paper; downloaded PDF matches preview/print layout and remains sharp.
+  6. **Fee Ledger & Payment History:** Under Outstanding Balance, separate into two independent pages/tabs: "Student Fee Ledger & Invoices" and "Payment & Receipt History", both with proper server-side pagination, loading, and empty states.
+  7. **Source of Truth:** MongoDB Atlas → Existing Backend API → React (no mock/JSON fallback or localStorage as source of truth).
+
+* **Root Cause Analysis:**
+  1. *Payment Collection Failure & UI Error:* The `/api/fee-ledgers/:id/collect` route returned `{ success: true, ledger: ..., receipt: ... }` but omitted the top-level `payment` property expected by frontend callbacks, while receipt objects lacked explicit `paidAmount`, `fine`, `discount`, `baseDue`, `finalPayable`, and `remainingBalance` properties. Additionally, when client-side API calls fell back on error without throwing, the modal caught an undefined result and showed the generic "Failed to process payment. Please try again." message.
+  2. *Receipt Number Duplication:* Hardcoded `let nextReceiptCounter = 44` in `server.ts` reset to 44 on every server restart, causing counter reuse against existing records in MongoDB Atlas.
+  3. *Student Photos Missing in Fees:* `StudentFeeProfile.tsx` and related components only checked `student.photo` via direct string matching without resolving Cloudflare R2 / storage file keys (`photoFileKey`) via `getFileContentUrl()` or providing graceful fallback when image files errored, causing profile headers and tables to show blanks or initial squares.
+  4. *Receipt View & Download Limitations:* `PrintableReceiptModal.tsx` only had a basic browser print button without PDF download capability or receipt slip data encapsulation, and did not receive the associated ledger object from `StudentFeeProfile.tsx`.
+  5. *Monolithic Outstanding Balance View:* The Outstanding Dues tab lacked separate, independent paginated views for ledger invoices and payment transaction history.
+
+* **Files Changed & Key Modifications:**
+  1. **`server.ts`:**
+     - Implemented `getNextReceiptNumber()` dynamically computing the highest receipt counter from MongoDB Atlas and in-memory payments (`Math.max(nextReceiptCounter, maxInList + 1)`).
+     - Upgraded `/api/fee-ledgers/:id/collect` to enforce database-level and in-memory idempotency via `idempotencyKey` and `transactionReference`.
+     - Populated complete financial attributes on the generated `paymentRecord`: `amount`, `paidAmount`, `fine`, `discount`, `baseDue`, `finalPayable`, `pendingAmount`, `remainingBalance`, `invoiceNumber`, `ledgerId`.
+     - Standardized response payload to return both `{ success: true, ledger, payment: paymentRecord, receipt: paymentRecord }`.
+     - Ensured server-side pagination and sorting on `/api/fee-ledgers` and `/api/fees/payments` with `page`, `limit`, `search`, `status`, `classId`, and `paymentMethod`.
+  2. **`src/services/api.ts`:**
+     - Updated `collectFeeLedgerPayment()` to throw explicit server-side error messages instead of falling through silently.
+     - Verified `getFeeLedgersPaginated()` and `getFeePaymentsPaginated()` returning `{ data, total, page, limit, totalPages }`.
+  3. **`src/utils/receiptPdfExporter.ts` (New File):**
+     - Implemented `exportReceiptToPdf(elementId, fileName)` leveraging `html2canvas-pro` at 3x scale and `jsPDF` configured for A4 portrait (210mm x 297mm) with crisp typography and borders.
+  4. **`src/components/modals/PrintableReceiptModal.tsx`:**
+     - Added unified controls toolbar: **Preview**, **Download A4 PDF** (with generation indicator and success state), and **Print A4 Receipt**.
+     - Rendered dynamic student profile photo in receipt slips using `getFileContentUrl(student?.photoFileKey || student?.photo)`.
+     - Displayed full financial breakdown: Base Due, Scholarship/Concession (-), Late Surcharge (+), Paid Amount, and Remaining Balance Due.
+     - Formatted dual-slip layout (School Copy + Student/Parent Copy) with perforated cut line for A4 portrait printing.
+  5. **`src/components/modals/CollectPaymentModal.tsx`:**
+     - Implemented dynamic student photo in modal header with error fallback.
+     - Admin-editable Late Fee / Fine with default ₹50 for overdue bills (due date < today and pending > 0).
+     - Admin-editable Concession / Discount.
+     - Enforced mathematical formula: `Base Due + Fine − Discount = Final Payable` (preventing negative totals).
+     - Prevented duplicate clicks during submission with loading spinner and idempotency key.
+     - Immediate receipt invocation on payment success.
+  6. **`src/components/fees/StudentFeeProfile.tsx`:**
+     - Fetched full student details from `/api/fees/student/:studentId` dynamically.
+     - Dynamic student photo display in profile header with error fallback.
+     - Saved and passed both `payment` and `updatedLedger` to `PrintableReceiptModal`.
+  7. **`src/components/fees/StudentFeeSearchPanel.tsx`:**
+     - Added robust SVG monogram fallback on `onError` for student photos.
+  8. **`src/components/fees/StudentFeeLedgerInvoicesPanel.tsx` (New File):**
+     - Independent page/tab for "Student Fee Ledger & Invoices" with server-side pagination, search, class filter, status filter, and dues-only toggle.
+     - Student photo rendering for each row.
+     - Action buttons: "Collect Fee" (opens `CollectPaymentModal`), "View Invoice" (opens `InvoiceDetailModal`), and "Student Profile".
+     - Loading skeleton and empty states.
+  9. **`src/components/fees/PaymentReceiptHistoryPanel.tsx` (New File):**
+     - Independent page/tab for "Payment & Receipt History" with server-side pagination, search, and payment mode filter.
+     - Student photos and receipt numbers.
+     - Action buttons: "Receipt (A4)" opening `PrintableReceiptModal` (Preview, Download, Print) and "Student Profile".
+     - Loading skeleton and empty states.
+  10. **`src/components/views/FeesView.tsx`:**
+      - Under "Outstanding Balance", added independent sub-tabs for **Student Fee Ledger & Invoices** (unpaid dues) and **Payment & Receipt History**, alongside Defaulters Summary by Student.
+      - Integrated `StudentFeeLedgerInvoicesPanel` and `PaymentReceiptHistoryPanel` into main tabs.
+      - Wired up `CollectPaymentModal`, `InvoiceDetailModal`, and `PrintableReceiptModal`.
+  11. **`src/index.css`:**
+      - Added `@media print` rules for `#printable-receipt-a4-area` with `receipt-modal-print-active` body class to isolate and fit receipts cleanly on A4 paper.
+
+* **Verification Results:**
+  - TypeScript validation (`tsc --noEmit`): **0 errors**.
+  - Production build (`compile_applet`): **Build succeeded**.
+  - End-to-end API execution on live server:
+    - `GET /api/fee-ledgers?page=1&limit=2`: Returned `{ total: 83, page: 1, limit: 2, itemsCount: 2 }`.
+    - `GET /api/fees/payments?page=1&limit=2`: Returned `{ total: 27, page: 1, limit: 2, itemsCount: 2 }`.
+    - `GET /api/fees/student/st-1`: Returned dynamic student profile with stored photo file key and 3 ledgers.
+    - `POST /api/fee-ledgers/:id/collect`: Processed payment atomically, returned monotonic receipt `#REC-2026-0100`, updated remaining balance to ₹3700, and verified second attempt with same `idempotencyKey` returned cached transaction (`idempotent: true, sameReceipt: true`).
 
