@@ -5300,8 +5300,69 @@ async function startServer() {
       documents: Array.isArray(studentData.documents) ? studentData.documents : [],
     };
 
+    // Resolve transport details if opted in
+    if (newStudent.transportRequired) {
+      let transportFee = Number(newStudent.transportMonthlyFee || 0);
+      if (newStudent.transportRouteId) {
+        const route = transportRoutes.find((r) => r.id === newStudent.transportRouteId || r.routeName === newStudent.transportRouteId);
+        if (route) {
+          const stop = (route.stops || []).find((s) => s.id === newStudent.transportStopId || s.stopName === newStudent.transportStopName || s.name === newStudent.transportStopName);
+          if (stop) {
+            transportFee = Number(stop.monthlyFare ?? stop.fare ?? stop.fee ?? 0);
+            newStudent.transportMonthlyFee = transportFee;
+            if (!newStudent.transportStopName) newStudent.transportStopName = stop.stopName;
+            if (!newStudent.transportStopId) newStudent.transportStopId = stop.id;
+          }
+          if (!newStudent.vehicleNumber && route.vehicleNumber) newStudent.vehicleNumber = route.vehicleNumber;
+          if (!newStudent.driverName && route.driverName) newStudent.driverName = route.driverName;
+          if (!newStudent.driverContact && route.driverPhone) newStudent.driverContact = route.driverPhone;
+        }
+      }
+      if (!transportFee && newStudent.transportSlabId) {
+        const slab = transportSlabs.find((s) => s.id === newStudent.transportSlabId || s.id === newStudent.transportRouteId);
+        transportFee = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
+        if (transportFee) newStudent.transportMonthlyFee = transportFee;
+      }
+      // Ensure feeProfile has Transport Fee
+      if (!newStudent.feeProfile) {
+        newStudent.feeProfile = {
+          feeHeads: [],
+          totalOneTimeFee: 0,
+          totalMonthlyFee: 0,
+          totalYearlyFee: 0,
+          monthlyPayableAmount: 0,
+          totalApplicableFee: 0,
+          transportIncluded: true,
+        };
+      }
+      if (!Array.isArray(newStudent.feeProfile.feeHeads)) {
+        newStudent.feeProfile.feeHeads = [];
+      }
+      const existingHead = newStudent.feeProfile.feeHeads.find((h) => h.head === 'Transport Fee');
+      if (existingHead) {
+        existingHead.amount = transportFee;
+        existingHead.selected = true;
+      } else if (transportFee > 0) {
+        newStudent.feeProfile.feeHeads.push({
+          id: `head-transport-${Date.now()}`,
+          head: 'Transport Fee',
+          category: 'FACILITY',
+          frequency: 'Monthly',
+          amount: transportFee,
+          selected: true,
+          isDefault: false,
+          remarks: `School Bus ${newStudent.transportStopName || ''}`,
+        });
+      }
+      newStudent.feeProfile.transportIncluded = true;
+    }
+
     students.unshift(newStudent);
     persistentStorage.saveStudentsToDisk(students);
+    if (newStudent.transportRequired) {
+      syncRouteStudentCounts();
+      persistentStorage.saveRoutesToDisk(transportRoutes);
+    }
     if (mongoService.isConnected()) {
       await mongoService.insertStudent(newStudent);
     }
@@ -5697,9 +5758,13 @@ async function startServer() {
     }
 
     const targetId = student.id;
+    const wasTransport = !!student.transportRequired;
     students = students.filter((s) => s.id !== targetId && (s as any)._id?.toString() !== id && s.admissionNumber !== id);
 
     persistentStorage.saveStudentsToDisk(students);
+    if (wasTransport) {
+      syncRouteStudentCounts();
+    }
     if (mongoService.isConnected()) {
       await mongoService.deleteStudent(targetId);
       if (id !== targetId) {
@@ -9821,6 +9886,15 @@ async function startServer() {
     res.json(transportVehicles);
   });
 
+  app.get('/api/transport/vehicles/:id', async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const vehicle = transportVehicles.find((v) => v.id === id || v.vehicleNumber === id || v.registrationNumber === id);
+    if (!vehicle) {
+      return res.status(404).json({ error: 'Vehicle not found.' });
+    }
+    res.json({ success: true, vehicle });
+  });
+
   app.post('/api/transport/vehicles', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { vehicleNumber, capacity, driverName, driverPhone } = req.body;
     if (!vehicleNumber || !String(vehicleNumber).trim()) {
@@ -9881,7 +9955,7 @@ async function startServer() {
     res.status(201).json({ success: true, vehicle: newVehicle });
   });
 
-  app.put('/api/transport/vehicles/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+  const handleUpdateVehicle = async (req: Request, res: Response) => {
     const { id } = req.params;
     const vehicle = transportVehicles.find((v) => v.id === id);
     if (!vehicle) {
@@ -9950,7 +10024,10 @@ async function startServer() {
     });
 
     res.json({ success: true, vehicle });
-  });
+  };
+
+  app.put('/api/transport/vehicles/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), handleUpdateVehicle);
+  app.patch('/api/transport/vehicles/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), handleUpdateVehicle);
 
   app.delete('/api/transport/vehicles/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { id } = req.params;
@@ -9999,6 +10076,16 @@ async function startServer() {
     res.json(transportRoutes);
   });
 
+  app.get('/api/transport/routes/:id', async (req: Request, res: Response) => {
+    const { id } = req.params;
+    syncRouteStudentCounts();
+    const route = transportRoutes.find((r) => r.id === id || r.routeName === id);
+    if (!route) {
+      return res.status(404).json({ error: 'Route not found.' });
+    }
+    res.json({ success: true, route });
+  });
+
   app.post('/api/transport/routes', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { routeName, startPoint, endPoint, vehicleId } = req.body;
     if (!routeName || !String(routeName).trim()) {
@@ -10045,7 +10132,7 @@ async function startServer() {
     res.status(201).json({ success: true, route: newRoute });
   });
 
-  app.put('/api/transport/routes/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+  const handleUpdateRoute = async (req: Request, res: Response) => {
     const { id } = req.params;
     const route = transportRoutes.find((r) => r.id === id);
     if (!route) {
@@ -10100,7 +10187,6 @@ async function startServer() {
     route.updatedAt = new Date().toISOString();
 
     await persistentStorage.saveRoute(route);
-    persistentStorage.saveRoutesToDisk(transportRoutes);
 
     logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'ROUTE_UPDATED', 'TransportRoute', id, `Updated route ${route.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
@@ -10108,7 +10194,10 @@ async function startServer() {
     });
 
     res.json({ success: true, route });
-  });
+  };
+
+  app.put('/api/transport/routes/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), handleUpdateRoute);
+  app.patch('/api/transport/routes/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), handleUpdateRoute);
 
   app.delete('/api/transport/routes/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { id } = req.params;
@@ -10140,7 +10229,6 @@ async function startServer() {
     });
 
     await persistentStorage.deleteRoute(id);
-    persistentStorage.saveRoutesToDisk(transportRoutes);
     if (studentsUpdated) {
       persistentStorage.saveStudentsToDisk(students);
     }
@@ -10199,7 +10287,6 @@ async function startServer() {
     route.updatedAt = new Date().toISOString();
 
     await persistentStorage.saveRoute(route);
-    persistentStorage.saveRoutesToDisk(transportRoutes);
 
     logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'STOP_ADDED', 'TransportRoute', route.id, `Added stop ${newStop.stopName} (₹${effectiveFare}) to route ${route.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
@@ -10209,7 +10296,7 @@ async function startServer() {
     res.status(201).json({ success: true, stop: newStop, route });
   });
 
-  app.put('/api/transport/routes/:id/stops/:stopId', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
+  const handleUpdateRouteStop = async (req: Request, res: Response) => {
     const { id, stopId } = req.params;
     const route = transportRoutes.find((r) => r.id === id);
     if (!route) {
@@ -10264,7 +10351,6 @@ async function startServer() {
     });
 
     await persistentStorage.saveRoute(route);
-    persistentStorage.saveRoutesToDisk(transportRoutes);
     if (studentsUpdated) {
       persistentStorage.saveStudentsToDisk(students);
     }
@@ -10275,7 +10361,10 @@ async function startServer() {
     });
 
     res.json({ success: true, stop, route });
-  });
+  };
+
+  app.put('/api/transport/routes/:id/stops/:stopId', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), handleUpdateRouteStop);
+  app.patch('/api/transport/routes/:id/stops/:stopId', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), handleUpdateRouteStop);
 
   app.delete('/api/transport/routes/:id/stops/:stopId', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'TRANSPORT_MANAGER', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { id, stopId } = req.params;
@@ -10296,7 +10385,6 @@ async function startServer() {
     route.updatedAt = new Date().toISOString();
 
     await persistentStorage.saveRoute(route);
-    persistentStorage.saveRoutesToDisk(transportRoutes);
 
     logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'STOP_DELETED', 'TransportRoute', route.id, `Deleted stop ${removedStop.stopName} from route ${route.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
@@ -10340,7 +10428,6 @@ async function startServer() {
     route.updatedAt = new Date().toISOString();
 
     await persistentStorage.saveRoute(route);
-    persistentStorage.saveRoutesToDisk(transportRoutes);
 
     logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'STOPS_REORDERED', 'TransportRoute', route.id, `Reordered stops on route ${route.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {

@@ -2070,8 +2070,11 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                     const idCard = matchedConfig ? Number(matchedConfig.idCardFee || 0) : 0;
                     let transport = 0;
                     if (formData.transportRequired) {
-                      const matchedSlab = transportSlabs.find((s) => s.id === formData.transportRouteId || s.id === formData.transportSlabId);
-                      transport = matchedSlab ? Number(matchedSlab.monthlyFee || matchedSlab.monthlyAmount || 0) : 0;
+                      transport = Number(formData.transportMonthlyFee) || 0;
+                      if (!transport && (formData.transportRouteId || formData.transportSlabId)) {
+                        const matchedSlab = transportSlabs.find((s) => s.id === formData.transportRouteId || s.id === formData.transportSlabId);
+                        transport = matchedSlab ? Number(matchedSlab.monthlyFee || matchedSlab.monthlyAmount || 0) : 0;
+                      }
                     }
                     let hostelAndMess = 0;
                     if (formData.hostelRequired) {

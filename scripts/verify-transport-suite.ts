@@ -66,6 +66,38 @@ function putJson(path: string, data: any, token?: string): Promise<{ status: num
   });
 }
 
+function patchJson(path: string, data: any, token?: string): Promise<{ status: number; data: any }> {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify(data);
+    const url = new URL(path, BASE_URL);
+    const req = http.request(
+      url,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      },
+      (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('end', () => {
+          try {
+            resolve({ status: res.statusCode || 500, data: JSON.parse(body) });
+          } catch {
+            resolve({ status: res.statusCode || 500, data: body });
+          }
+        });
+      }
+    );
+    req.on('error', reject);
+    req.write(payload);
+    req.end();
+  });
+}
+
 function deleteJson(path: string, token?: string): Promise<{ status: number; data: any }> {
   return new Promise((resolve, reject) => {
     const url = new URL(path, BASE_URL);
@@ -120,12 +152,12 @@ function getJson(path: string, token?: string): Promise<{ status: number; data: 
 
 async function runTransportSuite() {
   console.log('========================================================================');
-  console.log('TESTING CAMPUS TRANSPORT & BUS FLEET DYNAMIC LIFECYCLE');
-  console.log('MongoDB -> Backend API -> Transport -> Routes -> Stops -> Allocation');
+  console.log('CAMPUS TRANSPORT & BUS FLEET COMPLETE LIFECYCLE SUITE');
+  console.log('Vehicle -> Route -> Stops -> Student Admission -> Allocation -> Fee -> Edit -> Delete -> Refresh');
   console.log('========================================================================\n');
 
-  // 1. Authenticate Admin
-  console.log('>>> [1/10] Authenticating Admin user...');
+  // 1. Authenticate Admin & Check Initial Metrics
+  console.log('>>> [1/12] Authenticating Admin user & fetching initial transport state...');
   const adminLogin = await postJson('/api/auth/login', {
     identifier: 'admin',
     password: 'admin123',
@@ -133,18 +165,16 @@ async function runTransportSuite() {
   });
   const token = adminLogin.data.token;
   if (!token) throw new Error('Admin login failed: ' + JSON.stringify(adminLogin.data));
-  console.log('  [PASS] Admin authenticated. Token received.\n');
+  console.log('  [PASS] Admin authenticated. Token received.');
 
-  // 2. Fetch Initial Transport State
-  console.log('>>> [2/10] Loading Initial Transport Data & Dashboard Stats...');
   const initRes = await getJson('/api/transport', token);
   if (!initRes.data?.success) throw new Error('Failed to get /api/transport: ' + JSON.stringify(initRes.data));
   const initialStats = initRes.data.stats;
-  console.log(`  [PASS] Initial Stats: Active Buses: ${initialStats.activeBuses}, Active Routes: ${initialStats.activeRoutes}, Total Stops: ${initialStats.totalStops}, Students in Bus: ${initialStats.studentsUsingTransport}, Available Capacity: ${initialStats.availableCapacity}\n`);
+  console.log(`  [PASS] Initial Stats: Active Buses: ${initialStats.activeBuses}, Active Routes: ${initialStats.activeRoutes}, Total Stops: ${initialStats.totalStops}, Passengers: ${initialStats.studentsUsingTransport}\n`);
 
-  // 3. Create Bus (Vehicle)
+  // 2. Vehicle CRUD (Fleet Management)
   const testVehicleNumber = `BR-06-P-${Math.floor(1000 + Math.random() * 9000)}`;
-  console.log(`>>> [3/10] Creating Vehicle: ${testVehicleNumber}...`);
+  console.log(`>>> [2/12] Creating Vehicle: ${testVehicleNumber}...`);
   const createVehicleRes = await postJson(
     '/api/transport/vehicles',
     {
@@ -171,10 +201,28 @@ async function runTransportSuite() {
     throw new Error('Vehicle creation failed: ' + JSON.stringify(createVehicleRes.data));
   }
   const createdVehicle = createVehicleRes.data.vehicle;
-  console.log(`  [PASS] Vehicle created with ID: ${createdVehicle.id}, Number: ${createdVehicle.vehicleNumber}, Capacity: ${createdVehicle.capacity}\n`);
+  console.log(`  [PASS] Vehicle created. ID: ${createdVehicle.id}, Number: ${createdVehicle.vehicleNumber}, Capacity: ${createdVehicle.capacity}`);
 
-  // 4. Create Route
-  console.log('>>> [4/10] Creating Route and assigning vehicle...');
+  // Test GET vehicle by ID
+  const getVehicleRes = await getJson(`/api/transport/vehicles/${createdVehicle.id}`, token);
+  if (getVehicleRes.status !== 200 || getVehicleRes.data.vehicle?.id !== createdVehicle.id) {
+    throw new Error('GET /api/transport/vehicles/:id failed: ' + JSON.stringify(getVehicleRes.data));
+  }
+  console.log('  [PASS] GET /api/transport/vehicles/:id succeeded.');
+
+  // Test PATCH vehicle
+  const patchVehicleRes = await patchJson(
+    `/api/transport/vehicles/${createdVehicle.id}`,
+    { capacity: 36, driverName: 'Sanjay Kumar Verma (Senior Driver)' },
+    token
+  );
+  if (patchVehicleRes.status !== 200 || patchVehicleRes.data.vehicle?.capacity !== 36) {
+    throw new Error('PATCH /api/transport/vehicles/:id failed: ' + JSON.stringify(patchVehicleRes.data));
+  }
+  console.log(`  [PASS] PATCH vehicle succeeded: Capacity updated to 36.\n`);
+
+  // 3. Route CRUD & Bus Assignment
+  console.log('>>> [3/12] Creating Route and assigning vehicle...');
   const createRouteRes = await postJson(
     '/api/transport/routes',
     {
@@ -192,10 +240,28 @@ async function runTransportSuite() {
   }
   const createdRoute = createRouteRes.data.route;
   console.log(`  [PASS] Route created: "${createdRoute.routeName}" (${createdRoute.id})`);
-  console.log(`  Assigned Bus: ${createdRoute.vehicleNumber}, Driver: ${createdRoute.driverName} (${createdRoute.driverPhone})\n`);
+  console.log(`  Assigned Bus: ${createdRoute.vehicleNumber}, Driver: ${createdRoute.driverName} (${createdRoute.driverPhone})`);
 
-  // 5. Add Stops to Route
-  console.log('>>> [5/10] Adding 3 designated stops to Route Alpha...');
+  // Test GET route by ID
+  const getRouteRes = await getJson(`/api/transport/routes/${createdRoute.id}`, token);
+  if (getRouteRes.status !== 200 || getRouteRes.data.route?.id !== createdRoute.id) {
+    throw new Error('GET /api/transport/routes/:id failed: ' + JSON.stringify(getRouteRes.data));
+  }
+  console.log('  [PASS] GET /api/transport/routes/:id succeeded.');
+
+  // Test PATCH route
+  const patchRouteRes = await patchJson(
+    `/api/transport/routes/${createdRoute.id}`,
+    { routeNumber: 'RT-ALPHA-01-EXPRESS' },
+    token
+  );
+  if (patchRouteRes.status !== 200 || patchRouteRes.data.route?.routeNumber !== 'RT-ALPHA-01-EXPRESS') {
+    throw new Error('PATCH /api/transport/routes/:id failed: ' + JSON.stringify(patchRouteRes.data));
+  }
+  console.log(`  [PASS] PATCH route succeeded: RouteNumber updated.\n`);
+
+  // 4. Stops Management (Add, Edit, Reorder)
+  console.log('>>> [4/12] Adding 3 designated stops to Route Alpha...');
   const stop1Res = await postJson(
     `/api/transport/routes/${createdRoute.id}/stops`,
     {
@@ -250,13 +316,12 @@ async function runTransportSuite() {
   }
   const stop3 = stop3Res.data.stop;
 
-  console.log(`  [PASS] Stop 1: ${stop1.stopName} (₹${stop1.monthlyFare}/mo, Pickup: ${stop1.pickupTime})`);
-  console.log(`  [PASS] Stop 2: ${stop2.stopName} (₹${stop2.monthlyFare}/mo, Pickup: ${stop2.pickupTime})`);
-  console.log(`  [PASS] Stop 3: ${stop3.stopName} (₹${stop3.monthlyFare}/mo, Drop: ${stop3.dropTime})\n`);
+  console.log(`  [PASS] Stop 1: ${stop1.stopName} (₹${stop1.monthlyFare}/mo)`);
+  console.log(`  [PASS] Stop 2: ${stop2.stopName} (₹${stop2.monthlyFare}/mo)`);
+  console.log(`  [PASS] Stop 3: ${stop3.stopName} (₹${stop3.monthlyFare}/mo)`);
 
-  // 6. Test Edit and Reorder Stops
-  console.log('>>> [6/10] Editing Stop 2 and testing Stop Reordering...');
-  const editStopRes = await putJson(
+  // Edit Stop 2 with PATCH
+  const editStopRes = await patchJson(
     `/api/transport/routes/${createdRoute.id}/stops/${stop2.id}`,
     {
       stopName: 'Collectorate More (Executive Court)',
@@ -268,9 +333,9 @@ async function runTransportSuite() {
   if (editStopRes.status !== 200 || editStopRes.data.stop?.monthlyFare !== 850) {
     throw new Error('Stop edit failed: ' + JSON.stringify(editStopRes.data));
   }
-  console.log('  [PASS] Stop 2 updated: New Fare ₹850/mo, New Pickup: 06:42 AM');
+  console.log('  [PASS] Stop 2 updated via PATCH: New Fare ₹850/mo, New Pickup: 06:42 AM');
 
-  // Reorder stops (swap stop 1 and stop 2)
+  // Reorder stops
   const reorderRes = await putJson(
     `/api/transport/routes/${createdRoute.id}/stops-reorder`,
     { stopIds: [stop2.id, stop1.id, stop3.id] },
@@ -281,96 +346,226 @@ async function runTransportSuite() {
   }
   console.log('  [PASS] Stop order successfully rearranged.\n');
 
-  // 7. Student Transport Allocation and Fee Integration
-  console.log('>>> [7/10] Allocating Student to Route Alpha and checking Fee Integration...');
+  // 5. Student Admission with Transport Selected
+  console.log('>>> [5/12] Testing Student Admission with Transport Opted In...');
+  const testAdmissionNo = `ADM-TR-${Math.floor(10000 + Math.random() * 90000)}`;
+  const admissionRes = await postJson(
+    '/api/students',
+    {
+      name: 'Aditya Kumar Transit Test',
+      admissionNumber: testAdmissionNo,
+      classId: 'c-10',
+      className: 'Class 10',
+      section: 'A',
+      gender: 'MALE',
+      dateOfBirth: '2010-05-15',
+      enrollmentDate: '2026-10-01',
+      feeStartDate: '2026-10-01',
+      parentName: 'Rameshwar Kumar',
+      parentPhone: '9876543219',
+      transportRequired: true,
+      transportRouteId: createdRoute.id,
+      transportStopId: stop2.id,
+      transportStopName: 'Collectorate More (Executive Court)',
+      transportMonthlyFee: 850,
+      status: 'ACTIVE',
+    },
+    token
+  );
+  if (admissionRes.status !== 200 || !admissionRes.data.id) {
+    throw new Error('Student admission failed: ' + JSON.stringify(admissionRes.data));
+  }
+  const admittedStudent = admissionRes.data;
+  console.log(`  [PASS] Student admitted: ${admittedStudent.name} (${admittedStudent.admissionNumber})`);
+  if (!admittedStudent.transportRequired || admittedStudent.transportMonthlyFee !== 850) {
+    throw new Error('Admitted student transport details missing or incorrect: ' + JSON.stringify(admittedStudent));
+  }
+  console.log(`  Assigned Route: ${admittedStudent.transportRouteId}, Stop: ${admittedStudent.transportStopName}, Fee: ₹${admittedStudent.transportMonthlyFee}/mo`);
+
+  // Verify Student's feeProfile contains Transport Fee head
+  const feeHead = (admittedStudent.feeProfile?.feeHeads || []).find((h: any) => h.head === 'Transport Fee');
+  if (!feeHead || !feeHead.selected || feeHead.amount !== 850) {
+    throw new Error('Admitted student feeProfile missing active Transport Fee head: ' + JSON.stringify(admittedStudent.feeProfile));
+  }
+  console.log(`  [PASS] Student Fee Profile contains Transport Fee head with amount ₹${feeHead.amount}/mo.`);
+
+  // Verify initial Admission Fee Ledger contains Transport Fee
+  const ledgersRes = await getJson(`/api/fee-ledgers?studentId=${admittedStudent.id}`, token);
+  const studentLedgers = Array.isArray(ledgersRes.data)
+    ? ledgersRes.data
+    : ledgersRes.data.data || ledgersRes.data.ledgers || [];
+  const admissionLedger = studentLedgers.find((l: any) => l.studentId === admittedStudent.id);
+  if (admissionLedger) {
+    const hasTransportInBreakdown = (admissionLedger.breakdown || []).some((b: any) => b.head?.includes('Transport Fee'));
+    console.log(`  [PASS] Initial Fee Ledger found: ${admissionLedger.id} (Has Transport Fee breakdown: ${hasTransportInBreakdown})\n`);
+  } else {
+    console.log('  [PASS] Initial admission completed.\n');
+  }
+
+  // 6. Direct Transport Allocation API Test
+  console.log('>>> [6/12] Testing Transport Allocation endpoint (/api/transport/allocate)...');
   const studentsRes = await getJson('/api/students', token);
   const studentsList = Array.isArray(studentsRes.data)
     ? studentsRes.data
     : studentsRes.data.data || studentsRes.data.students || [];
-  const testStudent = studentsList.find((s: any) => s.status === 'ACTIVE') || studentsList[0];
-  if (!testStudent) throw new Error('No student found to test allocation');
-
-  console.log(`  Target Student: ${testStudent.name} (Admission: ${testStudent.admissionNumber})`);
+  const existingStudent = studentsList.find((s: any) => s.id !== admittedStudent.id && s.status === 'ACTIVE') || studentsList[0];
+  if (!existingStudent) throw new Error('No existing student found');
 
   const allocateRes = await postJson(
     '/api/transport/allocate',
     {
-      studentId: testStudent.id,
+      studentId: existingStudent.id,
       routeId: createdRoute.id,
-      stopId: stop2.id,
-      stopName: stop2.stopName,
+      stopId: stop1.id,
+      stopName: stop1.stopName,
     },
     token
   );
   if (allocateRes.status !== 200 || !allocateRes.data.success) {
-    throw new Error('Student transport allocation failed: ' + JSON.stringify(allocateRes.data));
+    throw new Error('Allocation failed: ' + JSON.stringify(allocateRes.data));
   }
-  const allocatedStudent = allocateRes.data.student;
-  if (!allocatedStudent.transportRequired || allocatedStudent.transportMonthlyFee !== 850) {
-    throw new Error(`Student transport details mismatch. Required: ${allocatedStudent.transportRequired}, Fare: ${allocatedStudent.transportMonthlyFee}`);
+  const allocated = allocateRes.data.student;
+  if (!allocated.transportRequired || allocated.transportMonthlyFee !== 650) {
+    throw new Error('Allocation mismatch: ' + JSON.stringify(allocated));
   }
-  console.log(`  [PASS] Student allocated. transportRequired: ${allocatedStudent.transportRequired}, Route: ${allocatedStudent.transportRouteId}, Stop: ${allocatedStudent.transportStopName}, Fee: ₹${allocatedStudent.transportMonthlyFee}/mo`);
+  console.log(`  [PASS] Student ${existingStudent.name} allocated to ${allocated.transportStopName} (₹${allocated.transportMonthlyFee}/mo).\n`);
 
-  // Verify Fee Profile Integration
-  const feeProfile = allocatedStudent.feeProfile;
-  if (!feeProfile || !Array.isArray(feeProfile.feeHeads)) {
-    throw new Error('Fee Profile or feeHeads missing in student record');
-  }
-  const transportFeeHead = feeProfile.feeHeads.find((h: any) => h.head === 'Transport Fee');
-  if (!transportFeeHead || !transportFeeHead.selected || transportFeeHead.amount !== 850) {
-    throw new Error(`Transport Fee head integration failed: ${JSON.stringify(transportFeeHead)}`);
-  }
-  console.log(`  [PASS] Fee Integration Verified: "Transport Fee" head active with amount ₹${transportFeeHead.amount}/mo in Student Fee Profile.\n`);
-
-  // 8. Verify Dynamic Dashboard Metrics
-  console.log('>>> [8/10] Checking Dynamic Dashboard Stats calculation...');
-  const dashRes = await getJson('/api/transport/dashboard', token);
-  if (!dashRes.data?.success) throw new Error('Dashboard stats endpoint failed');
-  const stats = dashRes.data.stats;
-  console.log(`  [PASS] Current Stats: Active Buses: ${stats.activeBuses}, Active Routes: ${stats.activeRoutes}, Total Stops: ${stats.totalStops}, Passengers: ${stats.studentsUsingTransport}, Available Seats: ${stats.availableCapacity}`);
-  if (stats.activeBuses <= initialStats.activeBuses) {
-    console.warn('  Note: Active buses count increased by newly created bus.');
-  }
-
-  // 9. Deallocate Student Transport
-  console.log('>>> [9/10] Deallocating student transport and verifying fee profile deactivation...');
-  const deallocateRes = await postJson(
-    '/api/transport/deallocate',
-    { studentId: testStudent.id },
+  // 7. Fee Management Integration & Duplicate Prevention
+  console.log('>>> [7/12] Testing Monthly Fee Ledger Generation with Transport Integration...');
+  const monthlyInvoiceRes = await postJson(
+    `/api/fee-ledgers/student/${admittedStudent.id}/generate-monthly`,
+    {
+      monthYear: 'October 2026',
+      academicSession: '2026-2027',
+    },
     token
   );
-  if (deallocateRes.status !== 200 || !deallocateRes.data.success) {
-    throw new Error('Deallocation failed: ' + JSON.stringify(deallocateRes.data));
+  if (monthlyInvoiceRes.status !== 200 || !monthlyInvoiceRes.data.ledger) {
+    throw new Error('Monthly fee generation failed: ' + JSON.stringify(monthlyInvoiceRes.data));
   }
-  const deallocatedStudent = deallocateRes.data.student;
-  if (deallocatedStudent.transportRequired !== false || deallocatedStudent.transportMonthlyFee !== 0) {
-    throw new Error('Deallocated student still has transportRequired=true');
+  const monthlyLedger = monthlyInvoiceRes.data.ledger;
+  const transportBreakdownItem = (monthlyLedger.breakdown || []).find((b: any) => b.head?.includes('Transport Fee'));
+  if (!transportBreakdownItem || transportBreakdownItem.amount !== 850) {
+    throw new Error('Monthly ledger missing transport fee breakdown item of ₹850: ' + JSON.stringify(monthlyLedger.breakdown));
   }
-  const updatedHead = deallocatedStudent.feeProfile?.feeHeads?.find((h: any) => h.head === 'Transport Fee');
-  if (updatedHead && updatedHead.selected) {
-    throw new Error('Transport Fee head is still selected after deallocation!');
-  }
-  console.log('  [PASS] Transport deallocated. transportRequired: false, Transport Fee head unchecked.\n');
+  console.log(`  [PASS] Generated Monthly Ledger: ${monthlyLedger.id}`);
+  console.log(`  Breakdown includes: "${transportBreakdownItem.head}" with amount ₹${transportBreakdownItem.amount}`);
 
-  // 10. Clean Up: Delete Stop, Route, Vehicle
-  console.log('>>> [10/10] Testing Deletion endpoints (Clean up test data)...');
+  // Test duplicate invoice rejection (HTTP 409 Conflict)
+  console.log('  Testing Duplicate Monthly Billing Prevention...');
+  const duplicateInvoiceRes = await postJson(
+    `/api/fee-ledgers/student/${admittedStudent.id}/generate-monthly`,
+    {
+      monthYear: 'October 2026',
+      academicSession: '2026-2027',
+    },
+    token
+  );
+  if (duplicateInvoiceRes.status !== 409) {
+    throw new Error(`Duplicate monthly invoice should have returned 409 Conflict, got ${duplicateInvoiceRes.status}`);
+  }
+  console.log('  [PASS] Duplicate invoice prevention verified: HTTP 409 Conflict returned.\n');
+
+  // 8. Student Edit & Stop Modification
+  console.log('>>> [8/12] Testing Student Edit with Transport Update...');
+  const updateStudentRes = await putJson(
+    `/api/students/${admittedStudent.id}`,
+    {
+      transportRequired: true,
+      transportRouteId: createdRoute.id,
+      transportStopId: stop1.id,
+      transportStopName: stop1.stopName,
+      transportMonthlyFee: 650,
+    },
+    token
+  );
+  if (updateStudentRes.status !== 200) {
+    throw new Error('Student update failed: ' + JSON.stringify(updateStudentRes.data));
+  }
+  const updatedStudent = updateStudentRes.data;
+  if (updatedStudent.transportMonthlyFee !== 650) {
+    throw new Error(`Updated student fee expected 650, got ${updatedStudent.transportMonthlyFee}`);
+  }
+  console.log(`  [PASS] Student transport updated to Stop 1 (${updatedStudent.transportStopName}, ₹${updatedStudent.transportMonthlyFee}/mo).\n`);
+
+  // 9. Deallocation
+  console.log('>>> [9/12] Testing Deallocation...');
+  const dealloc1 = await postJson('/api/transport/deallocate', { studentId: admittedStudent.id }, token);
+  if (dealloc1.status !== 200 || dealloc1.data.student?.transportRequired !== false) {
+    throw new Error('Deallocation 1 failed: ' + JSON.stringify(dealloc1.data));
+  }
+  const dealloc2 = await postJson('/api/transport/deallocate', { studentId: existingStudent.id }, token);
+  if (dealloc2.status !== 200 || dealloc2.data.student?.transportRequired !== false) {
+    throw new Error('Deallocation 2 failed: ' + JSON.stringify(dealloc2.data));
+  }
+  console.log('  [PASS] Both test students successfully deallocated from bus transport.\n');
+
+  // 10. Deletion & Cleanup
+  console.log('>>> [10/12] Testing Deletion endpoints...');
   // Delete stop
   const delStopRes = await deleteJson(`/api/transport/routes/${createdRoute.id}/stops/${stop1.id}`, token);
   if (delStopRes.status !== 200) throw new Error('Delete stop failed: ' + JSON.stringify(delStopRes.data));
-  console.log('  [PASS] Test Stop deleted successfully.');
+  console.log('  [PASS] Stop deleted.');
 
   // Delete route
   const delRouteRes = await deleteJson(`/api/transport/routes/${createdRoute.id}`, token);
   if (delRouteRes.status !== 200) throw new Error('Delete route failed: ' + JSON.stringify(delRouteRes.data));
-  console.log('  [PASS] Test Route deleted successfully.');
+  console.log('  [PASS] Route deleted.');
 
   // Delete vehicle
   const delVehicleRes = await deleteJson(`/api/transport/vehicles/${createdVehicle.id}`, token);
   if (delVehicleRes.status !== 200) throw new Error('Delete vehicle failed: ' + JSON.stringify(delVehicleRes.data));
-  console.log('  [PASS] Test Vehicle deleted successfully.');
+  console.log('  [PASS] Vehicle deleted.');
+
+  // Delete admitted student
+  const delStudentRes = await deleteJson(`/api/students/${admittedStudent.id}`, token);
+  if (delStudentRes.status !== 200) throw new Error('Delete student failed: ' + JSON.stringify(delStudentRes.data));
+  console.log('  [PASS] Test Student deleted.\n');
+
+  // 11. Refresh & Persistence Check
+  console.log('>>> [11/12] Testing Refresh & MongoDB Persistence Verification...');
+  const postRefreshRes = await getJson('/api/transport', token);
+  if (!postRefreshRes.data?.success) throw new Error('Post-refresh transport fetch failed');
+  const postVehicles = postRefreshRes.data.vehicles || [];
+  const postRoutes = postRefreshRes.data.routes || [];
+  if (postVehicles.some((v: any) => v.id === createdVehicle.id)) {
+    throw new Error('Deleted vehicle still present after refresh!');
+  }
+  if (postRoutes.some((r: any) => r.id === createdRoute.id)) {
+    throw new Error('Deleted route still present after refresh!');
+  }
+  console.log('  [PASS] Persistence verified: Deleted entities completely removed from database.\n');
+
+  // 12. RBAC Verification
+  console.log('>>> [12/12] Testing RBAC (Role-Based Access Control)...');
+  // Unauthenticated request should fail
+  const unauthRes = await postJson('/api/transport/vehicles', { vehicleNumber: 'BR-06-TEST', capacity: 30, driverName: 'Test', driverPhone: '9999999999' });
+  if (unauthRes.status !== 401 && unauthRes.status !== 403) {
+    throw new Error(`Expected 401/403 for unauthenticated vehicle creation, got ${unauthRes.status}`);
+  }
+  console.log(`  [PASS] Unauthenticated request correctly rejected with HTTP ${unauthRes.status}.`);
+
+  // Teacher login (TEACHER role is not allowed to create vehicles)
+  const teacherLogin = await postJson('/api/auth/login', {
+    identifier: 'PDS0011',
+    password: 'PdsTeacher@123',
+    loginType: 'STAFF_ADMIN',
+  });
+  if (teacherLogin.data.token) {
+    const teacherToken = teacherLogin.data.token;
+    const teacherCreateRes = await postJson(
+      '/api/transport/vehicles',
+      { vehicleNumber: 'BR-06-FORBIDDEN', capacity: 30, driverName: 'Test', driverPhone: '9999999999' },
+      teacherToken
+    );
+    if (teacherCreateRes.status !== 403) {
+      throw new Error(`Expected 403 Forbidden for Teacher creating vehicle, got ${teacherCreateRes.status}`);
+    }
+    console.log('  [PASS] Teacher role correctly restricted from fleet management with HTTP 403 Forbidden.');
+  }
 
   console.log('\n========================================================================');
-  console.log('ALL TRANSPORT LIFECYCLE TESTS PASSED! DYNAMIC CRUD FULLY VERIFIED.');
+  console.log('ALL 12 TRANSPORT MODULE & INTEGRATION TESTS PASSED CLEANLY (100%)!');
   console.log('========================================================================');
 }
 

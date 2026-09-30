@@ -1082,12 +1082,17 @@ class PersistentStorageManager {
 
   public async deleteVehicle(id: string): Promise<void> {
     try {
-      await TransportVehicleModel.deleteOne({ id }).maxTimeMS(5000);
+      await TransportVehicleModel.deleteMany({
+        $or: [
+          { id },
+          ...(mongoose.Types.ObjectId.isValid(id) ? [{ _id: new mongoose.Types.ObjectId(id) }] : []),
+        ],
+      }).maxTimeMS(10000);
       // Also unassign this vehicle from any routes
       await TransportRouteModel.updateMany(
         { vehicleId: id },
         { $set: { vehicleId: '', vehicleNumber: '', vehicleRegNumber: '', driverName: '', driverPhone: '' } }
-      ).maxTimeMS(5000).catch(() => {});
+      ).maxTimeMS(10000).catch(() => {});
     } catch (err: any) {
       console.warn('[PersistentStorage] deleteVehicle notice:', err?.message);
     }
@@ -1130,7 +1135,12 @@ class PersistentStorageManager {
 
   public async deleteRoute(id: string): Promise<void> {
     try {
-      await TransportRouteModel.deleteOne({ id }).maxTimeMS(5000);
+      await TransportRouteModel.deleteMany({
+        $or: [
+          { id },
+          ...(mongoose.Types.ObjectId.isValid(id) ? [{ _id: new mongoose.Types.ObjectId(id) }] : []),
+        ],
+      }).maxTimeMS(10000);
     } catch (err: any) {
       console.warn('[PersistentStorage] deleteRoute notice:', err?.message);
     }

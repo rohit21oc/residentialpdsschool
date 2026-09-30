@@ -49,7 +49,7 @@ import {
   HelpCircle,
   Compass,
 } from 'lucide-react';
-import { AttachedDocument, CertificateType, SchoolSettings, Student, StudentStatus } from '../../types';
+import { AttachedDocument, CertificateType, SchoolSettings, Student, StudentStatus, TransportRoute } from '../../types';
 import { api } from '../../services/api';
 import { calculateGradeFromMarks } from '../../utils/grading';
 import { FileUploadComponent } from '../common/FileUploadComponent';
@@ -135,6 +135,14 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   const currentUser = api.getCurrentUser();
   const canManageHostel = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN'].includes(currentUser?.role || '');
   const canManageTransport = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TRANSPORT_MANAGER', 'ADMIN', 'ACCOUNTANT'].includes(currentUser?.role || '');
+
+  const [transportRoutesList, setTransportRoutesList] = useState<TransportRoute[]>(() => api.getRoutes());
+
+  useEffect(() => {
+    api.fetchTransport().then((data) => {
+      if (Array.isArray(data.routes)) setTransportRoutesList(data.routes);
+    }).catch(() => {});
+  }, []);
 
   // Transport modal states
   const [isManageTransportModalOpen, setIsManageTransportModalOpen] = useState(false);
@@ -1650,6 +1658,9 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          api.fetchTransport().then((data) => {
+                            if (Array.isArray(data.routes)) setTransportRoutesList(data.routes);
+                          }).catch(() => {});
                           setTransportRequired(!!student.transportRequired);
                           setTransportRouteId(student.transportRouteId || '');
                           setTransportStopId(student.transportStopId || '');
@@ -1682,7 +1693,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 )}
 
                 {student.transportRequired ? (() => {
-                  const routes = api.getRoutes();
+                  const routes = transportRoutesList.length > 0 ? transportRoutesList : api.getRoutes();
                   const matchedRoute = routes.find((r) => r.id === student.transportRouteId || r.routeName === student.transportRouteId);
                   const matchedStop = (matchedRoute?.stops || []).find(
                     (s) => s.id === student.transportStopId || s.stopName === student.transportStopName || s.name === student.transportStopName
@@ -2834,7 +2845,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
       {/* MANAGE TRANSPORT ALLOCATION MODAL */}
       {isManageTransportModalOpen && (() => {
-        const activeRoutes = api.getRoutes().filter((r) => (r.status || 'ACTIVE') === 'ACTIVE');
+        const activeRoutes = (transportRoutesList.length > 0 ? transportRoutesList : api.getRoutes()).filter((r) => (r.status || 'ACTIVE') === 'ACTIVE');
         const selectedRoute = activeRoutes.find((r) => r.id === transportRouteId) || activeRoutes[0];
         const availableStops = (selectedRoute?.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false);
         const selectedStop = availableStops.find((s) => s.id === transportStopId || s.stopName === transportStopId) || availableStops[0];

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, AlertCircle, ShieldAlert, FileText, Lock, Loader2, Bus } from 'lucide-react';
-import { AcademicClass, Student, AttachedDocument, StudentStatus } from '../../types';
+import { AcademicClass, Student, AttachedDocument, StudentStatus, TransportRoute } from '../../types';
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -24,6 +24,15 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [routesList, setRoutesList] = useState<TransportRoute[]>(() => api.getRoutes());
+
+  useEffect(() => {
+    if (isOpen) {
+      api.fetchTransport().then((data) => {
+        if (Array.isArray(data.routes)) setRoutesList(data.routes);
+      }).catch(() => {});
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (student) {
@@ -662,7 +671,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
 
           {/* Section 5: Campus Transport & Bus Fleet Allocation */}
           {(() => {
-            const transportRoutes = api.getRoutes().filter((r) => (r.status || 'ACTIVE') === 'ACTIVE');
+            const transportRoutes = (routesList.length > 0 ? routesList : api.getRoutes()).filter((r) => (r.status || 'ACTIVE') === 'ACTIVE');
             const selectedRoute = transportRoutes.find((r) => r.id === formData.transportRouteId) || transportRoutes[0];
             const availableStops = (selectedRoute?.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false);
 

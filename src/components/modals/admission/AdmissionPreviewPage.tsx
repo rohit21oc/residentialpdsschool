@@ -484,7 +484,7 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
               <span className="text-slate-600 font-medium">School Bus Transport:</span>
               <strong className="text-slate-900">
                 {formData.transportRequired
-                  ? `Opted In • ${formData.transportRouteId} (${formData.transportStopName || 'Assigned Stop'})`
+                  ? `Opted In • ${formData.transportStopName || 'Assigned Stop'}${formData.transportMonthlyFee ? ` (₹${Number(formData.transportMonthlyFee).toLocaleString('en-IN')}/mo)` : ''}${formData.vehicleNumber ? ` • Bus ${formData.vehicleNumber}` : ''}`
                   : 'Day Scholar (No Bus)'}
               </strong>
             </div>
