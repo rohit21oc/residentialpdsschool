@@ -116,15 +116,16 @@ class PersistentStorageManager {
       console.error('[PersistentStorage] Mongoose connection error:', err?.message);
     });
 
-    // Start background database keep-alive ping loop every 45s to prevent idle NAT timeouts
+    // Start background database keep-alive ping loop every 30s to prevent idle NAT timeouts
     if (!this.keepAliveTimer) {
       this.keepAliveTimer = setInterval(async () => {
         try {
           if (mongoose.connection.readyState === 1 && mongoose.connection.db) {
-            await mongoose.connection.db.admin().ping();
-          } else if (mongoose.connection.readyState === 0 || mongoose.connection.readyState === 3) {
+            await mongoose.connection.db.command({ ping: 1 });
+          } else {
             await this.ensureConnected();
           }
+          await mongoService.ensureConnected().catch(() => {});
         } catch (e: any) {
           console.warn('[PersistentStorage] Database keep-alive ping detected stale connection, refreshing:', e?.message);
           try {
@@ -132,7 +133,7 @@ class PersistentStorageManager {
             await this.ensureConnected();
           } catch {}
         }
-      }, 45000);
+      }, 30000);
     }
 
     // Connect native MongoService
@@ -284,6 +285,21 @@ class PersistentStorageManager {
       return all.filter((m) => m.folder === folder);
     }
     return all;
+  }
+
+  public async loadAllFileMetadata(folder?: string): Promise<R2FileMetadata[]> {
+    await this.ensureConnected();
+    try {
+      const metas = await FileMetadataModel.find().lean();
+      this.fileMetadataMap.clear();
+      metas.forEach((m) => {
+        const { _id, __v, ...clean } = m as any;
+        this.fileMetadataMap.set(clean.fileKey, clean as R2FileMetadata);
+      });
+    } catch (e: any) {
+      console.warn('[PersistentStorage] Failed to refresh file metadata from MongoDB:', e?.message);
+    }
+    return this.getAllFileMetadata(folder);
   }
 
   // --- Students ---
@@ -1197,7 +1213,8 @@ class PersistentStorageManager {
     if (mongoose.connection.readyState === 1) {
       try {
         if (mongoose.connection.db) {
-          await mongoose.connection.db.admin().ping();
+          await mongoose.connection.db.command({ ping: 1 });
+          await mongoService.ensureConnected().catch(() => {});
           return;
         }
       } catch {
@@ -1211,6 +1228,17 @@ class PersistentStorageManager {
     if (!rawUri) return;
     const cleanUri = sanitizeMongoUri(rawUri);
     try {
+      if ((mongoose.connection.readyState as number) === 2) {
+        let waited = 0;
+        while ((mongoose.connection.readyState as number) === 2 && waited < 50) {
+          await new Promise((r) => setTimeout(r, 100));
+          waited++;
+        }
+        if ((mongoose.connection.readyState as number) === 1) {
+          await mongoService.ensureConnected().catch(() => {});
+          return;
+        }
+      }
       if (mongoose.connection.readyState === 0 || mongoose.connection.readyState === 3) {
         await mongoose.connect(cleanUri, {
           dbName: 'pds_school_erp',
@@ -1224,6 +1252,7 @@ class PersistentStorageManager {
         });
         console.log('[PersistentStorage] Reconnected to MongoDB Atlas successfully.');
       }
+      await mongoService.ensureConnected().catch(() => {});
     } catch (e: any) {
       console.warn('[PersistentStorage] ensureConnected reconnect failed:', e?.message);
     }

@@ -55,6 +55,8 @@ export function sanitizeMongoUri(rawUri?: string): string {
 class MongoService {
   private client: MongoClient | null = null;
   private db: Db | null = null;
+  private keepAliveTimer: NodeJS.Timeout | null = null;
+  private isConnecting: boolean = false;
   private status: MongoConnectionStatus = {
     configured: false,
     connected: false,
@@ -67,7 +69,37 @@ class MongoService {
     this.init();
   }
 
+  public async ping(): Promise<boolean> {
+    if (!this.db || !this.client) return false;
+    try {
+      await this.db.command({ ping: 1 });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public async ensureConnected(): Promise<boolean> {
+    if (this.isConnected() && this.db && this.client) {
+      const alive = await this.ping();
+      if (alive) return true;
+      console.warn('[MongoDB] Stale connection detected by ping. Reconnecting...');
+    }
+    if (this.isConnecting) {
+      let waited = 0;
+      while (this.isConnecting && waited < 30) {
+        await new Promise((r) => setTimeout(r, 100));
+        waited++;
+      }
+      return this.isConnected();
+    }
+    const stat = await this.init();
+    return stat.connected;
+  }
+
   public async init(): Promise<MongoConnectionStatus> {
+    if (this.isConnecting) return this.status;
+    this.isConnecting = true;
     const rawUri = process.env.MONGODB_URI;
     this.status.lastAttemptAt = new Date().toISOString();
 
@@ -78,6 +110,7 @@ class MongoService {
       this.status.connected = false;
       this.status.error = 'MONGODB_URI environment variable is not defined';
       this.status.activeStorage = 'IN_MEMORY_FALLBACK';
+      this.isConnecting = false;
       console.warn('[MongoDB] MONGODB_URI is not set. Operating in IN_MEMORY_FALLBACK mode for single school campus.');
       return this.status;
     }
@@ -85,6 +118,14 @@ class MongoService {
     this.status.configured = true;
 
     try {
+      if (this.client) {
+        try {
+          await this.client.close();
+        } catch {}
+        this.client = null;
+        this.db = null;
+      }
+
       console.log('[MongoDB] Connecting to centralized school database...');
       this.client = new MongoClient(sanitizedUri, {
         serverSelectionTimeoutMS: 10000,
@@ -107,6 +148,22 @@ class MongoService {
       this.status.databaseName = parsedDbName;
       this.status.error = undefined;
       this.status.activeStorage = 'MONGODB';
+
+      // Start periodic 30-second keepalive ping to prevent idle connection closure from cloud NAT/routers
+      if (!this.keepAliveTimer) {
+        this.keepAliveTimer = setInterval(async () => {
+          try {
+            if (this.db) {
+              await this.db.command({ ping: 1 });
+            } else {
+              await this.ensureConnected();
+            }
+          } catch (e: any) {
+            console.warn('[MongoDB] Keepalive ping failed, triggering reconnect:', e?.message);
+            await this.ensureConnected();
+          }
+        }, 30000);
+      }
 
       // Ensure single-school database indexes
       try {
@@ -153,6 +210,8 @@ class MongoService {
       }
       this.db = null;
       console.warn(`[MongoDB] Connection notice: ${this.status.error}. Operating with high-performance in-memory fallback.`);
+    } finally {
+      this.isConnecting = false;
     }
 
     return this.status;
@@ -163,10 +222,14 @@ class MongoService {
   }
 
   public isConnected(): boolean {
-    return this.status.connected && !!this.db;
+    return this.status.connected && !!this.db && !!this.client;
   }
 
   public async close(): Promise<void> {
+    if (this.keepAliveTimer) {
+      clearInterval(this.keepAliveTimer);
+      this.keepAliveTimer = null;
+    }
     if (this.client) {
       await this.client.close();
       this.client = null;
@@ -176,6 +239,7 @@ class MongoService {
   }
 
   public async getStudents(filter: Record<string, any> = {}): Promise<Student[] | null> {
+    await this.ensureConnected();
     if (!this.isConnected() || !this.db) return null;
     try {
       const collection: Collection<Student> = this.db.collection('students');
@@ -525,6 +589,7 @@ class MongoService {
 
   // --- Generic Collection Operations for Entities ---
   private async getCollectionItems<T>(collectionName: string): Promise<T[] | null> {
+    await this.ensureConnected();
     if (!this.isConnected() || !this.db) return null;
     try {
       const collection = this.db.collection(collectionName);
@@ -536,6 +601,7 @@ class MongoService {
   }
 
   private async saveAllCollectionItems<T>(collectionName: string, items: T[]): Promise<boolean> {
+    await this.ensureConnected();
     if (!this.isConnected() || !this.db) return false;
     try {
       const collection = this.db.collection(collectionName);

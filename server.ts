@@ -17,6 +17,13 @@ if (dns && typeof (dns as any).setDefaultResultOrder === 'function') {
     // ignore
   }
 }
+
+process.on('uncaughtException', (err) => {
+  console.error('[Process] Uncaught Exception:', err);
+});
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[Process] Unhandled Rejection at:', promise, 'reason:', reason);
+});
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
@@ -9675,12 +9682,20 @@ async function startServer() {
   });
 
   // Notices
-  app.get('/api/notices', (req: Request, res: Response) => {
+  app.get('/api/notices', async (req: Request, res: Response) => {
+    try {
+      const dbNotices = await persistentStorage.loadNotices();
+      if (Array.isArray(dbNotices) && dbNotices.length > 0) {
+        notices = dbNotices;
+      }
+    } catch (e: any) {
+      console.warn('[Notices] Error loading from MongoDB Atlas, using cache:', e?.message);
+    }
     const cleanNotices = persistentStorage.deduplicateById(notices);
     res.json(cleanNotices);
   });
 
-  app.post('/api/notices', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), (req: Request, res: Response) => {
+  app.post('/api/notices', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TEACHER', 'ADMIN']), async (req: Request, res: Response) => {
     const newNotice = {
       ...req.body,
       id: req.body.id || `nt-${Date.now()}`,
@@ -9688,29 +9703,40 @@ async function startServer() {
       publishedBy: req.body.publishedBy || 'Principal Secretariat',
     };
     notices = persistentStorage.deduplicateById([newNotice, ...notices.filter((n) => n.id !== newNotice.id)]);
-    persistentStorage.saveNoticesToDisk(notices);
+    await persistentStorage.saveNotices(notices);
     logAudit('Principal Secretariat', 'PRINCIPAL', 'NOTICE_PUBLISHED', 'Notice', newNotice.id, `Published notice: ${newNotice.title}`);
     broadcastRealtimeEvent('NOTICE', 'CREATE', newNotice, { description: `Published notice: ${newNotice.title}` });
     res.status(201).json(newNotice);
   });
 
-  app.put('/api/notices/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), (req: Request, res: Response) => {
+  app.put('/api/notices/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TEACHER', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = notices.findIndex((n) => n.id === id);
     if (idx !== -1) {
+      const oldAtt = notices[idx].attachmentFileKey || notices[idx].attachmentUrl;
+      const newAtt = req.body.attachmentFileKey || req.body.attachmentUrl;
+      if (oldAtt && newAtt && oldAtt !== newAtt) {
+        await persistentStorage.deleteFile(oldAtt.replace(/^\/+/, '')).catch(() => {});
+      }
       notices[idx] = { ...notices[idx], ...req.body };
-      persistentStorage.saveNoticesToDisk(notices);
+      await persistentStorage.saveNotices(notices);
       broadcastRealtimeEvent('NOTICE', 'UPDATE', notices[idx], { description: `Updated notice: ${notices[idx].title}` });
       return res.json(notices[idx]);
     }
     res.status(404).json({ error: 'Notice not found' });
   });
 
-  app.delete('/api/notices/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), (req: Request, res: Response) => {
+  app.delete('/api/notices/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TEACHER', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const targetNotice = notices.find((n) => n.id === id);
+    if (targetNotice) {
+      const att = targetNotice.attachmentFileKey || targetNotice.attachmentUrl;
+      if (att) {
+        await persistentStorage.deleteFile(att.replace(/^\/+/, '')).catch(() => {});
+      }
+    }
     notices = notices.filter((n) => n.id !== id);
-    persistentStorage.saveNoticesToDisk(notices);
+    await persistentStorage.saveNotices(notices);
     broadcastRealtimeEvent('NOTICE', 'DELETE', { id }, { description: `Deleted notice: ${targetNotice?.title || id}` });
     res.json({ success: true, message: `Notice ${id} deleted` });
   });
@@ -9765,11 +9791,19 @@ async function startServer() {
   // ==========================================
 
   // --- Facilities ---
-  app.get('/api/facilities', (req: Request, res: Response) => {
+  app.get('/api/facilities', async (req: Request, res: Response) => {
+    try {
+      const dbFacilities = await persistentStorage.loadFacilities();
+      if (Array.isArray(dbFacilities)) {
+        facilities = dbFacilities;
+      }
+    } catch (e: any) {
+      console.warn('[Facilities] Error loading from MongoDB Atlas, using cache:', e?.message);
+    }
     res.json(facilities);
   });
 
-  app.post('/api/facilities', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
+  app.post('/api/facilities', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const newFacility = {
       ...req.body,
       id: req.body.id || `fac-${Date.now()}`,
@@ -9777,7 +9811,7 @@ async function startServer() {
       isActive: req.body.isActive !== false,
     };
     facilities.push(newFacility);
-    persistentStorage.saveFacilitiesToDisk(facilities);
+    await persistentStorage.saveFacilities(facilities);
     broadcastRealtimeEvent('WEBSITE', 'CREATE', newFacility, { description: `Added facility ${newFacility.title}` });
     res.status(201).json(newFacility);
   });
@@ -9793,7 +9827,7 @@ async function startServer() {
       }
 
       facilities[idx] = { ...facilities[idx], ...req.body, updatedAt: new Date().toISOString() };
-      persistentStorage.saveFacilitiesToDisk(facilities);
+      await persistentStorage.saveFacilities(facilities);
       broadcastRealtimeEvent('WEBSITE', 'UPDATE', facilities[idx], { description: `Updated facility ${facilities[idx].title}` });
       return res.json(facilities[idx]);
     }
@@ -9810,7 +9844,7 @@ async function startServer() {
       }
       await persistentStorage.deleteFacility(id);
       facilities = facilities.filter((f) => f.id !== id);
-      persistentStorage.saveFacilitiesToDisk(facilities);
+      await persistentStorage.saveFacilities(facilities);
       broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'facility' }, { description: `Deleted facility ${target?.title || id}` });
       return res.json({ success: true, message: 'Facility deleted successfully' });
     }
@@ -9818,7 +9852,15 @@ async function startServer() {
   });
 
   // --- Gallery ---
-  app.get('/api/gallery', (req: Request, res: Response) => {
+  app.get('/api/gallery', async (req: Request, res: Response) => {
+    try {
+      const dbGallery = await persistentStorage.loadGallery();
+      if (Array.isArray(dbGallery)) {
+        gallery = dbGallery;
+      }
+    } catch (e: any) {
+      console.warn('[Gallery] Error loading from MongoDB Atlas, using cache:', e?.message);
+    }
     const { category } = req.query;
     if (category && category !== 'All') {
       return res.json(gallery.filter((g) => g.category === category));
@@ -9826,7 +9868,7 @@ async function startServer() {
     res.json(gallery);
   });
 
-  app.post('/api/gallery', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
+  app.post('/api/gallery', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const newItem = {
       ...req.body,
       id: req.body.id || `gal-${Date.now()}`,
@@ -9835,7 +9877,7 @@ async function startServer() {
       createdAt: req.body.createdAt || new Date().toISOString().substring(0, 10),
     };
     gallery.push(newItem);
-    persistentStorage.saveGalleryToDisk(gallery);
+    await persistentStorage.saveGallery(gallery);
     broadcastRealtimeEvent('WEBSITE', 'CREATE', newItem, { description: `Added gallery item ${newItem.title}` });
     res.status(201).json(newItem);
   });
@@ -9851,7 +9893,7 @@ async function startServer() {
       }
 
       gallery[idx] = { ...gallery[idx], ...req.body, updatedAt: new Date().toISOString() };
-      persistentStorage.saveGalleryToDisk(gallery);
+      await persistentStorage.saveGallery(gallery);
       broadcastRealtimeEvent('WEBSITE', 'UPDATE', gallery[idx], { description: `Updated gallery item ${gallery[idx].title}` });
       return res.json(gallery[idx]);
     }
@@ -9868,7 +9910,7 @@ async function startServer() {
       }
       await persistentStorage.deleteGalleryItem(id);
       gallery = gallery.filter((g) => g.id !== id);
-      persistentStorage.saveGalleryToDisk(gallery);
+      await persistentStorage.saveGallery(gallery);
       broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'gallery' }, { description: `Deleted gallery item ${target?.title || id}` });
       return res.json({ success: true, message: 'Gallery item deleted successfully' });
     }
@@ -9876,7 +9918,7 @@ async function startServer() {
   });
 
   // --- Admission Enquiries (Public & Portal) ---
-  app.post('/api/public/enquiry', (req: Request, res: Response) => {
+  app.post('/api/public/enquiry', async (req: Request, res: Response) => {
     const { parentName, studentName, mobile, email, classApplying, currentSchool, message } = req.body;
     if (!parentName || !studentName || !mobile || !classApplying) {
       return res.status(400).json({ error: 'Parent Name, Student Name, Mobile Number, and Class are required.' });
@@ -9905,7 +9947,7 @@ async function startServer() {
     };
 
     admissionEnquiries.unshift(enquiry);
-    persistentStorage.saveAdmissionEnquiriesToDisk(admissionEnquiries);
+    await persistentStorage.saveAdmissionEnquiries(admissionEnquiries);
 
     logAudit(
       parentName,
@@ -9928,7 +9970,12 @@ async function startServer() {
     });
   });
 
-  app.get('/api/public/enquiry/status', (req: Request, res: Response) => {
+  app.get('/api/public/enquiry/status', async (req: Request, res: Response) => {
+    try {
+      const dbEnq = await persistentStorage.loadAdmissionEnquiries();
+      if (Array.isArray(dbEnq)) admissionEnquiries = dbEnq;
+    } catch {}
+
     const { referenceNumber, mobile } = req.query;
     if (!referenceNumber && !mobile) {
       return res.status(400).json({ error: 'Please provide either referenceNumber or mobile.' });
@@ -9938,7 +9985,7 @@ async function startServer() {
     const phoneClean = normalizePhone(String(mobile || ''));
 
     const matches = admissionEnquiries.filter((e) => {
-      if (refClean && e.referenceNumber.toUpperCase() === refClean) return true;
+      if (refClean && e.referenceNumber && String(e.referenceNumber).toUpperCase() === refClean) return true;
       if (phoneClean && normalizePhone(e.mobile || (e as any).phone) === phoneClean) return true;
       return false;
     });
@@ -9950,11 +9997,17 @@ async function startServer() {
     res.json({ success: true, count: matches.length, enquiries: matches });
   });
 
-  app.get('/api/enquiries', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
+  app.get('/api/enquiries', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
+    try {
+      const dbEnq = await persistentStorage.loadAdmissionEnquiries();
+      if (Array.isArray(dbEnq)) admissionEnquiries = dbEnq;
+    } catch (e: any) {
+      console.warn('[Enquiries] Error loading from MongoDB Atlas, using cache:', e?.message);
+    }
     res.json(admissionEnquiries);
   });
 
-  app.put('/api/enquiries/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
+  app.put('/api/enquiries/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = admissionEnquiries.findIndex((e) => e.id === id);
     if (idx !== -1) {
@@ -9963,7 +10016,7 @@ async function startServer() {
         ...req.body,
         updatedAt: new Date().toISOString(),
       };
-      persistentStorage.saveAdmissionEnquiriesToDisk(admissionEnquiries);
+      await persistentStorage.saveAdmissionEnquiries(admissionEnquiries);
       broadcastRealtimeEvent('WEBSITE', 'UPDATE', admissionEnquiries[idx], { description: `Updated enquiry for ${admissionEnquiries[idx].studentName}` });
       return res.json(admissionEnquiries[idx]);
     }
@@ -9976,7 +10029,7 @@ async function startServer() {
     admissionEnquiries = admissionEnquiries.filter((e) => e.id !== id);
     if (admissionEnquiries.length < initialLen) {
       await persistentStorage.deleteAdmissionEnquiry(id);
-      persistentStorage.saveAdmissionEnquiriesToDisk(admissionEnquiries);
+      await persistentStorage.saveAdmissionEnquiries(admissionEnquiries);
       broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'enquiry' }, { description: `Deleted enquiry ${id}` });
       return res.json({ success: true, message: 'Enquiry deleted successfully' });
     }
@@ -10007,7 +10060,15 @@ async function startServer() {
   });
 
   // --- Public Website Hero Slides ---
-  app.get('/api/public/hero-slides', (req: Request, res: Response) => {
+  app.get('/api/public/hero-slides', async (req: Request, res: Response) => {
+    try {
+      const dbSlides = await persistentStorage.loadHeroSlides();
+      if (Array.isArray(dbSlides)) {
+        heroSlides = dbSlides;
+      }
+    } catch (e: any) {
+      console.warn('[HeroSlides] Error loading from MongoDB Atlas, using cache:', e?.message);
+    }
     const showAll = req.query.all === 'true' || req.query.all === '1';
     if (showAll) {
       return res.json(heroSlides.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)));
@@ -10018,7 +10079,7 @@ async function startServer() {
     res.json(active);
   });
 
-  app.post('/api/public/hero-slides', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
+  app.post('/api/public/hero-slides', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const newSlide = {
       ...req.body,
       id: req.body.id || `slide-${Date.now()}`,
@@ -10027,7 +10088,7 @@ async function startServer() {
       createdAt: new Date().toISOString(),
     };
     heroSlides.push(newSlide);
-    persistentStorage.saveHeroSlidesToDisk(heroSlides);
+    await persistentStorage.saveHeroSlides(heroSlides);
     broadcastRealtimeEvent('WEBSITE', 'CREATE', newSlide, { description: `Added hero slide ${newSlide.title}` });
     res.status(201).json(newSlide);
   });
@@ -10053,7 +10114,7 @@ async function startServer() {
         ...req.body,
         updatedAt: new Date().toISOString(),
       };
-      persistentStorage.saveHeroSlidesToDisk(heroSlides);
+      await persistentStorage.saveHeroSlides(heroSlides);
       broadcastRealtimeEvent('WEBSITE', 'UPDATE', heroSlides[idx], { description: `Updated hero slide ${heroSlides[idx].title}` });
       return res.json(heroSlides[idx]);
     }
@@ -10077,13 +10138,21 @@ async function startServer() {
 
     await persistentStorage.deleteHeroSlide(id);
     heroSlides = heroSlides.filter((s) => s.id !== id);
-    persistentStorage.saveHeroSlidesToDisk(heroSlides);
+    await persistentStorage.saveHeroSlides(heroSlides);
     broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'hero-slide' }, { description: `Deleted hero slide ${slide.title}` });
     res.json({ success: true, message: 'Hero slide removed successfully' });
   });
 
   // --- Public Website Leadership Profiles ---
-  const handleGetLeadership = (req: Request, res: Response) => {
+  const handleGetLeadership = async (req: Request, res: Response) => {
+    try {
+      const dbLead = await persistentStorage.loadLeadership();
+      if (Array.isArray(dbLead)) {
+        leadership = dbLead;
+      }
+    } catch (e: any) {
+      console.warn('[Leadership] Error loading from MongoDB Atlas, using cache:', e?.message);
+    }
     const showAll = req.query.all === 'true' || req.query.all === '1';
     if (showAll) {
       return res.json([...leadership].sort((a, b) => (Number(a.displayOrder) || 0) - (Number(b.displayOrder) || 0)));
@@ -10094,7 +10163,13 @@ async function startServer() {
     res.json(active);
   };
 
-  const handleGetLeadershipById = (req: Request, res: Response) => {
+  const handleGetLeadershipById = async (req: Request, res: Response) => {
+    try {
+      const dbLead = await persistentStorage.loadLeadership();
+      if (Array.isArray(dbLead)) {
+        leadership = dbLead;
+      }
+    } catch {}
     const { id } = req.params;
     const member = leadership.find((l) => l.id === id);
     if (!member) {
@@ -10109,7 +10184,7 @@ async function startServer() {
   app.get('/api/public/leadership/:id', handleGetLeadershipById);
   app.get('/api/public-website/leadership/:id', handleGetLeadershipById);
 
-  app.post(['/api/public/leadership', '/api/public-website/leadership'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
+  app.post(['/api/public/leadership', '/api/public-website/leadership'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const newProfile = {
       ...req.body,
       id: req.body.id || `lead-${Date.now()}`,
@@ -10120,7 +10195,7 @@ async function startServer() {
       createdAt: new Date().toISOString(),
     };
     leadership.push(newProfile);
-    persistentStorage.saveLeadershipToDisk(leadership);
+    await persistentStorage.saveLeadership(leadership);
     broadcastRealtimeEvent('WEBSITE', 'CREATE', newProfile, { description: `Added leadership profile for ${newProfile.name}` });
     res.status(201).json(newProfile);
   });
@@ -10142,7 +10217,7 @@ async function startServer() {
         ...req.body,
         updatedAt: new Date().toISOString(),
       };
-      persistentStorage.saveLeadershipToDisk(leadership);
+      await persistentStorage.saveLeadership(leadership);
       broadcastRealtimeEvent('WEBSITE', 'UPDATE', leadership[idx], { description: `Updated leadership profile for ${leadership[idx].name}` });
       return res.json(leadership[idx]);
     }
@@ -10163,13 +10238,21 @@ async function startServer() {
 
     await persistentStorage.deleteLeadership(id);
     leadership = leadership.filter((l) => l.id !== id);
-    persistentStorage.saveLeadershipToDisk(leadership);
+    await persistentStorage.saveLeadership(leadership);
     broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'leadership' }, { description: `Deleted leadership profile for ${profile.name}` });
     res.json({ success: true, message: 'Leadership profile removed successfully' });
   });
 
   // --- Public Website Events ---
-  app.get('/api/public/events', (req: Request, res: Response) => {
+  app.get('/api/public/events', async (req: Request, res: Response) => {
+    try {
+      const dbEvents = await persistentStorage.loadEvents();
+      if (Array.isArray(dbEvents)) {
+        websiteEvents = dbEvents;
+      }
+    } catch (e: any) {
+      console.warn('[Events] Error loading from MongoDB Atlas, using cache:', e?.message);
+    }
     const showAll = req.query.all === 'true' || req.query.all === '1';
     if (showAll) {
       return res.json(websiteEvents.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)));
@@ -10180,7 +10263,7 @@ async function startServer() {
     res.json(active);
   });
 
-  app.post('/api/public/events', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
+  app.post('/api/public/events', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const newEvent = {
       ...req.body,
       id: req.body.id || `evt-${Date.now()}`,
@@ -10189,7 +10272,7 @@ async function startServer() {
       createdAt: new Date().toISOString(),
     };
     websiteEvents.push(newEvent);
-    persistentStorage.saveEventsToDisk(websiteEvents);
+    await persistentStorage.saveEvents(websiteEvents);
     broadcastRealtimeEvent('WEBSITE', 'CREATE', newEvent, { description: `Added event ${newEvent.title}` });
     res.status(201).json(newEvent);
   });
@@ -10209,7 +10292,7 @@ async function startServer() {
         ...req.body,
         updatedAt: new Date().toISOString(),
       };
-      persistentStorage.saveEventsToDisk(websiteEvents);
+      await persistentStorage.saveEvents(websiteEvents);
       broadcastRealtimeEvent('WEBSITE', 'UPDATE', websiteEvents[idx], { description: `Updated event ${websiteEvents[idx].title}` });
       return res.json(websiteEvents[idx]);
     }
@@ -10230,13 +10313,32 @@ async function startServer() {
 
     await persistentStorage.deleteEvent(id);
     websiteEvents = websiteEvents.filter((e) => e.id !== id);
-    persistentStorage.saveEventsToDisk(websiteEvents);
+    await persistentStorage.saveEvents(websiteEvents);
     broadcastRealtimeEvent('WEBSITE', 'DELETE', { id, subType: 'event' }, { description: `Deleted event ${evt.title}` });
     res.json({ success: true, message: 'Event removed successfully' });
   });
 
   // --- Public Website Unified Data ---
-  app.get('/api/public/website', (req: Request, res: Response) => {
+  app.get('/api/public/website', async (req: Request, res: Response) => {
+    try {
+      const [s, l, e, f, g, c] = await Promise.allSettled([
+        persistentStorage.loadHeroSlides(),
+        persistentStorage.loadLeadership(),
+        persistentStorage.loadEvents(),
+        persistentStorage.loadFacilities(),
+        persistentStorage.loadGallery(),
+        persistentStorage.loadWebsiteContent(),
+      ]);
+      if (s.status === 'fulfilled' && Array.isArray(s.value)) heroSlides = s.value;
+      if (l.status === 'fulfilled' && Array.isArray(l.value)) leadership = l.value;
+      if (e.status === 'fulfilled' && Array.isArray(e.value)) websiteEvents = e.value;
+      if (f.status === 'fulfilled' && Array.isArray(f.value)) facilities = f.value;
+      if (g.status === 'fulfilled' && Array.isArray(g.value)) gallery = g.value;
+      if (c.status === 'fulfilled' && c.value) websiteContent = c.value;
+    } catch (err: any) {
+      console.warn('[Website Unified] Error loading from MongoDB Atlas:', err?.message);
+    }
+
     res.json({
       success: true,
       settings: schoolSettings,
@@ -10251,24 +10353,32 @@ async function startServer() {
   });
 
   // --- Public Website Content Blocks ---
-  app.get('/api/public/content', (req: Request, res: Response) => {
+  app.get('/api/public/content', async (req: Request, res: Response) => {
+    try {
+      const dbContent = await persistentStorage.loadWebsiteContent();
+      if (dbContent) {
+        websiteContent = dbContent;
+      }
+    } catch (e: any) {
+      console.warn('[Content] Error loading from MongoDB Atlas, using cache:', e?.message);
+    }
     res.json(websiteContent || {});
   });
 
-  app.put('/api/public/content', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
+  app.put('/api/public/content', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     websiteContent = {
       ...(websiteContent || {}),
       ...req.body,
       updatedAt: new Date().toISOString(),
     };
-    persistentStorage.saveWebsiteContentToDisk(websiteContent);
+    await persistentStorage.saveWebsiteContent(websiteContent);
     broadcastRealtimeEvent('WEBSITE', 'UPDATE', websiteContent, { description: 'Updated website content blocks' });
     res.json(websiteContent);
   });
 
   // --- Centralized Public Website Media Library ---
-  app.get('/api/public/media-library', (req: Request, res: Response) => {
-    const allMetadata = persistentStorage.getAllFileMetadata();
+  app.get('/api/public/media-library', async (req: Request, res: Response) => {
+    const allMetadata = await persistentStorage.loadAllFileMetadata();
 
     // Map files into categorized media items with usages
     const mediaItems = (allMetadata || []).map((meta) => {

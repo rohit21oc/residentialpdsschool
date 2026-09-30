@@ -104,10 +104,10 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
         fetchedContent,
         fetchedMedia,
       ] = await Promise.all([
-        api.getHeroSlides().catch(() => []),
+        api.getHeroSlides(true).catch(() => []),
         api.getGallery().catch(() => []),
-        api.getLeadership().catch(() => []),
-        api.getWebsiteEvents().catch(() => []),
+        api.getLeadership(true).catch(() => []),
+        api.getWebsiteEvents(true).catch(() => []),
         Promise.resolve(api.getNotices()).catch(() => []),
         api.getAdmissionEnquiries().catch(() => []),
         api.getFacilities().catch(() => []),
@@ -156,6 +156,7 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
   const isAuthorized =
     userRole === 'SUPER_ADMIN' ||
     userRole === 'PRINCIPAL' ||
+    userRole === 'VICE_PRINCIPAL' ||
     userRole === 'SCHOOL_ADMIN' ||
     userRole === 'ADMIN';
 
