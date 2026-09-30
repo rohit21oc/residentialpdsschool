@@ -564,6 +564,7 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
             totalStorageBytes={totalStorageBytes}
             onRefresh={loadAllContent}
             onDeleteItem={handleDeleteMedia}
+            isLoading={isLoading || isRefreshing}
           />
         )}
       </div>

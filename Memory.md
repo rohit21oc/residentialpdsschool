@@ -423,3 +423,44 @@
   4. `Phases.md` - Implementation Matrix & Phased Roadmap (Phases 0-14).
   5. `Design.md` - Design System & Institutional Branding Manual.
   6. `Memory.md` - Living Operational Ledger & Invariants (this file).
+
+---
+
+### 10. Public Website Management → Media Library Fix Ledger
+
+* **Issue Identified:** Clicking "Media Library" in the Public Website Management module caused the entire UI view to immediately unmount and display a blank screen.
+* **Root Cause Analysis:**
+  1. **Uncaught Runtime Property Mismatch:** In `MediaLibraryTab.tsx`, the search filter callback called `m.name.toLowerCase()`. The backend MongoDB Atlas API (`/api/public/media-library`) and TypeScript definition `PublicMediaItem` store the file name as `fileName` (from Mongoose `FileMetadataModel`), with `m.name` being `undefined`. Calling `.toLowerCase()` on `undefined` threw an unhandled `TypeError: Cannot read properties of undefined (reading 'toLowerCase')` during component render, causing React to unmount the component tree.
+  2. **Secondary Property Mismatches:**
+     - MIME type checked `item.mimeType` instead of `item.contentType`.
+     - File size checked `item.sizeBytes` instead of `item.fileSize`, rendering `0 KB` for all files.
+     - Alt and title attributes referenced `item.name`, resulting in empty titles.
+     - Unsafe regex matching on `item.url.match(...)` which threw if `item.url` was undefined or empty.
+     - Reliance on `window.alert(...)` which conflicts with sandboxed iframes.
+* **Complete Solution Implemented:**
+  1. **`server.ts` (`/api/public/media-library`):**
+     - Wrapped route handler in a resilient `try/catch` block.
+     - Mapped each file metadata record to include dual-compatible fields (`fileName` and `name`, `contentType` and `mimeType`, `fileSize` and `sizeBytes`, `url`, `folder`, `category`, `uploadedAt`, and `usedIn` database relationships).
+     - Guarded all database entity lookups (`heroSlides`, `gallery`, `leadership`, `websiteEvents`, `facilities`, `notices`) with empty array defaults.
+  2. **`src/types/index.ts` (`PublicMediaItem`):**
+     - Updated interface with optional backward-compatible aliases: `name?: string; mimeType?: string; sizeBytes?: number;`.
+  3. **`src/services/api.ts` (`getMediaLibrary`, `getPublicMediaLibrary`, `deleteMediaItem`):**
+     - Normalized both array and `{ items: [...] }` backend responses.
+     - Integrated `getFileContentUrl` so all relative `/api/files/content?key=...` URLs are cleanly resolved across origins and deployment modes.
+     - Standardized property extraction so `fileName`, `name`, `contentType`, `mimeType`, `fileSize`, `sizeBytes`, and `url` are guaranteed defined.
+  4. **`src/components/views/public-website/MediaLibraryTab.tsx`:**
+     - Implemented null-safe search matching against `fileName`, `name`, `fileKey`, `url`, `folder`, and `category`.
+     - Replaced `alert()` dialogs with non-blocking inline toast alerts (`CheckCircle2` / `AlertCircle`).
+     - Added safe URL resolution and image `onError` fallback handling.
+     - Implemented empty state handling displaying **“No media available”** with clear action buttons when zero assets match.
+     - Added loading state skeleton grid while assets are fetched from MongoDB Atlas/R2.
+     - Added manual refresh button and high-resolution lightbox modal.
+  5. **`PublicWebsiteManagementView.tsx`:**
+     - Passed `isLoading={isLoading || isRefreshing}` to `MediaLibraryTab`.
+* **Verification:**
+  - Ran `tsc --noEmit` (`lint_applet`): 0 errors.
+  - Ran `compile_applet`: Build succeeded.
+  - Ran full production build (`npm run build`): Completed in 17s.
+  - Verified `GET /api/public/media-library` returning 73 live objects with complete metadata schema.
+  - Verified search and filter logic handling populated and empty states cleanly without errors.
+

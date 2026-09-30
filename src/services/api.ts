@@ -99,7 +99,7 @@ import {
   PublicMediaItem,
   Holiday,
 } from '../types';
-import { getApiUrl, getAuthHeaders, getAuthToken } from './apiConfig';
+import { getApiUrl, getAuthHeaders, getAuthToken, getFileContentUrl } from './apiConfig';
 
 class SchoolApiService {
   private cache: {
@@ -7506,7 +7506,38 @@ class SchoolApiService {
       const res = await fetch(getApiUrl('/api/public/media-library'));
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data)) return data;
+        const rawItems = Array.isArray(data)
+          ? data
+          : data && Array.isArray(data.items)
+          ? data.items
+          : [];
+
+        return rawItems.map((item: any): PublicMediaItem => {
+          const resolvedFileKey = String(item.fileKey || item.id || '').replace(/^\/+/, '');
+          const resolvedFileName =
+            item.fileName || item.name || item.originalFileName || resolvedFileKey || 'Media File';
+          const resolvedContentType = item.contentType || item.mimeType || 'application/octet-stream';
+          const resolvedFileSize = Number(item.fileSize ?? item.sizeBytes) || 0;
+          const resolvedUrl = item.url
+            ? getFileContentUrl(item.url)
+            : getFileContentUrl(resolvedFileKey);
+
+          return {
+            id: item.id || resolvedFileKey,
+            fileKey: resolvedFileKey,
+            fileName: resolvedFileName,
+            name: resolvedFileName,
+            contentType: resolvedContentType,
+            mimeType: resolvedContentType,
+            fileSize: resolvedFileSize,
+            sizeBytes: resolvedFileSize,
+            url: resolvedUrl,
+            folder: item.folder || 'general',
+            category: item.category || 'OTHER',
+            uploadedAt: item.uploadedAt || new Date().toISOString(),
+            usedIn: Array.isArray(item.usedIn) ? item.usedIn : [],
+          };
+        });
       }
     } catch (err) {
       console.warn('[api] Failed to get media library:', err);
@@ -7517,16 +7548,17 @@ class SchoolApiService {
   async getPublicMediaLibrary(): Promise<{ items: PublicMediaItem[]; totalSizeBytes: number }> {
     const items = await this.getMediaLibrary();
     const safeItems = Array.isArray(items) ? items : [];
-    const totalSizeBytes = safeItems.reduce((acc, curr) => acc + (curr.fileSize || 0), 0);
+    const totalSizeBytes = safeItems.reduce((acc, curr) => acc + (curr.fileSize || curr.sizeBytes || 0), 0);
     return { items: safeItems, totalSizeBytes };
   }
 
   async deleteMediaItem(fileKey: string): Promise<boolean> {
     try {
+      const cleanKey = String(fileKey || '').replace(/^\/+/, '');
       const res = await fetch(getApiUrl('/api/files'), {
         method: 'DELETE',
         headers: getAuthHeaders(),
-        body: JSON.stringify({ fileKey }),
+        body: JSON.stringify({ fileKey: cleanKey }),
       });
       return res.ok;
     } catch {

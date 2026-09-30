@@ -10378,71 +10378,83 @@ async function startServer() {
 
   // --- Centralized Public Website Media Library ---
   app.get('/api/public/media-library', async (req: Request, res: Response) => {
-    const allMetadata = await persistentStorage.loadAllFileMetadata();
+    try {
+      const allMetadata = await persistentStorage.loadAllFileMetadata();
 
-    // Map files into categorized media items with usages
-    const mediaItems = (allMetadata || []).map((meta) => {
-      let category: 'HERO' | 'GALLERY' | 'LEADERSHIP' | 'EVENTS' | 'FACILITIES' | 'NOTICES' | 'OTHER' = 'OTHER';
-      const folder = (meta.folder || '').toLowerCase();
-      const fileKey = (meta.fileKey || '').toLowerCase();
+      // Map files into categorized media items with usages
+      const mediaItems = (allMetadata || []).map((meta) => {
+        let category: 'HERO' | 'GALLERY' | 'LEADERSHIP' | 'EVENTS' | 'FACILITIES' | 'NOTICES' | 'OTHER' = 'OTHER';
+        const folder = (meta.folder || '').toLowerCase();
+        const fileKey = (meta.fileKey || '').toLowerCase();
 
-      if (folder.includes('hero') || fileKey.includes('hero')) category = 'HERO';
-      else if (folder.includes('gallery') || fileKey.includes('gallery')) category = 'GALLERY';
-      else if (folder.includes('leadership') || fileKey.includes('leadership')) category = 'LEADERSHIP';
-      else if (folder.includes('event') || fileKey.includes('event')) category = 'EVENTS';
-      else if (folder.includes('facilit') || fileKey.includes('facilit')) category = 'FACILITIES';
-      else if (folder.includes('notice') || fileKey.includes('notice')) category = 'NOTICES';
+        if (folder.includes('hero') || fileKey.includes('hero')) category = 'HERO';
+        else if (folder.includes('gallery') || fileKey.includes('gallery')) category = 'GALLERY';
+        else if (folder.includes('leadership') || fileKey.includes('leadership')) category = 'LEADERSHIP';
+        else if (folder.includes('event') || fileKey.includes('event')) category = 'EVENTS';
+        else if (folder.includes('facilit') || fileKey.includes('facilit')) category = 'FACILITIES';
+        else if (folder.includes('notice') || fileKey.includes('notice')) category = 'NOTICES';
 
-      // Find usages in database
-      const usages: string[] = [];
-      const cleanKey = (meta.fileKey || '').replace(/^\/+/, '');
+        // Find usages in database
+        const usages: string[] = [];
+        const cleanKey = (meta.fileKey || '').replace(/^\/+/, '');
 
-      heroSlides.forEach((s) => {
-        if (s.desktopImageFileKey === cleanKey || s.imageUrl?.includes(cleanKey) || s.desktopImage?.includes(cleanKey)) {
-          usages.push(`Hero Slide: "${s.title}"`);
-        }
-      });
-      gallery.forEach((g) => {
-        if (g.image === cleanKey || g.imageUrl?.includes(cleanKey)) {
-          usages.push(`Gallery: "${g.title}"`);
-        }
-      });
-      leadership.forEach((l) => {
-        if (l.photoFileKey === cleanKey || l.photo?.includes(cleanKey)) {
-          usages.push(`Leadership: "${l.name} (${l.designation})"`);
-        }
-      });
-      websiteEvents.forEach((e) => {
-        if (e.imageFileKey === cleanKey || e.imageUrl?.includes(cleanKey)) {
-          usages.push(`Event: "${e.title}"`);
-        }
-      });
-      facilities.forEach((f) => {
-        if (f.image === cleanKey || f.imageUrl?.includes(cleanKey)) {
-          usages.push(`Facility: "${f.title}"`);
-        }
-      });
-      notices.forEach((n) => {
-        if (n.attachmentFileKey === cleanKey || n.attachmentUrl?.includes(cleanKey)) {
-          usages.push(`Notice: "${n.title}"`);
-        }
+        (heroSlides || []).forEach((s) => {
+          if (s.desktopImageFileKey === cleanKey || s.imageUrl?.includes(cleanKey) || s.desktopImage?.includes(cleanKey)) {
+            usages.push(`Hero Slide: "${s.title || 'Untitled'}"`);
+          }
+        });
+        (gallery || []).forEach((g) => {
+          if (g.image === cleanKey || g.imageUrl?.includes(cleanKey)) {
+            usages.push(`Gallery: "${g.title || 'Untitled'}"`);
+          }
+        });
+        (leadership || []).forEach((l) => {
+          if (l.photoFileKey === cleanKey || l.photo?.includes(cleanKey)) {
+            usages.push(`Leadership: "${l.name} (${l.designation || 'Staff'})"`);
+          }
+        });
+        (websiteEvents || []).forEach((e) => {
+          if (e.imageFileKey === cleanKey || e.imageUrl?.includes(cleanKey)) {
+            usages.push(`Event: "${e.title || 'Untitled'}"`);
+          }
+        });
+        (facilities || []).forEach((f) => {
+          if (f.image === cleanKey || f.imageUrl?.includes(cleanKey)) {
+            usages.push(`Facility: "${f.title || 'Untitled'}"`);
+          }
+        });
+        (notices || []).forEach((n) => {
+          if (n.attachmentFileKey === cleanKey || n.attachmentUrl?.includes(cleanKey)) {
+            usages.push(`Notice: "${n.title || 'Untitled'}"`);
+          }
+        });
+
+        const resolvedName = meta.originalFileName || meta.fileKey;
+        const resolvedType = meta.contentType || 'application/octet-stream';
+        const resolvedSize = Number(meta.fileSize) || 0;
+
+        return {
+          id: meta.fileKey,
+          fileKey: meta.fileKey,
+          fileName: resolvedName,
+          name: resolvedName,
+          contentType: resolvedType,
+          mimeType: resolvedType,
+          fileSize: resolvedSize,
+          sizeBytes: resolvedSize,
+          url: `/api/files/content?key=${encodeURIComponent(meta.fileKey)}`,
+          folder: meta.folder || 'general',
+          category,
+          uploadedAt: meta.uploadedAt || new Date().toISOString(),
+          usedIn: usages,
+        };
       });
 
-      return {
-        id: meta.fileKey,
-        fileKey: meta.fileKey,
-        fileName: meta.originalFileName || meta.fileKey,
-        contentType: meta.contentType || 'application/octet-stream',
-        fileSize: meta.fileSize || 0,
-        url: `/api/files/content?key=${encodeURIComponent(meta.fileKey)}`,
-        folder: meta.folder || 'general',
-        category,
-        uploadedAt: meta.uploadedAt || new Date().toISOString(),
-        usedIn: usages,
-      };
-    });
-
-    res.json(mediaItems);
+      res.json(mediaItems);
+    } catch (err: any) {
+      console.error('[MediaLibrary] Error loading media items:', err);
+      res.status(200).json([]);
+    }
   });
 
   // ==========================================

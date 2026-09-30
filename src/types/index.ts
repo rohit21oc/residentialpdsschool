@@ -1281,8 +1281,11 @@ export interface PublicMediaItem {
   id: string;
   fileKey: string;
   fileName: string;
+  name?: string;
   contentType: string;
+  mimeType?: string;
   fileSize: number;
+  sizeBytes?: number;
   url: string;
   folder: string;
   category: 'HERO' | 'GALLERY' | 'LEADERSHIP' | 'EVENTS' | 'FACILITIES' | 'NOTICES' | 'OTHER';
