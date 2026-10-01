@@ -111,7 +111,7 @@ function drawReceiptSlip(
   const isSchoolCopy = copyTitle === 'SCHOOL COPY';
   const paidAmount = Number(payment.amount) || 0;
   const discountAmount = Number(payment.discount || ledger?.discount || 0);
-  const fineAmount = Number(ledger?.fine || 0);
+  const fineAmount = Number(payment.fine || ledger?.fine || 0);
 
   const rawBreakdownItems =
     ledger?.breakdown && ledger.breakdown.length > 0
@@ -138,9 +138,13 @@ function drawReceiptSlip(
         ];
 
   const totalBillAmount = ledger ? Number(ledger.total ?? ledger.amount ?? 0) : paidAmount;
-  const balanceDue = ledger
-    ? Number(ledger.pendingAmount ?? Math.max(0, totalBillAmount - (ledger.paidAmount || paidAmount)))
-    : 0;
+  const balanceDue = (payment as any).balanceDue !== undefined
+    ? Number((payment as any).balanceDue)
+    : (ledger
+      ? Number(ledger.pendingAmount ?? Math.max(0, totalBillAmount - (ledger.paidAmount || paidAmount)))
+      : 0);
+
+  const invoiceNumStr = ledger?.invoiceNumber || (payment as any).invoiceNumber || 'INV-AUTO';
 
   // Actual dynamic Period / Fee Month from MongoDB ledger / payment
   const periodLabel =
@@ -297,15 +301,16 @@ function drawReceiptSlip(
   const r1LabelY = metaY + 3.8;
   const r1ValueY = metaY + 7.5;
 
-  // Col 1: Receipt Number
+  // Col 1: Receipt Number & Invoice Number
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6);
+  doc.setFontSize(5.5);
   doc.setTextColor(100, 116, 139);
-  doc.text('Receipt Number', col1X, r1LabelY);
+  doc.text(`Receipt / Inv No.`, col1X, r1LabelY);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7.0);
   doc.setTextColor(15, 23, 42);
-  doc.text(payment.receiptNumber || 'REC-N/A', col1X, r1ValueY);
+  const rcptInvStr = `${payment.receiptNumber || 'REC-N/A'}${invoiceNumStr ? ` (${invoiceNumStr})` : ''}`;
+  doc.text(rcptInvStr.length > 24 ? rcptInvStr.substring(0, 22) + '..' : rcptInvStr, col1X, r1ValueY);
 
   // Col 2: Date of Deposit
   doc.setFont('helvetica', 'normal');
@@ -501,17 +506,24 @@ function drawReceiptSlip(
   const wordsStr = numberToIndianWords(paidAmount);
   doc.text(wordsStr.length > 70 ? wordsStr.substring(0, 68) + '...' : wordsStr, leftX + 4, wordsY + 6.3);
 
+  const dueX = rightX - 44;
+  doc.setDrawColor(203, 213, 225);
+  doc.line(dueX, wordsY + 1, dueX, wordsY + wordsBoxHeight - 1);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(5.8);
+
   if (balanceDue > 0) {
-    const dueX = rightX - 42;
-    doc.setDrawColor(203, 213, 225);
-    doc.line(dueX, wordsY + 1, dueX, wordsY + wordsBoxHeight - 1);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(5.8);
     doc.setTextColor(180, 83, 9); // amber-700
-    doc.text('Outstanding Dues:', dueX + 2, wordsY + 3.2);
-    doc.setFontSize(7.5);
+    doc.text('Outstanding Balance:', dueX + 2, wordsY + 3.2);
+    doc.setFontSize(7.2);
     doc.setTextColor(146, 64, 14); // amber-800
     doc.text(`Rs. ${balanceDue.toLocaleString('en-IN')}`, rightX - 4, wordsY + 6.3, { align: 'right' });
+  } else {
+    doc.setTextColor(22, 101, 52); // emerald-700
+    doc.text('Outstanding Balance:', dueX + 2, wordsY + 3.2);
+    doc.setFontSize(6.8);
+    doc.setTextColor(22, 101, 52);
+    doc.text('Rs. 0 (Fully Settled)', rightX - 4, wordsY + 6.3, { align: 'right' });
   }
 
   // 9. Signatures & Bottom Disclaimer

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   ArrowLeft,
   Search,
@@ -18,16 +18,20 @@ import {
   Eye,
   DollarSign,
   ChevronRight,
+  ChevronLeft,
   ShieldCheck,
   RefreshCw,
   Sparkles,
   AlertCircle,
+  Receipt,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { Student, FeeLedgerEntry, FeePayment, SchoolSettings } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { formatDateDisplay } from '../../utils/feeDateHelper';
+import { exportReceiptToPdf } from '../../utils/receiptPdfExporter';
 import { InvoiceDetailModal } from '../modals/InvoiceDetailModal';
 import { AddBillModal } from '../modals/AddBillModal';
 import { CollectPaymentModal } from '../modals/CollectPaymentModal';
@@ -47,76 +51,191 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
   onSelectStudent,
   settings,
 }) => {
-  const students = api.getStudents();
-  const student = students.find((s) => s.id === studentId);
+  // 1. Dynamic Student Profile from Backend / MongoDB
+  const [student, setStudent] = useState<Student | null>(() => {
+    return api.getStudents().find((s) => s.id === studentId) || null;
+  });
+  const [isLoadingStudent, setIsLoadingStudent] = useState<boolean>(!student);
 
-  const [ledgers, setLedgers] = useState<FeeLedgerEntry[]>(() =>
+  // Dynamic photo resolution from student/storage API
+  const studentPhotoCandidate =
+    student?.photo ||
+    student?.photoFileKey ||
+    (student as any)?.avatar ||
+    (student as any)?.profilePhoto;
+  const studentPhotoUrl = studentPhotoCandidate
+    ? fileUploadService.getFileUrl(studentPhotoCandidate)
+    : '';
+  const [photoError, setPhotoError] = useState<boolean>(false);
+
+  useEffect(() => {
+    setPhotoError(false);
+  }, [studentId, studentPhotoUrl]);
+
+  // Load student data dynamically from existing student backend API
+  useEffect(() => {
+    let isMounted = true;
+    const loadDynamicStudent = async () => {
+      try {
+        const fullStudent = await api.fetchStudentDirect(studentId);
+        if (isMounted && fullStudent) {
+          setStudent(fullStudent);
+        }
+      } catch (err) {
+        console.warn('Could not load dynamic student:', err);
+      } finally {
+        if (isMounted) setIsLoadingStudent(false);
+      }
+    };
+    loadDynamicStudent();
+    return () => {
+      isMounted = false;
+    };
+  }, [studentId]);
+
+  // Overall ledgers & payments for financial summary calculations & modals
+  const [allLedgers, setAllLedgers] = useState<FeeLedgerEntry[]>(() =>
     api.getFeeLedgersSync(studentId)
   );
-  const [payments, setPayments] = useState<FeePayment[]>(() =>
+  const [allPayments, setAllPayments] = useState<FeePayment[]>(() =>
     api.getFeePayments().filter((p) => p.studentId === studentId)
   );
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isLoadingSummary, setIsLoadingSummary] = useState<boolean>(false);
   const [notification, setNotification] = useState<string | null>(null);
 
-  // Modals
+  // Active Tab: Under Outstanding Balance, separated into 2 independent pages/tabs
+  const [activeTab, setActiveTab] = useState<'LEDGER' | 'PAYMENTS'>('LEDGER');
+
+  // Tab 1: Student Fee Ledger & Invoices (Server-Side Paginated)
+  const [ledgerRows, setLedgerRows] = useState<FeeLedgerEntry[]>([]);
+  const [ledgerPagination, setLedgerPagination] = useState<{
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  }>({ page: 1, limit: 10, total: 0, totalPages: 1 });
+  const [invoiceFilter, setInvoiceFilter] = useState<'ALL' | 'PENDING' | 'OVERDUE' | 'PAID'>('ALL');
+  const [ledgerSearch, setLedgerSearch] = useState<string>('');
+  const [isLedgerLoading, setIsLedgerLoading] = useState<boolean>(false);
+
+  // Tab 2: Payment & Receipt History (Server-Side Paginated)
+  const [paymentRows, setPaymentRows] = useState<FeePayment[]>([]);
+  const [paymentPagination, setPaymentPagination] = useState<{
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  }>({ page: 1, limit: 10, total: 0, totalPages: 1 });
+  const [paymentSearch, setPaymentSearch] = useState<string>('');
+  const [isPaymentLoading, setIsPaymentLoading] = useState<boolean>(false);
+  const [downloadingReceiptId, setDownloadingReceiptId] = useState<string | null>(null);
+
+  // Modals state
   const [isCollectModalOpen, setIsCollectModalOpen] = useState<boolean>(false);
-  const [selectedLedgerForPayment, setSelectedLedgerForPayment] = useState<FeeLedgerEntry | null>(
-    null
-  );
+  const [selectedLedgerForPayment, setSelectedLedgerForPayment] = useState<FeeLedgerEntry | null>(null);
   const [isAddBillModalOpen, setIsAddBillModalOpen] = useState<boolean>(false);
   const [isGenerateInvoiceModalOpen, setIsGenerateInvoiceModalOpen] = useState<boolean>(false);
   const [selectedLedgerForInvoiceModal, setSelectedLedgerForInvoiceModal] =
     useState<FeeLedgerEntry | null>(null);
   const [receiptToPrint, setReceiptToPrint] = useState<FeePayment | null>(null);
 
-  // Filter for Invoices table
-  const [invoiceFilter, setInvoiceFilter] = useState<'ALL' | 'PENDING' | 'PAID' | 'OVERDUE'>('ALL');
-
   // Quick switcher search input
   const [switcherQuery, setSwitcherQuery] = useState<string>('');
   const [isSwitcherOpen, setIsSwitcherOpen] = useState<boolean>(false);
+  const students = api.getStudents();
 
-  const studentTransportFee = useMemo(() => {
-    if (!student?.transportRequired) return 0;
-    if (student.transportMonthlyFee) return Number(student.transportMonthlyFee);
-    const slabs = api.getTransportSlabsSync();
-    const slab = slabs.find((s) => s.id === student.transportSlabId || s.id === student.transportRouteId);
-    return slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
-  }, [student]);
+  // Load Tab 1: Student Fee Ledger & Invoices
+  const fetchLedgersPaginated = useCallback(
+    async (page = ledgerPagination.page, filter = invoiceFilter, search = ledgerSearch) => {
+      setIsLedgerLoading(true);
+      try {
+        const res = await api.getStudentFeeLedgersPaginated(studentId, {
+          page,
+          limit: ledgerPagination.limit,
+          status: filter,
+          search: search.trim() || undefined,
+        });
+        if (res && res.data) {
+          setLedgerRows(res.data);
+          setLedgerPagination(res.pagination);
+        }
+      } catch (err) {
+        console.warn('Failed to fetch paginated fee ledgers:', err);
+      } finally {
+        setIsLedgerLoading(false);
+      }
+    },
+    [studentId, ledgerPagination.limit, ledgerPagination.page, invoiceFilter, ledgerSearch]
+  );
 
-  const studentHostelFee = useMemo(() => {
-    if (!student?.hostelRequired) return 0;
-    const cfg = api.getEffectiveFeeConfig(student.classId, student.section, student.academicSession, student.category);
-    const hostelAmt = Number(student.hostelMonthlyFee ?? cfg?.hostelFee ?? 0);
-    const messAmt = Number(student.messMonthlyFee ?? cfg?.messFee ?? 0);
-    return hostelAmt + messAmt;
-  }, [student]);
+  // Load Tab 2: Payment & Receipt History
+  const fetchPaymentsPaginated = useCallback(
+    async (page = paymentPagination.page, search = paymentSearch) => {
+      setIsPaymentLoading(true);
+      try {
+        const res = await api.fetchFeePaymentsPaginated({
+          studentId,
+          page,
+          limit: paymentPagination.limit,
+          search: search.trim() || undefined,
+        });
+        if (res && res.data) {
+          setPaymentRows(res.data);
+          setPaymentPagination(res.pagination);
+        }
+      } catch (err) {
+        console.warn('Failed to fetch paginated fee payments:', err);
+      } finally {
+        setIsPaymentLoading(false);
+      }
+    },
+    [studentId, paymentPagination.limit, paymentPagination.page, paymentSearch]
+  );
 
-  const refreshData = async () => {
+  // Comprehensive data refresh
+  const refreshData = useCallback(async () => {
     try {
-      setIsLoading(true);
+      setIsLoadingSummary(true);
       await api.getFeeLedgers();
-      const updated = api.getFeeLedgersSync(studentId);
-      setLedgers(updated);
-      setPayments(api.getFeePayments().filter((p) => p.studentId === studentId));
+      const updatedAllLedgers = api.getFeeLedgersSync(studentId);
+      setAllLedgers(updatedAllLedgers);
+
+      const updatedPayments = await api.fetchFeePayments({ studentId });
+      setAllPayments(updatedPayments || []);
+
+      // Refresh both tabs with fresh server data
+      await Promise.all([
+        fetchLedgersPaginated(ledgerPagination.page, invoiceFilter, ledgerSearch),
+        fetchPaymentsPaginated(paymentPagination.page, paymentSearch),
+      ]);
     } catch (e) {
       console.warn('Error refreshing student fee profile:', e);
     } finally {
-      setIsLoading(false);
+      setIsLoadingSummary(false);
     }
-  };
+  }, [studentId, fetchLedgersPaginated, fetchPaymentsPaginated, ledgerPagination.page, invoiceFilter, ledgerSearch, paymentPagination.page, paymentSearch]);
 
+  // Initial load
   useEffect(() => {
     refreshData();
   }, [studentId]);
 
-  // Real-time listener for live sync
+  // Re-fetch ledger tab when filter or search changes
+  useEffect(() => {
+    fetchLedgersPaginated(1, invoiceFilter, ledgerSearch);
+  }, [invoiceFilter, ledgerSearch]);
+
+  // Re-fetch payments tab when search changes
+  useEffect(() => {
+    fetchPaymentsPaginated(1, paymentSearch);
+  }, [paymentSearch]);
+
+  // Real-time listener for live fee and payment sync
   useRealtimeListener(['FEE_LEDGER', 'FEE_PAYMENT', 'STUDENT'], () => {
     refreshData();
   });
 
-  // Calculate Financial Summaries dynamically from real MongoDB data
+  // Calculate Financial Summaries dynamically from real MongoDB allLedgers
   const financialSummary = useMemo(() => {
     let totalFee = 0;
     let totalPaid = 0;
@@ -130,7 +249,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
       year: 'numeric',
     });
 
-    ledgers.forEach((l) => {
+    allLedgers.forEach((l) => {
       const billTotal = Number(l.total ?? l.amount ?? 0);
       const billPaid = Number(l.paidAmount ?? 0);
       const billPending = Number(
@@ -162,27 +281,24 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
       overdue,
       currentMonthDue,
     };
-  }, [ledgers]);
+  }, [allLedgers]);
 
-  // Filtered Ledgers
-  const filteredLedgers = useMemo(() => {
-    const todayStr = new Date().toISOString().substring(0, 10);
-    const seen = new Set<string>();
-    return ledgers.filter((l) => {
-      if (!l || !l.id) return false;
-      if (seen.has(l.id)) return false;
-      seen.add(l.id);
-      const pending = Number(
-        l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))
-      );
-      const isOverdue = pending > 0 && l.dueDate && l.dueDate < todayStr;
+  // Transport & Hostel fee helpers
+  const studentTransportFee = useMemo(() => {
+    if (!student?.transportRequired) return 0;
+    if (student.transportMonthlyFee) return Number(student.transportMonthlyFee);
+    const slabs = api.getTransportSlabsSync();
+    const slab = slabs.find((s) => s.id === student.transportSlabId || s.id === student.transportRouteId);
+    return slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
+  }, [student]);
 
-      if (invoiceFilter === 'PAID') return pending <= 0;
-      if (invoiceFilter === 'PENDING') return pending > 0;
-      if (invoiceFilter === 'OVERDUE') return isOverdue;
-      return true;
-    });
-  }, [ledgers, invoiceFilter]);
+  const studentHostelFee = useMemo(() => {
+    if (!student?.hostelRequired) return 0;
+    const cfg = api.getEffectiveFeeConfig(student.classId, student.section, student.academicSession, student.category);
+    const hostelAmt = Number(student.hostelMonthlyFee ?? cfg?.hostelFee ?? 0);
+    const messAmt = Number(student.messMonthlyFee ?? cfg?.messFee ?? 0);
+    return hostelAmt + messAmt;
+  }, [student]);
 
   // Matching students for quick switcher
   const matchingSwitcherStudents = useMemo(() => {
@@ -199,6 +315,17 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
       .slice(0, 5);
   }, [students, switcherQuery, studentId]);
 
+  // Loading state when initial student is being fetched
+  if (isLoadingStudent && !student) {
+    return (
+      <div className="p-12 text-center bg-white rounded-2xl border border-slate-200 shadow-xs">
+        <RefreshCw className="w-8 h-8 text-emerald-600 animate-spin mx-auto mb-3" />
+        <h3 className="text-sm font-bold text-slate-800">Loading Student Fee Profile...</h3>
+        <p className="text-xs text-slate-500 mt-1">Fetching student records and fee ledger from database.</p>
+      </div>
+    );
+  }
+
   if (!student) {
     return (
       <div className="p-8 text-center bg-white rounded-2xl border border-slate-200">
@@ -209,7 +336,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         </p>
         <button
           onClick={onBack}
-          className="mt-4 px-4 py-2 bg-emerald-700 text-white rounded-lg text-xs font-semibold"
+          className="mt-4 px-4 py-2 bg-emerald-700 text-white rounded-lg text-xs font-semibold cursor-pointer"
         >
           Return to Fee Ledger
         </button>
@@ -228,7 +355,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
     if (!confirmPay) return;
 
     try {
-      setIsLoading(true);
+      setIsLoadingSummary(true);
       const res = await api.payFullStudentDues(student.id, {
         paymentMethod: 'CASH',
         collectedBy: 'Vikram Sethi (Accounts)',
@@ -248,7 +375,30 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
     } catch (e: any) {
       alert(e.message || 'Failed to settle full dues.');
     } finally {
-      setIsLoading(false);
+      setIsLoadingSummary(false);
+    }
+  };
+
+  // Direct PDF Download Handler
+  const handleDownloadPdfDirect = async (payment: FeePayment) => {
+    setDownloadingReceiptId(payment.id);
+    try {
+      const matchingLedger = allLedgers.find(
+        (l) => l.id === payment.ledgerId || l.invoiceNumber === payment.invoiceNumber || l.receiptNumber === payment.receiptNumber
+      ) || null;
+
+      await exportReceiptToPdf({
+        payment,
+        student,
+        ledger: matchingLedger,
+        settings,
+      });
+      setNotification(`Downloaded PDF receipt #${payment.receiptNumber}`);
+      setTimeout(() => setNotification(null), 4000);
+    } catch (err: any) {
+      alert('Failed to generate PDF: ' + (err.message || 'Unknown error'));
+    } finally {
+      setDownloadingReceiptId(null);
     }
   };
 
@@ -263,7 +413,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
           </div>
           <button
             onClick={() => setNotification(null)}
-            className="text-emerald-700 hover:text-emerald-900 text-xs"
+            className="text-emerald-700 hover:text-emerald-900 text-xs cursor-pointer"
           >
             Dismiss
           </button>
@@ -276,7 +426,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
           <button
             id="btn-back-to-search"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Search</span>
@@ -312,7 +462,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                     setSwitcherQuery('');
                     setIsSwitcherOpen(false);
                   }}
-                  className="w-full p-2.5 text-left hover:bg-slate-50 flex items-center justify-between text-xs"
+                  className="w-full p-2.5 text-left hover:bg-slate-50 flex items-center justify-between text-xs cursor-pointer"
                 >
                   <div>
                     <p className="font-bold text-slate-900">{ms.name}</p>
@@ -328,20 +478,18 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         </div>
       </div>
 
-      {/* 2. Student Fee Profile Header Card */}
+      {/* 2. Student Fee Profile Header Card (Actual stored student photo loaded dynamically) */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
-          {/* Student Identity Block */}
+          {/* Student Identity Block with Dynamic Photo */}
           <div className="flex items-start gap-4">
-            {student.photo && fileUploadService.getFileUrl(student.photo) ? (
+            {studentPhotoUrl && !photoError ? (
               <img
-                src={fileUploadService.getFileUrl(student.photo)}
+                src={studentPhotoUrl}
                 alt={student.name}
                 className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-2 border-emerald-100 shadow-xs shrink-0"
                 referrerPolicy="no-referrer"
-                onError={(e) => {
-                  (e.target as HTMLElement).style.display = 'none';
-                }}
+                onError={() => setPhotoError(true)}
               />
             ) : (
               <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-emerald-700 text-white flex items-center justify-center font-bold text-2xl shrink-0 shadow-xs">
@@ -454,16 +602,16 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                 setSelectedLedgerForPayment(null);
                 setIsCollectModalOpen(true);
               }}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition-colors"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
             >
               <CreditCard className="w-4 h-4" />
-              <span>Collect Payment</span>
+              <span>Collect Fee</span>
             </button>
 
             <button
               id="btn-profile-add-bill"
               onClick={() => setIsAddBillModalOpen(true)}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold shadow-xs transition-colors"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
             >
               <PlusCircle className="w-4 h-4" />
               <span>Add New Bill</span>
@@ -472,7 +620,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
             <button
               id="btn-profile-generate-invoice"
               onClick={() => setIsGenerateInvoiceModalOpen(true)}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition-colors"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
             >
               <FileText className="w-4 h-4" />
               <span>Generate Invoice</span>
@@ -492,7 +640,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
             ₹{financialSummary.totalFee.toLocaleString('en-IN')}
           </p>
           <span className="text-[10px] text-slate-500 mt-1 block">
-            {ledgers.length} bill{ledgers.length === 1 ? '' : 's'} issued
+            {allLedgers.length} bill{allLedgers.length === 1 ? '' : 's'} issued
           </span>
         </div>
 
@@ -505,7 +653,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
             ₹{financialSummary.totalPaid.toLocaleString('en-IN')}
           </p>
           <span className="text-[10px] text-emerald-600 mt-1 block">
-            {payments.length} receipt{payments.length === 1 ? '' : 's'} logged
+            {allPayments.length} receipt{allPayments.length === 1 ? '' : 's'} logged
           </span>
         </div>
 
@@ -557,7 +705,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         </div>
       </div>
 
-      {/* Quick Settlement / Due Action Banner (if pending balance exists) */}
+      {/* Quick Settlement / Due Action Banner (Outstanding Balance) */}
       {financialSummary.totalPending > 0 && (
         <div className="bg-gradient-to-r from-rose-50 via-amber-50 to-orange-50 p-4 sm:p-5 rounded-2xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
           <div className="flex items-center gap-3">
@@ -572,7 +720,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                 {financialSummary.overdue > 0
                   ? `Includes ₹${financialSummary.overdue.toLocaleString(
                       'en-IN'
-                    )} in overdue charges. Default late fee applies if past due date.`
+                    )} in overdue charges. Default ₹50 late fee applies if past due date.`
                   : 'Student has outstanding invoices pending settlement.'}
               </p>
             </div>
@@ -581,8 +729,8 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
           <div className="flex items-center gap-2">
             <button
               onClick={handlePayFullDue}
-              disabled={isLoading}
-              className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:bg-rose-400 text-white text-xs font-bold shadow-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
+              disabled={isLoadingSummary}
+              className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:bg-rose-400 text-white text-xs font-bold shadow-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Pay Full Due (₹{financialSummary.totalPending.toLocaleString('en-IN')})</span>
@@ -592,7 +740,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                 setSelectedLedgerForPayment(null);
                 setIsCollectModalOpen(true);
               }}
-              className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs transition-colors whitespace-nowrap"
+              className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs transition-colors whitespace-nowrap cursor-pointer"
             >
               Collect Partial
             </button>
@@ -600,282 +748,498 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         </div>
       )}
 
-      {/* 3. Monthly Fee Ledger & Invoices Table */}
+      {/* 3. Under Outstanding Balance: Two Independent Pages/Tabs */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">Student Fee Ledger & Invoices</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Month-wise bills, fee breakdowns, payment records, and official invoices.
-            </p>
-          </div>
-
-          {/* Filter Chips */}
-          <div className="flex items-center gap-1.5 p-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold">
-            {(['ALL', 'PENDING', 'OVERDUE', 'PAID'] as const).map((f) => (
-              <button
-                key={f}
-                onClick={() => setInvoiceFilter(f)}
-                className={`px-3 py-1 rounded-md transition-colors ${
-                  invoiceFilter === f
-                    ? 'bg-emerald-700 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+        {/* Navigation Tabs Header */}
+        <div className="border-b border-slate-200 px-4 pt-3 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              id="tab-btn-ledger"
+              onClick={() => setActiveTab('LEDGER')}
+              className={`px-4 py-2.5 font-bold text-xs sm:text-sm border-b-2 flex items-center gap-2 transition-all cursor-pointer ${
+                activeTab === 'LEDGER'
+                  ? 'border-emerald-600 text-emerald-800 bg-white rounded-t-lg shadow-2xs'
+                  : 'border-transparent text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+              <span>Student Fee Ledger & Invoices</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  activeTab === 'LEDGER' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
                 }`}
               >
-                {f === 'ALL'
-                  ? `All (${ledgers.length})`
-                  : f === 'PENDING'
-                  ? `Pending (${ledgers.filter((l) => (l.pendingAmount || 0) > 0).length})`
-                  : f === 'OVERDUE'
-                  ? `Overdue (${
-                      ledgers.filter(
-                        (l) =>
-                          (l.pendingAmount || 0) > 0 &&
-                          l.dueDate &&
-                          l.dueDate < new Date().toISOString().substring(0, 10)
-                      ).length
-                    })`
-                  : `Paid (${ledgers.filter((l) => (l.pendingAmount || 0) <= 0).length})`}
-              </button>
-            ))}
+                {ledgerPagination.total}
+              </span>
+            </button>
+
+            <button
+              id="tab-btn-payments"
+              onClick={() => setActiveTab('PAYMENTS')}
+              className={`px-4 py-2.5 font-bold text-xs sm:text-sm border-b-2 flex items-center gap-2 transition-all cursor-pointer ${
+                activeTab === 'PAYMENTS'
+                  ? 'border-emerald-600 text-emerald-800 bg-white rounded-t-lg shadow-2xs'
+                  : 'border-transparent text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              <Receipt className="w-4 h-4 text-blue-600" />
+              <span>Payment & Receipt History</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  activeTab === 'PAYMENTS' ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {paymentPagination.total}
+              </span>
+            </button>
+          </div>
+
+          <div className="pb-2 text-right hidden sm:block">
+            <span className="text-[11px] text-slate-400">
+              {activeTab === 'LEDGER' ? 'Month-wise ledger records' : 'Verified payment receipts'}
+            </span>
           </div>
         </div>
 
-        {/* Invoices Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
-              <tr>
-                <th className="p-3.5">Billing Period</th>
-                <th className="p-3.5">Invoice No</th>
-                <th className="p-3.5">Fee Head</th>
-                <th className="p-3.5">Due Date</th>
-                <th className="p-3.5 text-right">Total (₹)</th>
-                <th className="p-3.5 text-right">Paid (₹)</th>
-                <th className="p-3.5 text-right">Balance (₹)</th>
-                <th className="p-3.5 text-center">Status</th>
-                <th className="p-3.5 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredLedgers.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="p-8 text-center text-slate-400">
-                    No fee invoices matching the current filter.
-                  </td>
-                </tr>
-              ) : (
-                filteredLedgers.map((ledger, idx) => {
-                  const total = Number(ledger.total ?? ledger.amount ?? 0);
-                  const paid = Number(ledger.paidAmount ?? 0);
-                  const balance = Number(
-                    ledger.pendingAmount ?? Math.max(0, total - paid)
-                  );
-                  const isPastDue =
-                    balance > 0 &&
-                    ledger.dueDate &&
-                    ledger.dueDate < new Date().toISOString().substring(0, 10);
+        {/* TAB 1 CONTENT: Student Fee Ledger & Invoices */}
+        {activeTab === 'LEDGER' && (
+          <div>
+            {/* Toolbar: Filters & Search */}
+            <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white">
+              {/* Filter Chips */}
+              <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg text-xs font-semibold">
+                {(['ALL', 'PENDING', 'OVERDUE', 'PAID'] as const).map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setInvoiceFilter(f)}
+                    className={`px-3 py-1 rounded-md transition-colors cursor-pointer ${
+                      invoiceFilter === f
+                        ? 'bg-emerald-700 text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {f === 'ALL'
+                      ? 'All'
+                      : f === 'PENDING'
+                      ? 'Pending'
+                      : f === 'OVERDUE'
+                      ? 'Overdue'
+                      : 'Paid'}
+                  </button>
+                ))}
+              </div>
 
-                  const statusDisplay =
-                    balance <= 0 ? 'PAID' : isPastDue ? 'OVERDUE' : paid > 0 ? 'PARTIAL' : 'UNPAID';
+              {/* Search Box */}
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={ledgerSearch}
+                  onChange={(e) => setLedgerSearch(e.target.value)}
+                  placeholder="Search invoice no, month..."
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                />
+              </div>
+            </div>
 
-                  return (
-                    <tr
-                      key={`${ledger.id}-${idx}`}
-                      className="hover:bg-slate-50/70 transition-colors group cursor-pointer"
-                      onClick={() => setSelectedLedgerForInvoiceModal(ledger)}
-                    >
-                      <td className="p-3.5 font-bold text-slate-900">
-                        {ledger.feeMonth || ledger.monthYear || 'Annual / Term'}
-                      </td>
-                      <td className="p-3.5 font-mono font-bold text-slate-700">
-                        {ledger.invoiceNumber || `INV-${ledger.id.substring(0, 6)}`}
-                      </td>
-                      <td className="p-3.5 text-slate-700 font-medium">
-                        <div>
-                          <span>{ledger.feeType}</span>
-                          {ledger.breakdown && ledger.breakdown.length > 1 && (
-                            <span className="text-[10px] text-slate-400 block">
-                              {ledger.breakdown.length} components (Tuition, Transport, etc.)
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="p-3.5 text-slate-600">
-                        <span className={isPastDue ? 'font-bold text-rose-700' : ''}>
-                          {ledger.dueDate || 'N/A'}
-                        </span>
-                      </td>
-                      <td className="p-3.5 text-right font-mono font-bold text-slate-900">
-                        ₹{total.toLocaleString('en-IN')}
-                      </td>
-                      <td className="p-3.5 text-right font-mono font-semibold text-emerald-700">
-                        ₹{paid.toLocaleString('en-IN')}
-                      </td>
-                      <td className="p-3.5 text-right font-mono font-bold">
-                        <span className={balance > 0 ? 'text-rose-700' : 'text-slate-400'}>
-                          ₹{balance.toLocaleString('en-IN')}
-                        </span>
-                      </td>
-                      <td className="p-3.5 text-center">
-                        {statusDisplay === 'PAID' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                            <CheckCircle2 className="w-3 h-3" /> PAID
-                          </span>
-                        )}
-                        {statusDisplay === 'OVERDUE' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
-                            <AlertTriangle className="w-3 h-3" /> OVERDUE
-                          </span>
-                        )}
-                        {statusDisplay === 'PARTIAL' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                            <Clock className="w-3 h-3" /> PARTIAL
-                          </span>
-                        )}
-                        {statusDisplay === 'UNPAID' && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
-                            <Clock className="w-3 h-3" /> UNPAID
-                          </span>
-                        )}
-                      </td>
-                      <td
-                        className="p-3.5 text-right"
-                        onClick={(e) => e.stopPropagation() /* Prevent row click */}
-                      >
-                        <div className="flex items-center justify-end gap-1.5">
-                          {balance > 0 && (
-                            <button
-                              onClick={() => {
-                                setSelectedLedgerForPayment(ledger);
-                                setIsCollectModalOpen(true);
-                              }}
-                              className="px-2.5 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] shadow-2xs transition-colors"
-                            >
-                              Collect / Pay
-                            </button>
-                          )}
-                          <button
-                            onClick={() => setSelectedLedgerForInvoiceModal(ledger)}
-                            className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors"
-                            title="View Invoice & Breakdown"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          {paid > 0 && ledger.receiptNumber && (
-                            <button
-                              onClick={() => {
-                                const matchingPayment = payments.find(
-                                  (p) => p.receiptNumber === ledger.receiptNumber
-                                ) || {
-                                  id: `fp-${Date.now()}`,
-                                  receiptNumber: ledger.receiptNumber!,
-                                  studentId: student.id,
-                                  studentName: student.name,
-                                  admissionNumber: student.admissionNumber,
-                                  className: student.className,
-                                  section: student.section,
-                                  amount: paid,
-                                  feeType: ledger.feeType,
-                                  academicSession: student.academicSession || '2026-2027',
-                                  paymentMethod: (ledger.paymentMethod as any) || 'CASH',
-                                  transactionReference: ledger.transactionReference || 'TXN-COUNTER',
-                                  feeMonth: ledger.feeMonth || ledger.monthYear,
-                                  billingPeriod: ledger.billingPeriod || ledger.feeMonth,
-                                  paymentDate: ledger.paymentDate || '2026-09-30',
-                                  collectedBy: ledger.collectedBy || 'Accounts Officer',
-                                  discount: ledger.discount || 0,
-                                };
-                                setReceiptToPrint(matchingPayment);
-                              }}
-                              className="p-1.5 text-blue-700 hover:text-blue-900 hover:bg-blue-50 rounded-md transition-colors"
-                              title="Print Receipt"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
+            {/* Table */}
+            <div className="overflow-x-auto relative">
+              {isLedgerLoading && (
+                <div className="absolute inset-0 bg-white/70 backdrop-blur-2xs z-10 flex items-center justify-center">
+                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-xs">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Loading Invoices...</span>
+                  </div>
+                </div>
+              )}
+
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
+                  <tr>
+                    <th className="p-3.5">Billing Period</th>
+                    <th className="p-3.5">Invoice No</th>
+                    <th className="p-3.5">Due Date</th>
+                    <th className="p-3.5 text-right">Total Bill (₹)</th>
+                    <th className="p-3.5 text-right">Fine (₹)</th>
+                    <th className="p-3.5 text-right">Discount (₹)</th>
+                    <th className="p-3.5 text-right">Paid (₹)</th>
+                    <th className="p-3.5 text-right">Balance Due (₹)</th>
+                    <th className="p-3.5 text-center">Status</th>
+                    <th className="p-3.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {ledgerRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={10} className="p-10 text-center text-slate-400">
+                        <FileText className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                        <p className="text-sm font-semibold text-slate-600">No invoice records found</p>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          {ledgerSearch ? 'Try clearing your search query' : 'No fee bills match the selected status filter'}
+                        </p>
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                  ) : (
+                    ledgerRows.map((ledger) => {
+                      const total = Number(ledger.total ?? ledger.amount ?? 0);
+                      const paid = Number(ledger.paidAmount ?? 0);
+                      const balance = Number(
+                        ledger.pendingAmount ?? Math.max(0, total - paid)
+                      );
+                      const fineAmt = Number(ledger.fine || 0);
+                      const discountAmt = Number(ledger.discount || 0);
+                      const isPastDue = ledger.dueDate
+                        ? new Date(ledger.dueDate) < new Date(new Date().toDateString())
+                        : false;
 
-      {/* 4. Complete Payment History Table */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-200 flex items-center justify-between bg-slate-50/50">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">Payment & Receipt History</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Verified receipts issued for this student. Click Print to generate an A4 dual-slip receipt.
-            </p>
+                      return (
+                        <tr
+                          key={ledger.id}
+                          className="hover:bg-slate-50/70 transition-colors"
+                        >
+                          <td className="p-3.5 font-bold text-slate-900">
+                            {ledger.feeMonth || ledger.monthYear || ledger.billingPeriod || 'School Fee'}
+                          </td>
+                          <td className="p-3.5 font-mono text-slate-600">
+                            {ledger.invoiceNumber || ledger.id}
+                          </td>
+                          <td className="p-3.5">
+                            <span
+                              className={`text-[11px] ${
+                                isPastDue && balance > 0
+                                  ? 'text-rose-700 font-bold'
+                                  : 'text-slate-600'
+                              }`}
+                            >
+                              {ledger.dueDate || 'N/A'}
+                            </span>
+                          </td>
+                          <td className="p-3.5 text-right font-mono font-bold text-slate-900">
+                            ₹{total.toLocaleString('en-IN')}
+                          </td>
+                          <td className="p-3.5 text-right font-mono text-rose-600">
+                            {fineAmt > 0 ? `+₹${fineAmt.toLocaleString('en-IN')}` : '—'}
+                          </td>
+                          <td className="p-3.5 text-right font-mono text-emerald-600">
+                            {discountAmt > 0 ? `-₹${discountAmt.toLocaleString('en-IN')}` : '—'}
+                          </td>
+                          <td className="p-3.5 text-right font-mono text-emerald-700 font-bold">
+                            ₹{paid.toLocaleString('en-IN')}
+                          </td>
+                          <td className="p-3.5 text-right font-mono font-black">
+                            <span
+                              className={
+                                balance > 0 ? 'text-rose-700' : 'text-emerald-700'
+                              }
+                            >
+                              ₹{balance.toLocaleString('en-IN')}
+                            </span>
+                          </td>
+                          <td className="p-3.5 text-center">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                balance <= 0
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : isPastDue
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : paid > 0
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {balance <= 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : isPastDue ? 'OVERDUE' : 'PENDING'}
+                            </span>
+                          </td>
+                          <td className="p-3.5 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {balance > 0 && (
+                                <button
+                                  onClick={() => {
+                                    setSelectedLedgerForPayment(ledger);
+                                    setIsCollectModalOpen(true);
+                                  }}
+                                  className="px-2.5 py-1 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] shadow-2xs transition-colors cursor-pointer"
+                                >
+                                  Collect / Pay
+                                </button>
+                              )}
+                              <button
+                                onClick={() => setSelectedLedgerForInvoiceModal(ledger)}
+                                className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                                title="View Invoice & Breakdown"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              {paid > 0 && ledger.receiptNumber && (
+                                <button
+                                  onClick={() => {
+                                    const matchingPayment = allPayments.find(
+                                      (p) => p.receiptNumber === ledger.receiptNumber || p.ledgerId === ledger.id
+                                    ) || {
+                                      id: `fp-${Date.now()}`,
+                                      receiptNumber: ledger.receiptNumber!,
+                                      studentId: student.id,
+                                      studentName: student.name,
+                                      admissionNumber: student.admissionNumber,
+                                      className: student.className,
+                                      section: student.section,
+                                      amount: paid,
+                                      feeType: ledger.feeType,
+                                      academicSession: student.academicSession || '2026-2027',
+                                      paymentMethod: (ledger.paymentMethod as any) || 'CASH',
+                                      transactionReference: ledger.transactionReference || 'TXN-COUNTER',
+                                      feeMonth: ledger.feeMonth || ledger.monthYear,
+                                      billingPeriod: ledger.billingPeriod || ledger.feeMonth,
+                                      paymentDate: ledger.paymentDate || '2026-10-01',
+                                      collectedBy: ledger.collectedBy || 'Accounts Officer',
+                                      discount: ledger.discount || 0,
+                                      fine: ledger.fine || 0,
+                                      balanceDue: balance,
+                                      totalBill: total,
+                                      invoiceNumber: ledger.invoiceNumber || ledger.id,
+                                    };
+                                    setReceiptToPrint(matchingPayment);
+                                  }}
+                                  className="p-1.5 text-blue-700 hover:text-blue-900 hover:bg-blue-50 rounded-md transition-colors cursor-pointer"
+                                  title="Print Receipt"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Server-Side Pagination Footer */}
+            <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600">
+              <div className="flex items-center gap-2">
+                <span>
+                  Showing{' '}
+                  <strong>
+                    {ledgerPagination.total === 0
+                      ? 0
+                      : (ledgerPagination.page - 1) * ledgerPagination.limit + 1}
+                  </strong>{' '}
+                  to{' '}
+                  <strong>
+                    {Math.min(
+                      ledgerPagination.page * ledgerPagination.limit,
+                      ledgerPagination.total
+                    )}
+                  </strong>{' '}
+                  of <strong>{ledgerPagination.total}</strong> invoices
+                </span>
+                <span className="text-slate-300">|</span>
+                <span>Page {ledgerPagination.page} of {ledgerPagination.totalPages}</span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => fetchLedgersPaginated(ledgerPagination.page - 1)}
+                  disabled={ledgerPagination.page <= 1 || isLedgerLoading}
+                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed font-medium inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Previous</span>
+                </button>
+
+                <div className="px-2 font-bold font-mono text-emerald-800">
+                  {ledgerPagination.page}
+                </div>
+
+                <button
+                  onClick={() => fetchLedgersPaginated(ledgerPagination.page + 1)}
+                  disabled={
+                    ledgerPagination.page >= ledgerPagination.totalPages || isLedgerLoading
+                  }
+                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed font-medium inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
-          <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-            {payments.length} Transaction{payments.length === 1 ? '' : 's'}
-          </span>
-        </div>
+        )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
-              <tr>
-                <th className="p-3.5">Receipt No</th>
-                <th className="p-3.5">Payment Date</th>
-                <th className="p-3.5">Fee Head / Purpose</th>
-                <th className="p-3.5">Mode</th>
-                <th className="p-3.5">Transaction Ref</th>
-                <th className="p-3.5 text-right">Amount (₹)</th>
-                <th className="p-3.5">Collected By</th>
-                <th className="p-3.5 text-center">Receipt</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {payments.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="p-8 text-center text-slate-400">
-                    No payment transactions recorded yet for this student.
-                  </td>
-                </tr>
-              ) : (
-                payments.map((p, idx) => (
-                  <tr key={`${p.id}-${idx}`} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="p-3.5 font-mono font-bold text-emerald-900">
-                      {p.receiptNumber}
-                    </td>
-                    <td className="p-3.5 text-slate-700">{p.paymentDate}</td>
-                    <td className="p-3.5 text-slate-800 font-medium">{p.feeType}</td>
-                    <td className="p-3.5">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                        {p.paymentMethod}
-                      </span>
-                    </td>
-                    <td className="p-3.5 font-mono text-slate-500">
-                      {p.transactionReference || 'Counter Cash'}
-                    </td>
-                    <td className="p-3.5 text-right font-mono font-black text-emerald-700 text-sm">
-                      ₹{Number(p.amount).toLocaleString('en-IN')}
-                    </td>
-                    <td className="p-3.5 text-slate-600">{p.collectedBy || 'Accounts Department'}</td>
-                    <td className="p-3.5 text-center">
-                      <button
-                        onClick={() => setReceiptToPrint(p)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold text-[11px] transition-colors"
-                        title="Print A4 Receipt"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>Print</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))
+        {/* TAB 2 CONTENT: Payment & Receipt History */}
+        {activeTab === 'PAYMENTS' && (
+          <div>
+            {/* Toolbar: Search */}
+            <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white">
+              <div>
+                <h3 className="text-xs font-bold text-slate-800">
+                  Receipts & Payment Transactions
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Verified payments recorded for {student.name}. Instant Preview, Download & Print available.
+                </p>
+              </div>
+
+              <div className="relative w-full sm:w-72">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={paymentSearch}
+                  onChange={(e) => setPaymentSearch(e.target.value)}
+                  placeholder="Search receipt no, txn ref..."
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                />
+              </div>
+            </div>
+
+            {/* Table */}
+            <div className="overflow-x-auto relative">
+              {isPaymentLoading && (
+                <div className="absolute inset-0 bg-white/70 backdrop-blur-2xs z-10 flex items-center justify-center">
+                  <div className="flex items-center gap-2 text-xs font-bold text-blue-800 bg-white px-3 py-1.5 rounded-lg border border-slate-200 shadow-xs">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Loading Payments...</span>
+                  </div>
+                </div>
               )}
-            </tbody>
-          </table>
-        </div>
+
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
+                  <tr>
+                    <th className="p-3.5">Receipt No</th>
+                    <th className="p-3.5">Payment Date</th>
+                    <th className="p-3.5">Purpose / Head</th>
+                    <th className="p-3.5">Mode</th>
+                    <th className="p-3.5">Transaction Ref</th>
+                    <th className="p-3.5 text-right">Amount (₹)</th>
+                    <th className="p-3.5 text-right">Remaining Balance (₹)</th>
+                    <th className="p-3.5">Collected By</th>
+                    <th className="p-3.5 text-center">Receipt Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paymentRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="p-10 text-center text-slate-400">
+                        <Receipt className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                        <p className="text-sm font-semibold text-slate-600">No payment receipts logged</p>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          {paymentSearch ? 'No receipts match your search query' : 'Collected fees will appear here with instant A4 receipts'}
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    paymentRows.map((p, idx) => {
+                      const balanceDue = (p as any).balanceDue !== undefined ? Number((p as any).balanceDue) : 0;
+                      return (
+                        <tr key={`${p.id}-${idx}`} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="p-3.5 font-mono font-bold text-emerald-900">
+                            {p.receiptNumber}
+                          </td>
+                          <td className="p-3.5 text-slate-700">{p.paymentDate}</td>
+                          <td className="p-3.5 text-slate-800 font-medium">{p.feeType}</td>
+                          <td className="p-3.5">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                              {p.paymentMethod}
+                            </span>
+                          </td>
+                          <td className="p-3.5 font-mono text-slate-500 text-[11px]">
+                            {p.transactionReference || 'Counter Cash'}
+                          </td>
+                          <td className="p-3.5 text-right font-mono font-black text-emerald-700 text-sm">
+                            ₹{Number(p.amount).toLocaleString('en-IN')}
+                          </td>
+                          <td className="p-3.5 text-right font-mono font-bold text-slate-700">
+                            {balanceDue > 0 ? (
+                              <span className="text-amber-800">₹{balanceDue.toLocaleString('en-IN')}</span>
+                            ) : (
+                              <span className="text-emerald-700 text-[11px]">₹0 (Cleared)</span>
+                            )}
+                          </td>
+                          <td className="p-3.5 text-slate-600">{p.collectedBy || 'Accounts Officer'}</td>
+                          <td className="p-3.5 text-center">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                onClick={() => setReceiptToPrint(p)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-[11px] transition-colors shadow-2xs cursor-pointer"
+                                title="Preview & Print A4 Receipt"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                <span>Preview / Print</span>
+                              </button>
+
+                              <button
+                                onClick={() => handleDownloadPdfDirect(p)}
+                                disabled={downloadingReceiptId === p.id}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold text-[11px] transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+                                title="Download Vector A4 PDF"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>{downloadingReceiptId === p.id ? 'Saving...' : 'PDF'}</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Server-Side Pagination Footer */}
+            <div className="p-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-600">
+              <div className="flex items-center gap-2">
+                <span>
+                  Showing{' '}
+                  <strong>
+                    {paymentPagination.total === 0
+                      ? 0
+                      : (paymentPagination.page - 1) * paymentPagination.limit + 1}
+                  </strong>{' '}
+                  to{' '}
+                  <strong>
+                    {Math.min(
+                      paymentPagination.page * paymentPagination.limit,
+                      paymentPagination.total
+                    )}
+                  </strong>{' '}
+                  of <strong>{paymentPagination.total}</strong> payments
+                </span>
+                <span className="text-slate-300">|</span>
+                <span>Page {paymentPagination.page} of {paymentPagination.totalPages}</span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => fetchPaymentsPaginated(paymentPagination.page - 1)}
+                  disabled={paymentPagination.page <= 1 || isPaymentLoading}
+                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed font-medium inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Previous</span>
+                </button>
+
+                <div className="px-2 font-bold font-mono text-blue-800">
+                  {paymentPagination.page}
+                </div>
+
+                <button
+                  onClick={() => fetchPaymentsPaginated(paymentPagination.page + 1)}
+                  disabled={
+                    paymentPagination.page >= paymentPagination.totalPages || isPaymentLoading
+                  }
+                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed font-medium inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Modals */}
@@ -887,7 +1251,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
           setSelectedLedgerForPayment(null);
         }}
         student={student}
-        ledgers={ledgers}
+        ledgers={allLedgers}
         initialSelectedLedger={selectedLedgerForPayment}
         onPaymentSuccess={(payment, updatedLedger) => {
           setReceiptToPrint(payment);
@@ -920,7 +1284,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         isOpen={isGenerateInvoiceModalOpen}
         onClose={() => setIsGenerateInvoiceModalOpen(false)}
         student={student}
-        existingLedgers={ledgers}
+        existingLedgers={allLedgers}
         onInvoiceGenerated={(newLedger) => {
           refreshData();
           setSelectedLedgerForInvoiceModal(newLedger);
@@ -939,7 +1303,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         ledger={selectedLedgerForInvoiceModal}
         student={student}
         settings={settings}
-        payments={payments}
+        payments={allPayments}
         onCollectPayment={(l) => {
           setSelectedLedgerForPayment(l);
           setIsCollectModalOpen(true);

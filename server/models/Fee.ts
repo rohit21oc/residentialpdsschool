@@ -111,10 +111,12 @@ const FeePaymentSchema = new Schema(
   {
     timestamps: true,
     collection: 'fee_payments',
+    strict: false,
   }
 );
 
 FeePaymentSchema.index({ studentId: 1, paymentDate: 1 });
+FeePaymentSchema.index({ receiptNumber: 1 });
 
 const FeeLedgerSchema = new Schema(
   {
@@ -122,12 +124,16 @@ const FeeLedgerSchema = new Schema(
     studentId: { type: String, ref: 'Student', required: true, index: true },
     studentName: { type: String, required: true },
     admissionNumber: { type: String, required: true, index: true },
-    classId: { type: String, ref: 'Class', required: true },
-    className: { type: String, required: true },
-    section: { type: String, required: true },
-    academicSession: { type: String, required: true, index: true },
-    month: { type: String, required: true, index: true },
-    dueDate: { type: String, required: true },
+    classId: { type: String, ref: 'Class' },
+    className: { type: String },
+    section: { type: String },
+    academicSession: { type: String, index: true },
+    month: { type: String },
+    feeMonth: { type: String, index: true },
+    monthYear: { type: String },
+    billingPeriod: { type: String },
+    feeType: { type: String },
+    dueDate: { type: String },
     tuitionFee: { type: Number, default: 0 },
     hostelFee: { type: Number, default: 0 },
     messFee: { type: Number, default: 0 },
@@ -135,26 +141,39 @@ const FeeLedgerSchema = new Schema(
     examFee: { type: Number, default: 0 },
     annualCharges: { type: Number, default: 0 },
     otherFee: { type: Number, default: 0 },
-    totalDue: { type: Number, required: true },
+    amount: { type: Number },
+    discount: { type: Number, default: 0 },
+    fine: { type: Number, default: 0 },
+    total: { type: Number },
+    totalDue: { type: Number },
     paidAmount: { type: Number, default: 0 },
     concessionAmount: { type: Number, default: 0 },
-    balance: { type: Number, required: true },
+    pendingAmount: { type: Number },
+    balance: { type: Number },
     status: {
       type: String,
-      enum: ['PAID', 'PARTIAL', 'UNPAID', 'OVERDUE'],
-      default: 'UNPAID',
+      default: 'PENDING',
       index: true,
     },
+    paymentDate: { type: String },
     lastPaymentDate: { type: String },
+    receiptNumber: { type: String, index: true },
+    invoiceNumber: { type: String, index: true },
+    paymentMethod: { type: String },
+    transactionReference: { type: String },
+    collectedBy: { type: String },
+    remarks: { type: String },
+    breakdown: [Schema.Types.Mixed],
     paymentIds: [{ type: String }],
   },
   {
     timestamps: true,
     collection: 'fee_ledgers',
+    strict: false,
   }
 );
 
-FeeLedgerSchema.index({ studentId: 1, month: 1 }, { unique: true });
+FeeLedgerSchema.index({ studentId: 1, academicSession: 1 });
 
 export const FeeStructureModel: mongoose.Model<any> =
   mongoose.models.FeeStructure || mongoose.model('FeeStructure', FeeStructureSchema);

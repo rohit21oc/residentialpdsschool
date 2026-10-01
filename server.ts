@@ -7366,7 +7366,7 @@ async function startServer() {
 
   app.get(['/api/fees/payments', '/api/fee-payments'], (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
-    const { studentId, receiptNumber } = req.query;
+    const { studentId, receiptNumber, page, limit, search } = req.query;
 
     let result = [...feePayments];
 
@@ -7377,23 +7377,54 @@ async function startServer() {
 
     if (session?.role === 'STUDENT' && session.studentId) {
       result = result.filter((p) => p.studentId === session.studentId);
-      return res.json(result);
-    }
-
-    if (session?.role === 'PARENT' && session.linkedStudentIds) {
+    } else if (session?.role === 'PARENT' && session.linkedStudentIds) {
       if (studentId && !session.linkedStudentIds.includes(studentId as string)) {
         return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
       }
       const targetId = (studentId as string) || session.activeStudentId || session.studentId;
       result = result.filter((p) => p.studentId === targetId || session.linkedStudentIds!.includes(p.studentId));
-      return res.json(result);
+    } else if (studentId) {
+      result = result.filter((p) => p.studentId === studentId);
     }
 
-    if (studentId) {
-      res.json(feePayments.filter((p) => p.studentId === studentId));
-      return;
+    if (search && typeof search === 'string' && search.trim()) {
+      const q = search.trim().toLowerCase();
+      result = result.filter(
+        (p) =>
+          (p.receiptNumber && p.receiptNumber.toLowerCase().includes(q)) ||
+          (p.transactionReference && p.transactionReference.toLowerCase().includes(q)) ||
+          (p.feeType && p.feeType.toLowerCase().includes(q)) ||
+          (p.paymentMethod && p.paymentMethod.toLowerCase().includes(q)) ||
+          (p.studentName && p.studentName.toLowerCase().includes(q)) ||
+          (p.admissionNumber && p.admissionNumber.toLowerCase().includes(q)) ||
+          (p.invoiceNumber && p.invoiceNumber.toLowerCase().includes(q))
+      );
     }
-    res.json(feePayments);
+
+    const pageNum = page ? parseInt(page as string, 10) : undefined;
+    const limitNum = limit ? parseInt(limit as string, 10) : undefined;
+
+    if (pageNum !== undefined && limitNum !== undefined) {
+      const p = Math.max(1, pageNum);
+      const l = Math.max(1, limitNum);
+      const total = result.length;
+      const totalPages = Math.ceil(total / l) || 1;
+      const startIndex = (p - 1) * l;
+      const paginatedData = result.slice(startIndex, startIndex + l);
+
+      return res.json({
+        success: true,
+        data: paginatedData,
+        pagination: {
+          page: p,
+          limit: l,
+          total,
+          totalPages,
+        },
+      });
+    }
+
+    res.json(result);
   });
 
   app.get('/api/fees/student/:studentId', (req: Request, res: Response) => {
@@ -7433,6 +7464,15 @@ async function startServer() {
             hostelMonthlyFee: stu.hostelMonthlyFee,
             messMonthlyFee: stu.messMonthlyFee,
             status: stu.status,
+            photo: stu.photo,
+            photoFileKey: stu.photoFileKey,
+            fatherName: stu.fatherName,
+            parentName: stu.parentName,
+            mobile: stu.mobile,
+            parentPhone: stu.parentPhone,
+            address: stu.address,
+            gender: stu.gender,
+            category: stu.category,
           }
         : null,
       payments,
@@ -7717,7 +7757,34 @@ async function startServer() {
 
   app.get('/api/fee-ledgers/student/:studentId', (req: Request, res: Response) => {
     const { studentId } = req.params;
-    const ledgers = feeLedgers.filter((l) => l.studentId === studentId);
+    const { status, search, page, limit } = req.query;
+    let ledgers = feeLedgers.filter((l) => l.studentId === studentId);
+
+    if (status && status !== 'ALL') {
+      const todayStr = new Date().toISOString().substring(0, 10);
+      if (status === 'PAID') {
+        ledgers = ledgers.filter((l) => (l.pendingAmount ?? 0) <= 0);
+      } else if (status === 'PENDING') {
+        ledgers = ledgers.filter((l) => (l.pendingAmount ?? 0) > 0);
+      } else if (status === 'OVERDUE') {
+        ledgers = ledgers.filter((l) => (l.pendingAmount ?? 0) > 0 && l.dueDate && l.dueDate < todayStr);
+      } else {
+        ledgers = ledgers.filter((l) => l.status === status);
+      }
+    }
+
+    if (search && typeof search === 'string' && search.trim()) {
+      const q = search.trim().toLowerCase();
+      ledgers = ledgers.filter(
+        (l) =>
+          (l.invoiceNumber && l.invoiceNumber.toLowerCase().includes(q)) ||
+          (l.receiptNumber && l.receiptNumber.toLowerCase().includes(q)) ||
+          (l.feeType && l.feeType.toLowerCase().includes(q)) ||
+          (l.feeMonth && l.feeMonth.toLowerCase().includes(q)) ||
+          (l.monthYear && l.monthYear.toLowerCase().includes(q))
+      );
+    }
+
     const seen = new Set<string>();
     const deduplicated = ledgers.filter((l) => {
       if (!l || !l.id) return false;
@@ -7733,6 +7800,30 @@ async function startServer() {
       invoiceNumber: l.invoiceNumber ?? l.receiptNumber ?? l.id,
       monthYear: l.monthYear ?? l.feeMonth ?? l.feeType,
     }));
+
+    const pageNum = page ? parseInt(page as string, 10) : undefined;
+    const limitNum = limit ? parseInt(limit as string, 10) : undefined;
+
+    if (pageNum !== undefined && limitNum !== undefined) {
+      const p = Math.max(1, pageNum);
+      const l = Math.max(1, limitNum);
+      const total = normalized.length;
+      const totalPages = Math.ceil(total / l) || 1;
+      const startIndex = (p - 1) * l;
+      const paginatedData = normalized.slice(startIndex, startIndex + l);
+
+      return res.json({
+        success: true,
+        data: paginatedData,
+        pagination: {
+          page: p,
+          limit: l,
+          total,
+          totalPages,
+        },
+      });
+    }
+
     res.json(normalized);
   });
 
@@ -7944,11 +8035,16 @@ async function startServer() {
     });
   });
 
-  // Collect Payment towards a Fee Ledger Bill
-  app.post('/api/fee-ledgers/:id/collect', (req: Request, res: Response) => {
+  // Cache for atomic/idempotent fee payments: key -> { timestamp, ledger, payment }
+  const processedFeePaymentsCache = new Map<string, { timestamp: number; ledger: any; payment: any }>();
+  const inFlightFeePayments = new Map<string, Promise<any>>();
+
+  // Collect Payment towards a Fee Ledger Bill (Atomic & Idempotent)
+  app.post('/api/fee-ledgers/:id/collect', async (req: Request, res: Response) => {
     const { id } = req.params;
     const {
       paidAmount,
+      amountPaid,
       discount = 0,
       fine = 0,
       paymentMethod = 'CASH',
@@ -7956,95 +8052,205 @@ async function startServer() {
       collectedBy,
       remarks,
       paymentDate,
+      idempotencyKey,
     } = req.body;
 
-    const ledgerIdx = feeLedgers.findIndex((l) => l.id === id);
-    if (ledgerIdx === -1) {
-      return res.status(404).json({ error: 'Fee ledger bill not found' });
+    // Clean up cache entries older than 10 minutes
+    const now = Date.now();
+    for (const [k, v] of processedFeePaymentsCache.entries()) {
+      if (now - v.timestamp > 600000) processedFeePaymentsCache.delete(k);
     }
 
-    const ledger = feeLedgers[ledgerIdx];
-    const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
-    const pDate = paymentDate || new Date().toISOString().substring(0, 10);
-    const collector = collectedBy || 'Vikram Sethi (Accounts)';
+    // Idempotency check: if client sent an idempotencyKey or a distinct transaction reference, check if already recorded
+    const effectiveIdemKey = idempotencyKey || (transactionReference && transactionReference !== 'CASH-COUNTER' ? `${id}-${transactionReference}` : null);
+    if (effectiveIdemKey) {
+      if (processedFeePaymentsCache.has(effectiveIdemKey)) {
+        const cached = processedFeePaymentsCache.get(effectiveIdemKey)!;
+        return res.json({
+          success: true,
+          ledger: cached.ledger,
+          payment: cached.payment,
+          receipt: cached.payment,
+          isIdempotentReplay: true,
+        });
+      }
+      if (inFlightFeePayments.has(effectiveIdemKey)) {
+        try {
+          const inFlightResult = await inFlightFeePayments.get(effectiveIdemKey);
+          return res.json({
+            ...inFlightResult,
+            isIdempotentReplay: true,
+          });
+        } catch (e: any) {
+          return res.status(500).json({ error: e.message || 'Payment processing failed in concurrent task' });
+        }
+      }
+    }
 
-    const numPaid = Number(paidAmount ?? req.body.amountPaid ?? req.body.amount) || 0;
-    const numDiscount = Number(discount) || 0;
-    // Late fee rule: never add late fee to already fully paid invoices
-    const isAlreadyPaid = ledger.status === 'PAID' || (ledger.pendingAmount !== undefined && ledger.pendingAmount <= 0);
-    const numFine = isAlreadyPaid ? 0 : (Number(fine) || 0);
+    const executePayment = async () => {
+      let ledgerIdx = feeLedgers.findIndex((l) => l.id === id || (l as any)._id?.toString() === id || l.invoiceNumber === id);
+      if (ledgerIdx === -1) {
+        // Direct MongoDB Atlas fallback lookup via persistentStorage
+        try {
+          const freshLedgers = await persistentStorage.loadFeeLedgers();
+          if (Array.isArray(freshLedgers) && freshLedgers.length > 0) {
+            feeLedgers = freshLedgers;
+            ledgerIdx = feeLedgers.findIndex((l) => l.id === id || (l as any)._id?.toString() === id || l.invoiceNumber === id);
+          }
+        } catch (err) {
+          console.warn('[FeeCollect] Mongo fallback lookup error:', err);
+        }
+      }
 
-    const baseAmount = Number(ledger.amount) || Number(ledger.total) || 0;
-    const updatedTotal = Math.max(0, baseAmount - numDiscount + numFine);
-    const updatedPaid = (Number(ledger.paidAmount) || 0) + numPaid;
-    const updatedPending = Math.max(0, updatedTotal - updatedPaid);
-    const isPastDue = ledger.dueDate ? new Date(ledger.dueDate) < new Date(new Date().toDateString()) : false;
-    const updatedStatus: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
-      updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : isPastDue ? 'OVERDUE' : 'PENDING';
+      if (ledgerIdx === -1) {
+        throw new Error('Fee ledger bill not found');
+      }
 
-    feeLedgers[ledgerIdx] = {
-      ...ledger,
-      discount: numDiscount,
-      fine: numFine,
-      total: updatedTotal,
-      paidAmount: updatedPaid,
-      pendingAmount: updatedPending,
-      status: updatedStatus,
-      paymentDate: pDate,
-      receiptNumber,
-      paymentMethod,
-      transactionReference: transactionReference || `TXN-${Date.now()}`,
-      collectedBy: collector,
-      remarks: remarks || ledger.remarks,
-      updatedAt: new Date().toISOString(),
+      const ledger = feeLedgers[ledgerIdx];
+      const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
+      const pDate = paymentDate || new Date().toISOString().substring(0, 10);
+      const collector = collectedBy || 'Vikram Sethi (Accounts)';
+
+      const numPaid = Number(paidAmount ?? amountPaid ?? req.body.amount) || 0;
+      const numDiscount = Math.max(0, Number(discount) || 0);
+      // Late fee rule: never add late fee to already fully paid invoices
+      const isAlreadyPaid = ledger.status === 'PAID' || (ledger.pendingAmount !== undefined && ledger.pendingAmount <= 0);
+      const numFine = isAlreadyPaid ? 0 : Math.max(0, Number(fine) || 0);
+
+      // Current pending due before this payment
+      const basePending = ledger.pendingAmount !== undefined
+        ? Math.max(0, Number(ledger.pendingAmount))
+        : Math.max(0, (Number(ledger.total) || Number(ledger.amount) || 0) - (Number(ledger.paidAmount) || 0));
+
+      // Base Due + Fine - Discount = Final Payable (Never allow negative)
+      const finalPayable = Math.max(0, basePending + numFine - numDiscount);
+
+      // Actual paid amount in this payment transaction (capped at finalPayable)
+      const actualPaid = numPaid > 0 ? Math.min(numPaid, finalPayable) : 0;
+
+      // Remaining outstanding balance after this payment: Final Payable minus paid now
+      const updatedPending = Math.max(0, finalPayable - actualPaid);
+
+      // Cumulative paid tracking
+      const updatedPaid = (Number(ledger.paidAmount) || 0) + actualPaid;
+
+      // Cumulative fine and discount tracking
+      const updatedFine = (Number(ledger.fine) || 0) + numFine;
+      const updatedDiscount = (Number(ledger.discount) || 0) + numDiscount;
+
+      // Updated total bill: Base Bill + Fine - Discount
+      const baseOriginalAmount = Number(ledger.amount ?? ledger.total ?? 0);
+      const updatedTotal = Math.max(0, baseOriginalAmount + updatedFine - updatedDiscount);
+
+      const isPastDue = ledger.dueDate ? new Date(ledger.dueDate) < new Date(new Date().toDateString()) : false;
+      const updatedStatus: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
+        updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : isPastDue ? 'OVERDUE' : 'PENDING';
+
+      feeLedgers[ledgerIdx] = {
+        ...ledger,
+        discount: updatedDiscount,
+        fine: updatedFine,
+        total: updatedTotal,
+        paidAmount: updatedPaid,
+        pendingAmount: updatedPending,
+        status: updatedStatus,
+        paymentDate: pDate,
+        receiptNumber,
+        paymentMethod,
+        transactionReference: transactionReference || `TXN-${Date.now()}`,
+        collectedBy: collector,
+        remarks: remarks || ledger.remarks,
+        updatedAt: new Date().toISOString(),
+      };
+
+      // Also record in feePayments for unified history & receipts
+      const paymentRecord: FeePayment = {
+        id: `fp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+        receiptNumber,
+        studentId: ledger.studentId,
+        studentName: ledger.studentName,
+        admissionNumber: ledger.admissionNumber,
+        className: ledger.className,
+        section: ledger.section,
+        amount: actualPaid,
+        feeType: ledger.feeType,
+        academicSession: ledger.academicSession,
+        paymentMethod: paymentMethod === 'ONLINE_UPI' ? 'UPI' : (paymentMethod as any),
+        transactionReference: transactionReference || `TXN-${Date.now()}`,
+        paymentDate: pDate,
+        collectedBy: collector,
+        discount: numDiscount,
+        fine: numFine,
+        remarks: remarks || `Payment for ${ledger.feeMonth || ledger.feeType}`,
+        invoiceNumber: ledger.invoiceNumber || ledger.id,
+        ledgerId: ledger.id,
+        balanceDue: updatedPending,
+        totalBill: updatedTotal,
+        baseDue: basePending,
+        feeMonth: ledger.feeMonth || ledger.monthYear,
+        billingPeriod: ledger.billingPeriod || ledger.feeMonth,
+      };
+      feePayments.unshift(paymentRecord);
+
+      // Atomically persist to MongoDB Atlas
+      try {
+        await persistentStorage.saveFeeLedgers([feeLedgers[ledgerIdx]]);
+        await persistentStorage.saveFeePayments([paymentRecord]);
+      } catch (saveErr) {
+        console.error('[FeeCollection] Error saving payment to MongoDB Atlas:', saveErr);
+        persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+        persistentStorage.saveFeePaymentsToDisk(feePayments);
+      }
+
+      logAudit(
+        collector,
+        'ACCOUNTANT',
+        'FEE_PAYMENT_COLLECTED',
+        'FeePayment',
+        receiptNumber,
+        `Collected ₹${actualPaid} from ${ledger.studentName} (${receiptNumber})`
+      );
+
+      broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', paymentRecord, {
+        studentId: ledger.studentId,
+        description: `Collected fee ₹${actualPaid} from ${ledger.studentName} (${receiptNumber})`,
+      });
+      broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', feeLedgers[ledgerIdx], {
+        studentId: ledger.studentId,
+      });
+
+      return {
+        success: true,
+        ledger: feeLedgers[ledgerIdx],
+        payment: paymentRecord,
+        receipt: paymentRecord,
+      };
     };
 
-    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+    if (effectiveIdemKey) {
+      const promise = executePayment();
+      inFlightFeePayments.set(effectiveIdemKey, promise);
+      try {
+        const result = await promise;
+        processedFeePaymentsCache.set(effectiveIdemKey, {
+          timestamp: Date.now(),
+          ledger: result.ledger,
+          payment: result.payment,
+        });
+        return res.json(result);
+      } catch (err: any) {
+        return res.status(err.message === 'Fee ledger bill not found' ? 404 : 400).json({ error: err.message });
+      } finally {
+        inFlightFeePayments.delete(effectiveIdemKey);
+      }
+    }
 
-    // Also record in feePayments for unified history & receipts
-    const paymentRecord: FeePayment = {
-      id: `fp-${Date.now()}`,
-      receiptNumber,
-      studentId: ledger.studentId,
-      studentName: ledger.studentName,
-      admissionNumber: ledger.admissionNumber,
-      className: ledger.className,
-      section: ledger.section,
-      amount: numPaid,
-      feeType: ledger.feeType,
-      academicSession: ledger.academicSession,
-      paymentMethod: paymentMethod === 'ONLINE_UPI' ? 'UPI' : (paymentMethod as any),
-      transactionReference: transactionReference || `TXN-${Date.now()}`,
-      paymentDate: pDate,
-      collectedBy: collector,
-      discount: numDiscount,
-      remarks: remarks || `Payment for ${ledger.feeMonth || ledger.feeType}`,
-    };
-    feePayments.unshift(paymentRecord);
-    persistentStorage.saveFeePaymentsToDisk(feePayments);
-
-    logAudit(
-      collector,
-      'ACCOUNTANT',
-      'FEE_PAYMENT_COLLECTED',
-      'FeePayment',
-      receiptNumber,
-      `Collected ₹${numPaid} from ${ledger.studentName} (${receiptNumber})`
-    );
-
-    broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', paymentRecord, {
-      studentId: ledger.studentId,
-      description: `Collected fee ₹${numPaid} from ${ledger.studentName} (${receiptNumber})`,
-    });
-    broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', feeLedgers[ledgerIdx], {
-      studentId: ledger.studentId,
-    });
-
-    res.json({
-      success: true,
-      ledger: feeLedgers[ledgerIdx],
-      receipt: paymentRecord,
-    });
+    try {
+      const result = await executePayment();
+      return res.json(result);
+    } catch (err: any) {
+      return res.status(err.message === 'Fee ledger bill not found' ? 404 : 400).json({ error: err.message });
+    }
   });
 
   // Add New Custom Bill / Invoice for a Student (Exam, Uniform, Books, ID Card, etc.)

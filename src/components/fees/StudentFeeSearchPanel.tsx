@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Student, FeeLedgerEntry, SchoolSettings } from '../../types';
 import { api } from '../../services/api';
+import { fileUploadService } from '../../services/fileUploadService';
 
 interface StudentFeeSearchPanelProps {
   onSelectStudent: (studentId: string) => void;
@@ -287,21 +288,37 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
                       {/* Student Details */}
                       <td className="py-2.5 px-3.5">
                         <div className="flex items-center gap-2.5">
-                          {student.photo ? (
-                            <img
-                              src={student.photo}
-                              alt={student.name}
-                              className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
-                              referrerPolicy="no-referrer"
-                              onError={(e) => {
-                                (e.target as HTMLElement).style.display = 'none';
-                              }}
-                            />
-                          ) : (
-                            <div className="w-8 h-8 rounded-lg bg-emerald-700 text-white flex items-center justify-center font-bold text-xs shrink-0">
-                              {student.name.substring(0, 2).toUpperCase()}
-                            </div>
-                          )}
+                          {(() => {
+                            const photoKey =
+                              student.photo ||
+                              student.photoFileKey ||
+                              (student as any)?.avatar ||
+                              (student as any)?.profilePhoto;
+                            const photoUrl = photoKey ? fileUploadService.getFileUrl(photoKey) : '';
+                            return (
+                              <div className="relative w-8 h-8 shrink-0">
+                                {photoUrl ? (
+                                  <img
+                                    src={photoUrl}
+                                    alt={student.name}
+                                    className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) => {
+                                      (e.target as HTMLElement).style.display = 'none';
+                                      const fallback = (e.target as HTMLElement).nextElementSibling;
+                                      if (fallback) (fallback as HTMLElement).style.display = 'flex';
+                                    }}
+                                  />
+                                ) : null}
+                                <div
+                                  style={{ display: photoUrl ? 'none' : 'flex' }}
+                                  className="w-8 h-8 rounded-lg bg-emerald-700 text-white items-center justify-center font-bold text-xs shrink-0 shadow-2xs"
+                                >
+                                  {student.name.substring(0, 2).toUpperCase()}
+                                </div>
+                              </div>
+                            );
+                          })()}
                           <div className="min-w-0">
                             <div className="font-bold text-slate-900 group-hover:text-emerald-700 transition-colors truncate">
                               {student.name}

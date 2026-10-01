@@ -842,6 +842,11 @@ export interface FeePayment {
   collectedBy: string;
   discount: number;
   fine?: number;
+  ledgerId?: string;
+  invoiceNumber?: string;
+  balanceDue?: number;
+  totalBill?: number;
+  baseDue?: number;
   feeMonth?: string;
   billingPeriod?: string;
   remarks?: string;

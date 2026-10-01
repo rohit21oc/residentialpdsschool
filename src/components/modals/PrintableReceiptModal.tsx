@@ -38,7 +38,7 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
   const isSchoolCopy = copyType === 'SCHOOL COPY';
   const paidAmount = Number(payment.amount) || 0;
   const discountAmount = Number(payment.discount || ledger?.discount || 0);
-  const fineAmount = Number(ledger?.fine || 0);
+  const fineAmount = Number(payment.fine || ledger?.fine || 0);
 
   // Dynamic breakdown items from ledger if available, else standard payment item
   const rawBreakdownItems =
@@ -67,9 +67,13 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
 
   // Outstanding dues calculation
   const totalBillAmount = ledger ? Number(ledger.total ?? ledger.amount ?? 0) : paidAmount;
-  const balanceDue = ledger
-    ? Number(ledger.pendingAmount ?? Math.max(0, totalBillAmount - (ledger.paidAmount || paidAmount)))
-    : 0;
+  const balanceDue = (payment as any).balanceDue !== undefined
+    ? Number((payment as any).balanceDue)
+    : (ledger
+      ? Number(ledger.pendingAmount ?? Math.max(0, totalBillAmount - (ledger.paidAmount || paidAmount)))
+      : 0);
+
+  const invoiceNumStr = ledger?.invoiceNumber || (payment as any).invoiceNumber || 'INV-AUTO';
 
   // Actual dynamic Period / Fee Month from MongoDB ledger / payment
   const periodLabel =
@@ -180,9 +184,10 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-5 print:grid-cols-5 gap-1.5 sm:gap-2 p-2 sm:p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[9.5px] sm:text-[9px] print:text-[9px] mb-1.5">
           {/* Row 1 */}
           <div>
-            <span className="text-slate-500 block text-[8px] leading-tight">Receipt Number</span>
-            <strong className="text-blue-950 font-mono font-bold text-[10px] truncate block">
+            <span className="text-slate-500 block text-[8px] leading-tight">Receipt / Invoice No</span>
+            <strong className="text-blue-950 font-mono font-bold text-[9.5px] truncate block" title={`${payment.receiptNumber || 'REC-N/A'} • ${invoiceNumStr}`}>
               {payment.receiptNumber || 'REC-N/A'}
+              <span className="text-slate-500 font-normal text-[8px] ml-1">({invoiceNumStr})</span>
             </strong>
           </div>
           <div>
@@ -323,14 +328,18 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
               {numberToIndianWords(paidAmount)}
             </strong>
           </div>
-          {balanceDue > 0 && (
-            <div className="text-right border-l border-slate-300 pl-2 shrink-0">
-              <span className="text-amber-700 text-[8px] block font-bold">Outstanding Dues:</span>
+          <div className="text-right border-l border-slate-300 pl-2 shrink-0">
+            <span className="text-slate-500 text-[8px] block font-bold">Outstanding Balance:</span>
+            {balanceDue > 0 ? (
               <strong className="text-amber-800 font-black font-mono">
-                ₹{balanceDue.toLocaleString('en-IN')}
+                ₹{balanceDue.toLocaleString('en-IN')} (Pending)
               </strong>
-            </div>
-          )}
+            ) : (
+              <strong className="text-emerald-700 font-bold font-mono">
+                ₹0 (Fully Settled)
+              </strong>
+            )}
+          </div>
         </div>
       </div>
 
@@ -418,9 +427,9 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
         if (match) setFetchedLedger(match);
       }).catch(() => {});
 
-      // 3. Fetch fresh student if not supplied
+      // 3. Fetch fresh student
       const targetStudentId = payment.studentId || (student ? student.id : null);
-      if (targetStudentId && !student) {
+      if (targetStudentId) {
         api.fetchStudentDirect(targetStudentId).then((st) => {
           if (st) setFetchedStudent(st);
         }).catch(() => {});
@@ -450,8 +459,8 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
   // Resolve associated student
   const allStudents = api.getStudents();
   const resolvedStudent =
-    student ||
     fetchedStudent ||
+    student ||
     allStudents.find(
       (s) => s.id === effectivePayment.studentId || s.admissionNumber === effectivePayment.admissionNumber
     ) ||
@@ -463,6 +472,8 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
     fetchedLedger ||
     allLedgers.find(
       (l) =>
+        (effectivePayment.ledgerId && (l.id === effectivePayment.ledgerId || (l as any)._id === effectivePayment.ledgerId)) ||
+        (effectivePayment.invoiceNumber && l.invoiceNumber === effectivePayment.invoiceNumber) ||
         (effectivePayment.receiptNumber &&
           (l.receiptNumber === effectivePayment.receiptNumber || (l as any).invoiceNumber === effectivePayment.receiptNumber)) ||
         (l.studentId === effectivePayment.studentId &&
