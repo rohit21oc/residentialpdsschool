@@ -149,7 +149,6 @@ let feePayments: FeePayment[] = [];
 let feeConfigurations: ClassFeeConfiguration[] = [];
 let transportSlabs: TransportSlab[] = [];
 let feeLedgers: FeeLedgerEntry[] = [];
-const processedPaymentMap = new Map<string, { ledger: any; payment: any; receipt: any }>();
 let exams: Exam[] = [];
 let examMarks: ExamMark[] = [];
 let homework: Homework[] = [];
@@ -796,21 +795,7 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
 
 let nextAdmissionCounter = 64010009;
 let nextStaffCounter = 8;
-let nextReceiptCounter = 100;
-
-function getNextReceiptNumber(): string {
-  const allPayments = Array.isArray(feePayments) ? feePayments : [];
-  const maxInList = allPayments.reduce((max, p) => {
-    const match = (p?.receiptNumber || '').match(/REC-\d{4}-(\d+)/);
-    if (match) {
-      const val = parseInt(match[1], 10);
-      return Math.max(max, isNaN(val) ? 0 : val);
-    }
-    return max;
-  }, 44);
-  nextReceiptCounter = Math.max(nextReceiptCounter, maxInList + 1);
-  return `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
-}
+let nextReceiptCounter = 44;
 
 function logAudit(userName: string, role: string, action: string, entity: string, entityId: string, details: string) {
   const newLog: AuditLog = {
@@ -7381,63 +7366,29 @@ async function startServer() {
 
   app.get(['/api/fees/payments', '/api/fee-payments'], (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
-    const { studentId, search, paymentMethod, page, limit } = req.query;
+    const { studentId } = req.query;
 
     let result = [...feePayments];
 
     if (session?.role === 'STUDENT' && session.studentId) {
       result = result.filter((p) => p.studentId === session.studentId);
-    } else if (session?.role === 'PARENT' && session.linkedStudentIds) {
+      return res.json(result);
+    }
+
+    if (session?.role === 'PARENT' && session.linkedStudentIds) {
       if (studentId && !session.linkedStudentIds.includes(studentId as string)) {
         return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
       }
       const targetId = (studentId as string) || session.activeStudentId || session.studentId;
       result = result.filter((p) => p.studentId === targetId || session.linkedStudentIds!.includes(p.studentId));
-    } else if (studentId) {
-      result = result.filter((p) => p.studentId === studentId || p.admissionNumber === studentId);
+      return res.json(result);
     }
 
-    if (paymentMethod && paymentMethod !== 'ALL') {
-      result = result.filter((p) => p.paymentMethod === paymentMethod || (p as any).paymentMode === paymentMethod);
+    if (studentId) {
+      res.json(feePayments.filter((p) => p.studentId === studentId));
+      return;
     }
-
-    if (search) {
-      const q = String(search).toLowerCase().trim();
-      result = result.filter(
-        (p) =>
-          (p.studentName && p.studentName.toLowerCase().includes(q)) ||
-          (p.admissionNumber && p.admissionNumber.toLowerCase().includes(q)) ||
-          (p.receiptNumber && p.receiptNumber.toLowerCase().includes(q)) ||
-          (p.transactionReference && p.transactionReference.toLowerCase().includes(q)) ||
-          (p.id && p.id.toLowerCase().includes(q)) ||
-          (p.feeType && p.feeType.toLowerCase().includes(q))
-      );
-    }
-
-    // Sort newest payments first
-    result.sort((a, b) => {
-      const dateA = a.paymentDate || '';
-      const dateB = b.paymentDate || '';
-      if (dateB !== dateA) return dateB.localeCompare(dateA);
-      return (b.receiptNumber || '').localeCompare(a.receiptNumber || '');
-    });
-
-    if (page !== undefined || limit !== undefined) {
-      const p = Math.max(1, Number(page) || 1);
-      const l = Math.max(1, Number(limit) || 10);
-      const total = result.length;
-      const start = (p - 1) * l;
-      const data = result.slice(start, start + l);
-      return res.json({
-        data,
-        total,
-        page: p,
-        limit: l,
-        totalPages: Math.ceil(total / l) || 1,
-      });
-    }
-
-    res.json(result);
+    res.json(feePayments);
   });
 
   app.get('/api/fees/student/:studentId', (req: Request, res: Response) => {
@@ -7477,12 +7428,6 @@ async function startServer() {
             hostelMonthlyFee: stu.hostelMonthlyFee,
             messMonthlyFee: stu.messMonthlyFee,
             status: stu.status,
-            photo: stu.photo || '',
-            photoFileKey: stu.photoFileKey || stu.photo || '',
-            fatherName: stu.fatherName || stu.parentName || '',
-            parentName: stu.parentName || stu.fatherName || '',
-            mobile: stu.mobile || stu.parentPhone || '',
-            parentPhone: stu.parentPhone || stu.mobile || '',
           }
         : null,
       payments,
@@ -7494,7 +7439,7 @@ async function startServer() {
     const paymentData = req.body;
     const student = students.find((s) => s.id === paymentData.studentId);
 
-    const receiptNumber = paymentData.receiptNumber || getNextReceiptNumber();
+    const receiptNumber = paymentData.receiptNumber || `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
     const newPayment = {
       ...paymentData,
       id: paymentData.id || `fp-${Date.now()}`,
@@ -7720,7 +7665,7 @@ async function startServer() {
 
   // --- Fee Ledgers (Dynamic Student Bills & History) ---
   app.get('/api/fee-ledgers', (req: Request, res: Response) => {
-    const { studentId, admissionNumber, feeMonth, status, classId, search, outstandingOnly, page, limit } = req.query;
+    const { studentId, admissionNumber, feeMonth, status, classId } = req.query;
     let filtered = [...feeLedgers];
 
     if (studentId) {
@@ -7729,38 +7674,17 @@ async function startServer() {
     if (admissionNumber) {
       filtered = filtered.filter((l) => l.admissionNumber === admissionNumber);
     }
-    if (feeMonth && feeMonth !== 'ALL') {
+    if (feeMonth) {
       filtered = filtered.filter((l) => l.feeMonth === feeMonth);
     }
-    if (status && status !== 'ALL') {
+    if (status) {
       filtered = filtered.filter((l) => l.status === status);
     }
-    if (classId && classId !== 'ALL') {
+    if (classId) {
       const cls = classes.find((c) => c.id === classId);
       if (cls) {
         filtered = filtered.filter((l) => l.className === cls.name);
-      } else {
-        filtered = filtered.filter((l) => l.className === classId || (l as any).classId === classId);
       }
-    }
-    if (outstandingOnly === 'true' || outstandingOnly === '1') {
-      filtered = filtered.filter((l) => {
-        const pending = Number(l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0)));
-        return pending > 0;
-      });
-    }
-    if (search) {
-      const q = String(search).toLowerCase().trim();
-      filtered = filtered.filter(
-        (l) =>
-          (l.studentName && l.studentName.toLowerCase().includes(q)) ||
-          (l.admissionNumber && l.admissionNumber.toLowerCase().includes(q)) ||
-          (l.invoiceNumber && l.invoiceNumber.toLowerCase().includes(q)) ||
-          (l.receiptNumber && l.receiptNumber.toLowerCase().includes(q)) ||
-          (l.feeType && l.feeType.toLowerCase().includes(q)) ||
-          (l.feeMonth && l.feeMonth.toLowerCase().includes(q)) ||
-          (l.id && l.id.toLowerCase().includes(q))
-      );
     }
 
     const seen = new Set<string>();
@@ -7779,28 +7703,6 @@ async function startServer() {
       invoiceNumber: l.invoiceNumber ?? l.receiptNumber ?? l.id,
       monthYear: l.monthYear ?? l.feeMonth ?? l.feeType,
     }));
-
-    // Sort newest invoices first
-    normalized.sort((a, b) => {
-      const dateA = a.dueDate || a.createdAt || '';
-      const dateB = b.dueDate || b.createdAt || '';
-      return dateB.localeCompare(dateA);
-    });
-
-    if (page !== undefined || limit !== undefined) {
-      const p = Math.max(1, Number(page) || 1);
-      const l = Math.max(1, Number(limit) || 10);
-      const total = normalized.length;
-      const start = (p - 1) * l;
-      const data = normalized.slice(start, start + l);
-      return res.json({
-        data,
-        total,
-        page: p,
-        limit: l,
-        totalPages: Math.ceil(total / l) || 1,
-      });
-    }
 
     res.json(normalized);
   });
@@ -8046,34 +7948,7 @@ async function startServer() {
       collectedBy,
       remarks,
       paymentDate,
-      idempotencyKey: reqIdempotencyKey,
     } = req.body;
-
-    const idempotencyKey = reqIdempotencyKey || req.body.idempotencyKey || (transactionReference && transactionReference !== 'CASH-COUNTER' ? transactionReference : null);
-    if (idempotencyKey && processedPaymentMap.has(idempotencyKey)) {
-      const cached = processedPaymentMap.get(idempotencyKey)!;
-      return res.json({
-        success: true,
-        ledger: cached.ledger,
-        receipt: cached.payment,
-        payment: cached.payment,
-        idempotent: true,
-      });
-    }
-
-    if (transactionReference && transactionReference !== 'CASH-COUNTER') {
-      const existingPayment = feePayments.find((p) => p.transactionReference === transactionReference);
-      if (existingPayment) {
-        const associatedLedger = feeLedgers.find((l) => l.id === existingPayment.ledgerId || l.invoiceNumber === existingPayment.invoiceNumber);
-        return res.json({
-          success: true,
-          ledger: associatedLedger || feeLedgers.find((l) => l.id === id),
-          receipt: existingPayment,
-          payment: existingPayment,
-          idempotent: true,
-        });
-      }
-    }
 
     const ledgerIdx = feeLedgers.findIndex((l) => l.id === id);
     if (ledgerIdx === -1) {
@@ -8081,44 +7956,28 @@ async function startServer() {
     }
 
     const ledger = feeLedgers[ledgerIdx];
-    const receiptNumber = getNextReceiptNumber();
+    const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
     const pDate = paymentDate || new Date().toISOString().substring(0, 10);
     const collector = collectedBy || 'Vikram Sethi (Accounts)';
 
     const numPaid = Number(paidAmount ?? req.body.amountPaid ?? req.body.amount) || 0;
-    const numDiscount = Math.max(0, Number(discount) || 0);
+    const numDiscount = Number(discount) || 0;
     // Late fee rule: never add late fee to already fully paid invoices
     const isAlreadyPaid = ledger.status === 'PAID' || (ledger.pendingAmount !== undefined && ledger.pendingAmount <= 0);
-    const numFine = isAlreadyPaid ? 0 : Math.max(0, Number(fine) || 0);
+    const numFine = isAlreadyPaid ? 0 : (Number(fine) || 0);
 
-    // Current outstanding before this collection
-    const currentBaseDue = Number(
-      ledger.pendingAmount !== undefined
-        ? ledger.pendingAmount
-        : Math.max(0, (ledger.total ?? ledger.amount ?? 0) - (ledger.paidAmount || 0))
-    );
-
-    // Calculation: Base Due + Fine - Discount = Final Payable
-    const finalPayable = Math.max(0, currentBaseDue + numFine - numDiscount);
-    const actualPaidThisTxn = Math.max(0, numPaid);
-
-    const updatedFine = (Number(ledger.fine) || 0) + numFine;
-    const updatedDiscount = (Number(ledger.discount) || 0) + numDiscount;
-    const updatedPaid = (Number(ledger.paidAmount) || 0) + actualPaidThisTxn;
-
-    // Remaining outstanding balance after this payment
-    const updatedPending = Math.max(0, finalPayable - actualPaidThisTxn);
-    const originalBase = Number(ledger.amount) || Number(ledger.total) || currentBaseDue;
-    const updatedTotal = Math.max(0, originalBase + updatedFine - updatedDiscount);
-
+    const baseAmount = Number(ledger.amount) || Number(ledger.total) || 0;
+    const updatedTotal = Math.max(0, baseAmount - numDiscount + numFine);
+    const updatedPaid = (Number(ledger.paidAmount) || 0) + numPaid;
+    const updatedPending = Math.max(0, updatedTotal - updatedPaid);
     const isPastDue = ledger.dueDate ? new Date(ledger.dueDate) < new Date(new Date().toDateString()) : false;
     const updatedStatus: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
       updatedPending <= 0 ? 'PAID' : updatedPaid > 0 ? 'PARTIAL' : isPastDue ? 'OVERDUE' : 'PENDING';
 
     feeLedgers[ledgerIdx] = {
       ...ledger,
-      discount: updatedDiscount,
-      fine: updatedFine,
+      discount: numDiscount,
+      fine: numFine,
       total: updatedTotal,
       paidAmount: updatedPaid,
       pendingAmount: updatedPending,
@@ -8136,45 +7995,25 @@ async function startServer() {
 
     // Also record in feePayments for unified history & receipts
     const paymentRecord: FeePayment = {
-      id: `fp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      id: `fp-${Date.now()}`,
       receiptNumber,
       studentId: ledger.studentId,
       studentName: ledger.studentName,
       admissionNumber: ledger.admissionNumber,
       className: ledger.className,
       section: ledger.section,
-      amount: actualPaidThisTxn,
-      paidAmount: actualPaidThisTxn,
-      fine: numFine,
-      discount: numDiscount,
-      baseDue: currentBaseDue,
-      finalPayable: finalPayable,
-      pendingAmount: updatedPending,
-      remainingBalance: updatedPending,
-      feeType: ledger.feeType || ledger.feeMonth || 'School Fee',
+      amount: numPaid,
+      feeType: ledger.feeType,
       academicSession: ledger.academicSession,
       paymentMethod: paymentMethod === 'ONLINE_UPI' ? 'UPI' : (paymentMethod as any),
       transactionReference: transactionReference || `TXN-${Date.now()}`,
       paymentDate: pDate,
       collectedBy: collector,
+      discount: numDiscount,
       remarks: remarks || `Payment for ${ledger.feeMonth || ledger.feeType}`,
-      invoiceNumber: ledger.invoiceNumber || ledger.id,
-      ledgerId: ledger.id,
     };
     feePayments.unshift(paymentRecord);
     persistentStorage.saveFeePaymentsToDisk(feePayments);
-
-    if (idempotencyKey) {
-      processedPaymentMap.set(idempotencyKey, {
-        ledger: feeLedgers[ledgerIdx],
-        payment: paymentRecord,
-        receipt: paymentRecord,
-      });
-      if (processedPaymentMap.size > 200) {
-        const firstKey = processedPaymentMap.keys().next().value;
-        if (firstKey) processedPaymentMap.delete(firstKey);
-      }
-    }
 
     logAudit(
       collector,
@@ -8182,12 +8021,12 @@ async function startServer() {
       'FEE_PAYMENT_COLLECTED',
       'FeePayment',
       receiptNumber,
-      `Collected ₹${actualPaidThisTxn} from ${ledger.studentName} (${receiptNumber})`
+      `Collected ₹${numPaid} from ${ledger.studentName} (${receiptNumber})`
     );
 
     broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', paymentRecord, {
       studentId: ledger.studentId,
-      description: `Collected fee ₹${actualPaidThisTxn} from ${ledger.studentName} (${receiptNumber})`,
+      description: `Collected fee ₹${numPaid} from ${ledger.studentName} (${receiptNumber})`,
     });
     broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', feeLedgers[ledgerIdx], {
       studentId: ledger.studentId,
@@ -8197,7 +8036,6 @@ async function startServer() {
       success: true,
       ledger: feeLedgers[ledgerIdx],
       receipt: paymentRecord,
-      payment: paymentRecord,
     });
   });
 
@@ -8502,7 +8340,7 @@ async function startServer() {
       const due = Number(ledger.pendingAmount ?? Math.max(0, (ledger.total ?? ledger.amount ?? 0) - (ledger.paidAmount ?? 0)));
       if (due <= 0) continue;
 
-      const receiptNumber = getNextReceiptNumber();
+      const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
       const updatedPaid = (Number(ledger.paidAmount) || 0) + due;
       const updatedPending = 0;
 
