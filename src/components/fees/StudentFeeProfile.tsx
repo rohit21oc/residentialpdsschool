@@ -303,14 +303,17 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
   // Matching students for quick switcher
   const matchingSwitcherStudents = useMemo(() => {
     if (!switcherQuery.trim()) return [];
-    const q = switcherQuery.toLowerCase();
+    const q = switcherQuery.toLowerCase().trim();
     return students
       .filter(
         (s) =>
-          s.id !== studentId &&
-          (s.name.toLowerCase().includes(q) ||
-            s.admissionNumber.toLowerCase().includes(q) ||
-            (s.registrationNumber && s.registrationNumber.toLowerCase().includes(q)))
+          Boolean(
+            s &&
+            s.id !== studentId &&
+            (((s.name || '').toLowerCase().includes(q)) ||
+              ((s.admissionNumber || '').toLowerCase().includes(q)) ||
+              (s.registrationNumber && s.registrationNumber.toLowerCase().includes(q)))
+          )
       )
       .slice(0, 5);
   }, [students, switcherQuery, studentId]);

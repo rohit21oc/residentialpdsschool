@@ -79,8 +79,9 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
   // Filtered Students
   const filteredStudents = useMemo(() => {
     return students.filter((student) => {
+      if (!student) return false;
       // Dues filter
-      const bal = studentBalances[student.id]?.pending || 0;
+      const bal = (student.id && studentBalances[student.id]?.pending) || 0;
       if (duesFilter === 'PENDING' && bal <= 0) return false;
       if (duesFilter === 'PAID' && bal > 0) return false;
 
@@ -90,8 +91,8 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
       // Search query filter (Name, Admission No, Registration No)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
-        const matchesName = student.name.toLowerCase().includes(q);
-        const matchesAdm = student.admissionNumber.toLowerCase().includes(q);
+        const matchesName = student.name ? student.name.toLowerCase().includes(q) : false;
+        const matchesAdm = student.admissionNumber ? student.admissionNumber.toLowerCase().includes(q) : false;
         const matchesReg = student.registrationNumber
           ? student.registrationNumber.toLowerCase().includes(q)
           : false;
@@ -314,7 +315,7 @@ export const StudentFeeSearchPanel: React.FC<StudentFeeSearchPanelProps> = ({
                                   style={{ display: photoUrl ? 'none' : 'flex' }}
                                   className="w-8 h-8 rounded-lg bg-emerald-700 text-white items-center justify-center font-bold text-xs shrink-0 shadow-2xs"
                                 >
-                                  {student.name.substring(0, 2).toUpperCase()}
+                                  {student.name ? student.name.substring(0, 2).toUpperCase() : 'ST'}
                                 </div>
                               </div>
                             );

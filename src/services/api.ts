@@ -1371,7 +1371,7 @@ class SchoolApiService {
     const idClean = identifier.trim().toLowerCase();
     // Search admin accounts
     const admin = (this.cache.adminAccounts || []).find(
-      (a) => a.username.toLowerCase() === idClean || a.email?.toLowerCase() === idClean
+      (a) => (a.username ? a.username.toLowerCase() === idClean : false) || (a.email ? a.email.toLowerCase() === idClean : false)
     );
     if (admin) {
       const user: User = {
@@ -1391,7 +1391,7 @@ class SchoolApiService {
 
     // Search staff
     const staff = (this.cache.staff || []).find(
-      (s) => s.employeeId.toLowerCase() === idClean || s.email?.toLowerCase() === idClean
+      (s) => (s.employeeId ? s.employeeId.toLowerCase() === idClean : false) || (s.email ? s.email.toLowerCase() === idClean : false)
     );
     if (staff) {
       const user: User = {
@@ -1412,7 +1412,7 @@ class SchoolApiService {
 
     // Search student
     const student = (this.cache.students || []).find(
-      (s) => s.admissionNumber.toLowerCase() === idClean || s.email?.toLowerCase() === idClean
+      (s) => (s.admissionNumber ? s.admissionNumber.toLowerCase() === idClean : false) || (s.email ? s.email.toLowerCase() === idClean : false)
     );
     if (student) {
       const user: User = {
@@ -5262,13 +5262,17 @@ class SchoolApiService {
     // Local fallback
     const all = this.getFeePayments(options?.studentId);
     let filtered = all;
-    if (options?.search) {
-      const q = options.search.toLowerCase();
+    if (options?.search && typeof options.search === 'string') {
+      const q = options.search.trim().toLowerCase();
       filtered = filtered.filter((p) =>
-        (p.receiptNumber && p.receiptNumber.toLowerCase().includes(q)) ||
-        (p.feeType && p.feeType.toLowerCase().includes(q)) ||
-        (p.paymentMethod && p.paymentMethod.toLowerCase().includes(q)) ||
-        (p.transactionReference && p.transactionReference.toLowerCase().includes(q))
+        Boolean(
+          p && (
+            (p.receiptNumber && p.receiptNumber.toLowerCase().includes(q)) ||
+            (p.feeType && p.feeType.toLowerCase().includes(q)) ||
+            (p.paymentMethod && String(p.paymentMethod).toLowerCase().includes(q)) ||
+            (p.transactionReference && p.transactionReference.toLowerCase().includes(q))
+          )
+        )
       );
     }
     const page = options?.page || 1;
@@ -5962,9 +5966,17 @@ class SchoolApiService {
       else if (options.status === 'PENDING') filtered = filtered.filter((l) => (l.pendingAmount ?? 0) > 0);
       else if (options.status === 'OVERDUE') filtered = filtered.filter((l) => (l.pendingAmount ?? 0) > 0 && l.dueDate && l.dueDate < today);
     }
-    if (options?.search) {
-      const q = options.search.toLowerCase();
-      filtered = filtered.filter((l) => (l.invoiceNumber && l.invoiceNumber.toLowerCase().includes(q)) || (l.feeType && l.feeType.toLowerCase().includes(q)) || (l.feeMonth && l.feeMonth.toLowerCase().includes(q)));
+    if (options?.search && typeof options.search === 'string') {
+      const q = options.search.trim().toLowerCase();
+      filtered = filtered.filter((l) =>
+        Boolean(
+          l && (
+            (l.invoiceNumber && l.invoiceNumber.toLowerCase().includes(q)) ||
+            (l.feeType && l.feeType.toLowerCase().includes(q)) ||
+            (l.feeMonth && l.feeMonth.toLowerCase().includes(q))
+          )
+        )
+      );
     }
     const page = options?.page || 1;
     const limit = options?.limit || 10;
@@ -6016,9 +6028,17 @@ class SchoolApiService {
     // Local fallback
     const all = this.getFeePayments(studentId);
     let filtered = all;
-    if (options?.search) {
-      const q = options.search.toLowerCase();
-      filtered = filtered.filter((p) => (p.receiptNumber && p.receiptNumber.toLowerCase().includes(q)) || (p.transactionReference && p.transactionReference.toLowerCase().includes(q)) || (p.feeType && p.feeType.toLowerCase().includes(q)));
+    if (options?.search && typeof options.search === 'string') {
+      const q = options.search.trim().toLowerCase();
+      filtered = filtered.filter((p) =>
+        Boolean(
+          p && (
+            (p.receiptNumber && p.receiptNumber.toLowerCase().includes(q)) ||
+            (p.transactionReference && p.transactionReference.toLowerCase().includes(q)) ||
+            (p.feeType && p.feeType.toLowerCase().includes(q))
+          )
+        )
+      );
     }
     const page = options?.page || 1;
     const limit = options?.limit || 10;
@@ -7237,7 +7257,7 @@ class SchoolApiService {
   async resetStaffPassword(staffId: string, newPassword: string) {
     const cleanId = String(staffId).trim();
     const staffMember = this.cache.staff.find(
-      (s) => s.id === cleanId || s.employeeId.toLowerCase() === cleanId.toLowerCase()
+      (s) => s.id === cleanId || (s.employeeId && cleanId && s.employeeId.toLowerCase() === cleanId.toLowerCase())
     );
     if (staffMember) {
       staffMember.loginEnabled = true;
@@ -7384,14 +7404,14 @@ class SchoolApiService {
         return { success: false, error: data.error || 'Failed to reset password' };
       }
       if (params.targetType === 'STAFF') {
-        const member = this.cache.staff.find((s) => s.id === params.targetId || s.employeeId.toLowerCase() === params.targetId.toLowerCase());
+        const member = this.cache.staff.find((s) => s.id === params.targetId || (s.employeeId && params.targetId && s.employeeId.toLowerCase() === params.targetId.toLowerCase()));
         if (member) {
           member.loginEnabled = true;
           if (member.accountStatus === 'INACTIVE') member.accountStatus = 'ACTIVE';
           this.persist();
         }
       } else if (params.targetType === 'STUDENT') {
-        const st = this.cache.students.find((s) => s.id === params.targetId || s.admissionNumber.toLowerCase() === params.targetId.toLowerCase());
+        const st = this.cache.students.find((s) => s.id === params.targetId || (s.admissionNumber && params.targetId && s.admissionNumber.toLowerCase() === params.targetId.toLowerCase()));
         if (st) {
           st.loginEnabled = true;
           if (st.accountStatus === 'INACTIVE') st.accountStatus = 'ACTIVE';

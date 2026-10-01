@@ -31,9 +31,10 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
 
   const relatedPayments = payments.filter(
     (p) =>
-      p.receiptNumber === ledger.receiptNumber ||
-      p.studentId === ledger.studentId &&
-      p.feeType.toLowerCase().includes((ledger.feeMonth || '').toLowerCase())
+      p &&
+      (p.receiptNumber === ledger.receiptNumber ||
+        (p.studentId === ledger.studentId &&
+          Boolean(p.feeType && p.feeType.toLowerCase().includes((ledger.feeMonth || '').toLowerCase()))))
   );
 
   const isOverdue =

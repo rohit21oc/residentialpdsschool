@@ -604,5 +604,25 @@
   - TypeScript Compilation: `tsc --noEmit` reports 0 errors.
   - Production Build: `compile_applet` passed successfully.
 
+---
+
+### 21. Fix `Uncaught TypeError: Cannot read properties of undefined (reading 'toLowerCase')`
+
+* **Root Cause:**
+  1. In `src/components/modals/InvoiceDetailModal.tsx` line 36: `p.feeType.toLowerCase().includes(...)` was called on payment records where `p.feeType` was undefined or null due to missing null-checks combined with boolean operator precedence (`||` vs `&&`).
+  2. In `src/components/fees/StudentFeeSearchPanel.tsx` lines 93–94: `student.name.toLowerCase()` and `student.admissionNumber.toLowerCase()` were called without guarding against students with missing `name` or `admissionNumber`.
+  3. In `src/components/fees/StudentFeeProfile.tsx` lines 311–312: `s.name.toLowerCase()` and `s.admissionNumber.toLowerCase()` lacked null-guards.
+  4. In `src/services/authService.ts` line 484: `storedUser.username.toLowerCase()` threw if the stored session user lacked a `username` property (e.g. admin accounts with `email`/`id` only).
+  5. In `src/services/api.ts` lines 1374, 1394, 1415, 5268-5271, 5967, 6021, 7240, 7387, 7394: Lookups on staff `employeeId`, student `admissionNumber`, and admin `username` lacked undefined guards.
+  6. Additional unguarded `.toLowerCase()` calls in `ClassFeeConfigPanel.tsx`, `FeeStructureStep.tsx`, `TransportView.tsx`, `DocumentsView.tsx`, `TeachersView.tsx`, `StudentsView.tsx`, `EnquiriesManagementTab.tsx`, `LeadershipManagementTab.tsx`, `NoticesManagementTab.tsx`, `AcademicSessionsManager.tsx`, `HostelView.tsx`, and `PublicResultCheckPage.tsx`.
+* **Fixes Applied:**
+  - Safely guarded all target fields across components and services with `(val || '').toLowerCase()` or explicit `val ? val.toLowerCase() : false` checks.
+  - Corrected boolean logic and operator grouping in `InvoiceDetailModal.tsx` to ensure `p && p.feeType` exists before calling `.toLowerCase()`.
+  - Added safe string coercions for search parameters in `api.ts` and `server.ts`.
+* **Verification:**
+  - `compile_applet`: Build succeeded with zero errors.
+  - `lint_applet` (`tsc --noEmit`): Passed with zero errors.
+  - `npx tsx scripts/verify-receipt-print-suite.ts`: 100% passed (6/6 tests).
+
 
 

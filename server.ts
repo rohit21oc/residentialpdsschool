@@ -7391,13 +7391,17 @@ async function startServer() {
       const q = search.trim().toLowerCase();
       result = result.filter(
         (p) =>
-          (p.receiptNumber && p.receiptNumber.toLowerCase().includes(q)) ||
-          (p.transactionReference && p.transactionReference.toLowerCase().includes(q)) ||
-          (p.feeType && p.feeType.toLowerCase().includes(q)) ||
-          (p.paymentMethod && p.paymentMethod.toLowerCase().includes(q)) ||
-          (p.studentName && p.studentName.toLowerCase().includes(q)) ||
-          (p.admissionNumber && p.admissionNumber.toLowerCase().includes(q)) ||
-          (p.invoiceNumber && p.invoiceNumber.toLowerCase().includes(q))
+          Boolean(
+            p && (
+              (p.receiptNumber && p.receiptNumber.toLowerCase().includes(q)) ||
+              (p.transactionReference && p.transactionReference.toLowerCase().includes(q)) ||
+              (p.feeType && p.feeType.toLowerCase().includes(q)) ||
+              (p.paymentMethod && p.paymentMethod.toLowerCase().includes(q)) ||
+              (p.studentName && p.studentName.toLowerCase().includes(q)) ||
+              (p.admissionNumber && p.admissionNumber.toLowerCase().includes(q)) ||
+              (p.invoiceNumber && p.invoiceNumber.toLowerCase().includes(q))
+            )
+          )
       );
     }
 
@@ -7777,11 +7781,15 @@ async function startServer() {
       const q = search.trim().toLowerCase();
       ledgers = ledgers.filter(
         (l) =>
-          (l.invoiceNumber && l.invoiceNumber.toLowerCase().includes(q)) ||
-          (l.receiptNumber && l.receiptNumber.toLowerCase().includes(q)) ||
-          (l.feeType && l.feeType.toLowerCase().includes(q)) ||
-          (l.feeMonth && l.feeMonth.toLowerCase().includes(q)) ||
-          (l.monthYear && l.monthYear.toLowerCase().includes(q))
+          Boolean(
+            l && (
+              (l.invoiceNumber && l.invoiceNumber.toLowerCase().includes(q)) ||
+              (l.receiptNumber && l.receiptNumber.toLowerCase().includes(q)) ||
+              (l.feeType && l.feeType.toLowerCase().includes(q)) ||
+              (l.feeMonth && l.feeMonth.toLowerCase().includes(q)) ||
+              (l.monthYear && l.monthYear.toLowerCase().includes(q))
+            )
+          )
       );
     }
 

@@ -481,7 +481,7 @@ class AuthService {
       } else if (storedUser.role === 'STUDENT' && storedUser.studentId) {
         localProfile = api.getStudentById(storedUser.studentId);
       } else if (storedUser.role === 'SUPER_ADMIN' || storedUser.role === 'SCHOOL_ADMIN') {
-        localProfile = api.getAdminAccounts().find((a) => a.id === storedUser.id || a.username.toLowerCase() === storedUser.username.toLowerCase());
+        localProfile = api.getAdminAccounts().find((a) => a.id === storedUser.id || (a.username && storedUser.username && a.username.toLowerCase() === storedUser.username.toLowerCase()));
       }
       return {
         success: true,
