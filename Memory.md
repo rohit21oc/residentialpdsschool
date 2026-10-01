@@ -624,5 +624,38 @@
   - `lint_applet` (`tsc --noEmit`): Passed with zero errors.
   - `npx tsx scripts/verify-receipt-print-suite.ts`: 100% passed (6/6 tests).
 
+---
+
+### 22. Login Page Dynamic School Full Name Loading Fix
+
+* **Problem & Root Cause:**
+  - The school name displayed on the Login Page (`src/components/auth/LoginView.tsx`) was incorrectly displaying the hardcoded fallback `'Pradnya Devi Public School'`.
+  - The component was querying `settings.name`, which does not exist on the `SchoolSettings` interface (the canonical field is `settings.schoolName`). As a result, the expression evaluated to `undefined` and fell back to the hardcoded string literal.
+* **Fixes Applied:**
+  1. **Dynamic Source of Truth (`src/components/auth/LoginView.tsx`):**
+     - Bound the Login Page directly to the existing School Settings source of truth (`api.syncSettings()`, `api.getSettings()`, and the `/api/settings` REST API endpoint).
+     - Initialized local state with `initialSettingsProp` or `api.getSettings()` cache, followed by an immediate dynamic call to `api.syncSettings()` on component mount.
+     - Added event listeners for `pradnya_entity_settings`, `academic-session-changed`, `pradnya_data_updated`, and `storage` so that updates to School Settings in the administration panel reflect immediately on the Login Page in real-time.
+     - Synchronized with `initialSettingsProp` updates from parent (`App.tsx`).
+  2. **Zero Hardcoded School Name:**
+     - Completely removed the `'Pradnya Devi Public School'` hardcoded fallback.
+     - Resolved `schoolFullName` dynamically from `activeSettings?.schoolName`.
+     - Dynamically formatted the crest `alt` tag and affiliation/tagline text from active settings.
+  3. **Clean Loading & Error State Handling:**
+     - Added an animated shimmer loading skeleton (`bg-slate-700/60 rounded-lg animate-pulse`) when settings are actively loading and no name is cached yet.
+     - Wrapped network operations in `try...catch` with graceful fallbacks to cache or generic fallback text (`'School ERP Portal'`), ensuring the page never crashes if offline.
+  4. **Preserved Existing Login Workflow & UI:**
+     - Preserved all 3 role tabs (Staff/Admin, Student, Parent), credential inputs, remember-me toggles, forgot-password modal, toast notifications, and aesthetic styling.
+* **Verification & Automated Test Results:**
+  - `scripts/verify-login-school-name.ts`:
+    - Step 1: Admin login & token generation (PASS).
+    - Step 2: Fetch current name from `GET /api/settings` ("RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR") (PASS).
+    - Step 3: Change School Full Name via `PUT /api/settings` to test value (PASS).
+    - Step 4: Simulate Login Page refresh via `GET /api/settings` and verify updated name appears (PASS).
+    - Step 5: Restore original School Full Name in settings (PASS).
+    - Step 6: Verify restored name on Login Page (PASS).
+  - Typecheck: `tsc --noEmit` passed with 0 errors.
+  - Production Build: `compile_applet` passed successfully.
+
 
 

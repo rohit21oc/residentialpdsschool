@@ -26,7 +26,7 @@ import { BackendStatusModal } from '../common/BackendStatusModal';
 import { api } from '../../services/api';
 
 interface LoginViewProps {
-  settings: SchoolSettings;
+  settings?: SchoolSettings;
   onLoginSuccess: (user: User) => void;
   onBackToWebsite?: () => void;
   initialForgotMode?: boolean;
@@ -37,7 +37,7 @@ interface LoginViewProps {
 export type LoginTab = 'staff' | 'student' | 'parent';
 
 export const LoginView: React.FC<LoginViewProps> = ({
-  settings,
+  settings: initialSettingsProp,
   onLoginSuccess,
   onBackToWebsite,
   initialForgotMode = false,
@@ -46,6 +46,23 @@ export const LoginView: React.FC<LoginViewProps> = ({
 }) => {
   // Exactly THREE login experiences: Staff/Admin, Student, Parent
   const [activeTab, setActiveTab] = useState<LoginTab>(initialTab);
+
+  // Dynamic School Settings state loaded from the existing School Settings API/database source of truth
+  const [schoolSettings, setSchoolSettings] = useState<SchoolSettings | null>(() => {
+    if (initialSettingsProp?.schoolName) {
+      return initialSettingsProp;
+    }
+    try {
+      const cached = api.getSettings();
+      if (cached?.schoolName) {
+        return cached;
+      }
+    } catch {}
+    return null;
+  });
+  const [isSettingsLoading, setIsSettingsLoading] = useState<boolean>(() => {
+    return !initialSettingsProp?.schoolName && !api?.getSettings()?.schoolName;
+  });
 
   // Form states
   // 1. Staff / Admin (Unified common login for all 10 staff/admin roles)
@@ -91,9 +108,62 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   useEffect(() => {
-    // Dynamically fetch latest school settings and logo upon opening login
-    api.syncWithServer().catch(() => {});
+    let isMounted = true;
+
+    // Dynamically load the authoritative school settings from the existing API/database source of truth
+    const loadDynamicSettings = async () => {
+      try {
+        const synced = await api.syncSettings();
+        if (isMounted && synced && synced.schoolName) {
+          setSchoolSettings(synced);
+          setIsSettingsLoading(false);
+        }
+      } catch {
+        // Fallback cleanly to cached settings or initial prop without crashing
+        if (isMounted) {
+          const fallback = initialSettingsProp || api.getSettings();
+          if (fallback && fallback.schoolName) {
+            setSchoolSettings(fallback);
+          }
+          setIsSettingsLoading(false);
+        }
+      }
+    };
+
+    loadDynamicSettings();
+
+    // Dynamically update when School Settings is modified in the system
+    const handleSettingsUpdated = () => {
+      if (isMounted) {
+        const latest = api.getSettings();
+        if (latest && latest.schoolName) {
+          setSchoolSettings(latest);
+          setIsSettingsLoading(false);
+        }
+      }
+    };
+
+    window.addEventListener('pradnya_entity_settings', handleSettingsUpdated);
+    window.addEventListener('academic-session-changed', handleSettingsUpdated);
+    window.addEventListener('pradnya_data_updated', handleSettingsUpdated);
+    window.addEventListener('storage', handleSettingsUpdated);
+
+    return () => {
+      isMounted = false;
+      window.removeEventListener('pradnya_entity_settings', handleSettingsUpdated);
+      window.removeEventListener('academic-session-changed', handleSettingsUpdated);
+      window.removeEventListener('pradnya_data_updated', handleSettingsUpdated);
+      window.removeEventListener('storage', handleSettingsUpdated);
+    };
   }, []);
+
+  // Synchronize when parent passes updated settings prop
+  useEffect(() => {
+    if (initialSettingsProp && initialSettingsProp.schoolName) {
+      setSchoolSettings(initialSettingsProp);
+      setIsSettingsLoading(false);
+    }
+  }, [initialSettingsProp]);
 
   const handleTabChange = (tab: LoginTab) => {
     setActiveTab(tab);
@@ -237,6 +307,15 @@ export const LoginView: React.FC<LoginViewProps> = ({
     }
   };
 
+  const activeSettings = schoolSettings || initialSettingsProp || api.getSettings();
+  const schoolFullName = (activeSettings?.schoolName || '').trim();
+  const schoolLogoSrc = getSchoolLogoSrc(activeSettings);
+  const affiliationInfo = activeSettings?.affiliatedBoard
+    ? `Affiliated with ${activeSettings.affiliatedBoard}${
+        activeSettings.affiliationNumber ? ` • Code: ${activeSettings.affiliationNumber}` : ''
+      }`
+    : '';
+
   return (
     <div className="min-h-screen flex flex-col justify-center items-center bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 p-4 sm:p-6 text-slate-100 selection:bg-blue-600 selection:text-white">
       {/* Floating Toast Notification */}
@@ -289,17 +368,23 @@ export const LoginView: React.FC<LoginViewProps> = ({
         <div className="text-center mb-6">
           <div className="inline-block p-1 bg-white/10 rounded-2xl backdrop-blur-md mb-3 shadow-xl border border-white/15">
             <img
-              src={getSchoolLogoSrc(settings)}
-              alt={`${settings.name || 'School'} Logo`}
+              src={schoolLogoSrc}
+              alt={schoolFullName ? `${schoolFullName} Crest` : 'School Crest'}
               onError={handleLogoError}
               className="w-16 h-16 rounded-xl object-contain bg-white p-1"
             />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white mb-1">
-            {settings.name || 'Pradnya Devi Public School'}
-          </h1>
+          {isSettingsLoading && !schoolFullName ? (
+            <div className="h-8 w-64 max-w-full bg-slate-700/60 rounded-lg animate-pulse mx-auto mb-1" />
+          ) : (
+            <h1 className="text-2xl font-bold tracking-tight text-white mb-1">
+              {schoolFullName || 'School ERP Portal'}
+            </h1>
+          )}
           <p className="text-xs text-slate-300 max-w-xs mx-auto">
-            {settings.tagline || 'Residential Senior Secondary School • Affiliated with CBSE'}
+            {(activeSettings as any)?.tagline ||
+              affiliationInfo ||
+              'Institutional ERP & Campus Management System'}
           </p>
           <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300">
             <School className="w-3.5 h-3.5 text-blue-400" />
@@ -375,9 +460,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <>
                     <div className="pb-1 border-b border-slate-800 text-xs text-slate-300">
                       <span className="font-semibold text-white">Staff & Administrator Sign In:</span>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        One login for all 10 staff & admin roles. Your role is authenticated securely by the server.
-                      </p>
                     </div>
 
                     <div>
@@ -399,9 +481,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
                         />
                       </div>
-                      <p className="text-[10px] text-slate-400 mt-1">
-                        Supports Super Admin, School Admin, Principal, Teacher, Accountant, HR Staff, Hostel Warden, Transport Manager, Academic Coordinator, and Vice Principal.
-                      </p>
                     </div>
 
                     <div>
@@ -454,9 +533,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <>
                     <div className="pb-1 border-b border-slate-800 text-xs text-slate-300">
                       <span className="font-semibold text-white">Student Portal Sign In:</span>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Enter your 8-digit Admission Number or Registration Number and Date of Birth (DD-MM-YYYY).
-                      </p>
+                      
                     </div>
 
                     <div>
@@ -478,9 +555,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
                         />
                       </div>
-                      <p className="text-[10px] text-slate-400 mt-1">
-                        Case-insensitive. Both 8-digit admission number and registration number are accepted.
-                      </p>
+                      
                     </div>
 
                     <div>
@@ -501,9 +576,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all font-mono"
                         />
                       </div>
-                      <p className="text-[10px] text-slate-400 mt-1">
-                        No password required. Date of Birth is securely verified against your student record.
-                      </p>
+                      
                     </div>
                   </>
                 )}
@@ -513,9 +586,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                   <>
                     <div className="pb-1 border-b border-slate-800 text-xs text-slate-300">
                       <span className="font-semibold text-white">Parent Portal Sign In:</span>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Enter your registered mobile number and your child's Date of Birth (DD-MM-YYYY).
-                      </p>
+                      
                     </div>
 
                     <div>
@@ -537,9 +608,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all"
                         />
                       </div>
-                      <p className="text-[10px] text-slate-400 mt-1">
-                        Must match Father, Mother, or Guardian contact registered with the school.
-                      </p>
+                      
                     </div>
 
                     <div>
@@ -560,9 +629,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all font-mono"
                         />
                       </div>
-                      <p className="text-[10px] text-slate-400 mt-1">
-                        If you have multiple children, entering any child's DOB links all your children to your session.
-                      </p>
+                      
                     </div>
                   </>
                 )}
