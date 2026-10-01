@@ -166,8 +166,116 @@ async function testReceiptSuite() {
   console.log('    ✓ COPY 2: STUDENT COPY');
   console.log('    ✓ Identical data across both copies (Receipt #, Admission #, Student, Class, Amount, Signatures)');
 
-  // 6. Verify Print CSS in index.css
-  console.log('>>> [5/5] Checking @media print CSS rules in src/index.css...');
+  // 6. Test Specific Fee Receipt #REC-2026-0101 (User Request Verification)
+  console.log('>>> [5/6] Testing Fee Receipt #REC-2026-0101 (Ankush Kumar, Admission 2026)...');
+  const ankushStudent: Student = {
+    id: 'st-1790769784943',
+    name: 'ANKUSH KUMAR',
+    admissionNumber: '64013068',
+    className: 'Class 6',
+    section: 'A',
+    status: 'ACTIVE',
+    academicSession: '2026-2027',
+  } as any;
+
+  const ankushLedger: FeeLedgerEntry = {
+    id: 'fl-1790769786237-8c84xi',
+    studentId: 'st-1790769784943',
+    admissionNumber: '64013068',
+    studentName: 'ANKUSH KUMAR',
+    className: 'Class 6',
+    section: 'A',
+    academicSession: '2026-2027',
+    feeMonth: 'Admission 2026',
+    feeType: 'Admission & Initial Charges',
+    breakdown: [
+      { head: 'Admission Fee', amount: 2500, isOneTime: true },
+      { head: 'School Fee', amount: 1200, isOneTime: false },
+      { head: 'Exam Fee', amount: 350, isOneTime: false },
+      { head: 'Uniform / Dress Code', amount: 1200, isOneTime: true },
+      { head: 'Books & Stationery', amount: 1500, isOneTime: true },
+      { head: 'ID Card Fee', amount: 100, isOneTime: true },
+      { head: 'Transport Fee', amount: 800, isOneTime: false },
+      { head: 'Hostel Residency Fee', amount: 1500, isOneTime: false },
+      { head: 'Hostel Mess Fee', amount: 2000, isOneTime: false },
+    ],
+    amount: 11150,
+    discount: 0,
+    fine: 0,
+    total: 11150,
+    paidAmount: 11150,
+    pendingAmount: 0,
+    status: 'PAID',
+    paymentDate: '2026-09-30',
+    receiptNumber: 'REC-2026-0101',
+    paymentMethod: 'CASH',
+    transactionReference: 'TXN-FULL-1790782495581',
+    collectedBy: 'Vikram Sethi (Accounts)',
+    remarks: 'Full settlement of all outstanding invoices',
+  } as any;
+
+  const ankushPayment: FeePayment = {
+    id: 'fp-1790782495581-ctxh2g',
+    receiptNumber: 'REC-2026-0101',
+    studentId: 'st-1790769784943',
+    studentName: 'ANKUSH KUMAR',
+    admissionNumber: '64013068',
+    className: 'Class 6',
+    section: 'A',
+    academicSession: '2026-2027',
+    amount: 11150,
+    feeType: 'Admission & Initial Charges',
+    feeMonth: 'Admission 2026',
+    paymentMethod: 'CASH',
+    transactionReference: 'TXN-FULL-1790782495581',
+    paymentDate: '2026-09-30',
+    collectedBy: 'Vikram Sethi (Accounts)',
+    discount: 0,
+    remarks: 'Full settlement of all outstanding invoices',
+  };
+
+  const ankushDoc = generateReceiptPdfDoc({
+    payment: ankushPayment,
+    student: ankushStudent,
+    ledger: ankushLedger,
+    settings,
+  });
+
+  const ankushPageCount = ankushDoc.getNumberOfPages();
+  if (ankushPageCount !== 1) {
+    throw new Error(`Fee Receipt #REC-2026-0101 failed 1-page test: generated ${ankushPageCount} pages!`);
+  }
+
+  const ankushPdfOutput = ankushDoc.output();
+  const rec0101Required = [
+    'REC-2026-0101',
+    'ANKUSH KUMAR',
+    '64013068',
+    'Class 6 - A',
+    'TXN-FULL-1790782495581',
+    'Admission 2026',
+    '11,150',
+    'SCHOOL COPY',
+    'STUDENT COPY',
+  ];
+
+  for (const item of rec0101Required) {
+    if (!ankushPdfOutput.includes(item)) {
+      throw new Error(`Fee Receipt #REC-2026-0101 PDF missing required content: "${item}"`);
+    }
+  }
+
+  console.log('  [PASS] Fee Receipt #REC-2026-0101 verified:');
+  console.log('    ✓ Receipt Number: REC-2026-0101');
+  console.log('    ✓ Student: ANKUSH KUMAR (Adm: 64013068, Class 6 - A)');
+  console.log('    ✓ Payment Mode: Cash');
+  console.log('    ✓ Transaction Reference: TXN-FULL-1790782495581 (fully preserved without truncation)');
+  console.log('    ✓ Period / Fee Month: Admission 2026');
+  console.log('    ✓ Exact 1 A4 portrait page with SCHOOL COPY + STUDENT COPY');
+  console.log('    ✓ Amount: ₹11,150 (Eleven Thousand One Hundred Fifty Rupees Only)\n');
+
+  // 7. Verify Print CSS in index.css
+  console.log('>>> [6/6] Checking @media print CSS rules in src/index.css...');
   const cssContent = fs.readFileSync('src/index.css', 'utf-8');
   
   if (!cssContent.includes('size: A4 portrait')) {

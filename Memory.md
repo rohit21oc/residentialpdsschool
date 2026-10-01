@@ -563,4 +563,46 @@
   - TypeScript Compilation: `tsc --noEmit` reports 0 errors.
   - Production Build: `npm run build` succeeds cleanly (`dist/server.cjs` and Vite bundle generated).
 
+---
+
+### 20. Fee Management → Fee Receipt #REC-2026-0101 Fix (Preview, Print & PDF Export)
+
+* **Objective:** Fix the existing Fee Receipt **#REC-2026-0101** (Ankush Kumar, Admission 2026) without rebuilding it.
+* **Requirements Addressed:**
+  1. **Fully Responsive Preview:** Enhanced `PrintableReceiptModal.tsx` modal layout with responsive container sizing (`w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl`), optimized meta particulars grid (2 columns on mobile, 5 columns on desktop/print), responsive toolbar controls with clear action buttons, and horizontal scroll boundaries on table.
+  2. **Dynamic Institutional School Logo:**
+     - Resolved dynamically from School Settings / Cloudflare R2 / Server storage key `school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png`.
+     - In Preview: renders dynamically with fallback to institutional badge; pre-resolves base64 data URL for zero network latency during print.
+     - In Print: Base64 data URL prevents any network or CORS delays in browser print dialog.
+     - In PDF Download: `getLogoBase64Async` dynamically embeds the crisp school institutional logo in jsPDF.
+  3. **Payment Mode Clearly Displayed:**
+     - Displays `Cash` for #REC-2026-0101 (payment method: `CASH`).
+     - Enhanced `formatPaymentMethod` to cleanly handle `ONLINE_UPI`, `NEFT`, `RTGS`, `IMPS`, `CARD`, `DEBIT_CARD`, `CREDIT_CARD`.
+  4. **Transaction Number / Reference Correctly Preserved:**
+     - Shows the actual MongoDB transaction reference: `TXN-FULL-1790782495581`.
+     - Removed hardcoded 18-character truncation; dynamically scales font size to display the complete transaction reference without ellipses.
+  5. **Period / Fee Month Correctly Displayed:**
+     - Resolves dynamically from MongoDB ledger `feeMonth`: `Admission 2026`.
+     - Prioritizes live ledger `feeMonth` / `monthYear` over generic fallback strings.
+  6. **Data Source Integration (MongoDB / Server API):**
+     - Fixed `api.fetchFeeLedgers` and `api.fetchSettings` methods in `src/services/api.ts`.
+     - Added `/api/fees/payments?receiptNumber=` and `/api/fee-ledgers?receiptNumber=` dynamic lookups upon opening the receipt modal.
+     - In `StudentFeeProfile.tsx` and `MonthlyFeeLedgerPanel.tsx`, ensured `transactionReference` and `feeMonth` are preserved in fallback payment objects.
+  7. **Single A4 Page with 2 Copies:**
+     - Both web preview, browser print (`@media print`), and vector jsPDF export maintain strictly 1 A4 portrait sheet (210mm x 297mm) with SCHOOL COPY and STUDENT COPY separated by the dashed perforation cut line.
+* **Verification & Automated Test Results:**
+  - `npx tsx scripts/verify-receipt-print-suite.ts`:
+    - All 6 tests PASSED (100%).
+    - Dedicated test for #REC-2026-0101 passed:
+      ✓ Receipt Number: REC-2026-0101
+      ✓ Student: ANKUSH KUMAR (Adm: 64013068, Class 6 - A)
+      ✓ Payment Mode: Cash
+      ✓ Transaction Reference: TXN-FULL-1790782495581
+      ✓ Period / Fee Month: Admission 2026
+      ✓ Amount: ₹11,150 (Eleven Thousand One Hundred Fifty Rupees Only)
+      ✓ Dimensions: 210.0mm x 297.0mm, Page Count: exactly 1.
+  - TypeScript Compilation: `tsc --noEmit` reports 0 errors.
+  - Production Build: `compile_applet` passed successfully.
+
+
 

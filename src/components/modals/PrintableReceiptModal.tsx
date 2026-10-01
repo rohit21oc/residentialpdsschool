@@ -5,7 +5,7 @@ import { FeePayment, SchoolSettings, Student, FeeLedgerEntry } from '../../types
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { api } from '../../services/api';
 import { numberToIndianWords } from '../../utils/numberToWords';
-import { exportReceiptToPdf } from '../../utils/receiptPdfExporter';
+import { exportReceiptToPdf, formatPaymentMethod, getLogoBase64Async } from '../../utils/receiptPdfExporter';
 
 // Re-export numberToIndianWords for backwards compatibility across other modals
 export { numberToIndianWords };
@@ -24,6 +24,7 @@ interface ReceiptSlipProps {
   student: Student | null;
   ledger: FeeLedgerEntry | null;
   settings: SchoolSettings;
+  logoBase64?: string;
 }
 
 const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
@@ -32,6 +33,7 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
   student,
   ledger,
   settings,
+  logoBase64,
 }) => {
   const isSchoolCopy = copyType === 'SCHOOL COPY';
   const paidAmount = Number(payment.amount) || 0;
@@ -49,16 +51,16 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
           },
         ];
 
-  // Group excess breakdown items if more than 4 to preserve exact total without overflow
+  // Group excess breakdown items if more than 5 to preserve exact total without overflow
   const breakdownItems =
-    rawBreakdownItems.length <= 4
+    rawBreakdownItems.length <= 5
       ? rawBreakdownItems
       : [
-          ...rawBreakdownItems.slice(0, 3),
+          ...rawBreakdownItems.slice(0, 4),
           {
-            head: `Other Sundry Fees (${rawBreakdownItems.length - 3} Heads)`,
+            head: `Other Sundry Fees (${rawBreakdownItems.length - 4} Heads)`,
             amount: rawBreakdownItems
-              .slice(3)
+              .slice(4)
               .reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
           },
         ];
@@ -69,37 +71,91 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
     ? Number(ledger.pendingAmount ?? Math.max(0, totalBillAmount - (ledger.paidAmount || paidAmount)))
     : 0;
 
-  const periodLabel = ledger?.feeMonth || ledger?.monthYear || ledger?.billingPeriod || payment.feeType || 'Monthly Tuition';
+  // Actual dynamic Period / Fee Month from MongoDB ledger / payment
+  const periodLabel =
+    ledger?.feeMonth ||
+    ledger?.monthYear ||
+    (payment as any).feeMonth ||
+    (payment as any).monthYear ||
+    (payment as any).billingPeriod ||
+    ledger?.billingPeriod ||
+    payment.feeType ||
+    'Admission 2026';
+
+  const paymentModeStr = formatPaymentMethod(
+    payment.paymentMethod,
+    (payment as any).paymentMode || ledger?.paymentMethod || (ledger as any)?.paymentMode
+  );
+
+  const rawTxn =
+    payment.transactionReference ||
+    (payment as any).transactionNumber ||
+    (payment as any).txnNumber ||
+    (payment as any).referenceNo ||
+    '';
+  const ledgerTxn =
+    ledger?.transactionReference ||
+    (ledger as any)?.transactionNumber ||
+    (ledger as any)?.txnNumber ||
+    (ledger as any)?.referenceNo ||
+    '';
+
+  let transactionRefStr = rawTxn;
+  if (
+    !transactionRefStr ||
+    transactionRefStr === 'N/A' ||
+    transactionRefStr === 'Cash Counter' ||
+    transactionRefStr === 'COUNTER-CASH'
+  ) {
+    if (ledgerTxn && ledgerTxn !== 'N/A' && ledgerTxn !== 'Cash Counter') {
+      transactionRefStr = ledgerTxn;
+    }
+  }
+  if (!transactionRefStr) {
+    transactionRefStr =
+      ((payment.paymentMethod || (payment as any).paymentMode || ledger?.paymentMethod || '').toUpperCase() === 'CASH'
+        ? 'Cash Counter'
+        : 'N/A');
+  }
+
+  const parentNameStr =
+    student?.fatherName ||
+    student?.guardianName ||
+    student?.parentName ||
+    'Parent / Guardian';
+
+  const logoSrc = getSchoolLogoSrc(settings?.schoolLogo || (settings as any)?.logoFileKey);
+  const effectiveLogo = logoBase64 || logoSrc;
 
   return (
-    <div className="receipt-slip-item border border-slate-300 rounded-lg p-2.5 bg-white text-slate-900 print:border-slate-400 print:p-2.5 print:rounded-none flex flex-col justify-between h-[132mm] max-h-[132mm] overflow-hidden box-border">
+    <div className="receipt-slip-item border border-slate-300 rounded-xl p-3 sm:p-3.5 bg-white text-slate-900 print:border-slate-400 print:p-2.5 print:rounded-none flex flex-col justify-between h-auto print:h-[132mm] print:max-h-[132mm] print:overflow-hidden box-border">
       {/* 1. Header */}
       <div>
-        <div className="flex items-start justify-between border-b-2 border-slate-800 pb-1.5 mb-1.5">
-          <div className="flex items-center gap-2">
-            {getSchoolLogoSrc(settings.schoolLogo) ? (
+        <div className="flex items-start justify-between border-b-2 border-slate-800 pb-1.5 mb-1.5 gap-2">
+          <div className="flex items-center gap-2.5">
+            {effectiveLogo ? (
               <img
-                src={getSchoolLogoSrc(settings.schoolLogo)}
-                alt={settings.schoolName}
-                className="w-10 h-10 object-contain border border-slate-200 rounded p-0.5 bg-white shrink-0"
+                src={effectiveLogo}
+                alt={settings?.schoolName || 'Residential PDS Public School Sheohar'}
+                className="w-10 h-10 sm:w-11 sm:h-11 object-contain border border-slate-200 rounded-md p-0.5 bg-white shrink-0 block print:w-11 print:h-11"
                 referrerPolicy="no-referrer"
                 onError={handleLogoError}
               />
             ) : (
-              <div className="w-10 h-10 rounded bg-[#0B1F4B] text-amber-300 flex items-center justify-center shrink-0">
-                <GraduationCap className="w-5 h-5 text-amber-400" />
+              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-md bg-[#0B1F4B] text-amber-300 flex items-center justify-center shrink-0">
+                <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400" />
               </div>
             )}
             <div>
-              <h3 className="text-[13px] font-black uppercase tracking-wide text-slate-900 leading-tight font-serif">
-                {settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}
+              <h3 className="text-xs sm:text-[13px] font-black uppercase tracking-wide text-slate-900 leading-tight font-serif">
+                {settings?.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}
               </h3>
               <p className="text-[9px] text-slate-600 leading-tight mt-0.5">
-                {settings.schoolAddress || 'Sheohar, Bihar - 843329'}
+                {settings?.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329'}
               </p>
               <p className="text-[8px] text-slate-500 mt-0.5 font-medium">
-                CBSE Affiliation: {settings.affiliationNumber || '10030206405'} • Code:{' '}
-                {settings.schoolCode || 'SCH-091'} • Phone: {settings.contactNumber || '+91 98350 12345'}
+                CBSE Affiliation: {settings?.affiliationNumber || '10030206405'} • Code:{' '}
+                {settings?.schoolCode || 'PDS-SHR-6405'} • Phone: {settings?.contactNumber || '95075 95491'}
               </p>
             </div>
           </div>
@@ -114,14 +170,15 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
             >
               {copyType}
             </span>
-            <div className="text-[9px] font-bold text-slate-700 mt-0.5">
-              Session: {payment.academicSession || settings.currentAcademicSession || '2026-2027'}
+            <div className="text-[8.5px] sm:text-[9px] font-bold text-slate-700 mt-0.5">
+              Session: {payment.academicSession || settings?.currentAcademicSession || '2026-2027'}
             </div>
           </div>
         </div>
 
-        {/* 2. Meta Particulars Bar (4 Columns x 2 Rows) */}
-        <div className="grid grid-cols-4 gap-x-2 gap-y-1 p-1.5 bg-slate-50 border border-slate-200 rounded text-[9.5px] mb-1.5">
+        {/* 2. Meta Particulars Bar: 5 Columns on Desktop & Print, 2 Columns on Mobile */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 print:grid-cols-5 gap-1.5 sm:gap-2 p-2 sm:p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-[9.5px] sm:text-[9px] print:text-[9px] mb-1.5">
+          {/* Row 1 */}
           <div>
             <span className="text-slate-500 block text-[8px] leading-tight">Receipt Number</span>
             <strong className="text-blue-950 font-mono font-bold text-[10px] truncate block">
@@ -130,7 +187,9 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
           </div>
           <div>
             <span className="text-slate-500 block text-[8px] leading-tight">Date of Deposit</span>
-            <strong className="text-slate-900 font-semibold truncate block">{payment.paymentDate || 'N/A'}</strong>
+            <strong className="text-slate-900 font-semibold truncate block">
+              {payment.paymentDate || 'N/A'}
+            </strong>
           </div>
           <div>
             <span className="text-slate-500 block text-[8px] leading-tight">Admission Number</span>
@@ -147,96 +206,118 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
           <div>
             <span className="text-slate-500 block text-[8px] leading-tight">Class & Section</span>
             <strong className="text-slate-900 font-semibold truncate block">
-              {payment.className || student?.className || 'Class 10'} -{' '}
+              {payment.className || student?.className || 'Class 6'} -{' '}
               {payment.section || student?.section || 'A'}
             </strong>
           </div>
-          <div>
-            <span className="text-slate-500 block text-[8px] leading-tight">Parent / Guardian</span>
-            <span className="text-slate-800 font-medium truncate block">
-              {student?.fatherName || student?.guardianName || student?.parentName || 'Parent / Guardian'}
-            </span>
-          </div>
+
+          {/* Row 2 */}
           <div>
             <span className="text-slate-500 block text-[8px] leading-tight">Payment Mode</span>
-            <strong className="text-emerald-800 font-semibold truncate block">
-              {payment.paymentMethod || 'Cash'}{' '}
-              {payment.transactionReference ? `(${payment.transactionReference})` : ''}
+            <strong className="text-emerald-800 font-bold block truncate">
+              {paymentModeStr}
+            </strong>
+          </div>
+          <div>
+            <span className="text-slate-500 block text-[8px] leading-tight">Transaction Ref / No.</span>
+            <strong
+              className="text-slate-900 font-mono font-bold truncate block text-[9px] sm:text-[9.5px] print:text-[8.5px]"
+              title={transactionRefStr}
+            >
+              {transactionRefStr}
             </strong>
           </div>
           <div>
             <span className="text-slate-500 block text-[8px] leading-tight">Period / Fee Month</span>
-            <strong className="text-slate-800 truncate block">{periodLabel}</strong>
+            <strong className="text-slate-800 font-semibold truncate block" title={periodLabel}>
+              {periodLabel}
+            </strong>
+          </div>
+          <div>
+            <span className="text-slate-500 block text-[8px] leading-tight">Parent / Guardian</span>
+            <span className="text-slate-800 font-medium truncate block" title={parentNameStr}>
+              {parentNameStr}
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 block text-[8px] leading-tight">Payment Status</span>
+            <strong className="text-emerald-700 font-bold block truncate">
+              PAID / CLEARED
+            </strong>
           </div>
         </div>
 
         {/* 3. Fee Breakdown Table */}
-        <table className="w-full text-left border border-slate-300 text-[9.5px] mb-1">
-          <thead>
-            <tr className="bg-slate-100 border-b border-slate-300 text-slate-800 font-bold">
-              <th className="p-1 border-r border-slate-300 w-8 text-center text-[9px]">#</th>
-              <th className="p-1 border-r border-slate-300 text-[9px]">Fee Particulars / Head</th>
-              <th className="p-1 border-r border-slate-300 w-28 text-center text-[9px]">Period</th>
-              <th className="p-1 text-right w-24 text-[9px]">Amount (₹)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {breakdownItems.map((item, idx) => (
-              <tr key={idx} className="border-b border-slate-200">
-                <td className="p-1 border-r border-slate-300 text-center text-slate-500 text-[8.5px]">{idx + 1}</td>
-                <td className="p-1 border-r border-slate-300 font-medium text-slate-800 truncate max-w-[200px]">
-                  {item.head}
+        <div className="overflow-x-auto print:overflow-visible mb-1">
+          <table className="w-full text-left border border-slate-300 text-[9.5px] min-w-[320px] sm:min-w-0">
+            <thead>
+              <tr className="bg-slate-100 border-b border-slate-300 text-slate-800 font-bold">
+                <th className="p-1 border-r border-slate-300 w-8 text-center text-[9px]">#</th>
+                <th className="p-1 border-r border-slate-300 text-[9px]">Fee Particulars / Head</th>
+                <th className="p-1 border-r border-slate-300 w-28 text-center text-[9px]">Period</th>
+                <th className="p-1 text-right w-24 text-[9px]">Amount (₹)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {breakdownItems.map((item, idx) => (
+                <tr key={idx} className="border-b border-slate-200">
+                  <td className="p-1 border-r border-slate-300 text-center text-slate-500 text-[8.5px]">
+                    {idx + 1}
+                  </td>
+                  <td className="p-1 border-r border-slate-300 font-medium text-slate-800 truncate max-w-[200px]">
+                    {item.head}
+                  </td>
+                  <td className="p-1 border-r border-slate-300 text-center text-slate-600 text-[8.5px] truncate max-w-[100px]">
+                    {periodLabel}
+                  </td>
+                  <td className="p-1 text-right font-semibold text-slate-900 font-mono">
+                    ₹{(Number(item.amount) || 0).toLocaleString('en-IN')}
+                  </td>
+                </tr>
+              ))}
+
+              {/* Discount if applicable */}
+              {discountAmount > 0 && (
+                <tr className="border-b border-slate-200 text-emerald-800 bg-emerald-50/50">
+                  <td className="p-1 border-r border-slate-300 text-center text-[8.5px]">-</td>
+                  <td colSpan={2} className="p-1 border-r border-slate-300 font-medium">
+                    Less: Scholarship / Fee Concession
+                  </td>
+                  <td className="p-1 text-right font-bold font-mono">
+                    -₹{discountAmount.toLocaleString('en-IN')}
+                  </td>
+                </tr>
+              )}
+
+              {/* Fine if applicable */}
+              {fineAmount > 0 && (
+                <tr className="border-b border-slate-200 text-red-800 bg-red-50/50">
+                  <td className="p-1 border-r border-slate-300 text-center text-[8.5px]">+</td>
+                  <td colSpan={2} className="p-1 border-r border-slate-300 font-medium">
+                    Add: Late Fee Surcharge
+                  </td>
+                  <td className="p-1 text-right font-bold font-mono">
+                    +₹{fineAmount.toLocaleString('en-IN')}
+                  </td>
+                </tr>
+              )}
+
+              {/* Total Row */}
+              <tr className="bg-slate-100 font-bold border-t border-slate-400">
+                <td colSpan={3} className="p-1 border-r border-slate-300 text-right text-[9.5px]">
+                  Total Amount Deposited:
                 </td>
-                <td className="p-1 border-r border-slate-300 text-center text-slate-600 text-[8.5px] truncate max-w-[100px]">
-                  {periodLabel}
-                </td>
-                <td className="p-1 text-right font-semibold text-slate-900 font-mono">
-                  ₹{(Number(item.amount) || 0).toLocaleString('en-IN')}
+                <td className="p-1 text-right text-[10.5px] font-black text-emerald-800 font-mono">
+                  ₹{paidAmount.toLocaleString('en-IN')}
                 </td>
               </tr>
-            ))}
-
-            {/* Discount if applicable */}
-            {discountAmount > 0 && (
-              <tr className="border-b border-slate-200 text-emerald-800 bg-emerald-50/50">
-                <td className="p-1 border-r border-slate-300 text-center text-[8.5px]">-</td>
-                <td colSpan={2} className="p-1 border-r border-slate-300 font-medium">
-                  Less: Scholarship / Fee Concession
-                </td>
-                <td className="p-1 text-right font-bold font-mono">
-                  -₹{discountAmount.toLocaleString('en-IN')}
-                </td>
-              </tr>
-            )}
-
-            {/* Fine if applicable */}
-            {fineAmount > 0 && (
-              <tr className="border-b border-slate-200 text-red-800 bg-red-50/50">
-                <td className="p-1 border-r border-slate-300 text-center text-[8.5px]">+</td>
-                <td colSpan={2} className="p-1 border-r border-slate-300 font-medium">
-                  Add: Late Fee Surcharge
-                </td>
-                <td className="p-1 text-right font-bold font-mono">
-                  +₹{fineAmount.toLocaleString('en-IN')}
-                </td>
-              </tr>
-            )}
-
-            {/* Total Row */}
-            <tr className="bg-slate-100 font-bold border-t border-slate-400">
-              <td colSpan={3} className="p-1 border-r border-slate-300 text-right text-[9.5px]">
-                Total Amount Deposited:
-              </td>
-              <td className="p-1 text-right text-[10.5px] font-black text-emerald-800 font-mono">
-                ₹{paidAmount.toLocaleString('en-IN')}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </div>
 
         {/* 4. Amount in Words & Outstanding Dues Bar */}
-        <div className="flex items-center justify-between text-[9px] p-1 bg-slate-50 border border-slate-200 rounded mb-1">
-          <div className="flex-1 pr-2">
+        <div className="flex flex-wrap items-center justify-between text-[9px] p-1.5 bg-slate-50 border border-slate-200 rounded mb-1 gap-1">
+          <div className="flex-1 min-w-[200px] pr-2">
             <span className="text-slate-500 text-[8px] block">Amount in words:</span>
             <strong className="text-slate-900 italic font-semibold truncate block">
               {numberToIndianWords(paidAmount)}
@@ -264,19 +345,19 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
           </p>
         </div>
 
-        <div className="flex items-end gap-5 text-center">
+        <div className="flex items-end gap-4 sm:gap-5 text-center">
           <div>
-            <div className="h-4 border-b border-dashed border-slate-400 w-22 mb-0.5"></div>
+            <div className="h-4 border-b border-dashed border-slate-400 w-20 sm:w-22 mb-0.5"></div>
             <span className="font-semibold text-slate-700 block text-[7.5px]">
               Depositor Signature
             </span>
           </div>
           <div>
-            <div className="h-4 border-b border-dashed border-slate-400 w-26 mb-0.5"></div>
+            <div className="h-4 border-b border-dashed border-slate-400 w-24 sm:w-26 mb-0.5"></div>
             <span className="font-bold text-slate-800 block text-[8px]">
               Authorized Signatory
             </span>
-            <span className="text-[7px] text-slate-500 block">Accounts Department</span>
+            <span className="text-[7px] text-slate-400 block">Accounts Department</span>
           </div>
         </div>
       </div>
@@ -293,6 +374,11 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
 }) => {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [fetchedPayment, setFetchedPayment] = useState<FeePayment | null>(null);
+  const [fetchedLedger, setFetchedLedger] = useState<FeeLedgerEntry | null>(null);
+  const [fetchedStudent, setFetchedStudent] = useState<Student | null>(student || null);
+  const [fetchedSettings, setFetchedSettings] = useState<SchoolSettings>(settings || api.getSettings());
+  const [logoBase64, setLogoBase64] = useState<string | undefined>(undefined);
 
   // Manage body class for @media print isolation
   useEffect(() => {
@@ -306,40 +392,100 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
     };
   }, [isOpen]);
 
+  // Fetch authoritative MongoDB records upon opening the modal
+  useEffect(() => {
+    if (isOpen && payment) {
+      // 1. Fetch live payment from server by receiptNumber
+      if (payment.receiptNumber) {
+        api.fetchFeePayments({ receiptNumber: payment.receiptNumber }).then((payments) => {
+          const match = (payments || []).find((p) => p.receiptNumber === payment.receiptNumber || p.id === payment.id);
+          if (match) setFetchedPayment(match);
+        }).catch(() => {});
+      }
+
+      // 2. Fetch live ledger from server by receiptNumber or studentId
+      api.fetchFeeLedgers({
+        receiptNumber: payment.receiptNumber,
+        studentId: payment.studentId,
+      }).then((ledgers) => {
+        const match =
+          (ledgers || []).find(
+            (l) =>
+              (payment.receiptNumber &&
+                (l.receiptNumber === payment.receiptNumber || (l as any).invoiceNumber === payment.receiptNumber)) ||
+              l.id === payment.id
+          ) || (ledgers && ledgers[0]);
+        if (match) setFetchedLedger(match);
+      }).catch(() => {});
+
+      // 3. Fetch fresh student if not supplied
+      const targetStudentId = payment.studentId || (student ? student.id : null);
+      if (targetStudentId && !student) {
+        api.fetchStudentDirect(targetStudentId).then((st) => {
+          if (st) setFetchedStudent(st);
+        }).catch(() => {});
+      }
+
+      // 4. Fetch fresh settings & pre-resolve logo
+      api.syncSettings().then((s) => {
+        if (s) {
+          setFetchedSettings(s);
+          getLogoBase64Async(s).then((b64) => {
+            if (b64) setLogoBase64(b64);
+          }).catch(() => {});
+        }
+      }).catch(() => {});
+
+      // Pre-resolve logo for passed settings as well
+      getLogoBase64Async(settings || api.getSettings()).then((b64) => {
+        if (b64) setLogoBase64(b64);
+      }).catch(() => {});
+    }
+  }, [isOpen, payment, student, settings]);
+
   if (!isOpen || !payment) return null;
+
+  const effectivePayment = fetchedPayment || payment;
 
   // Resolve associated student
   const allStudents = api.getStudents();
   const resolvedStudent =
     student ||
+    fetchedStudent ||
     allStudents.find(
-      (s) => s.id === payment.studentId || s.admissionNumber === payment.admissionNumber
+      (s) => s.id === effectivePayment.studentId || s.admissionNumber === effectivePayment.admissionNumber
     ) ||
     null;
 
   // Resolve associated ledger
   const allLedgers = api.getFeeLedgersSync();
   const resolvedLedger =
+    fetchedLedger ||
     allLedgers.find(
       (l) =>
-        (payment.receiptNumber && l.receiptNumber === payment.receiptNumber) ||
-        (l.studentId === payment.studentId &&
-          (l.feeType === payment.feeType ||
-            (payment.feeType && l.feeMonth && payment.feeType.includes(l.feeMonth))))
-    ) || null;
+        (effectivePayment.receiptNumber &&
+          (l.receiptNumber === effectivePayment.receiptNumber || (l as any).invoiceNumber === effectivePayment.receiptNumber)) ||
+        (l.studentId === effectivePayment.studentId &&
+          (l.feeType === effectivePayment.feeType ||
+            (effectivePayment.feeType && l.feeMonth && effectivePayment.feeType.includes(l.feeMonth))))
+    ) ||
+    null;
+
+  const resolvedSettings = fetchedSettings || settings || api.getSettings();
 
   const handlePrint = () => {
     window.print();
   };
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     setIsExportingPdf(true);
     try {
-      const ok = exportReceiptToPdf({
-        payment,
+      const ok = await exportReceiptToPdf({
+        payment: effectivePayment,
         student: resolvedStudent,
         ledger: resolvedLedger,
-        settings,
+        settings: resolvedSettings,
+        logoBase64,
       });
       if (ok) {
         setDownloadSuccess(true);
@@ -353,28 +499,28 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
   const modalContent = (
     <div
       id="receipt-modal-portal-root"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto print:p-0 print:bg-white print:static print:overflow-visible print:block print:h-auto print:w-full"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 md:p-6 overflow-y-auto print:p-0 print:bg-white print:static print:overflow-visible print:block print:h-auto print:w-full"
     >
-      {/* Modal Container */}
+      {/* Modal Container: responsive on mobile, tablet & desktop */}
       <div
         id="receipt-modal-dialog"
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl my-6 overflow-hidden flex flex-col print:border-none print:shadow-none print:max-w-none print:w-full print:m-0 print:rounded-none"
+        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-full sm:max-w-2xl md:max-w-3xl my-2 sm:my-6 overflow-hidden flex flex-col print:border-none print:shadow-none print:max-w-none print:w-full print:m-0 print:rounded-none"
       >
         {/* Controls Toolbar (strictly hidden during print) */}
-        <div className="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 print:hidden">
-          <div>
-            <div className="text-xs font-bold flex items-center gap-2">
-              <span>Fee Receipt #{payment.receiptNumber}</span>
-              <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300 font-semibold">
+        <div className="px-3 py-2.5 sm:px-5 sm:py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2.5 print:hidden">
+          <div className="min-w-0 pr-2">
+            <div className="text-xs sm:text-sm font-bold flex items-center gap-1.5 sm:gap-2 flex-wrap">
+              <span className="truncate">Fee Receipt #{effectivePayment.receiptNumber}</span>
+              <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300 font-semibold whitespace-nowrap">
                 Two-Copy A4 Print Layout • 1 Page
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+            <p className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 hidden xs:block">
               School Copy and Student Copy formatted to fit on a single A4 portrait sheet.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0">
             {downloadSuccess && (
               <span className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5" />
@@ -387,7 +533,7 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
               type="button"
               onClick={handleDownloadPdf}
               disabled={isExportingPdf}
-              className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
+              className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
               title="Download single-page vector A4 PDF"
             >
               <Download className="w-3.5 h-3.5" />
@@ -398,7 +544,7 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
               id="btn-print-action"
               type="button"
               onClick={handlePrint}
-              className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+              className="px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
               title="Print 1-page A4 document"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -419,15 +565,16 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
         {/* Printable Area: Single A4 Sheet containing exactly 2 copies (School Copy + Student Copy) */}
         <div
           id="printable-fee-receipt-container"
-          className="p-3 bg-white font-sans text-slate-900 print:p-0 flex flex-col justify-between h-[272mm] max-h-[272mm] overflow-hidden box-border"
+          className="p-2 sm:p-4 bg-white font-sans text-slate-900 print:p-0 flex flex-col justify-between w-full h-auto overflow-y-auto print:h-[272mm] print:max-h-[272mm] print:overflow-hidden box-border space-y-3 sm:space-y-4 print:space-y-0"
         >
           {/* COPY 1: SCHOOL COPY */}
           <ReceiptSlip
             copyType="SCHOOL COPY"
-            payment={payment}
+            payment={effectivePayment}
             student={resolvedStudent}
             ledger={resolvedLedger}
-            settings={settings}
+            settings={resolvedSettings}
+            logoBase64={logoBase64}
           />
 
           {/* PERFORATION / CUTTING LINE */}
@@ -445,10 +592,11 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
           {/* COPY 2: STUDENT COPY */}
           <ReceiptSlip
             copyType="STUDENT COPY"
-            payment={payment}
+            payment={effectivePayment}
             student={resolvedStudent}
             ledger={resolvedLedger}
-            settings={settings}
+            settings={resolvedSettings}
+            logoBase64={logoBase64}
           />
         </div>
       </div>

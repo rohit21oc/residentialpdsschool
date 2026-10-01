@@ -778,9 +778,13 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                                   amount: paid,
                                   feeType: ledger.feeType,
                                   academicSession: student.academicSession || '2026-2027',
-                                  paymentMethod: ledger.paymentMethod || 'CASH',
-                                  paymentDate: ledger.paymentDate || '2026-09-20',
+                                  paymentMethod: (ledger.paymentMethod as any) || 'CASH',
+                                  transactionReference: ledger.transactionReference || 'TXN-COUNTER',
+                                  feeMonth: ledger.feeMonth || ledger.monthYear,
+                                  billingPeriod: ledger.billingPeriod || ledger.feeMonth,
+                                  paymentDate: ledger.paymentDate || '2026-09-30',
                                   collectedBy: ledger.collectedBy || 'Accounts Officer',
+                                  discount: ledger.discount || 0,
                                 };
                                 setReceiptToPrint(matchingPayment);
                               }}

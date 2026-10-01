@@ -2,12 +2,99 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { FeePayment, SchoolSettings, Student, FeeLedgerEntry } from '../types';
 import { numberToIndianWords } from './numberToWords';
+import { getSchoolLogoSrc } from '../constants/schoolLogo';
 
 export interface ReceiptPdfParams {
   payment: FeePayment;
   student?: Student | null;
   ledger?: FeeLedgerEntry | null;
   settings: SchoolSettings;
+  logoBase64?: string;
+}
+
+/**
+ * Formats raw payment methods (e.g. CASH, ONLINE, UPI, BANK_TRANSFER) into user-friendly names.
+ */
+export function formatPaymentMethod(method?: string, mode?: string): string {
+  const raw = (method || mode || '').trim().toUpperCase();
+  switch (raw) {
+    case 'CASH':
+      return 'Cash';
+    case 'UPI':
+    case 'ONLINE_UPI':
+      return 'UPI';
+    case 'ONLINE':
+      return 'Online / NetBanking';
+    case 'BANK_TRANSFER':
+    case 'BANK':
+    case 'NEFT':
+    case 'RTGS':
+    case 'IMPS':
+      return 'Bank Transfer';
+    case 'CHEQUE':
+      return 'Cheque';
+    case 'DEMAND_DRAFT':
+    case 'DD':
+      return 'Demand Draft';
+    case 'POS':
+    case 'CARD':
+    case 'DEBIT_CARD':
+    case 'CREDIT_CARD':
+      return 'Debit / Credit Card';
+    default:
+      return method || mode || 'Cash';
+  }
+}
+
+/**
+ * Helper to dynamically load school logo as Base64 Data URL in both browser and Node environments.
+ */
+export async function getLogoBase64Async(settings?: SchoolSettings): Promise<string | null> {
+  const logoCandidate = settings?.schoolLogo || (settings as any)?.logoFileKey;
+  if (typeof logoCandidate === 'string' && logoCandidate.startsWith('data:image/')) {
+    return logoCandidate;
+  }
+
+  // Node.js environment (e.g. CLI test scripts)
+  if (typeof window === 'undefined') {
+    try {
+      const fs = await import('fs');
+      const candidatePaths = [
+        'data/storage/school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png',
+        './data/storage/school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png',
+      ];
+      if (typeof logoCandidate === 'string' && logoCandidate.trim()) {
+        candidatePaths.unshift(`data/storage/${logoCandidate.trim()}`);
+        candidatePaths.unshift(`./data/storage/${logoCandidate.trim()}`);
+      }
+      for (const p of candidatePaths) {
+        if (fs.existsSync(p)) {
+          const buf = fs.readFileSync(p);
+          const ext = p.endsWith('.jpg') || p.endsWith('.jpeg') ? 'jpeg' : 'png';
+          return `data:image/${ext};base64,${buf.toString('base64')}`;
+        }
+      }
+    } catch {}
+  }
+
+  // Browser environment: fetch from dynamic logo URL
+  try {
+    const logoUrl =
+      getSchoolLogoSrc(logoCandidate) ||
+      '/api/files/content?key=school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png';
+    const res = await fetch(logoUrl);
+    if (res.ok) {
+      const blob = await res.blob();
+      return new Promise<string | null>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(reader.result as string);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+    }
+  } catch {}
+
+  return null;
 }
 
 /**
@@ -36,16 +123,16 @@ function drawReceiptSlip(
           },
         ];
 
-  // Group excess heads if more than 4 to preserve exact total without overflow
+  // Group excess heads if more than 5 to preserve exact total without overflow
   const breakdownItems =
-    rawBreakdownItems.length <= 4
+    rawBreakdownItems.length <= 5
       ? rawBreakdownItems
       : [
-          ...rawBreakdownItems.slice(0, 3),
+          ...rawBreakdownItems.slice(0, 4),
           {
-            head: `Other Sundry Fees (${rawBreakdownItems.length - 3} Heads)`,
+            head: `Other Sundry Fees (${rawBreakdownItems.length - 4} Heads)`,
             amount: rawBreakdownItems
-              .slice(3)
+              .slice(4)
               .reduce((sum, item) => sum + (Number(item.amount) || 0), 0),
           },
         ];
@@ -55,7 +142,53 @@ function drawReceiptSlip(
     ? Number(ledger.pendingAmount ?? Math.max(0, totalBillAmount - (ledger.paidAmount || paidAmount)))
     : 0;
 
-  const periodLabel = ledger?.feeMonth || ledger?.monthYear || ledger?.billingPeriod || payment.feeType || 'Monthly Tuition';
+  // Actual dynamic Period / Fee Month from MongoDB ledger / payment
+  const periodLabel =
+    ledger?.feeMonth ||
+    ledger?.monthYear ||
+    (payment as any).feeMonth ||
+    (payment as any).monthYear ||
+    (payment as any).billingPeriod ||
+    ledger?.billingPeriod ||
+    payment.feeType ||
+    'Admission 2026';
+
+  const paymentMode = formatPaymentMethod(
+    payment.paymentMethod,
+    (payment as any).paymentMode || ledger?.paymentMethod || (ledger as any)?.paymentMode
+  );
+
+  const rawTxn =
+    payment.transactionReference ||
+    (payment as any).transactionNumber ||
+    (payment as any).txnNumber ||
+    (payment as any).referenceNo ||
+    '';
+  const ledgerTxn =
+    ledger?.transactionReference ||
+    (ledger as any)?.transactionNumber ||
+    (ledger as any)?.txnNumber ||
+    (ledger as any)?.referenceNo ||
+    '';
+
+  let transactionRef = rawTxn;
+  if (
+    !transactionRef ||
+    transactionRef === 'N/A' ||
+    transactionRef === 'Cash Counter' ||
+    transactionRef === 'COUNTER-CASH'
+  ) {
+    if (ledgerTxn && ledgerTxn !== 'N/A' && ledgerTxn !== 'Cash Counter') {
+      transactionRef = ledgerTxn;
+    }
+  }
+  if (!transactionRef) {
+    transactionRef =
+      ((payment.paymentMethod || (payment as any).paymentMode || ledger?.paymentMethod || '').toUpperCase() === 'CASH'
+        ? 'Cash Counter'
+        : 'N/A');
+  }
+
   const slipWidth = 194;
   const slipHeight = 132;
   const leftX = 8;
@@ -67,40 +200,55 @@ function drawReceiptSlip(
   doc.setFillColor(255, 255, 255);
   doc.roundedRect(leftX, startY, slipWidth, slipHeight, 2, 2, 'FD');
 
-  // 2. School Institutional Badge / Logo representation
+  // 2. School Institutional Logo representation
   const badgeX = leftX + 3;
   const badgeY = startY + 3;
-  doc.setFillColor(11, 31, 75); // #0B1F4B (Brand Primary Navy)
-  doc.roundedRect(badgeX, badgeY, 13, 13, 2, 2, 'F');
-  doc.setTextColor(243, 210, 122); // #F3D27A (Gold)
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
-  doc.text('PDS', badgeX + 6.5, badgeY + 6.5, { align: 'center' });
-  doc.setFontSize(5);
-  doc.setTextColor(255, 255, 255);
-  doc.text('PUBLIC', badgeX + 6.5, badgeY + 10.5, { align: 'center' });
+  let logoDrawn = false;
+
+  const logoBase64 = params.logoBase64;
+  if (logoBase64 && logoBase64.startsWith('data:image/')) {
+    try {
+      const format = logoBase64.includes('image/jpeg') || logoBase64.includes('image/jpg') ? 'JPEG' : 'PNG';
+      doc.addImage(logoBase64, format, badgeX, badgeY, 13, 13, undefined, 'FAST');
+      logoDrawn = true;
+    } catch {
+      logoDrawn = false;
+    }
+  }
+
+  if (!logoDrawn) {
+    doc.setFillColor(11, 31, 75); // #0B1F4B (Brand Primary Navy)
+    doc.roundedRect(badgeX, badgeY, 13, 13, 2, 2, 'F');
+    doc.setTextColor(243, 210, 122); // #F3D27A (Gold)
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text('PDS', badgeX + 6.5, badgeY + 6.5, { align: 'center' });
+    doc.setFontSize(5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('PUBLIC', badgeX + 6.5, badgeY + 10.5, { align: 'center' });
+  }
 
   // 3. School Header Particulars
   const textStartX = badgeX + 16;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42); // slate-900
-  const schoolNameText = (settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR').toUpperCase();
+  const schoolNameText = (settings?.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR').toUpperCase();
   doc.text(schoolNameText, textStartX, startY + 6.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105); // slate-600
-  const schoolAddressText = settings.schoolAddress || 'Sheohar, Bihar - 843329';
+  const schoolAddressText = settings?.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329';
   doc.text(schoolAddressText, textStartX, startY + 10.5);
 
   doc.setFontSize(6.5);
   doc.setTextColor(100, 116, 139); // slate-500
-  const affiliationLine = `CBSE Affiliation: ${settings.affiliationNumber || '10030206405'}   •   Code: ${settings.schoolCode || 'SCH-091'}   •   Phone: ${settings.contactNumber || '+91 98350 12345'}`;
+  const affiliationLine = `CBSE Affiliation: ${settings?.affiliationNumber || '10030206405'}   •   Code: ${settings?.schoolCode || 'PDS-SHR-6405'}   •   Phone: ${settings?.contactNumber || '95075 95491'}`;
   doc.text(affiliationLine, textStartX, startY + 14);
 
   // 4. Right Top: Copy Badge & Session
-  const badgeWidth = 48;
+  const badgeWidth = 46;
   const badgeHeight = 5.5;
   const copyBadgeX = rightX - badgeWidth - 3;
   const copyBadgeY = startY + 3;
@@ -123,7 +271,7 @@ function drawReceiptSlip(
   doc.setFontSize(7.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(51, 65, 85); // slate-700
-  const sessionText = `Session: ${payment.academicSession || settings.currentAcademicSession || '2026-2027'}`;
+  const sessionText = `Session: ${payment.academicSession || settings?.currentAcademicSession || '2026-2027'}`;
   doc.text(sessionText, rightX - 3, startY + 13.5, { align: 'right' });
 
   // 5. Header Divider Line
@@ -131,7 +279,7 @@ function drawReceiptSlip(
   doc.setLineWidth(0.4);
   doc.line(leftX + 2, startY + 17, rightX - 2, startY + 17);
 
-  // 6. Meta Grid (4 Columns x 2 Rows)
+  // 6. Meta Grid: 5 Columns x 2 Rows
   const metaY = startY + 19;
   const metaHeight = 17;
   doc.setFillColor(248, 250, 252); // slate-50
@@ -139,15 +287,17 @@ function drawReceiptSlip(
   doc.setLineWidth(0.2);
   doc.roundedRect(leftX + 2, metaY, slipWidth - 4, metaHeight, 1.5, 1.5, 'FD');
 
-  const col1X = leftX + 5;
-  const col2X = leftX + 52;
-  const col3X = leftX + 102;
-  const col4X = leftX + 148;
+  const col1X = leftX + 4;
+  const col2X = leftX + 42;
+  const col3X = leftX + 80;
+  const col4X = leftX + 118;
+  const col5X = leftX + 158;
 
   // Row 1
   const r1LabelY = metaY + 3.8;
   const r1ValueY = metaY + 7.5;
 
+  // Col 1: Receipt Number
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6);
   doc.setTextColor(100, 116, 139);
@@ -157,6 +307,7 @@ function drawReceiptSlip(
   doc.setTextColor(15, 23, 42);
   doc.text(payment.receiptNumber || 'REC-N/A', col1X, r1ValueY);
 
+  // Col 2: Date of Deposit
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6);
   doc.setTextColor(100, 116, 139);
@@ -166,6 +317,7 @@ function drawReceiptSlip(
   doc.setTextColor(15, 23, 42);
   doc.text(payment.paymentDate || 'N/A', col2X, r1ValueY);
 
+  // Col 3: Admission Number
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6);
   doc.setTextColor(100, 116, 139);
@@ -175,64 +327,88 @@ function drawReceiptSlip(
   doc.setTextColor(15, 23, 42);
   doc.text(student?.admissionNumber || payment.admissionNumber || 'N/A', col3X, r1ValueY);
 
+  // Col 4: Student Name
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6);
   doc.setTextColor(100, 116, 139);
   doc.text('Student Name', col4X, r1LabelY);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(7.5);
   doc.setTextColor(11, 31, 75);
   const studentNameStr = student?.name || payment.studentName || 'Student';
-  doc.text(studentNameStr.length > 22 ? studentNameStr.substring(0, 20) + '...' : studentNameStr, col4X, r1ValueY);
+  doc.text(studentNameStr.length > 19 ? studentNameStr.substring(0, 17) + '...' : studentNameStr, col4X, r1ValueY);
+
+  // Col 5: Class & Section
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Class & Section', col5X, r1LabelY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(15, 23, 42);
+  const classSecStr = `${payment.className || student?.className || 'Class 6'} - ${payment.section || student?.section || 'A'}`;
+  doc.text(classSecStr, col5X, r1ValueY);
 
   // Row 2
   const r2LabelY = metaY + 11.5;
   const r2ValueY = metaY + 15.2;
 
+  // Col 1: Payment Mode
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6);
   doc.setTextColor(100, 116, 139);
-  doc.text('Class & Section', col1X, r2LabelY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(15, 23, 42);
-  const classSecStr = `${payment.className || student?.className || 'Class 10'} - ${payment.section || student?.section || 'A'}`;
-  doc.text(classSecStr, col1X, r2ValueY);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Parent / Guardian', col2X, r2LabelY);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(15, 23, 42);
-  const parentNameStr = student?.fatherName || student?.guardianName || student?.parentName || 'Parent / Guardian';
-  doc.text(parentNameStr.length > 22 ? parentNameStr.substring(0, 20) + '...' : parentNameStr, col2X, r2ValueY);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Payment Mode', col3X, r2LabelY);
+  doc.text('Payment Mode', col1X, r2LabelY);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(22, 101, 52); // emerald-800
-  const methodStr = `${payment.paymentMethod}${payment.transactionReference ? ` (${payment.transactionReference})` : ''}`;
-  doc.text(methodStr.length > 22 ? methodStr.substring(0, 20) + '...' : methodStr, col3X, r2ValueY);
+  doc.text(paymentMode, col1X, r2ValueY);
 
+  // Col 2: Transaction Reference / No.
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6);
   doc.setTextColor(100, 116, 139);
-  doc.text('Period / Fee Month', col4X, r2LabelY);
+  doc.text('Transaction Ref / No.', col2X, r2LabelY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(transactionRef.length > 22 ? 5.8 : transactionRef.length > 17 ? 6.4 : 7.0);
+  doc.setTextColor(15, 23, 42);
+  doc.text(transactionRef.length > 28 ? transactionRef.substring(0, 26) + '...' : transactionRef, col2X, r2ValueY);
+
+  // Col 3: Period / Fee Month
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Period / Fee Month', col3X, r2LabelY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(periodLabel.length > 20 ? 6.2 : 7.2);
+  doc.setTextColor(15, 23, 42);
+  doc.text(periodLabel.length > 26 ? periodLabel.substring(0, 24) + '...' : periodLabel, col3X, r2ValueY);
+
+  // Col 4: Parent / Guardian
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Parent / Guardian', col4X, r2LabelY);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.0);
+  doc.setTextColor(15, 23, 42);
+  const parentNameStr = student?.fatherName || student?.guardianName || student?.parentName || 'Parent / Guardian';
+  doc.text(parentNameStr.length > 19 ? parentNameStr.substring(0, 17) + '...' : parentNameStr, col4X, r2ValueY);
+
+  // Col 5: Payment Status
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Payment Status', col5X, r2LabelY);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(periodLabel.length > 20 ? periodLabel.substring(0, 18) + '...' : periodLabel, col4X, r2ValueY);
+  doc.setTextColor(22, 101, 52); // emerald-800
+  doc.text('PAID / CLEARED', col5X, r2ValueY);
 
   // 7. Fee Particulars Table using autoTable
   const tableStartY = metaY + metaHeight + 2;
 
   const tableBody: any[] = [];
-  breakdownItems.slice(0, 4).forEach((item, idx) => {
+  breakdownItems.forEach((item, idx) => {
     tableBody.push([
       String(idx + 1),
       item.head,
@@ -394,9 +570,31 @@ export function generateReceiptPdfDoc(params: ReceiptPdfParams): jsPDF {
     format: 'a4',
   });
 
-  // 1. Draw Slip 1: SCHOOL COPY
-  // Sized from Y = 7 to Y = 139mm (Height = 132mm)
-  drawReceiptSlip(doc, 7, 'SCHOOL COPY', params);
+  // If in Node.js environment and logoBase64 not provided, load synchronously from disk
+  let effectiveParams = { ...params };
+  if (!effectiveParams.logoBase64 && typeof window === 'undefined') {
+    try {
+      const fs = require('fs');
+      const candidatePaths = [
+        'data/storage/school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png',
+        './data/storage/school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png',
+      ];
+      if (typeof effectiveParams.settings?.schoolLogo === 'string' && effectiveParams.settings.schoolLogo.trim()) {
+        candidatePaths.unshift(`data/storage/${effectiveParams.settings.schoolLogo.trim()}`);
+        candidatePaths.unshift(`./data/storage/${effectiveParams.settings.schoolLogo.trim()}`);
+      }
+      for (const p of candidatePaths) {
+        if (fs.existsSync(p)) {
+          const buf = fs.readFileSync(p);
+          effectiveParams.logoBase64 = `data:image/png;base64,${buf.toString('base64')}`;
+          break;
+        }
+      }
+    } catch {}
+  }
+
+  // 1. Draw Slip 1: SCHOOL COPY (Sized Y = 7 to Y = 139mm)
+  drawReceiptSlip(doc, 7, 'SCHOOL COPY', effectiveParams);
 
   // 2. Draw Perforation Cut Line at Y = 144.5mm
   doc.setLineDashPattern([2, 1.5], 0);
@@ -413,9 +611,8 @@ export function generateReceiptPdfDoc(params: ReceiptPdfParams): jsPDF {
   doc.setTextColor(100, 116, 139);
   doc.text('- - - CUT ALONG THIS LINE - - -', 105, 145.3, { align: 'center' });
 
-  // 3. Draw Slip 2: STUDENT COPY
-  // Sized from Y = 151 to Y = 283mm (Height = 132mm)
-  drawReceiptSlip(doc, 151, 'STUDENT COPY', params);
+  // 3. Draw Slip 2: STUDENT COPY (Sized Y = 151 to Y = 283mm)
+  drawReceiptSlip(doc, 151, 'STUDENT COPY', effectiveParams);
 
   // 4. Strict Single-Page Enforcement
   while (doc.getNumberOfPages() > 1) {
@@ -427,16 +624,20 @@ export function generateReceiptPdfDoc(params: ReceiptPdfParams): jsPDF {
 
 /**
  * Generates an official, print-ready, single-page A4 Portrait PDF containing
- * both the SCHOOL COPY and the STUDENT / PARENT COPY.
+ * both the SCHOOL COPY and the STUDENT COPY.
  *
- * Guarantees exactly 1 page with ZERO page overflow and sharp vector text.
+ * Guarantees exactly 1 page with ZERO page overflow, crisp embedded logo, and sharp vector text.
  */
-export function exportReceiptToPdf(params: ReceiptPdfParams): boolean {
+export async function exportReceiptToPdf(params: ReceiptPdfParams): Promise<boolean> {
   try {
     const { payment } = params;
-    const doc = generateReceiptPdfDoc(params);
+    let logoBase64 = params.logoBase64;
+    if (!logoBase64) {
+      logoBase64 = (await getLogoBase64Async(params.settings)) || undefined;
+    }
+    const doc = generateReceiptPdfDoc({ ...params, logoBase64 });
 
-    // 5. Download File
+    // Download File
     const receiptNum = payment.receiptNumber ? payment.receiptNumber.replace(/[^a-zA-Z0-9_-]/g, '_') : 'Receipt';
     const fileName = `FeeReceipt-${receiptNum}.pdf`;
     doc.save(fileName);

@@ -5195,6 +5195,31 @@ class SchoolApiService {
     return this.cache.feePayments;
   }
 
+  public async fetchFeePayments(filters?: { studentId?: string; receiptNumber?: string }): Promise<FeePayment[]> {
+    try {
+      const params = new URLSearchParams();
+      if (filters?.studentId) params.append('studentId', filters.studentId);
+      if (filters?.receiptNumber) params.append('receiptNumber', filters.receiptNumber);
+      const query = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetch(getApiUrl(`/api/fees/payments${query}`));
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          const existing = this.cache.feePayments || [];
+          const map = new Map<string, FeePayment>();
+          existing.forEach((p) => { if (p && p.id) map.set(p.id, p); });
+          data.forEach((p) => { if (p && p.id) map.set(p.id, p); });
+          this.cache.feePayments = Array.from(map.values());
+          this.persist();
+          return data;
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to fetch fee payments:', e);
+    }
+    return this.getFeePayments(filters?.studentId);
+  }
+
   collectFee(data: any): FeePayment {
     return this.collectFeePayment(data);
   }
@@ -5562,7 +5587,7 @@ class SchoolApiService {
   }
 
   // --- DYNAMIC FEE LEDGERS & MONTHLY BILLING ---
-  public async getFeeLedgers(filters?: { studentId?: string; academicSession?: string; monthYear?: string; status?: string }): Promise<FeeLedgerEntry[]> {
+  public async getFeeLedgers(filters?: { studentId?: string; academicSession?: string; monthYear?: string; status?: string; receiptNumber?: string }): Promise<FeeLedgerEntry[]> {
     try {
       let query = '';
       if (filters) {
@@ -5571,6 +5596,7 @@ class SchoolApiService {
         if (filters.academicSession) params.append('academicSession', filters.academicSession);
         if (filters.monthYear) params.append('monthYear', filters.monthYear);
         if (filters.status) params.append('status', filters.status);
+        if (filters.receiptNumber) params.append('receiptNumber', filters.receiptNumber);
         query = `?${params.toString()}`;
       }
 
@@ -5600,6 +5626,14 @@ class SchoolApiService {
       console.warn('Failed to fetch fee ledgers from server:', e);
     }
     return this.getFeeLedgersSync(filters?.studentId);
+  }
+
+  public fetchFeeLedgers(filters?: { studentId?: string; academicSession?: string; monthYear?: string; status?: string; receiptNumber?: string }): Promise<FeeLedgerEntry[]> {
+    return this.getFeeLedgers(filters);
+  }
+
+  public fetchSettings(): Promise<SchoolSettings> {
+    return this.syncSettings();
   }
 
   public getFeeLedgersSync(studentId?: string): FeeLedgerEntry[] {

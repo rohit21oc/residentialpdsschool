@@ -835,11 +835,15 @@ export interface FeePayment {
   amount: number;
   feeType: string;
   academicSession?: string;
-  paymentMethod: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'ONLINE';
+  paymentMethod: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'ONLINE' | string;
+  paymentMode?: string;
   transactionReference: string;
   paymentDate: string;
   collectedBy: string;
   discount: number;
+  fine?: number;
+  feeMonth?: string;
+  billingPeriod?: string;
   remarks?: string;
 }
 

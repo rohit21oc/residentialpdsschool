@@ -7366,9 +7366,14 @@ async function startServer() {
 
   app.get(['/api/fees/payments', '/api/fee-payments'], (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
-    const { studentId } = req.query;
+    const { studentId, receiptNumber } = req.query;
 
     let result = [...feePayments];
+
+    if (receiptNumber) {
+      result = result.filter((p) => p.receiptNumber === receiptNumber);
+      return res.json(result);
+    }
 
     if (session?.role === 'STUDENT' && session.studentId) {
       result = result.filter((p) => p.studentId === session.studentId);
@@ -7665,9 +7670,12 @@ async function startServer() {
 
   // --- Fee Ledgers (Dynamic Student Bills & History) ---
   app.get('/api/fee-ledgers', (req: Request, res: Response) => {
-    const { studentId, admissionNumber, feeMonth, status, classId } = req.query;
+    const { studentId, admissionNumber, feeMonth, status, classId, receiptNumber } = req.query;
     let filtered = [...feeLedgers];
 
+    if (receiptNumber) {
+      filtered = filtered.filter((l) => l.receiptNumber === receiptNumber || (l as any).invoiceNumber === receiptNumber);
+    }
     if (studentId) {
       filtered = filtered.filter((l) => l.studentId === studentId);
     }

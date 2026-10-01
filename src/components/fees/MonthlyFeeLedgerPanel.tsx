@@ -160,6 +160,8 @@ export const MonthlyFeeLedgerPanel: React.FC<MonthlyFeeLedgerPanelProps> = ({
       academicSession: ledger.academicSession,
       paymentMethod: (ledger.paymentMethod as any) || 'CASH',
       transactionReference: ledger.transactionReference || 'COUNTER-CASH',
+      feeMonth: ledger.feeMonth || ledger.monthYear,
+      billingPeriod: ledger.billingPeriod || ledger.feeMonth,
       paymentDate: ledger.paymentDate || new Date().toISOString().substring(0, 10),
       collectedBy: ledger.collectedBy || 'Accounts Department',
       discount: ledger.discount || 0,
