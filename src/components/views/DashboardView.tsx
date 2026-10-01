@@ -30,6 +30,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Loader2,
 } from 'lucide-react';
 import {
   Exam,
@@ -42,6 +43,7 @@ import {
   User,
 } from '../../types';
 import { api } from '../../services/api';
+import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 
@@ -127,6 +129,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     user.role === 'ACCOUNTANT';
 
   // Parent linked student management
+  const [isSwitchingChild, setIsSwitchingChild] = useState(false);
+  const [parentChildren, setParentChildren] = useState<Student[]>([]);
+
   const [activeChildId, setActiveChildId] = useState<string>(() => {
     if (isStudent && user.studentId) return user.studentId;
     if (isParent) {
@@ -140,10 +145,91 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return '';
   });
 
+  // Authoritative linked children list for Parent
+  const linkedChildrenList = useMemo(() => {
+    if (!isParent) return [];
+    const linkedIds = user.linkedStudentIds || [];
+    const cleanPhone = (user.phone || '').replace(/\D/g, '').slice(-10);
+    const list = students.filter(
+      (s) =>
+        linkedIds.includes(s.id) ||
+        linkedIds.includes(s.admissionNumber) ||
+        (cleanPhone.length >= 10 &&
+          ((s.parentPhone || '').replace(/\D/g, '').slice(-10) === cleanPhone ||
+            (s.fatherMobile || '').replace(/\D/g, '').slice(-10) === cleanPhone ||
+            (s.mobile || '').replace(/\D/g, '').slice(-10) === cleanPhone))
+    );
+    const seen = new Set<string>();
+    return list.filter((s) => {
+      if (seen.has(s.id)) return false;
+      seen.add(s.id);
+      return true;
+    });
+  }, [isParent, user.linkedStudentIds, user.phone, students]);
+
+  // Combined deduplicated children list
+  const effectiveChildren = useMemo(() => {
+    if (!isParent) return [];
+    const combined = [...parentChildren, ...linkedChildrenList];
+    const seen = new Set<string>();
+    return combined.filter((s) => {
+      if (seen.has(s.id)) return false;
+      seen.add(s.id);
+      return true;
+    });
+  }, [isParent, parentChildren, linkedChildrenList]);
+
+  // Fetch parent's linked children directly from MongoDB on mount
+  useEffect(() => {
+    if (isParent) {
+      api.fetchLinkedChildren().then((freshList) => {
+        if (freshList && freshList.length > 0) {
+          setParentChildren(freshList);
+          setActiveChildId((prev) => {
+            const exists = freshList.some((c) => c.id === prev);
+            return exists ? prev : (user.activeStudentId && freshList.some((c) => c.id === user.activeStudentId) ? user.activeStudentId : freshList[0].id);
+          });
+        }
+      }).catch((e) => console.warn('[Dashboard] fetchLinkedChildren notice:', e));
+    }
+  }, [isParent, user.activeStudentId]);
+
+  const handleSwitchChild = async (childId: string) => {
+    if (childId === activeChildId && resolvedStudent) return;
+    setIsSwitchingChild(true);
+    try {
+      await authService.switchChild(childId);
+      const freshDirect = await api.fetchStudentDirect(childId);
+      if (freshDirect) {
+        setParentChildren((prev) => {
+          const idx = prev.findIndex((p) => p.id === freshDirect.id);
+          if (idx !== -1) {
+            const next = [...prev];
+            next[idx] = freshDirect;
+            return next;
+          }
+          return [...prev, freshDirect];
+        });
+      }
+      setActiveChildId(childId);
+      setRealtimeRevision((r) => r + 1);
+    } catch (err) {
+      console.warn('[Dashboard] Error switching child:', err);
+      setActiveChildId(childId);
+    } finally {
+      setIsSwitchingChild(false);
+    }
+  };
+
   const resolvedStudent: Student | null = useMemo(() => {
     if (!activeChildId) return null;
-    return api.getStudentById(activeChildId) || students.find((s) => s.id === activeChildId) || null;
-  }, [activeChildId, students]);
+    return (
+      effectiveChildren.find((s) => s.id === activeChildId) ||
+      api.getStudentById(activeChildId) ||
+      students.find((s) => s.id === activeChildId) ||
+      null
+    );
+  }, [activeChildId, effectiveChildren, students]);
 
   // Current day of week for timetable
   const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -298,30 +384,90 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
 
-          {/* Child Selector for Parent if multiple children */}
-          {isParent && user.linkedStudentIds && user.linkedStudentIds.length > 1 && (
-            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-700">Viewing Child:</span>
-              <div className="flex flex-wrap gap-1.5">
-                {user.linkedStudentIds.map((id) => {
-                  const st = students.find((s) => s.id === id);
-                  if (!st) return null;
-                  const isSelected = id === activeChildId;
-                  return (
-                    <button
-                      key={id}
-                      onClick={() => setActiveChildId(id)}
-                      className={`px-3 py-1 rounded-lg text-xs font-medium transition-all ${
-                        isSelected
-                          ? 'bg-blue-700 text-white font-semibold shadow-xs'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                      }`}
-                    >
-                      {st.name} ({st.className}-{st.section})
-                    </button>
-                  );
-                })}
+          {/* Child Selector for Parent */}
+          {isParent && (
+            <div className="mt-4 pt-4 border-t border-slate-100">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2.5">
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-blue-700" />
+                  <span className="text-xs font-bold text-slate-900">
+                    Linked Children ({effectiveChildren.length})
+                  </span>
+                  <span className="text-[11px] text-slate-500 hidden sm:inline">
+                    Select a student to view their records and academic progress
+                  </span>
+                </div>
+                {isSwitchingChild && (
+                  <span className="inline-flex items-center gap-1.5 text-xs text-blue-600 font-semibold animate-pulse">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Refreshing student records...
+                  </span>
+                )}
               </div>
+
+              {effectiveChildren.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {effectiveChildren.map((st) => {
+                    const isSelected = st.id === activeChildId;
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => handleSwitchChild(st.id)}
+                        disabled={isSwitchingChild}
+                        className={`text-left p-3 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
+                          isSelected
+                            ? 'bg-blue-50/90 border-blue-600 shadow-xs ring-2 ring-blue-600/20'
+                            : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <div className="w-10 h-10 rounded-xl overflow-hidden bg-blue-900 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-2xs">
+                          {st.photo && fileUploadService.getFileUrl(st.photo) ? (
+                            <img
+                              src={fileUploadService.getFileUrl(st.photo)}
+                              alt={st.name}
+                              className="w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            st.name.charAt(0)
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-bold text-xs text-slate-900 truncate">
+                              {st.name}
+                            </span>
+                            {isSelected ? (
+                              <span className="px-1.5 py-0.2 bg-blue-700 text-white rounded text-[10px] font-bold shrink-0">
+                                Viewing
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-slate-400 font-medium shrink-0">
+                                Switch →
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-600 flex items-center gap-1.5 mt-0.5">
+                            <span className="font-semibold text-slate-800">
+                              Class {st.className}-{st.section}
+                            </span>
+                            <span>•</span>
+                            <span>Roll: {st.rollNumber || 'N/A'}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                            Adm No: {st.admissionNumber}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+                  No linked children detected for phone {user.phone}. Contact the school administration to link your student profile.
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -335,12 +481,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-xl bg-blue-900 text-white flex items-center justify-center font-bold text-lg shadow-xs overflow-hidden">
+                    <div className="w-14 h-14 rounded-2xl bg-blue-900 text-white flex items-center justify-center font-bold text-xl shadow-xs overflow-hidden shrink-0 border border-slate-200">
                       {resolvedStudent.photo && fileUploadService.getFileUrl(resolvedStudent.photo) ? (
                         <img
                           src={fileUploadService.getFileUrl(resolvedStudent.photo)}
                           alt={resolvedStudent.name}
-                          className="w-full h-full object-cover rounded-xl"
+                          className="w-full h-full object-cover"
                           referrerPolicy="no-referrer"
                         />
                       ) : (
@@ -348,11 +494,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       )}
                     </div>
                     <div>
-                      <h2 className="text-base font-bold text-slate-900">
+                      <h2 className="text-lg font-bold text-slate-900">
                         {resolvedStudent.name}
                       </h2>
-                      <p className="text-xs text-slate-500 font-medium">
+                      <p className="text-xs text-slate-500 font-medium mt-0.5">
                         Class: <span className="font-bold text-slate-800">{resolvedStudent.className}</span> • Section: <span className="font-bold text-slate-800">{resolvedStudent.section}</span> • Roll No: <span className="font-bold text-slate-800">{resolvedStudent.rollNumber || 'N/A'}</span>
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Session: <span className="font-semibold text-blue-700">{resolvedStudent.academicSession || settings.currentAcademicSession || '2026-2027'}</span> • Admission No: <span className="font-mono font-bold text-slate-800">{resolvedStudent.admissionNumber || 'No data'}</span>
                       </p>
                     </div>
                   </div>
@@ -361,26 +510,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4 text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-4 text-xs">
                   <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block text-[11px]">Admission No</span>
-                    <span className="font-bold text-slate-800 text-xs">{resolvedStudent.admissionNumber || 'No data'}</span>
+                    <span className="text-slate-400 block text-[11px]">Admission No.</span>
+                    <span className="font-bold text-slate-800 text-xs font-mono">{resolvedStudent.admissionNumber || 'No data'}</span>
                   </div>
                   <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block text-[11px]">Attendance Record</span>
+                    <span className="text-slate-400 block text-[11px]">Class & Section</span>
+                    <span className="font-bold text-slate-800 text-xs">{resolvedStudent.className} - {resolvedStudent.section}</span>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <span className="text-slate-400 block text-[11px]">Roll No.</span>
+                    <span className="font-bold text-slate-800 text-xs">{resolvedStudent.rollNumber || 'N/A'}</span>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <span className="text-slate-400 block text-[11px]">Academic Session</span>
+                    <span className="font-bold text-blue-800 text-xs">{resolvedStudent.academicSession || settings.currentAcademicSession || '2026-2027'}</span>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                    <span className="text-slate-400 block text-[11px]">Attendance</span>
                     <span className="font-bold text-emerald-700 text-xs">
-                      {studentAttendanceSummary.percent}% ({studentAttendanceSummary.present}/{studentAttendanceSummary.total} Days)
+                      {studentAttendanceSummary.percent}% ({studentAttendanceSummary.present}/{studentAttendanceSummary.total}d)
                     </span>
                   </div>
                   <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
                     <span className="text-slate-400 block text-[11px]">Fee Balance</span>
                     <span className={`font-bold text-xs ${studentFeeSummary.due > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
-                      {studentFeeSummary.due > 0 ? `₹${studentFeeSummary.due.toLocaleString('en-IN')} Due` : 'Fees Cleared'}
+                      {studentFeeSummary.due > 0 ? `₹${studentFeeSummary.due.toLocaleString('en-IN')}` : 'Cleared'}
                     </span>
-                  </div>
-                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
-                    <span className="text-slate-400 block text-[11px]">Blood Group</span>
-                    <span className="font-bold text-slate-800 text-xs">{resolvedStudent.bloodGroup || 'Not specified'}</span>
                   </div>
                 </div>
 

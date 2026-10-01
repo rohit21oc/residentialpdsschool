@@ -272,6 +272,18 @@ export async function testBackendConnection(
 }
 
 export const AUTH_TOKEN_KEY = 'pradnya_auth_token';
+export const AUTH_USER_KEY = 'pradnya_auth_user';
+
+export function getStoredUser(): any | null {
+  if (typeof window === 'undefined') return null;
+  if (!getAuthToken()) return null;
+  try {
+    const raw = localStorage.getItem(AUTH_USER_KEY) || sessionStorage.getItem(AUTH_USER_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Validates if a JWT token has expired or is structurally invalid.

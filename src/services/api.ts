@@ -100,7 +100,7 @@ import {
   PublicMediaItem,
   Holiday,
 } from '../types';
-import { getApiUrl, getAuthHeaders, getAuthToken, getFileContentUrl } from './apiConfig';
+import { getApiUrl, getAuthHeaders, getAuthToken, getFileContentUrl, getStoredUser } from './apiConfig';
 
 class SchoolApiService {
   private cache: {
@@ -2547,6 +2547,36 @@ class SchoolApiService {
       console.warn('[API] fetchStudentDirect error:', err);
     }
     return this.getStudentById(id) || null;
+  }
+
+  async fetchLinkedChildren(): Promise<Student[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/students'), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const payload = await res.json();
+        const studentList: Student[] = Array.isArray(payload) ? payload : (payload?.data || []);
+        studentList.forEach((stu) => {
+          const idx = this.cache.students.findIndex((s) => s.id === stu.id);
+          if (idx !== -1) {
+            this.cache.students[idx] = { ...this.cache.students[idx], ...stu };
+          } else {
+            this.cache.students.push(stu);
+          }
+        });
+        this.persist();
+        return studentList;
+      }
+    } catch (err) {
+      console.warn('[API] fetchLinkedChildren error:', err);
+    }
+    const currentUser = getStoredUser();
+    if (currentUser && currentUser.role === 'PARENT') {
+      const linked = currentUser.linkedStudentIds || [];
+      return this.cache.students.filter((s) => linked.includes(s.id) || linked.includes(s.admissionNumber));
+    }
+    return [];
   }
 
   changeStudentStatus(id: string, status: StudentStatus, reason?: string, effectiveDate?: string): Student {

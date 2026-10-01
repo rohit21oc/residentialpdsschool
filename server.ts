@@ -1519,6 +1519,34 @@ async function startServer() {
         });
       }
 
+      // Fetch fresh linked students directly from MongoDB Atlas (single production source of truth)
+      if (mongoService.isConnected()) {
+        try {
+          const dbStudents = await StudentModel.find({
+            $or: [
+              { parentPhone: cleanPhone },
+              { fatherMobile: cleanPhone },
+              { motherMobile: cleanPhone },
+              { guardianMobile: cleanPhone },
+              { mobile: cleanPhone },
+            ],
+          }).lean();
+          if (Array.isArray(dbStudents) && dbStudents.length > 0) {
+            dbStudents.forEach((stu: any) => {
+              const { _id, ...clean } = stu;
+              const idx = students.findIndex((s) => s.id === clean.id);
+              if (idx !== -1) {
+                students[idx] = clean as Student;
+              } else {
+                students.push(clean as Student);
+              }
+            });
+          }
+        } catch (e) {
+          console.warn('[Server] Error fetching linked students from MongoDB:', e);
+        }
+      }
+
       syncParentAccounts();
 
       // Find all students linked to this parent mobile number
@@ -1532,45 +1560,67 @@ async function startServer() {
         );
       });
 
+      // Check authoritative UserModel in MongoDB Atlas for persistent parent credentials
+      let parentUserDoc: any = null;
+      if (mongoService.isConnected()) {
+        try {
+          parentUserDoc = await UserModel.findOne({
+            $or: [
+              { phone: cleanPhone },
+              { username: cleanPhone },
+              { id: `parent-${cleanPhone}` },
+            ],
+            userType: 'PARENT',
+          }).lean();
+        } catch (e) {
+          console.warn('[Server] Error querying parent UserModel in MongoDB:', e);
+        }
+      }
+
       let parent = parentAccounts.get(cleanPhone);
       if (!parent && linkedStudents.length > 0) {
         syncParentAccounts();
         parent = parentAccounts.get(cleanPhone);
       }
 
-      if (!parent && linkedStudents.length === 0) {
+      if (!parent && !parentUserDoc && linkedStudents.length === 0) {
         return res.status(401).json({
           success: false,
           error: 'Account not found',
         });
       }
 
-      if (parent && parent.lockoutUntil && Date.now() < parent.lockoutUntil) {
-        const minutesLeft = Math.ceil((parent.lockoutUntil - Date.now()) / 60000);
+      const activeLockout = parentUserDoc?.lockoutUntil
+        ? new Date(parentUserDoc.lockoutUntil).getTime()
+        : parent?.lockoutUntil;
+      if (activeLockout && Date.now() < activeLockout) {
+        const minutesLeft = Math.ceil((activeLockout - Date.now()) / 60000);
         return res.status(429).json({
           success: false,
           error: `Account temporarily locked due to multiple failed login attempts. Please try again in ${minutesLeft} minute(s).`,
         });
       }
 
-      if (parent && parent.loginEnabled === false) {
-        logAudit(parent.parentName, 'PARENT', 'LOGIN_BLOCKED', 'Parent', parent.id, 'Parent portal access disabled');
+      if (parentUserDoc?.loginEnabled === false || parent?.loginEnabled === false) {
+        logAudit(parentUserDoc?.name || parent?.parentName || cleanPhone, 'PARENT', 'LOGIN_BLOCKED', 'Parent', parentUserDoc?.id || parent?.id || cleanPhone, 'Parent portal access disabled');
         return res.status(403).json({
           success: false,
           error: 'Account inactive',
         });
       }
 
-      if (parent && (parent.accountStatus === 'INACTIVE' || parent.accountStatus === 'SUSPENDED')) {
-        logAudit(parent.parentName, 'PARENT', 'LOGIN_BLOCKED', 'Parent', parent.id, `Blocked login for ${parent.accountStatus} parent`);
+      const statusVal = parentUserDoc?.status || parent?.accountStatus || 'ACTIVE';
+      if (statusVal === 'INACTIVE' || statusVal === 'SUSPENDED') {
+        logAudit(parentUserDoc?.name || parent?.parentName || cleanPhone, 'PARENT', 'LOGIN_BLOCKED', 'Parent', parentUserDoc?.id || parent?.id || cleanPhone, `Blocked login for ${statusVal} parent`);
         return res.status(403).json({
           success: false,
           error: 'Account inactive',
         });
       }
 
-      // Check if password match (custom password hash, default PDS123/admin123, or child DOB)
-      const isCustomPasswordMatch = !!(parent?.passwordHash && bcrypt.compareSync(enteredCredential, parent.passwordHash));
+      // Check if password matches (authoritative MongoDB hash, custom parent account hash, default PDS123/admin123, or child DOB)
+      const effectiveHash = parentUserDoc?.passwordHash || parent?.passwordHash;
+      const isCustomPasswordMatch = !!(effectiveHash && bcrypt.compareSync(enteredCredential, effectiveHash));
       const isInitialPdsPassword =
         isCustomPasswordMatch ||
         enteredCredential.toUpperCase() === 'PDS123' ||
@@ -1587,19 +1637,34 @@ async function startServer() {
       }
 
       if (!matchingChild && !isCustomPasswordMatch) {
+        if (parentUserDoc && mongoService.isConnected()) {
+          const failCount = (parentUserDoc.failedLoginAttempts || 0) + 1;
+          const lockoutTime = failCount >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
+          await UserModel.updateOne(
+            { id: parentUserDoc.id },
+            { $set: { failedLoginAttempts: failCount, ...(lockoutTime ? { lockoutUntil: lockoutTime } : {}) } }
+          ).catch(() => {});
+        }
         if (parent) {
           parent.failedLoginAttempts = (parent.failedLoginAttempts || 0) + 1;
           if (parent.failedLoginAttempts >= 5) {
             parent.lockoutUntil = Date.now() + 15 * 60 * 1000;
           }
         }
-        logAudit(parent?.parentName || cleanPhone, 'PARENT', 'LOGIN_FAILED', 'Parent', parent?.id || cleanPhone, `Credential mismatch for parent mobile ${cleanPhone}`);
+        logAudit(parentUserDoc?.name || parent?.parentName || cleanPhone, 'PARENT', 'LOGIN_FAILED', 'Parent', parentUserDoc?.id || parent?.id || cleanPhone, `Credential mismatch for parent mobile ${cleanPhone}`);
         return res.status(401).json({
           success: false,
           error: 'Invalid login ID or password',
         });
       }
 
+      // Reset failed attempts on success
+      if (parentUserDoc && mongoService.isConnected()) {
+        await UserModel.updateOne(
+          { id: parentUserDoc.id },
+          { $set: { failedLoginAttempts: 0, lockoutUntil: null, lastLoginAt: new Date() } }
+        ).catch(() => {});
+      }
       if (parent) {
         parent.failedLoginAttempts = 0;
         parent.lockoutUntil = undefined;
@@ -1608,9 +1673,49 @@ async function startServer() {
       const activeStudentId = matchingChild?.id || linkedStudents[0]?.id || parent?.studentIds?.[0];
       const linkedStudentIds = linkedStudents.map((s) => s.id);
 
+      // Ensure persistent UserModel exists in MongoDB Atlas for this parent
+      if (!parentUserDoc && mongoService.isConnected() && linkedStudents.length > 0) {
+        try {
+          const firstChild = matchingChild || linkedStudents[0];
+          parentUserDoc = await UserModel.findOneAndUpdate(
+            { $or: [{ phone: cleanPhone }, { id: `parent-${cleanPhone}` }], userType: 'PARENT' },
+            {
+              $setOnInsert: {
+                id: `parent-${cleanPhone}`,
+                username: cleanPhone,
+                name: firstChild.parentName || firstChild.fatherName || 'Parent / Guardian',
+                phone: cleanPhone,
+                email: firstChild.parentEmail || firstChild.fatherEmail || '',
+                role: 'PARENT',
+                userType: 'PARENT',
+                passwordHash: bcrypt.hashSync('PDS123', 10),
+                linkedStudentIds,
+                activeStudentId,
+                address: firstChild.address || '',
+                city: firstChild.city || 'Sheohar',
+                state: firstChild.state || 'Bihar',
+                pincode: firstChild.pincode || '843329',
+                fatherName: firstChild.fatherName || '',
+                occupation: firstChild.parentOccupation || firstChild.fatherOccupation || '',
+                status: 'ACTIVE',
+                accountStatus: 'ACTIVE',
+                loginEnabled: true,
+                failedLoginAttempts: 0,
+                lastLoginAt: new Date(),
+              },
+            },
+            { upsert: true, new: true }
+          ).lean();
+        } catch (e) {
+          console.warn('[Server] Error upserting parent UserModel in MongoDB:', e);
+        }
+      }
+
+      const parentUserId = parentUserDoc?.id || parent?.id || `parent-${cleanPhone}`;
+
       const { token, expiresAt } = createAuthToken(
         {
-          userId: parent?.id || `parent-${cleanPhone}`,
+          userId: parentUserId,
           role: 'PARENT',
           studentId: activeStudentId,
           activeStudentId,
@@ -1620,23 +1725,30 @@ async function startServer() {
       );
 
       const parentEntity: InternalParentAccount = parent || {
-        id: `parent-${cleanPhone}`,
-        parentName: matchingChild?.parentName || matchingChild?.fatherName || 'Parent / Guardian',
+        id: parentUserId,
+        parentName: parentUserDoc?.name || matchingChild?.parentName || matchingChild?.fatherName || 'Parent / Guardian',
         phone: cleanPhone,
-        email: matchingChild?.parentEmail || matchingChild?.email,
+        email: parentUserDoc?.email || matchingChild?.parentEmail || matchingChild?.email,
         studentIds: linkedStudentIds,
         loginEnabled: true,
         accountStatus: 'ACTIVE',
-        passwordHash: DEFAULT_PASSWORD_HASH,
+        passwordHash: effectiveHash || DEFAULT_PASSWORD_HASH,
         failedLoginAttempts: 0,
       };
 
       const authMatch: AuthEntityMatch = { type: 'PARENT', entity: parentEntity, role: 'PARENT' };
       const safeUser = buildSafeUser(authMatch);
+      safeUser.id = parentUserId;
+      safeUser.name = parentUserDoc?.name || parentEntity.parentName;
+      safeUser.email = parentUserDoc?.email || parentEntity.email || safeUser.email;
+      safeUser.phone = cleanPhone;
+      safeUser.linkedStudentIds = linkedStudentIds;
+      safeUser.activeStudentId = activeStudentId;
+      safeUser.studentId = activeStudentId;
 
       const session: ServerSession = {
         token,
-        userId: parent?.id || `parent-${cleanPhone}`,
+        userId: parentUserId,
         role: 'PARENT',
         studentId: activeStudentId,
         activeStudentId,
@@ -1909,7 +2021,7 @@ async function startServer() {
   });
 
   // Auth: Parent Active Child Switching (Strictly verified against linked children)
-  app.post('/api/auth/switch-child', requireAuth, (req: Request, res: Response) => {
+  app.post('/api/auth/switch-child', requireAuth, async (req: Request, res: Response) => {
     const session = (req as any).currentSession as ServerSession;
     const user = (req as any).currentUser as User;
     const { studentId } = req.body;
@@ -1918,21 +2030,49 @@ async function startServer() {
       return res.status(403).json({ success: false, error: 'Only parent accounts can switch children' });
     }
 
-    if (!session.linkedStudentIds.includes(studentId)) {
+    // Resolve student from runtime array or MongoDB directly
+    let targetStudent = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+    if (!targetStudent && mongoService.isConnected()) {
+      try {
+        const dbStudent = await mongoService.getStudentById(studentId);
+        if (dbStudent) {
+          targetStudent = dbStudent;
+          const idx = students.findIndex((s) => s.id === dbStudent.id);
+          if (idx === -1) students.push(dbStudent);
+          else students[idx] = dbStudent;
+        }
+      } catch (e) {}
+    }
+
+    const resolvedId = targetStudent ? targetStudent.id : studentId;
+
+    if (!session.linkedStudentIds.includes(resolvedId) && (!targetStudent?.admissionNumber || !session.linkedStudentIds.includes(targetStudent.admissionNumber))) {
       return res.status(403).json({ success: false, error: 'Access denied: That student is not linked to your parent account' });
     }
 
-    session.activeStudentId = studentId;
-    session.studentId = studentId;
-    user.activeStudentId = studentId;
-    user.studentId = studentId;
+    session.activeStudentId = resolvedId;
+    session.studentId = resolvedId;
+    user.activeStudentId = resolvedId;
+    user.studentId = resolvedId;
 
-    logAudit(user.name, 'PARENT', 'SWITCH_CHILD', 'Student', studentId, `Switched active portal view to child ${studentId}`);
+    if (targetStudent && (targetStudent.photo || targetStudent.photoFileKey)) {
+      user.avatar = targetStudent.photo || targetStudent.photoFileKey;
+      session.user!.avatar = user.avatar;
+    }
+
+    if (mongoService.isConnected()) {
+      UserModel.updateOne(
+        { $or: [{ id: user.id }, { phone: user.phone }], userType: 'PARENT' },
+        { $set: { activeStudentId: resolvedId } }
+      ).catch(() => {});
+    }
+
+    logAudit(user.name, 'PARENT', 'SWITCH_CHILD', 'Student', resolvedId, `Switched active portal view to child ${resolvedId}`);
 
     res.json({
       success: true,
       user,
-      activeStudentId: studentId,
+      activeStudentId: resolvedId,
     });
   });
 
@@ -2054,6 +2194,124 @@ async function startServer() {
         if (!profileData) {
           profileData = students.find((s) => s.id === user.studentId || s.id === user.id);
         }
+      } else if (session.role === 'PARENT') {
+        let parentDoc: any = null;
+        if (mongoService.isConnected()) {
+          try {
+            parentDoc = await UserModel.findOne({
+              $or: [
+                { id: user.id },
+                { username: user.username },
+                { phone: user.phone },
+                { id: `parent-${user.phone}` },
+              ],
+              userType: 'PARENT',
+            }).lean();
+          } catch (dbErr) {
+            console.warn('[Profile] Error querying parent UserModel from MongoDB:', dbErr);
+          }
+        }
+
+        // Fetch parent's linked children directly from MongoDB Atlas
+        let linkedChildren: Student[] = [];
+        if (mongoService.isConnected()) {
+          try {
+            const childQuery: any[] = [];
+            const linkedIds = session.linkedStudentIds || user.linkedStudentIds || parentDoc?.linkedStudentIds || [];
+            if (linkedIds.length > 0) {
+              childQuery.push({ id: { $in: linkedIds } });
+            }
+            if (user.phone) {
+              const cleanP = normalizePhone(user.phone);
+              childQuery.push({ parentPhone: cleanP });
+              childQuery.push({ fatherMobile: cleanP });
+              childQuery.push({ motherMobile: cleanP });
+              childQuery.push({ guardianMobile: cleanP });
+              childQuery.push({ mobile: cleanP });
+            }
+            if (childQuery.length > 0) {
+              const dbChildren = await StudentModel.find({ $or: childQuery }).lean();
+              if (Array.isArray(dbChildren) && dbChildren.length > 0) {
+                linkedChildren = dbChildren.map((d: any) => {
+                  const { _id, ...clean } = d;
+                  return clean as Student;
+                });
+              }
+            }
+          } catch (dbErr) {
+            console.warn('[Profile] Error querying linked children from MongoDB:', dbErr);
+          }
+        }
+
+        if (linkedChildren.length === 0) {
+          const linkedIds = session.linkedStudentIds || user.linkedStudentIds || parentDoc?.linkedStudentIds || [];
+          linkedChildren = students.filter(
+            (s) =>
+              linkedIds.includes(s.id) ||
+              (user.phone &&
+                (normalizePhone(s.parentPhone) === user.phone ||
+                  normalizePhone(s.fatherMobile) === user.phone ||
+                  normalizePhone(s.mobile) === user.phone))
+          );
+        }
+
+        // Deduplicate children by ID
+        const seenIds = new Set<string>();
+        const dedupedChildren: Student[] = [];
+        for (const ch of linkedChildren) {
+          if (!seenIds.has(ch.id)) {
+            seenIds.add(ch.id);
+            dedupedChildren.push(ch);
+          }
+        }
+
+        const effectiveLinkedIds = dedupedChildren.map((c) => c.id);
+        const effectiveActiveChildId = session.activeStudentId || user.activeStudentId || effectiveLinkedIds[0] || '';
+        const activeChild = dedupedChildren.find((c) => c.id === effectiveActiveChildId) || dedupedChildren[0];
+
+        profileData = {
+          id: parentDoc?.id || user.id || `parent-${user.phone}`,
+          name: parentDoc?.name || user.name || activeChild?.parentName || activeChild?.fatherName || 'Parent / Guardian',
+          username: parentDoc?.username || user.username || user.phone,
+          role: 'PARENT',
+          systemRole: 'PARENT',
+          portalRole: 'PARENT',
+          phone: parentDoc?.phone || user.phone || activeChild?.parentPhone || '',
+          email: parentDoc?.email || user.email || activeChild?.parentEmail || '',
+          alternatePhone: parentDoc?.alternatePhone || '',
+          emergencyContact: parentDoc?.emergencyContact || activeChild?.emergencyContact || '',
+          address: parentDoc?.address || parentDoc?.permanentAddress || activeChild?.address || '',
+          permanentAddress: parentDoc?.permanentAddress || parentDoc?.address || activeChild?.address || '',
+          currentAddress: parentDoc?.currentAddress || parentDoc?.address || activeChild?.address || '',
+          city: parentDoc?.city || activeChild?.city || 'Sheohar',
+          state: parentDoc?.state || activeChild?.state || 'Bihar',
+          pincode: parentDoc?.pincode || activeChild?.pincode || '843329',
+          occupation: parentDoc?.occupation || activeChild?.parentOccupation || activeChild?.fatherOccupation || '',
+          relationship: parentDoc?.relationship || activeChild?.guardianRelationship || 'Parent / Guardian',
+          photo: parentDoc?.avatar || parentDoc?.photo || user.avatar || activeChild?.photo || '',
+          photoFileKey: parentDoc?.photoFileKey || '',
+          status: parentDoc?.status || 'ACTIVE',
+          accountStatus: parentDoc?.accountStatus || 'ACTIVE',
+          loginEnabled: parentDoc?.loginEnabled !== false,
+          lastLoginAt: parentDoc?.lastLoginAt || '',
+          linkedStudentIds: effectiveLinkedIds,
+          activeStudentId: effectiveActiveChildId,
+          children: dedupedChildren.map((child) => ({
+            id: child.id,
+            name: child.name,
+            admissionNumber: child.admissionNumber,
+            className: child.className,
+            section: child.section,
+            rollNumber: child.rollNumber || 'N/A',
+            academicSession: child.academicSession || schoolSettings.currentAcademicSession,
+            photo: child.photo || '',
+            photoFileKey: child.photoFileKey || '',
+            dob: child.dob || '',
+            gender: child.gender || '',
+            bloodGroup: child.bloodGroup || '',
+            status: child.status || 'ACTIVE',
+          })),
+        };
       }
 
       // If no Staff record found for administrative role, build complete admin profile from UserModel/adminAccounts
@@ -2577,6 +2835,133 @@ async function startServer() {
         });
       }
 
+      // ==========================================
+      // D. PARENT UPDATE FLOW
+      // ==========================================
+      if (session.role === 'PARENT') {
+        const cleanPhone = normalizePhone(user.phone || updates.phone || '');
+        const currentParent = parentAccounts.get(cleanPhone) || null;
+
+        const newEmail = updates.email !== undefined ? String(updates.email).trim() : (user.email || '');
+        const newPhone = updates.phone !== undefined ? normalizePhone(String(updates.phone).trim()) : cleanPhone;
+        const newAlternatePhone = updates.alternatePhone !== undefined ? String(updates.alternatePhone).trim() : (updates.secondaryPhone || '');
+        const newEmergencyContact = updates.emergencyContact !== undefined ? String(updates.emergencyContact).trim() : '';
+        const newAddress = updates.address !== undefined ? String(updates.address).trim() : (updates.permanentAddress !== undefined ? String(updates.permanentAddress).trim() : ((user as any).address || ''));
+        const newCity = updates.city !== undefined ? String(updates.city).trim() : ((user as any).city || 'Sheohar');
+        const newState = updates.state !== undefined ? String(updates.state).trim() : ((user as any).state || 'Bihar');
+        const newPincode = updates.pincode !== undefined ? String(updates.pincode).trim() : ((user as any).pincode || '843329');
+        const newOccupation = updates.occupation !== undefined ? String(updates.occupation).trim() : ((user as any).occupation || '');
+        const newAvatar = updates.avatar || updates.photo || updates.photoFileKey || user.avatar;
+
+        const parentUpdatesPayload: Record<string, any> = {
+          email: newEmail,
+          phone: newPhone,
+          alternatePhone: newAlternatePhone,
+          emergencyContact: newEmergencyContact,
+          address: newAddress,
+          permanentAddress: newAddress,
+          currentAddress: newAddress,
+          city: newCity,
+          state: newState,
+          pincode: newPincode,
+          occupation: newOccupation,
+          avatar: newAvatar,
+        };
+
+        // Note: Protected institutional fields (id, role, userType, username, status, accountStatus, loginEnabled, linkedStudentIds, activeStudentId) are kept immutable
+
+        if (mongoService.isConnected()) {
+          await UserModel.updateOne(
+            {
+              $or: [
+                { id: user.id },
+                { phone: cleanPhone },
+                { username: cleanPhone },
+                { id: `parent-${cleanPhone}` },
+              ],
+              userType: 'PARENT',
+            },
+            { $set: parentUpdatesPayload },
+            { upsert: true }
+          );
+
+          // Synchronize contact info to linked students in MongoDB
+          if (session.linkedStudentIds && session.linkedStudentIds.length > 0) {
+            await StudentModel.updateMany(
+              { id: { $in: session.linkedStudentIds } },
+              {
+                $set: {
+                  parentPhone: newPhone,
+                  parentEmail: newEmail,
+                  parentOccupation: newOccupation,
+                  address: newAddress,
+                },
+              }
+            );
+          }
+        }
+
+        // Update in-memory parent account
+        if (currentParent) {
+          currentParent.email = newEmail;
+          currentParent.phone = newPhone;
+          persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
+        }
+
+        // Update in-memory students linked to this parent
+        students.forEach((s) => {
+          if (session.linkedStudentIds?.includes(s.id) || normalizePhone(s.parentPhone) === cleanPhone) {
+            s.parentPhone = newPhone;
+            if (newEmail) s.parentEmail = newEmail;
+            if (newOccupation) s.parentOccupation = newOccupation;
+            if (newAddress) s.address = newAddress;
+          }
+        });
+
+        user.email = newEmail;
+        user.phone = newPhone;
+        user.avatar = newAvatar;
+        (user as any).address = newAddress;
+        (user as any).city = newCity;
+        (user as any).state = newState;
+        (user as any).pincode = newPincode;
+        (user as any).occupation = newOccupation;
+
+        if (session.user) {
+          session.user.email = newEmail;
+          session.user.phone = newPhone;
+          session.user.avatar = newAvatar;
+          (session.user as any).address = newAddress;
+          (session.user as any).city = newCity;
+          (session.user as any).state = newState;
+          (session.user as any).pincode = newPincode;
+          (session.user as any).occupation = newOccupation;
+        }
+
+        const freshParentProfile = {
+          id: user.id,
+          name: user.name,
+          username: user.username || user.phone,
+          role: 'PARENT',
+          systemRole: 'PARENT',
+          portalRole: 'PARENT',
+          status: 'ACTIVE',
+          accountStatus: 'ACTIVE',
+          loginEnabled: true,
+          ...parentUpdatesPayload,
+          linkedStudentIds: session.linkedStudentIds || [],
+          activeStudentId: session.activeStudentId || '',
+        };
+
+        logAudit(user.name, 'PARENT', 'PROFILE_UPDATE', 'ParentAccount', user.id, 'Updated parent contact details in database');
+        return res.json({
+          success: true,
+          user,
+          profile: freshParentProfile,
+          message: 'Parent contact profile updated successfully in database',
+        });
+      }
+
       // Default fallback
       return res.status(400).json({ success: false, error: 'Unrecognized user account profile type for update.' });
     } catch (err: any) {
@@ -3050,7 +3435,27 @@ async function startServer() {
         }
       }
     } else if (match.type === 'PARENT') {
-      if (entity.passwordHash && bcrypt.compareSync(currentPassword, entity.passwordHash)) {
+      let authoritativeHash = entity.passwordHash;
+      if (mongoService.isConnected()) {
+        try {
+          const userDoc = await UserModel.findOne({
+            $or: [
+              { id: user.id },
+              { phone: user.phone },
+              { username: user.username },
+              { id: `parent-${user.phone}` },
+            ],
+            userType: 'PARENT',
+          }).lean();
+          if (userDoc?.passwordHash) {
+            authoritativeHash = userDoc.passwordHash;
+          }
+        } catch (e) {}
+      }
+
+      if (authoritativeHash && bcrypt.compareSync(currentPassword, authoritativeHash)) {
+        isCurrentValid = true;
+      } else if (entity.passwordHash && bcrypt.compareSync(currentPassword, entity.passwordHash)) {
         isCurrentValid = true;
       } else if (currentPassword.toUpperCase() === 'PDS123' || currentPassword === 'admin123') {
         isCurrentValid = true;
@@ -3137,7 +3542,28 @@ async function startServer() {
       recipientEmail = entity.email || entity.parentEmail || entity.fatherEmail;
     } else if (match.type === 'PARENT') {
       persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
-      recipientEmail = entity.email;
+      if (mongoService.isConnected()) {
+        await UserModel.updateOne(
+          {
+            $or: [
+              { id: user.id },
+              { phone: user.phone },
+              { username: user.username },
+              { id: `parent-${user.phone}` },
+            ],
+            userType: 'PARENT',
+          },
+          {
+            $set: {
+              passwordHash: newHash,
+              failedLoginAttempts: 0,
+              lockoutUntil: null,
+            },
+          },
+          { upsert: true }
+        ).catch((e) => console.warn('[Password Change] Error updating parent UserModel in MongoDB:', e));
+      }
+      recipientEmail = entity.email || user.email;
     }
 
     if (recipientEmail) {
@@ -4942,8 +5368,9 @@ async function startServer() {
     // Data ownership restrictions
     if (session?.role === 'STUDENT' && session.studentId) {
       result = result.filter((s) => s.id === session.studentId);
-    } else if (session?.role === 'PARENT' && session.linkedStudentIds) {
-      result = result.filter((s) => session.linkedStudentIds!.includes(s.id));
+    } else if (session?.role === 'PARENT') {
+      const linked = session.linkedStudentIds || [];
+      result = result.filter((s) => linked.includes(s.id) || linked.includes(s.admissionNumber));
     }
 
     if (classId && classId !== 'ALL') {
@@ -5016,11 +5443,17 @@ async function startServer() {
     }
 
     // Role-based ownership check
-    if (session?.role === 'STUDENT' && session.studentId !== id) {
-      return res.status(403).json({ error: 'Forbidden: You can only view your own student profile.' });
+    if (session?.role === 'STUDENT') {
+      if (session.studentId !== student.id && session.studentId !== student.admissionNumber && session.studentId !== id) {
+        return res.status(403).json({ error: 'Forbidden: You can only view your own student profile.' });
+      }
     }
-    if (session?.role === 'PARENT' && session.linkedStudentIds && !session.linkedStudentIds.includes(id)) {
-      return res.status(403).json({ error: 'Forbidden: You can only view profiles of your linked children.' });
+    if (session?.role === 'PARENT') {
+      const linked = session.linkedStudentIds || [];
+      const isLinked = linked.includes(student.id) || (!!student.admissionNumber && linked.includes(student.admissionNumber));
+      if (!isLinked) {
+        return res.status(403).json({ error: 'Forbidden: You can only view profiles of your linked children.' });
+      }
     }
 
     res.json(student);

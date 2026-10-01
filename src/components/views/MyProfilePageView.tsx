@@ -112,6 +112,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
   // Role permissions
   const isAdminRole = user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN';
   const isPrivilegedRole = isAdminRole || user.role === 'ACCOUNTANT' || user.role === 'PRINCIPAL';
+  const isParentRole = user.role === 'PARENT';
 
   // Comprehensive Form State for editing
   const [formData, setFormData] = useState({
@@ -120,6 +121,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
     phone: '',
     alternatePhone: '',
     emergencyContact: '',
+    occupation: '',
     bloodGroup: '',
     dob: '',
     gender: '',
@@ -162,6 +164,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
       phone: prof?.phone || prof?.mobile || usr.phone || '',
       alternatePhone: prof?.alternatePhone || '',
       emergencyContact: prof?.emergencyContact || '',
+      occupation: prof?.occupation || (usr as any).occupation || '',
       bloodGroup: prof?.bloodGroup || '',
       dob: prof?.dob || '',
       gender: prof?.gender || 'MALE',
@@ -448,6 +451,9 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
         payload.permanentPincode = formData.pincode.trim();
         payload.currentPincode = formData.pincode.trim();
         payload.sameAsPermanentAddress = formData.sameAsPermanentAddress;
+        if (isParentRole) {
+          payload.occupation = formData.occupation.trim();
+        }
       }
 
       const res = await authService.updateProfile(payload);
@@ -776,16 +782,23 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
       {/* Tab Navigation Bar (Matching StaffFullProfileView) */}
       <div className="bg-white rounded-2xl border border-slate-200 p-2 shadow-xs overflow-x-auto">
         <div className="flex items-center gap-1 text-xs font-bold text-slate-600 min-w-max">
-          {[
-            { id: 'OVERVIEW', label: 'Overview', icon: BookOpen },
-            { id: 'PERSONAL', label: 'Personal Info', icon: UserIcon },
-            { id: 'PROFESSIONAL', label: 'Professional Info', icon: GraduationCap },
-            { id: 'ATTENDANCE', label: 'Attendance', icon: CalendarCheck },
-            { id: 'PAYROLL', label: 'Salary / Payroll', icon: CreditCard },
-            { id: 'DOCUMENTS', label: 'Documents', icon: FileText, count: profileData?.documents?.length || 0 },
-            { id: 'PORTAL', label: 'Portal Access', icon: KeyRound },
-            { id: 'PASSWORD', label: 'Change Password', icon: Lock },
-          ].map((tab) => {
+          {(isParentRole
+            ? [
+                { id: 'OVERVIEW', label: 'Overview', icon: BookOpen },
+                { id: 'PERSONAL', label: 'Contact Details', icon: UserIcon },
+                { id: 'PASSWORD', label: 'Change Password', icon: Lock },
+              ]
+            : [
+                { id: 'OVERVIEW', label: 'Overview', icon: BookOpen },
+                { id: 'PERSONAL', label: 'Personal Info', icon: UserIcon },
+                { id: 'PROFESSIONAL', label: 'Professional Info', icon: GraduationCap },
+                { id: 'ATTENDANCE', label: 'Attendance', icon: CalendarCheck },
+                { id: 'PAYROLL', label: 'Salary / Payroll', icon: CreditCard },
+                { id: 'DOCUMENTS', label: 'Documents', icon: FileText, count: profileData?.documents?.length || 0 },
+                { id: 'PORTAL', label: 'Portal Access', icon: KeyRound },
+                { id: 'PASSWORD', label: 'Change Password', icon: Lock },
+              ]
+          ).map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
@@ -822,6 +835,236 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
         {/* 2. PROFILE OVERVIEW TAB                                                  */}
         {/* ========================================================================= */}
         {activeTab === 'OVERVIEW' && (
+          isParentRole ? (
+            <div className="space-y-6">
+              {/* 1. Parent Quick Metrics */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700 block">
+                    Linked Children
+                  </span>
+                  <div className="text-xl sm:text-2xl font-black text-slate-900 font-mono">
+                    {profileData?.children?.length || (profileData?.linkedStudentIds?.length || 1)} Enrolled
+                  </div>
+                  <span className="text-[11px] text-slate-500">Verified institutional records</span>
+                </div>
+
+                <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 block">
+                    Registered Mobile
+                  </span>
+                  <div className="text-base sm:text-lg font-black text-slate-900 font-mono truncate">
+                    {profileData?.phone || user.phone}
+                  </div>
+                  <span className="text-[11px] text-slate-500">Primary contact & portal login</span>
+                </div>
+
+                <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-purple-700 block">
+                    Academic Session
+                  </span>
+                  <div className="text-base sm:text-lg font-black text-slate-900">
+                    {settings.currentAcademicSession || '2026-2027'}
+                  </div>
+                  <span className="text-[11px] text-slate-500">CBSE Affiliated Curriculum</span>
+                </div>
+
+                <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700 block">
+                    Portal Status
+                  </span>
+                  <div className="text-base sm:text-lg font-black text-slate-900 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span>Active & Verified</span>
+                  </div>
+                  <span className="text-[11px] text-slate-500 font-mono">
+                    ID: {profileData?.id || user.id}
+                  </span>
+                </div>
+              </div>
+
+              {/* 2. Linked Children Cards from MongoDB */}
+              <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-blue-600" />
+                    <span>Linked Children ({profileData?.children?.length || (profileData?.linkedStudentIds?.length || 0)})</span>
+                  </h3>
+                  <span className="text-xs text-slate-500 font-medium hidden sm:inline">
+                    Authoritative data directly from MongoDB Atlas
+                  </span>
+                </div>
+
+                {profileData?.children && profileData.children.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {profileData.children.map((child: any) => (
+                      <div
+                        key={child.id}
+                        className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-50 transition-colors space-y-3"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-xl bg-blue-900 text-white flex items-center justify-center font-bold text-base shrink-0 overflow-hidden shadow-2xs">
+                            {child.photo && fileUploadService.getFileUrl(child.photo) ? (
+                              <img
+                                src={fileUploadService.getFileUrl(child.photo)}
+                                alt={child.name}
+                                className="w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              child.name?.charAt(0) || 'S'
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <h4 className="font-bold text-slate-900 text-sm truncate">
+                              {child.name}
+                            </h4>
+                            <p className="text-xs text-slate-500 font-medium">
+                              Class: <span className="font-bold text-slate-800">{child.className}</span> • Section: <span className="font-bold text-slate-800">{child.section}</span>
+                            </p>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 shrink-0">
+                            {child.status || 'Active'}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/80 text-[11px]">
+                          <div className="bg-white p-2 rounded-lg border border-slate-200">
+                            <span className="text-slate-400 block text-[10px]">Admission No</span>
+                            <strong className="font-mono text-slate-800">{child.admissionNumber}</strong>
+                          </div>
+                          <div className="bg-white p-2 rounded-lg border border-slate-200">
+                            <span className="text-slate-400 block text-[10px]">Roll No</span>
+                            <strong className="text-slate-800">{child.rollNumber || 'N/A'}</strong>
+                          </div>
+                          <div className="bg-white p-2 rounded-lg border border-slate-200">
+                            <span className="text-slate-400 block text-[10px]">Session</span>
+                            <strong className="text-blue-700">{child.academicSession || settings.currentAcademicSession || '2026-2027'}</strong>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+                    No linked student profiles found in MongoDB. Contact school admin to verify student link.
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Contact & Location Information */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Contact Summary */}
+                <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <Phone className="w-4 h-4 text-emerald-600" />
+                      <span>Parent Contact Details</span>
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        syncFormFromProfile(profileData, user);
+                        setIsEditingProfile(true);
+                      }}
+                      className="text-xs font-bold text-blue-700 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      <span>Edit Contact Info</span>
+                    </button>
+                  </div>
+
+                  <div className="divide-y divide-slate-100 text-xs">
+                    <div className="py-2.5 flex justify-between">
+                      <span className="text-slate-500">Parent / Guardian Name</span>
+                      <strong className="text-slate-900">{profileData?.name || user.name}</strong>
+                    </div>
+                    <div className="py-2.5 flex justify-between">
+                      <span className="text-slate-500">Primary Mobile Phone</span>
+                      <span className="font-semibold text-slate-900">{profileData?.phone || user.phone}</span>
+                    </div>
+                    <div className="py-2.5 flex justify-between">
+                      <span className="text-slate-500">Email Address</span>
+                      <span className="font-semibold text-slate-900">{profileData?.email || user.email || 'Not configured'}</span>
+                    </div>
+                    <div className="py-2.5 flex justify-between">
+                      <span className="text-slate-500">Alternate Phone</span>
+                      <span className="font-semibold text-slate-800">{profileData?.alternatePhone || 'Not provided'}</span>
+                    </div>
+                    <div className="py-2.5 flex justify-between">
+                      <span className="text-slate-500">Emergency Contact</span>
+                      <span className="font-semibold text-slate-800">{profileData?.emergencyContact || 'Not provided'}</span>
+                    </div>
+                    <div className="py-2.5 flex justify-between">
+                      <span className="text-slate-500">Occupation / Profession</span>
+                      <span className="font-semibold text-slate-800">{profileData?.occupation || 'Not provided'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Residence & Protected Institutional Record */}
+                <div className="space-y-6">
+                  <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                      <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <MapPin className="w-4 h-4 text-blue-600" />
+                        <span>Residential Address</span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          syncFormFromProfile(profileData, user);
+                          setIsEditingProfile(true);
+                        }}
+                        className="text-xs font-bold text-blue-700 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                      <p className="text-slate-800 font-medium">
+                        {profileData?.permanentAddress || profileData?.address || (user as any).address || 'Not provided'}
+                      </p>
+                      <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 pt-2 border-t border-slate-200/60">
+                        <span>City / District: <strong className="text-slate-800">{profileData?.city || profileData?.permanentCity || 'Sheohar'}</strong></span>
+                        <span>State: <strong className="text-slate-800">{profileData?.state || profileData?.permanentState || 'Bihar'}</strong></span>
+                        <span>PIN: <strong className="font-mono text-slate-800">{profileData?.pincode || profileData?.permanentPincode || '843329'}</strong></span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Protected Institutional Fields */}
+                  <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                        <ShieldCheck className="w-4 h-4 text-blue-700" />
+                        <span>Institutional Records (Locked)</span>
+                      </div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 flex items-center gap-1">
+                        <Lock className="w-3 h-3" />
+                        Read-Only
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                        <span className="text-[10px] text-slate-400 block">Parent ID</span>
+                        <span className="font-mono font-bold text-slate-800">{profileData?.id || user.id}</span>
+                      </div>
+                      <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                        <span className="text-[10px] text-slate-400 block">Portal Role</span>
+                        <span className="font-bold text-blue-800">PARENT</span>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Institutional fields are protected and maintained by the School Administration.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
           <div className="space-y-6">
             {/* Quick Metrics */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1007,12 +1250,109 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
               </div>
             </div>
           </div>
+          )
         )}
 
         {/* ========================================================================= */}
         {/* 2. PERSONAL INFORMATION TAB                                              */}
         {/* ========================================================================= */}
         {activeTab === 'PERSONAL' && (
+          isParentRole ? (
+            <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-6">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <UserIcon className="w-4 h-4 text-blue-600" />
+                  <span>Parent Contact & Residential Profile</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    syncFormFromProfile(profileData, user);
+                    setIsEditingProfile(true);
+                  }}
+                  className="text-xs font-bold text-blue-700 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
+                >
+                  <Edit className="w-3.5 h-3.5" />
+                  <span>Edit Contact Details</span>
+                </button>
+              </div>
+
+              {/* Notice of permitted vs protected fields */}
+              <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Authorized Contact Editing:</strong> You can update contact numbers, email, occupation, and residential address. Institutional fields (Parent ID, Username, Account Role, Linked Wards) are authoritative records locked by School Administration.
+                </span>
+              </div>
+
+              {/* Permitted Contact Information */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                  Permitted Contact Details
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3 text-xs">
+                  <div className="flex justify-between py-2 border-b border-slate-100">
+                    <span className="text-slate-500">Parent / Guardian Name</span>
+                    <strong className="text-slate-900">{profileData?.name || user.name || 'Not provided'}</strong>
+                  </div>
+                  <div className="flex justify-between py-2 border-b border-slate-100">
+                    <span className="text-slate-500">Primary Mobile Phone</span>
+                    <span className="font-semibold text-slate-900">{profileData?.phone || profileData?.mobile || user.phone || 'Not provided'}</span>
+                  </div>
+                  <div className="flex justify-between py-2 border-b border-slate-100">
+                    <span className="text-slate-500">Email Address</span>
+                    <span className="font-semibold text-slate-900">{profileData?.email || user.email || 'Not configured'}</span>
+                  </div>
+                  <div className="flex justify-between py-2 border-b border-slate-100">
+                    <span className="text-slate-500">Alternate Phone / Mobile</span>
+                    <span className="font-semibold text-slate-800">{profileData?.alternatePhone || 'Not provided'}</span>
+                  </div>
+                  <div className="flex justify-between py-2 border-b border-slate-100">
+                    <span className="text-slate-500">Emergency Contact Number</span>
+                    <span className="font-semibold text-slate-800">{profileData?.emergencyContact || 'Not provided'}</span>
+                  </div>
+                  <div className="flex justify-between py-2 border-b border-slate-100">
+                    <span className="text-slate-500">Occupation / Profession</span>
+                    <span className="font-semibold text-slate-800">{profileData?.occupation || 'Not provided'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Address Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900">Residential Address</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800">Permanent</span>
+                  </div>
+                  <p className="text-xs text-slate-700 font-medium">
+                    {profileData?.permanentAddress || profileData?.address || (user as any).address || 'Not provided'}
+                  </p>
+                  <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 pt-1 border-t border-slate-200/60">
+                    <span>City: <strong className="text-slate-800">{profileData?.permanentCity || profileData?.city || 'Sheohar'}</strong></span>
+                    <span>State: <strong className="text-slate-800">{profileData?.permanentState || profileData?.state || 'Bihar'}</strong></span>
+                    <span>PIN Code: <strong className="font-mono text-slate-800">{profileData?.permanentPincode || profileData?.pincode || '843329'}</strong></span>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900">Protected Institutional Fields</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-200 text-slate-700 flex items-center gap-1">
+                      <Lock className="w-3 h-3" />
+                      Locked
+                    </span>
+                  </div>
+                  <div className="space-y-1 text-[11px] text-slate-600">
+                    <div>System ID: <strong className="font-mono text-slate-800">{profileData?.id || user.id}</strong></div>
+                    <div>Login ID: <strong className="font-mono text-slate-800">{profileData?.username || user.username}</strong></div>
+                    <div>Account Role: <strong className="text-blue-800 font-bold">PARENT</strong></div>
+                    <div>Linked Children: <strong className="text-slate-800">{profileData?.children?.length || (profileData?.linkedStudentIds?.length || 1)} student(s)</strong></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
           <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-6">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -1116,6 +1456,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
               </div>
             </div>
           </div>
+          )
         )}
 
         {/* ========================================================================= */}
@@ -2038,9 +2379,13 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   <Edit className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-sm">Edit My Profile Details</h3>
+                  <h3 className="font-bold text-slate-900 text-sm">
+                    {isParentRole ? 'Edit Parent Contact Details' : 'Edit My Profile Details'}
+                  </h3>
                   <p className="text-[11px] text-slate-500">
-                    {isAdminRole
+                    {isParentRole
+                      ? 'Update permitted contact numbers, email, occupation, and residential address'
+                      : isAdminRole
                       ? 'Administrative Editor: Update institutional and personal profile fields'
                       : 'Update allowed personal and contact information'}
                   </p>
@@ -2057,19 +2402,26 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
 
             {/* Modal Body / Form */}
             <form onSubmit={handleSaveProfile} className="flex-1 overflow-y-auto p-6 space-y-6">
-              {!isAdminRole && (
+              {isParentRole ? (
+                <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-start gap-2.5">
+                  <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                  <span>
+                    You can update contact details (mobile, email, alternate phone, emergency contact, occupation, and address). Institutional fields (Parent ID, Username, Role, and Linked Wards) are locked.
+                  </span>
+                </div>
+              ) : !isAdminRole ? (
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-start gap-2">
                   <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <span>
                     You can update your personal contact, qualification, and residential address details. Protected administrative fields (Role, Employee ID, Designation, Department, Salary, Login permissions) are authoritative and locked.
                   </span>
                 </div>
-              )}
+              ) : null}
 
               {/* Personal Information Fields */}
               <div className="space-y-4">
                 <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider text-blue-800">
-                  Personal & Contact Information
+                  {isParentRole ? 'Parent Contact & Identity Details' : 'Personal & Contact Information'}
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   {/* Name: editable only for admin */}
@@ -2100,7 +2452,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                       type="email"
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      placeholder="e.g. staff@residentialpdspublicschool.edu.in"
+                      placeholder="e.g. parent@example.com"
                       className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
                       required
                     />
@@ -2158,6 +2510,19 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                       <option value="AB-">AB-</option>
                     </select>
                   </div>
+
+                  {isParentRole && (
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Occupation / Profession</label>
+                      <input
+                        type="text"
+                        value={formData.occupation}
+                        onChange={(e) => setFormData({ ...formData, occupation: e.target.value })}
+                        placeholder="e.g. Business / Government Employee / Private Sector / Farming"
+                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
+                      />
+                    </div>
+                  )}
 
                   {isAdminRole && (
                     <>
