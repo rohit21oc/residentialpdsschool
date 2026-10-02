@@ -75,6 +75,7 @@ export async function getLogoBase64Async(settings?: SchoolSettings): Promise<str
         }
       }
     } catch {}
+    return null;
   }
 
   // Browser environment: fetch from dynamic logo URL

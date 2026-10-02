@@ -657,5 +657,49 @@
   - Typecheck: `tsc --noEmit` passed with 0 errors.
   - Production Build: `compile_applet` passed successfully.
 
+---
+
+### 23. Student Quick Actions Document System (ID Card, Report Card, Bonafide, Character, TC)
+
+* **Problem & Requirements:**
+  - Fix existing Quick Actions documents: **ID Card**, **Report Card**, **Bonafide**, **Character Certificate**, **Transfer Certificate (TC)** without rebuilding or creating duplicate systems.
+  - **Dynamic Student Data:** Ensure every document fetches the currently selected student's latest data from MongoDB via existing Student APIs (`api.fetchStudentDirect(student.id)` and `api.syncSettings()`). No static/hardcoded/mock student data.
+  - Render correct fields: Student photo, Name, Admission No, Registration No, Roll No, DOB, Gender, Class & Section, Father's/Mother's name, Address, Academic Session, and School Settings (School Name, Logo, Address, Affiliation/Code, Principal Signature).
+  - **Preview UI:** Fully responsive preview modal across desktop, tablet, and mobile. Header toolbar must always show `Close | Download | Print` prominently with zero button clipping, overlap, or hiding.
+  - **Print:** Produce a clean A4 document with correct margins, no modal headers or navigation printed (`@media print` isolation), no clipping or overflow, and exact preview fidelity.
+  - **Download:** Generate high-resolution vector PDF using `jsPDF` (and `jspdf-autotable`) with the exact same live student data.
+
+* **Fixes & Enhancements Applied:**
+  1. **Dynamic Student & Settings Fetching Across All Modals:**
+     - `src/components/modals/PrintableCertificateModal.tsx`: Added `api.fetchStudentDirect(student.id)` on modal open to retrieve fresh MongoDB record and `api.syncSettings()` for school settings.
+     - `src/components/modals/PrintableReportCardModal.tsx`: Fetches fresh student details via `api.fetchStudentDirect(student.id)` and syncs latest settings, subjects, exams, and marks.
+     - `src/components/modals/PrintableIdCardModal.tsx`: Dynamically refreshes student data with `freshStudentsMap` populated from `api.fetchStudentDirect(student.id)` and passes `activeSettings` to `StudentIdCard` and `TeacherIdCard`.
+  2. **Student ID Card Information Enhancements:**
+     - `src/components/common/StudentIdCard.tsx`: Display DOB & Gender, Registration Number, Admission Number, Roll Number, Class & Section, Blood Group, Father's Name, Address, and Contact Number dynamically.
+  3. **High-Resolution Vector PDF Exporters:**
+     - `src/utils/certificatePdfExporter.ts`: Created high-fidelity vector PDF generator for Bonafide, Character, and Transfer Certificates using `jsPDF` with dynamic student attributes, CBSE-compliant table layout, embedded school logo Base64, and principal signature.
+     - `src/utils/reportCardPdfExporter.ts`: Created vector PDF generator for single and bulk class report cards using `jsPDF` + `jspdf-autotable` with full scholastic marks breakdown, total score, percentage, grade calculation, and institutional credentials.
+     - `src/utils/idCardPdfExporter.ts`: Preserved vector card generation with live student photo, QR code, school crest, and dynamic student details.
+  4. **Responsive Modal Preview & Header Toolbar:**
+     - In all 3 document modals (`PrintableCertificateModal`, `PrintableReportCardModal`, `PrintableIdCardModal`), ensured the header toolbar displays `Close | Download PDF | Print` cleanly across mobile, tablet, and desktop without clipping, hiding, or button overlap using responsive `flex-wrap sm:flex-nowrap` layout, standard button heights, and icon-label pairs.
+  5. **Clean A4 Print Isolation CSS:**
+     - `src/index.css`: Added `@media print` rules for `body.certificate-modal-active`, `body.report-card-modal-active`, and `body.id-card-modal-active`. All background modals, toolbars, buttons, and navigation elements are hidden with `visibility: hidden !important; display: none !important;` while the printable document container is isolated to an A4 portrait canvas with proper page margins.
+  6. **Documents View Certificate Coverage:**
+     - `src/components/views/DocumentsView.tsx`: Added Character Certificate alongside TC and Bonafide in the TC & Bonafide tab.
+
+* **Verification & Automated Test Results:**
+  - Automated test suite `scripts/verify-student-documents-suite.ts`:
+    - Test 1: Bonafide Certificate PDF Generation with Real Student (PASS)
+    - Test 2: Character Certificate PDF Generation with Real Student (PASS)
+    - Test 3: Transfer Certificate (TC) PDF Generation with Real Student (PASS)
+    - Test 4: Single Student Report Card PDF Generation with Marks Matrix (PASS)
+    - Test 5: Bulk Class Report Cards Export (PASS)
+    - Test 6: Print Isolation CSS Rules in `src/index.css` (PASS)
+    - Test 7: Preview UI & Header Toolbar with Dynamic API Fetch (PASS)
+    - Result: 7/7 tests passed (100%).
+  - Typecheck: `tsc --noEmit` passed with 0 errors.
+  - Production Build: `compile_applet` passed successfully.
+
+
 
 

@@ -15,6 +15,7 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { SchoolSettings, Student, TeacherStaff } from '../../types';
+import { api } from '../../services/api';
 import { StudentIdCard } from '../common/StudentIdCard';
 import { TeacherIdCard } from '../common/TeacherIdCard';
 import { exportIdCardToPdf, exportMultipleCardsToPdf } from '../../utils/idCardPdfExporter';
@@ -30,12 +31,12 @@ interface PrintableIdCardModalProps {
 }
 
 export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
-  student,
+  student: initialStudent,
   students = [],
   staff,
   isOpen,
   onClose,
-  settings,
+  settings: initialSettings,
   onBackToProfile,
 }) => {
   const [activeSide, setActiveSide] = useState<'both' | 'front' | 'back'>('both');
@@ -45,6 +46,57 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   const [pdfProgress, setPdfProgress] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(1);
+  const [activeSettings, setActiveSettings] = useState<SchoolSettings>(() => initialSettings || api.getSettings());
+  const [freshStudentsMap, setFreshStudentsMap] = useState<Map<string, Student>>(new Map());
+  const [isLoadingFresh, setIsLoadingFresh] = useState(false);
+
+  // Sync settings when initialSettings changes
+  useEffect(() => {
+    if (initialSettings) {
+      setActiveSettings(initialSettings);
+    }
+  }, [initialSettings]);
+
+  // Dynamically fetch currently selected student's latest data from MongoDB via Student API
+  useEffect(() => {
+    let isMounted = true;
+    if (isOpen) {
+      setIsLoadingFresh(true);
+      const targetStudents = students && students.length > 0 ? students : initialStudent ? [initialStudent] : [];
+      const fetchPromises = targetStudents.slice(0, 10).map((st) => api.fetchStudentDirect(st.id));
+
+      Promise.all(fetchPromises)
+        .then((freshResults) => {
+          if (!isMounted) return;
+          const map = new Map<string, Student>();
+          freshResults.forEach((fresh) => {
+            if (fresh) {
+              map.set(fresh.id, fresh);
+              map.set(fresh.admissionNumber, fresh);
+            }
+          });
+          setFreshStudentsMap(map);
+        })
+        .catch((err) => {
+          console.warn('[IdCardModal] Error syncing student data from MongoDB:', err);
+        })
+        .finally(() => {
+          if (isMounted) setIsLoadingFresh(false);
+        });
+
+      api
+        .syncSettings()
+        .then((freshSettings) => {
+          if (isMounted && freshSettings) {
+            setActiveSettings(freshSettings);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, initialStudent?.id, students]);
 
   // Prevent background scroll and manage print isolation
   useEffect(() => {
@@ -75,10 +127,11 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Determine active student or list
-  const studentList = students.length > 0 ? students : student ? [student] : [];
+  // Determine active student or list with dynamic MongoDB fresh data
+  const rawList = students.length > 0 ? students : initialStudent ? [initialStudent] : [];
+  const studentList = rawList.map((s) => freshStudentsMap.get(s.id) || freshStudentsMap.get(s.admissionNumber) || s);
   const isBulk = studentList.length > 1;
-  const currentStudent = studentList[currentIndex] || student;
+  const currentStudent = studentList[currentIndex] || studentList[0];
   const isStudent = !!currentStudent || studentList.length > 0;
   const currentTarget = currentStudent || staff;
 
@@ -570,7 +623,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                     </span>
                     <StudentIdCard
                       student={stu}
-                      settings={settings}
+                      settings={activeSettings}
                       side={activeSide}
                       idPrefix={`bulk-card-${idx}`}
                     />
@@ -594,7 +647,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                   {staff && !currentStudent ? (
                     <TeacherIdCard
                       staff={staff}
-                      settings={settings}
+                      settings={activeSettings}
                       side={activeSide}
                       idPrefix="active-card"
                     />
@@ -602,7 +655,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                     <StudentIdCard
                       student={currentStudent}
                       staff={staff}
-                      settings={settings}
+                      settings={activeSettings}
                       side={activeSide}
                       idPrefix="active-card"
                     />
@@ -623,9 +676,9 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
             <span className="hidden sm:inline">300 DPI High-Definition</span>
           </div>
           <div className="flex items-center gap-2">
-            <span>School Code: <strong className="text-slate-200">{settings.schoolCode || 'PDS-SHR-6405'}</strong></span>
+            <span>School Code: <strong className="text-slate-200">{activeSettings.schoolCode || 'PDS-SHR-6405'}</strong></span>
             <span>•</span>
-            <span>Affiliation: <strong className="text-amber-400">{settings.affiliationCode || settings.affiliationNumber || '10030206405'}</strong></span>
+            <span>Affiliation: <strong className="text-amber-400">{activeSettings.affiliationCode || activeSettings.affiliationNumber || '10030206405'}</strong></span>
           </div>
         </div>
 

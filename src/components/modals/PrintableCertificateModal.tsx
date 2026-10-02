@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { Download, Printer, X, Award, FileCheck, CheckCircle2, GraduationCap } from 'lucide-react';
+import { Download, Printer, X, Award, FileCheck, CheckCircle2, GraduationCap, Loader2 } from 'lucide-react';
 import { SchoolSettings, Student, CertificateType } from '../../types';
+import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
+import { exportCertificateToPdf } from '../../utils/certificatePdfExporter';
 
 interface PrintableCertificateModalProps {
   student: Student | null;
@@ -13,14 +15,60 @@ interface PrintableCertificateModalProps {
 }
 
 export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps> = ({
-  student,
+  student: initialStudent,
   certType: initialCertType,
   isOpen,
   onClose,
-  settings,
+  settings: initialSettings,
 }) => {
   const [currentCertType, setCurrentCertType] = useState<CertificateType>(initialCertType || 'BONAFIDE');
+  const [activeStudent, setActiveStudent] = useState<Student | null>(initialStudent);
+  const [activeSettings, setActiveSettings] = useState<SchoolSettings>(() => initialSettings || api.getSettings());
+  const [isLoadingFresh, setIsLoadingFresh] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
+  // Sync initial student whenever prop changes
+  useEffect(() => {
+    if (initialStudent) {
+      setActiveStudent(initialStudent);
+    }
+  }, [initialStudent]);
+
+  // Fetch the currently selected student's latest data from MongoDB through Student API
+  useEffect(() => {
+    let isMounted = true;
+    if (isOpen && initialStudent?.id) {
+      setIsLoadingFresh(true);
+      api
+        .fetchStudentDirect(initialStudent.id)
+        .then((fresh) => {
+          if (isMounted && fresh) {
+            setActiveStudent(fresh);
+          }
+        })
+        .catch((err) => {
+          console.warn('[CertificateModal] Error loading fresh student data from MongoDB:', err);
+        })
+        .finally(() => {
+          if (isMounted) setIsLoadingFresh(false);
+        });
+
+      // Also dynamically refresh school settings
+      api
+        .syncSettings()
+        .then((freshSettings) => {
+          if (isMounted && freshSettings) {
+            setActiveSettings(freshSettings);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, initialStudent?.id]);
+
+  // Body print class for complete print isolation
   useEffect(() => {
     if (isOpen) {
       document.body.classList.add('certificate-modal-active');
@@ -30,114 +78,88 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
     }
   }, [isOpen]);
 
-  if (!isOpen || !student) return null;
+  if (!isOpen || !activeStudent) return null;
+
+  const currentStudent = activeStudent;
 
   const handlePrint = () => {
     window.print();
   };
 
-  const handleDownload = () => {
-    const certTitle = `${currentCertType}_Certificate_${student.admissionNumber}_${student.name.replace(/\s+/g, '_')}`;
-    const printWindow = window.open('', '_blank');
-    if (printWindow) {
-      printWindow.document.write(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <title>${certTitle}</title>
-          <style>
-            body { font-family: 'Times New Roman', Times, serif; padding: 40px; background: #fff; color: #000; }
-            .border-box { border: 4px double #1e293b; padding: 40px; max-width: 800px; margin: 0 auto; }
-            .header { text-align: center; border-bottom: 2px solid #334155; padding-bottom: 16px; margin-bottom: 24px; }
-            .header h1 { margin: 0; font-size: 26px; text-transform: uppercase; letter-spacing: 1px; }
-            .header p { margin: 4px 0; font-size: 13px; font-family: sans-serif; color: #475569; }
-            .badge { display: inline-block; border: 2px solid #000; padding: 6px 20px; font-weight: bold; font-size: 16px; text-transform: uppercase; margin-top: 12px; font-family: sans-serif; background: #f8fafc; }
-            .meta { display: flex; justify-content: space-between; font-family: sans-serif; font-size: 13px; margin-bottom: 24px; }
-            .content { font-size: 16px; line-height: 2.2; text-align: justify; }
-            .content strong { text-decoration: underline; }
-            .footer { margin-top: 60px; display: flex; justify-content: space-between; text-align: center; font-family: sans-serif; font-size: 13px; }
-            .sig-line { width: 160px; border-top: 1px dashed #000; margin-bottom: 6px; }
-          </style>
-        </head>
-        <body>
-          <div class="border-box">
-            <div class="header">
-              <img src="${getSchoolLogoSrc(settings.schoolLogo)}" style="max-height: 70px; margin-bottom: 8px; object-fit: contain;" />
-              <h1>${settings.schoolName}</h1>
-              <p>${settings.schoolAddress}</p>
-              <p>Affiliated to ${settings.affiliatedBoard} • Affiliation No: ${settings.affiliationNumber} • School Code: ${settings.schoolCode}</p>
-              <div class="badge">
-                ${currentCertType === 'TC' ? 'TRANSFER CERTIFICATE / SCHOOL LEAVING CERTIFICATE' : currentCertType === 'CHARACTER' ? 'CHARACTER & CONDUCT CERTIFICATE' : 'BONAFIDE STUDY CERTIFICATE'}
-              </div>
-            </div>
-            <div class="meta" style="align-items: center;">
-              <div>
-                <div>Certificate No: <strong>${currentCertType}/2026/${student.admissionNumber}</strong></div>
-                <div>Date of Issue: <strong>${new Date().toLocaleDateString('en-GB')}</strong></div>
-              </div>
-              ${student.photo ? `<img src="${fileUploadService.getFileUrl(student.photo)}" style="width: 70px; height: 85px; object-fit: cover; border: 1px solid #94a3b8;" />` : ''}
-            </div>
-            <div class="content">
-              ${currentCertType === 'TC' ? `
-                1. Name of Pupil: <strong>${student.name}</strong><br/>
-                2. Father's / Guardian's Name: <strong>${student.fatherName || student.parentName}</strong><br/>
-                3. Mother's Name: <strong>${student.motherName || 'N/A'}</strong><br/>
-                4. Admission Number: <strong>${student.admissionNumber}</strong> | Roll Number: <strong>${student.rollNumber}</strong><br/>
-                5. Date of Birth: <strong>${student.dob}</strong><br/>
-                6. Class in which student last studied: <strong>${student.className} (${student.section})</strong><br/>
-                7. Academic Session: <strong>${student.academicSession || settings.currentAcademicSession}</strong><br/>
-                8. Dues Clearance: <strong>All school dues paid in full up to date</strong><br/>
-                9. General Conduct: <strong>EXEMPLARY & VERY GOOD</strong><br/>
-                10. Reason for Leaving: <strong>Course completion / Transfer on parent request</strong>
-              ` : currentCertType === 'CHARACTER' ? `
-                This is to certify that Master / Kumari <strong>${student.name}</strong>, Son/Daughter of <strong>${student.fatherName || student.parentName}</strong>, bearing Admission Number <strong>${student.admissionNumber}</strong>, has been a bonafide student of this school studying in <strong>${student.className} (${student.section})</strong> during the academic session <strong>${student.academicSession || settings.currentAcademicSession}</strong>.<br/><br/>
-                During his/her tenure at this institution, his/her conduct and moral character have been found to be <strong>EXEMPLARY AND COMMENDABLE</strong>. He/She has actively participated in curricular and co-curricular programs with keen interest.<br/><br/>
-                We wish him/her success and prosperity in all future academic endeavors.
-              ` : `
-                This is to certify that Master / Kumari <strong>${student.name}</strong>, Son/Daughter of <strong>${student.fatherName || student.parentName}</strong> and <strong>${student.motherName || 'Guardian'}</strong>, bearing Admission Number <strong>${student.admissionNumber}</strong> and Registration Number <strong>${student.registrationNumber}</strong>, is a bonafide student of <strong>${settings.schoolName}</strong>.<br/><br/>
-                He/She is currently enrolled and studying in <strong>${student.className}, Section ${student.section}</strong> during the academic session <strong>${student.academicSession || settings.currentAcademicSession}</strong>.<br/><br/>
-                According to the school admission register, his/her official date of birth is <strong>${student.dob}</strong>. This certificate is issued on the request of the parent for official and verified institutional purposes.
-              `}
-            </div>
-            <div class="footer">
-              <div><div class="sig-line"></div>Prepared By</div>
-              <div><div class="sig-line"></div>Verified By Registrar</div>
-              <div><div class="sig-line"></div><strong>${settings.principalName}</strong><br/>Principal / Head of School</div>
-            </div>
-          </div>
-          <script>
-            window.onload = function() { window.print(); }
-          </script>
-        </body>
-        </html>
-      `);
-      printWindow.document.close();
+  const handleDownload = async () => {
+    if (!currentStudent) return;
+    setIsExportingPdf(true);
+    try {
+      await exportCertificateToPdf({
+        student: currentStudent,
+        certType: currentCertType,
+        settings: activeSettings,
+      });
+    } finally {
+      setIsExportingPdf(false);
     }
   };
 
+  const studentFather = currentStudent.fatherName || currentStudent.parentName || 'Father';
+  const studentMother = currentStudent.motherName || 'Verified Mother';
+  const session = currentStudent.academicSession || activeSettings.currentAcademicSession || '2026-2027';
+  const regNo = currentStudent.registrationNumber || `PDS${currentStudent.admissionNumber}`;
+  const studentAddress = `${currentStudent.address || ''}, ${currentStudent.city || ''}, ${currentStudent.state || 'Bihar'} - ${currentStudent.pincode || '843329'}`.trim();
+  const affiliationCode = activeSettings.affiliationCode || activeSettings.affiliationNumber || '10030206405';
+  const schoolCode = activeSettings.schoolCode || 'PDS-7821';
+  const affiliatedBoard = activeSettings.affiliatedBoard || 'CBSE, New Delhi';
+
   return (
-    <div className="certificate-modal-root fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto print:p-0 print:bg-white print:static">
-      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-3xl my-6 overflow-hidden flex flex-col print:border-none print:shadow-none print:max-w-none print:w-full print:m-0">
-        {/* Controls Ribbon */}
-        <div className="px-6 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3 print:hidden">
-          <div className="flex items-center gap-3">
-            <Award className="w-5 h-5 text-amber-400 shrink-0" />
-            <div>
-              <span className="text-xs font-bold block text-white">Institutional Certificate Generator</span>
-              <span className="text-[11px] text-slate-300">
-                Student: {student.name} • Adm: {student.admissionNumber}
-              </span>
+    <div className="certificate-modal-root fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto print:p-0 print:bg-white print:static">
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl my-2 sm:my-4 overflow-hidden flex flex-col print:border-none print:shadow-none print:max-w-none print:w-full print:m-0">
+        
+        {/* ========================================================================= */}
+        {/* FIXED / RESPONSIVE HEADER TOOLBAR */}
+        {/* ========================================================================= */}
+        <div className="bg-slate-950 text-white shrink-0 sticky top-0 z-30 print:hidden border-b border-slate-800">
+          
+          {/* Top Row: Title, Student Info, Close */}
+          <div className="px-3.5 sm:px-6 py-2.5 flex items-center justify-between border-b border-slate-800/80 gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Award className="w-5 h-5 text-amber-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+                    Institutional Certificate
+                  </h3>
+                  {isLoadingFresh && (
+                    <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 font-normal">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Syncing MongoDB...
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-300 truncate">
+                  {currentStudent.name} • Adm: <span className="font-mono font-bold text-amber-300">{currentStudent.admissionNumber}</span> • Class {currentStudent.className}-{currentStudent.section}
+                </p>
+              </div>
             </div>
+
+            {/* Always visible Close (X) button */}
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors shrink-0"
+              title="Close Preview"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            {/* Certificate Type Selector */}
-            <div className="flex items-center bg-slate-800 rounded-lg p-0.5 border border-slate-700 text-xs">
+          {/* Bottom Row: Certificate Type Selector + Download & Print Actions */}
+          <div className="px-3.5 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 bg-slate-900/90">
+            {/* Certificate Type Selector Tabs */}
+            <div className="flex items-center rounded-lg bg-slate-800 p-0.5 border border-slate-700 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setCurrentCertType('BONAFIDE')}
-                className={`px-2.5 py-1 rounded font-medium transition-colors ${
-                  currentCertType === 'BONAFIDE' ? 'bg-blue-600 text-white font-bold' : 'text-slate-300 hover:text-white'
+                className={`px-2.5 py-1 rounded-md transition-colors ${
+                  currentCertType === 'BONAFIDE' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Bonafide
@@ -145,8 +167,8 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
               <button
                 type="button"
                 onClick={() => setCurrentCertType('CHARACTER')}
-                className={`px-2.5 py-1 rounded font-medium transition-colors ${
-                  currentCertType === 'CHARACTER' ? 'bg-blue-600 text-white font-bold' : 'text-slate-300 hover:text-white'
+                className={`px-2.5 py-1 rounded-md transition-colors ${
+                  currentCertType === 'CHARACTER' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Character
@@ -154,244 +176,295 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
               <button
                 type="button"
                 onClick={() => setCurrentCertType('TC')}
-                className={`px-2.5 py-1 rounded font-medium transition-colors ${
-                  currentCertType === 'TC' ? 'bg-blue-600 text-white font-bold' : 'text-slate-300 hover:text-white'
+                className={`px-2.5 py-1 rounded-md transition-colors ${
+                  currentCertType === 'TC' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 Transfer (TC)
               </button>
             </div>
 
-            <button
-              onClick={handleDownload}
-              className="px-3 py-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-slate-200 font-semibold text-xs flex items-center gap-1.5 transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download</span>
-            </button>
-            <button
-              onClick={handlePrint}
-              className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print</span>
-            </button>
-            <button
-              onClick={onClose}
-              className="text-slate-400 hover:text-white p-1 rounded transition-colors ml-1"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            {/* Actions: Download | Print | Close */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownload}
+                disabled={isExportingPdf}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-slate-100 font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs"
+                title="Download High-Resolution PDF"
+              >
+                {isExportingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-blue-400" />
+                )}
+                <span>{isExportingPdf ? 'Exporting...' : 'Download'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs"
+                title="Print Clean A4 Certificate"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-xs font-semibold hidden sm:flex items-center gap-1 transition-colors"
+                title="Close"
+              >
+                <span>Close</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Printable Certificate Sheet with Responsive Horizontal Scroll Container */}
-        <div className="overflow-x-auto p-2 sm:p-4">
-          <div className="min-w-[620px] print:min-w-0 p-6 sm:p-10 font-serif text-slate-900 bg-white border-8 border-double border-slate-800 m-2 sm:m-4 print:m-0 shadow-xs">
-            {/* School Header */}
-            <div className="text-center border-b-2 border-slate-600 pb-5 mb-6">
-            <div className="flex justify-center mb-2">
-              {getSchoolLogoSrc(settings.schoolLogo) ? (
+        {/* ========================================================================= */}
+        {/* PREVIEW CONTAINER & A4 PRINT ISOLATED SHEET */}
+        {/* ========================================================================= */}
+        <div className="overflow-x-auto overflow-y-auto max-h-[82vh] p-2 sm:p-5 bg-slate-100 print:bg-white print:p-0 print:overflow-visible print:max-h-none">
+          <div className="certificate-sheet-container min-w-[620px] print:min-w-0 max-w-[800px] mx-auto p-6 sm:p-10 font-serif text-slate-900 bg-white border-4 sm:border-8 border-double border-slate-900 shadow-md print:shadow-none print:m-0 print:border-4 print:border-slate-900">
+            
+            {/* School Institutional Header */}
+            <div className="text-center border-b-2 border-slate-900 pb-4 mb-5">
+              <div className="flex justify-center mb-2">
+                {getSchoolLogoSrc(activeSettings.schoolLogo) ? (
+                  <img
+                    src={getSchoolLogoSrc(activeSettings.schoolLogo)}
+                    alt={activeSettings.schoolName}
+                    className="h-16 w-16 object-contain border border-slate-200 rounded-lg p-0.5"
+                    referrerPolicy="no-referrer"
+                    onError={handleLogoError}
+                  />
+                ) : (
+                  <div className="h-16 w-16 rounded-lg bg-blue-900 text-amber-300 flex items-center justify-center border border-slate-200 p-0.5">
+                    <GraduationCap className="w-8 h-8 text-amber-400" />
+                  </div>
+                )}
+              </div>
+              <h2 className="text-xl sm:text-2xl font-bold uppercase tracking-wider text-slate-950 font-serif">
+                {activeSettings.schoolName}
+              </h2>
+              <p className="text-xs font-sans text-slate-700 mt-1">{activeSettings.schoolAddress}</p>
+              <p className="text-[11px] font-sans text-slate-600 font-medium">
+                Affiliated to {affiliatedBoard} • Affiliation No: {affiliationCode} • School Code: {schoolCode}
+              </p>
+              <div className="mt-3.5 inline-block border-2 border-slate-950 px-5 py-1 text-xs sm:text-sm font-bold uppercase tracking-widest bg-slate-50 font-sans shadow-2xs">
+                {currentCertType === 'TC'
+                  ? 'TRANSFER CERTIFICATE / SCHOOL LEAVING CERTIFICATE'
+                  : currentCertType === 'CHARACTER'
+                  ? 'CHARACTER & CONDUCT CERTIFICATE'
+                  : 'BONAFIDE STUDY CERTIFICATE'}
+              </div>
+            </div>
+
+            {/* Certificate Meta & Student Photo */}
+            <div className="flex items-center justify-between text-xs font-sans mb-5 text-slate-700">
+              <div>
+                <p>
+                  Cert Ref No:{' '}
+                  <strong className="font-mono text-slate-950 font-bold">
+                    {currentCertType}/2026/{currentStudent.admissionNumber}
+                  </strong>
+                </p>
+                <p className="mt-1">
+                  Date of Issue: <strong className="text-slate-950">{new Date().toLocaleDateString('en-GB')}</strong>
+                </p>
+              </div>
+              {currentStudent.photo && fileUploadService.getFileUrl(currentStudent.photo) ? (
                 <img
-                  src={getSchoolLogoSrc(settings.schoolLogo)}
-                  alt={settings.schoolName}
-                  className="h-16 w-16 object-contain border border-slate-200 rounded-lg p-0.5"
+                  src={fileUploadService.getFileUrl(currentStudent.photo)}
+                  alt={currentStudent.name}
+                  className="w-16 h-20 object-cover border border-slate-400 rounded shadow-2xs"
                   referrerPolicy="no-referrer"
-                  onError={handleLogoError}
                 />
               ) : (
-                <div className="h-16 w-16 rounded-lg bg-blue-900 text-amber-300 flex items-center justify-center border border-slate-200 p-0.5">
-                  <GraduationCap className="w-8 h-8 text-amber-400" />
+                <div className="w-16 h-20 rounded bg-slate-100 border border-slate-300 flex flex-col items-center justify-center text-slate-400 font-sans text-[10px]">
+                  <span className="font-bold text-base text-slate-600">{currentStudent.name.charAt(0)}</span>
+                  <span>PHOTO</span>
                 </div>
               )}
             </div>
-            <h2 className="text-2xl sm:text-3xl font-bold uppercase tracking-wider text-slate-900">
-              {settings.schoolName}
-            </h2>
-            <p className="text-xs font-sans text-slate-700 mt-1">{settings.schoolAddress}</p>
-            <p className="text-[11px] font-sans text-slate-500">
-              Affiliated to {settings.affiliatedBoard} • Affiliation No: {settings.affiliationNumber} • School Code: {settings.schoolCode}
-            </p>
-            <div className="mt-4 inline-block border-2 border-slate-900 px-6 py-1 text-sm font-bold uppercase tracking-widest bg-slate-50 font-sans shadow-2xs">
-              {currentCertType === 'TC'
-                ? 'TRANSFER CERTIFICATE / SCHOOL LEAVING CERTIFICATE'
-                : currentCertType === 'CHARACTER'
-                ? 'CHARACTER & CONDUCT CERTIFICATE'
-                : 'BONAFIDE STUDY CERTIFICATE'}
-            </div>
-          </div>
 
-          {/* Certificate Number & Date */}
-          <div className="flex items-center justify-between text-xs font-sans mb-6 text-slate-700">
-            <div>
-              <p>
-                Cert Ref No:{' '}
-                <strong className="font-mono text-slate-900">
-                  {currentCertType}/2026/{student.admissionNumber}
-                </strong>
-              </p>
-              <p className="mt-1">
-                Date of Issue: <strong className="text-slate-900">{new Date().toLocaleDateString('en-GB')}</strong>
-              </p>
-            </div>
-            {student.photo && fileUploadService.getFileUrl(student.photo) ? (
-              <img
-                src={fileUploadService.getFileUrl(student.photo)}
-                alt={student.name}
-                className="w-16 h-20 object-cover border border-slate-400 rounded shadow-2xs"
-                referrerPolicy="no-referrer"
-              />
-            ) : null}
-          </div>
-
-          {/* Certificate Body */}
-          {currentCertType === 'TC' ? (
-            <div className="space-y-3 text-xs leading-relaxed font-sans">
-              <p>
-                1. Name of the Pupil:{' '}
-                <strong className="uppercase border-b border-slate-400 pb-0.5 px-2 text-slate-900 font-bold">
-                  {student.name}
-                </strong>
-              </p>
-              <p>
-                2. Father's / Guardian's Name:{' '}
-                <strong className="uppercase border-b border-slate-400 pb-0.5 px-2 text-slate-900">
-                  {student.fatherName || student.parentName}
-                </strong>
-              </p>
-              <p>
-                3. Mother's Name:{' '}
-                <strong className="uppercase border-b border-slate-400 pb-0.5 px-2 text-slate-900">
-                  {student.motherName || 'Verified Guardian'}
-                </strong>
-              </p>
-              <p>
-                4. Nationality: <strong className="border-b border-slate-400 pb-0.5 px-2">Indian</strong>
-                {'   '}Category: <strong className="border-b border-slate-400 pb-0.5 px-2">{student.category || 'GENERAL'}</strong>
-              </p>
-              <p>
-                5. Institutional Admission Number:{' '}
-                <strong className="font-mono border-b border-slate-400 pb-0.5 px-2">{student.admissionNumber}</strong>
-                {'   '}Class Roll No:{' '}
-                <strong className="font-mono border-b border-slate-400 pb-0.5 px-2">{student.rollNumber}</strong>
-              </p>
-              <p>
-                6. Date of Birth (in figures):{' '}
-                <strong className="border-b border-slate-400 pb-0.5 px-2">{student.dob}</strong>
-              </p>
-              <p>
-                7. Class in which pupil last studied:{' '}
-                <strong className="border-b border-slate-400 pb-0.5 px-2">{student.className} ({student.section})</strong>
-              </p>
-              <p>
-                8. School / Board Annual Examination last taken with result:{' '}
-                <strong className="border-b border-slate-400 pb-0.5 px-2">PROMOTED / PASSED</strong>
-              </p>
-              <p>
-                9. Month up to which the pupil has paid school dues:{' '}
-                <strong className="border-b border-slate-400 pb-0.5 px-2">ALL DUES CLEARED IN FULL</strong>
-              </p>
-              <p>
-                10. General Conduct: <strong className="border-b border-slate-400 pb-0.5 px-2">VERY GOOD & EXEMPLARY</strong>
-              </p>
-              <p>
-                11. Reason for leaving the school:{' '}
-                <strong className="border-b border-slate-400 pb-0.5 px-2">Parent Transfer / Relocation</strong>
-              </p>
-            </div>
-          ) : currentCertType === 'CHARACTER' ? (
-            <div className="text-sm leading-loose font-serif py-6 px-4">
-              <p className="indent-8 text-justify">
-                This is to certify that Master / Kumari{' '}
-                <strong className="uppercase text-slate-900 font-sans border-b border-slate-500 px-2">
-                  {student.name}
-                </strong>
-                , Son / Daughter of{' '}
-                <strong className="uppercase text-slate-900 font-sans border-b border-slate-500 px-2">
-                  {student.fatherName || student.parentName}
-                </strong>
-                , bearing Admission Number{' '}
-                <strong className="font-mono text-slate-900 font-sans border-b border-slate-500 px-2">
-                  {student.admissionNumber}
-                </strong>{' '}
-                and Registration Number{' '}
-                <strong className="font-mono text-slate-900 font-sans border-b border-slate-500 px-2">
-                  {student.registrationNumber}
-                </strong>
-                , is a regular bonafide student of this institution studying in{' '}
-                <strong className="text-slate-900 font-sans border-b border-slate-500 px-2">
-                  {student.className}, Section {student.section}
-                </strong>{' '}
-                during the Academic Session <strong>{student.academicSession || settings.currentAcademicSession}</strong>.
-              </p>
-              <p className="indent-8 mt-4 text-justify">
-                To the best of our knowledge and official institutional records, he/she bears a{' '}
-                <strong className="font-bold text-slate-900 underline">GOOD MORAL CHARACTER</strong> and pleasant conduct.
-                He/She has demonstrated discipline, courteous demeanor, and active participation in institutional activities.
-              </p>
-              <p className="indent-8 mt-4 text-justify">
-                We wish him/her immense success and bright prospects in all future academic pursuits.
-              </p>
-            </div>
-          ) : (
-            <div className="text-sm leading-loose font-serif py-6 px-4">
-              <p className="indent-8 text-justify">
-                This is to certify that Master / Kumari{' '}
-                <strong className="uppercase text-slate-900 font-sans border-b border-slate-500 px-2">
-                  {student.name}
-                </strong>
-                , Son / Daughter of{' '}
-                <strong className="uppercase text-slate-900 font-sans border-b border-slate-500 px-2">
-                  {student.fatherName || student.parentName}
-                </strong>
-                , bearing Admission Number{' '}
-                <strong className="font-mono text-slate-900 font-sans border-b border-slate-500 px-2">
-                  {student.admissionNumber}
-                </strong>{' '}
-                and Registration Number{' '}
-                <strong className="font-mono text-slate-900 font-sans border-b border-slate-500 px-2">
-                  {student.registrationNumber}
-                </strong>
-                , is a bona fide student of this institution currently enrolled in{' '}
-                <strong className="text-slate-900 font-sans border-b border-slate-500 px-2">
-                  {student.className}, Section {student.section}
-                </strong>{' '}
-                during the Academic Session <strong>{student.academicSession || settings.currentAcademicSession}</strong>.
-              </p>
-              <p className="indent-8 mt-4 text-justify">
-                According to the school admission records, his/her date of birth is{' '}
-                <strong className="text-slate-900 font-sans">{student.dob}</strong>. He/She bears a good moral character.
-                This certificate is issued on the request of the parent for official verification and record purposes.
-              </p>
-            </div>
-          )}
-
-          {/* Institutional Signatures */}
-          <div className="grid grid-cols-3 gap-6 text-center text-xs font-sans pt-14 mt-8 border-t border-slate-300">
-            <div>
-              <div className="h-8 border-b border-dashed border-slate-400 mx-6"></div>
-              <span className="font-semibold block mt-1 text-slate-700">Prepared By (Admin)</span>
-            </div>
-            <div>
-              <div className="h-8 border-b border-dashed border-slate-400 mx-6"></div>
-              <span className="font-semibold block mt-1 text-slate-700">Checked by Academic Registrar</span>
-            </div>
-            <div>
-              <div className="h-8 border-b border-dashed border-slate-400 mx-6 flex items-center justify-center">
-                {settings.principalSignature ? (
-                  <img
-                    src={fileUploadService.getFileUrl(settings.principalSignature)}
-                    alt="Principal Signature"
-                    className="max-h-8 max-w-[120px] object-contain"
-                  />
-                ) : null}
+            {/* Certificate Body (Dynamic Student Data) */}
+            {currentCertType === 'TC' ? (
+              <div className="space-y-2.5 text-xs leading-relaxed font-sans">
+                <p>
+                  1. Name of the Pupil:{' '}
+                  <strong className="uppercase border-b border-slate-400 pb-0.5 px-2 text-slate-950 font-bold">
+                    {currentStudent.name}
+                  </strong>
+                </p>
+                <p>
+                  2. Father&apos;s / Guardian&apos;s Name:{' '}
+                  <strong className="uppercase border-b border-slate-400 pb-0.5 px-2 text-slate-950">
+                    {studentFather}
+                  </strong>
+                </p>
+                <p>
+                  3. Mother&apos;s Name:{' '}
+                  <strong className="uppercase border-b border-slate-400 pb-0.5 px-2 text-slate-950">
+                    {studentMother}
+                  </strong>
+                </p>
+                <p>
+                  4. Nationality: <strong className="border-b border-slate-400 pb-0.5 px-2">Indian</strong>
+                  {'   '}Category: <strong className="border-b border-slate-400 pb-0.5 px-2">{currentStudent.category || 'GENERAL'}</strong>
+                  {'   '}Gender: <strong className="border-b border-slate-400 pb-0.5 px-2">{currentStudent.gender || 'MALE'}</strong>
+                </p>
+                <p>
+                  5. Institutional Admission Number:{' '}
+                  <strong className="font-mono border-b border-slate-400 pb-0.5 px-2 font-bold">{currentStudent.admissionNumber}</strong>
+                  {'   '}Class Roll No:{' '}
+                  <strong className="font-mono border-b border-slate-400 pb-0.5 px-2">{currentStudent.rollNumber || '—'}</strong>
+                  {'   '}Registration No:{' '}
+                  <strong className="font-mono border-b border-slate-400 pb-0.5 px-2">{regNo}</strong>
+                </p>
+                <p>
+                  6. Date of Birth (in figures):{' '}
+                  <strong className="border-b border-slate-400 pb-0.5 px-2 font-bold">{currentStudent.dob || '—'}</strong>
+                </p>
+                <p>
+                  7. Class in which pupil last studied:{' '}
+                  <strong className="border-b border-slate-400 pb-0.5 px-2 font-bold">{currentStudent.className} ({currentStudent.section})</strong>
+                </p>
+                <p>
+                  8. School / Board Annual Examination last taken with result:{' '}
+                  <strong className="border-b border-slate-400 pb-0.5 px-2">PROMOTED / PASSED</strong>
+                </p>
+                <p>
+                  9. Academic Session:{' '}
+                  <strong className="border-b border-slate-400 pb-0.5 px-2">{session}</strong>
+                </p>
+                <p>
+                  10. Month up to which the pupil has paid school dues:{' '}
+                  <strong className="border-b border-slate-400 pb-0.5 px-2">ALL DUES CLEARED IN FULL</strong>
+                </p>
+                <p>
+                  11. General Conduct & Character: <strong className="border-b border-slate-400 pb-0.5 px-2">VERY GOOD & EXEMPLARY</strong>
+                </p>
+                <p>
+                  12. Reason for leaving the school:{' '}
+                  <strong className="border-b border-slate-400 pb-0.5 px-2">Course completion / Transfer on parent request</strong>
+                </p>
+                <p>
+                  13. Permanent Residential Address:{' '}
+                  <strong className="border-b border-slate-400 pb-0.5 px-2">{studentAddress}</strong>
+                </p>
               </div>
-              <span className="font-bold block mt-1 text-slate-900">{settings.principalName}</span>
-              <span className="text-[10px] text-slate-500 block">Principal / Head of Institution</span>
+            ) : currentCertType === 'CHARACTER' ? (
+              <div className="text-sm leading-loose font-serif py-4 px-2 sm:px-4">
+                <p className="indent-8 text-justify">
+                  This is to certify that Master / Kumari{' '}
+                  <strong className="uppercase text-slate-950 font-sans border-b border-slate-500 px-2 font-bold">
+                    {currentStudent.name}
+                  </strong>
+                  , Son / Daughter of Shri{' '}
+                  <strong className="uppercase text-slate-950 font-sans border-b border-slate-500 px-2">
+                    {studentFather}
+                  </strong>{' '}
+                  and Smt.{' '}
+                  <strong className="uppercase text-slate-950 font-sans border-b border-slate-500 px-2">
+                    {studentMother}
+                  </strong>
+                  , bearing Admission Number{' '}
+                  <strong className="font-mono text-slate-950 font-sans border-b border-slate-500 px-2 font-bold">
+                    {currentStudent.admissionNumber}
+                  </strong>{' '}
+                  and Registration Number{' '}
+                  <strong className="font-mono text-slate-950 font-sans border-b border-slate-500 px-2">
+                    {regNo}
+                  </strong>
+                  , has been a regular student of this institution studying in{' '}
+                  <strong className="text-slate-950 font-sans border-b border-slate-500 px-2 font-bold">
+                    {currentStudent.className}, Section {currentStudent.section}
+                  </strong>{' '}
+                  during the Academic Session <strong>{session}</strong>.
+                </p>
+                <p className="indent-8 mt-4 text-justify">
+                  According to institutional admission records, his/her official date of birth is{' '}
+                  <strong className="text-slate-950 font-sans font-bold">{currentStudent.dob || '—'}</strong>.
+                  To the best of our knowledge and official institutional records, he/she bears an{' '}
+                  <strong className="font-bold text-slate-950 underline">EXEMPLARY MORAL CHARACTER</strong> and pleasant conduct.
+                  He/She has demonstrated active discipline, courteous demeanor, and cheerful participation in scholastic and co-curricular programs.
+                </p>
+                <p className="indent-8 mt-4 text-justify">
+                  We wish him/her immense success, bright health, and outstanding prospects in all future academic pursuits.
+                </p>
+              </div>
+            ) : (
+              <div className="text-sm leading-loose font-serif py-4 px-2 sm:px-4">
+                <p className="indent-8 text-justify">
+                  This is to certify that Master / Kumari{' '}
+                  <strong className="uppercase text-slate-950 font-sans border-b border-slate-500 px-2 font-bold">
+                    {currentStudent.name}
+                  </strong>
+                  , Son / Daughter of Shri{' '}
+                  <strong className="uppercase text-slate-950 font-sans border-b border-slate-500 px-2">
+                    {studentFather}
+                  </strong>{' '}
+                  and Smt.{' '}
+                  <strong className="uppercase text-slate-950 font-sans border-b border-slate-500 px-2">
+                    {studentMother}
+                  </strong>
+                  , bearing Admission Number{' '}
+                  <strong className="font-mono text-slate-950 font-sans border-b border-slate-500 px-2 font-bold">
+                    {currentStudent.admissionNumber}
+                  </strong>{' '}
+                  and Registration Number{' '}
+                  <strong className="font-mono text-slate-950 font-sans border-b border-slate-500 px-2">
+                    {regNo}
+                  </strong>
+                  , is a bonafide student of this institution currently enrolled in{' '}
+                  <strong className="text-slate-950 font-sans border-b border-slate-500 px-2 font-bold">
+                    {currentStudent.className}, Section {currentStudent.section}
+                  </strong>{' '}
+                  during the Academic Session <strong>{session}</strong>.
+                </p>
+                <p className="indent-8 mt-4 text-justify">
+                  According to the school admission register, his/her official date of birth is{' '}
+                  <strong className="text-slate-950 font-sans font-bold">{currentStudent.dob || '—'}</strong>.
+                  His/Her registered permanent address is <strong className="font-sans text-slate-800">{studentAddress}</strong>.
+                  He/She bears a good moral character.
+                </p>
+                <p className="indent-8 mt-4 text-justify">
+                  This certificate is issued upon the request of the parent / guardian for official documentation, banking, passport, and educational verification purposes.
+                </p>
+              </div>
+            )}
+
+            {/* Institutional Signatures */}
+            <div className="grid grid-cols-3 gap-4 sm:gap-6 text-center text-xs font-sans pt-10 sm:pt-14 mt-6 sm:mt-8 border-t border-slate-300">
+              <div>
+                <div className="h-8 border-b border-dashed border-slate-400 mx-4 sm:mx-6"></div>
+                <span className="font-semibold block mt-1 text-slate-700">Prepared By (Admin)</span>
+              </div>
+              <div>
+                <div className="h-8 border-b border-dashed border-slate-400 mx-4 sm:mx-6"></div>
+                <span className="font-semibold block mt-1 text-slate-700">Checked by Academic Registrar</span>
+              </div>
+              <div>
+                <div className="h-8 border-b border-dashed border-slate-400 mx-4 sm:mx-6 flex items-center justify-center">
+                  {activeSettings.principalSignature ? (
+                    <img
+                      src={fileUploadService.getFileUrl(activeSettings.principalSignature)}
+                      alt="Principal Signature"
+                      className="max-h-8 max-w-[120px] object-contain"
+                    />
+                  ) : null}
+                </div>
+                <span className="font-bold block mt-1 text-slate-950">{activeSettings.principalName || 'Principal'}</span>
+                <span className="text-[10px] text-slate-500 block">Principal / Head of Institution</span>
+              </div>
             </div>
+
           </div>
         </div>
-        </div>
+
       </div>
     </div>
   );

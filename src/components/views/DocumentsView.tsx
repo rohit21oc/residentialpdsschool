@@ -60,7 +60,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
   const [selectedStudentForId, setSelectedStudentForId] = useState<Student | null>(null);
   const [selectedStaffForId, setSelectedStaffForId] = useState<TeacherStaff | null>(null);
   const [selectedStudentForReport, setSelectedStudentForReport] = useState<Student | null>(null);
-  const [certData, setCertData] = useState<{ student: Student; type: 'TC' | 'BONAFIDE' } | null>(
+  const [certData, setCertData] = useState<{ student: Student; type: 'TC' | 'BONAFIDE' | 'CHARACTER' } | null>(
     null
   );
 
@@ -421,6 +421,12 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
                       className="px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-100 font-semibold text-slate-700"
                     >
                       Bonafide
+                    </button>
+                    <button
+                      onClick={() => setCertData({ student: st, type: 'CHARACTER' })}
+                      className="px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-100 font-semibold text-slate-700"
+                    >
+                      Character
                     </button>
                   </td>
                 </tr>

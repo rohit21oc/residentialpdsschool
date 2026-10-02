@@ -5423,18 +5423,23 @@ async function startServer() {
     const { id } = req.params;
     let student = students.find((s) => s.id === id || s.admissionNumber === id);
 
-    if (!student && mongoService.isConnected()) {
+    if (mongoService.isConnected()) {
       try {
-        const dbStudent = await mongoService.getStudentById(id);
+        const dbStudent = await StudentModel.findOne({
+          $or: [{ id }, { admissionNumber: id }],
+        }).lean();
         if (dbStudent) {
-          student = dbStudent;
-          const idx = students.findIndex((s) => s.id === dbStudent.id);
-          if (idx === -1) {
-            students.push(dbStudent);
-            persistentStorage.saveStudentsToDisk(students, false);
+          student = dbStudent as any;
+          const idx = students.findIndex((s) => s.id === (dbStudent as any).id);
+          if (idx !== -1) {
+            students[idx] = student;
+          } else {
+            students.push(student);
           }
         }
-      } catch (err) {}
+      } catch (err) {
+        console.warn('[Server] Error fetching student from MongoDB:', err);
+      }
     }
 
     if (!student) {

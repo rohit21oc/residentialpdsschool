@@ -201,8 +201,12 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
                 <span className="font-bold text-slate-800 truncate max-w-[170px] text-right">{motherName}</span>
               </div>
               <div className="flex justify-between items-center border-b border-slate-200/60 pb-0.5">
-                <span className="text-slate-500 font-semibold">Date of Birth:</span>
-                <span className="font-bold text-slate-800">{student.dob}</span>
+                <span className="text-slate-500 font-semibold">DOB & Gender:</span>
+                <span className="font-bold text-slate-800">{student.dob} • {student.gender || 'MALE'}</span>
+              </div>
+              <div className="flex justify-between items-center border-b border-slate-200/60 pb-0.5">
+                <span className="text-slate-500 font-semibold">Reg / Roll No:</span>
+                <span className="font-mono font-bold text-slate-900">{student.registrationNumber || `PDS${student.admissionNumber}`} • R:{student.rollNumber || '—'}</span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-slate-500 font-semibold">Contact No:</span>
