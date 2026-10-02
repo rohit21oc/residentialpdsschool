@@ -408,9 +408,9 @@ class SchoolApiService {
         // 11. Fee payments
         fetch(getApiUrl('/api/fees/payments')).then(async (r) => (r.ok ? r.json() : null)),
         // 12. Exams
-        fetch(getApiUrl('/api/exams')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/exams'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 13. Exam Marks
-        fetch(getApiUrl('/api/marks')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/marks'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 14. Homework
         fetch(getApiUrl('/api/homework')).then(async (r) => (r.ok ? r.json() : null)),
         // 15. Notices
@@ -6387,8 +6387,80 @@ class SchoolApiService {
   }
 
   // Exams & Marks
-  getExams(): Exam[] {
-    return this.cache.exams || [];
+  getExams(filters?: { classId?: string; studentId?: string; status?: string }): Exam[] {
+    let list = this.cache.exams || [];
+    if (!filters) return list;
+    if (filters.status) {
+      list = list.filter((e) => e.status === filters.status || (filters.status === 'PUBLISHED' && (!e.status || e.status === 'PUBLISHED')));
+    }
+    if (filters.studentId) {
+      const student = this.cache.students?.find((s) => s.id === filters.studentId || s.admissionNumber === filters.studentId);
+      if (student) {
+        list = list.filter((e) => {
+          const hasClassIds = Array.isArray(e.classIds) && e.classIds.length > 0;
+          const matchClass = hasClassIds && (
+            e.classIds.includes(student.classId) || 
+            (student.className && e.classIds.includes(student.className))
+          );
+          const matchSingle = (e as any).classId && (
+            (e as any).classId === student.classId ||
+            (student.className && (e as any).classId === student.className)
+          );
+          const matchSchedule = Array.isArray(e.schedule) && e.schedule.some((s) => 
+            (s.classId === student.classId || (student.className && s.className === student.className)) &&
+            (!s.section || s.section === 'ALL' || !student.section || s.section === student.section)
+          );
+          const isSchoolWide = !hasClassIds && !(e as any).classId && (!Array.isArray(e.schedule) || e.schedule.length === 0);
+          const matchSection = !e.section || e.section === 'ALL' || !student.section || e.section === student.section;
+          return (matchClass || matchSingle || matchSchedule || isSchoolWide) && matchSection;
+        });
+      } else {
+        return [];
+      }
+    } else if (filters.classId) {
+      list = list.filter((e) => {
+        const hasClassIds = Array.isArray(e.classIds) && e.classIds.length > 0;
+        const matchClass = hasClassIds && e.classIds.includes(filters.classId!);
+        const matchSingle = (e as any).classId && (e as any).classId === filters.classId!;
+        const matchSchedule = Array.isArray(e.schedule) && e.schedule.some((s) => s.classId === filters.classId!);
+        const isSchoolWide = !hasClassIds && !(e as any).classId && (!Array.isArray(e.schedule) || e.schedule.length === 0);
+        return matchClass || matchSingle || matchSchedule || isSchoolWide;
+      });
+    }
+    return list;
+  }
+
+  public async fetchExams(filters?: { classId?: string; studentId?: string; status?: string; academicSession?: string }): Promise<Exam[]> {
+    try {
+      const params = new URLSearchParams();
+      if (filters?.classId) params.append('classId', filters.classId);
+      if (filters?.studentId) params.append('studentId', filters.studentId);
+      if (filters?.status) params.append('status', filters.status);
+      if (filters?.academicSession) params.append('academicSession', filters.academicSession);
+      const queryStr = params.toString() ? `?${params.toString()}` : '';
+      const res = await fetch(getApiUrl(`/api/exams${queryStr}`), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const list = await res.json();
+        if (Array.isArray(list)) {
+          if (!this.cache.exams) this.cache.exams = [];
+          list.forEach((freshExam: Exam) => {
+            const idx = this.cache.exams.findIndex((e) => e.id === freshExam.id);
+            if (idx >= 0) {
+              this.cache.exams[idx] = freshExam;
+            } else {
+              this.cache.exams.push(freshExam);
+            }
+          });
+          this.persist();
+          return list;
+        }
+      }
+    } catch (err) {
+      console.warn('[API] Error fetching exams from server:', err);
+    }
+    return this.getExams(filters);
   }
 
   async createExam(examData: Partial<Exam>): Promise<Exam> {

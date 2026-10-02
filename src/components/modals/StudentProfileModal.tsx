@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
   ArrowRightLeft,
@@ -29,11 +29,14 @@ import {
   LogOut,
   Bed,
 } from 'lucide-react';
-import { AttachedDocument, Student, StudentStatus, CertificateType, Holiday } from '../../types';
+import { AttachedDocument, Student, StudentStatus, CertificateType, Holiday, Exam, ExamMark } from '../../types';
 import { api } from '../../services/api';
+import { calculateGradeFromMarks } from '../../utils/grading';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
+import { PrintableAdmitCardModal } from './PrintableAdmitCardModal';
+import { PrintableReportCardModal } from './PrintableReportCardModal';
 
 interface StudentProfileModalProps {
   student: Student;
@@ -90,13 +93,85 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const [hostelAllocRoomId, setHostelAllocRoomId] = useState('');
   const [hostelAllocBedNumber, setHostelAllocBedNumber] = useState('');
 
+  // Modals for Exam Actions
+  const [selectedExamForAdmitCard, setSelectedExamForAdmitCard] = useState<Exam | null>(null);
+  const [selectedExamForReportCard, setSelectedExamForReportCard] = useState<Exam | null>(null);
+  const [expandedExamMarksId, setExpandedExamMarksId] = useState<string | null>(null);
+
+  // Dynamic Exams State
+  const [allExams, setAllExams] = useState<Exam[]>(() => api.getExams());
+  const [allStudentMarks, setAllStudentMarks] = useState<ExamMark[]>(() =>
+    (api.getExamMarks('') || []).filter((m) => m.studentId === student?.id)
+  );
+  const [isLoadingExams, setIsLoadingExams] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || !student?.id) return;
+    setIsLoadingExams(true);
+    Promise.allSettled([
+      api.fetchExams({ studentId: student.id }),
+      api.fetchExamMarks(undefined, student.classId),
+    ])
+      .then(([exRes, marksRes]) => {
+        if (exRes.status === 'fulfilled' && Array.isArray(exRes.value)) {
+          setAllExams(exRes.value);
+        }
+        if (marksRes.status === 'fulfilled' && Array.isArray(marksRes.value)) {
+          setAllStudentMarks(marksRes.value.filter((m) => m.studentId === student.id));
+        }
+      })
+      .catch((err) => {
+        console.warn('[StudentProfileModal] Error loading exams & marks:', err);
+      })
+      .finally(() => {
+        setIsLoadingExams(false);
+      });
+  }, [isOpen, student?.id, student?.classId, student?.section]);
+
+  const studentPublishedExams = useMemo(() => {
+    if (!student) return [];
+    return (allExams || []).filter((exam) => {
+      const isPublished = exam.status === 'PUBLISHED' || (!exam.status && (exam as any).isPublished !== false);
+      if (!isPublished) return false;
+
+      const hasClassIds = Array.isArray(exam.classIds) && exam.classIds.length > 0;
+      const classIdMatches = hasClassIds
+        ? (exam.classIds.includes(student.classId) || (student.className && exam.classIds.includes(student.className)))
+        : ((exam as any).classId === student.classId || (student.className && (exam as any).classId === student.className));
+
+      const scheduleMatches =
+        Array.isArray(exam.schedule) &&
+        exam.schedule.some((s) => {
+          const cMatch =
+            !s.classId ||
+            s.classId === student.classId ||
+            (student.className && s.className === student.className);
+          const secMatch =
+            !s.section ||
+            s.section === 'ALL' ||
+            !student.section ||
+            s.section === student.section;
+          return cMatch && secMatch;
+        });
+
+      const isSchoolWide = !hasClassIds && !(exam as any).classId && (!Array.isArray(exam.schedule) || exam.schedule.length === 0);
+
+      const sectionMatches =
+        !exam.section ||
+        exam.section === 'ALL' ||
+        !student.section ||
+        exam.section === student.section;
+
+      return (classIdMatches || scheduleMatches || isSchoolWide) && sectionMatches;
+    });
+  }, [allExams, student?.classId, student?.className, student?.section]);
+
   if (!isOpen) return null;
 
   const attendanceSummary = api.getStudentAttendanceSummary(student.id);
   const studentAttendanceRecords = (api.getAttendance() || []).filter((a) => a.studentId === student.id);
   const holidays = api.getHolidays();
   const feePayments = api.getFeePayments(student.id);
-  const examMarks = api.getExamMarks('ex-1').filter((m) => m.studentId === student.id);
 
   const handleStatusChange = (status: StudentStatus) => {
     const updated = api.changeStudentStatus(student.id, status);
@@ -618,51 +693,202 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
 
           {activeTab === 'EXAMS' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h5 className="font-bold text-slate-800">Mid-Term Examination 2026 Marks</h5>
+              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                <div>
+                  <h5 className="font-bold text-slate-800 text-sm">Examinations, Admit Cards & Academic Marksheets</h5>
+                  <p className="text-[11px] text-slate-500">
+                    Official evaluation records for {student.className || `Class ${student.classId}`} ({student.section || 'A'})
+                  </p>
+                </div>
                 <button
                   onClick={() => onOpenReportCard(student)}
-                  className="px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-semibold text-xs flex items-center gap-1.5"
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>Generate Official Report Card</span>
+                  <span>Print Official Marksheet</span>
                 </button>
               </div>
 
-              <div className="border border-slate-200 rounded-lg overflow-hidden">
-                <table className="w-full text-left">
-                  <thead className="bg-slate-100 text-slate-600 text-[11px]">
-                    <tr>
-                      <th className="p-2.5">Subject</th>
-                      <th className="p-2.5">Max Marks</th>
-                      <th className="p-2.5">Marks Obtained</th>
-                      <th className="p-2.5">Grade</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {examMarks.length > 0 ? (
-                      examMarks.map((m, idx) => (
-                        <tr key={`${m.id}-${idx}`} className="hover:bg-slate-50">
-                          <td className="p-2.5 font-semibold text-slate-900">{m.subjectName}</td>
-                          <td className="p-2.5 text-slate-600">{m.maxMarks}</td>
-                          <td className="p-2.5 font-bold text-slate-900">{m.marksObtained}</td>
-                          <td className="p-2.5">
-                            <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-blue-50 text-blue-700 border border-blue-200">
-                              {m.grade}
-                            </span>
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
+              {isLoadingExams ? (
+                <div className="p-6 text-center text-slate-400 bg-slate-50 rounded-lg border border-slate-200 text-xs">
+                  Loading official examination records...
+                </div>
+              ) : studentPublishedExams.length > 0 ? (
+                <div className="border border-slate-200 rounded-lg overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
                       <tr>
-                        <td colSpan={4} className="p-4 text-center text-slate-400">
-                          No marks entered for this exam yet.
-                        </td>
+                        <th className="py-2.5 px-3">Exam Name</th>
+                        <th className="py-2.5 px-3">Exam Type</th>
+                        <th className="py-2.5 px-3">Schedule</th>
+                        <th className="py-2.5 px-3 text-center">Admit Card</th>
+                        <th className="py-2.5 px-3 text-center">Marksheet / Result</th>
                       </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {studentPublishedExams.map((exam) => {
+                        const examMarksForThisExam = allStudentMarks.filter((m) => m.examId === exam.id);
+                        const isAdmitCardPublished = exam.admitCardStatus === 'PUBLISHED';
+                        const isResultsPublished = exam.resultsStatus === 'PUBLISHED';
+
+                        // Format exam schedule summary
+                        const applicableSchedule = (exam.schedule || []).filter((item) => {
+                          const classMatch = !item.classId || item.classId === student.classId || (student.className && item.className === student.className);
+                          const sectionMatch = !item.section || item.section === 'ALL' || !student.section || item.section === student.section;
+                          return classMatch && sectionMatch;
+                        });
+
+                        let scheduleText = 'Schedule Announced';
+                        if (applicableSchedule.length > 0) {
+                          const sortedPapers = [...applicableSchedule].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+                          const firstDate = sortedPapers[0]?.date;
+                          const lastDate = sortedPapers[sortedPapers.length - 1]?.date;
+                          scheduleText = firstDate === lastDate ? firstDate : `${firstDate} to ${lastDate}`;
+                        } else if (exam.startDate) {
+                          scheduleText = exam.endDate && exam.endDate !== exam.startDate ? `${exam.startDate} to ${exam.endDate}` : exam.startDate;
+                        }
+
+                        const rawType = exam.examType || 'EXAMINATION';
+                        const formattedType = rawType.replace(/_/g, ' ');
+                        const isExpanded = expandedExamMarksId === exam.id;
+
+                        return (
+                          <React.Fragment key={exam.id}>
+                            <tr className="hover:bg-slate-50/70 transition-colors">
+                              <td className="py-3 px-3">
+                                <div className="font-bold text-slate-900 text-xs">
+                                  {exam.name || exam.title || 'Examination'}
+                                </div>
+                                <div className="text-[10px] text-slate-500 font-medium">
+                                  {exam.term || 'Academic Term'} • {exam.academicSession || '2026-2027'}
+                                </div>
+                              </td>
+                              <td className="py-3 px-3">
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                  {formattedType}
+                                </span>
+                              </td>
+                              <td className="py-3 px-3 text-slate-600">
+                                <div className="flex items-center gap-1 font-medium text-slate-700">
+                                  <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                  <span>{scheduleText}</span>
+                                </div>
+                                {applicableSchedule.length > 0 && (
+                                  <div className="text-[10px] text-slate-400 mt-0.5">
+                                    {applicableSchedule.length} Subject Paper{applicableSchedule.length > 1 ? 's' : ''}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                {isAdmitCardPublished ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedExamForAdmitCard(exam)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                                    title="View / Download Admit Card"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>View / Download Admit Card</span>
+                                  </button>
+                                ) : (
+                                  <span className="text-slate-300 text-xs">—</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 text-center">
+                                {isResultsPublished ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedExamForReportCard(exam)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                                      title="View / Download / Print Marksheet"
+                                    >
+                                      <FileCheck className="w-3.5 h-3.5" />
+                                      <span>View / Download / Print Marksheet</span>
+                                    </button>
+                                    {examMarksForThisExam.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setExpandedExamMarksId(isExpanded ? null : exam.id)}
+                                        className="px-2 py-0.5 rounded text-[10px] font-semibold text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+                                      >
+                                        {isExpanded ? 'Hide' : 'Marks'}
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-slate-300 text-xs">—</span>
+                                )}
+                              </td>
+                            </tr>
+
+                            {/* Expandable subject marks breakdown */}
+                            {isExpanded && examMarksForThisExam.length > 0 && (
+                              <tr className="bg-slate-50/80">
+                                <td colSpan={5} className="p-3 border-t border-b border-slate-200">
+                                  <div className="space-y-1.5">
+                                    <div className="text-[11px] font-bold text-slate-700">
+                                      Subject Scorecard — {exam.name || exam.title}
+                                    </div>
+                                    <div className="border border-slate-200 rounded overflow-hidden bg-white">
+                                      <table className="w-full text-left text-[11px]">
+                                        <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
+                                          <tr>
+                                            <th className="py-1.5 px-2.5">Subject</th>
+                                            <th className="py-1.5 px-2.5">Max Marks</th>
+                                            <th className="py-1.5 px-2.5">Marks Scored</th>
+                                            <th className="py-1.5 px-2.5">Percentage</th>
+                                            <th className="py-1.5 px-2.5">Grade</th>
+                                            <th className="py-1.5 px-2.5">Status</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100">
+                                          {examMarksForThisExam.map((m) => {
+                                            const markEval = calculateGradeFromMarks(m.marksObtained, m.maxMarks);
+                                            const pct = Math.round((m.marksObtained / m.maxMarks) * 100);
+                                            const grade = m.grade || markEval.grade;
+                                            const isPass = markEval.isPass;
+                                            return (
+                                              <tr key={m.id} className="hover:bg-slate-50/50">
+                                                <td className="py-1.5 px-2.5 font-semibold text-slate-900">{m.subjectName}</td>
+                                                <td className="py-1.5 px-2.5 text-slate-500">{m.maxMarks}</td>
+                                                <td className="py-1.5 px-2.5 font-bold text-slate-900">{m.marksObtained}</td>
+                                                <td className="py-1.5 px-2.5 font-bold text-blue-700">{pct}%</td>
+                                                <td className="py-1.5 px-2.5">
+                                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                                    {grade}
+                                                  </span>
+                                                </td>
+                                                <td className="py-1.5 px-2.5">
+                                                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${isPass ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}>
+                                                    {isPass ? 'PASS' : 'FAIL'}
+                                                  </span>
+                                                </td>
+                                              </tr>
+                                            );
+                                          })}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="p-6 text-center bg-slate-50 rounded-lg border border-dashed border-slate-200 text-slate-500 text-xs">
+                  <AlertCircle className="w-6 h-6 text-slate-400 mx-auto mb-1.5" />
+                  <p className="font-semibold text-slate-700">No Published Examinations Available</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    There are no published examinations currently scheduled or conducted for {student.className || `Class ${student.classId}`} ({student.section || 'A'}).
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -1452,6 +1678,28 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
           )}
         </div>
       </div>
+
+      {/* Dynamic Admit Card Modal */}
+      {selectedExamForAdmitCard && (
+        <PrintableAdmitCardModal
+          student={student}
+          exam={selectedExamForAdmitCard}
+          isOpen={!!selectedExamForAdmitCard}
+          onClose={() => setSelectedExamForAdmitCard(null)}
+          settings={api.getSettings()}
+        />
+      )}
+
+      {/* Dynamic Report Card / Marksheet Modal */}
+      {selectedExamForReportCard && (
+        <PrintableReportCardModal
+          student={student}
+          isOpen={!!selectedExamForReportCard}
+          onClose={() => setSelectedExamForReportCard(null)}
+          settings={api.getSettings()}
+          examId={selectedExamForReportCard.id}
+        />
+      )}
     </div>
   );
 };

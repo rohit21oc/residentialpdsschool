@@ -51,8 +51,8 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
   const getStudentSchedule = (st: Student): ExamScheduleItem[] => {
     if (!exam.schedule || exam.schedule.length === 0) return [];
     return exam.schedule.filter((item) => {
-      const matchClass = !item.classId || item.classId === st.classId;
-      const matchSection = !item.section || item.section === 'ALL' || item.section === st.section;
+      const matchClass = !item.classId || item.classId === st.classId || (st.className && item.className === st.className);
+      const matchSection = !item.section || item.section === 'ALL' || !st.section || item.section === st.section;
       return matchClass && matchSection;
     });
   };

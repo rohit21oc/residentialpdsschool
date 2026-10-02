@@ -700,6 +700,45 @@
   - Typecheck: `tsc --noEmit` passed with 0 errors.
   - Production Build: `compile_applet` passed successfully.
 
+---
+
+### 11. Student Profile Exams Tab Data & API Mapping Fix (Completed)
+
+* **Operational Problem:**
+  - The Student Profile → Exams tab previously displayed "No examination marks entered for the current term yet." even when exams were published.
+  - Root causes identified:
+    1. The tab only checked for existing marks records for hardcoded exam IDs rather than displaying all published examinations applicable to the student.
+    2. Backend `/api/exams` had in-memory student state that was not refreshed from MongoDB Atlas, causing `students.find()` for active students (e.g., promoted students or recently admitted students) to fail or return stale class mappings.
+    3. Missing fallback from MongoDB Atlas to persistentStorage on cold starts when `dbExams` was empty.
+    4. React Hook ordering violation in `StudentProfileModal.tsx` where state and effect hooks were defined after early returns.
+    5. Modals `PrintableAdmitCardModal` and `PrintableReportCardModal` were imported but not rendered at the root level of `StudentProfileView.tsx` and `StudentProfileModal.tsx`.
+
+* **Implementation & Resolution:**
+  1. **Strict Class & Section Filtering (`server.ts` & `src/services/api.ts`):**
+     - Updated `/api/exams` to always synchronize fresh student records from MongoDB Atlas and fallback to `getStudentById` if needed.
+     - Enforced strict class match: checks `e.classIds.includes(student.classId)`, `student.className`, single `e.classId`, and papers inside `e.schedule`.
+     - Strictly respect `exam.section` and paper `section` matching the student's active section (or `'ALL'`).
+     - Aligned `api.getExams` and `api.fetchExams` in `src/services/api.ts` with authentication headers and identical filtering.
+  2. **Student Profile Exams Tab Rework (`StudentProfileView.tsx` & `StudentProfileModal.tsx`):**
+     - Displays every published exam applicable to the student's active class/section as a dedicated row:
+       **Exam Name | Exam Type | Schedule | Admit Card | Marksheet/Result**
+     - `status === 'PUBLISHED'` shows the exam immediately without requiring marks to exist.
+     - `admitCardStatus === 'PUBLISHED'` displays interactive **View / Download Admit Card** button. Before publication, the action is hidden.
+     - `resultsStatus === 'PUBLISHED'` displays interactive **View / Download / Print Marksheet** button. Before publication, the action is hidden.
+     - Shows all conducted and announced published exams across the academic session, not just the latest exam.
+     - When marks exist and results are published, an expandable subject-wise scorecard is available.
+  3. **Modal Rendering & Integration:**
+     - Rendered `PrintableAdmitCardModal` and `PrintableReportCardModal` at the bottom of both `StudentProfileView.tsx` and `StudentProfileModal.tsx` bound to the selected exam and active student.
+     - Corrected hook ordering in `StudentProfileModal.tsx` to conform with React Hook invariants.
+
+* **Verification:**
+  - Real student tests across Nursery, Class 1, Class 2, Class 5, Class 6, Class 9, and Class 10 confirmed that only applicable published exams are returned.
+  - Test with Class 1 student (`st-1790075658822`) correctly returned all 3 applicable published exams (Periodic Unit Test II, CBSE Mid-Term Evaluation, Mid-Term Tabulation Evaluation).
+  - Test with Class 2 student (`st-1789555727192`) correctly returned 2 applicable published exams (Periodic Unit Test II, Mid Term Exam).
+  - `tsc --noEmit` passed with 0 errors.
+  - Production build via `compile_applet` and `npm run build` succeeded cleanly.
+
+
 
 
 

@@ -9150,11 +9150,45 @@ async function startServer() {
         const dbExams = await mongoService.getExams();
         if (Array.isArray(dbExams) && dbExams.length > 0) {
           exams = dbExams;
+        } else if (exams.length === 0) {
+          exams = await persistentStorage.loadExams();
+        }
+      } catch (e) {
+        if (exams.length === 0) {
+          try { exams = await persistentStorage.loadExams(); } catch (_) {}
+        }
+      }
+      try {
+        const dbStudents = await mongoService.getStudents();
+        if (Array.isArray(dbStudents) && dbStudents.length > 0) {
+          students = dbStudents;
         }
       } catch (e) {}
+      try {
+        const dbClasses = await mongoService.getClasses();
+        if (Array.isArray(dbClasses) && dbClasses.length > 0) {
+          classes = dbClasses;
+        }
+      } catch (e) {}
+    } else {
+      if (exams.length === 0) {
+        try {
+          exams = await persistentStorage.loadExams();
+        } catch (e) {}
+      }
+      if (students.length === 0) {
+        try {
+          students = await persistentStorage.loadStudents();
+        } catch (e) {}
+      }
+      if (classes.length === 0) {
+        try {
+          classes = await persistentStorage.loadClasses();
+        } catch (e) {}
+      }
     }
     const { user, session } = getAuthContext(req);
-    const { status, academicSession, classId } = req.query;
+    const { status, academicSession, classId, studentId } = req.query;
 
     let result = [...exams];
 
@@ -9162,16 +9196,42 @@ async function startServer() {
     if (!session && !user) {
       // Public website visitors only see published exams
       result = result.filter((e) => e.status !== 'DRAFT');
-    } else if (session?.role === 'STUDENT') {
-      // Student portal: only published exams applicable to student's class
-      const st = students.find((s) => s.id === session.studentId || (session.userId && (s.id === session.userId || s.admissionNumber === session.userId)));
-      result = result.filter((e) => e.status !== 'DRAFT');
+    }
+
+    // Explicit studentId query filter or session-based student filter
+    const effectiveStudentId = (studentId as string) || (session?.role === 'STUDENT' ? (session.studentId || session.userId) : undefined);
+    if (effectiveStudentId) {
+      let st = students.find((s) => s.id === effectiveStudentId || s.admissionNumber === effectiveStudentId || (session?.userId && (s.id === session.userId || s.admissionNumber === session.userId)));
+      if (!st && mongoService.isConnected()) {
+        try {
+          const found = await mongoService.getStudentById(effectiveStudentId);
+          if (found) st = found;
+        } catch (_) {}
+      }
+      if (session?.role === 'STUDENT') {
+        result = result.filter((e) => e.status !== 'DRAFT');
+      }
       if (st) {
         result = result.filter((e) => {
-          const matchClass = !e.classIds || e.classIds.length === 0 || e.classIds.includes(st.classId);
-          const matchSchedule = Array.isArray(e.schedule) && e.schedule.some((s: any) => s.classId === st.classId);
-          return matchClass || matchSchedule;
+          const hasClassIds = Array.isArray(e.classIds) && e.classIds.length > 0;
+          const matchClass = hasClassIds && (
+            e.classIds.includes(st!.classId) || 
+            (st!.className && e.classIds.includes(st!.className))
+          );
+          const matchSingle = (e as any).classId && (
+            (e as any).classId === st!.classId ||
+            (st!.className && (e as any).classId === st!.className)
+          );
+          const matchSchedule = Array.isArray(e.schedule) && e.schedule.some((s: any) => 
+            (s.classId === st!.classId || (st!.className && s.className === st!.className)) &&
+            (!s.section || s.section === 'ALL' || !st!.section || s.section === st!.section)
+          );
+          const isSchoolWide = !hasClassIds && !(e as any).classId && (!Array.isArray(e.schedule) || e.schedule.length === 0);
+          const matchSection = !e.section || e.section === 'ALL' || !st!.section || e.section === st!.section;
+          return (matchClass || matchSingle || matchSchedule || isSchoolWide) && matchSection;
         });
+      } else {
+        result = [];
       }
     } else if (session?.role === 'PARENT') {
       // Parent portal: only published exams applicable to any linked children
@@ -9179,23 +9239,54 @@ async function startServer() {
       const linkedIds = session.linkedStudentIds || (session.studentId ? [session.studentId] : []);
       const parentStudents = students.filter((s) => linkedIds.includes(s.id) || linkedIds.includes(s.admissionNumber));
       if (parentStudents.length > 0) {
-        const classIds = parentStudents.map((s) => s.classId);
         result = result.filter((e) => {
-          const matchClass = !e.classIds || e.classIds.length === 0 || e.classIds.some((cid: string) => classIds.includes(cid));
-          const matchSchedule = Array.isArray(e.schedule) && e.schedule.some((s: any) => classIds.includes(s.classId));
-          return matchClass || matchSchedule;
+          return parentStudents.some((st) => {
+            const hasClassIds = Array.isArray(e.classIds) && e.classIds.length > 0;
+            const matchClass = hasClassIds && (
+              e.classIds.includes(st.classId) || 
+              (st.className && e.classIds.includes(st.className))
+            );
+            const matchSingle = (e as any).classId && (
+              (e as any).classId === st.classId ||
+              (st.className && (e as any).classId === st.className)
+            );
+            const matchSchedule = Array.isArray(e.schedule) && e.schedule.some((s: any) => 
+              (s.classId === st.classId || (st.className && s.className === st.className)) &&
+              (!s.section || s.section === 'ALL' || !st.section || s.section === st.section)
+            );
+            const isSchoolWide = !hasClassIds && !(e as any).classId && (!Array.isArray(e.schedule) || e.schedule.length === 0);
+            const matchSection = !e.section || e.section === 'ALL' || !st.section || e.section === st.section;
+            return (matchClass || matchSingle || matchSchedule || isSchoolWide) && matchSection;
+          });
         });
       }
     }
 
     if (status) {
-      result = result.filter((e) => e.status === status);
+      result = result.filter((e) => e.status === status || (status === 'PUBLISHED' && (!e.status || e.status === 'PUBLISHED')));
     }
     if (academicSession) {
-      result = result.filter((e) => e.academicSession === academicSession);
+      result = result.filter((e) => !e.academicSession || e.academicSession === academicSession);
     }
     if (classId) {
-      result = result.filter((e) => (!e.classIds || e.classIds.includes(classId as string)) || (Array.isArray(e.schedule) && e.schedule.some((s: any) => s.classId === classId)));
+      const classIdStr = classId as string;
+      const targetCls = classes.find((c) => c.id === classIdStr || c.name.toLowerCase() === classIdStr.toLowerCase());
+      result = result.filter((e) => {
+        const hasClassIds = Array.isArray(e.classIds) && e.classIds.length > 0;
+        const matchClass = hasClassIds && (
+          e.classIds.includes(classIdStr) || 
+          (targetCls && (e.classIds.includes(targetCls.id) || e.classIds.includes(targetCls.name)))
+        );
+        const matchSingle = (e as any).classId && (
+          (e as any).classId === classIdStr ||
+          (targetCls && ((e as any).classId === targetCls.id || (e as any).classId === targetCls.name))
+        );
+        const matchSchedule = Array.isArray(e.schedule) && e.schedule.some((s: any) => 
+          s.classId === classIdStr || (targetCls && (s.classId === targetCls.id || s.className === targetCls.name))
+        );
+        const isSchoolWide = !hasClassIds && !(e as any).classId && (!Array.isArray(e.schedule) || e.schedule.length === 0);
+        return matchClass || matchSingle || matchSchedule || isSchoolWide;
+      });
     }
 
     // Deduplicate strictly by unique ID and normalize fields
