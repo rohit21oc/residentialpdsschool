@@ -2,7 +2,11 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Exam, ExamMark, SchoolSettings, Student, Subject } from '../types';
 import { calculateEvaluation, getPromotionalStatus } from './grading';
-import { getDocumentImageBase64Async, preloadDocumentAssets } from './documentImageHelper';
+import {
+  getDocumentImageBase64Async,
+  preloadDocumentAssets,
+  resolveStudentPhotoBase64,
+} from './documentImageHelper';
 
 export interface ReportCardPdfOptions {
   student: Student;
@@ -48,17 +52,17 @@ async function buildSingleReportCardPage(
 
   // Resolve assets if not provided
   const logoBase64 =
-    options.logoBase64 !== undefined
+    options.logoBase64
       ? options.logoBase64
       : await getDocumentImageBase64Async(settings.schoolLogo, true);
 
   const photoBase64 =
-    options.photoBase64 !== undefined
+    options.photoBase64
       ? options.photoBase64
-      : await getDocumentImageBase64Async(student.photo);
+      : await resolveStudentPhotoBase64(student);
 
   const sigBase64 =
-    options.sigBase64 !== undefined
+    options.sigBase64
       ? options.sigBase64
       : await getDocumentImageBase64Async(settings.principalSignature);
 
@@ -412,13 +416,13 @@ export async function exportReportCardToPdf(options: ReportCardPdfOptions): Prom
     });
 
     const [logoBase64, photoBase64, sigBase64] = await Promise.all([
-      options.logoBase64 !== undefined
+      options.logoBase64
         ? options.logoBase64
         : getDocumentImageBase64Async(options.settings.schoolLogo, true),
-      options.photoBase64 !== undefined
+      options.photoBase64
         ? options.photoBase64
-        : getDocumentImageBase64Async(options.student.photo),
-      options.sigBase64 !== undefined
+        : resolveStudentPhotoBase64(options.student),
+      options.sigBase64
         ? options.sigBase64
         : getDocumentImageBase64Async(options.settings.principalSignature),
     ]);

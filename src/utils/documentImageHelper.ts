@@ -78,7 +78,7 @@ export async function getDocumentImageBase64Async(
   }
 
   // Browser environment
-  const resolvedUrl = getFileContentUrl(target);
+  let resolvedUrl = getFileContentUrl(target);
   if (!resolvedUrl) return null;
 
   // 1. Primary browser attempt: Fetch with CORS and FileReader
@@ -108,7 +108,31 @@ export async function getDocumentImageBase64Async(
     // Fetch failed or blocked by CORS, proceed to image fallback
   }
 
-  // 2. Secondary browser attempt: HTML Image element + Canvas rendering
+  // 2. Secondary browser attempt: If it's a remote URL and direct fetch failed, try backend image proxy
+  if (resolvedUrl.startsWith('http://') || resolvedUrl.startsWith('https://')) {
+    try {
+      const proxyUrl = `/api/files/image-proxy?url=${encodeURIComponent(resolvedUrl)}`;
+      const res = await fetch(proxyUrl);
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 0 && blob.type.startsWith('image/')) {
+          const dataUrl = await new Promise<string | null>((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(blob);
+          });
+          if (dataUrl && dataUrl.startsWith('data:image/')) {
+            return dataUrl;
+          }
+        }
+      }
+    } catch {
+      // proxy fallback failed, continue to image element
+    }
+  }
+
+  // 3. Tertiary browser attempt: HTML Image element + Canvas rendering
   try {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -137,6 +161,65 @@ export async function getDocumentImageBase64Async(
 }
 
 /**
+ * Capture an active <img> DOM element to Base64 data URL directly from the screen
+ */
+export function captureDomImageAsBase64(imgElement: HTMLImageElement | null): string | null {
+  if (!imgElement) return null;
+  try {
+    if (imgElement.complete && imgElement.naturalWidth > 0 && imgElement.naturalHeight > 0) {
+      const canvas = document.createElement('canvas');
+      canvas.width = imgElement.naturalWidth;
+      canvas.height = imgElement.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(imgElement, 0, 0);
+        const src = imgElement.currentSrc || imgElement.src || '';
+        const format = src.toLowerCase().includes('.png') ? 'image/png' : 'image/jpeg';
+        return canvas.toDataURL(format, 0.95);
+      }
+    }
+  } catch (err) {
+    // Canvas tainted or SecurityError
+  }
+  return null;
+}
+
+/**
+ * Resolves student photo with prioritized DOM element lookup, student.photo,
+ * student.photoFileKey, student.avatar, and student.photoUrl.
+ */
+export async function resolveStudentPhotoBase64(
+  student: Student,
+  domElementId?: string
+): Promise<string | null> {
+  // 1. If currently rendered in the DOM, grab the rendered image directly
+  if (typeof document !== 'undefined') {
+    const elId = domElementId || `admit-card-student-photo-${student.id}`;
+    const domImg = document.getElementById(elId) as HTMLImageElement | null;
+    const domB64 = captureDomImageAsBase64(domImg);
+    if (domB64 && domB64.startsWith('data:image/')) {
+      return domB64;
+    }
+  }
+
+  // 2. Check candidate photo sources
+  const candidate =
+    student.photo ||
+    student.photoFileKey ||
+    (student as any).photoUrl ||
+    (student as any).avatar;
+
+  if (candidate) {
+    const b64 = await getDocumentImageBase64Async(candidate);
+    if (b64 && b64.startsWith('data:image/')) {
+      return b64;
+    }
+  }
+
+  return null;
+}
+
+/**
  * Preloads all dynamic document image assets (school crest, principal signature, student photos)
  * into base64 Data URLs prior to PDF generation or printing.
  */
@@ -155,13 +238,11 @@ export async function preloadDocumentAssets(
 
   const photosMap = new Map<string, string>();
   const photoPromises = students.map(async (st) => {
-    if (st.photo) {
-      const photoB64 = await getDocumentImageBase64Async(st.photo);
-      if (photoB64) {
-        photosMap.set(st.id, photoB64);
-        if (st.admissionNumber) {
-          photosMap.set(st.admissionNumber, photoB64);
-        }
+    const photoB64 = await resolveStudentPhotoBase64(st);
+    if (photoB64) {
+      photosMap.set(st.id, photoB64);
+      if (st.admissionNumber) {
+        photosMap.set(st.admissionNumber, photoB64);
       }
     }
   });

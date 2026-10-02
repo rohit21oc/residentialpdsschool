@@ -243,6 +243,37 @@ class PersistentStorageManager {
       // ignore
     }
 
+    // 4. Check local filesystem storage (e.g. data/storage/, public/, etc.)
+    try {
+      const fs = await import('fs');
+      const path = await import('path');
+      const possiblePaths = [
+        path.resolve(process.cwd(), sanitizedKey),
+        path.resolve(process.cwd(), 'data/storage', sanitizedKey),
+        path.resolve(process.cwd(), 'data', sanitizedKey),
+        path.resolve(process.cwd(), 'public', sanitizedKey),
+      ];
+      for (const p of possiblePaths) {
+        if (fs.existsSync(p)) {
+          const stat = fs.statSync(p);
+          if (stat.isFile() && stat.size > 0) {
+            const data = fs.readFileSync(p);
+            let contentType = 'application/octet-stream';
+            if (p.toLowerCase().endsWith('.png')) contentType = 'image/png';
+            else if (p.toLowerCase().endsWith('.jpg') || p.toLowerCase().endsWith('.jpeg')) contentType = 'image/jpeg';
+            else if (p.toLowerCase().endsWith('.webp')) contentType = 'image/webp';
+            else if (p.toLowerCase().endsWith('.pdf')) contentType = 'application/pdf';
+            else if (p.toLowerCase().endsWith('.svg')) contentType = 'image/svg+xml';
+            const result = { data, contentType };
+            this.inMemoryCache.set(sanitizedKey, result);
+            return result;
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     return null;
   }
 

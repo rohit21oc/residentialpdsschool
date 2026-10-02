@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { CertificateType, SchoolSettings, Student } from '../types';
-import { getDocumentImageBase64Async } from './documentImageHelper';
+import { getDocumentImageBase64Async, resolveStudentPhotoBase64 } from './documentImageHelper';
 
 export interface CertificatePdfOptions {
   student: Student;
@@ -34,13 +34,13 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
 
     // Resolve images
     const [logoBase64, photoBase64, sigBase64] = await Promise.all([
-      options.logoBase64 !== undefined
+      options.logoBase64
         ? options.logoBase64
         : getDocumentImageBase64Async(settings.schoolLogo, true),
-      options.photoBase64 !== undefined
+      options.photoBase64
         ? options.photoBase64
-        : getDocumentImageBase64Async(student.photo),
-      options.sigBase64 !== undefined
+        : resolveStudentPhotoBase64(student),
+      options.sigBase64
         ? options.sigBase64
         : getDocumentImageBase64Async(settings.principalSignature),
     ]);

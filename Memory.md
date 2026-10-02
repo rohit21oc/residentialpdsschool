@@ -802,6 +802,39 @@
   - Typecheck: `tsc --noEmit` passed with 0 errors (`lint_applet` passed).
   - Production Build: `compile_applet` succeeded cleanly.
 
+---
+
+### 13. Admit Card PDF Download Photo Missing Fix (Completed)
+
+* **Root Causes Identified & Resolved:**
+  1. **Storage Backend Missing Local Filesystem Fallback:**
+     - In `server/storage/persistentStorage.ts`, `getFile(fileKey)` only queried memory cache, Cloudflare R2, and MongoDB binary store. When R2 was inactive, local files stored in `data/storage/...` were not being checked.
+     - As a consequence, `/api/files/content?key=school/students/photos/...` fell back to a default school-branded SVG placeholder (`image/svg+xml`).
+     - Because `jsPDF` only supports raster formats (JPEG/PNG) in `doc.addImage`, embedding SVG data URLs failed silently or was ignored by the PDF engine.
+     - **Fix:** Added local filesystem checks across `data/storage/` and `public/` in `persistentStorage.getFile`. Now local photos return real `image/jpeg` with `Access-Control-Allow-Origin: *` and `Cross-Origin-Resource-Policy: cross-origin`.
+  2. **Dedicated Server-Side Remote Image Proxy:**
+     - For students whose photos are stored as external HTTP/HTTPS URLs (e.g. Unsplash or external storage), direct browser `fetch()` can fail due to CORS, and drawing to `<canvas>` can taint the canvas (throwing `SecurityError`).
+     - **Fix:** Added `/api/files/image-proxy?url=...` in `server.ts`. It fetches external images server-side and serves them with full CORS and correct image content types.
+  3. **Multi-Tiered Photo Resolution in Frontend (`src/utils/documentImageHelper.ts`):**
+     - Enhanced `resolveStudentPhotoBase64(student, domElementId)` with a 3-tier strategy:
+       - **Tier 1 (DOM Snapshot):** If the student's photo is already rendering in the Preview modal (`id="admit-card-student-photo-${student.id}"`), extracts `captureDomImageAsBase64` directly via offscreen canvas.
+       - **Tier 2 (Storage/Direct Fetch):** Fetches the file URL with CORS and converts via FileReader to `data:image/...`.
+       - **Tier 3 (Proxy Fallback):** For external URLs, routes through `/api/files/image-proxy`.
+  4. **Admit Card Exporter & Modal Update:**
+     - In `src/utils/admitCardPdfExporter.ts`, fixed the bug where `options.photoBase64 !== undefined` prevented fallback when `photoBase64` was `null`. Now checks `options.photoBase64 ? options.photoBase64 : await resolveStudentPhotoBase64(student)`.
+     - In `src/components/modals/PrintableAdmitCardModal.tsx`:
+       - Added `id={`admit-card-student-photo-${st.id}`}` and `crossOrigin="anonymous"` to the preview photo image tag.
+       - Updated `handleDownloadPdf` to dynamically resolve photos before invoking `exportAdmitCardToPdf` and `exportBulkAdmitCardsToPdf`.
+       - Also applied the same fallback in `certificatePdfExporter.ts` and `reportCardPdfExporter.ts`.
+
+* **Verification:**
+  - `curl -I "http://localhost:3000/api/files/content?key=school/students/photos/2026/09/a0d4ed57-8f1e-41c1-b21d-b54710a3266f.jpg"` verified returning `HTTP 200 OK`, `Content-Type: image/jpeg`, `Content-Length: 648013`, `Access-Control-Allow-Origin: *`.
+  - `curl -I "http://localhost:3000/api/files/image-proxy?url=..."` verified returning `HTTP 200 OK` with full CORS.
+  - Automated test suite `scripts/verify-document-suite.ts` passed with all 6 documents and verified student photo Base64 embedding.
+  - `tsc --noEmit` passed with 0 errors.
+  - Production build via `compile_applet` succeeded.
+
+
 
 
 

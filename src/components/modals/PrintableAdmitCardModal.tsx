@@ -5,7 +5,11 @@ import { Exam, ExamScheduleItem, SchoolSettings, Student } from '../../types';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { exportAdmitCardToPdf, exportBulkAdmitCardsToPdf } from '../../utils/admitCardPdfExporter';
-import { getDocumentImageBase64Async, preloadDocumentAssets } from '../../utils/documentImageHelper';
+import {
+  getDocumentImageBase64Async,
+  preloadDocumentAssets,
+  resolveStudentPhotoBase64,
+} from '../../utils/documentImageHelper';
 
 interface PrintableAdmitCardModalProps {
   student?: Student | null;
@@ -99,17 +103,38 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
     setIsExportingPdf(true);
     try {
       if (isBulkViewAll && studentList.length > 1) {
+        const updatedPhotosMap = new Map<string, string>(photosMap);
+        for (const st of studentList) {
+          if (!updatedPhotosMap.has(st.id) && !updatedPhotosMap.has(st.admissionNumber)) {
+            const b64 = await resolveStudentPhotoBase64(st, `admit-card-student-photo-${st.id}`);
+            if (b64) {
+              updatedPhotosMap.set(st.id, b64);
+              if (st.admissionNumber) updatedPhotosMap.set(st.admissionNumber, b64);
+            }
+          }
+        }
         await exportBulkAdmitCardsToPdf({
           students: studentList,
           exam,
           settings,
           getStudentSchedule,
-          photosMap,
+          photosMap: updatedPhotosMap,
           logoBase64,
           sigBase64,
         });
       } else {
-        const studentPhoto = photosMap.get(currentStudent.id) || photosMap.get(currentStudent.admissionNumber) || null;
+        let studentPhoto =
+          photosMap.get(currentStudent.id) ||
+          photosMap.get(currentStudent.admissionNumber) ||
+          null;
+
+        if (!studentPhoto) {
+          studentPhoto = await resolveStudentPhotoBase64(
+            currentStudent,
+            `admit-card-student-photo-${currentStudent.id}`
+          );
+        }
+
         await exportAdmitCardToPdf({
           student: currentStudent,
           exam,
@@ -191,9 +216,11 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
           <div className="shrink-0 flex flex-col items-center">
             {photoSrc ? (
               <img
+                id={`admit-card-student-photo-${st.id}`}
                 src={photoSrc}
                 alt={st.name}
                 className="w-20 h-24 sm:w-22 sm:h-26 rounded object-cover border border-slate-400 shadow-2xs bg-white"
+                crossOrigin="anonymous"
                 referrerPolicy="no-referrer"
               />
             ) : (

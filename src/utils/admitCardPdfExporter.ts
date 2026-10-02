@@ -1,7 +1,11 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Exam, ExamScheduleItem, SchoolSettings, Student } from '../types';
-import { getDocumentImageBase64Async, preloadDocumentAssets } from './documentImageHelper';
+import {
+  getDocumentImageBase64Async,
+  preloadDocumentAssets,
+  resolveStudentPhotoBase64,
+} from './documentImageHelper';
 
 export interface AdmitCardPdfOptions {
   student: Student;
@@ -63,17 +67,17 @@ async function buildSingleAdmitCardPage(
 
   // Resolve assets if not preloaded
   const logoBase64 =
-    options.logoBase64 !== undefined
+    options.logoBase64
       ? options.logoBase64
       : await getDocumentImageBase64Async(settings.schoolLogo, true);
 
   const photoBase64 =
-    options.photoBase64 !== undefined
+    options.photoBase64
       ? options.photoBase64
-      : await getDocumentImageBase64Async(student.photo);
+      : await resolveStudentPhotoBase64(student);
 
   const sigBase64 =
-    options.sigBase64 !== undefined
+    options.sigBase64
       ? options.sigBase64
       : await getDocumentImageBase64Async(settings.principalSignature);
 
@@ -470,13 +474,13 @@ export async function exportAdmitCardToPdf(options: AdmitCardPdfOptions): Promis
     });
 
     const [logoBase64, photoBase64, sigBase64] = await Promise.all([
-      options.logoBase64 !== undefined
+      options.logoBase64
         ? options.logoBase64
         : getDocumentImageBase64Async(options.settings.schoolLogo, true),
-      options.photoBase64 !== undefined
+      options.photoBase64
         ? options.photoBase64
-        : getDocumentImageBase64Async(options.student.photo),
-      options.sigBase64 !== undefined
+        : resolveStudentPhotoBase64(options.student),
+      options.sigBase64
         ? options.sigBase64
         : getDocumentImageBase64Async(options.settings.principalSignature),
     ]);

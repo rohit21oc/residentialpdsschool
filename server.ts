@@ -12585,6 +12585,42 @@ async function startServer() {
     }
   });
 
+  // Dedicated CORS-safe proxy for remote student photos and document assets
+  app.get('/api/files/image-proxy', async (req: Request, res: Response) => {
+    try {
+      const targetUrl = req.query.url as string;
+      if (!targetUrl || (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://'))) {
+        res.status(400).send('Valid remote HTTP/HTTPS image URL required');
+        return;
+      }
+
+      const response = await fetch(targetUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+        },
+      });
+
+      if (!response.ok) {
+        res.status(response.status).send(`Failed to fetch remote image: ${response.statusText}`);
+        return;
+      }
+
+      const arrayBuffer = await response.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+      const contentType = response.headers.get('content-type') || 'image/jpeg';
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(buffer);
+    } catch (err: any) {
+      console.warn('[Image Proxy Error]:', err?.message || err);
+      res.status(500).send('Error proxying remote image');
+    }
+  });
+
   // 9. Mock R2 Storage Bucket Endpoints (Direct PUT & GET fallback with full persistence)
   app.put('/api/mock-r2-storage/upload/:fileKey(*)', async (req: Request, res: Response) => {
     try {
