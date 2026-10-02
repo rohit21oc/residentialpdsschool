@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Download, Printer, X, Award, FileCheck, CheckCircle2, GraduationCap, Loader2 } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Download, Printer, X, Award, GraduationCap, Loader2 } from 'lucide-react';
 import { SchoolSettings, Student, CertificateType } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { exportCertificateToPdf } from '../../utils/certificatePdfExporter';
+import { getDocumentImageBase64Async, preloadDocumentAssets } from '../../utils/documentImageHelper';
 
 interface PrintableCertificateModalProps {
   student: Student | null;
@@ -26,6 +28,9 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
   const [activeSettings, setActiveSettings] = useState<SchoolSettings>(() => initialSettings || api.getSettings());
   const [isLoadingFresh, setIsLoadingFresh] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [photoBase64, setPhotoBase64] = useState<string | null>(null);
+  const [logoBase64, setLogoBase64] = useState<string | null>(null);
+  const [sigBase64, setSigBase64] = useState<string | null>(null);
 
   // Sync initial student whenever prop changes
   useEffect(() => {
@@ -68,6 +73,22 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
     };
   }, [isOpen, initialStudent?.id]);
 
+  // Preload base64 images for student photo, school crest, and principal signature
+  useEffect(() => {
+    let isMounted = true;
+    if (isOpen && activeStudent) {
+      preloadDocumentAssets([activeStudent], activeSettings).then((assets) => {
+        if (!isMounted) return;
+        setLogoBase64(assets.logoBase64);
+        setSigBase64(assets.sigBase64);
+        setPhotoBase64(assets.photosMap.get(activeStudent.id) || null);
+      });
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, activeStudent?.id, activeSettings]);
+
   // Body print class for complete print isolation
   useEffect(() => {
     if (isOpen) {
@@ -94,6 +115,9 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
         student: currentStudent,
         certType: currentCertType,
         settings: activeSettings,
+        photoBase64,
+        logoBase64,
+        sigBase64,
       });
     } finally {
       setIsExportingPdf(false);
@@ -109,7 +133,18 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
   const schoolCode = activeSettings.schoolCode || 'PDS-7821';
   const affiliatedBoard = activeSettings.affiliatedBoard || 'CBSE, New Delhi';
 
-  return (
+  const photoSrc =
+    photoBase64 ||
+    (currentStudent.photo ? fileUploadService.getFileUrl(currentStudent.photo) : '');
+
+  const logoSrc = logoBase64 || getSchoolLogoSrc(activeSettings.schoolLogo);
+  const sigSrc =
+    sigBase64 ||
+    (activeSettings.principalSignature
+      ? fileUploadService.getFileUrl(activeSettings.principalSignature)
+      : '');
+
+  const modalContent = (
     <div className="certificate-modal-root fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto print:p-0 print:bg-white print:static">
       <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl my-2 sm:my-4 overflow-hidden flex flex-col print:border-none print:shadow-none print:max-w-none print:w-full print:m-0">
         
@@ -158,7 +193,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
               <button
                 type="button"
                 onClick={() => setCurrentCertType('BONAFIDE')}
-                className={`px-2.5 py-1 rounded-md transition-colors ${
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
                   currentCertType === 'BONAFIDE' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -167,7 +202,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
               <button
                 type="button"
                 onClick={() => setCurrentCertType('CHARACTER')}
-                className={`px-2.5 py-1 rounded-md transition-colors ${
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
                   currentCertType === 'CHARACTER' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -176,7 +211,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
               <button
                 type="button"
                 onClick={() => setCurrentCertType('TC')}
-                className={`px-2.5 py-1 rounded-md transition-colors ${
+                className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
                   currentCertType === 'TC' ? 'bg-blue-600 text-white font-bold shadow-xs' : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -190,21 +225,21 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
                 type="button"
                 onClick={handleDownload}
                 disabled={isExportingPdf}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-slate-100 font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs"
-                title="Download High-Resolution PDF"
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-slate-100 font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+                title="Download High-Resolution A4 Certificate PDF"
               >
                 {isExportingPdf ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
                 ) : (
                   <Download className="w-3.5 h-3.5 text-blue-400" />
                 )}
-                <span>{isExportingPdf ? 'Exporting...' : 'Download'}</span>
+                <span>{isExportingPdf ? 'Exporting...' : 'Download PDF'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handlePrint}
-                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs"
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
                 title="Print Clean A4 Certificate"
               >
                 <Printer className="w-3.5 h-3.5" />
@@ -214,7 +249,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
               <button
                 type="button"
                 onClick={onClose}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-xs font-semibold hidden sm:flex items-center gap-1 transition-colors"
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-xs font-semibold hidden sm:flex items-center gap-1 transition-colors cursor-pointer"
                 title="Close"
               >
                 <span>Close</span>
@@ -227,33 +262,33 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
         {/* PREVIEW CONTAINER & A4 PRINT ISOLATED SHEET */}
         {/* ========================================================================= */}
         <div className="overflow-x-auto overflow-y-auto max-h-[82vh] p-2 sm:p-5 bg-slate-100 print:bg-white print:p-0 print:overflow-visible print:max-h-none">
-          <div className="certificate-sheet-container min-w-[620px] print:min-w-0 max-w-[800px] mx-auto p-6 sm:p-10 font-serif text-slate-900 bg-white border-4 sm:border-8 border-double border-slate-900 shadow-md print:shadow-none print:m-0 print:border-4 print:border-slate-900">
+          <div className="certificate-sheet-container min-w-[620px] print:min-w-0 max-w-[800px] mx-auto p-5 sm:p-8 font-serif text-slate-900 bg-white border-4 sm:border-8 border-double border-slate-900 shadow-md print:shadow-none print:m-0 print:border-4 print:border-slate-900">
             
             {/* School Institutional Header */}
-            <div className="text-center border-b-2 border-slate-900 pb-4 mb-5">
-              <div className="flex justify-center mb-2">
-                {getSchoolLogoSrc(activeSettings.schoolLogo) ? (
+            <div className="text-center border-b-2 border-slate-900 pb-3 mb-4">
+              <div className="flex justify-center mb-1.5">
+                {logoSrc ? (
                   <img
-                    src={getSchoolLogoSrc(activeSettings.schoolLogo)}
+                    src={logoSrc}
                     alt={activeSettings.schoolName}
-                    className="h-16 w-16 object-contain border border-slate-200 rounded-lg p-0.5"
+                    className="h-14 w-14 sm:h-16 sm:w-16 object-contain border border-slate-200 rounded-lg p-0.5"
                     referrerPolicy="no-referrer"
                     onError={handleLogoError}
                   />
                 ) : (
-                  <div className="h-16 w-16 rounded-lg bg-blue-900 text-amber-300 flex items-center justify-center border border-slate-200 p-0.5">
+                  <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-lg bg-blue-900 text-amber-300 flex items-center justify-center border border-slate-200 p-0.5">
                     <GraduationCap className="w-8 h-8 text-amber-400" />
                   </div>
                 )}
               </div>
-              <h2 className="text-xl sm:text-2xl font-bold uppercase tracking-wider text-slate-950 font-serif">
+              <h2 className="text-lg sm:text-xl font-bold uppercase tracking-wider text-slate-950 font-serif">
                 {activeSettings.schoolName}
               </h2>
-              <p className="text-xs font-sans text-slate-700 mt-1">{activeSettings.schoolAddress}</p>
-              <p className="text-[11px] font-sans text-slate-600 font-medium">
+              <p className="text-xs font-sans text-slate-700 mt-0.5">{activeSettings.schoolAddress}</p>
+              <p className="text-[10.5px] font-sans text-slate-600 font-medium">
                 Affiliated to {affiliatedBoard} • Affiliation No: {affiliationCode} • School Code: {schoolCode}
               </p>
-              <div className="mt-3.5 inline-block border-2 border-slate-950 px-5 py-1 text-xs sm:text-sm font-bold uppercase tracking-widest bg-slate-50 font-sans shadow-2xs">
+              <div className="mt-2.5 inline-block border-2 border-slate-950 px-4 py-0.5 text-xs sm:text-sm font-bold uppercase tracking-widest bg-slate-50 font-sans shadow-2xs">
                 {currentCertType === 'TC'
                   ? 'TRANSFER CERTIFICATE / SCHOOL LEAVING CERTIFICATE'
                   : currentCertType === 'CHARACTER'
@@ -263,7 +298,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
             </div>
 
             {/* Certificate Meta & Student Photo */}
-            <div className="flex items-center justify-between text-xs font-sans mb-5 text-slate-700">
+            <div className="flex items-center justify-between text-xs font-sans mb-4 text-slate-700">
               <div>
                 <p>
                   Cert Ref No:{' '}
@@ -271,13 +306,13 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
                     {currentCertType}/2026/{currentStudent.admissionNumber}
                   </strong>
                 </p>
-                <p className="mt-1">
+                <p className="mt-0.5">
                   Date of Issue: <strong className="text-slate-950">{new Date().toLocaleDateString('en-GB')}</strong>
                 </p>
               </div>
-              {currentStudent.photo && fileUploadService.getFileUrl(currentStudent.photo) ? (
+              {photoSrc ? (
                 <img
-                  src={fileUploadService.getFileUrl(currentStudent.photo)}
+                  src={photoSrc}
                   alt={currentStudent.name}
                   className="w-16 h-20 object-cover border border-slate-400 rounded shadow-2xs"
                   referrerPolicy="no-referrer"
@@ -292,7 +327,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
 
             {/* Certificate Body (Dynamic Student Data) */}
             {currentCertType === 'TC' ? (
-              <div className="space-y-2.5 text-xs leading-relaxed font-sans">
+              <div className="space-y-1.5 sm:space-y-2 text-xs font-sans print:space-y-1 print:text-[11px]">
                 <p>
                   1. Name of the Pupil:{' '}
                   <strong className="uppercase border-b border-slate-400 pb-0.5 px-2 text-slate-950 font-bold">
@@ -357,8 +392,8 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
                 </p>
               </div>
             ) : currentCertType === 'CHARACTER' ? (
-              <div className="text-sm leading-loose font-serif py-4 px-2 sm:px-4">
-                <p className="indent-8 text-justify">
+              <div className="text-xs sm:text-sm leading-relaxed sm:leading-loose font-serif py-2 px-1 sm:px-3">
+                <p className="indent-6 sm:indent-8 text-justify">
                   This is to certify that Master / Kumari{' '}
                   <strong className="uppercase text-slate-950 font-sans border-b border-slate-500 px-2 font-bold">
                     {currentStudent.name}
@@ -385,20 +420,20 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
                   </strong>{' '}
                   during the Academic Session <strong>{session}</strong>.
                 </p>
-                <p className="indent-8 mt-4 text-justify">
+                <p className="indent-6 sm:indent-8 mt-3 text-justify">
                   According to institutional admission records, his/her official date of birth is{' '}
                   <strong className="text-slate-950 font-sans font-bold">{currentStudent.dob || '—'}</strong>.
                   To the best of our knowledge and official institutional records, he/she bears an{' '}
                   <strong className="font-bold text-slate-950 underline">EXEMPLARY MORAL CHARACTER</strong> and pleasant conduct.
                   He/She has demonstrated active discipline, courteous demeanor, and cheerful participation in scholastic and co-curricular programs.
                 </p>
-                <p className="indent-8 mt-4 text-justify">
+                <p className="indent-6 sm:indent-8 mt-3 text-justify">
                   We wish him/her immense success, bright health, and outstanding prospects in all future academic pursuits.
                 </p>
               </div>
             ) : (
-              <div className="text-sm leading-loose font-serif py-4 px-2 sm:px-4">
-                <p className="indent-8 text-justify">
+              <div className="text-xs sm:text-sm leading-relaxed sm:leading-loose font-serif py-2 px-1 sm:px-3">
+                <p className="indent-6 sm:indent-8 text-justify">
                   This is to certify that Master / Kumari{' '}
                   <strong className="uppercase text-slate-950 font-sans border-b border-slate-500 px-2 font-bold">
                     {currentStudent.name}
@@ -425,40 +460,40 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
                   </strong>{' '}
                   during the Academic Session <strong>{session}</strong>.
                 </p>
-                <p className="indent-8 mt-4 text-justify">
+                <p className="indent-6 sm:indent-8 mt-3 text-justify">
                   According to the school admission register, his/her official date of birth is{' '}
                   <strong className="text-slate-950 font-sans font-bold">{currentStudent.dob || '—'}</strong>.
                   His/Her registered permanent address is <strong className="font-sans text-slate-800">{studentAddress}</strong>.
                   He/She bears a good moral character.
                 </p>
-                <p className="indent-8 mt-4 text-justify">
+                <p className="indent-6 sm:indent-8 mt-3 text-justify">
                   This certificate is issued upon the request of the parent / guardian for official documentation, banking, passport, and educational verification purposes.
                 </p>
               </div>
             )}
 
             {/* Institutional Signatures */}
-            <div className="grid grid-cols-3 gap-4 sm:gap-6 text-center text-xs font-sans pt-10 sm:pt-14 mt-6 sm:mt-8 border-t border-slate-300">
+            <div className="grid grid-cols-3 gap-3 sm:gap-6 text-center text-xs font-sans pt-6 sm:pt-8 mt-4 sm:mt-6 border-t border-slate-300">
               <div>
-                <div className="h-8 border-b border-dashed border-slate-400 mx-4 sm:mx-6"></div>
-                <span className="font-semibold block mt-1 text-slate-700">Prepared By (Admin)</span>
+                <div className="h-7 border-b border-dashed border-slate-400 mx-3 sm:mx-6"></div>
+                <span className="font-semibold block mt-1 text-slate-700 text-[11px]">Prepared By (Admin)</span>
               </div>
               <div>
-                <div className="h-8 border-b border-dashed border-slate-400 mx-4 sm:mx-6"></div>
-                <span className="font-semibold block mt-1 text-slate-700">Checked by Academic Registrar</span>
+                <div className="h-7 border-b border-dashed border-slate-400 mx-3 sm:mx-6"></div>
+                <span className="font-semibold block mt-1 text-slate-700 text-[11px]">Checked by Academic Registrar</span>
               </div>
               <div>
-                <div className="h-8 border-b border-dashed border-slate-400 mx-4 sm:mx-6 flex items-center justify-center">
-                  {activeSettings.principalSignature ? (
+                <div className="h-7 border-b border-dashed border-slate-400 mx-3 sm:mx-6 flex items-center justify-center">
+                  {sigSrc ? (
                     <img
-                      src={fileUploadService.getFileUrl(activeSettings.principalSignature)}
+                      src={sigSrc}
                       alt="Principal Signature"
-                      className="max-h-8 max-w-[120px] object-contain"
+                      className="max-h-7 max-w-[110px] object-contain"
                     />
                   ) : null}
                 </div>
-                <span className="font-bold block mt-1 text-slate-950">{activeSettings.principalName || 'Principal'}</span>
-                <span className="text-[10px] text-slate-500 block">Principal / Head of Institution</span>
+                <span className="font-bold block mt-1 text-slate-950 text-[11px]">{activeSettings.principalName || 'Principal'}</span>
+                <span className="text-[9.5px] text-slate-500 block">Principal / Head of Institution</span>
               </div>
             </div>
 
@@ -468,4 +503,6 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

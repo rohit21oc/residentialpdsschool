@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, Printer, X, GraduationCap, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { SchoolSettings, Student, Subject, Exam, ExamMark } from '../../types';
 import { api } from '../../services/api';
@@ -6,6 +7,7 @@ import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { calculateEvaluation, getPromotionalStatus } from '../../utils/grading';
 import { exportReportCardToPdf, exportBulkReportCardsToPdf } from '../../utils/reportCardPdfExporter';
+import { getDocumentImageBase64Async, preloadDocumentAssets } from '../../utils/documentImageHelper';
 
 interface PrintableReportCardModalProps {
   student?: Student | null;
@@ -32,6 +34,9 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
   const [freshStudentsMap, setFreshStudentsMap] = useState<Map<string, Student>>(new Map());
   const [isLoadingFresh, setIsLoadingFresh] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [photosMap, setPhotosMap] = useState<Map<string, string>>(new Map());
+  const [logoBase64, setLogoBase64] = useState<string | null>(null);
+  const [sigBase64, setSigBase64] = useState<string | null>(null);
 
   // Deduplicated list of applicable students
   const studentList = useMemo(() => {
@@ -106,6 +111,26 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
       isMounted = false;
     };
   }, [isOpen, initialStudent?.id, students]);
+
+  // Preload base64 images for student photos, crest, and principal signature
+  useEffect(() => {
+    let isMounted = true;
+    if (isOpen && studentList.length > 0) {
+      preloadDocumentAssets(studentList, activeSettings)
+        .then((assets) => {
+          if (!isMounted) return;
+          setLogoBase64(assets.logoBase64);
+          setSigBase64(assets.sigBase64);
+          setPhotosMap(assets.photosMap);
+        })
+        .catch((err) => {
+          console.warn('[ReportCardModal] Asset preload warning:', err);
+        });
+    }
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, studentList, activeSettings]);
 
   // Sync index when student changes
   useEffect(() => {
@@ -238,35 +263,41 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
       };
     });
 
-    const recordedRows = subjectsRows.filter((r) => r.isRecorded);
-    const totalMax = recordedRows.reduce((acc, r) => acc + r.maxMarks, 0);
-    const totalObtained = recordedRows.reduce((acc, r) => acc + (r.isAbsent ? 0 : r.marksObtained || 0), 0);
+    let totalMax = 0;
+    let totalObtained = 0;
+    subjectsRows.forEach((r) => {
+      if (r.isRecorded) {
+        totalMax += r.maxMarks;
+        totalObtained += r.isAbsent ? 0 : r.marksObtained || 0;
+      }
+    });
+
     const overallEval =
       totalMax > 0
         ? calculateEvaluation(totalObtained, totalMax)
-        : { grade: 'N/A', gradePoint: 0, status: 'N/A' as const, percentage: 0, remark: 'No marks recorded' };
+        : { grade: 'N/A', gradePoint: 0, status: 'N/A' as const, percentage: 0, remark: 'Pending' };
+
     const promoStatus =
       totalMax > 0
         ? getPromotionalStatus(totalObtained, totalMax)
         : { statusText: 'PENDING EVALUATION', badgeText: 'PENDING', remark: 'Evaluation pending' };
 
+    const percentage = overallEval.percentage.toFixed(1);
     const attendance = api.getStudentAttendanceSummary(st.id);
 
     return {
-      classSubs,
       subjectsRows,
-      hasMarks: recordedRows.length > 0,
       totalMax,
       totalObtained,
       overallEval,
       promoStatus,
-      percentage: overallEval.percentage.toFixed(1),
+      percentage,
       attendance,
     };
   };
 
-  // High-Resolution PDF Download Action
-  const handleDownload = async () => {
+  // PDF Export Action
+  const handleDownloadPdf = async () => {
     setIsExportingPdf(true);
     try {
       if (viewMode === 'ALL' && studentList.length > 1) {
@@ -277,8 +308,12 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
           marksList: allExamMarks,
           getStudentSubjects: getStudentClassSubjects,
           getStudentAttendance: (id) => api.getStudentAttendanceSummary(id),
+          photosMap,
+          logoBase64,
+          sigBase64,
         });
       } else {
+        const studentPhoto = photosMap.get(currentStudent.id) || photosMap.get(currentStudent.admissionNumber) || null;
         await exportReportCardToPdf({
           settings: activeSettings,
           exam: currentExam,
@@ -286,6 +321,9 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
           subjects: getStudentClassSubjects(currentStudent),
           marksList: allExamMarks,
           attendancePercentage: api.getStudentAttendanceSummary(currentStudent.id)?.percentage || 100,
+          photoBase64: studentPhoto,
+          logoBase64,
+          sigBase64,
         });
       }
     } finally {
@@ -302,57 +340,70 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
     const mother = st.motherName || 'Verified Mother';
     const regNo = st.registrationNumber || `PDS${st.admissionNumber}`;
 
+    const photoSrc =
+      photosMap.get(st.id) ||
+      photosMap.get(st.admissionNumber) ||
+      (st.photo ? fileUploadService.getFileUrl(st.photo) : '');
+
+    const logoSrc = logoBase64 || getSchoolLogoSrc(activeSettings.schoolLogo);
+    const sigSrc =
+      sigBase64 ||
+      (activeSettings.principalSignature
+        ? fileUploadService.getFileUrl(activeSettings.principalSignature)
+        : '');
+
     return (
       <div
         key={st.id}
-        className="report-card-page bg-white p-4 sm:p-8 font-serif text-slate-900 border border-slate-300 rounded-xl shadow-xs mb-6 print:mb-0 print:border-slate-900 print:shadow-none print:p-6 print:break-after-page print:rounded-none"
+        className="report-card-page bg-white p-4 sm:p-6 font-serif text-slate-900 border border-slate-300 rounded-xl shadow-xs mb-6 print:mb-0 print:border-slate-900 print:shadow-none print:p-4 print:break-inside-avoid print:page-break-inside-avoid print:break-after-page print:rounded-none"
+        style={{ boxSizing: 'border-box' }}
       >
         {/* School Header */}
-        <div className="text-center border-b-2 border-slate-900 pb-4 mb-4">
-          <div className="flex items-center justify-center gap-4 mb-2">
-            {getSchoolLogoSrc(activeSettings.schoolLogo) ? (
+        <div className="text-center border-b-2 border-slate-900 pb-3 mb-3">
+          <div className="flex items-center justify-center gap-3 mb-1.5">
+            {logoSrc ? (
               <img
-                src={getSchoolLogoSrc(activeSettings.schoolLogo)}
+                src={logoSrc}
                 alt={activeSettings.schoolName}
-                className="w-16 h-16 sm:w-20 sm:h-20 object-contain rounded-lg border border-slate-200"
+                className="w-14 h-14 sm:w-16 sm:h-16 object-contain rounded-lg border border-slate-200"
                 referrerPolicy="no-referrer"
                 onError={handleLogoError}
               />
             ) : (
-              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg bg-blue-900 text-amber-300 flex items-center justify-center border border-slate-300 shrink-0">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-lg bg-blue-900 text-amber-300 flex items-center justify-center border border-slate-300 shrink-0">
                 <GraduationCap className="w-8 h-8 text-amber-400" />
               </div>
             )}
             <div>
-              <h2 className="text-lg sm:text-xl font-bold uppercase tracking-wide text-slate-950 font-serif">
+              <h2 className="text-base sm:text-lg font-bold uppercase tracking-wide text-slate-950 font-serif">
                 {activeSettings.schoolName}
               </h2>
               <p className="text-xs font-sans text-slate-600">{activeSettings.schoolAddress}</p>
-              <p className="text-[11px] font-sans font-semibold text-slate-700">
+              <p className="text-[10px] font-sans font-semibold text-slate-700">
                 Affiliated to {activeSettings.affiliatedBoard || 'CBSE'} • Affiliation Code: {activeSettings.affiliationCode || activeSettings.affiliationNumber || '10030206405'} • School Code: {activeSettings.schoolCode || 'PDS-7821'}
               </p>
             </div>
           </div>
-          <div className="inline-block border border-slate-900 px-4 py-1 mt-1 text-xs font-bold uppercase tracking-widest bg-slate-50 font-sans">
+          <div className="inline-block border border-slate-900 px-3.5 py-0.5 mt-0.5 text-xs font-bold uppercase tracking-widest bg-slate-50 font-sans">
             Official Examination Marksheet • Academic Session {session}
           </div>
         </div>
 
         {/* Student Demographic Matrix */}
-        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 border border-slate-300 p-3 sm:p-4 mb-5 bg-slate-50/60 rounded-lg">
-          {st.photo && fileUploadService.getFileUrl(st.photo) ? (
+        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-3.5 border border-slate-300 p-2.5 sm:p-3 mb-3.5 bg-slate-50/60 rounded-lg">
+          {photoSrc ? (
             <img
-              src={fileUploadService.getFileUrl(st.photo)}
+              src={photoSrc}
               alt={st.name}
-              className="w-18 h-22 sm:w-20 sm:h-24 rounded-md object-cover border border-slate-300 shadow-2xs shrink-0 bg-white"
+              className="w-16 h-20 sm:w-18 sm:h-22 rounded-md object-cover border border-slate-300 shadow-2xs shrink-0 bg-white"
               referrerPolicy="no-referrer"
             />
           ) : (
-            <div className="w-18 h-22 sm:w-20 sm:h-24 rounded-md bg-slate-200 text-slate-700 font-bold text-xl flex items-center justify-center border border-slate-300 shrink-0">
+            <div className="w-16 h-20 sm:w-18 sm:h-22 rounded-md bg-slate-200 text-slate-700 font-bold text-lg flex items-center justify-center border border-slate-300 shrink-0">
               {st.name.charAt(0)}
             </div>
           )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-1.5 gap-x-6 text-xs font-sans flex-1 w-full">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-1 gap-x-5 text-xs font-sans flex-1 w-full">
             <div>
               <span className="text-slate-500">Student Name:</span>{' '}
               <strong className="text-slate-950 uppercase font-bold">{st.name}</strong>
@@ -397,24 +448,24 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
         </div>
 
         {/* Scholastic Marks Table */}
-        <h4 className="text-xs font-bold font-sans uppercase tracking-wider mb-2 text-slate-800">
+        <h4 className="text-xs font-bold font-sans uppercase tracking-wider mb-1.5 text-slate-800">
           Scholastic Performance ({examTitle})
         </h4>
-        <div className="overflow-x-auto mb-5">
+        <div className="overflow-x-auto mb-3.5">
           <table className="w-full text-left border-collapse border border-slate-900 text-xs font-sans">
             <thead>
               <tr className="bg-slate-100 border-b border-slate-900 text-slate-900">
-                <th className="border border-slate-900 p-2">Subject</th>
-                <th className="border border-slate-900 p-2 text-center w-24">Max Marks</th>
-                <th className="border border-slate-900 p-2 text-center w-28">Marks Obtained</th>
-                <th className="border border-slate-900 p-2 text-center w-20">Grade</th>
-                <th className="border border-slate-900 p-2 text-center w-28">Performance</th>
+                <th className="border border-slate-900 py-1.5 px-2">Subject</th>
+                <th className="border border-slate-900 py-1.5 px-2 text-center w-20">Max Marks</th>
+                <th className="border border-slate-900 py-1.5 px-2 text-center w-24">Marks Obtained</th>
+                <th className="border border-slate-900 py-1.5 px-2 text-center w-16">Grade</th>
+                <th className="border border-slate-900 py-1.5 px-2 text-center w-24">Performance</th>
               </tr>
             </thead>
             <tbody>
               {data.subjectsRows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="border border-slate-900 p-6 text-center text-slate-500 italic">
+                  <td colSpan={5} className="border border-slate-900 p-4 text-center text-slate-500 italic">
                     No subjects assigned
                   </td>
                 </tr>
@@ -423,13 +474,13 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
                   const isPass = row.status === 'PASS';
                   return (
                     <tr key={row.subject.id} className="border-b border-slate-300">
-                      <td className="border border-slate-900 p-2 font-semibold text-slate-900">
+                      <td className="border border-slate-900 py-1 px-2 font-semibold text-slate-900">
                         {row.subject.name}
                       </td>
-                      <td className="border border-slate-900 p-2 text-center text-slate-700">
+                      <td className="border border-slate-900 py-1 px-2 text-center text-slate-700">
                         {row.maxMarks}
                       </td>
-                      <td className="border border-slate-900 p-2 text-center font-bold text-slate-900">
+                      <td className="border border-slate-900 py-1 px-2 text-center font-bold text-slate-900">
                         {row.isRecorded ? (
                           row.isAbsent ? (
                             <span className="text-red-600 font-bold">AB</span>
@@ -440,10 +491,10 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className={`border border-slate-900 p-2 text-center font-bold ${isPass ? 'text-blue-900' : 'text-red-700'}`}>
+                      <td className={`border border-slate-900 py-1 px-2 text-center font-bold ${isPass ? 'text-blue-900' : 'text-red-700'}`}>
                         {row.grade}
                       </td>
-                      <td className="border border-slate-900 p-2 text-center text-slate-700">
+                      <td className="border border-slate-900 py-1 px-2 text-center text-slate-700">
                         {row.remark}
                       </td>
                     </tr>
@@ -451,13 +502,13 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
                 })
               )}
               <tr className="bg-slate-100 font-bold border-t-2 border-slate-900">
-                <td className="border border-slate-900 p-2 uppercase">Grand Total / Overall</td>
-                <td className="border border-slate-900 p-2 text-center">{data.totalMax}</td>
-                <td className="border border-slate-900 p-2 text-center text-slate-900">{data.totalObtained}</td>
-                <td className={`border border-slate-900 p-2 text-center font-bold ${data.overallEval.status === 'PASS' ? 'text-emerald-800' : 'text-red-700'}`}>
+                <td className="border border-slate-900 py-1.5 px-2 uppercase">Grand Total / Overall</td>
+                <td className="border border-slate-900 py-1.5 px-2 text-center">{data.totalMax}</td>
+                <td className="border border-slate-900 py-1.5 px-2 text-center text-slate-900">{data.totalObtained}</td>
+                <td className={`border border-slate-900 py-1.5 px-2 text-center font-bold ${data.overallEval.status === 'PASS' ? 'text-emerald-800' : 'text-red-700'}`}>
                   {data.overallEval.grade}
                 </td>
-                <td className={`border border-slate-900 p-2 text-center font-bold ${data.overallEval.status === 'PASS' ? 'text-emerald-800' : 'text-red-700'}`}>
+                <td className={`border border-slate-900 py-1.5 px-2 text-center font-bold ${data.overallEval.status === 'PASS' ? 'text-emerald-800' : 'text-red-700'}`}>
                   {data.percentage}% ({data.overallEval.status})
                 </td>
               </tr>
@@ -466,52 +517,52 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
         </div>
 
         {/* Remarks Section */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-sans mb-6">
-          <div className="border border-slate-300 p-2.5 rounded bg-slate-50/40">
-            <span className="font-bold text-slate-700 block mb-1">Class Teacher&apos;s Remarks:</span>
-            <p className="italic text-slate-800 text-[11px]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-sans mb-3.5">
+          <div className="border border-slate-300 p-2 rounded bg-slate-50/40">
+            <span className="font-bold text-slate-700 block mb-0.5 text-[11px]">Class Teacher&apos;s Remarks:</span>
+            <p className="italic text-slate-800 text-[10.5px]">
               {data.overallEval.status === 'PASS'
                 ? '"Displays commendable academic diligence, active class participation, and disciplined conduct."'
                 : '"Essential repeat required. Needs focused remedial guidance and academic re-assessment."'}
             </p>
           </div>
-          <div className="border border-slate-300 p-2.5 rounded bg-slate-50/40">
-            <span className="font-bold text-slate-700 block mb-1">Promotional Status & Remarks:</span>
-            <p className="italic text-slate-800 text-[11px]">
+          <div className="border border-slate-300 p-2 rounded bg-slate-50/40">
+            <span className="font-bold text-slate-700 block mb-0.5 text-[11px]">Promotional Status & Remarks:</span>
+            <p className="italic text-slate-800 text-[10.5px]">
               {data.promoStatus.remark} ({data.promoStatus.badgeText})
             </p>
           </div>
         </div>
 
         {/* Signatures */}
-        <div className="grid grid-cols-3 gap-4 text-center text-xs font-sans pt-4 border-t border-slate-400">
+        <div className="grid grid-cols-3 gap-3 text-center text-xs font-sans pt-3 border-t border-slate-400">
           <div>
-            <div className="h-9 border-b border-dashed border-slate-500 mx-4 sm:mx-8"></div>
-            <span className="font-semibold block mt-1.5 text-slate-700">Class Teacher</span>
+            <div className="h-7 border-b border-dashed border-slate-500 mx-3 sm:mx-6"></div>
+            <span className="font-semibold block mt-1 text-slate-700 text-[11px]">Class Teacher</span>
           </div>
           <div>
-            <div className="h-9 border-b border-dashed border-slate-500 mx-4 sm:mx-8"></div>
-            <span className="font-semibold block mt-1.5 text-slate-700">Parent / Guardian</span>
+            <div className="h-7 border-b border-dashed border-slate-500 mx-3 sm:mx-6"></div>
+            <span className="font-semibold block mt-1 text-slate-700 text-[11px]">Parent / Guardian</span>
           </div>
           <div>
-            <div className="h-9 border-b border-dashed border-slate-500 mx-4 sm:mx-8 flex items-center justify-center">
-              {activeSettings.principalSignature ? (
+            <div className="h-7 border-b border-dashed border-slate-500 mx-3 sm:mx-6 flex items-center justify-center">
+              {sigSrc ? (
                 <img
-                  src={fileUploadService.getFileUrl(activeSettings.principalSignature)}
+                  src={sigSrc}
                   alt="Principal Signature"
-                  className="max-h-8 max-w-[120px] object-contain"
+                  className="max-h-7 max-w-[110px] object-contain"
                 />
               ) : null}
             </div>
-            <span className="font-bold block mt-1.5 text-slate-900">{activeSettings.principalName || 'Principal'}</span>
-            <span className="text-[10px] text-slate-500 block">Principal / Head of School</span>
+            <span className="font-bold block mt-1 text-slate-900 text-[11px]">{activeSettings.principalName || 'Principal'}</span>
+            <span className="text-[9.5px] text-slate-500 block">Principal / Head of School</span>
           </div>
         </div>
       </div>
     );
   };
 
-  return (
+  const modalContent = (
     <div className="report-card-modal-root fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto print:p-0 print:bg-white print:static">
       <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-4xl my-2 sm:my-4 overflow-hidden flex flex-col print:border-none print:shadow-none print:max-w-none print:w-full print:m-0">
         
@@ -519,106 +570,105 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
         {/* RESPONSIVE HEADER TOOLBAR */}
         {/* ========================================================================= */}
         <div className="bg-slate-950 text-white shrink-0 sticky top-0 z-30 print:hidden border-b border-slate-800">
-          {/* Top Row: Title, Mode Tabs, Student Navigation & Close */}
-          <div className="px-3.5 sm:px-6 py-2.5 flex items-center justify-between border-b border-slate-800/80 gap-2">
+          <div className="px-3.5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <h3 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-white truncate">
-                {studentList.length > 1 ? `Marksheets (${studentList.length})` : 'Examination Marksheet'}
-              </h3>
-              {isLoadingFresh && (
-                <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 font-normal">
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                  Syncing MongoDB...
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              {/* Student Pagination in Single View */}
-              {viewMode === 'SINGLE' && studentList.length > 1 && (
-                <div className="flex items-center gap-1 bg-slate-900 rounded-lg p-0.5 border border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
-                    disabled={currentIndex === 0}
-                    className="p-1 rounded text-slate-300 hover:text-white disabled:opacity-30 cursor-pointer"
-                    title="Previous Student"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <span className="text-[11px] font-mono px-1 text-slate-300 font-bold">
-                    {currentIndex + 1} / {studentList.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentIndex((prev) => Math.min(studentList.length - 1, prev + 1))}
-                    disabled={currentIndex === studentList.length - 1}
-                    className="p-1 rounded text-slate-300 hover:text-white disabled:opacity-30 cursor-pointer"
-                    title="Next Student"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+              <GraduationCap className="w-5 h-5 text-blue-400 shrink-0" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+                    {currentExam?.name || currentExam?.title || 'Academic Report Card'}
+                  </h3>
+                  {isLoadingFresh && (
+                    <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 font-normal">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Syncing...
+                    </span>
+                  )}
                 </div>
+                <p className="text-[11px] text-slate-300 truncate">
+                  {viewMode === 'ALL'
+                    ? `Consolidated Class Marksheets (${studentList.length} Students)`
+                    : `${currentStudent.name} • Adm: ${currentStudent.admissionNumber} • Class ${currentStudent.className}-${currentStudent.section}`}
+                </p>
+              </div>
+            </div>
+
+            {/* Actions: View Toggle, Navigation, Download | Print | Close */}
+            <div className="flex items-center gap-2 shrink-0">
+              {studentList.length > 1 && (
+                <>
+                  <div className="flex items-center rounded-lg bg-slate-800 p-0.5 border border-slate-700 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('SINGLE')}
+                      className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                        viewMode === 'SINGLE' ? 'bg-blue-600 text-white font-bold' : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Single View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('ALL')}
+                      className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                        viewMode === 'ALL' ? 'bg-blue-600 text-white font-bold' : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      All ({studentList.length})
+                    </button>
+                  </div>
+
+                  {viewMode === 'SINGLE' && (
+                    <div className="flex items-center gap-1 bg-slate-800 rounded-lg p-0.5 border border-slate-700 text-xs">
+                      <button
+                        type="button"
+                        disabled={currentIndex === 0}
+                        onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
+                        className="p-1 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                        title="Previous Student"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="px-2 font-mono text-[11px] text-slate-300">
+                        {currentIndex + 1} / {studentList.length}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={currentIndex === studentList.length - 1}
+                        onClick={() => setCurrentIndex((prev) => Math.min(studentList.length - 1, prev + 1))}
+                        className="p-1 rounded hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+                        title="Next Student"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
 
-              {/* Close Button */}
+              {/* Download PDF Button */}
               <button
                 type="button"
-                onClick={onClose}
-                className="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition-colors"
-                title="Close"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
-
-          {/* Bottom Row: View Mode Switcher + Action Buttons */}
-          <div className="px-3.5 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 bg-slate-900/90">
-            {studentList.length > 1 ? (
-              <div className="flex items-center bg-slate-800 rounded-lg p-0.5 border border-slate-700 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('SINGLE')}
-                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
-                    viewMode === 'SINGLE' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  Preview Single
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('ALL')}
-                  className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
-                    viewMode === 'ALL' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  All Cards ({studentList.length})
-                </button>
-              </div>
-            ) : (
-              <div className="text-xs text-slate-300 truncate">
-                {currentStudent.name} • Adm: <span className="font-mono font-bold text-amber-300">{currentStudent.admissionNumber}</span>
-              </div>
-            )}
-
-            {/* Actions: Download | Print | Close */}
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleDownload}
+                onClick={handleDownloadPdf}
                 disabled={isExportingPdf}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs disabled:opacity-50"
-                title="Download High-Resolution PDF"
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-slate-100 font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+                title="Download High-Resolution A4 Marksheet PDF"
               >
                 {isExportingPdf ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-400" />
                 ) : (
                   <Download className="w-3.5 h-3.5 text-blue-400" />
                 )}
-                <span>{isExportingPdf ? 'Exporting...' : 'Download'}</span>
+                <span>
+                  {isExportingPdf
+                    ? 'Exporting...'
+                    : viewMode === 'ALL'
+                    ? `Download All (${studentList.length})`
+                    : 'Download PDF'}
+                </span>
               </button>
 
+              {/* Print Button */}
               <button
                 type="button"
                 onClick={handlePrint}
@@ -626,33 +676,33 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
                 title="Print Clean A4 Report Card"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Print</span>
+                <span>{viewMode === 'ALL' ? `Print All (${studentList.length})` : 'Print'}</span>
               </button>
 
+              {/* Close Button */}
               <button
                 type="button"
                 onClick={onClose}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-xs font-semibold hidden sm:flex items-center gap-1 transition-colors"
+                className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 cursor-pointer transition-colors"
                 title="Close"
               >
-                <span>Close</span>
+                <X className="w-5 h-5" />
               </button>
             </div>
           </div>
         </div>
 
-        {/* Printable View Container */}
-        <div className="overflow-y-auto max-h-[82vh] p-3 sm:p-6 bg-slate-100 print:bg-white print:p-0 print:overflow-visible print:max-h-none">
+        {/* Modal Printable Sheet Container */}
+        <div className="p-3 sm:p-6 overflow-y-auto max-h-[85vh] bg-slate-100 print:bg-white print:max-h-none print:overflow-visible print:p-0">
           {viewMode === 'ALL' ? (
-            <div className="space-y-6 print:space-y-0">
-              {studentList.map((st) => renderSingleReportCard(st))}
-            </div>
+            studentList.map((st) => renderSingleReportCard(st))
           ) : (
-            <div>{renderSingleReportCard(currentStudent)}</div>
+            renderSingleReportCard(currentStudent)
           )}
         </div>
-
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

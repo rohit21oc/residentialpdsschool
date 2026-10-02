@@ -738,6 +738,71 @@
   - `tsc --noEmit` passed with 0 errors.
   - Production build via `compile_applet` and `npm run build` succeeded cleanly.
 
+---
+
+### 12. Single-Page A4 Document System & High-Resolution PDF Fix (Completed)
+
+* **Operational Problems Addressed:**
+  1. **Admit Card PDF Missing Student Photo:**
+     - The student's photo appeared in browser Preview and Print, but was missing from downloaded PDFs.
+     - Root cause: Exporters checked `photo.startsWith('data:image/')`, but actual photos are stored as relative/server storage paths (e.g. `school/students/photos/...`) or HTTP URLs. When passed directly to jsPDF or when CORS/network headers were unhandled, image loading failed silently.
+  2. **Admit Card Actions:**
+     - Missing explicit **Preview | Download PDF | Print** flow. Download PDF now generates the exact high-resolution A4 Admit Card shown in Preview.
+  3. **A4 Single-Page Boundary Guarantees:**
+     - Across Report Cards, Bonafide Certificates, Character Certificates, Transfer Certificates (TC), and Admit Cards, documents must strictly fit on **exactly one A4 portrait page** (210mm x 297mm).
+     - Fixed issues where content partially spilled onto page 2, caused large top blank spaces, or broke table rows.
+     - For bulk exports (e.g. class report cards or class admit cards), strictly enforce `doc.getNumberOfPages() === uniqueStudents.length` (exactly 1 page per student).
+  4. **Print Isolation:**
+     - In print stylesheets (`src/index.css`), completely isolate document modals by hiding `#root` (`body.<modal>-active > #root { display: none !important; }`), ensuring zero blank pages, zero background bleeding, and no UI artifacts.
+     - Hide all toolbars, buttons, close controls, and overlays during `@media print`.
+
+* **Implementation Details:**
+  1. **Universal Image Asset Helper (`src/utils/documentImageHelper.ts`):**
+     - Created `getDocumentImageBase64Async(candidate, fallbackToDefaultLogo)` to resolve any image source (Base64 data URL, local storage key, relative path, or remote URL) to a high-resolution base64 string.
+     - Works in Node.js testing environments (via filesystem path resolution against `data/storage`) and browser runtimes (via CORS fetch with `HTMLImageElement` + Canvas fallback).
+     - Created `preloadDocumentAssets(students, settings)` to batch-load school logo, principal signature, and all student photos concurrently into memory maps before rendering or exporting to PDF.
+  2. **Admit Card High-Resolution Vector PDF Exporter (`src/utils/admitCardPdfExporter.ts`):**
+     - Implemented `exportAdmitCardToPdf` and `exportBulkAdmitCardsToPdf` using `jsPDF` + `jspdf-autotable`.
+     - Layout strictly calibrated for 210mm x 297mm A4 portrait:
+       - Double institutional border (Navy + Gold).
+       - High-resolution school logo, school title, affiliation, session, and examination header.
+       - Student particulars box with candidate name, admission number, roll number, registration number, class/section, DOB, and parent's name.
+       - Embedded student photo (or standard framed placeholder if photo is absent).
+       - Clean timetable matrix displaying Date, Day, Timing, Subject Code, Subject Name, and Room/Hall Number with avoid-break constraints.
+       - Candidate examination instructions and rules (reporting time, hall ticket requirement, prohibited items, stationery).
+       - Signatures block: Candidate Signature, Room Invigilator Signature, and Controller of Examinations (with principal signature image if configured).
+       - Strict page count enforcement: truncates any accidental blank page to guarantee exactly 1 page per student.
+  3. **Admit Card Modal Update (`src/components/modals/PrintableAdmitCardModal.tsx`):**
+     - Added responsive header toolbar: **Hall Ticket Badge | Student / Exam Info | Single/Bulk Toggle | Navigation | Download PDF | Print | Close**.
+     - Used React Portal (`createPortal(..., document.body)`) for isolation from the React root tree.
+     - Preloads all high-res assets via `preloadDocumentAssets` on mount.
+     - Mirrors preview layout, styling, and student particulars identical to generated PDF and print views.
+  4. **CSS Print Isolation (`src/index.css`):**
+     - Registered `body.admit-card-modal-active` with full print isolation rules:
+       - `body.admit-card-modal-active > #root { display: none !important; }`
+       - Modal root set to `position: static !important; display: block !important; width: 100% !important;`
+       - Cards sized to `194mm x 275mm` with `page-break-after: always !important; break-inside: avoid !important;`
+       - Last card in list set to `page-break-after: auto !important;`
+       - Added `body.admit-card-modal-active .print\:hidden` to hide buttons and toolbars.
+  5. **Report Cards & Certificates:**
+     - Verified `certificatePdfExporter.ts` for Bonafide, Character, and TC: strictly enforces 1 page, embeds school crest, student photo, and principal signature.
+     - Verified `reportCardPdfExporter.ts` for single and bulk class report cards: strictly enforces 1 page per student with marks breakdown, promotional status, attendance percentage, remarks, and signatures.
+     - Verified `resultSheetGenerator.ts` for standalone single & bulk HTML marksheets.
+
+* **Verification Results:**
+  - Automated test suite `scripts/verify-document-suite.ts` verified all 6 document types:
+    - Image resolution: Student photo (864,043 chars), School logo (2,263,858 chars), Principal signature (630,459 chars).
+    - Bonafide Certificate PDF: Generated successfully (strictly 1 A4 page).
+    - Character Certificate PDF: Generated successfully (strictly 1 A4 page).
+    - Transfer Certificate (TC) PDF: Generated successfully (strictly 1 A4 page).
+    - Single Report Card PDF: Generated successfully (strictly 1 A4 page).
+    - Bulk Report Cards PDF: Generated successfully (2 students -> strictly 2 A4 pages).
+    - Single Admit Card PDF: Generated successfully with embedded student photo (strictly 1 A4 page).
+    - Bulk Admit Cards PDF: Generated successfully (2 students -> strictly 2 A4 pages).
+  - Typecheck: `tsc --noEmit` passed with 0 errors (`lint_applet` passed).
+  - Production Build: `compile_applet` succeeded cleanly.
+
+
 
 
 

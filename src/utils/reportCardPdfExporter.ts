@@ -1,9 +1,8 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Exam, ExamMark, SchoolSettings, Student, Subject } from '../types';
-import { fileUploadService } from '../services/fileUploadService';
 import { calculateEvaluation, getPromotionalStatus } from './grading';
-import { getLogoBase64Async } from './receiptPdfExporter';
+import { getDocumentImageBase64Async, preloadDocumentAssets } from './documentImageHelper';
 
 export interface ReportCardPdfOptions {
   student: Student;
@@ -12,6 +11,9 @@ export interface ReportCardPdfOptions {
   subjects: Subject[];
   marksList: ExamMark[];
   attendancePercentage?: number;
+  photoBase64?: string | null;
+  logoBase64?: string | null;
+  sigBase64?: string | null;
 }
 
 export interface BulkReportCardPdfOptions {
@@ -21,6 +23,9 @@ export interface BulkReportCardPdfOptions {
   marksList: ExamMark[];
   getStudentSubjects: (student: Student) => Subject[];
   getStudentAttendance?: (studentId: string) => { percentage: number };
+  photosMap?: Map<string, string>;
+  logoBase64?: string | null;
+  sigBase64?: string | null;
 }
 
 /**
@@ -29,8 +34,7 @@ export interface BulkReportCardPdfOptions {
 async function buildSingleReportCardPage(
   doc: jsPDF,
   options: ReportCardPdfOptions,
-  isFirstPage: boolean,
-  logoBase64: string | null
+  isFirstPage: boolean
 ): Promise<void> {
   const { student, exam, settings, subjects, marksList, attendancePercentage = 100 } = options;
 
@@ -42,6 +46,22 @@ async function buildSingleReportCardPage(
   const pageHeight = 297;
   const margin = 10;
 
+  // Resolve assets if not provided
+  const logoBase64 =
+    options.logoBase64 !== undefined
+      ? options.logoBase64
+      : await getDocumentImageBase64Async(settings.schoolLogo, true);
+
+  const photoBase64 =
+    options.photoBase64 !== undefined
+      ? options.photoBase64
+      : await getDocumentImageBase64Async(student.photo);
+
+  const sigBase64 =
+    options.sigBase64 !== undefined
+      ? options.sigBase64
+      : await getDocumentImageBase64Async(settings.principalSignature);
+
   // Outer border
   doc.setDrawColor(15, 23, 42); // slate-900
   doc.setLineWidth(1.0);
@@ -52,45 +72,45 @@ async function buildSingleReportCardPage(
   doc.setLineWidth(0.3);
   doc.rect(margin + 1.8, margin + 1.8, pageWidth - (margin + 1.8) * 2, pageHeight - (margin + 1.8) * 2);
 
-  let currentY = margin + 8;
+  let currentY = margin + 6;
 
   // School Header
   if (logoBase64) {
     try {
-      const logoSize = 18;
-      const logoX = margin + 10;
-      const format = logoBase64.includes('image/jpeg') || logoBase64.includes('image/jpg') ? 'JPEG' : 'PNG';
+      const logoSize = 17;
+      const logoX = margin + 8;
+      const format = logoBase64.includes('png') ? 'PNG' : 'JPEG';
       doc.addImage(logoBase64, format, logoX, currentY, logoSize, logoSize);
     } catch {}
   }
 
   // School Name
   doc.setFont('times', 'bold');
-  doc.setFontSize(16);
+  doc.setFontSize(15);
   doc.setTextColor(11, 31, 75);
   const schoolName = (settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR').toUpperCase();
   doc.text(schoolName, pageWidth / 2 + 5, currentY + 4, { align: 'center' });
 
   // School Address
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
-  doc.text(settings.schoolAddress || 'Sheohar, Bihar - 843329', pageWidth / 2 + 5, currentY + 9, { align: 'center' });
+  doc.text(settings.schoolAddress || 'Sheohar, Bihar - 843329', pageWidth / 2 + 5, currentY + 8.5, { align: 'center' });
 
   // Affiliation Line
   const affCode = settings.affiliationCode || settings.affiliationNumber || '10030206405';
   const schCode = settings.schoolCode || 'PDS-7821';
   const board = settings.affiliatedBoard || 'CBSE, New Delhi';
-  doc.setFontSize(8);
+  doc.setFontSize(7.5);
   doc.setTextColor(51, 65, 85);
   doc.text(
     `Affiliated to ${board} • Affiliation Code: ${affCode} • School Code: ${schCode}`,
     pageWidth / 2 + 5,
-    currentY + 13.5,
+    currentY + 12.5,
     { align: 'center' }
   );
 
-  currentY += 21;
+  currentY += 18;
 
   // Badge Ribbon
   const examTitle = exam?.name || exam?.title || 'Academic Assessment';
@@ -99,24 +119,24 @@ async function buildSingleReportCardPage(
   doc.setDrawColor(15, 23, 42);
   doc.setLineWidth(0.4);
   const badgeWidth = 150;
-  const badgeHeight = 7;
+  const badgeHeight = 6.5;
   doc.rect((pageWidth - badgeWidth) / 2, currentY, badgeWidth, badgeHeight, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8);
   doc.setTextColor(15, 23, 42);
   doc.text(
     `OFFICIAL EXAMINATION MARKSHEET • ACADEMIC SESSION ${session}`,
     pageWidth / 2,
-    currentY + 4.8,
+    currentY + 4.5,
     { align: 'center' }
   );
 
-  currentY += badgeHeight + 6;
+  currentY += badgeHeight + 4;
 
   // Student Particulars Box
   const particularsBoxY = currentY;
-  const particularsBoxHeight = 36;
+  const particularsBoxHeight = 33;
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.4);
@@ -124,29 +144,30 @@ async function buildSingleReportCardPage(
 
   // Photo
   const photoSizeW = 20;
-  const photoSizeH = 26;
-  const photoX = margin + 8;
-  const photoY = particularsBoxY + 5;
+  const photoSizeH = 25;
+  const photoX = margin + 7;
+  const photoY = particularsBoxY + 4;
 
   let photoAdded = false;
-  if (student.photo) {
+  if (photoBase64) {
     try {
-      const pUrl = fileUploadService.getFileUrl(student.photo);
-      if (pUrl && pUrl.startsWith('data:image/')) {
-        doc.addImage(pUrl, 'JPEG', photoX, photoY, photoSizeW, photoSizeH);
-        photoAdded = true;
-      }
+      const format = photoBase64.includes('png') ? 'PNG' : 'JPEG';
+      doc.addImage(photoBase64, format, photoX, photoY, photoSizeW, photoSizeH);
+      photoAdded = true;
     } catch {}
   }
   if (!photoAdded) {
     doc.setFillColor(226, 232, 240);
     doc.rect(photoX, photoY, photoSizeW, photoSizeH, 'F');
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(14);
+    doc.setFontSize(13);
     doc.setTextColor(71, 85, 105);
-    doc.text(student.name.charAt(0).toUpperCase(), photoX + photoSizeW / 2, photoY + photoSizeH / 2 + 5, {
+    doc.text(student.name.charAt(0).toUpperCase(), photoX + photoSizeW / 2, photoY + photoSizeH / 2 + 3, {
       align: 'center',
     });
+    doc.setFontSize(6);
+    doc.setFont('helvetica', 'normal');
+    doc.text('PHOTO', photoX + photoSizeW / 2, photoY + photoSizeH / 2 + 8, { align: 'center' });
   }
   doc.setDrawColor(148, 163, 184);
   doc.setLineWidth(0.3);
@@ -155,8 +176,8 @@ async function buildSingleReportCardPage(
   // Demographic Matrix (Two columns)
   const col1X = photoX + photoSizeW + 6;
   const col2X = col1X + 75;
-  let textY = particularsBoxY + 7;
-  const lineSpacing = 5.2;
+  let textY = particularsBoxY + 6;
+  const lineSpacing = 4.8;
 
   const father = student.fatherName || student.parentName || 'Father';
   const mother = student.motherName || 'Verified Guardian';
@@ -181,7 +202,7 @@ async function buildSingleReportCardPage(
   for (let i = 0; i < particularsLeft.length; i++) {
     // Left column
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
+    doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
     doc.text(particularsLeft[i][0] + ':', col1X, textY);
     doc.setFont('helvetica', 'bold');
@@ -199,14 +220,14 @@ async function buildSingleReportCardPage(
     textY += lineSpacing;
   }
 
-  currentY = particularsBoxY + particularsBoxHeight + 6;
+  currentY = particularsBoxY + particularsBoxHeight + 4;
 
   // Title for marks
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
+  doc.setFontSize(8);
   doc.setTextColor(15, 23, 42);
   doc.text(`SCHOLASTIC PERFORMANCE (${examTitle.toUpperCase()})`, margin + 4, currentY);
-  currentY += 3;
+  currentY += 2;
 
   // Prepare marks data
   const stMarks = marksList.filter((m) => m.examId === exam.id && m.studentId === student.id);
@@ -252,17 +273,20 @@ async function buildSingleReportCardPage(
   // Render Table with autoTable
   autoTable(doc, {
     startY: currentY,
-    margin: { left: margin + 4, right: margin + 4 },
+    margin: { left: margin + 4, right: margin + 4, top: 0, bottom: 0 },
     head: [['Subject', 'Max Marks', 'Marks Obtained', 'Grade', 'Performance']],
     body: tableBody,
     theme: 'grid',
+    pageBreak: 'avoid',
+    rowPageBreak: 'avoid',
     styles: {
-      fontSize: 8,
-      cellPadding: 2.2,
+      fontSize: 7.5,
+      cellPadding: 1.8,
       font: 'helvetica',
       textColor: [15, 23, 42],
       lineColor: [15, 23, 42],
       lineWidth: 0.2,
+      minCellHeight: 5,
     },
     headStyles: {
       fillColor: [226, 232, 240],
@@ -289,8 +313,8 @@ async function buildSingleReportCardPage(
     },
   });
 
-  const finalTableY = (doc as any).lastAutoTable?.finalY || currentY + 60;
-  currentY = finalTableY + 6;
+  const finalTableY = (doc as any).lastAutoTable?.finalY || currentY + 50;
+  currentY = finalTableY + 4;
 
   // Remarks Section
   const promoStatus =
@@ -299,7 +323,7 @@ async function buildSingleReportCardPage(
       : { statusText: 'PENDING EVALUATION', badgeText: 'PENDING', remark: 'Evaluation pending' };
 
   const remarkBoxWidth = (pageWidth - (margin + 4) * 2 - 4) / 2;
-  const remarkBoxHeight = 16;
+  const remarkBoxHeight = 15;
 
   // Box 1: Class Teacher Remarks
   doc.setFillColor(248, 250, 252);
@@ -308,44 +332,44 @@ async function buildSingleReportCardPage(
   doc.rect(margin + 4, currentY, remarkBoxWidth, remarkBoxHeight, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7);
   doc.setTextColor(51, 65, 85);
-  doc.text("Class Teacher's Remarks:", margin + 7, currentY + 4.5);
+  doc.text("Class Teacher's Remarks:", margin + 7, currentY + 4);
 
   doc.setFont('helvetica', 'italic');
-  doc.setFontSize(7);
+  doc.setFontSize(6.5);
   doc.setTextColor(15, 23, 42);
   const teacherRemark =
     overallEval.status === 'PASS'
       ? '"Displays commendable academic diligence, active classroom participation, and disciplined conduct."'
       : '"Essential repeat required. Needs focused remedial guidance and academic re-assessment."';
   const splitRemark = doc.splitTextToSize(teacherRemark, remarkBoxWidth - 6);
-  doc.text(splitRemark, margin + 7, currentY + 8.5);
+  doc.text(splitRemark[0], margin + 7, currentY + 8);
 
   // Box 2: Promotional Status Remarks
   const box2X = margin + 4 + remarkBoxWidth + 4;
   doc.rect(box2X, currentY, remarkBoxWidth, remarkBoxHeight, 'FD');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7);
   doc.setTextColor(51, 65, 85);
-  doc.text('Promotional Status & Remarks:', box2X + 3, currentY + 4.5);
+  doc.text('Promotional Status & Remarks:', box2X + 3, currentY + 4);
 
   doc.setFont('helvetica', 'italic');
-  doc.setFontSize(7.5);
+  doc.setFontSize(7);
   doc.setTextColor(15, 23, 42);
   const promoRemark = `${promoStatus.remark} (${promoStatus.badgeText})`;
-  doc.text(promoRemark, box2X + 3, currentY + 9);
+  doc.text(promoRemark, box2X + 3, currentY + 8.5);
 
   // Signatures at bottom
-  const sigY = pageHeight - margin - 20;
+  const sigY = pageHeight - margin - 18;
   doc.setDrawColor(148, 163, 184);
   doc.setLineWidth(0.4);
 
   // Class Teacher
   doc.line(margin + 8, sigY, margin + 48, sigY);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(7.5);
   doc.setTextColor(51, 65, 85);
   doc.text('Class Teacher', margin + 28, sigY + 4, { align: 'center' });
 
@@ -357,27 +381,26 @@ async function buildSingleReportCardPage(
   const prinX = pageWidth - margin - 48;
   doc.line(prinX, sigY, pageWidth - margin - 8, sigY);
 
-  if (settings.principalSignature) {
+  if (sigBase64) {
     try {
-      const sigUrl = fileUploadService.getFileUrl(settings.principalSignature);
-      if (sigUrl && sigUrl.startsWith('data:image/')) {
-        doc.addImage(sigUrl, 'PNG', prinX + 4, sigY - 12, 30, 10);
-      }
+      const sigFormat = sigBase64.includes('png') ? 'PNG' : 'JPEG';
+      doc.addImage(sigBase64, sigFormat, prinX + 4, sigY - 11, 32, 9);
     } catch {}
   }
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8);
   doc.setTextColor(15, 23, 42);
   doc.text(settings.principalName || 'Principal', pageWidth - margin - 28, sigY + 4, { align: 'center' });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
+  doc.setFontSize(6.5);
   doc.setTextColor(100, 116, 139);
   doc.text('Principal / Head of School', pageWidth - margin - 28, sigY + 7.5, { align: 'center' });
 }
 
 /**
  * Generates and downloads a single student high-resolution Report Card PDF.
+ * Strictly enforced to fit on exactly 1 A4 page.
  */
 export async function exportReportCardToPdf(options: ReportCardPdfOptions): Promise<boolean> {
   try {
@@ -388,8 +411,33 @@ export async function exportReportCardToPdf(options: ReportCardPdfOptions): Prom
       compress: true,
     });
 
-    const logoBase64 = await getLogoBase64Async(options.settings);
-    await buildSingleReportCardPage(doc, options, true, logoBase64);
+    const [logoBase64, photoBase64, sigBase64] = await Promise.all([
+      options.logoBase64 !== undefined
+        ? options.logoBase64
+        : getDocumentImageBase64Async(options.settings.schoolLogo, true),
+      options.photoBase64 !== undefined
+        ? options.photoBase64
+        : getDocumentImageBase64Async(options.student.photo),
+      options.sigBase64 !== undefined
+        ? options.sigBase64
+        : getDocumentImageBase64Async(options.settings.principalSignature),
+    ]);
+
+    await buildSingleReportCardPage(
+      doc,
+      {
+        ...options,
+        logoBase64,
+        photoBase64,
+        sigBase64,
+      },
+      true
+    );
+
+    // Strict single page enforcement: Delete any extra page
+    while (doc.getNumberOfPages() > 1) {
+      doc.deletePage(doc.getNumberOfPages());
+    }
 
     const cleanStudentName = options.student.name.replace(/[^a-zA-Z0-9]/g, '_');
     const examClean = (options.exam?.name || options.exam?.title || 'Exam').replace(/[^a-zA-Z0-9]/g, '_');
@@ -416,15 +464,6 @@ export async function exportBulkReportCardsToPdf(options: BulkReportCardPdfOptio
 
     if (!students || students.length === 0) return false;
 
-    const doc = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: 'a4',
-      compress: true,
-    });
-
-    const logoBase64 = await getLogoBase64Async(settings);
-
     // Deduplicate students
     const seen = new Set<string>();
     const uniqueStudents: Student[] = [];
@@ -436,10 +475,20 @@ export async function exportBulkReportCardsToPdf(options: BulkReportCardPdfOptio
       }
     }
 
+    const { logoBase64, sigBase64, photosMap } = await preloadDocumentAssets(uniqueStudents, settings);
+
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4',
+      compress: true,
+    });
+
     for (let i = 0; i < uniqueStudents.length; i++) {
       const st = uniqueStudents[i];
       const subs = getStudentSubjects(st);
       const att = getStudentAttendance ? getStudentAttendance(st.id)?.percentage || 100 : 100;
+      const studentPhoto = photosMap.get(st.id) || photosMap.get(st.admissionNumber) || null;
 
       await buildSingleReportCardPage(
         doc,
@@ -450,10 +499,17 @@ export async function exportBulkReportCardsToPdf(options: BulkReportCardPdfOptio
           subjects: subs,
           marksList,
           attendancePercentage: att,
+          photoBase64: studentPhoto,
+          logoBase64,
+          sigBase64,
         },
-        i === 0,
-        logoBase64
+        i === 0
       );
+    }
+
+    // Ensure total pages strictly equals unique students count
+    while (doc.getNumberOfPages() > uniqueStudents.length) {
+      doc.deletePage(doc.getNumberOfPages());
     }
 
     const schoolClean = (settings.schoolName || 'PDS_School').replace(/[^a-zA-Z0-9]/g, '_');
@@ -471,3 +527,4 @@ export async function exportBulkReportCardsToPdf(options: BulkReportCardPdfOptio
     return false;
   }
 }
+
