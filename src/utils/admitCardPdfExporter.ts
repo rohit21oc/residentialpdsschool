@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Exam, ExamScheduleItem, SchoolSettings, Student } from '../types';
 import {
+  ensureRasterJpegOrPng,
   getDocumentImageBase64Async,
   preloadDocumentAssets,
   resolveStudentPhotoBase64,
@@ -66,20 +67,26 @@ async function buildSingleAdmitCardPage(
   const margin = 10;
 
   // Resolve assets if not preloaded
-  const logoBase64 =
+  const rawLogo =
     options.logoBase64
       ? options.logoBase64
       : await getDocumentImageBase64Async(settings.schoolLogo, true);
 
-  const photoBase64 =
+  const rawPhoto =
     options.photoBase64
       ? options.photoBase64
       : await resolveStudentPhotoBase64(student);
 
-  const sigBase64 =
+  const rawSig =
     options.sigBase64
       ? options.sigBase64
       : await getDocumentImageBase64Async(settings.principalSignature);
+
+  const [logoBase64, photoBase64, sigBase64] = await Promise.all([
+    ensureRasterJpegOrPng(rawLogo),
+    ensureRasterJpegOrPng(rawPhoto),
+    ensureRasterJpegOrPng(rawSig),
+  ]);
 
   // Outer institutional double border
   doc.setDrawColor(11, 31, 75); // Deep Navy #0B1F4B
@@ -194,13 +201,21 @@ async function buildSingleAdmitCardPage(
   const photoY = cardY + 3;
 
   let photoRendered = false;
-  if (photoBase64) {
+  if (photoBase64 && photoBase64.startsWith('data:image/')) {
     try {
-      const format = photoBase64.includes('png') ? 'PNG' : 'JPEG';
+      const isPng = photoBase64.startsWith('data:image/png');
+      const format = isPng ? 'PNG' : 'JPEG';
       doc.addImage(photoBase64, format, photoX, photoY, photoW, photoH);
       photoRendered = true;
-    } catch {
-      // Fallback to avatar box below
+    } catch (err) {
+      console.warn('[AdmitCardPdfExporter] Primary addImage failed, attempting raster fallback:', err);
+      try {
+        const fallbackRaster = await ensureRasterJpegOrPng(photoBase64);
+        if (fallbackRaster && fallbackRaster.startsWith('data:image/')) {
+          doc.addImage(fallbackRaster, 'JPEG', photoX, photoY, photoW, photoH);
+          photoRendered = true;
+        }
+      } catch {}
     }
   }
 
@@ -522,7 +537,7 @@ export async function exportAdmitCardToPdf(options: AdmitCardPdfOptions): Promis
  */
 export async function exportBulkAdmitCardsToPdf(options: BulkAdmitCardPdfOptions): Promise<boolean> {
   try {
-    const { students, exam, settings, getStudentSchedule } = options;
+    const { students, exam, settings, getStudentSchedule, photosMap: initialPhotosMap } = options;
     if (!students || students.length === 0) return false;
 
     // Deduplicate students
@@ -536,7 +551,17 @@ export async function exportBulkAdmitCardsToPdf(options: BulkAdmitCardPdfOptions
       }
     }
 
-    const { logoBase64, sigBase64, photosMap } = await preloadDocumentAssets(uniqueStudents, settings);
+    const { logoBase64: preLogo, sigBase64: preSig, photosMap: prePhotos } = await preloadDocumentAssets(uniqueStudents, settings);
+    const logoBase64 = options.logoBase64 || preLogo;
+    const sigBase64 = options.sigBase64 || preSig;
+
+    // Merge existing photosMap with newly preloaded photos
+    const mergedPhotosMap = new Map<string, string>(initialPhotosMap || []);
+    for (const [k, v] of prePhotos.entries()) {
+      if (!mergedPhotosMap.has(k)) {
+        mergedPhotosMap.set(k, v);
+      }
+    }
 
     const doc = new jsPDF({
       orientation: 'portrait',
@@ -548,7 +573,15 @@ export async function exportBulkAdmitCardsToPdf(options: BulkAdmitCardPdfOptions
     for (let i = 0; i < uniqueStudents.length; i++) {
       const st = uniqueStudents[i];
       const sched = getStudentSchedule ? getStudentSchedule(st) : getApplicableSchedule(st, exam);
-      const studentPhoto = photosMap.get(st.id) || photosMap.get(st.admissionNumber) || null;
+      let studentPhoto = mergedPhotosMap.get(st.id) || mergedPhotosMap.get(st.admissionNumber) || null;
+
+      if (!studentPhoto) {
+        studentPhoto = await resolveStudentPhotoBase64(st, `admit-card-student-photo-${st.id}`);
+        if (studentPhoto) {
+          mergedPhotosMap.set(st.id, studentPhoto);
+          if (st.admissionNumber) mergedPhotosMap.set(st.admissionNumber, studentPhoto);
+        }
+      }
 
       await buildSingleAdmitCardPage(
         doc,

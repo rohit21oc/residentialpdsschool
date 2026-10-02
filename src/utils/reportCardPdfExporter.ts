@@ -83,7 +83,7 @@ async function buildSingleReportCardPage(
     try {
       const logoSize = 17;
       const logoX = margin + 8;
-      const format = logoBase64.includes('png') ? 'PNG' : 'JPEG';
+      const format = logoBase64.startsWith('data:image/png') ? 'PNG' : 'JPEG';
       doc.addImage(logoBase64, format, logoX, currentY, logoSize, logoSize);
     } catch {}
   }
@@ -155,7 +155,7 @@ async function buildSingleReportCardPage(
   let photoAdded = false;
   if (photoBase64) {
     try {
-      const format = photoBase64.includes('png') ? 'PNG' : 'JPEG';
+      const format = photoBase64.startsWith('data:image/png') ? 'PNG' : 'JPEG';
       doc.addImage(photoBase64, format, photoX, photoY, photoSizeW, photoSizeH);
       photoAdded = true;
     } catch {}

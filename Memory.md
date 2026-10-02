@@ -828,11 +828,13 @@
        - Also applied the same fallback in `certificatePdfExporter.ts` and `reportCardPdfExporter.ts`.
 
 * **Verification:**
-  - `curl -I "http://localhost:3000/api/files/content?key=school/students/photos/2026/09/a0d4ed57-8f1e-41c1-b21d-b54710a3266f.jpg"` verified returning `HTTP 200 OK`, `Content-Type: image/jpeg`, `Content-Length: 648013`, `Access-Control-Allow-Origin: *`.
+  - `curl -I "http://localhost:3000/api/files/content?key=school/students/photos/2026/09/a0d4ed57-8f1e-41c1-b21d-b54710a3266f.jpg"` verified returning `HTTP 200 OK`, `Content-Type: image/jpeg`, `Access-Control-Allow-Origin: *`.
   - `curl -I "http://localhost:3000/api/files/image-proxy?url=..."` verified returning `HTTP 200 OK` with full CORS.
-  - Automated test suite `scripts/verify-document-suite.ts` passed with all 6 documents and verified student photo Base64 embedding.
-  - `tsc --noEmit` passed with 0 errors.
-  - Production build via `compile_applet` succeeded.
+  - Added `ensureRasterJpegOrPng` in `src/utils/documentImageHelper.ts` to convert any WebP, AVIF, SVG, or octet-stream images into guaranteed jsPDF-compatible standard JPEG/PNG Data URLs.
+  - Updated `PrintableAdmitCardModal.tsx` with `useMemo` for `studentList`, `onLoad` canvas snapshot into `photosMap`, and guaranteed photo resolution before PDF generation.
+  - Updated `admitCardPdfExporter.ts` to cleanly format (`startsWith('data:image/png') ? 'PNG' : 'JPEG'`), merge `options.photosMap` in bulk exports, and apply raster fallbacks.
+  - Automated test suite `scripts/verify-document-suite.ts` passed for all 6 document types, including local photo students and Unsplash photo students ("Ananya Sharma").
+  - `tsc --noEmit` and production build via `compile_applet` succeeded with 0 errors.
 
 
 

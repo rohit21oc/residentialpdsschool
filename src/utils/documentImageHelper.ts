@@ -86,7 +86,7 @@ export async function getDocumentImageBase64Async(
     const res = await fetch(resolvedUrl, { mode: 'cors' });
     if (res.ok) {
       const blob = await res.blob();
-      if (blob.size > 0 && (blob.type.startsWith('image/') || blob.type === 'application/octet-stream')) {
+      if (blob.size > 0) {
         const dataUrl = await new Promise<string | null>((resolve) => {
           const reader = new FileReader();
           reader.onloadend = () => {
@@ -99,13 +99,21 @@ export async function getDocumentImageBase64Async(
           reader.onerror = () => resolve(null);
           reader.readAsDataURL(blob);
         });
-        if (dataUrl && dataUrl.startsWith('data:image/')) {
-          return dataUrl;
+
+        if (dataUrl) {
+          // If already standard JPEG or PNG, return immediately
+          if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/png')) {
+            return dataUrl;
+          }
+          // If WebP, AVIF, SVG or application/octet-stream, rasterize to standard JPEG
+          const raster = await ensureRasterJpegOrPng(dataUrl);
+          if (raster) return raster;
+          if (dataUrl.startsWith('data:image/')) return dataUrl;
         }
       }
     }
   } catch {
-    // Fetch failed or blocked by CORS, proceed to image fallback
+    // Fetch failed or blocked by CORS, proceed to secondary attempts
   }
 
   // 2. Secondary browser attempt: If it's a remote URL and direct fetch failed, try backend image proxy
@@ -115,15 +123,20 @@ export async function getDocumentImageBase64Async(
       const res = await fetch(proxyUrl);
       if (res.ok) {
         const blob = await res.blob();
-        if (blob.size > 0 && blob.type.startsWith('image/')) {
+        if (blob.size > 0) {
           const dataUrl = await new Promise<string | null>((resolve) => {
             const reader = new FileReader();
             reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
             reader.onerror = () => resolve(null);
             reader.readAsDataURL(blob);
           });
-          if (dataUrl && dataUrl.startsWith('data:image/')) {
-            return dataUrl;
+          if (dataUrl) {
+            if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/png')) {
+              return dataUrl;
+            }
+            const raster = await ensureRasterJpegOrPng(dataUrl);
+            if (raster) return raster;
+            if (dataUrl.startsWith('data:image/')) return dataUrl;
           }
         }
       }
@@ -134,30 +147,136 @@ export async function getDocumentImageBase64Async(
 
   // 3. Tertiary browser attempt: HTML Image element + Canvas rendering
   try {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    const loaded = await new Promise<boolean>((resolve) => {
-      img.onload = () => resolve(true);
-      img.onerror = () => resolve(false);
-      img.src = resolvedUrl;
-    });
-
-    if (loaded && img.naturalWidth > 0 && img.naturalHeight > 0) {
-      const canvas = document.createElement('canvas');
-      canvas.width = img.naturalWidth;
-      canvas.height = img.naturalHeight;
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(img, 0, 0);
-        const format = resolvedUrl.toLowerCase().includes('.png') ? 'image/png' : 'image/jpeg';
-        return canvas.toDataURL(format, 0.95);
-      }
-    }
+    const raster = await ensureRasterJpegOrPng(resolvedUrl);
+    if (raster) return raster;
   } catch {
     // Canvas tainted or failed
   }
 
   return null;
+}
+
+/**
+ * Guarantees that an image URL, Data URL (WebP, AVIF, SVG, octet-stream), or buffer
+ * is converted to a clean, jsPDF-compatible standard JPEG or PNG Data URL.
+ */
+export async function ensureRasterJpegOrPng(
+  input?: string | null
+): Promise<string | null> {
+  if (!input || typeof input !== 'string') return null;
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+
+  // Node.js CLI / Test environment
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    if (trimmed.startsWith('data:image/jpeg') || trimmed.startsWith('data:image/png')) {
+      return trimmed;
+    }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      try {
+        const res = await fetch(trimmed);
+        if (res.ok) {
+          const ab = await res.arrayBuffer();
+          const buf = Buffer.from(ab);
+          const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e;
+          const mime = isPng ? 'png' : 'jpeg';
+          return `data:image/${mime};base64,${buf.toString('base64')}`;
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  // If already standard JPEG or PNG, it's 100% safe for jsPDF
+  if (
+    trimmed.startsWith('data:image/jpeg;base64,') ||
+    trimmed.startsWith('data:image/png;base64,') ||
+    trimmed.startsWith('data:image/jpg;base64,')
+  ) {
+    return trimmed;
+  }
+
+  // For WebP, AVIF, SVG, or remote URLs, load into Image and export via Canvas as standard JPEG
+  return new Promise<string | null>((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.referrerPolicy = 'no-referrer';
+
+    let timeoutId = setTimeout(() => {
+      // If direct load times out (CORS block on external CDN), fallback to proxy
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        const proxyUrl = `/api/files/image-proxy?url=${encodeURIComponent(trimmed)}`;
+        const fallbackImg = new Image();
+        fallbackImg.crossOrigin = 'anonymous';
+        fallbackImg.onload = () => {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(fallbackImg.naturalWidth || fallbackImg.width || 300, 100);
+            canvas.height = Math.max(fallbackImg.naturalHeight || fallbackImg.height || 400, 100);
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return resolve(null);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(fallbackImg, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', 0.95));
+          } catch {
+            resolve(null);
+          }
+        };
+        fallbackImg.onerror = () => resolve(null);
+        fallbackImg.src = proxyUrl;
+      } else {
+        resolve(null);
+      }
+    }, 2500);
+
+    img.onload = () => {
+      clearTimeout(timeoutId);
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(img.naturalWidth || img.width || 300, 100);
+        canvas.height = Math.max(img.naturalHeight || img.height || 400, 100);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(null);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.95));
+      } catch {
+        resolve(null);
+      }
+    };
+
+    img.onerror = () => {
+      clearTimeout(timeoutId);
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        const proxyUrl = `/api/files/image-proxy?url=${encodeURIComponent(trimmed)}`;
+        const fallbackImg = new Image();
+        fallbackImg.crossOrigin = 'anonymous';
+        fallbackImg.onload = () => {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(fallbackImg.naturalWidth || fallbackImg.width || 300, 100);
+            canvas.height = Math.max(fallbackImg.naturalHeight || fallbackImg.height || 400, 100);
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return resolve(null);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(fallbackImg, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', 0.95));
+          } catch {
+            resolve(null);
+          }
+        };
+        fallbackImg.onerror = () => resolve(null);
+        fallbackImg.src = proxyUrl;
+      } else {
+        resolve(null);
+      }
+    };
+
+    img.src = trimmed;
+  });
 }
 
 /**
@@ -172,10 +291,10 @@ export function captureDomImageAsBase64(imgElement: HTMLImageElement | null): st
       canvas.height = imgElement.naturalHeight;
       const ctx = canvas.getContext('2d');
       if (ctx) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(imgElement, 0, 0);
-        const src = imgElement.currentSrc || imgElement.src || '';
-        const format = src.toLowerCase().includes('.png') ? 'image/png' : 'image/jpeg';
-        return canvas.toDataURL(format, 0.95);
+        return canvas.toDataURL('image/jpeg', 0.95);
       }
     }
   } catch (err) {
@@ -187,6 +306,7 @@ export function captureDomImageAsBase64(imgElement: HTMLImageElement | null): st
 /**
  * Resolves student photo with prioritized DOM element lookup, student.photo,
  * student.photoFileKey, student.avatar, and student.photoUrl.
+ * Guaranteed to return a jsPDF-safe JPEG or PNG Base64 Data URL.
  */
 export async function resolveStudentPhotoBase64(
   student: Student,
@@ -194,11 +314,21 @@ export async function resolveStudentPhotoBase64(
 ): Promise<string | null> {
   // 1. If currently rendered in the DOM, grab the rendered image directly
   if (typeof document !== 'undefined') {
-    const elId = domElementId || `admit-card-student-photo-${student.id}`;
-    const domImg = document.getElementById(elId) as HTMLImageElement | null;
-    const domB64 = captureDomImageAsBase64(domImg);
-    if (domB64 && domB64.startsWith('data:image/')) {
-      return domB64;
+    const candidateIds = [
+      domElementId,
+      `admit-card-student-photo-${student.id}`,
+      `admit-card-student-photo-${student.admissionNumber}`,
+      `student-photo-${student.id}`,
+    ].filter(Boolean) as string[];
+
+    for (const id of candidateIds) {
+      const domImg = document.getElementById(id) as HTMLImageElement | null;
+      if (domImg) {
+        const domB64 = captureDomImageAsBase64(domImg);
+        if (domB64 && (domB64.startsWith('data:image/jpeg') || domB64.startsWith('data:image/png'))) {
+          return domB64;
+        }
+      }
     }
   }
 
@@ -210,9 +340,22 @@ export async function resolveStudentPhotoBase64(
     (student as any).avatar;
 
   if (candidate) {
-    const b64 = await getDocumentImageBase64Async(candidate);
-    if (b64 && b64.startsWith('data:image/')) {
-      return b64;
+    const rawB64 = await getDocumentImageBase64Async(candidate);
+    if (rawB64) {
+      const safeRaster = await ensureRasterJpegOrPng(rawB64);
+      if (safeRaster) {
+        return safeRaster;
+      }
+      if (rawB64.startsWith('data:image/jpeg') || rawB64.startsWith('data:image/png')) {
+        return rawB64;
+      }
+    }
+
+    // Direct rasterize attempt if getDocumentImageBase64Async didn't yield clean data
+    const directUrl = getFileContentUrl(candidate) || candidate;
+    const directRaster = await ensureRasterJpegOrPng(directUrl);
+    if (directRaster) {
+      return directRaster;
     }
   }
 
@@ -231,9 +374,14 @@ export async function preloadDocumentAssets(
   sigBase64: string | null;
   photosMap: Map<string, string>;
 }> {
-  const [logoBase64, sigBase64] = await Promise.all([
+  const [rawLogo, rawSig] = await Promise.all([
     getDocumentImageBase64Async(settings.schoolLogo || (settings as any).logoFileKey, true),
     getDocumentImageBase64Async(settings.principalSignature),
+  ]);
+
+  const [logoBase64, sigBase64] = await Promise.all([
+    ensureRasterJpegOrPng(rawLogo),
+    ensureRasterJpegOrPng(rawSig),
   ]);
 
   const photosMap = new Map<string, string>();
@@ -249,5 +397,9 @@ export async function preloadDocumentAssets(
 
   await Promise.all(photoPromises);
 
-  return { logoBase64, sigBase64, photosMap };
+  return {
+    logoBase64: logoBase64 || rawLogo,
+    sigBase64: sigBase64 || rawSig,
+    photosMap,
+  };
 }

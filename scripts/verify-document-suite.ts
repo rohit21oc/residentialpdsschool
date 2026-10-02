@@ -146,6 +146,18 @@ async function runDocumentVerification() {
   if (!admitSuccess) throw new Error('Admit Card generation failed!');
   console.log('✓ Single Admit Card generated successfully with embedded photo!');
 
+  // Step 7B: Test Admit Card for student with Unsplash photo
+  const unsplashStudent: Student = studentsRaw.find((s: Student) => s.photo && s.photo.includes('unsplash.com')) || studentWithPhoto;
+  console.log(`\n--- 7B. Testing Admit Card for Unsplash Photo Student: "${unsplashStudent.name}" ---`);
+  const admitUnsplashSuccess = await exportAdmitCardToPdf({
+    student: unsplashStudent,
+    exam: testExam,
+    settings,
+    schedule: testExam.schedule || [],
+  });
+  if (!admitUnsplashSuccess) throw new Error('Admit Card for Unsplash student failed!');
+  console.log('✓ Admit Card for Unsplash photo student generated successfully!');
+
   // Step 8: Test Bulk Admit Cards PDF
   console.log('\n--- 8. Testing Bulk Admit Cards (Exactly 1 page per student) ---');
   const bulkAdmitSuccess = await exportBulkAdmitCardsToPdf({

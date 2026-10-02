@@ -65,7 +65,7 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
       try {
         const logoSize = 20;
         const logoX = (pageWidth - logoSize) / 2;
-        const format = logoBase64.includes('png') ? 'PNG' : 'JPEG';
+        const format = logoBase64.startsWith('data:image/png') ? 'PNG' : 'JPEG';
         doc.addImage(logoBase64, format, logoX, currentY, logoSize, logoSize);
         currentY += logoSize + 3;
       } catch {
@@ -302,7 +302,7 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
 
     if (sigBase64) {
       try {
-        const sigFormat = sigBase64.includes('png') ? 'PNG' : 'JPEG';
+        const sigFormat = sigBase64.startsWith('data:image/png') ? 'PNG' : 'JPEG';
         doc.addImage(sigBase64, sigFormat, prinX + 4, sigY - 12, 32, 10);
       } catch {}
     }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Printer, X, GraduationCap, ChevronLeft, ChevronRight, Layers, Loader2, Eye } from 'lucide-react';
 import { Exam, ExamScheduleItem, SchoolSettings, Student } from '../../types';
@@ -6,6 +6,8 @@ import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { exportAdmitCardToPdf, exportBulkAdmitCardsToPdf } from '../../utils/admitCardPdfExporter';
 import {
+  captureDomImageAsBase64,
+  ensureRasterJpegOrPng,
   getDocumentImageBase64Async,
   preloadDocumentAssets,
   resolveStudentPhotoBase64,
@@ -28,7 +30,10 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
   onClose,
   settings,
 }) => {
-  const studentList = students.length > 0 ? students : student ? [student] : [];
+  const studentList = useMemo(() => {
+    return students && students.length > 0 ? students : student ? [student] : [];
+  }, [students, student]);
+
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isBulkViewAll, setIsBulkViewAll] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
@@ -135,6 +140,17 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
           );
         }
 
+        if (studentPhoto) {
+          const raster = await ensureRasterJpegOrPng(studentPhoto);
+          if (raster) studentPhoto = raster;
+          setPhotosMap((prev) => {
+            const next = new Map(prev);
+            next.set(currentStudent.id, studentPhoto!);
+            if (currentStudent.admissionNumber) next.set(currentStudent.admissionNumber, studentPhoto!);
+            return next;
+          });
+        }
+
         await exportAdmitCardToPdf({
           student: currentStudent,
           exam,
@@ -222,6 +238,19 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
                 className="w-20 h-24 sm:w-22 sm:h-26 rounded object-cover border border-slate-400 shadow-2xs bg-white"
                 crossOrigin="anonymous"
                 referrerPolicy="no-referrer"
+                onLoad={(e) => {
+                  const target = e.currentTarget as HTMLImageElement;
+                  const b64 = captureDomImageAsBase64(target);
+                  if (b64) {
+                    setPhotosMap((prev) => {
+                      if (prev.has(st.id)) return prev;
+                      const next = new Map(prev);
+                      next.set(st.id, b64);
+                      if (st.admissionNumber) next.set(st.admissionNumber, b64);
+                      return next;
+                    });
+                  }
+                }}
               />
             ) : (
               <div className="w-20 h-24 sm:w-22 sm:h-26 rounded bg-slate-200 text-slate-600 font-bold text-xl flex flex-col items-center justify-center border border-slate-400">
