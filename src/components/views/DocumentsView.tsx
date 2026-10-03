@@ -119,7 +119,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
       originalFileName: res.originalFileName,
       fileSize: res.fileSize,
       contentType: res.contentType,
-      title: prev.title || res.originalFileName.replace(/\.[^/.]+$/, ''),
+      title: prev.title || (res.originalFileName || 'Document').replace(/\.[^/.]+$/, ''),
     }));
   };
 
@@ -516,7 +516,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
                               : 'bg-emerald-100 text-emerald-800'
                           }`}
                         >
-                          {m.category.replace('_', ' ')}
+                          {(m.category || '').replace('_', ' ')}
                         </span>
                       </td>
                       <td className="p-3 text-slate-700">

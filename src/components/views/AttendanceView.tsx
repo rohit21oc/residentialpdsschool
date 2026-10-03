@@ -82,6 +82,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     return activeUser.activeStudentId || activeUser.studentId || (activeUser.linkedStudentIds && activeUser.linkedStudentIds[0]) || '';
   });
   const [isSwitchingChild, setIsSwitchingChild] = useState(false);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [childCalendarData, setChildCalendarData] = useState<{
     records: AttendanceRecord[];
     holidays: Holiday[];
@@ -220,7 +221,6 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     new Date().toISOString().substring(0, 10)
   );
 
-  const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [holidaysList, setHolidaysList] = useState<Holiday[]>(() => api.getHolidays());
 
   const loadHolidays = () => {

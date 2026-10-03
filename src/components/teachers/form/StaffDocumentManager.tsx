@@ -42,7 +42,7 @@ export const StaffDocumentManager: React.FC<StaffDocumentManagerProps> = ({
     const selectedType = getDocTypeLabel(docTypeId);
     const finalTitle = customTitle.trim()
       ? `${selectedType}: ${customTitle.trim()}`
-      : `${selectedType} - ${res.originalFileName.replace(/\.[^/.]+$/, '')}`;
+      : `${selectedType} - ${(res.originalFileName || 'Document').replace(/\.[^/.]+$/, '')}`;
 
     const newDoc: AttachedDocument = {
       id: `doc-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,

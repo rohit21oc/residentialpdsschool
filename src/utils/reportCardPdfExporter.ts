@@ -443,7 +443,7 @@ export async function exportReportCardToPdf(options: ReportCardPdfOptions): Prom
       doc.deletePage(doc.getNumberOfPages());
     }
 
-    const cleanStudentName = options.student.name.replace(/[^a-zA-Z0-9]/g, '_');
+    const cleanStudentName = (options.student?.name || 'Student').replace(/[^a-zA-Z0-9]/g, '_');
     const examClean = (options.exam?.name || options.exam?.title || 'Exam').replace(/[^a-zA-Z0-9]/g, '_');
     const filename = `ReportCard_${options.student.admissionNumber}_${cleanStudentName}_${examClean}.pdf`;
 

@@ -649,7 +649,7 @@ export function downloadSingleMarksheet(options: SingleMarksheetOptions): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  const stClean = options.student.name.replace(/[^a-zA-Z0-9]/g, '_');
+  const stClean = (options.student?.name || 'Student').replace(/[^a-zA-Z0-9]/g, '_');
   const examClean = (options.exam?.name || options.exam?.title || 'Exam').replace(/[^a-zA-Z0-9]/g, '_');
   a.download = `${stClean}_Marksheet_${examClean}.html`;
   document.body.appendChild(a);

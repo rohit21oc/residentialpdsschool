@@ -334,38 +334,220 @@ let adminAccounts: InternalAdminAccount[] = [];
 let parentAccounts = new Map<string, InternalParentAccount>();
 
 function syncParentAccounts() {
+  const previousAccounts = new Map(parentAccounts);
+  parentAccounts.clear();
+
   students.forEach((s) => {
-    const phones = [s.parentPhone, s.fatherMobile, s.motherMobile, s.guardianMobile, s.mobile].filter(Boolean) as string[];
-    phones.forEach((phone) => {
-      const cleanPhone = normalizePhone(phone);
-      if (!cleanPhone || cleanPhone.length < 10) return;
+    // Father's mobile is the primary login ID and parent contact
+    const primaryPhone = s.fatherMobile || s.parentPhone;
+    const phones = [primaryPhone, s.parentPhone, s.fatherMobile, s.motherMobile, s.guardianMobile, s.mobile].filter(Boolean) as string[];
+    const uniquePhones = Array.from(new Set(phones.map(normalizePhone))).filter((p) => p && p.length >= 10);
+
+    uniquePhones.forEach((cleanPhone) => {
       const existing = parentAccounts.get(cleanPhone);
+      const prev = previousAccounts.get(cleanPhone);
+
       if (existing) {
         if (!Array.isArray(existing.studentIds)) {
-          existing.studentIds = Array.isArray((existing as any).linkedStudentIds)
-            ? (existing as any).linkedStudentIds
-            : [];
+          existing.studentIds = [];
         }
         if (!existing.studentIds.includes(s.id)) {
           existing.studentIds.push(s.id);
         }
       } else {
         parentAccounts.set(cleanPhone, {
-          id: `parent-${cleanPhone}`,
-          parentName: s.parentName || s.fatherName || 'Parent / Guardian',
+          id: prev?.id || `parent-${cleanPhone}`,
+          parentName: prev?.parentName || s.parentName || s.fatherName || 'Parent / Guardian',
           phone: cleanPhone,
-          email: s.parentEmail || s.fatherEmail || s.email || undefined,
+          email: prev?.email || s.parentEmail || s.fatherEmail || s.email || undefined,
           studentIds: [s.id],
-          loginEnabled: true,
-          accountStatus: 'ACTIVE',
-          passwordHash: DEFAULT_PASSWORD_HASH,
-          failedLoginAttempts: 0,
+          loginEnabled: prev?.loginEnabled ?? true,
+          accountStatus: prev?.accountStatus || 'ACTIVE',
+          passwordHash: prev?.passwordHash || DEFAULT_PASSWORD_HASH,
+          failedLoginAttempts: prev?.failedLoginAttempts || 0,
+          lockoutUntil: prev?.lockoutUntil,
         });
       }
     });
   });
 }
 syncParentAccounts();
+
+export async function handleParentPhoneMigration(
+  studentId: string,
+  oldPhone: string,
+  newPhone: string,
+  parentName?: string
+): Promise<void> {
+  const cleanOld = normalizePhone(oldPhone);
+  const cleanNew = normalizePhone(newPhone);
+  if (!cleanNew || cleanNew.length < 10) return;
+
+  if (!cleanOld || cleanOld === cleanNew) {
+    syncParentAccounts();
+    if (mongoService.isConnected()) {
+      try {
+        await UserModel.findOneAndUpdate(
+          {
+            $or: [{ phone: cleanNew }, { username: cleanNew }, { id: `parent-${cleanNew}` }],
+            userType: 'PARENT',
+          },
+          {
+            $setOnInsert: {
+              id: `parent-${cleanNew}`,
+              username: cleanNew,
+              phone: cleanNew,
+              userType: 'PARENT',
+              role: 'PARENT',
+              name: parentName || 'Parent / Guardian',
+              status: 'ACTIVE',
+              accountStatus: 'ACTIVE',
+              loginEnabled: true,
+              passwordHash: DEFAULT_PASSWORD_HASH,
+              failedLoginAttempts: 0,
+            },
+            $addToSet: {
+              studentIds: studentId,
+              linkedStudentIds: studentId,
+            },
+          },
+          { upsert: true, new: true }
+        );
+      } catch (err: any) {
+        console.warn('[Server] Error creating parent UserModel in MongoDB:', err?.message);
+      }
+    }
+    return;
+  }
+
+  // A phone number change occurred!
+  // Check if any other student in the school is still on cleanOld
+  const otherStudentsOnOldPhone = students.filter(
+    (s) => s.id !== studentId && normalizePhone(s.fatherMobile || s.parentPhone || '') === cleanOld
+  );
+
+  if (otherStudentsOnOldPhone.length === 0) {
+    // No other students on old phone: migrate the parent user account so Login ID changes to new father's mobile!
+    if (mongoService.isConnected()) {
+      try {
+        const existingNewDoc = await UserModel.findOne({
+          $or: [{ phone: cleanNew }, { username: cleanNew }, { id: `parent-${cleanNew}` }],
+          userType: 'PARENT',
+        });
+
+        if (existingNewDoc) {
+          // If cleanNew already exists, ensure student is attached and remove old document
+          await UserModel.updateOne(
+            { id: existingNewDoc.id },
+            { $addToSet: { studentIds: studentId, linkedStudentIds: studentId } }
+          );
+          await UserModel.deleteOne({
+            $or: [{ phone: cleanOld }, { username: cleanOld }, { id: `parent-${cleanOld}` }],
+            userType: 'PARENT',
+          });
+        } else {
+          // Rename Login ID (username), phone, id in the existing parent document
+          await UserModel.updateOne(
+            {
+              $or: [{ phone: cleanOld }, { username: cleanOld }, { id: `parent-${cleanOld}` }],
+              userType: 'PARENT',
+            },
+            {
+              $set: {
+                id: `parent-${cleanNew}`,
+                username: cleanNew, // Login ID is now the new Father Mobile!
+                phone: cleanNew,
+                ...(parentName ? { name: parentName } : {}),
+              },
+              $addToSet: {
+                studentIds: studentId,
+                linkedStudentIds: studentId,
+              },
+            }
+          );
+        }
+      } catch (err: any) {
+        console.warn('[Server] Error migrating parent UserModel in MongoDB:', err?.message);
+      }
+    }
+
+    // In-memory migration
+    const oldAcct = parentAccounts.get(cleanOld);
+    if (oldAcct) {
+      parentAccounts.delete(cleanOld);
+      parentAccounts.set(cleanNew, {
+        ...oldAcct,
+        id: `parent-${cleanNew}`,
+        phone: cleanNew,
+        studentIds: [studentId],
+        ...(parentName ? { parentName } : {}),
+      });
+    }
+  } else {
+    // Other children remain under cleanOld:
+    if (mongoService.isConnected()) {
+      try {
+        await UserModel.updateOne(
+          {
+            $or: [{ phone: cleanOld }, { username: cleanOld }, { id: `parent-${cleanOld}` }],
+            userType: 'PARENT',
+          },
+          {
+            $pull: { studentIds: studentId, linkedStudentIds: studentId },
+          }
+        );
+
+        await UserModel.findOneAndUpdate(
+          {
+            $or: [{ phone: cleanNew }, { username: cleanNew }, { id: `parent-${cleanNew}` }],
+            userType: 'PARENT',
+          },
+          {
+            $setOnInsert: {
+              id: `parent-${cleanNew}`,
+              username: cleanNew,
+              phone: cleanNew,
+              userType: 'PARENT',
+              role: 'PARENT',
+              name: parentName || 'Parent / Guardian',
+              status: 'ACTIVE',
+              accountStatus: 'ACTIVE',
+              loginEnabled: true,
+              passwordHash: DEFAULT_PASSWORD_HASH,
+              failedLoginAttempts: 0,
+            },
+            $addToSet: {
+              studentIds: studentId,
+              linkedStudentIds: studentId,
+            },
+          },
+          { upsert: true, new: true }
+        );
+      } catch (err: any) {
+        console.warn('[Server] Error splitting parent accounts in MongoDB:', err?.message);
+      }
+    }
+
+    const oldAcct = parentAccounts.get(cleanOld);
+    if (oldAcct && Array.isArray(oldAcct.studentIds)) {
+      oldAcct.studentIds = oldAcct.studentIds.filter((id) => id !== studentId);
+    }
+  }
+
+  // Update active sessions if logged in with old phone
+  for (const session of activeSessions.values()) {
+    if (session.role === 'PARENT' && (session.user?.phone === cleanOld || session.user?.username === cleanOld)) {
+      if (session.user) {
+        session.user.phone = cleanNew;
+        session.user.username = cleanNew;
+        session.user.id = `parent-${cleanNew}`;
+      }
+    }
+  }
+
+  syncParentAccounts();
+  persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
+}
 
 export interface ServerSession {
   token: string;
@@ -1017,12 +1199,35 @@ async function startServer() {
       }
     }
 
-    // Sync student active allocations into hostelAllocations if not already present
+    // Reconcile and synchronize hostel allocations:
+    // 1. Deactivate allocations for students who do not require hostel (Day Scholars or Vacated)
+    for (const st of students.filter((s) => !s.hostelRequired)) {
+      for (const a of hostelAllocations.filter((x) => x.studentId === st.id && x.status === 'ACTIVE')) {
+        a.status = 'VACATED';
+        a.vacateDate = a.vacateDate || new Date().toISOString().substring(0, 10);
+        a.remarks = a.remarks || 'Vacated: student is Day Scholar';
+      }
+      if (st.hostelRoomId || st.hostelBedNumber) {
+        st.hostelRoomId = undefined;
+        st.hostelBedNumber = undefined;
+        st.hostelStatus = 'VACATED';
+      }
+    }
+
+    // 2. Ensure each student requiring hostel has at most one ACTIVE allocation matching their current room and bed
     for (const st of students.filter((s) => s.hostelRequired && s.hostelRoomId && s.hostelBedNumber)) {
-      const existingAlloc = hostelAllocations.find(
-        (a) => a.studentId === st.id && a.status === 'ACTIVE'
-      );
-      if (!existingAlloc) {
+      const studentActiveAllocs = hostelAllocations.filter((a) => a.studentId === st.id && a.status === 'ACTIVE');
+      let matchedCurrent = false;
+      for (const a of studentActiveAllocs) {
+        if (a.roomId === st.hostelRoomId && String(a.bedNumber) === String(st.hostelBedNumber) && !matchedCurrent) {
+          matchedCurrent = true;
+        } else {
+          a.status = 'TRANSFERRED';
+          a.vacateDate = a.vacateDate || new Date().toISOString().substring(0, 10);
+          a.remarks = a.remarks || 'Transferred to current bed';
+        }
+      }
+      if (!matchedCurrent) {
         const rm = hostelRooms.find((r) => r.id === st.hostelRoomId);
         const hst = hostels.find((h) => h.id === rm?.hostelId);
         hostelAllocations.push({
@@ -1043,8 +1248,37 @@ async function startServer() {
         });
       }
     }
+
+    // 3. Reconcile room beds with active allocations to strictly enforce single active allocation per bed
+    for (const rm of hostelRooms) {
+      for (const bed of rm.beds || []) {
+        const activeAllocsForBed = hostelAllocations.filter(
+          (a) => a.roomId === rm.id && String(a.bedNumber) === String(bed.bedNumber) && a.status === 'ACTIVE'
+        );
+        if (bed.allocatedStudentId) {
+          let foundOccupant = false;
+          for (const a of activeAllocsForBed) {
+            if (a.studentId === bed.allocatedStudentId && !foundOccupant) {
+              foundOccupant = true;
+            } else {
+              a.status = 'VACATED';
+              a.vacateDate = a.vacateDate || new Date().toISOString().substring(0, 10);
+              a.remarks = a.remarks || 'Vacated: replaced by authorized occupant';
+            }
+          }
+        } else {
+          for (const a of activeAllocsForBed) {
+            a.status = 'VACATED';
+            a.vacateDate = a.vacateDate || new Date().toISOString().substring(0, 10);
+            a.remarks = a.remarks || 'Vacated: bed is unoccupied';
+          }
+        }
+      }
+    }
+
     persistentStorage.saveHostelsToDisk(hostels);
     persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+    persistentStorage.saveStudentsToDisk(students);
     persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
     transportVehicles = await persistentStorage.loadVehicles();
     transportRoutes = await persistentStorage.loadRoutes();
@@ -5704,12 +5938,13 @@ async function startServer() {
               persistentStorage.saveHostelRoomsToDisk(hostelRooms);
             }
           }
-          const prevAlloc = hostelAllocations.find((a) => a.studentId === existing.id && a.status === 'ACTIVE');
-          if (prevAlloc) {
-            prevAlloc.status = 'VACATED';
-            prevAlloc.vacateDate = new Date().toISOString().substring(0, 10);
-            persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+          const prevAllocs = hostelAllocations.filter((a) => a.studentId === existing.id && a.status === 'ACTIVE');
+          for (const prev of prevAllocs) {
+            prev.status = 'VACATED';
+            prev.vacateDate = new Date().toISOString().substring(0, 10);
+            prev.remarks = prev.remarks || 'Vacated on student profile update';
           }
+          persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
         }
       }
 
@@ -5732,6 +5967,36 @@ async function startServer() {
           studentData.hostelFloor = newRoom.floor;
           studentData.hostelStatus = 'ACTIVE';
           studentData.hostelAllocationDate = existing.hostelAllocationDate || new Date().toISOString().substring(0, 10);
+
+          // Ensure active allocation exists for this bed and student
+          const existingAlloc = hostelAllocations.find(
+            (a) => a.studentId === existing.id && a.roomId === newRoom.id && String(a.bedNumber) === String(studentData.hostelBedNumber) && a.status === 'ACTIVE'
+          );
+          if (!existingAlloc) {
+            // Vacate any other allocations for this room and bed
+            for (const a of hostelAllocations.filter((x) => x.roomId === newRoom.id && String(x.bedNumber) === String(studentData.hostelBedNumber) && x.status === 'ACTIVE')) {
+              a.status = 'VACATED';
+              a.vacateDate = new Date().toISOString().substring(0, 10);
+              a.remarks = 'Vacated: bed reallocated';
+            }
+            hostelAllocations.push({
+              id: `ha-${existing.id}-${Date.now()}`,
+              studentId: existing.id,
+              studentName: fullName,
+              admissionNumber: existing.admissionNumber,
+              hostelId: newRoom.hostelId,
+              hostelName: newRoom.hostelName,
+              roomId: newRoom.id,
+              roomNumber: newRoom.roomNumber,
+              floor: newRoom.floor,
+              bedNumber: studentData.hostelBedNumber,
+              allocationDate: new Date().toISOString().substring(0, 10),
+              monthlyRent: newRoom.monthlyFee || 0,
+              messFee: 0,
+              status: 'ACTIVE',
+            });
+            persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+          }
         }
       }
 
@@ -10388,40 +10653,6 @@ async function startServer() {
 
     const hostel = hostels.find((h) => h.id === room.hostelId);
 
-    // Database-level Anti-Double-Booking isolation:
-    // If MongoDB Atlas is connected, insert an active HostelAllocation document.
-    // The partial unique index on { roomId: 1, bedNumber: 1, status: 'ACTIVE' }
-    // guarantees concurrency-safe prevention of double-booking across simultaneous requests.
-    if (mongoService.isConnected()) {
-      try {
-        await HostelAllocationModel.create({
-          id: `ha-${student.id}-${Date.now()}`,
-          studentId: student.id,
-          studentName: student.name,
-          admissionNumber: student.admissionNumber,
-          hostelId: room.hostelId,
-          hostelName: room.hostelName || hostel?.name || 'Hostel',
-          roomId: room.id,
-          roomNumber: room.roomNumber,
-          floor: room.floor,
-          bedNumber,
-          allocationDate: new Date().toISOString().substring(0, 10),
-          monthlyRent: room.monthlyFee || hostel?.monthlyFee || 0,
-          messFee: hostel?.messFee || 0,
-          status: 'ACTIVE',
-          remarks,
-        });
-      } catch (dbErr: any) {
-        if (dbErr.code === 11000) {
-          return res.status(409).json({
-            error: 'BED_ALREADY_OCCUPIED',
-            message: `Database unique constraint prevented allocation: Bed ${bedNumber} in Room ${room.roomNumber} is already occupied.`,
-          });
-        }
-        console.warn('[Hostel] Allocation DB insert warning:', dbErr?.message);
-      }
-    }
-
     // If student was previously allocated to another bed, vacate the previous bed first
     if (student.hostelRoomId && student.hostelBedNumber && (student.hostelRoomId !== roomId || student.hostelBedNumber !== bedNumber)) {
       const oldRoom = hostelRooms.find((r) => r.id === student.hostelRoomId);
@@ -10437,11 +10668,18 @@ async function startServer() {
           oldRoom.status = 'AVAILABLE';
         }
       }
-      const prevAlloc = hostelAllocations.find((a) => a.studentId === student.id && a.status === 'ACTIVE');
-      if (prevAlloc) {
+      const prevAllocs = hostelAllocations.filter((a) => a.studentId === student.id && a.status === 'ACTIVE');
+      for (const prevAlloc of prevAllocs) {
         prevAlloc.status = 'TRANSFERRED';
         prevAlloc.vacateDate = new Date().toISOString().substring(0, 10);
       }
+    }
+
+    // Ensure target bed has no leftover conflicting active allocations
+    for (const conf of hostelAllocations.filter((a) => a.roomId === roomId && String(a.bedNumber) === String(bedNumber) && a.status === 'ACTIVE')) {
+      conf.status = 'VACATED';
+      conf.vacateDate = new Date().toISOString().substring(0, 10);
+      conf.remarks = conf.remarks || 'Vacated: bed reallocated';
     }
 
     // Allocate target bed
@@ -10469,7 +10707,7 @@ async function startServer() {
     student.hostelMonthlyFee = room.monthlyFee || hostel?.monthlyFee || 0;
     student.messMonthlyFee = hostel?.messFee || 0;
 
-    // Track allocation in memory
+    // Track allocation in memory and persistent storage
     const newAllocation: HostelAllocation = {
       id: `ha-${student.id}-${Date.now()}`,
       studentId: student.id,
@@ -10552,16 +10790,30 @@ async function startServer() {
     }
 
     // Update active allocation history
-    const activeAlloc = hostelAllocations.find((a) => a.studentId === student.id && a.status === 'ACTIVE');
-    if (activeAlloc) {
-      activeAlloc.status = 'VACATED';
-      activeAlloc.vacateDate = new Date().toISOString().substring(0, 10);
-      if (remarks) activeAlloc.remarks = remarks;
-      persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
-      if (mongoService.isConnected()) {
-        HostelAllocationModel.updateOne(
-          { id: activeAlloc.id },
-          { $set: { status: 'VACATED', vacateDate: activeAlloc.vacateDate, remarks: activeAlloc.remarks } }
+    const activeAllocs = hostelAllocations.filter((a) => a.studentId === student.id && a.status === 'ACTIVE');
+    for (const alloc of activeAllocs) {
+      alloc.status = 'VACATED';
+      alloc.vacateDate = new Date().toISOString().substring(0, 10);
+      if (remarks) alloc.remarks = remarks;
+    }
+    // Also if student had a specific room/bed, ensure no stray active allocation remains for that room/bed
+    if (student.hostelRoomId && vacatedBedNumber) {
+      for (const a of hostelAllocations.filter((x) => x.roomId === student.hostelRoomId && String(x.bedNumber) === String(vacatedBedNumber) && x.status === 'ACTIVE')) {
+        a.status = 'VACATED';
+        a.vacateDate = new Date().toISOString().substring(0, 10);
+        if (remarks) a.remarks = remarks;
+      }
+    }
+    persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+    if (mongoService.isConnected()) {
+      HostelAllocationModel.updateMany(
+        { studentId: student.id, status: 'ACTIVE' },
+        { $set: { status: 'VACATED', vacateDate: new Date().toISOString().substring(0, 10), ...(remarks ? { remarks } : {}) } }
+      ).catch(() => {});
+      if (student.hostelRoomId && vacatedBedNumber) {
+        HostelAllocationModel.updateMany(
+          { roomId: student.hostelRoomId, bedNumber: String(vacatedBedNumber), status: 'ACTIVE' },
+          { $set: { status: 'VACATED', vacateDate: new Date().toISOString().substring(0, 10) } }
         ).catch(() => {});
       }
     }
@@ -10638,14 +10890,30 @@ async function startServer() {
       }
     }
 
-    // Mark previous allocation as TRANSFERRED
-    const prevAlloc = hostelAllocations.find((a) => a.studentId === student.id && a.status === 'ACTIVE');
-    if (prevAlloc) {
+    // Mark previous allocations as TRANSFERRED
+    const prevAllocs = hostelAllocations.filter((a) => a.studentId === student.id && a.status === 'ACTIVE');
+    for (const prevAlloc of prevAllocs) {
       prevAlloc.status = 'TRANSFERRED';
       prevAlloc.vacateDate = new Date().toISOString().substring(0, 10);
-      if (mongoService.isConnected()) {
-        HostelAllocationModel.updateOne({ id: prevAlloc.id }, { $set: { status: 'TRANSFERRED', vacateDate: prevAlloc.vacateDate } }).catch(() => {});
-      }
+    }
+    if (mongoService.isConnected()) {
+      HostelAllocationModel.updateMany(
+        { studentId: student.id, status: 'ACTIVE' },
+        { $set: { status: 'TRANSFERRED', vacateDate: new Date().toISOString().substring(0, 10) } }
+      ).catch(() => {});
+    }
+
+    // Ensure target bed has no leftover conflicting active allocations
+    for (const conf of hostelAllocations.filter((a) => a.roomId === targetRoom.id && String(a.bedNumber) === String(targetBedNumber) && a.status === 'ACTIVE')) {
+      conf.status = 'VACATED';
+      conf.vacateDate = new Date().toISOString().substring(0, 10);
+      conf.remarks = conf.remarks || 'Vacated: bed transferred to new occupant';
+    }
+    if (mongoService.isConnected()) {
+      HostelAllocationModel.updateMany(
+        { roomId: targetRoom.id, bedNumber: String(targetBedNumber), status: 'ACTIVE' },
+        { $set: { status: 'VACATED', vacateDate: new Date().toISOString().substring(0, 10) } }
+      ).catch(() => {});
     }
 
     // Allocate target bed

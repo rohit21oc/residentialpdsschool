@@ -700,7 +700,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           Starts: {exam.startDate} • Ends: {exam.endDate}
                         </div>
                         <div className="text-[10px] font-bold text-amber-700 uppercase mt-1">
-                          Type: {exam.examType.replace('_', ' ')}
+                          Type: {exam.examType ? exam.examType.replace('_', ' ') : 'EXAMINATION'}
                         </div>
                       </div>
                     ))}
@@ -1264,7 +1264,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-900 tracking-wide uppercase">
-                {user.role.replace('_', ' ')}
+                {(user?.role || '').replace('_', ' ')}
               </span>
               <span className="text-xs font-semibold text-slate-600">
                 Academic Session: {settings.currentAcademicSession || '2026-2027'}

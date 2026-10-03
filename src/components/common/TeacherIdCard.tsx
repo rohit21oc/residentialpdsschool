@@ -438,7 +438,7 @@ export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
           <span>•</span>
           <span>Email: {contactEmail}</span>
           <span>•</span>
-          <span>Web: {website.replace('https://', '')}</span>
+          <span>Web: {(website || '').replace('https://', '')}</span>
         </div>
       </div>
 

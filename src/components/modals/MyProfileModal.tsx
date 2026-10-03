@@ -244,7 +244,7 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                   <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
                     <h3 className="text-lg font-bold text-slate-900">{user.name}</h3>
                     <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${roleBadgeColor}`}>
-                      {user.role.replace('_', ' ')}
+                      {(user?.role || '').replace('_', ' ')}
                     </span>
                     <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                       {user.status}
@@ -313,7 +313,7 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                         <Shield className="w-3.5 h-3.5 text-indigo-600" />
                         <span className="font-semibold uppercase tracking-wider text-[10px]">Account Role</span>
                       </div>
-                      <div className="text-slate-900 font-semibold">{user.role.replace('_', ' ')}</div>
+                      <div className="text-slate-900 font-semibold">{(user?.role || '').replace('_', ' ')}</div>
                     </div>
 
                     <div className="p-3.5 rounded-xl border border-slate-200 bg-white">

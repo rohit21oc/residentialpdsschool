@@ -53,7 +53,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { isConnected, isPollingFallback, activeClients } = useRealtimeStatus();
 
   // Compute clean role-specific subtitle strictly for the logged-in user
-  let identitySubtitle = user.role.replace(/_/g, ' ');
+  let identitySubtitle = (user?.role || '').replace(/_/g, ' ');
   if (user.role === 'SUPER_ADMIN') {
     identitySubtitle = 'Super Administrator';
   } else if (user.role === 'PRINCIPAL') {
@@ -317,7 +317,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold text-slate-900 truncate">{user.name}</p>
                     <p className="text-[10px] font-bold text-blue-700 uppercase tracking-wider">
-                      {user.role.replace(/_/g, ' ')}
+                      {(user?.role || '').replace(/_/g, ' ')}
                     </p>
                     <p className="text-[11px] text-slate-500 truncate">{identitySubtitle}</p>
                   </div>

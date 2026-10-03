@@ -219,7 +219,7 @@ class SchoolApiService {
             const detailedSections = (cls.detailedSections && cls.detailedSections.length > 0)
               ? cls.detailedSections
               : (cls.sections || ['A', 'B']).map((sec) => ({
-                  id: `sec-${cls.id}-${sec.replace(/\s+/g, '-').toLowerCase()}`,
+                  id: `sec-${cls.id}-${String(sec || 'A').replace(/\s+/g, '-').toLowerCase()}`,
                   name: sec,
                   maxCapacity: maxCap,
                   status: 'ACTIVE' as const,
@@ -2470,6 +2470,12 @@ class SchoolApiService {
         updates.enrollmentDate = updates.feeStartDate;
       }
 
+      if (updates.fatherMobile) {
+        updates.parentPhone = updates.fatherMobile;
+      } else if (updates.parentPhone) {
+        updates.fatherMobile = updates.parentPhone;
+      }
+
       const merged: Student = {
         ...existing,
         ...updates,
@@ -2479,6 +2485,11 @@ class SchoolApiService {
         admissionNumber: originalAdmissionNumber,
         registrationNumber: originalRegistrationNumber,
       };
+      if (merged.fatherMobile && !merged.parentPhone) {
+        merged.parentPhone = merged.fatherMobile;
+      } else if (merged.parentPhone && !merged.fatherMobile) {
+        merged.fatherMobile = merged.parentPhone;
+      }
       if (updates.firstName || updates.lastName) {
         merged.name = [updates.firstName, updates.middleName, updates.lastName].filter(Boolean).join(' ') || merged.name;
       }
@@ -7433,9 +7444,12 @@ class SchoolApiService {
 
   async resetParentPassword(phoneOrStudentId: string, newPassword: string): Promise<{ success: boolean; message?: string }> {
     const student = this.cache.students.find(
-      (s) => s.id === phoneOrStudentId || (s.parentPhone && s.parentPhone.replace(/[^0-9]/g, '') === phoneOrStudentId.replace(/[^0-9]/g, ''))
+      (s) =>
+        s.id === phoneOrStudentId ||
+        (s.fatherMobile && phoneOrStudentId && s.fatherMobile.replace(/[^0-9]/g, '') === String(phoneOrStudentId).replace(/[^0-9]/g, '')) ||
+        (s.parentPhone && phoneOrStudentId && s.parentPhone.replace(/[^0-9]/g, '') === String(phoneOrStudentId).replace(/[^0-9]/g, ''))
     );
-    const rawPhone = student?.parentPhone || phoneOrStudentId;
+    const rawPhone = student?.fatherMobile || student?.parentPhone || phoneOrStudentId;
     const cleanPhone = (rawPhone || '').replace(/[^0-9]/g, '');
     if (student) {
       this.addAudit('PARENT_PASSWORD_RESET', 'Student', student.id, `Parent password reset for ${student.parentName || student.fatherName || 'Parent'} (${cleanPhone || rawPhone})`);

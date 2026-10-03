@@ -155,7 +155,7 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
   const handleDocumentUploaded = async (res: any) => {
     const newDoc: AttachedDocument = {
       id: `doc-${Date.now()}`,
-      title: res.originalFileName.replace(/\.[^/.]+$/, ''),
+      title: (res.originalFileName || 'Document').replace(/\.[^/.]+$/, ''),
       fileKey: res.fileKey,
       originalFileName: res.originalFileName,
       contentType: res.contentType,
@@ -569,7 +569,7 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                   <span className="text-[10px] text-slate-400 block uppercase font-bold">Biometric / RFID ID</span>
-                  <span className="font-mono font-semibold text-slate-800 text-xs block mt-0.5">BIO-00{staff.id.replace(/\D/g, '') || '104'}</span>
+                  <span className="font-mono font-semibold text-slate-800 text-xs block mt-0.5">BIO-00{(staff.id || '').replace(/\D/g, '') || '104'}</span>
                 </div>
               </div>
             </div>
