@@ -246,28 +246,32 @@ export function normalizePhone(p?: string): string {
   return digits.length > 10 ? digits.slice(-10) : digits;
 }
 
-export function parseAndValidateDob(dobStr: string): { valid: boolean; isoDate?: string; error?: string } {
+export function parseAndValidateDob(dobStr: string): { valid: boolean; isoDate?: string; displayDate?: string; error?: string } {
   if (!dobStr || typeof dobStr !== 'string') {
     return { valid: false, error: 'Date of Birth is required in DD-MM-YYYY format (e.g., 20-04-2015).' };
   }
 
   const trimmed = dobStr.trim();
-  // If user entered in YYYY-MM-DD format, reject and guide them to DD-MM-YYYY
-  if (/^\d{4}[-/]\d{2}[-/]\d{2}$/.test(trimmed)) {
-    return {
-      valid: false,
-      error: 'Date of Birth must be entered in DD-MM-YYYY format (e.g., 20-04-2015).',
-    };
-  }
+  let day: number;
+  let month: number;
+  let year: number;
 
-  const match = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (!match) {
+  // Check YYYY-MM-DD or YYYY/MM/DD
+  const isoMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  // Check DD-MM-YYYY or DD/MM/YYYY
+  const dmyMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+
+  if (isoMatch) {
+    year = parseInt(isoMatch[1], 10);
+    month = parseInt(isoMatch[2], 10);
+    day = parseInt(isoMatch[3], 10);
+  } else if (dmyMatch) {
+    day = parseInt(dmyMatch[1], 10);
+    month = parseInt(dmyMatch[2], 10);
+    year = parseInt(dmyMatch[3], 10);
+  } else {
     return { valid: false, error: 'Invalid Date of Birth format. Please enter in DD-MM-YYYY format (e.g., 20-04-2015).' };
   }
-
-  const day = parseInt(match[1], 10);
-  const month = parseInt(match[2], 10);
-  const year = parseInt(match[3], 10);
 
   const currentYear = new Date().getFullYear();
   if (year < 1920 || year > currentYear) {
@@ -290,7 +294,17 @@ export function parseAndValidateDob(dobStr: string): { valid: boolean; isoDate?:
   }
 
   const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-  return { valid: true, isoDate };
+  const displayDate = `${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}-${year}`;
+  return { valid: true, isoDate, displayDate };
+}
+
+export function normalizeDobToIso(d?: string): string {
+  if (!d) return '';
+  const parsed = parseAndValidateDob(d);
+  if (parsed.valid && parsed.isoDate) return parsed.isoDate;
+  const m = String(d).trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+  if (m) return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
+  return String(d).trim();
 }
 
 interface InternalAdminAccount extends AdminAccount {
@@ -327,6 +341,11 @@ function syncParentAccounts() {
       if (!cleanPhone || cleanPhone.length < 10) return;
       const existing = parentAccounts.get(cleanPhone);
       if (existing) {
+        if (!Array.isArray(existing.studentIds)) {
+          existing.studentIds = Array.isArray((existing as any).linkedStudentIds)
+            ? (existing as any).linkedStudentIds
+            : [];
+        }
         if (!existing.studentIds.includes(s.id)) {
           existing.studentIds.push(s.id);
         }
@@ -774,12 +793,17 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
 
   // PARENT
   const p = match.entity;
-  const activeStudentId = session?.activeStudentId || p.studentIds[0];
+  const pStudentIds = Array.isArray(p.studentIds)
+    ? p.studentIds
+    : Array.isArray((p as any).linkedStudentIds)
+    ? (p as any).linkedStudentIds
+    : [];
+  const activeStudentId = session?.activeStudentId || pStudentIds[0];
   const activeStudent = students.find((st) => st.id === activeStudentId);
   const activeStudentPhoto = activeStudent?.photo || activeStudent?.photoFileKey;
   return {
     id: p.id,
-    name: p.parentName,
+    name: p.parentName || (p as any).name || 'Parent / Guardian',
     username: p.phone,
     email: p.email || `parent.${p.phone}@residentialpds.edu.in`,
     phone: p.phone,
@@ -787,7 +811,7 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
     status: p.accountStatus,
     studentId: activeStudentId,
     activeStudentId,
-    linkedStudentIds: p.studentIds,
+    linkedStudentIds: pStudentIds,
     avatar: activeStudentPhoto || '',
     createdAt: new Date().toISOString(),
   };
@@ -1045,6 +1069,9 @@ async function startServer() {
     const savedParents = await persistentStorage.loadParentAccounts();
     if (savedParents && savedParents.length > 0) {
       savedParents.forEach((p: any) => {
+        if (!Array.isArray(p.studentIds)) {
+          p.studentIds = Array.isArray(p.linkedStudentIds) ? p.linkedStudentIds : [];
+        }
         if (p.phone) parentAccounts.set(p.phone, p);
       });
     }
@@ -1522,6 +1549,7 @@ async function startServer() {
       // Fetch fresh linked students directly from MongoDB Atlas (single production source of truth)
       if (mongoService.isConnected()) {
         try {
+          const phoneRegex = new RegExp(cleanPhone + '$');
           const dbStudents = await StudentModel.find({
             $or: [
               { parentPhone: cleanPhone },
@@ -1529,6 +1557,11 @@ async function startServer() {
               { motherMobile: cleanPhone },
               { guardianMobile: cleanPhone },
               { mobile: cleanPhone },
+              { parentPhone: phoneRegex },
+              { fatherMobile: phoneRegex },
+              { motherMobile: phoneRegex },
+              { guardianMobile: phoneRegex },
+              { mobile: phoneRegex },
             ],
           }).lean();
           if (Array.isArray(dbStudents) && dbStudents.length > 0) {
@@ -1574,6 +1607,28 @@ async function startServer() {
           }).lean();
         } catch (e) {
           console.warn('[Server] Error querying parent UserModel in MongoDB:', e);
+        }
+      }
+
+      // Also ensure any student IDs explicitly linked in parentUserDoc are present in linkedStudents
+      if (parentUserDoc?.studentIds?.length || parentUserDoc?.linkedStudentIds?.length) {
+        const docStudentIds: string[] = [...(parentUserDoc.studentIds || []), ...(parentUserDoc.linkedStudentIds || [])];
+        for (const sid of docStudentIds) {
+          if (!linkedStudents.some((st) => st.id === sid)) {
+            const existingSt = students.find((st) => st.id === sid);
+            if (existingSt) {
+              linkedStudents.push(existingSt);
+            } else if (mongoService.isConnected()) {
+              try {
+                const dbStu = await StudentModel.findOne({ id: sid }).lean();
+                if (dbStu) {
+                  const { _id, ...clean } = dbStu as any;
+                  students.push(clean as Student);
+                  linkedStudents.push(clean as Student);
+                }
+              } catch (_) {}
+            }
+          }
         }
       }
 
@@ -1632,7 +1687,10 @@ async function startServer() {
       } else {
         const dobValidation = parseAndValidateDob(enteredCredential);
         if (dobValidation.valid) {
-          matchingChild = linkedStudents.find((s) => s.dob === dobValidation.isoDate);
+          matchingChild = linkedStudents.find((s) => {
+            const norm = normalizeDobToIso(s.dob);
+            return norm === dobValidation.isoDate || s.dob === dobValidation.isoDate;
+          });
         }
       }
 
@@ -7097,12 +7155,17 @@ async function startServer() {
         return res.status(403).json({ error: 'Forbidden: You can only access your own attendance records.' });
       }
       result = result.filter((a) => a.studentId === session.studentId);
-    } else if (session?.role === 'PARENT' && session.linkedStudentIds) {
-      const targetId = (studentId as string) || session.activeStudentId || session.studentId;
-      if (studentId && !session.linkedStudentIds.includes(studentId as string)) {
+    } else if (session?.role === 'PARENT') {
+      const linked = session.linkedStudentIds || [];
+      if (studentId && !linked.includes(studentId as string)) {
         return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
       }
-      result = result.filter((a) => a.studentId === targetId || session.linkedStudentIds!.includes(a.studentId));
+      const targetId = (studentId as string) || session.activeStudentId || session.studentId;
+      if (targetId && linked.includes(targetId)) {
+        result = result.filter((a) => a.studentId === targetId);
+      } else {
+        result = result.filter((a) => linked.includes(a.studentId));
+      }
     } else if (studentId) {
       result = result.filter((a) => a.studentId === studentId);
     }
@@ -7143,6 +7206,16 @@ async function startServer() {
       const matchingStu = students.find((s) => s.id === session.studentId || s.admissionNumber === session.studentId);
       if (!matchingStu || (matchingStu.id !== studentId && matchingStu.admissionNumber !== studentId)) {
         return res.status(403).json({ error: 'Forbidden: You can only view your own attendance calendar.' });
+      }
+    }
+
+    if (session?.role === 'PARENT' && session.linkedStudentIds) {
+      const matchingStu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+      const isLinked =
+        session.linkedStudentIds.includes(studentId) ||
+        (matchingStu && session.linkedStudentIds.includes(matchingStu.id));
+      if (!isLinked) {
+        return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
       }
     }
 
@@ -7808,21 +7881,38 @@ async function startServer() {
 
     let result = [...feePayments];
 
-    if (receiptNumber) {
-      result = result.filter((p) => p.receiptNumber === receiptNumber);
-      return res.json(result);
-    }
-
     if (session?.role === 'STUDENT' && session.studentId) {
+      if (receiptNumber) {
+        const found = result.find((p) => p.receiptNumber === receiptNumber);
+        if (found && found.studentId !== session.studentId) {
+          return res.status(403).json({ error: 'Forbidden: You can only view your own payment receipts.' });
+        }
+      }
       result = result.filter((p) => p.studentId === session.studentId);
-    } else if (session?.role === 'PARENT' && session.linkedStudentIds) {
-      if (studentId && !session.linkedStudentIds.includes(studentId as string)) {
+    } else if (session?.role === 'PARENT') {
+      const linked = session.linkedStudentIds || [];
+      if (receiptNumber) {
+        const found = result.find((p) => p.receiptNumber === receiptNumber);
+        if (found && !linked.includes(found.studentId)) {
+          return res.status(403).json({ error: 'Forbidden: That receipt does not belong to your linked child.' });
+        }
+      }
+      if (studentId && !linked.includes(studentId as string)) {
         return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
       }
       const targetId = (studentId as string) || session.activeStudentId || session.studentId;
-      result = result.filter((p) => p.studentId === targetId || session.linkedStudentIds!.includes(p.studentId));
+      if (targetId && linked.includes(targetId)) {
+        result = result.filter((p) => p.studentId === targetId);
+      } else {
+        result = result.filter((p) => linked.includes(p.studentId));
+      }
     } else if (studentId) {
       result = result.filter((p) => p.studentId === studentId);
+    }
+
+    if (receiptNumber) {
+      result = result.filter((p) => p.receiptNumber === receiptNumber);
+      return res.json(result);
     }
 
     if (search && typeof search === 'string' && search.trim()) {
@@ -7870,10 +7960,26 @@ async function startServer() {
   });
 
   app.get('/api/fees/student/:studentId', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const { studentId } = req.params;
     const stu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
     const targetId = stu ? stu.id : studentId;
     const targetAdmNo = stu ? stu.admissionNumber : studentId;
+
+    if (session?.role === 'PARENT' && session.linkedStudentIds) {
+      const isLinked =
+        session.linkedStudentIds.includes(targetId) ||
+        (stu && session.linkedStudentIds.includes(stu.id));
+      if (!isLinked) {
+        return res.status(403).json({ success: false, error: 'Forbidden: That student is not linked to your parent account.' });
+      }
+    }
+
+    if (session?.role === 'STUDENT' && session.studentId) {
+      if (session.studentId !== targetId && (!stu || session.studentId !== stu.id)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: You can only view your own fee records.' });
+      }
+    }
 
     const payments = feePayments.filter(
       (p) => p.studentId === targetId || (stu && p.studentId === stu.id) || p.admissionNumber === targetAdmNo
@@ -7923,6 +8029,10 @@ async function startServer() {
   });
 
   app.post('/api/fees/payments', (req: Request, res: Response) => {
+    const { session } = getAuthContext(req);
+    if (session?.role === 'PARENT' || session?.role === 'STUDENT') {
+      return res.status(403).json({ error: 'Forbidden: Parents and students cannot record fee payments directly.' });
+    }
     const paymentData = req.body;
     const student = students.find((s) => s.id === paymentData.studentId);
 
@@ -8152,13 +8262,27 @@ async function startServer() {
 
   // --- Fee Ledgers (Dynamic Student Bills & History) ---
   app.get('/api/fee-ledgers', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const { studentId, admissionNumber, feeMonth, status, classId, receiptNumber } = req.query;
     let filtered = [...feeLedgers];
 
-    if (receiptNumber) {
-      filtered = filtered.filter((l) => l.receiptNumber === receiptNumber || (l as any).invoiceNumber === receiptNumber);
-    }
-    if (studentId) {
+    if (session?.role === 'STUDENT' && session.studentId) {
+      if (studentId && studentId !== session.studentId) {
+        return res.status(403).json({ success: false, error: 'Forbidden: You can only view your own fee ledgers.' });
+      }
+      filtered = filtered.filter((l) => l.studentId === session.studentId);
+    } else if (session?.role === 'PARENT') {
+      const linked = session.linkedStudentIds || [];
+      if (studentId && !linked.includes(studentId as string)) {
+        return res.status(403).json({ success: false, error: 'Forbidden: That student is not linked to your parent account.' });
+      }
+      const targetId = (studentId as string) || session.activeStudentId || session.studentId;
+      if (targetId && linked.includes(targetId)) {
+        filtered = filtered.filter((l) => l.studentId === targetId);
+      } else {
+        filtered = filtered.filter((l) => linked.includes(l.studentId));
+      }
+    } else if (studentId) {
       filtered = filtered.filter((l) => l.studentId === studentId);
     }
     if (admissionNumber) {
@@ -8198,7 +8322,24 @@ async function startServer() {
   });
 
   app.get('/api/fee-ledgers/student/:studentId', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
     const { studentId } = req.params;
+
+    if (session?.role === 'PARENT') {
+      const linked = session.linkedStudentIds || [];
+      const matchingStu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+      const isLinked = linked.includes(studentId) || (matchingStu && linked.includes(matchingStu.id));
+      if (!isLinked) {
+        return res.status(403).json({ success: false, error: 'Forbidden: That student is not linked to your parent account.' });
+      }
+    }
+
+    if (session?.role === 'STUDENT' && session.studentId) {
+      if (session.studentId !== studentId) {
+        return res.status(403).json({ success: false, error: 'Forbidden: You can only view your own fee records.' });
+      }
+    }
+
     const { status, search, page, limit } = req.query;
     let ledgers = feeLedgers.filter((l) => l.studentId === studentId);
 
@@ -8487,6 +8628,10 @@ async function startServer() {
 
   // Collect Payment towards a Fee Ledger Bill (Atomic & Idempotent)
   app.post('/api/fee-ledgers/:id/collect', async (req: Request, res: Response) => {
+    const { session } = getAuthContext(req);
+    if (session?.role === 'PARENT' || session?.role === 'STUDENT') {
+      return res.status(403).json({ error: 'Forbidden: Parents and students cannot record fee collections directly.' });
+    }
     const { id } = req.params;
     const {
       paidAmount,
@@ -8701,6 +8846,10 @@ async function startServer() {
 
   // Add New Custom Bill / Invoice for a Student (Exam, Uniform, Books, ID Card, etc.)
   app.post('/api/fee-ledgers/bill', (req: Request, res: Response) => {
+    const { session } = getAuthContext(req);
+    if (session?.role === 'PARENT' || session?.role === 'STUDENT') {
+      return res.status(403).json({ error: 'Forbidden: Parents and students cannot create fee bills.' });
+    }
     const {
       studentId,
       feeType,
@@ -8968,6 +9117,10 @@ async function startServer() {
 
   // Pay Full Due for a Student (settles all outstanding invoices)
   app.post('/api/fee-ledgers/student/:studentId/pay-full', (req: Request, res: Response) => {
+    const { session } = getAuthContext(req);
+    if (session?.role === 'PARENT' || session?.role === 'STUDENT') {
+      return res.status(403).json({ error: 'Forbidden: Parents and students cannot record fee payments directly.' });
+    }
     const { studentId } = req.params;
     const {
       paymentMethod = 'CASH',

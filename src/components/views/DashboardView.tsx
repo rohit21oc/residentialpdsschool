@@ -555,6 +555,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     Weekly Master Timetable
                   </button>
                   <button
+                    onClick={() => onNavigate('attendance')}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
+                  >
+                    Attendance Record
+                  </button>
+                  <button
                     onClick={() => onNavigate('fees')}
                     className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
                   >

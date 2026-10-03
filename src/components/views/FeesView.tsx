@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -7,13 +7,17 @@ import {
   Download,
   Filter,
   Layers,
+  Loader2,
   PlusCircle,
   Printer,
   Receipt,
   Search,
+  Users,
 } from 'lucide-react';
 import { FeePayment, FeeStructure, SchoolSettings, Student, UserRole } from '../../types';
 import { api } from '../../services/api';
+import { authService } from '../../services/authService';
+import { fileUploadService } from '../../services/fileUploadService';
 import { PrintableReceiptModal } from '../modals/PrintableReceiptModal';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { ClassFeeConfigPanel } from '../fees/ClassFeeConfigPanel';
@@ -34,12 +38,69 @@ export const FeesView: React.FC<FeesViewProps> = ({
   initialTab = 'STUDENT_LEDGER',
   onTabChange,
 }) => {
+  const activeUser = authService.getStoredUser() || api.getCurrentUser();
+  const isParent = userRole === 'PARENT' || activeUser?.role === 'PARENT';
+
   const [payments, setPayments] = useState<FeePayment[]>(() => api.getFeePayments());
   const [feeStructures, setFeeStructures] = useState<FeeStructure[]>(() =>
     api.getFeeStructures()
   );
   const students = api.getStudents();
   const classes = api.getClasses();
+
+  // Parent specific state for Phase 2
+  const [parentChildren, setParentChildren] = useState<Student[]>(() => {
+    if (!isParent || !activeUser) return [];
+    const linked = activeUser.linkedStudentIds || [];
+    return students.filter((s) => linked.includes(s.id) || linked.includes(s.admissionNumber));
+  });
+  const [activeChildId, setActiveChildId] = useState<string>(() => {
+    if (!isParent || !activeUser) return '';
+    return (
+      activeUser.activeStudentId ||
+      activeUser.studentId ||
+      (activeUser.linkedStudentIds && activeUser.linkedStudentIds[0]) ||
+      ''
+    );
+  });
+  const [isSwitchingChild, setIsSwitchingChild] = useState(false);
+
+  useEffect(() => {
+    if (isParent) {
+      api.fetchLinkedChildren().then((fresh) => {
+        if (fresh && fresh.length > 0) {
+          setParentChildren(fresh);
+          setActiveChildId((prev) => {
+            const exists = fresh.some((c) => c.id === prev);
+            return exists ? prev : (activeUser?.activeStudentId && fresh.some((c) => c.id === activeUser.activeStudentId) ? activeUser.activeStudentId : fresh[0].id);
+          });
+        }
+      }).catch((e) => console.warn('[FeesView] fetchLinkedChildren err:', e));
+    }
+  }, [isParent, activeUser?.activeStudentId]);
+
+  const handleParentSwitchChild = async (childId: string) => {
+    if (childId === activeChildId) return;
+    setIsSwitchingChild(true);
+    try {
+      await authService.switchChild(childId);
+      setActiveChildId(childId);
+      const freshDirect = await api.fetchStudentDirect(childId);
+      if (freshDirect) {
+        setParentChildren((prev) => {
+          const idx = prev.findIndex((p) => p.id === freshDirect.id);
+          if (idx !== -1) {
+            const next = [...prev];
+            next[idx] = freshDirect;
+            return next;
+          }
+          return [...prev, freshDirect];
+        });
+      }
+    } finally {
+      setIsSwitchingChild(false);
+    }
+  };
 
   // Live real-time sync for fee payments & structures
   useRealtimeListener(['FEE_PAYMENT', 'FEE_STRUCTURE', 'STUDENT', 'SESSION', 'FEE_LEDGER'], () => {
@@ -100,6 +161,139 @@ export const FeesView: React.FC<FeesViewProps> = ({
     setIsCollectModalOpen(false);
     setReceiptToPrint(newPayment);
   };
+
+  // Dedicated Parent View for Phase 2
+  if (isParent) {
+    return (
+      <div className="space-y-6">
+        {/* Parent Portal Header & Child Switcher */}
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
+                  PARENT PORTAL
+                </span>
+                <span className="text-xs font-medium text-slate-500">
+                  Session: {settings.currentAcademicSession || '2026-2027'}
+                </span>
+                <span className="inline-flex items-center gap-1 text-xs text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  Fee Ledger Online
+                </span>
+              </div>
+              <h1 className="text-xl font-bold text-slate-900">
+                Fee Management & Invoices
+              </h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'} • Transparent child billing and receipt records
+              </p>
+            </div>
+            {isSwitchingChild && (
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-blue-50 text-blue-700 text-xs font-semibold animate-pulse">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Updating child records...</span>
+              </div>
+            )}
+          </div>
+
+          {/* Linked Children Switcher */}
+          <div className="mt-4">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-blue-700" />
+                <span className="text-xs font-bold text-slate-900">
+                  Linked Children ({parentChildren.length})
+                </span>
+                <span className="text-[11px] text-slate-500 hidden sm:inline">
+                  Select a child to view their fee ledger, outstanding balance, and receipts
+                </span>
+              </div>
+            </div>
+
+            {parentChildren.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {parentChildren.map((st) => {
+                  const isSelected = st.id === activeChildId;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => handleParentSwitchChild(st.id)}
+                      disabled={isSwitchingChild}
+                      className={`text-left p-3 rounded-xl border transition-all flex items-center gap-3 cursor-pointer ${
+                        isSelected
+                          ? 'bg-blue-50/90 border-blue-600 shadow-xs ring-2 ring-blue-600/20'
+                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      <div className="w-10 h-10 rounded-xl overflow-hidden bg-blue-900 text-white flex items-center justify-center font-bold text-sm shrink-0 shadow-2xs">
+                        {st.photo && fileUploadService.getFileUrl(st.photo) ? (
+                          <img
+                            src={fileUploadService.getFileUrl(st.photo)}
+                            alt={st.name}
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          st.name.charAt(0)
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-bold text-xs text-slate-900 truncate">
+                            {st.name}
+                          </span>
+                          {isSelected ? (
+                            <span className="px-1.5 py-0.2 bg-blue-700 text-white rounded text-[10px] font-bold shrink-0">
+                              Viewing
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 font-medium shrink-0">
+                              Switch →
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-600 flex items-center gap-1.5 mt-0.5">
+                          <span className="font-semibold text-slate-800">
+                            Class {st.className}-{st.section}
+                          </span>
+                          <span>•</span>
+                          <span>Roll: {st.rollNumber || 'N/A'}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                          Adm No: {st.admissionNumber}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
+                No linked children detected. Please contact the school administration to link your student profile.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Dedicated Student Fee Profile for active child */}
+        {activeChildId ? (
+          <StudentFeeProfile
+            key={activeChildId}
+            studentId={activeChildId}
+            settings={settings}
+            userRole="PARENT"
+            isParentPortal={true}
+          />
+        ) : (
+          <div className="p-8 bg-white border border-slate-200 rounded-2xl text-center text-slate-500 text-xs">
+            No active child selected.
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
