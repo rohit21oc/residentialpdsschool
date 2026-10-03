@@ -1524,13 +1524,18 @@ export const DeleteClassModal: React.FC<DeleteClassModalProps> = ({
       setError(null);
 
       if (enrolledStudentsCount > 0) {
-        if (reassignAction === 'REASSIGN' && targetClassId) {
-          api.deleteClass(classToDelete.id, { reassignToClassId: targetClassId });
+        if (reassignAction === 'REASSIGN') {
+          if (!targetClassId) {
+            setError('Please select a destination class for student reassignment.');
+            setIsDeleting(false);
+            return;
+          }
+          await api.deleteClass(classToDelete.id, { reassignToClassId: targetClassId });
         } else {
-          api.deleteClass(classToDelete.id, { force: true });
+          await api.deleteClass(classToDelete.id, { force: true });
         }
       } else {
-        api.deleteClass(classToDelete.id);
+        await api.deleteClass(classToDelete.id);
       }
 
       setIsDeleting(false);

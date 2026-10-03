@@ -1,5 +1,5 @@
 import { MongoClient, Db, Collection, Binary, ObjectId } from 'mongodb';
-import { Student, UserWithAuth, R2FileMetadata, SchoolSettings, StudyMaterial } from '../../src/types/index.ts';
+import type { Student, UserWithAuth, R2FileMetadata, SchoolSettings, StudyMaterial } from '../../src/types/index.ts';
 
 export interface MongoConnectionStatus {
   configured: boolean;
@@ -693,6 +693,21 @@ class MongoService {
   // Classes
   public async getClasses(): Promise<any[] | null> { return this.getCollectionItems('classes'); }
   public async saveAllClasses(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('classes', list); }
+  public async deleteClass(id: string): Promise<boolean> {
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('classes');
+      const conditions: any[] = [{ id }, { name: id }];
+      if (ObjectId.isValid(id) && id.length === 24) {
+        conditions.push({ _id: new ObjectId(id) });
+      }
+      const res = await collection.deleteMany({ $or: conditions } as any);
+      return (res.deletedCount || 0) > 0;
+    } catch (err) {
+      console.warn('[MongoDB] Error deleting class:', err);
+      return false;
+    }
+  }
 
   // Subjects
   public async getSubjects(): Promise<any[] | null> { return this.getCollectionItems('subjects'); }

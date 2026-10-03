@@ -3665,7 +3665,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/classes'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(newClass),
     }).catch(() => {});
 
@@ -3699,40 +3699,58 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/classes/${id}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(updated),
     }).catch(() => {});
 
     return updated;
   }
 
-  deleteClass(id: string, options?: { reassignToClassId?: string; force?: boolean }): boolean {
+  async deleteClass(id: string, options?: { reassignToClassId?: string; force?: boolean }): Promise<boolean> {
     const target = this.cache.classes.find((c) => c.id === id);
-    if (!target) return false;
+    const targetName = target ? target.name : id;
 
-    const enrolledStudents = this.cache.students.filter((s) => s.classId === id || s.className === target.name);
+    const enrolledStudents = this.cache.students.filter((s) => s.classId === id || (target && s.className === target.name));
+    if (enrolledStudents.length > 0 && !options?.reassignToClassId && !options?.force) {
+      throw new Error(`Cannot delete ${targetName} because ${enrolledStudents.length} students are currently enrolled. Please choose to reassign or unassign students.`);
+    }
+
+    // Call server DELETE endpoint with auth headers and options
+    const res = await fetch(getApiUrl(`/api/classes/${id}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(options || {}),
+    });
+
+    if (!res.ok) {
+      let errorMsg = 'Failed to delete class from server.';
+      try {
+        const errJson = await res.json();
+        if (errJson.error) errorMsg = errJson.error;
+      } catch {}
+      throw new Error(errorMsg);
+    }
+
+    // On server success, update local state
     if (enrolledStudents.length > 0) {
       if (options?.reassignToClassId) {
         const destClass = this.cache.classes.find((c) => c.id === options.reassignToClassId);
-        if (!destClass) {
-          throw new Error('Destination class for student reassignment not found.');
+        if (destClass) {
+          const defaultSec = (destClass.detailedSections && destClass.detailedSections[0]?.name) || destClass.sections?.[0] || 'A';
+          enrolledStudents.forEach((s) => {
+            s.classId = destClass.id;
+            s.className = destClass.name;
+            s.section = defaultSec;
+          });
+          this.addAudit('STUDENTS_REASSIGNED', 'AcademicClass', id, `Reassigned ${enrolledStudents.length} students from ${targetName} to ${destClass.name}`);
         }
-        const defaultSec = (destClass.detailedSections && destClass.detailedSections[0]?.name) || destClass.sections[0] || 'A';
-        enrolledStudents.forEach((s) => {
-          s.classId = destClass.id;
-          s.className = destClass.name;
-          s.section = defaultSec;
-        });
-        this.addAudit('STUDENTS_REASSIGNED', 'AcademicClass', id, `Reassigned ${enrolledStudents.length} students from ${target.name} to ${destClass.name}`);
       } else if (options?.force) {
         enrolledStudents.forEach((s) => {
           s.classId = '';
           s.className = 'Unassigned';
           s.section = '';
         });
-        this.addAudit('STUDENTS_UNASSIGNED', 'AcademicClass', id, `Unassigned ${enrolledStudents.length} students from deleted class ${target.name}`);
-      } else {
-        throw new Error(`Cannot delete ${target.name} because ${enrolledStudents.length} students are currently enrolled. Please choose to reassign or unassign students.`);
+        this.addAudit('STUDENTS_UNASSIGNED', 'AcademicClass', id, `Unassigned ${enrolledStudents.length} students from deleted class ${targetName}`);
       }
     }
 
@@ -3749,17 +3767,12 @@ class SchoolApiService {
     // Clean up teacher assignedClasses
     this.cache.staff.forEach((st) => {
       if (st.assignedClasses && Array.isArray(st.assignedClasses)) {
-        st.assignedClasses = st.assignedClasses.filter((ac) => !ac.startsWith(target.name));
+        st.assignedClasses = st.assignedClasses.filter((ac) => !ac.startsWith(targetName));
       }
     });
 
-    this.addAudit('CLASS_DELETED', 'AcademicClass', id, `Deleted class ${target.name}`);
+    this.addAudit('CLASS_DELETED', 'AcademicClass', id, `Deleted class ${targetName}`);
     this.persist();
-
-    // Async sync with server
-    try {
-      fetch(getApiUrl(`/api/classes/${id}`), { method: 'DELETE' }).catch(() => {});
-    } catch {}
 
     return true;
   }

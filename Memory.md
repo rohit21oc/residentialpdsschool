@@ -836,6 +836,63 @@
   - Automated test suite `scripts/verify-document-suite.ts` passed for all 6 document types, including local photo students and Unsplash photo students ("Ananya Sharma").
   - `tsc --noEmit` and production build via `compile_applet` succeeded with 0 errors.
 
+---
+
+### 14. Academic Classes & Sections: Delete Class Flow & MongoDB Persistence Fix (Completed)
+
+* **Root Causes Identified & Resolved:**
+  1. **UI & API Disconnect:**
+     - In `src/services/api.ts`, `deleteClass` was synchronous and only modified the local cache in memory. Its call to `fetch(..., { method: 'DELETE' })` was executed unawaited in a silent `.catch(() => {})` fire-and-forget without `Authorization` bearer headers (`getAuthHeaders()`) or request options (`reassignToClassId`, `force`).
+     - In `src/components/academics/ClassSectionModals.tsx`, `handleConfirmDelete` called `api.deleteClass(...)` without awaiting, prematurely closing the confirmation modal and reporting success even if the server rejected or failed.
+     - When the page reloaded or synced with the server via `api.syncClasses()`, the deleted class immediately reappeared because it was never deleted on the backend or in MongoDB.
+  2. **Backend MongoDB Deletion Omission in `server.ts`:**
+     - The `DELETE /api/classes/:id` route in `server.ts` only filtered in-memory `classes` and fired `persistentStorage.saveClassesToDisk(classes)` asynchronously without waiting.
+     - `persistentStorage.deleteClass(id)` was never invoked.
+     - `mongoService` in `server/db/mongo.ts` lacked a `deleteClass(id)` method entirely. Every subsequent `GET /api/classes` read directly from native `classes` collection in MongoDB, restoring the class.
+  3. **Missing RBAC & Dependency Protection:**
+     - The backend route lacked role-based access control (RBAC).
+     - Classes with active enrolled students were vulnerable to silent or partial deletions without protecting student enrollment records, or failed without explanatory feedback.
+  4. **Uncleaned Related Assignments & Schemas:**
+     - Deleting a class left dangling records in `homework` (`HomeworkModel`), `timetable` (`TimetableSlotModel`), `subjects` (`s.classIds`), and `staff` (`st.assignedClasses`).
+
+* **Key Fixes Implemented:**
+  1. **Backend Route & MongoDB Deletion (`server.ts` & `server/db/mongo.ts`):**
+     - Secured `DELETE /api/classes/:id`, `POST /api/classes`, and `PUT /api/classes/:id` with `requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR'])`. Unauthenticated requests receive 401; non-admin roles receive 403 Forbidden.
+     - Added `deleteClass(id: string): Promise<boolean>` to `MongoService` in `server/db/mongo.ts` using native MongoDB `deleteMany({ $or: [{ id }, { name: id }] })`.
+     - In `DELETE /api/classes/:id`, permanently removes target class from:
+       - Mongoose `ClassModel` (`await ClassModel.deleteMany({ $or: [{ id: targetId }, { name: targetId }] })`).
+       - `persistentStorage.deleteClass(targetId)`.
+       - Native `mongoService.deleteClass(targetId)` and `mongoService.saveAllClasses(classes)`.
+       - `persistentStorage.saveClasses(classes)` and in-memory cache.
+     - Added student dependency protection: if enrolled students exist and neither `reassignToClassId` nor `force: true` is supplied, returns `400 Bad Request` with an informative error message. If `reassignToClassId` is provided, reassigns enrolled students in memory and MongoDB (`StudentModel.updateMany`); if `force: true`, marks them unassigned in memory and MongoDB.
+     - Safely cleans up related assignments (`HomeworkModel.deleteMany({ classId: targetId })`), timetable slots (`TimetableSlotModel.deleteMany({ classId: targetId })`), subject mappings (`SubjectModel.updateMany`), and teacher assigned classes (`StaffModel`).
+     - Logs deletion in `AuditLogModel` and broadcasts real-time `'CLASS', 'DELETE'` event.
+  2. **Frontend Service & Auth Headers (`src/services/api.ts`):**
+     - Refactored `deleteClass(id, options)` to `async`: sends `DELETE /api/classes/:id` with `headers: getAuthHeaders()` and JSON payload containing `options`.
+     - Validates HTTP response status; if non-OK, parses backend error and throws descriptive `Error`.
+     - On server confirmation, cleans up cache (classes, timetable, subjects, staff assigned classes) and updates local storage.
+     - Also upgraded `addClass` and `updateClass` to include `getAuthHeaders()`.
+  3. **Confirmation Modal & UI Handling (`ClassSectionModals.tsx` & `AcademicsView.tsx`):**
+     - Updated `handleConfirmDelete` in `DeleteClassModal` to `await api.deleteClass(...)`. Displays server or validation errors cleanly in the modal error box without closing prematurely.
+     - Added client-side role check `canDeleteClass` in `AcademicsView.tsx`. Hides delete buttons for unauthorized roles; admins see confirmation modal.
+     - In `handleClassDeleted`, refreshes class list immediately, auto-selects the first available class if the deleted class was currently selected, and triggers `api.syncClasses()`.
+     - Verified `Edit Class` continues to update class parameters, numerical orders, and capacity across MongoDB and UI seamlessly.
+
+* **Verification Results:**
+  - Automated end-to-end test executed against running server:
+    1. Unauthenticated DELETE -> returns `401 Unauthorized`.
+    2. Invalid token DELETE -> returns `401 Unauthorized`.
+    3. Admin Login (`admin` / `admin123`) -> successfully receives JWT with `SUPER_ADMIN` role.
+    4. Create Class -> creates class in MongoDB and memory.
+    5. Edit Class -> updates class name and capacity, verified Edit Class works cleanly.
+    6. Dependency Protection -> attempting to delete class with 4 enrolled students returns `400 Bad Request` with clear protection warning.
+    7. Permanent Deletion -> `DELETE /api/classes/:id` returns 200 `{ success: true, message: 'Class ... permanently deleted.' }`.
+    8. MongoDB Check -> class verified completely absent from both `mongoService` and `ClassModel`.
+    9. Page Reopen / Refresh Simulation -> `GET /api/classes` confirms the class is permanently gone.
+  - TypeScript validation: `npx tsc --noEmit` passed with 0 errors.
+  - Production build: `compile_applet` passed successfully.
+
+
 
 
 

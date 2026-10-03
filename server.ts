@@ -85,6 +85,11 @@ import {
   HostelModel,
   HostelRoomModel,
   HostelAllocationModel,
+  ClassModel,
+  SubjectModel,
+  HomeworkModel,
+  TimetableSlotModel,
+  AuditLogModel,
 } from './server/models/index.ts';
 
 // Central in-memory state for school holidays (authoritative MongoDB persistence)
@@ -6919,42 +6924,248 @@ async function startServer() {
     res.json(filtered);
   });
 
-  app.post('/api/classes', (req: Request, res: Response) => {
-    const newClass = {
-      ...req.body,
-      id: req.body.id || `c-${Date.now()}`,
-      sections: req.body.sections || ['A', 'B'],
-      numericOrder: req.body.numericOrder || classes.length + 1,
-    };
-    classes.push(newClass);
-    persistentStorage.saveClassesToDisk(classes);
-    broadcastRealtimeEvent('CLASS', 'CREATE', newClass, { classId: newClass.id, description: `Created class ${newClass.name}` });
-    res.status(201).json(newClass);
-  });
-
-  app.put('/api/classes/:id', (req: Request, res: Response) => {
-    const { id } = req.params;
-    const idx = classes.findIndex((c) => c.id === id);
-    if (idx !== -1) {
-      classes[idx] = { ...classes[idx], ...req.body };
-      persistentStorage.saveClassesToDisk(classes);
-      broadcastRealtimeEvent('CLASS', 'UPDATE', classes[idx], { classId: id, description: `Updated class ${classes[idx].name}` });
-      return res.json(classes[idx]);
+  app.post(
+    '/api/classes',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    async (req: Request, res: Response) => {
+      try {
+        const newClass = {
+          ...req.body,
+          id: req.body.id || `c-${Date.now()}`,
+          sections: req.body.sections || ['A', 'B'],
+          numericOrder: req.body.numericOrder ?? (classes.length + 1),
+        };
+        classes.push(newClass);
+        classes.sort((a, b) => (a.numericOrder ?? 0) - (b.numericOrder ?? 0));
+        await persistentStorage.saveClasses(classes);
+        if (mongoService.isConnected()) {
+          await mongoService.saveAllClasses(classes);
+        }
+        persistentStorage.saveClassesToDisk(classes);
+        broadcastRealtimeEvent('CLASS', 'CREATE', newClass, {
+          classId: newClass.id,
+          description: `Created class ${newClass.name}`,
+        });
+        res.status(201).json(newClass);
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err?.message || 'Failed to create class' });
+      }
     }
-    res.status(404).json({ error: 'Class not found' });
-  });
+  );
 
-  app.delete('/api/classes/:id', (req: Request, res: Response) => {
-    const { id } = req.params;
-    const targetClass = classes.find((c) => c.id === id);
-    classes = classes.filter((c) => c.id !== id);
-    timetable = timetable.filter((t) => t.classId !== id);
-    persistentStorage.saveClassesToDisk(classes);
-    persistentStorage.saveTimetableToDisk(timetable);
-    broadcastRealtimeEvent('CLASS', 'DELETE', { id }, { classId: id, description: `Deleted class ${targetClass?.name || id}` });
-    broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { classId: id });
-    res.json({ success: true, message: `Class ${id} deleted` });
-  });
+  app.put(
+    '/api/classes/:id',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    async (req: Request, res: Response) => {
+      try {
+        const { id } = req.params;
+        const idx = classes.findIndex((c) => c.id === id);
+        if (idx !== -1) {
+          classes[idx] = { ...classes[idx], ...req.body };
+          classes.sort((a, b) => (a.numericOrder ?? 0) - (b.numericOrder ?? 0));
+          await persistentStorage.saveClasses(classes);
+          if (mongoService.isConnected()) {
+            await mongoService.saveAllClasses(classes);
+          }
+          persistentStorage.saveClassesToDisk(classes);
+          broadcastRealtimeEvent('CLASS', 'UPDATE', classes[idx], {
+            classId: id,
+            description: `Updated class ${classes[idx].name}`,
+          });
+          return res.json(classes[idx]);
+        }
+        res.status(404).json({ success: false, error: 'Class not found' });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err?.message || 'Failed to update class' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/classes/:id',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    async (req: Request, res: Response) => {
+      try {
+        const { id } = req.params;
+        let targetClass = classes.find((c) => c.id === id);
+        if (!targetClass) {
+          try {
+            const dbDoc = await ClassModel.findOne({ $or: [{ id }, { name: id }] }).lean();
+            if (dbDoc) {
+              const { _id, __v, ...rest } = dbDoc as any;
+              targetClass = rest as AcademicClass;
+            }
+          } catch {}
+        }
+
+        if (!targetClass) {
+          return res.status(404).json({ success: false, error: 'Class not found' });
+        }
+
+        const targetId = targetClass.id;
+        const targetName = targetClass.name;
+
+        // 1. Dependency Check: enrolled students (in-memory + database)
+        const enrolledStudents = students.filter(
+          (s) => s.classId === targetId || s.className === targetName
+        );
+
+        const { reassignToClassId, force } = req.body || {};
+
+        if (enrolledStudents.length > 0) {
+          if (reassignToClassId) {
+            const destClass =
+              classes.find((c) => c.id === reassignToClassId) ||
+              (await ClassModel.findOne({ id: reassignToClassId }).lean());
+            if (!destClass) {
+              return res.status(400).json({
+                success: false,
+                error: 'Destination class for student reassignment not found.',
+              });
+            }
+            const defaultSec =
+              (destClass.detailedSections && destClass.detailedSections[0]?.name) ||
+              destClass.sections?.[0] ||
+              'A';
+
+            enrolledStudents.forEach((s) => {
+              s.classId = destClass.id;
+              s.className = destClass.name;
+              s.section = defaultSec;
+            });
+
+            await StudentModel.updateMany(
+              { $or: [{ classId: targetId }, { className: targetName }] },
+              { $set: { classId: destClass.id, className: destClass.name, section: defaultSec } }
+            );
+            if (mongoService.isConnected()) {
+              await mongoService.saveAllStudents(students);
+            }
+            persistentStorage.saveStudentsToDisk(students);
+            broadcastRealtimeEvent(
+              'STUDENT',
+              'UPDATE',
+              { classId: destClass.id },
+              { description: `Reassigned ${enrolledStudents.length} students to ${destClass.name}` }
+            );
+          } else if (force) {
+            enrolledStudents.forEach((s) => {
+              s.classId = '';
+              s.className = 'Unassigned';
+              s.section = '';
+            });
+
+            await StudentModel.updateMany(
+              { $or: [{ classId: targetId }, { className: targetName }] },
+              { $set: { classId: '', className: 'Unassigned', section: '' } }
+            );
+            if (mongoService.isConnected()) {
+              await mongoService.saveAllStudents(students);
+            }
+            persistentStorage.saveStudentsToDisk(students);
+            broadcastRealtimeEvent(
+              'STUDENT',
+              'UPDATE',
+              { classId: targetId },
+              { description: `Unassigned ${enrolledStudents.length} students from deleted class ${targetName}` }
+            );
+          } else {
+            return res.status(400).json({
+              success: false,
+              error: `Cannot delete class "${targetName}" because ${enrolledStudents.length} student(s) are currently enrolled. Please choose to reassign or unassign students before deleting.`,
+            });
+          }
+        }
+
+        // 2. Remove class from in-memory array
+        classes = classes.filter((c) => c.id !== targetId);
+
+        // 3. Permanently remove from MongoDB
+        await ClassModel.deleteMany({ $or: [{ id: targetId }, { name: targetId }] });
+        await persistentStorage.deleteClass(targetId);
+        if (mongoService.isConnected()) {
+          await mongoService.deleteClass(targetId);
+          await mongoService.saveAllClasses(classes);
+        }
+        await persistentStorage.saveClasses(classes);
+        persistentStorage.saveClassesToDisk(classes);
+
+        // 4. Safely remove related assignments/homework from data model and MongoDB
+        homework = homework.filter((h) => h.classId !== targetId);
+        await HomeworkModel.deleteMany({ classId: targetId });
+        if (mongoService.isConnected()) {
+          await mongoService.saveAllHomework(homework);
+        }
+        persistentStorage.saveHomeworkToDisk(homework);
+
+        // 5. Remove timetable slots for this class
+        timetable = timetable.filter((t) => t.classId !== targetId);
+        await TimetableSlotModel.deleteMany({ classId: targetId });
+        if (mongoService.isConnected()) {
+          await mongoService.saveAllTimetable(timetable);
+        }
+        persistentStorage.saveTimetableToDisk(timetable);
+        broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { classId: targetId });
+
+        // 6. Clean up subject classIds
+        let subjectsChanged = false;
+        subjects.forEach((sub) => {
+          if (Array.isArray(sub.classIds) && sub.classIds.includes(targetId)) {
+            sub.classIds = sub.classIds.filter((cid) => cid !== targetId);
+            subjectsChanged = true;
+          }
+        });
+        if (subjectsChanged) {
+          await SubjectModel.updateMany(
+            { classIds: targetId },
+            { $pull: { classIds: targetId } }
+          );
+          if (mongoService.isConnected()) {
+            await mongoService.saveAllSubjects(subjects);
+          }
+          persistentStorage.saveSubjectsToDisk(subjects);
+          broadcastRealtimeEvent('SUBJECT', 'UPDATE', { classId: targetId });
+        }
+
+        // 7. Clean up teacher assignedClasses
+        let staffChanged = false;
+        staff.forEach((st) => {
+          if (Array.isArray(st.assignedClasses)) {
+            const originalLen = st.assignedClasses.length;
+            st.assignedClasses = st.assignedClasses.filter((ac) => !ac.startsWith(targetName));
+            if (st.assignedClasses.length !== originalLen) {
+              staffChanged = true;
+            }
+          }
+        });
+        if (staffChanged) {
+          if (mongoService.isConnected()) {
+            await mongoService.saveAllStaff(staff);
+          }
+          persistentStorage.saveStaffToDisk(staff);
+          broadcastRealtimeEvent('TEACHER', 'UPDATE', {});
+        }
+
+        // 8. Broadcast realtime deletion event and audit
+        broadcastRealtimeEvent('CLASS', 'DELETE', { id: targetId, name: targetName }, { classId: targetId, description: `Deleted class ${targetName}` });
+        try {
+          await AuditLogModel.create({
+            action: 'CLASS_DELETED',
+            entityType: 'AcademicClass',
+            entityId: targetId,
+            details: `Permanently deleted class ${targetName}`,
+            performedBy: (req as any).currentUser?.name || (req as any).currentUser?.username || 'Admin',
+            timestamp: new Date().toISOString(),
+          });
+        } catch {}
+
+        return res.json({ success: true, message: `Class ${targetName} permanently deleted.` });
+      } catch (err: any) {
+        console.error('[Server] Error deleting class:', err);
+        return res.status(500).json({ success: false, error: err?.message || 'Internal server error deleting class' });
+      }
+    }
+  );
 
   app.get(['/api/classes/:classId/subjects', '/api/classes/:id/subjects'], async (req: Request, res: Response) => {
     const classId = req.params.classId || req.params.id;

@@ -47,6 +47,15 @@ interface AcademicsViewProps {
 }
 
 export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_ADMIN' }) => {
+  const canDeleteClass = [
+    'SUPER_ADMIN',
+    'SCHOOL_ADMIN',
+    'ADMIN',
+    'PRINCIPAL',
+    'VICE_PRINCIPAL',
+    'ACADEMIC_COORDINATOR',
+  ].includes(userRole as any);
+
   // Session State
   const schoolSettings = api.getSettings();
   const [sessions, setSessions] = useState<AcademicSession[]>(() => api.getAcademicSessions());
@@ -160,9 +169,10 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
   };
 
   const handleClassDeleted = () => {
+    const deletedId = classToDelete?.id;
     refreshData();
-    const updated = api.getClasses();
-    if (selectedClassId === classToDelete?.id) {
+    const updated = api.getAllClasses();
+    if (deletedId && (selectedClassId === deletedId || !updated.some((c) => c.id === selectedClassId))) {
       if (updated.length > 0) {
         setSelectedClassId(updated[0].id);
       } else {
@@ -170,6 +180,14 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
       }
     }
     setClassToDelete(null);
+    api
+      .syncClasses()
+      .then((serverClasses) => {
+        if (Array.isArray(serverClasses)) {
+          setClasses(serverClasses);
+        }
+      })
+      .catch(() => {});
   };
 
   const handleToggleClassStatus = (cls: AcademicClass) => {
@@ -410,17 +428,19 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                         </div>
                         <span className="text-[10px] text-blue-700 font-semibold">Enrolled</span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleInitiateDeleteClass(cls);
-                        }}
-                        className="p-1.5 text-slate-300 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                        title={`Delete ${cls.name}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {canDeleteClass && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleInitiateDeleteClass(cls);
+                          }}
+                          className="p-1.5 text-slate-300 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                          title={`Delete ${cls.name}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -474,14 +494,16 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                       <Edit2 className="w-3.5 h-3.5" />
                       <span>Edit Class</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleInitiateDeleteClass(selectedClass)}
-                      className="px-2.5 py-1.5 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete Class</span>
-                    </button>
+                    {canDeleteClass && (
+                      <button
+                        type="button"
+                        onClick={() => handleInitiateDeleteClass(selectedClass)}
+                        className="px-2.5 py-1.5 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Class</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -921,7 +943,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
         isOpen={isClassModalOpen}
         onClose={() => setIsClassModalOpen(false)}
         onSaved={() => refreshData()}
-        onDelete={handleInitiateDeleteClass}
+        onDelete={canDeleteClass ? handleInitiateDeleteClass : undefined}
         editingClass={editingClass}
         currentSession={selectedSession}
       />
