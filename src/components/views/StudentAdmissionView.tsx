@@ -662,9 +662,9 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         [formData.firstName, formData.middleName, formData.lastName].filter(Boolean).join(' ') ||
         'Unnamed Student';
       const effectiveParentName =
-        formData.parentName || formData.fatherName || formData.motherName || formData.guardianName || 'Parent';
+        formData.fatherName || formData.parentName || formData.motherName || formData.guardianName || 'Parent';
       const effectivePhone =
-        formData.parentPhone || formData.fatherMobile || formData.motherMobile || formData.mobile;
+        formData.fatherMobile?.trim() || formData.parentPhone?.trim() || formData.motherMobile?.trim() || formData.mobile?.trim() || '';
       const currentClass = classes.find((c) => c.id === formData.classId);
 
       const effectiveReligion =
@@ -687,7 +687,9 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         registrationNumber: previewData.registrationNumber,
         rollNumber: previewData.rollNumber,
         name: effectiveName,
+        fatherName: formData.fatherName || effectiveParentName,
         parentName: effectiveParentName,
+        fatherMobile: formData.fatherMobile || effectivePhone,
         parentPhone: effectivePhone,
         religion: effectiveReligion,
         fatherOccupation: effectiveFatherOccupation,

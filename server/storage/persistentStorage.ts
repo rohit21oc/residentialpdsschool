@@ -481,7 +481,15 @@ class PersistentStorageManager {
   }
 
   public async saveClasses(classesList: AcademicClass[]): Promise<void> {
-    if (!Array.isArray(classesList) || classesList.length === 0) return;
+    if (!Array.isArray(classesList)) return;
+    if (classesList.length === 0) {
+      await ClassModel.deleteMany({});
+      return;
+    }
+    const currentIds = classesList.map((c) => c.id).filter(Boolean);
+    if (currentIds.length > 0) {
+      await ClassModel.deleteMany({ id: { $nin: currentIds } });
+    }
     const ops = classesList.map((c) => {
       const { _id, ...clean } = c as any;
       return {
@@ -493,6 +501,20 @@ class PersistentStorageManager {
       };
     });
     await ClassModel.bulkWrite(ops, { ordered: false });
+  }
+
+  public async deleteClass(id: string): Promise<boolean> {
+    try {
+      const conditions: any[] = [{ id }, { name: id }];
+      if (mongoose.Types.ObjectId.isValid(id) && id.length === 24) {
+        conditions.push({ _id: new mongoose.Types.ObjectId(id) });
+      }
+      const res = await ClassModel.deleteMany({ $or: conditions });
+      return (res.deletedCount || 0) > 0;
+    } catch (err) {
+      console.warn('[PersistentStorage] Error deleting class from MongoDB:', err);
+      return false;
+    }
   }
 
   public saveClassesToDisk(classesList: AcademicClass[]): void {
