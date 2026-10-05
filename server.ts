@@ -27,6 +27,8 @@ process.on('unhandledRejection', (reason, promise) => {
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
+mongoose.set('bufferCommands', false);
+mongoose.set('bufferTimeoutMS', 0);
 import { createServer as createViteServer } from 'vite';
 import { OFFICIAL_GRADING_SYSTEM } from './src/utils/grading.ts';
 import {

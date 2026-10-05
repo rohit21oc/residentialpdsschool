@@ -28,6 +28,8 @@ const TransportVehicleSchema = new Schema(
   {
     timestamps: true,
     collection: 'transport_vehicles',
+    bufferCommands: false,
+    bufferTimeoutMS: 0,
   }
 );
 
@@ -68,6 +70,8 @@ const TransportRouteSchema = new Schema(
   {
     timestamps: true,
     collection: 'transport_routes',
+    bufferCommands: false,
+    bufferTimeoutMS: 0,
   }
 );
 
@@ -83,6 +87,8 @@ const TransportSlabSchema = new Schema(
   {
     timestamps: true,
     collection: 'transport_slabs',
+    bufferCommands: false,
+    bufferTimeoutMS: 0,
   }
 );
 

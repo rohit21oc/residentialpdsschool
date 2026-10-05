@@ -20,6 +20,8 @@ const FileMetadataSchema = new Schema(
   {
     timestamps: true,
     collection: 'file_metadata',
+    bufferCommands: false,
+    bufferTimeoutMS: 0,
   }
 );
 

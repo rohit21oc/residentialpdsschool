@@ -18,7 +18,7 @@ const FacilitySchema = new Schema(
     category: { type: String },
     details: { type: String },
   },
-  { timestamps: true, collection: 'facilities', strict: false }
+  { timestamps: true, collection: 'facilities', strict: false, bufferCommands: false, bufferTimeoutMS: 0 }
 );
 
 // Gallery Items
@@ -37,7 +37,7 @@ const GalleryItemSchema = new Schema(
     isActive: { type: Boolean, default: true },
     createdAt: { type: String },
   },
-  { timestamps: true, collection: 'gallery', strict: false }
+  { timestamps: true, collection: 'gallery', strict: false, bufferCommands: false, bufferTimeoutMS: 0 }
 );
 
 // Hero Slides
@@ -67,7 +67,7 @@ const HeroSlideSchema = new Schema(
     startDate: { type: String },
     endDate: { type: String },
   },
-  { timestamps: true, collection: 'hero_slides', strict: false }
+  { timestamps: true, collection: 'hero_slides', strict: false, bufferCommands: false, bufferTimeoutMS: 0 }
 );
 
 // Leadership Profiles
@@ -99,7 +99,7 @@ const LeadershipProfileSchema = new Schema(
     showOnWebsite: { type: Boolean, default: true },
     showProfile: { type: Boolean, default: true },
   },
-  { timestamps: true, collection: 'leadership', strict: false }
+  { timestamps: true, collection: 'leadership', strict: false, bufferCommands: false, bufferTimeoutMS: 0 }
 );
 
 // Events
@@ -125,7 +125,7 @@ const WebsiteEventSchema = new Schema(
     isFeatured: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
   },
-  { timestamps: true, collection: 'website_events', strict: false }
+  { timestamps: true, collection: 'website_events', strict: false, bufferCommands: false, bufferTimeoutMS: 0 }
 );
 
 // Admission Enquiries
@@ -151,7 +151,7 @@ const AdmissionEnquirySchema = new Schema(
     submittedAt: { type: String, required: true },
     updatedAt: { type: String },
   },
-  { timestamps: true, collection: 'admission_enquiries', strict: false }
+  { timestamps: true, collection: 'admission_enquiries', strict: false, bufferCommands: false, bufferTimeoutMS: 0 }
 );
 
 // Website Content
@@ -180,7 +180,7 @@ const WebsiteContentSchema = new Schema(
     contactPhone: { type: String },
     address: { type: String },
   },
-  { timestamps: true, collection: 'website_content', strict: false }
+  { timestamps: true, collection: 'website_content', strict: false, bufferCommands: false, bufferTimeoutMS: 0 }
 );
 
 export const FacilityModel: mongoose.Model<any> =

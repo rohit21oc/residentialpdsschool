@@ -99,6 +99,8 @@ const NoticeSchema = new Schema(
   {
     timestamps: true,
     collection: 'notices',
+    bufferCommands: false,
+    bufferTimeoutMS: 0,
   }
 );
 
