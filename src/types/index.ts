@@ -814,6 +814,7 @@ export interface FeeLedgerEntry {
   pendingAmount: number;
   status: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' | 'WAIVED';
   dueDate: string;
+  lateFeeApplied?: boolean;
   paymentDate?: string;
   receiptNumber?: string;
   paymentMethod?: 'CASH' | 'ONLINE_UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'UPI';

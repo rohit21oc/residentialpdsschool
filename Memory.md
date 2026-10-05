@@ -892,6 +892,146 @@
   - TypeScript validation: `npx tsc --noEmit` passed with 0 errors.
   - Production build: `compile_applet` passed successfully.
 
+---
+
+### 11. Automated Student Fee Generation & Late Fee Engine (Enrollment Date Driven, Idempotent, MongoDB Atlas Source of Truth)
+
+#### 11.1 Problem Statement & Root Cause
+* **Manual / On-Demand Only Generation:** Previously, monthly student fee bills were only generated when an administrator or accountant manually triggered `POST /api/fee-ledgers/generate-monthly`. As a result, students admitted or enrolled without manual bill generation lacked monthly invoices.
+* **Incorrect Due Date Semantics:** Due dates previously defaulted to +15 days from generation date instead of the mandatory institutional payment due period (**1st–10th of the month**).
+* **Missing Automatic Overdue Late Fee Engine:** There was no background engine to evaluate overdue monthly invoices and apply the requisite **₹50 Late Fee/Fine** when fees remained unpaid past the 10th of the month.
+* **Lack of Idempotency on Invoices & Fines:** Without a centralized idempotent engine, repeated requests or server restarts risked creating duplicate ledger entries or repeatedly applying fines.
+
+#### 11.2 Core Architectural Implementation (`server.ts` & `src/types/index.ts`)
+1. **Automated Fee Engine (`runAutomatedMonthlyFeeGeneration` in `server.ts`):**
+   * **Enrollment Date Anchor:** Uses the student's existing `feeStartDate || enrollmentDate || admissionDate`. Clamps legacy enrollment years (< 2026) to the start of the current academic session (April 2026). For 2026 enrollments (e.g. `15-01-2026`), billing starts precisely from the enrollment month (January 2026).
+   * **Future Date Protection:** Strictly prevents generating monthly fees before the student's enrollment/fee start date. For the enrollment month itself, fees start only once the enrollment day has arrived.
+   * **Recurring Monthly Cycle:** For each eligible active student, generates invoices for every month from their starting month up to the current date. Invoices are dated on the 1st of the month (`createdAt: YYYY-MM-01T00:00:00.000Z`).
+   * **Payment Due Period (1st–10th):** Every monthly invoice has `dueDate` set to `${y}-${String(m).padStart(2, '0')}-10`.
+   * **Preservation of Concessions, Fee Structures, Facilities & Breakdowns:**
+     - Priority 1: Student custom `feeProfile.feeHeads` (MONTHLY category/frequency).
+     - Priority 2: Class fee configuration via priority resolution (`getEffectiveFeeConfigServer`) for Tuition, Computer, Sports, and dynamic monthly fee items.
+     - Facility Charges: Includes Transport Fee (`student.transportRequired`) and Hostel/Mess Charges (`student.hostelRequired`).
+     - One-time admission fees, uniforms, and books are never included in recurring monthly bills.
+   * **Automatic ₹50 Late Fee/Fine Engine:**
+     - For every monthly invoice where `asOfDate > invoice.dueDate` (past the 10th of the month):
+     - If the invoice remains unpaid (`pendingAmount > 0` and `status !== 'PAID'`):
+     - Checks whether a late fee has already been applied (`lateFeeApplied === true || fine >= 50 || breakdown has Late Fee`).
+     - If not yet applied, adds **₹50 Late Fee/Fine** exactly once:
+       - `invoice.fine = (invoice.fine || 0) + 50`
+       - Adds `{ head: 'Late Fee / Fine', amount: 50, isOneTime: true }` to `breakdown`
+       - Recalculates `total = amount - discount + fine`
+       - Recalculates `pendingAmount = total - paidAmount`
+       - Updates status: `'OVERDUE'` (or `'PARTIAL'` if partially paid)
+       - Sets `invoice.lateFeeApplied = true`
+   * **Strict Idempotency:**
+     - `isLedgerForMonthServer` performs multi-tier deduplication by student ID, month name, feeType, and dueDate to ensure duplicate bills are never generated.
+     - Late fees are applied at most once per invoice.
+   * **MongoDB Atlas Single Source of Truth:**
+     - Newly generated invoices and updated late fee entries are persisted to MongoDB Atlas via `persistentStorage.saveFeeLedgersToDisk(feeLedgers)`.
+     - Existing manually created historical invoices/payments remain untouched.
+   * **Correct State Transitions:**
+     - Fully paid invoices (`pendingAmount <= 0` or `status === 'PAID'`): Never charged late fee.
+     - Partially paid invoices: Retain `paidAmount`, increase `pendingAmount` by ₹50 fine, maintain status `'PARTIAL'` with overdue balance.
+     - Current month within 1st–10th: Status `'PENDING'`, `fine: 0`.
+
+2. **Integration Points:**
+   * **Server Boot:** Executed immediately upon server startup after MongoDB storage loading finishes.
+   * **Scheduled Interval:** Runs on a recurring 1-hour background interval (`setInterval`).
+   * **API Query Handlers:** Executed before returning data in `GET /api/fee-ledgers`, `GET /api/fee-ledgers/student/:studentId`, and `GET /api/fees/student/:studentId` to guarantee fresh, up-to-date ledgers on page load or refresh.
+   * **Student Admission & Updates:** Executed immediately after student creation (`POST /api/students`) and updates (`PUT /api/students/:id`).
+   * **Manual / Engine Triggers:** Updated `POST /api/fee-ledgers/generate-monthly` and added `POST /api/fee-ledgers/run-engine` with simulated `asOfDate` support.
+   * **Type Contract:** Added `lateFeeApplied?: boolean` to `FeeLedgerEntry` in `src/types/index.ts`.
+
+#### 11.3 Verification & Testing Results
+* **Automated Test Suite Executed:**
+  1. **User Prompt Example (`15-01-2026`):**
+     - Admitted test student Aditya Roy with `enrollmentDate: '15-01-2026'`.
+     - January 2026 fee generated from enrollment date (`dueDate: 2026-01-10`, `status: 'OVERDUE'`, `fine: 50`).
+     - February 2026 fee generated with `dueDate: 2026-02-10`, `fine: 50`, `status: 'OVERDUE'`.
+     - October 2026 fee generated with `dueDate: 2026-10-10`, `fine: 0`, `status: 'PENDING'` (current date is Oct 5, within the 1st–10th payment due period).
+  2. **Partial Payment Flow:**
+     - Paid ₹1,000 against February 2026 invoice (Total: ₹3,350).
+     - Result: `paidAmount = 1000`, `pendingAmount = 2350`, `fine = 50`, `status = 'PARTIAL'`.
+  3. **Idempotency & Refresh:**
+     - Re-queried fee profile; confirmed `fine` remained 50, zero duplicate fines or invoices added.
+  4. **Full Payment Flow:**
+     - Settled remaining balance of ₹2,350 via UPI.
+     - Result: `paidAmount = 3350`, `pendingAmount = 0`, `fine = 50`, `status = 'PAID'`.
+     - Re-queried after full payment; confirmed `status === 'PAID'` and no late fee applied.
+  5. **Server Restart & Reconnection:**
+     - Dev server restarted; persistent storage loaded from MongoDB Atlas.
+     - Total ledgers remained consistent (236 ledgers).
+     - Running the engine a second time yielded `generatedCount: 0, updatedLateFeesCount: 0`.
+* **TypeScript & Build Verification:**
+  - `npx tsc --noEmit` exited with code 0 (zero errors).
+  - `npm run build` and `compile_applet` completed successfully.
+
+---
+
+### 12. Monthly Fee Engine Enrollment-Month Date Logic & Future-Month Invoice Fix
+
+#### 12.1 Problem Statement & Root Cause
+* **Enrollment-Month Due Date Inversion:**
+  - When a student's Fee Start / Enrollment Date was after the 1st of that month (e.g., `15-01-2026`), the standard monthly billing logic was setting `dueDate` to the 10th of the month (`2026-01-10`).
+  - This resulted in an invalid state where the first invoice had a due date **5 days before the student's enrollment date**, causing immediate late fee penalties before the student had even enrolled.
+* **Pre-Enrollment Date Fine Vulnerability:**
+  - Late fees could prematurely apply if the engine ran before the enrollment date arrived or if legacy invoices existed before the student's fee start date.
+* **Future-Month Invoice Late Fee Immunity:**
+  - Need to guarantee that future-month invoices (e.g. November 2026, December 2026) are immune to late fees/fines (`fine: 0`, `lateFeeApplied: false`, `status: PENDING`), and that no fees/fines are generated before a student's Fee Start Date.
+* **In-Memory vs MongoDB Persistence Discrepancy on Reconciliation:**
+  - When reconciled due dates were corrected in memory, `persistentStorage.saveFeeLedgersToDisk` was only called if `newlyGenerated.length > 0 || updatedLateFees.length > 0`. Because existing invoices were not in those lists, reconciled due dates weren't consistently saved to MongoDB Atlas across restarts.
+
+#### 12.2 Implementation & Architectural Fixes (`server.ts`)
+1. **Enrollment-Month Due Date Calculation:**
+   - For a student whose Fee Start / Enrollment Date is after the 1st of that month (`startDay > 1`):
+     - `createdAt` is set strictly to the enrollment date: `${y}-${String(m).padStart(2, '0')}-${String(startDay).padStart(2, '0')}T00:00:00.000Z`.
+     - `dueDate` is set to 10 days after the enrollment date (`startDay + 10`):
+       `const enrollDateObj = new Date(Date.UTC(y, m - 1, startDay));`
+       `const dueObj = new Date(enrollDateObj.getTime() + 10 * 86400000);`
+       `dueDate = dueObj.toISOString().substring(0, 10);` (e.g., `2026-01-25` for `15-01-2026`).
+     - This guarantees the due date is **never before the enrollment date**.
+   - For all subsequent recurring months:
+     - Invoices are generated on the 1st (`createdAt: YYYY-MM-01T00:00:00.000Z`).
+     - Due date is strictly the 10th of the month (`dueDate: YYYY-MM-10`, e.g., `2026-02-10` for February 2026).
+     - If unpaid after the 10th (`asOfDate > dueDate`), automatically adds ₹50 Late Fee/Fine.
+2. **Automatic Reconciliation of Existing Invoices:**
+   - In `runAutomatedMonthlyFeeGeneration`:
+     - Checks all monthly invoices for active students.
+     - For enrollment-month invoices with `startDay > 1`: if `dueDate < enrollIso` or default `dueDate.endsWith('-10')` when `startDay > 10`, automatically updates `ledger.dueDate` to the correct 10-day post-enrollment date (`2026-01-25`).
+     - Sets `hasModifications = true` and persists immediately to MongoDB Atlas.
+3. **Pre-Enrollment Date & Pre-Fee Start Date Protection:**
+   - If an invoice belongs to a month before the student's Fee Start Date (`ledgerYM < enrollYM`), completely strips any late fee/fine (`fine = 0, lateFeeApplied = false, status = PENDING`).
+   - If current evaluation date `asOfDate < enrollIso`, strips any fine and blocks late fees.
+   - For future-enrolled students (e.g. `01-12-2026`), zero invoices are generated for prior months.
+4. **Future-Month Invoice Late Fee Immunity:**
+   - Invoices with `dueDate >= asOfDate` (future months such as November 2026, December 2026):
+     - Strictly protected against late fees: `fine: 0`, `lateFeeApplied: false`, `status: PENDING`.
+5. **Multi-Endpoint Synchronization:**
+   - Synchronized `POST /api/fee-ledgers/generate-monthly`, `POST /api/fee-ledgers/student/:studentId/generate-monthly`, and `POST /api/fee-ledgers/bill` to enforce the identical enrollment-month due date logic.
+   - Added `await persistentStorage.saveFeeLedgers(feeLedgers)` in `POST /api/fee-ledgers/run-engine` and supported `reload: true` to guarantee atomic database sync.
+
+#### 12.3 Verification & Testing Results
+* **Automated Verification Suite (`scripts/test-enrollment-month-due-date.ts`):**
+  - **Test 1.1 (Aditya Roy, Enrolled 15-01-2026):**
+    - January 2026 due date verified: `2026-01-25` (PASS, NOT `2026-01-10`, NOT before `2026-01-15`).
+  - **Test 1.2 (Subsequent Month February 2026):**
+    - February 2026 due date verified: `2026-02-10` (PASS).
+  - **Test 1.3 (Current Month October 2026):**
+    - October 2026 due date verified: `2026-10-10`, `fine: 0`, `status: PENDING` (PASS).
+  - **Test 2 (Future Enrolled Student 01-12-2026):**
+    - Verified 0 invoices and 0 fees generated before December 2026 (PASS).
+  - **Test 3 (Future-Month Invoice Immunity):**
+    - Created November 2026 invoice with artificial fine; engine reconciled to `dueDate: 2026-11-10`, `fine: 0`, `lateFeeApplied: false`, `status: PENDING` (PASS).
+  - **Test 4 (Idempotency):**
+    - Repeated engine execution produced `generatedCount: 0, updatedLateFeesCount: 0` (PASS).
+* **Regression Test Suite (`scripts/verify-enrollment-fee-flow.ts`):**
+  - 11 / 11 tests passed (100%): Student admission, fee profile, pre-enrollment billing block, valid month auto-generation, duplicate prevention (409), custom bill breakdown, payment collection, student edit date update & sync, cleanup.
+* **Compilation & Lint Verification:**
+  - `npx tsc --noEmit` / `lint_applet`: 0 errors.
+  - `npm run build` / `compile_applet`: Build succeeded cleanly.
+
+
 
 
 
