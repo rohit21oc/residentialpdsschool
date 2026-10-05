@@ -40,11 +40,9 @@ import { PrintableReceiptModal } from '../modals/PrintableReceiptModal';
 
 interface StudentFeeProfileProps {
   studentId: string;
-  onBack?: () => void;
+  onBack: () => void;
   onSelectStudent?: (studentId: string) => void;
   settings: SchoolSettings;
-  userRole?: string;
-  isParentPortal?: boolean;
 }
 
 export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
@@ -52,11 +50,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
   onBack,
   onSelectStudent,
   settings,
-  userRole,
-  isParentPortal = false,
 }) => {
-  const currentUser = api.getCurrentUser();
-  const isParent = isParentPortal || userRole === 'PARENT' || currentUser?.role === 'PARENT';
   // 1. Dynamic Student Profile from Backend / MongoDB
   const [student, setStudent] = useState<Student | null>(() => {
     return api.getStudents().find((s) => s.id === studentId) || null;
@@ -430,22 +424,19 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
       )}
 
       {/* Top Navigation & Quick Student Switcher */}
-      {(!isParent || onBack) && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center gap-3">
-            {onBack && (
-              <button
-                id="btn-back-to-search"
-                onClick={onBack}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back to Search</span>
-              </button>
-            )}
-            <div className="h-4 w-px bg-slate-200 hidden sm:block"></div>
-            <span className="text-xs text-slate-500 hidden sm:inline">Student Fee Account</span>
-          </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
+        <div className="flex items-center gap-3">
+          <button
+            id="btn-back-to-search"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Search</span>
+          </button>
+          <div className="h-4 w-px bg-slate-200 hidden sm:block"></div>
+          <span className="text-xs text-slate-500 hidden sm:inline">Student Fee Account</span>
+        </div>
 
         {/* Quick Switcher */}
         <div className="relative w-full sm:w-72">
@@ -489,7 +480,6 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
           )}
         </div>
       </div>
-      )}
 
       {/* 2. Student Fee Profile Header Card (Actual stored student photo loaded dynamically) */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-6">
@@ -608,46 +598,37 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
           </div>
 
           {/* Action Toolbar */}
-          {!isParent ? (
-            <div className="flex flex-wrap sm:flex-nowrap lg:flex-col gap-2 shrink-0">
-              <button
-                id="btn-profile-collect-payment"
-                onClick={() => {
-                  setSelectedLedgerForPayment(null);
-                  setIsCollectModalOpen(true);
-                }}
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
-              >
-                <CreditCard className="w-4 h-4" />
-                <span>Collect Fee</span>
-              </button>
+          <div className="flex flex-wrap sm:flex-nowrap lg:flex-col gap-2 shrink-0">
+            <button
+              id="btn-profile-collect-payment"
+              onClick={() => {
+                setSelectedLedgerForPayment(null);
+                setIsCollectModalOpen(true);
+              }}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+            >
+              <CreditCard className="w-4 h-4" />
+              <span>Collect Fee</span>
+            </button>
 
-              <button
-                id="btn-profile-add-bill"
-                onClick={() => setIsAddBillModalOpen(true)}
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
-              >
-                <PlusCircle className="w-4 h-4" />
-                <span>Add New Bill</span>
-              </button>
+            <button
+              id="btn-profile-add-bill"
+              onClick={() => setIsAddBillModalOpen(true)}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Add New Bill</span>
+            </button>
 
-              <button
-                id="btn-profile-generate-invoice"
-                onClick={() => setIsGenerateInvoiceModalOpen(true)}
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
-              >
-                <FileText className="w-4 h-4" />
-                <span>Generate Invoice</span>
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2 shrink-0">
-              <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs font-bold">
-                <Receipt className="w-4 h-4 text-blue-700" />
-                <span>Parent Account Access</span>
-              </div>
-            </div>
-          )}
+            <button
+              id="btn-profile-generate-invoice"
+              onClick={() => setIsGenerateInvoiceModalOpen(true)}
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+            >
+              <FileText className="w-4 h-4" />
+              <span>Generate Invoice</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -748,33 +729,25 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
             </div>
           </div>
 
-          {!isParent ? (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handlePayFullDue}
-                disabled={isLoadingSummary}
-                className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:bg-rose-400 text-white text-xs font-bold shadow-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Pay Full Due (₹{financialSummary.totalPending.toLocaleString('en-IN')})</span>
-              </button>
-              <button
-                onClick={() => {
-                  setSelectedLedgerForPayment(null);
-                  setIsCollectModalOpen(true);
-                }}
-                className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs transition-colors whitespace-nowrap cursor-pointer"
-              >
-                Collect Partial
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <span className="px-3.5 py-1.5 rounded-xl bg-rose-100 border border-rose-200 text-rose-800 text-xs font-bold">
-                Fee Dues Outstanding
-              </span>
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handlePayFullDue}
+              disabled={isLoadingSummary}
+              className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:bg-rose-400 text-white text-xs font-bold shadow-xs transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Pay Full Due (₹{financialSummary.totalPending.toLocaleString('en-IN')})</span>
+            </button>
+            <button
+              onClick={() => {
+                setSelectedLedgerForPayment(null);
+                setIsCollectModalOpen(true);
+              }}
+              className="px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Collect Partial
+            </button>
+          </div>
         </div>
       )}
 
@@ -982,7 +955,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
                           </td>
                           <td className="p-3.5 text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              {!isParent && balance > 0 && (
+                              {balance > 0 && (
                                 <button
                                   onClick={() => {
                                     setSelectedLedgerForPayment(ledger);

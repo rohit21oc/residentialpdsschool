@@ -793,6 +793,7 @@ export interface FeeLedgerEntry {
   studentId: string;
   admissionNumber: string;
   studentName: string;
+  classId?: string;
   className: string;
   section: string;
   academicSession: string;

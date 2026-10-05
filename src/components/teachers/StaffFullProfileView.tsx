@@ -220,7 +220,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
     if (!isSuperAdmin) return;
     const newDoc: AttachedDocument = {
       id: `doc-${Date.now()}`,
-      title: `${newDocType} - ${(res.originalFileName || 'Document').replace(/\.[^/.]+$/, '')}`,
+      title: `${newDocType} - ${res.originalFileName.replace(/\.[^/.]+$/, '')}`,
       fileKey: res.fileKey,
       originalFileName: res.originalFileName,
       contentType: res.contentType,

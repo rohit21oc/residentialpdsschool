@@ -74,11 +74,27 @@ export const SmsHistoryTab: React.FC<SmsHistoryTabProps> = ({ userRole }) => {
   };
 
   const getStatusBadge = (logStatus: string) => {
-    if (logStatus === 'SENT' || logStatus === 'DELIVERED') {
+    if (logStatus === 'DELIVERED') {
       return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
           <CheckCircle2 className="w-2.5 h-2.5" />
+          <span>DELIVERED</span>
+        </span>
+      );
+    }
+    if (logStatus === 'SENT') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+          <CheckCircle2 className="w-2.5 h-2.5" />
           <span>SENT</span>
+        </span>
+      );
+    }
+    if (logStatus === 'SUBMITTED') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+          <Clock className="w-2.5 h-2.5" />
+          <span>SUBMITTED</span>
         </span>
       );
     }
@@ -91,9 +107,9 @@ export const SmsHistoryTab: React.FC<SmsHistoryTabProps> = ({ userRole }) => {
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
         <Clock className="w-2.5 h-2.5" />
-        <span>{logStatus}</span>
+        <span>{logStatus || 'UNKNOWN'}</span>
       </span>
     );
   };
@@ -172,7 +188,9 @@ export const SmsHistoryTab: React.FC<SmsHistoryTabProps> = ({ userRole }) => {
             className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white text-xs"
           >
             <option value="ALL">All Statuses</option>
-            <option value="SENT">Sent / Delivered</option>
+            <option value="DELIVERED">Delivered (Carrier Verified)</option>
+            <option value="SENT">Sent (Carrier Dispatched)</option>
+            <option value="SUBMITTED">Submitted (Gateway Accepted)</option>
             <option value="FAILED">Failed</option>
           </select>
         </div>
@@ -341,6 +359,10 @@ export const SmsHistoryTab: React.FC<SmsHistoryTabProps> = ({ userRole }) => {
         <SmsLogDetailsModal
           log={selectedLog}
           onClose={() => setSelectedLog(null)}
+          onStatusUpdated={(updated) => {
+            setSelectedLog(updated);
+            setLogs((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
+          }}
         />
       )}
     </div>

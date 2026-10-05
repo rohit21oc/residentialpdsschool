@@ -162,6 +162,6 @@ export const downloadTimetablePDF = ({
     );
   }
 
-  const safeClassName = (className || 'Class').replace(/\s+/g, '_');
+  const safeClassName = className.replace(/\s+/g, '_');
   doc.save(`Timetable_${safeClassName}_Sec${section}_${academicSession}.pdf`);
 };

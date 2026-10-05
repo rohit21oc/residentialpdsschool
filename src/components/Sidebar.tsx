@@ -226,7 +226,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const allowedItems = NAV_ITEMS.filter((item) => item.roles.includes(userRole));
 
-  const roleFormatted = (user?.role || userRole || '').replace(/_/g, ' ');
+  const roleFormatted = user.role.replace(/_/g, ' ');
 
   const handleModuleClick = (id: string) => {
     onSelectModule(id);

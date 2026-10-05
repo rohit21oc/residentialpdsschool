@@ -172,7 +172,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
     setFeedback('Generating High-Definition PDF...');
 
     const adm = isStudent ? (currentStudent?.admissionNumber || 'ADM') : (staff?.employeeId || 'EMP');
-    const name = (currentTarget.name || 'ID_Card').replace(/\s+/g, '_');
+    const name = currentTarget.name.replace(/\s+/g, '_');
     const filename = isStudent ? `StudentID_${adm}_${name}.pdf` : `Staff_ID_${adm}_${name}.pdf`;
 
     const success = await exportIdCardToPdf('printable-id-card-view', filename);

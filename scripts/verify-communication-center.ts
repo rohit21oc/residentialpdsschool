@@ -218,7 +218,44 @@ async function main() {
   // Verify the sent log contains our idempotency key
   const loggedItem = historyData.logs.find((l: any) => l.idempotencyKey === testIdempotencyKey);
   assert(Boolean(loggedItem), 'Dispatched SMS is persistently stored in MongoDB Atlas');
-  assert(loggedItem.status === 'SENT', 'Persistent record status is SENT');
+  assert(
+    loggedItem.status === 'SUBMITTED' || loggedItem.status === 'SENT',
+    'Persistent record status correctly reflects gateway submission (SUBMITTED / SENT) rather than falsely claiming delivery'
+  );
+
+  // Test Delivery Status Check endpoint
+  const checkDelivRes = await fetch(`${BASE_URL}/api/sms/${loggedItem.id}/check-delivery`, {
+    method: 'POST',
+    headers: adminHeaders,
+  });
+  const checkDelivData: any = await checkDelivRes.json();
+  assert(checkDelivRes.ok && checkDelivData.success, 'POST /api/sms/:id/check-delivery endpoint operational');
+  assert(
+    checkDelivData.status === 'SUBMITTED' || checkDelivData.status === 'SENT' || checkDelivData.status === 'DELIVERED',
+    'Check delivery returned valid carrier/gateway status'
+  );
+
+  // Test DLR Webhook: Simulate carrier delivery report (DLR)
+  console.log('\n--- Step 7b: External DLR Webhook & Real Delivery Verification ---');
+  const dlrRes = await fetch(`${BASE_URL}/api/sms/webhook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      idempotency_key: testIdempotencyKey,
+      status: 'DELIVERED',
+      delivered_at: new Date().toISOString(),
+    }),
+  });
+  const dlrData: any = await dlrRes.json();
+  assert(dlrRes.ok && dlrData.updated === true, 'DLR webhook processed and updated SMS log record');
+
+  // Verify that the record is now confirmed DELIVERED
+  const checkUpdatedDeliv = await fetch(`${BASE_URL}/api/sms/${loggedItem.id}/check-delivery`, {
+    method: 'POST',
+    headers: adminHeaders,
+  });
+  const updatedDelivData: any = await checkUpdatedDeliv.json();
+  assert(updatedDelivData.status === 'DELIVERED', 'Status verified as DELIVERED only upon explicit carrier DLR confirmation');
 
   // 9. SMS Statistics
   const statsRes = await fetch(`${BASE_URL}/api/sms/stats`, {
@@ -296,6 +333,196 @@ async function main() {
     headers: adminHeaders,
   });
   assert(deleteExamRes.ok, 'Test exam and associated notices cleaned up cleanly');
+
+  // 12. End-to-End Multi-Portal Notice Delivery & RBAC Isolation Verification
+  console.log('\n--- Step 10: Multi-Portal Delivery (Admin -> API -> MongoDB -> Student / Parent / Public) ---');
+
+  // Authenticate as Student 1 (ROHIT KUMAR, Admission No: 64010001, Class 1 Section A)
+  const studentLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      identifier: '64010001',
+      dob: '2003-12-27',
+      loginType: 'STUDENT',
+    }),
+  });
+  const studentLoginData: any = await studentLoginRes.json();
+  assert(studentLoginRes.ok && Boolean(studentLoginData.token), 'Student portal login succeeds with valid JWT');
+  const studentHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${studentLoginData.token}`,
+  };
+
+  // Authenticate as Parent 1 (Mobile: 9876543210, Parent of Rohit Kumar)
+  const parentLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      identifier: '9876543210',
+      dob: '2003-12-27',
+      loginType: 'PARENT',
+    }),
+  });
+  const parentLoginData: any = await parentLoginRes.json();
+  assert(parentLoginRes.ok && Boolean(parentLoginData.token), 'Parent portal login succeeds with valid JWT');
+  const parentHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${parentLoginData.token}`,
+  };
+
+  // Test Case A: Create an ALL audience notice
+  const noticeAllId = `test-nt-all-${Date.now()}`;
+  const createAllRes = await fetch(`${BASE_URL}/api/notices`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      id: noticeAllId,
+      title: 'Grand Sports Day 2026 Announcement',
+      content: 'All students, parents, and community members are warmly invited.',
+      targetAudience: 'ALL',
+      isPublic: true,
+      status: 'PUBLISHED',
+      force: true,
+    }),
+  });
+  assert(createAllRes.status === 201, 'ALL-audience notice created by Admin');
+
+  // Verify Notice ALL delivery:
+  // 1. Public Portal
+  const publicNoticesList: any[] = await (await fetch(`${BASE_URL}/api/notices/public`)).json();
+  assert(publicNoticesList.some((n) => n.id === noticeAllId), 'ALL notice delivered to Public Portal');
+
+  // 2. Student Portal
+  const studentNoticesList: any[] = await (await fetch(`${BASE_URL}/api/student/notices`, { headers: studentHeaders })).json();
+  assert(studentNoticesList.some((n) => n.id === noticeAllId), 'ALL notice delivered to Student Portal');
+
+  // 3. Parent Portal
+  const parentNoticesList: any[] = await (await fetch(`${BASE_URL}/api/parent/notices`, { headers: parentHeaders })).json();
+  assert(parentNoticesList.some((n) => n.id === noticeAllId), 'ALL notice delivered to Parent Portal');
+
+  // Test Case B: Create Class-Targeted Notice (Class 1, Section A)
+  const noticeClass1Id = `test-nt-c1-${Date.now()}`;
+  const createC1Res = await fetch(`${BASE_URL}/api/notices`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      id: noticeClass1Id,
+      title: 'Class 1-A Special Project Submission',
+      content: 'Important submission instructions for Class 1 Section A.',
+      targetAudience: 'CLASS',
+      targetClass: 'Class 1',
+      targetSection: 'A',
+      isPublic: false,
+      status: 'PUBLISHED',
+      force: true,
+    }),
+  });
+  assert(createC1Res.status === 201, 'Class 1-A targeted notice created by Admin');
+
+  // Verify Class 1 Notice delivery:
+  // Student in Class 1 MUST see it
+  const studentNoticesAfterC1: any[] = await (await fetch(`${BASE_URL}/api/student/notices`, { headers: studentHeaders })).json();
+  assert(studentNoticesAfterC1.some((n) => n.id === noticeClass1Id), 'Class 1 student correctly receives Class 1 targeted notice');
+
+  // Parent with child in Class 1 MUST see it
+  const parentNoticesAfterC1: any[] = await (await fetch(`${BASE_URL}/api/parent/notices`, { headers: parentHeaders })).json();
+  assert(parentNoticesAfterC1.some((n) => n.id === noticeClass1Id), 'Parent with child in Class 1 correctly receives notice');
+
+  // Public portal must NOT see Class-specific non-public notice
+  const publicAfterC1: any[] = await (await fetch(`${BASE_URL}/api/notices/public`)).json();
+  assert(!publicAfterC1.some((n) => n.id === noticeClass1Id), 'Class-targeted private notice hidden from Public Portal');
+
+  // Test Case C: Create Class 10 Notice (Class 1 student must NOT see it)
+  const noticeClass10Id = `test-nt-c10-${Date.now()}`;
+  await fetch(`${BASE_URL}/api/notices`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      id: noticeClass10Id,
+      title: 'Class 10 Board Registration Notice',
+      content: 'Strictly for Class 10 students.',
+      targetAudience: 'CLASS',
+      targetClass: 'Class 10',
+      targetSection: 'ALL',
+      isPublic: false,
+      status: 'PUBLISHED',
+      force: true,
+    }),
+  });
+
+  const studentNoticesAfterC10: any[] = await (await fetch(`${BASE_URL}/api/student/notices`, { headers: studentHeaders })).json();
+  assert(!studentNoticesAfterC10.some((n) => n.id === noticeClass10Id), 'Class 1 student correctly isolated from Class 10 notice');
+
+  // Test Case D: Individual Student Targeting (Targeted specifically to Rohit Kumar: st-1)
+  const noticeIndivId = `test-nt-indiv-${Date.now()}`;
+  await fetch(`${BASE_URL}/api/notices`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      id: noticeIndivId,
+      title: 'Personal Merit Scholarship Award Notification',
+      content: 'Congratulations on your merit scholarship award.',
+      targetAudience: 'INDIVIDUAL',
+      targetStudentIds: ['st-1'],
+      isPublic: false,
+      status: 'PUBLISHED',
+      force: true,
+    }),
+  });
+
+  // Targeted student MUST see it
+  const studentIndivNotices: any[] = await (await fetch(`${BASE_URL}/api/student/notices`, { headers: studentHeaders })).json();
+  assert(studentIndivNotices.some((n) => n.id === noticeIndivId), 'Individually targeted student receives personal notice');
+
+  // Parent of targeted student MUST see it
+  const parentIndivNotices: any[] = await (await fetch(`${BASE_URL}/api/parent/notices`, { headers: parentHeaders })).json();
+  assert(parentIndivNotices.some((n) => n.id === noticeIndivId), 'Parent of targeted student receives personal notice');
+
+  // Test Case E: Section-specific targeting (Class 1 Section B - Rohit is in Section A)
+  const noticeSectionBId = `test-nt-secb-${Date.now()}`;
+  await fetch(`${BASE_URL}/api/notices`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      id: noticeSectionBId,
+      title: 'Class 1-B Only Lab Timings',
+      content: 'Strictly for Section B students.',
+      targetAudience: 'SECTION',
+      targetClass: 'Class 1',
+      targetSection: 'B',
+      isPublic: false,
+      status: 'PUBLISHED',
+      force: true,
+    }),
+  });
+  const studentNoticesAfterSecB: any[] = await (await fetch(`${BASE_URL}/api/student/notices`, { headers: studentHeaders })).json();
+  assert(!studentNoticesAfterSecB.some((n) => n.id === noticeSectionBId), 'Section A student correctly isolated from Section B targeted notice');
+
+  // Test Case F: PARENTS audience targeting
+  const noticeParentsOnlyId = `test-nt-parentsonly-${Date.now()}`;
+  await fetch(`${BASE_URL}/api/notices`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      id: noticeParentsOnlyId,
+      title: 'Annual General Parent Meeting Notice',
+      content: 'Important meeting for all parents.',
+      targetAudience: 'PARENTS',
+      isPublic: false,
+      status: 'PUBLISHED',
+      force: true,
+    }),
+  });
+  const parentNoticesAfterParentsOnly: any[] = await (await fetch(`${BASE_URL}/api/parent/notices`, { headers: parentHeaders })).json();
+  assert(parentNoticesAfterParentsOnly.some((n) => n.id === noticeParentsOnlyId), 'Parent correctly receives PARENTS audience notice');
+  const studentNoticesAfterParentsOnly: any[] = await (await fetch(`${BASE_URL}/api/student/notices`, { headers: studentHeaders })).json();
+  assert(!studentNoticesAfterParentsOnly.some((n) => n.id === noticeParentsOnlyId), 'Student correctly isolated from PARENTS-only notice');
+
+  // Clean up all multi-portal test notices
+  for (const nId of [noticeAllId, noticeClass1Id, noticeClass10Id, noticeIndivId, noticeSectionBId, noticeParentsOnlyId]) {
+    await fetch(`${BASE_URL}/api/notices/${nId}`, { method: 'DELETE', headers: adminHeaders });
+  }
 
   console.log('\n========================================================================');
   console.log(`ALL VERIFICATION TESTS COMPLETED SUCCESSFULLY: ${passedTests}/${totalTests} PASSED`);

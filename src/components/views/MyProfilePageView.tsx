@@ -560,7 +560,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
       ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
       : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
 
-  const roleNameFormatted = (user?.role || '').replace(/_/g, ' ');
+  const roleNameFormatted = user.role.replace(/_/g, ' ');
 
   return (
     <div className="space-y-6 pb-12 w-full min-w-0">

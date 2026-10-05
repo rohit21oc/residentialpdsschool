@@ -445,26 +445,26 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleToggleParentPortal = async () => {
-    const targetParentPhone = student.fatherMobile || student.parentPhone;
-    if (!targetParentPhone) {
-      alert('Student does not have a registered parent/father mobile number.');
+    const parentPhone = student.fatherMobile || student.parentPhone;
+    if (!parentPhone) {
+      alert('Student does not have a registered parent phone number.');
       return;
     }
-    await api.updateParentPortalStatus(targetParentPhone, { loginEnabled: true });
+    await api.updateParentPortalStatus(parentPhone, { loginEnabled: true });
     setPortalMsg({
       type: 'success',
-      text: `Parent portal access synchronized for registered mobile: ${targetParentPhone}.`,
+      text: `Parent portal access synchronized for registered Login ID: ${parentPhone}.`,
     });
     setTimeout(() => setPortalMsg(null), 3000);
   };
 
   const handleResetParentPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetParentPhone = student.fatherMobile || student.parentPhone;
-    if (!targetParentPhone || !parentNewPassword.trim()) return;
+    const parentPhone = student.fatherMobile || student.parentPhone;
+    if (!parentPhone || !parentNewPassword.trim()) return;
     setIsResettingParentPass(true);
     try {
-      const res = await api.resetParentPassword(targetParentPhone, parentNewPassword.trim());
+      const res = await api.resetParentPassword(parentPhone, parentNewPassword.trim());
       setPortalMsg({ type: 'success', text: res.message || 'Parent password reset successfully.' });
       setParentNewPassword('');
     } catch {
@@ -607,7 +607,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   {student.name}
                 </h1>
                 <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider border ${getStatusBadgeStyle(student.status)}`}>
-                  {(student.status || 'ACTIVE').replace('_', ' ')}
+                  {student.status.replace('_', ' ')}
                 </span>
                 {student.photoFileKey && (
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-cyan-50 text-cyan-700 border border-cyan-200">
@@ -1601,7 +1601,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
                       // Format exam type
                       const rawType = exam.examType || 'EXAMINATION';
-                      const formattedType = String(rawType).replace(/_/g, ' ');
+                      const formattedType = rawType.replace(/_/g, ' ');
 
                       const isExpanded = expandedExamMarksId === exam.id;
 
@@ -2229,7 +2229,10 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   <div>
                     <h5 className="text-sm font-bold text-slate-900">Parent / Guardian Portal Account</h5>
                     <p className="text-xs text-slate-500">
-                      Login ID: <strong className="font-mono text-purple-900">{student.fatherMobile || student.parentPhone || 'Mobile Phone'}</strong> ({student.parentName || student.fatherName || 'Parent'})
+                      Login ID: <strong className="font-mono text-purple-900">{student.fatherMobile || student.parentPhone || 'Mobile Phone'}</strong> ({student.fatherName || student.parentName || 'Parent'})
+                    </p>
+                    <p className="text-[10px] text-slate-400">
+                      Father's registered mobile number is used as the Parent Portal Login ID.
                     </p>
                   </div>
                 </div>
@@ -2268,7 +2271,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={isResettingParentPass || !parentNewPassword.trim() || !(student.fatherMobile || student.parentPhone)}
+                    disabled={isResettingParentPass || !parentNewPassword.trim() || !student.parentPhone}
                     className="px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white font-semibold rounded-lg text-xs disabled:opacity-50 cursor-pointer"
                   >
                     {isResettingParentPass ? 'Updating...' : 'Set Parent Password'}

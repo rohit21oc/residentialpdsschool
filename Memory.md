@@ -1063,8 +1063,36 @@ The Communication Center provides institutional circular management, audience ta
    - Stripped away unnecessary marketing/explanatory paragraphs ("Broadcast institutional circulars...", long feature descriptions, and redundant subtitles).
    - Kept only essential, compact operational UI: clean cards, metric badges, counters, validation alerts, and clear confirmation actions.
 6. **Automated Verification:**
-   - `scripts/verify-communication-center.ts` executed and verified with 41/41 test assertions passing (100%).
+   - `scripts/verify-communication-center.ts` executed and verified with 61/61 test assertions passing (100%).
    - Production compilation (`compile_applet`) and TypeScript checks pass with 0 errors.
+
+#### 13.3 Actual Multi-Portal Delivery Flow & Status Meanings
+1. **Notice Delivery Flow: Admin → Communication API → MongoDB → Multi-Portal:**
+   - **Creation & Storage:** Admin creates/publishes notices via `POST /api/notices` or automated triggers (Exams, Admit Cards, Results). Notices are persistently stored in MongoDB Atlas `notices` collection with status, priority, audience, and class/section/student targeting.
+   - **Public Portal:** Fetches `/api/notices/public` or unauthenticated `GET /api/notices`. Strictly delivers published, non-expired notices where `isPublic !== false` and `targetAudience` is `ALL` or `PUBLIC`. Private class, section, staff, or individual notices are completely filtered out.
+   - **Student Portal:** Authenticates student via JWT (`role: 'STUDENT'`, student ID / admission number). Fetches `/api/student/notices` or `GET /api/notices`. Matches:
+     - `targetAudience === 'ALL' | 'PUBLIC' | 'STUDENTS'`
+     - `targetAudience === 'CLASS' | 'SECTION'`: matches student's enrolled class (by name or ID) and section (or section `ALL`).
+     - `targetAudience === 'INDIVIDUAL'`: matches student's ID or admission number in `targetStudentIds`.
+     - Excludes notices targeted to other classes, other sections, other students, or `PARENTS`/`STAFF`.
+   - **Parent Portal:** Authenticates parent via JWT (`role: 'PARENT'`, phone/username). Retrieves linked student IDs from session, user record, active student, and reverse phone lookup across MongoDB students (`parentPhone`, `fatherMobile`, `motherMobile`, `guardianMobile`, `mobile`). Fetches `/api/parent/notices` or `GET /api/notices`. Matches:
+     - `targetAudience === 'ALL' | 'PUBLIC' | 'PARENTS'`
+     - `targetAudience === 'CLASS' | 'SECTION'`: matches if any linked child is enrolled in target class/section.
+     - `targetAudience === 'INDIVIDUAL'`: matches if any linked child is in `targetStudentIds`.
+     - Excludes notices targeted to unrelated classes, other students, or `STUDENTS`-only announcements.
+
+2. **SMS Delivery Flow: Admin → SMS API → smsService → SMS Provider → Carrier/DLR:**
+   - **Parent Phone Resolution:** `getStudentParentContact(s)` iterates through priority list (`parentPhone` → `fatherMobile` → `motherMobile` → `guardianMobile` → `mobile` → `emergencyContact`), normalizes to 10 digits (`smsService.normalizePhone`), and validates Indian mobile format (`/^[6-9]\d{9}$/`).
+   - **Idempotency Protection:** Generates deterministic `idempotencyKey`. Performs atomic pre-check and MongoDB Atlas upsert (`sms_logs` collection with unique index). Re-running triggers or duplicate requests skip sending with zero duplicate cost (`duplicatesSkipped`).
+   - **Provider Interaction:** Dispatches to configured provider (Fast2SMS or PDS Institutional SMS Gateway with DLT Header `PDSSHR`). Provider response only indicates acceptance/submission, NOT immediate handset delivery.
+
+3. **Accurate SMS Status Definitions & DLR Lifecycle:**
+   - **SUBMITTED:** Provider API accepted the transmission payload (`gatewaySuccess = true`). The message has been handed off to the SMS gateway/telecom network. Handset delivery is pending carrier routing.
+   - **SENT:** Confirmed carrier dispatch or telecommunication gateway route handoff.
+   - **DELIVERED:** Handset delivery confirmed by an explicit carrier Delivery Report (DLR) received via callback (`POST /api/sms/webhook` / `/api/sms/dlr`) or live status inquiry (`POST /api/sms/:id/check-delivery`). Never falsely claimed solely because the submission API returned HTTP 200.
+   - **FAILED:** Message rejected by provider, phone number invalid/blacklisted, telecom error, or DND failure.
+   - **UNKNOWN:** Status undetermined, log not found, or gateway does not support real-time querying.
+   - **External Provider Dependency:** Handset delivery status remains dependent on carrier DLR webhooks / live polling from the external SMS gateway. Without DLR confirmation, logs remain accurately identified as `SUBMITTED` or `SENT`.
 
 
 

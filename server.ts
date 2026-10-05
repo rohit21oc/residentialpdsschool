@@ -10542,7 +10542,7 @@ async function startServer() {
     res.json(uniqueResult);
   });
 
-  app.post('/api/exams', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
+  app.post('/api/exams', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const examName = req.body.name || req.body.title || 'Examination';
     const newExam = {
       ...req.body,
@@ -10559,7 +10559,7 @@ async function startServer() {
     };
     exams.push(newExam);
     persistentStorage.saveExamsToDisk(exams);
-    syncExamNotice(newExam);
+    await syncExamNotice(newExam);
 
     broadcastRealtimeEvent('EXAM', 'CREATE', newExam, {
       academicSession: newExam.academicSession,
@@ -10568,7 +10568,7 @@ async function startServer() {
     res.status(201).json(newExam);
   });
 
-  app.put('/api/exams/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
+  app.put('/api/exams/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = exams.findIndex((e) => e.id === id);
     if (idx !== -1) {
@@ -10580,7 +10580,7 @@ async function startServer() {
         title: examName,
       };
       persistentStorage.saveExamsToDisk(exams);
-      syncExamNotice(exams[idx]);
+      await syncExamNotice(exams[idx]);
 
       broadcastRealtimeEvent('EXAM', 'UPDATE', exams[idx], {
         academicSession: exams[idx].academicSession,
@@ -12642,6 +12642,72 @@ async function startServer() {
     return notice.status || 'PUBLISHED';
   }
 
+  // Helper to match notices targeted to student, class, section, or individual
+  function isNoticeMatchingStudent(n: any, stu: any, userIdentifier?: string): boolean {
+    if (n.status !== 'PUBLISHED') return false;
+    const aud = String(n.targetAudience || 'ALL').toUpperCase();
+    if (aud === 'ALL' || aud === 'PUBLIC' || aud === 'STUDENTS') return true;
+
+    // Class / Section
+    if (aud === 'CLASS' || aud === 'SECTION') {
+      const nClass = String(n.targetClass || '').toLowerCase().trim();
+      const nClassId = String(n.targetClassId || '').trim();
+      const sClass = String(stu?.className || '').toLowerCase().trim();
+      const sClassId = String(stu?.classId || '').trim();
+
+      let classMatches = false;
+      if (nClass && sClass && nClass === sClass) classMatches = true;
+      if (nClassId && sClassId && nClassId === sClassId) classMatches = true;
+      if (nClass && sClassId && nClass === sClassId) classMatches = true;
+      if (!classMatches && (nClass || nClassId)) {
+        const targetCls = classes.find(
+          (c) => c.id === nClassId || c.id === nClass || c.name.toLowerCase().trim() === nClass
+        );
+        if (targetCls) {
+          if (targetCls.id === sClassId || targetCls.name.toLowerCase().trim() === sClass) {
+            classMatches = true;
+          }
+        }
+      }
+
+      if (!classMatches) return false;
+
+      // Section check
+      const nSection = String(n.targetSection || '').toUpperCase().trim();
+      const sSection = String(stu?.section || '').toUpperCase().trim();
+      if (nSection && nSection !== 'ALL' && nSection !== '' && nSection !== sSection) {
+        return false;
+      }
+      return true;
+    }
+
+    // Individual student targeting
+    if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
+      if (stu?.id && n.targetStudentIds.includes(stu.id)) return true;
+      if (stu?.admissionNumber && n.targetStudentIds.includes(stu.admissionNumber)) return true;
+      if (userIdentifier && n.targetStudentIds.includes(userIdentifier)) return true;
+    }
+
+    return false;
+  }
+
+  // Helper to match notices targeted to a parent via their linked students
+  function isNoticeMatchingParent(n: any, linkedStudentsList: any[], studentIdSet: Set<string>): boolean {
+    if (n.status !== 'PUBLISHED') return false;
+    const aud = String(n.targetAudience || 'ALL').toUpperCase();
+    if (aud === 'ALL' || aud === 'PUBLIC' || aud === 'PARENTS') return true;
+
+    if (aud === 'CLASS' || aud === 'SECTION') {
+      return linkedStudentsList.some((stu) => isNoticeMatchingStudent(n, stu));
+    }
+
+    if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
+      return n.targetStudentIds.some((sid: string) => studentIdSet.has(sid));
+    }
+
+    return false;
+  }
+
   // 1. GET Notices with RBAC & Audience Filtering
   app.get('/api/notices', async (req: Request, res: Response) => {
     try {
@@ -12670,7 +12736,9 @@ async function startServer() {
       filtered = filtered.filter(
         (n) =>
           n.status === 'PUBLISHED' &&
-          (n.isPublic !== false || n.targetAudience === 'ALL' || (n.targetAudience as any) === 'PUBLIC' || n.showOnHomepage === true)
+          n.isPublic !== false &&
+          (String(n.targetAudience || 'ALL').toUpperCase() === 'ALL' ||
+           String(n.targetAudience || '').toUpperCase() === 'PUBLIC')
       );
     } else if (user.role === 'STUDENT') {
       // Student portal view: only published, non-expired notices matching this student
@@ -12683,37 +12751,16 @@ async function startServer() {
         } catch {}
       }
 
-      const studentClass = (studentObj?.className || '').toLowerCase().trim();
-      const studentClassId = studentObj?.classId || '';
-      const studentSection = (studentObj?.section || '').toUpperCase().trim();
-
-      filtered = filtered.filter((n) => {
-        if (n.status !== 'PUBLISHED') return false;
-        const aud = String(n.targetAudience || 'ALL').toUpperCase();
-        if (aud === 'ALL' || aud === 'STUDENTS' || aud === 'PUBLIC') return true;
-        if (aud === 'CLASS' || aud === 'SECTION') {
-          const classMatch =
-            (n.targetClass && n.targetClass.toLowerCase().trim() === studentClass) ||
-            (n.targetClassId && n.targetClassId === studentClassId);
-          if (!classMatch) return false;
-          // Section filtering: if notice specifies a section other than ALL, student must match
-          if (n.targetSection && n.targetSection !== 'ALL' && n.targetSection.trim() !== '') {
-            return n.targetSection.toUpperCase().trim() === studentSection;
-          }
-          return true;
-        }
-        if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
-          return (
-            n.targetStudentIds.includes(userStuId) ||
-            (studentObj?.id && n.targetStudentIds.includes(studentObj.id)) ||
-            (studentObj?.admissionNumber && n.targetStudentIds.includes(studentObj.admissionNumber))
-          );
-        }
-        return false;
-      });
+      filtered = filtered.filter((n) => isNoticeMatchingStudent(n, studentObj, userStuId));
     } else if (user.role === 'PARENT') {
       // Parent portal view: only published, non-expired notices matching any linked children
-      const linkedStudentIds: string[] = session?.linkedStudentIds || user.linkedStudentIds || [];
+      const linkedStudentIds: string[] = [
+        ...(Array.isArray(session?.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(user.activeStudentId ? [user.activeStudentId] : []),
+        ...(user.studentId ? [user.studentId] : []),
+        ...(session?.activeStudentId ? [session.activeStudentId] : []),
+      ];
       const parentPhone = smsService.normalizePhone(user.phone || user.username || '');
       let linkedStudentsList = students.filter(
         (s) =>
@@ -12745,40 +12792,20 @@ async function startServer() {
         } catch {}
       }
 
-      const studentIdSet = new Set<string>();
+      const studentIdSet = new Set<string>(linkedStudentIds.filter(Boolean));
       linkedStudentsList.forEach((s) => {
         if (s.id) studentIdSet.add(s.id);
         if (s.admissionNumber) studentIdSet.add(s.admissionNumber);
       });
 
-      filtered = filtered.filter((n) => {
-        if (n.status !== 'PUBLISHED') return false;
-        const aud = String(n.targetAudience || 'ALL').toUpperCase();
-        if (aud === 'ALL' || aud === 'PARENTS' || aud === 'PUBLIC') return true;
-        if (aud === 'CLASS' || aud === 'SECTION') {
-          return linkedStudentsList.some((stu) => {
-            const classMatch =
-              (n.targetClass && n.targetClass.toLowerCase().trim() === (stu.className || '').toLowerCase().trim()) ||
-              (n.targetClassId && n.targetClassId === stu.classId);
-            if (!classMatch) return false;
-            if (n.targetSection && n.targetSection !== 'ALL' && n.targetSection.trim() !== '') {
-              return n.targetSection.toUpperCase().trim() === (stu.section || '').toUpperCase().trim();
-            }
-            return true;
-          });
-        }
-        if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
-          return n.targetStudentIds.some((sid) => studentIdSet.has(sid));
-        }
-        return false;
-      });
+      filtered = filtered.filter((n) => isNoticeMatchingParent(n, linkedStudentsList, studentIdSet));
     } else if (['TEACHER', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACCOUNTANT'].includes(user.role)) {
       // Staff view: published notices for staff, all, public
       filtered = filtered.filter((n) => {
         if (n.status !== 'PUBLISHED') return false;
         const aud = String(n.targetAudience || 'ALL').toUpperCase();
         if (aud === 'ALL' || aud === 'STAFF' || aud === 'PUBLIC') return true;
-        if (aud === 'CLASS' && user.assignedClasses?.includes(n.targetClass)) return true;
+        if (aud === 'CLASS' && (user as any).assignedClasses?.includes(n.targetClass)) return true;
         return false;
       });
     }
@@ -12856,7 +12883,9 @@ async function startServer() {
       .filter(
         (n) =>
           n.status === 'PUBLISHED' &&
-          (n.isPublic !== false || n.targetAudience === 'ALL' || (n.targetAudience as any) === 'PUBLIC' || n.showOnHomepage === true)
+          n.isPublic !== false &&
+          (String(n.targetAudience || 'ALL').toUpperCase() === 'ALL' ||
+           String(n.targetAudience || '').toUpperCase() === 'PUBLIC')
       )
       .sort((a, b) => {
         if (a.isPinned && !b.isPinned) return -1;
@@ -12882,7 +12911,7 @@ async function startServer() {
       n.status = evaluateNoticeStatus(n);
     });
 
-    const userStuId = user.studentId || user.id;
+    const userStuId = (req.query.studentId as string) || user.studentId || user.id;
     let studentObj = students.find((s) => s.id === userStuId || s.admissionNumber === userStuId);
     if (!studentObj && mongoService.isConnected()) {
       try {
@@ -12890,33 +12919,16 @@ async function startServer() {
         if (dbStu) studentObj = dbStu as any;
       } catch {}
     }
-    const studentClass = (studentObj?.className || '').toLowerCase().trim();
-    const studentClassId = studentObj?.classId || '';
-    const studentSection = (studentObj?.section || '').toUpperCase().trim();
 
-    const studentNotices = notices.filter((n) => {
-      if (n.status !== 'PUBLISHED') return false;
-      const aud = String(n.targetAudience || 'ALL').toUpperCase();
-      if (aud === 'ALL' || aud === 'STUDENTS' || aud === 'PUBLIC') return true;
-      if (aud === 'CLASS' || aud === 'SECTION') {
-        const classMatch =
-          (n.targetClass && n.targetClass.toLowerCase().trim() === studentClass) ||
-          (n.targetClassId && n.targetClassId === studentClassId);
-        if (!classMatch) return false;
-        if (n.targetSection && n.targetSection !== 'ALL' && n.targetSection.trim() !== '') {
-          return n.targetSection.toUpperCase().trim() === studentSection;
-        }
-        return true;
-      }
-      if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
-        return (
-          n.targetStudentIds.includes(userStuId) ||
-          (studentObj?.id && n.targetStudentIds.includes(studentObj.id)) ||
-          (studentObj?.admissionNumber && n.targetStudentIds.includes(studentObj.admissionNumber))
-        );
-      }
-      return false;
-    });
+    const studentNotices = notices
+      .filter((n) => isNoticeMatchingStudent(n, studentObj, userStuId))
+      .sort((a, b) => {
+        if (a.isPinned && !b.isPinned) return -1;
+        if (!a.isPinned && b.isPinned) return 1;
+        const dateA = a.publishDate || a.publishedDate || a.date || '';
+        const dateB = b.publishDate || b.publishedDate || b.date || '';
+        return dateB.localeCompare(dateA);
+      });
 
     res.json(studentNotices);
   });
@@ -12936,7 +12948,14 @@ async function startServer() {
       n.status = evaluateNoticeStatus(n);
     });
 
-    const linkedStudentIds: string[] = session?.linkedStudentIds || user.linkedStudentIds || [];
+    const linkedStudentIds: string[] = [
+      ...(Array.isArray(session?.linkedStudentIds) ? session.linkedStudentIds : []),
+      ...(Array.isArray(user.linkedStudentIds) ? user.linkedStudentIds : []),
+      ...(user.activeStudentId ? [user.activeStudentId] : []),
+      ...(user.studentId ? [user.studentId] : []),
+      ...(session?.activeStudentId ? [session.activeStudentId] : []),
+      ...(req.query.studentId ? [String(req.query.studentId)] : []),
+    ];
     const parentPhone = smsService.normalizePhone(user.phone || user.username || '');
     let linkedStudentsList = students.filter(
       (s) =>
@@ -12968,33 +12987,21 @@ async function startServer() {
       } catch {}
     }
 
-    const studentIdSet = new Set<string>();
+    const studentIdSet = new Set<string>(linkedStudentIds.filter(Boolean));
     linkedStudentsList.forEach((s) => {
       if (s.id) studentIdSet.add(s.id);
       if (s.admissionNumber) studentIdSet.add(s.admissionNumber);
     });
 
-    const parentNotices = notices.filter((n) => {
-      if (n.status !== 'PUBLISHED') return false;
-      const aud = String(n.targetAudience || 'ALL').toUpperCase();
-      if (aud === 'ALL' || aud === 'PARENTS' || aud === 'PUBLIC') return true;
-      if (aud === 'CLASS' || aud === 'SECTION') {
-        return linkedStudentsList.some((stu) => {
-          const classMatch =
-            (n.targetClass && n.targetClass.toLowerCase().trim() === (stu.className || '').toLowerCase().trim()) ||
-            (n.targetClassId && n.targetClassId === stu.classId);
-          if (!classMatch) return false;
-          if (n.targetSection && n.targetSection !== 'ALL' && n.targetSection.trim() !== '') {
-            return n.targetSection.toUpperCase().trim() === (stu.section || '').toUpperCase().trim();
-          }
-          return true;
-        });
-      }
-      if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
-        return n.targetStudentIds.some((sid) => studentIdSet.has(sid));
-      }
-      return false;
-    });
+    const parentNotices = notices
+      .filter((n) => isNoticeMatchingParent(n, linkedStudentsList, studentIdSet))
+      .sort((a, b) => {
+        if (a.isPinned && !b.isPinned) return -1;
+        if (!a.isPinned && b.isPinned) return 1;
+        const dateA = a.publishDate || a.publishedDate || a.date || '';
+        const dateB = b.publishDate || b.publishedDate || b.date || '';
+        return dateB.localeCompare(dateA);
+      });
 
     res.json(parentNotices);
   });
@@ -13135,13 +13142,12 @@ async function startServer() {
 
             const seenPhones = new Set<string>();
             targetStudents.forEach((st) => {
-              const phone = st.fatherMobile || st.parentPhone || st.mobile || '';
-              const cleanP = smsService.normalizePhone(phone);
+              const { phone: cleanP, name: parentName } = getStudentParentContact(st);
               if (cleanP && smsService.isValidIndianMobile(cleanP) && !seenPhones.has(cleanP)) {
                 seenPhones.add(cleanP);
                 recipients.push({
                   phone: cleanP,
-                  name: st.parentName || st.fatherName || 'Parent',
+                  name: parentName,
                   studentId: st.id,
                   studentName: st.name,
                 });
@@ -13364,16 +13370,35 @@ async function startServer() {
 
   // Helper to reliably extract student's parent/guardian mobile and contact name
   function getStudentParentContact(s: any): { phone: string; name: string } {
-    const rawPhone =
-      s?.parentPhone ||
-      s?.fatherMobile ||
-      s?.motherMobile ||
-      s?.guardianMobile ||
-      s?.emergencyContact ||
-      s?.mobile ||
-      '';
-    const cleanPhone = smsService.normalizePhone(rawPhone);
-    const name = s?.parentName || s?.fatherName || s?.motherName || s?.guardianName || 'Parent / Guardian';
+    const candidatePhones = [
+      s?.parentPhone,
+      s?.fatherMobile,
+      s?.motherMobile,
+      s?.guardianMobile,
+      s?.mobile,
+      s?.emergencyContact,
+    ];
+
+    let cleanPhone = '';
+    for (const raw of candidatePhones) {
+      if (!raw) continue;
+      const normalized = smsService.normalizePhone(raw);
+      if (smsService.isValidIndianMobile(normalized)) {
+        cleanPhone = normalized;
+        break;
+      }
+      if (!cleanPhone && normalized) {
+        cleanPhone = normalized;
+      }
+    }
+
+    const name =
+      s?.parentName ||
+      s?.fatherName ||
+      s?.motherName ||
+      s?.guardianName ||
+      (s?.name ? `Parent of ${s.name}` : 'Parent / Guardian');
+
     return { phone: cleanPhone, name };
   }
 
@@ -13433,7 +13458,7 @@ async function startServer() {
           // Pull pending or overdue fee ledgers
           let pendingLedgers = feeLedgers.filter((l) => (l.status === 'OVERDUE' || l.status === 'PENDING') && (l.pendingAmount || 0) > 0);
           if (classId && classId !== 'ALL') {
-            pendingLedgers = pendingLedgers.filter((l) => l.classId === classId || l.className?.toLowerCase() === String(classId).toLowerCase());
+            pendingLedgers = pendingLedgers.filter((l: any) => l.classId === classId || l.className?.toLowerCase() === String(classId).toLowerCase());
           }
           if (section && section !== 'ALL') {
             pendingLedgers = pendingLedgers.filter((l) => (l.section || '').toUpperCase() === String(section).toUpperCase());
@@ -13651,7 +13676,7 @@ async function startServer() {
         } else if (type === 'FEE_REMINDER') {
           let pendingLedgers = feeLedgers.filter((l) => (l.status === 'OVERDUE' || l.status === 'PENDING') && (l.pendingAmount || 0) > 0);
           if (classId && classId !== 'ALL') {
-            pendingLedgers = pendingLedgers.filter((l) => l.classId === classId || l.className?.toLowerCase() === String(classId).toLowerCase());
+            pendingLedgers = pendingLedgers.filter((l: any) => l.classId === classId || l.className?.toLowerCase() === String(classId).toLowerCase());
           }
           if (section && section !== 'ALL') {
             pendingLedgers = pendingLedgers.filter((l) => (l.section || '').toUpperCase() === String(section).toUpperCase());
@@ -13907,6 +13932,48 @@ async function startServer() {
       }
     }
   );
+
+  // 11. POST Check SMS Delivery Status (Queries provider status or updates from database)
+  app.post(
+    '/api/sms/:id/check-delivery',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'TEACHER', 'ACCOUNTANT']),
+    async (req: Request, res: Response) => {
+      try {
+        const { id } = req.params;
+        const result = await smsService.checkDeliveryStatus(id);
+        res.json(result);
+      } catch (err: any) {
+        console.error('[SmsCheckDelivery] Error checking SMS delivery:', err);
+        res.status(500).json({ success: false, error: err?.message || 'Failed to check SMS delivery status' });
+      }
+    }
+  );
+
+  // 12. POST SMS Delivery Webhook (External DLR callbacks from provider or testing)
+  app.post('/api/sms/webhook', async (req: Request, res: Response) => {
+    try {
+      const payload = req.body || {};
+      const statusRaw = String(payload.status || payload.state || '').toUpperCase();
+      let status: 'DELIVERED' | 'FAILED' | 'SUBMITTED' | 'SENT' = 'SUBMITTED';
+      if (statusRaw === 'DELIVERED' || statusRaw === 'SUCCESS') status = 'DELIVERED';
+      else if (statusRaw === 'FAILED' || statusRaw === 'ERROR' || statusRaw === 'REJECTED') status = 'FAILED';
+      else if (statusRaw === 'SENT' || statusRaw === 'DISPATCHED') status = 'SENT';
+
+      const result = await smsService.handleDlrWebhook({
+        request_id: payload.request_id || payload.requestId || payload.messageId || payload.id,
+        idempotency_key: payload.idempotency_key || payload.idempotencyKey,
+        status,
+        delivered_at: payload.delivered_at || (status === 'DELIVERED' ? new Date().toISOString() : undefined),
+        phone: payload.phone || payload.number,
+        error: payload.error || payload.reason,
+      });
+
+      res.json({ success: true, updated: result.updated, log: result.log });
+    } catch (err: any) {
+      console.error('[SmsWebhook] Error processing DLR webhook:', err);
+      res.status(500).json({ success: false, error: err?.message || 'Webhook processing error' });
+    }
+  });
 
   // Audit Logs
   app.get('/api/audit-logs', (req: Request, res: Response) => {

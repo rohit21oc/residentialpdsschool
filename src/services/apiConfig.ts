@@ -324,7 +324,14 @@ export function getAuthToken(): string | null {
   if (typeof window === 'undefined') return null;
   let raw: string | null = null;
   try {
-    raw = localStorage.getItem(AUTH_TOKEN_KEY) || sessionStorage.getItem(AUTH_TOKEN_KEY) || null;
+    raw =
+      localStorage.getItem(AUTH_TOKEN_KEY) ||
+      localStorage.getItem('pradnya_auth_token') ||
+      localStorage.getItem('pds_auth_token') ||
+      sessionStorage.getItem(AUTH_TOKEN_KEY) ||
+      sessionStorage.getItem('pradnya_auth_token') ||
+      sessionStorage.getItem('pds_auth_token') ||
+      null;
   } catch {
     return null;
   }

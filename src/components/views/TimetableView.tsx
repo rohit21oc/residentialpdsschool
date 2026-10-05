@@ -246,7 +246,7 @@ export const TimetableView: React.FC = () => {
     setSlotPeriod(periodNumber || 1);
     setSlotSubjectId(subjects[0]?.id || '');
     setSlotTeacherId(staff[0]?.id || '');
-    setSlotRoom(`Room ${selectedClass?.name?.replace(/[^0-9]/g, '') || '204'}`);
+    setSlotRoom(`Room ${selectedClass?.name.replace(/[^0-9]/g, '') || '204'}`);
     setConflictWarning(null);
     setIsSlotModalOpen(true);
   };

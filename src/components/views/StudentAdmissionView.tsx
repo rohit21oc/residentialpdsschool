@@ -1763,7 +1763,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                                 {doc.originalFileName}
                               </span>
                               <span className="text-[10px] text-slate-400">
-                                {(doc.fileSize / 1024).toFixed(1)} KB • {(doc.documentType || 'DOCUMENT').replace('_', ' ')}
+                                {(doc.fileSize / 1024).toFixed(1)} KB • {doc.documentType.replace('_', ' ')}
                               </span>
                             </div>
                           </div>

@@ -101,7 +101,7 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
       setFileKey(result.fileKey);
       if (!title) {
         // Auto populate title from file name without extension
-        const cleanName = (file.name || 'Image').replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
+        const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
         setTitle(cleanName.charAt(0).toUpperCase() + cleanName.slice(1));
       }
       setUploadProgress(100);

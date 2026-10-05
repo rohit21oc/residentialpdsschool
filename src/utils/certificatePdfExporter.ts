@@ -323,7 +323,7 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
     }
 
     // Save PDF
-    const cleanStudentName = (student?.name || 'Student').replace(/[^a-zA-Z0-9]/g, '_');
+    const cleanStudentName = student.name.replace(/[^a-zA-Z0-9]/g, '_');
     const filename = `${certType}_Certificate_${student.admissionNumber}_${cleanStudentName}.pdf`;
 
     if (typeof window !== 'undefined') {

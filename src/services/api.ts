@@ -8350,14 +8350,25 @@ class SchoolApiService {
       if (res.ok) {
         const data = await res.json();
         const list = Array.isArray(data) ? data : (data.notices || []);
-        if (Array.isArray(list) && list.length > 0) {
+        if (Array.isArray(list)) {
+          this.cache.notices = list;
           return list;
         }
       }
     } catch (e) {
       console.warn('[api] getStudentNotices error:', e);
     }
-    return this.getNotices();
+    const currentUser = this.getCurrentUser();
+    const stuId = currentUser.studentId || currentUser.id;
+    return (this.cache.notices || []).filter((n) => {
+      if ((n.status || 'PUBLISHED') !== 'PUBLISHED') return false;
+      const aud = String(n.targetAudience || 'ALL').toUpperCase();
+      if (aud === 'ALL' || aud === 'STUDENTS' || aud === 'PUBLIC') return true;
+      if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
+        return n.targetStudentIds.includes(stuId);
+      }
+      return false;
+    });
   }
 
   async getParentNotices(): Promise<Notice[]> {
@@ -8368,14 +8379,25 @@ class SchoolApiService {
       if (res.ok) {
         const data = await res.json();
         const list = Array.isArray(data) ? data : (data.notices || []);
-        if (Array.isArray(list) && list.length > 0) {
+        if (Array.isArray(list)) {
+          this.cache.notices = list;
           return list;
         }
       }
     } catch (e) {
       console.warn('[api] getParentNotices error:', e);
     }
-    return this.getNotices();
+    const currentUser = this.getCurrentUser();
+    const linked = currentUser.linkedStudentIds || (currentUser.studentId ? [currentUser.studentId] : []);
+    return (this.cache.notices || []).filter((n) => {
+      if ((n.status || 'PUBLISHED') !== 'PUBLISHED') return false;
+      const aud = String(n.targetAudience || 'ALL').toUpperCase();
+      if (aud === 'ALL' || aud === 'PARENTS' || aud === 'PUBLIC') return true;
+      if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
+        return n.targetStudentIds.some((id) => linked.includes(id));
+      }
+      return false;
+    });
   }
 
   async getPublicNotices(): Promise<Notice[]> {
@@ -8391,7 +8413,12 @@ class SchoolApiService {
     } catch (e) {
       console.warn('[api] getPublicNotices error:', e);
     }
-    return (this.cache.notices || []).filter((n) => (n.status || 'PUBLISHED') === 'PUBLISHED');
+    return (this.cache.notices || []).filter((n) => {
+      if ((n.status || 'PUBLISHED') !== 'PUBLISHED') return false;
+      if (n.isPublic === false) return false;
+      const aud = String(n.targetAudience || 'ALL').toUpperCase();
+      return aud === 'ALL' || aud === 'PUBLIC';
+    });
   }
 
   // --- Media Library ---

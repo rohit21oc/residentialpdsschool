@@ -408,7 +408,7 @@ export const EnquiriesManagementTab: React.FC<EnquiriesManagementTabProps> = ({
               </a>
 
               <a
-                href={`https://wa.me/91${(selectedEnquiry.mobile || '').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
+                href={`https://wa.me/91${selectedEnquiry.mobile.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(
                   `Namaste ${selectedEnquiry.parentName}, regards from Residential PDS Public School Sheohar regarding your admission enquiry for ${selectedEnquiry.studentName} in Class ${selectedEnquiry.classApplying}.`
                 )}`}
                 target="_blank"

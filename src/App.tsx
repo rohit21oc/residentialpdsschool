@@ -301,7 +301,7 @@ export default function App() {
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
               <span>
-                Logged in as <strong>{effectiveUser.name}</strong> ({(effectiveUser?.role || '').replace('_', ' ')})
+                Logged in as <strong>{effectiveUser.name}</strong> ({effectiveUser.role.replace('_', ' ')})
               </span>
             </div>
             <button

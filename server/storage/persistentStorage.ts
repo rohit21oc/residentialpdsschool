@@ -1153,55 +1153,6 @@ class PersistentStorageManager {
 
   public async saveHostelAllocations(list: HostelAllocation[]): Promise<void> {
     if (!Array.isArray(list) || list.length === 0) return;
-
-    // 1. Sanitize in-memory list: ensure each (roomId, bedNumber) has at most ONE 'ACTIVE' allocation
-    const activeBedSeen = new Set<string>();
-    const activeStudentSeen = new Set<string>();
-
-    // Process from end to beginning so most recent allocations retain ACTIVE status
-    for (let i = list.length - 1; i >= 0; i--) {
-      const a = list[i];
-      if (a.status === 'ACTIVE') {
-        const bedKey = `${a.roomId}:::${a.bedNumber}`;
-        if (activeBedSeen.has(bedKey)) {
-          a.status = 'VACATED';
-          a.vacateDate = a.vacateDate || a.allocationDate || new Date().toISOString().substring(0, 10);
-          a.remarks = a.remarks || 'Auto-vacated: newer active allocation exists for this bed';
-        } else if (a.studentId && activeStudentSeen.has(a.studentId)) {
-          a.status = 'TRANSFERRED';
-          a.vacateDate = a.vacateDate || a.allocationDate || new Date().toISOString().substring(0, 10);
-          a.remarks = a.remarks || 'Auto-transferred: student has newer active bed';
-        } else {
-          activeBedSeen.add(bedKey);
-          if (a.studentId) activeStudentSeen.add(a.studentId);
-        }
-      }
-    }
-
-    // 2. Pre-deactivate any conflicting active allocations in MongoDB Atlas to honor unique partial index
-    const activeItems = list.filter((a) => a.status === 'ACTIVE');
-    for (const item of activeItems) {
-      try {
-        await HostelAllocationModel.updateMany(
-          {
-            roomId: item.roomId,
-            bedNumber: item.bedNumber,
-            status: 'ACTIVE',
-            id: { $ne: item.id },
-          },
-          {
-            $set: {
-              status: 'VACATED',
-              vacateDate: item.allocationDate || new Date().toISOString().substring(0, 10),
-              remarks: 'Auto-vacated to prevent duplicate active bed booking',
-            },
-          }
-        );
-      } catch (err: any) {
-        console.warn('[PersistentStorage] Notice deactivating conflicting hostel allocation:', err?.message);
-      }
-    }
-
     const ops = list.map((a) => {
       const { _id, ...clean } = a as any;
       return {
@@ -1212,25 +1163,7 @@ class PersistentStorageManager {
         },
       };
     });
-
-    try {
-      await HostelAllocationModel.bulkWrite(ops, { ordered: false });
-    } catch (err: any) {
-      if (err.code === 11000 || err.name === 'MongoBulkWriteError') {
-        console.warn('[PersistentStorage] Handled duplicate key during hostel allocations bulkWrite, auto-repairing...');
-        for (const item of activeItems) {
-          await HostelAllocationModel.updateMany(
-            { roomId: item.roomId, bedNumber: item.bedNumber, status: 'ACTIVE', id: { $ne: item.id } },
-            { $set: { status: 'VACATED', vacateDate: new Date().toISOString().substring(0, 10) } }
-          ).catch(() => {});
-        }
-        await HostelAllocationModel.bulkWrite(ops, { ordered: false }).catch((retryErr) => {
-          console.warn('[PersistentStorage] Second attempt bulkWrite notice:', retryErr?.message);
-        });
-      } else {
-        throw err;
-      }
-    }
+    await HostelAllocationModel.bulkWrite(ops, { ordered: false });
   }
 
   public saveHostelAllocationsToDisk(list: HostelAllocation[]): void {

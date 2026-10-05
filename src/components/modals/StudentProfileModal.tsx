@@ -205,7 +205,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   const handleDocumentUploaded = async (res: any) => {
     const newDoc: AttachedDocument = {
       id: `doc-${Date.now()}`,
-      title: (res.originalFileName || 'Document').replace(/\.[^/.]+$/, ''),
+      title: res.originalFileName.replace(/\.[^/.]+$/, ''),
       fileKey: res.fileKey,
       originalFileName: res.originalFileName,
       contentType: res.contentType,
@@ -270,26 +270,26 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   };
 
   const handleToggleParentPortal = async () => {
-    const targetParentPhone = student.fatherMobile || student.parentPhone;
-    if (!targetParentPhone) {
-      alert('Student does not have a registered parent/father mobile number.');
+    const parentPhone = student.fatherMobile || student.parentPhone;
+    if (!parentPhone) {
+      alert('Student does not have a registered parent phone number.');
       return;
     }
-    await api.updateParentPortalStatus(targetParentPhone, { loginEnabled: true });
+    await api.updateParentPortalStatus(parentPhone, { loginEnabled: true });
     setPortalMsg({
       type: 'success',
-      text: `Parent portal access updated for phone ${targetParentPhone}.`,
+      text: `Parent portal access updated for Login ID: ${parentPhone}.`,
     });
     setTimeout(() => setPortalMsg(null), 3000);
   };
 
   const handleResetParentPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetParentPhone = student.fatherMobile || student.parentPhone;
-    if (!targetParentPhone || !parentNewPassword.trim()) return;
+    const parentPhone = student.fatherMobile || student.parentPhone;
+    if (!parentPhone || !parentNewPassword.trim()) return;
     setIsResettingParentPass(true);
     try {
-      const res = await api.resetParentPassword(targetParentPhone, parentNewPassword.trim());
+      const res = await api.resetParentPassword(parentPhone, parentNewPassword.trim());
       setPortalMsg({ type: 'success', text: res.message || 'Parent password reset successfully.' });
       setParentNewPassword('');
     } catch {
@@ -301,7 +301,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   };
 
   const handlePromote = () => {
-    const currentClassNum = parseInt((student.className || '').replace('Class ', ''), 10) || 10;
+    const currentClassNum = parseInt(student.className.replace('Class ', ''), 10) || 10;
     if (currentClassNum >= 12) {
       alert('Student is already in graduating Class 12.');
       return;
@@ -751,7 +751,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                         }
 
                         const rawType = exam.examType || 'EXAMINATION';
-                        const formattedType = String(rawType).replace(/_/g, ' ');
+                        const formattedType = rawType.replace(/_/g, ' ');
                         const isExpanded = expandedExamMarksId === exam.id;
 
                         return (
@@ -1625,7 +1625,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div className="bg-white p-3 rounded-lg border border-purple-200/80">
-                    <span className="text-slate-400 block text-[10px] font-semibold uppercase">Parent User ID / Login ID</span>
+                    <span className="text-slate-400 block text-[10px] font-semibold uppercase">Parent User ID (Mobile No)</span>
                     <span className="font-mono font-bold text-purple-900 text-sm block mt-0.5">
                       {student.fatherMobile || student.parentPhone || 'Not Registered'}
                     </span>
@@ -1668,7 +1668,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={isResettingParentPass || !parentNewPassword.trim() || !(student.fatherMobile || student.parentPhone)}
+                      disabled={isResettingParentPass || !parentNewPassword.trim() || !student.parentPhone}
                       className="px-4 py-1.5 bg-purple-700 hover:bg-purple-800 text-white font-semibold rounded-lg text-xs disabled:opacity-50"
                     >
                       {isResettingParentPass ? 'Updating...' : 'Set Parent Password'}

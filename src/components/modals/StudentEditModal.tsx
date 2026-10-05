@@ -40,14 +40,17 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
       const nameParts = (student.name || '').split(' ');
       const firstName = student.firstName || nameParts[0] || '';
       const lastName = student.lastName || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : '');
+      const initialFatherMobile = student.fatherMobile || student.parentPhone || '';
+      const initialFatherName = student.fatherName || student.parentName || '';
 
       setFormData({
         ...student,
         firstName,
         lastName,
-        fatherName: student.fatherName || student.parentName || '',
-        fatherMobile: student.fatherMobile || student.parentPhone || '',
-        parentPhone: student.fatherMobile || student.parentPhone || '',
+        fatherName: initialFatherName,
+        parentName: initialFatherName,
+        fatherMobile: initialFatherMobile,
+        parentPhone: initialFatherMobile,
         enrollmentDate: student.enrollmentDate || student.admissionDate || '',
         feeStartDate: student.feeStartDate || student.enrollmentDate || student.admissionDate || '',
       });
@@ -76,15 +79,20 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
       return;
     }
 
-    const effectiveParentName = formData.parentName || formData.fatherName || formData.motherName || formData.guardianName;
-    if (!effectiveParentName?.trim()) {
+    const effectiveParentName = formData.fatherName?.trim() || formData.parentName?.trim() || formData.motherName?.trim() || formData.guardianName?.trim() || '';
+    if (!effectiveParentName) {
       setValidationError('Parent name is required.');
       return;
     }
 
-    const effectiveParentPhone = (formData.fatherMobile || formData.parentPhone || formData.mobile || '').replace(/\D/g, '').slice(0, 10);
-    if (!effectiveParentPhone?.trim() || effectiveParentPhone.length < 10) {
-      setValidationError('Please enter a valid 10-digit Father / Parent mobile number (used as Parent Login ID).');
+    const effectiveParentPhone = formData.fatherMobile?.trim() || formData.parentPhone?.trim() || formData.motherMobile?.trim() || formData.mobile?.trim() || '';
+    if (!effectiveParentPhone) {
+      setValidationError('Parent / Father mobile number is required.');
+      return;
+    }
+    const cleanPhoneDigits = effectiveParentPhone.replace(/\D/g, '');
+    if (cleanPhoneDigits.length < 10) {
+      setValidationError('Parent / Father mobile number must be at least 10 digits.');
       return;
     }
 
@@ -134,9 +142,10 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
         enrollmentDate: formData.enrollmentDate,
         feeStartDate: formData.feeStartDate || formData.enrollmentDate,
         name: effectiveName,
+        fatherName: formData.fatherName?.trim() || effectiveParentName,
         parentName: effectiveParentName,
-        parentPhone: effectiveParentPhone,
         fatherMobile: effectiveParentPhone,
+        parentPhone: effectiveParentPhone,
         className: currentClass ? currentClass.name : (formData.className || student.className),
       });
 
@@ -505,14 +514,17 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
                 <input
                   type="text"
                   value={formData.fatherName || ''}
-                  onChange={(e) => setFormData({ ...formData, fatherName: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFormData({ ...formData, fatherName: val, parentName: val || formData.parentName });
+                  }}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
                 />
               </div>
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
-                  Father's Mobile <span className="text-xs font-normal text-purple-700 font-mono">(Parent Portal Login ID)</span>
+                  Father's Mobile <span className="text-purple-700 font-bold text-[11px]">(Parent Portal Login ID)</span>
                 </label>
                 <input
                   type="tel"
@@ -520,14 +532,14 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
                   placeholder="10-digit mobile number"
                   value={formData.fatherMobile || ''}
                   onChange={(e) => {
-                    const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
-                    setFormData({ ...formData, fatherMobile: clean, parentPhone: clean });
+                    const val = e.target.value.replace(/\D/g, '').slice(0, 10);
+                    setFormData({ ...formData, fatherMobile: val, parentPhone: val });
                   }}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-mono"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-purple-600 focus:outline-hidden font-mono font-semibold"
                 />
-                <span className="text-[11px] text-slate-500 mt-0.5 block">
-                  This mobile number serves as the Parent Login ID for parent portal access.
-                </span>
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  Used as the Login ID in the Parent Portal.
+                </p>
               </div>
 
               <div>
