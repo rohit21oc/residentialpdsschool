@@ -230,20 +230,28 @@
 
 ---
 
-#### Phase 11: Communication, Notices, Homework & Digital Study Materials
-* **Objective:** Multi-channel circulars, daily assignments, and cloud-backed study material downloads.
-* **Status:** ✅ **COMPLETED & OPERATIONAL**
+#### Phase 11: Communication Center, Official Circulars & SMS Broadcast Gateway
+* **Objective:** Comprehensive institutional circulars, SMS gateway dispatch, multi-channel automated triggers, homework, and cloud-backed study material downloads.
+* **Status:** ✅ **COMPLETED, VERIFIED & OPERATIONAL** (41/41 Automated Tests Passed)
 * **Tasks:**
-  1. Publish institutional notices with target audience filters and urgency tags.
-  2. Assign homework by subject, class, and due date.
-  3. Upload study materials (PDF, DOCX, XLSX up to 25MB) directly to Cloudflare R2 with metadata indexed in MongoDB.
-  4. Render notices on both the public website and the private portal dashboard.
+  1. Complete circular CRUD with draft/publish status, priority levels (`NORMAL`, `IMPORTANT`, `URGENT`), and dynamic expiration.
+  2. Audience targeting (`ALL`, `STUDENTS`, `PARENTS`, `STAFF`, `CLASS`, `INDIVIDUAL`) with strict backend RBAC visibility enforcement.
+  3. SMS Management Center (`SmsCenterTab`) featuring live provider telemetry, sender ID (`PDSSHR`), and quick triggers.
+  4. Quick SMS Triggers for Daily Absentees, Overdue Fee Reminders, Exam Schedules, Admit Cards Published, Results Declared, and Emergency Advisories.
+  5. Live Quick Trigger Preview (`GET /api/sms/quick-triggers/preview`) calculating valid 10-digit Indian numbers, already-sent daily counts, and resolved message previews.
+  6. Custom SMS Composer (`SmsComposerModal`) supporting all parents, classes, individual students, or manual phone numbers with live character & credit unit calculations.
+  7. Strict server-side MongoDB idempotency protection (`idempotencyKey` unique index in `sms_logs`), preventing duplicate billing or sends upon refresh or retry.
+  8. Persistent SMS Audit History (`SmsHistoryTab`) and detail inspection (`SmsLogDetailsModal`) in MongoDB Atlas.
+  9. Automatic Notification Pipelines (`AutoNotificationsTab`) across Exam publication, Admit Card downloads, Result declarations, Monthly Fee overdue runs, and Daily Roll Call absentees.
+  10. Cloudflare R2 file attachments for official circulars with direct modal previews and downloads.
+  11. Clean, professional UI free of marketing copy, explanatory fluff, or instructional paragraphs.
 * **APIs Involved:**
-  - `GET /api/notices`, `POST /api/notices`, `PUT /api/notices/:id`, `DELETE /api/notices/:id`
+  - `GET /api/notices`, `POST /api/notices`, `PUT /api/notices/:id`, `DELETE /api/notices/:id`, `POST /api/notices/cleanup-duplicates`
+  - `GET /api/sms/stats`, `GET /api/sms/history`, `GET /api/sms/quick-triggers/preview`, `POST /api/sms/quick-triggers/dispatch`, `POST /api/sms/send`
   - `GET /api/homework`, `POST /api/homework`, `PUT /api/homework/:id`, `DELETE /api/homework/:id`
   - `GET /api/study-materials`, `POST /api/study-materials`, `DELETE /api/study-materials/:id`
-* **Database Impact:** `notices`, `homework`, `study_materials`, `file_metadata` collections.
-* **Testing Requirements:** Upload a study material PDF; verify file streaming via `/api/files/content?key=...`; confirm deletion removes metadata.
+* **Database Impact:** `notices`, `sms_logs`, `homework`, `study_materials`, `file_metadata` collections in MongoDB Atlas.
+* **Testing Requirements:** Run `npx tsx scripts/verify-communication-center.ts` (verifies RBAC, draft privacy, dynamic expiration, preview calculations, SMS dispatch, idempotency duplicate prevention, invalid phone safety, history query, and auto-circular generation across exam/admit/result lifecycles). All 41 tests pass.
 
 ---
 

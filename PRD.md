@@ -306,26 +306,45 @@ The system provides exactly three distinct login experiences:
 
 ---
 
-#### 4.10 Communication, Notices, Homework & Digital Study Materials
+#### 4.10 Communication Center, Official Circulars & SMS Gateway
 * **Module Identifier:** `communication`
-* **Purpose:** Multi-channel broadcast of institutional announcements, classroom homework assignments, and downloadable learning resources.
-* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `TEACHER`, `STUDENT`, `PARENT`.
+* **Purpose:** Multi-channel broadcast of institutional circulars, official announcements, homework assignments, downloadable learning resources, and real-time SMS broadcasts via institutional SMS gateway.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `STUDENT`, `PARENT`.
 * **Core Workflows:**
-  1. *Notice Board:*
-     - Create institutional notices with title, detailed description, target audience (`ALL`, `TEACHERS`, `STUDENTS`, `PARENTS`, or specific Class), priority tag (`NORMAL`, `URGENT`, `HIGH_PRIORITY`), and optional PDF/image attachment stored in Cloudflare R2.
-     - Public display on website and private broadcast inside the portal.
-  2. *Homework Assignments:*
-     - Subject teachers publish homework specifying Class, Section, Subject, Due Date, instructions, and reference attachments.
-     - Students and parents view pending and completed assignments with due date badges.
-  3. *Study Materials & Syllabus:*
-     - Upload chapter notes, revision packages, question banks, and syllabus documents (PDF, DOCX, XLSX, Images up to 25MB).
-     - Direct presigned upload to Cloudflare R2 (`DIRECT_R2`) when R2 credentials and bucket CORS are configured, with automatic fallback to high-speed backend server stream gateway (`PUT /api/files/stream-upload/:fileKey(*)`, `SERVER_GATEWAY`) for CORS resilience. File metadata is finalized via `POST /api/files/confirm` and indexed in MongoDB `file_metadata`.
-* **Data Entities:** `Notice` (`server/models/Notice.ts`), `Homework` (`server/models/Homework.ts`), `StudyMaterial` (`server/models/StudyMaterial.ts`), `R2FileMetadata` (`server/models/FileMetadata.ts`).
+  1. *Institutional Notice & Circular Management (`NoticesTab`):*
+     - Create, view, edit, unpublish/publish, and delete circulars with title, content, priority (`NORMAL`, `IMPORTANT`, `URGENT`), category/type (`GENERAL`, `ACADEMIC`, `EXAM`, `RESULT`, `HOLIDAY`, `EVENT`, `FEE`, `ADMISSION`, `EMERGENCY`), status (`DRAFT`, `PUBLISHED`, `EXPIRED`), publish date, and optional expiry date.
+     - Dynamic status evaluation: Notices with `expiryDate < today` automatically evaluate to `EXPIRED`.
+     - Target Audience Filtering: Supports `ALL` (Entire School), `STUDENTS`, `PARENTS`, `STAFF`, `CLASS` (specific class and section), and `INDIVIDUAL` (selected student IDs).
+     - Strict Backend RBAC: Public visitors only see `PUBLISHED` notices marked for public/all; Students only see `PUBLISHED` notices matching `ALL`, `STUDENTS`, their specific class, or their individual student ID; Parents only see `PUBLISHED` notices matching `ALL`, `PARENTS`, or their linked children's classes/IDs; Staff and Admins have access to draft/preview circulars.
+     - Cloudflare R2 Attachments: Official circulars support PDF, DOCX, and image attachments up to 25MB uploaded to Cloudflare R2 storage with file preview and download modals.
+     - Immediate SMS Broadcast Option: Toggling instant SMS broadcast upon circular creation dispatches real-time SMS alerts to registered parent mobile numbers of the targeted audience.
+  2. *SMS Gateway Dispatch Center (`SmsCenterTab`):*
+     - Real-time institutional SMS gateway integration with provider support (PDS Gateway / Fast2SMS) and sender ID (`PDSSHR`).
+     - Live Gateway Telemetry: Today dispatched, today failed, total dispatched, and active provider statistics from MongoDB Atlas.
+     - Quick Automated Triggers: Pre-configured, one-click institutional trigger workflows for Daily Absentees, Overdue Fee Reminders, Exam Schedule Announcements, Admit Cards Published, Results Declared, and Emergency Weather/Holiday Advisories.
+     - Live Quick Trigger Preview (`GET /api/sms/quick-triggers/preview`): Calculates total eligible recipients, validates 10-digit Indian mobile numbers, counts already-sent messages today, and renders a live resolved sample message with GSM credit unit estimation (160 characters/unit) without sending.
+     - Custom SMS Broadcast Composer (`SmsComposerModal`): Custom recipient targeting by All Parents, Specific Class/Section, Selected Students, or Manual 10-Digit Mobile Number with real-time character counter and SMS credit calculations.
+  3. *Strict Server-Side Idempotency & Duplicate-Send Protection:*
+     - Every SMS dispatch requires a unique server-side `idempotencyKey` (e.g., `absentee-{studentId}-{date}`, `admit-card-{examId}-{studentId}`, `fee-reminder-{studentId}-{month}-{date}`).
+     - Backed by an atomic compound unique index in MongoDB Atlas (`idempotencyKey: 1` in `sms_logs`).
+     - Repeated API submissions, rapid clicks, network retries, or page refreshes automatically detect existing sent records, skip duplicates, and guarantee zero duplicate charges or message sends.
+  4. *Persistent SMS Audit History & Telemetry (`SmsHistoryTab`):*
+     - Full audit trail stored in MongoDB Atlas `sms_logs` collection with pagination, search, status filtering (`SENT`, `FAILED`), trigger type filtering, and date filtering.
+     - Inspection modal (`SmsLogDetailsModal`) displaying full message text, character count, credit units, gateway provider message ID, timestamp, recipient name, phone, linked student, and idempotency key.
+  5. *Automated System Integration Pipelines (`AutoNotificationsTab`):*
+     - **Examination & Admit Card Lifecycle:** Publishing exams or declaring results automatically creates official circulars in MongoDB Atlas and enables instant SMS alerts. Publishing admit cards automatically creates an Admit Card notice and triggers parent notifications.
+     - **Fee Dues & Overdue Engine:** Automated monthly fee engine identifies pending balances past the 10th of the month and delivers personalized fee reminders.
+     - **Daily Attendance Integration:** Morning roll call marking ABSENT automatically triggers Daily Absentee SMS alerts to registered parent phones.
+  6. *Homework & Study Materials:*
+     - Subject teachers publish homework with due dates and attachments.
+     - Direct presigned upload to Cloudflare R2 with fallback to backend stream gateway (`PUT /api/files/stream-upload/:fileKey(*)`). File metadata indexed in MongoDB `file_metadata`.
+* **Data Entities:** `Notice` (`server/models/Notice.ts`), `SmsLog` (`server/models/SmsLog.ts`), `Homework` (`server/models/Homework.ts`), `StudyMaterial` (`server/models/StudyMaterial.ts`), `R2FileMetadata` (`server/models/FileMetadata.ts`).
 * **Existing APIs:**
-  - `GET /api/notices`, `POST /api/notices`, `PUT /api/notices/:id`, `DELETE /api/notices/:id`
+  - `GET /api/notices`, `POST /api/notices`, `PUT /api/notices/:id`, `DELETE /api/notices/:id`, `POST /api/notices/cleanup-duplicates`
+  - `GET /api/sms/stats`, `GET /api/sms/history`, `GET /api/sms/quick-triggers/preview`, `POST /api/sms/quick-triggers/dispatch`, `POST /api/sms/send`
   - `GET /api/homework`, `POST /api/homework`, `PUT /api/homework/:id`, `DELETE /api/homework/:id`
   - `GET /api/study-materials`, `POST /api/study-materials`, `DELETE /api/study-materials/:id`
-* **Persistence:** MongoDB Atlas `notices`, `homework`, `study_materials`, `file_metadata`. Binary assets in Cloudflare R2.
+* **Persistence:** MongoDB Atlas `notices`, `sms_logs`, `homework`, `study_materials`, `file_metadata`. Attachments in Cloudflare R2 bucket (`pds-school`).
 
 ---
 

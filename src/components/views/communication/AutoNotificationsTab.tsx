@@ -120,18 +120,15 @@ export const AutoNotificationsTab: React.FC<AutoNotificationsTabProps> = ({
   return (
     <div className="space-y-4">
       {/* Top Banner */}
-      <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-2xs space-y-1">
+      <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-2xs">
         <div className="flex items-center gap-2">
           <h3 className="text-sm sm:text-base font-bold text-slate-900">
-            Automatic Notification Pipelines & System Integrations
+            Automated Notification Pipelines
           </h3>
           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
             All Pipelines Active
           </span>
         </div>
-        <p className="text-xs text-slate-500">
-          Seamless end-to-end integration across Exam Management, Fee Ledgers, Daily Attendance, and Emergency Alerts.
-        </p>
       </div>
 
       {/* System Infrastructure Health Grid */}
@@ -199,11 +196,9 @@ export const AutoNotificationsTab: React.FC<AutoNotificationsTabProps> = ({
 
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Automated Hook Active</span>
+                  <span>Active</span>
                 </div>
               </div>
-
-              <p className="text-xs text-slate-600 leading-relaxed">{pipeline.description}</p>
 
               {/* Pipeline Stages */}
               <div className="space-y-2.5">

@@ -191,11 +191,8 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
         <div className="flex items-center justify-between p-5 border-b border-slate-200 bg-slate-50/80">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              {isEditing ? 'Edit Official Circular / Notice' : 'Publish Official Circular / Notice'}
+              {isEditing ? 'Edit Circular' : 'Publish Circular'}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • Communication Center
-            </p>
           </div>
           <button
             onClick={onClose}
@@ -433,25 +430,22 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
               </div>
             )}
             <p className="text-[10px] text-slate-400">
-              Supports PDF, PNG, JPG, DOCX (Max 25MB). Uploads securely via Cloudflare R2.
+              Supports PDF, PNG, JPG, DOCX (Max 25MB)
             </p>
           </div>
 
           {/* Instant SMS Broadcast Trigger (Only for new notices) */}
           {!isEditing && (
-            <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl flex items-start gap-2.5">
+            <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl flex items-center gap-2.5">
               <input
                 type="checkbox"
                 id="sendSmsNoticeCheck"
                 checked={sendSmsBroadcast}
                 onChange={(e) => setSendSmsBroadcast(e.target.checked)}
-                className="w-4 h-4 mt-0.5 rounded text-blue-600"
+                className="w-4 h-4 rounded text-blue-600"
               />
               <label htmlFor="sendSmsNoticeCheck" className="text-xs font-semibold text-amber-900 cursor-pointer">
-                <span>Dispatch Instant SMS Broadcast to Parents</span>
-                <span className="block text-[11px] font-normal text-amber-700 mt-0.5">
-                  Automatically delivers an SMS notification with this circular&apos;s title to registered parent numbers of the target audience.
-                </span>
+                <span>Dispatch SMS alert to parents of target audience</span>
               </label>
             </div>
           )}

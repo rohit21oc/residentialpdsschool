@@ -10242,9 +10242,12 @@ async function startServer() {
   });
 
   // Helper to synchronize exam notices and result notices without duplicates
-  const syncExamNotice = (exam: any) => {
+  const syncExamNotice = async (exam: any) => {
     if (!exam || !exam.id) return;
+    const todayStr = new Date().toISOString().substring(0, 10);
     const noticeId = `notice-exam-${exam.id}`;
+
+    // 1. Examination Timetable Notice
     if (exam.status === 'PUBLISHED') {
       const scheduleLines = Array.isArray(exam.schedule) && exam.schedule.length > 0
         ? exam.schedule.map((s: any) => `• ${s.className || 'Class'}${s.section && s.section !== 'ALL' ? ` (Sec ${s.section})` : ''} - ${s.subjectName || 'Subject'}: ${s.date} [${s.startTime || ''} to ${s.endTime || ''}]${s.roomNumber ? ` (Room: ${s.roomNumber})` : ''}`).join('\n')
@@ -10258,11 +10261,16 @@ async function startServer() {
         title: `Examination Notice: ${exam.name || exam.title}`,
         content: noticeContent,
         targetAudience: 'ALL' as const,
+        noticeType: 'EXAM' as const,
         category: 'EXAM' as const,
-        publishedDate: new Date().toISOString().substring(0, 10),
+        date: todayStr,
+        publishDate: todayStr,
+        publishedDate: todayStr,
         publishedBy: 'Controller of Examinations',
+        author: 'Controller of Examinations',
         isUrgent: true,
         priority: 'URGENT' as const,
+        status: 'PUBLISHED' as const,
         isActive: true,
         showOnHomepage: true,
         showInTicker: true,
@@ -10273,16 +10281,59 @@ async function startServer() {
         notices.unshift(noticeObj);
       }
       persistentStorage.saveNoticesToDisk(notices);
+      await persistentStorage.saveNotices([noticeObj]).catch(() => {});
       broadcastRealtimeEvent('NOTICE', 'CREATE', noticeObj, { description: `Published examination notice for ${exam.name || exam.title}` });
     } else {
       const existingIdx = notices.findIndex((n: any) => n.id === noticeId);
       if (existingIdx !== -1) {
         notices.splice(existingIdx, 1);
         persistentStorage.saveNoticesToDisk(notices);
+        await persistentStorage.deleteNotice(noticeId).catch(() => {});
       }
     }
 
-    // Result Notice Sync
+    // 2. Admit Card Release Notice
+    const admitCardNoticeId = `notice-admitcard-${exam.id}`;
+    if (exam.admitCardStatus === 'PUBLISHED') {
+      const admitContent = `OFFICIAL ADMIT CARD RELEASE\n====================================\nAdmit cards for ${exam.name || exam.title} (${exam.academicSession}) have been generated.\n\nStudents and parents may now download print-ready Admit Cards / Hall Tickets from the Student & Parent Portals under the Examination tab. Ensure all pending dues are settled before downloading.`;
+      const existingAdmitIdx = notices.findIndex((n: any) => n.id === admitCardNoticeId);
+      const admitNoticeObj = {
+        id: admitCardNoticeId,
+        title: `Admit Cards Released: ${exam.name || exam.title}`,
+        content: admitContent,
+        targetAudience: 'ALL' as const,
+        noticeType: 'EXAM' as const,
+        category: 'EXAM' as const,
+        date: todayStr,
+        publishDate: todayStr,
+        publishedDate: todayStr,
+        publishedBy: 'Controller of Examinations',
+        author: 'Controller of Examinations',
+        isUrgent: false,
+        priority: 'IMPORTANT' as const,
+        status: 'PUBLISHED' as const,
+        isActive: true,
+        showOnHomepage: true,
+        showInTicker: false,
+      };
+      if (existingAdmitIdx !== -1) {
+        notices[existingAdmitIdx] = { ...notices[existingAdmitIdx], ...admitNoticeObj };
+      } else {
+        notices.unshift(admitNoticeObj);
+      }
+      persistentStorage.saveNoticesToDisk(notices);
+      await persistentStorage.saveNotices([admitNoticeObj]).catch(() => {});
+      broadcastRealtimeEvent('NOTICE', 'CREATE', admitNoticeObj, { description: `Published admit card release notice for ${exam.name || exam.title}` });
+    } else {
+      const existingAdmitIdx = notices.findIndex((n: any) => n.id === admitCardNoticeId);
+      if (existingAdmitIdx !== -1) {
+        notices.splice(existingAdmitIdx, 1);
+        persistentStorage.saveNoticesToDisk(notices);
+        await persistentStorage.deleteNotice(admitCardNoticeId).catch(() => {});
+      }
+    }
+
+    // 3. Result Declaration Notice Sync
     const resultNoticeId = `notice-result-${exam.id}`;
     if (exam.resultsStatus === 'PUBLISHED') {
       const resultNoticeContent = `OFFICIAL RESULT DECLARATION\n====================================\nThe official results and marks evaluations for ${exam.name || exam.title} (${exam.academicSession}) have been formally published.\n\nStudents and parents may now access and download their verified report cards and marksheets through the Student & Parent Portals or via the School Results Portal using their Admission Number / Roll Number.`;
@@ -10292,11 +10343,16 @@ async function startServer() {
         title: `Official Results Declared: ${exam.name || exam.title}`,
         content: resultNoticeContent,
         targetAudience: 'ALL' as const,
+        noticeType: 'RESULT' as const,
         category: 'RESULT' as const,
-        publishedDate: new Date().toISOString().substring(0, 10),
+        date: todayStr,
+        publishDate: todayStr,
+        publishedDate: todayStr,
         publishedBy: 'Principal Secretariat',
+        author: 'Principal Secretariat',
         isUrgent: true,
         priority: 'IMPORTANT' as const,
+        status: 'PUBLISHED' as const,
         isActive: true,
         showOnHomepage: true,
         showInTicker: true,
@@ -10307,12 +10363,14 @@ async function startServer() {
         notices.unshift(resultNoticeObj);
       }
       persistentStorage.saveNoticesToDisk(notices);
+      await persistentStorage.saveNotices([resultNoticeObj]).catch(() => {});
       broadcastRealtimeEvent('NOTICE', 'CREATE', resultNoticeObj, { description: `Published results notice for ${exam.name || exam.title}` });
     } else {
       const existingResIdx = notices.findIndex((n: any) => n.id === resultNoticeId);
       if (existingResIdx !== -1) {
         notices.splice(existingResIdx, 1);
         persistentStorage.saveNoticesToDisk(notices);
+        await persistentStorage.deleteNotice(resultNoticeId).catch(() => {});
       }
     }
   };
@@ -10553,8 +10611,11 @@ async function startServer() {
     persistentStorage.saveExamMarksToDisk(examMarks);
 
     // Remove notices
-    notices = notices.filter((n) => n.id !== `notice-exam-${id}` && n.id !== `notice-result-${id}`);
+    notices = notices.filter((n) => n.id !== `notice-exam-${id}` && n.id !== `notice-result-${id}` && n.id !== `notice-admitcard-${id}`);
     persistentStorage.saveNoticesToDisk(notices);
+    await persistentStorage.deleteNotice(`notice-exam-${id}`).catch(() => {});
+    await persistentStorage.deleteNotice(`notice-result-${id}`).catch(() => {});
+    await persistentStorage.deleteNotice(`notice-admitcard-${id}`).catch(() => {});
 
     const currentUser = (req as any).currentUser;
     logAudit(currentUser?.name || 'Administrator', currentUser?.role || 'SUPER_ADMIN', 'EXAM_DELETED', 'Exam', id, `Deleted exam ${targetExam.name || targetExam.title || id}`);
@@ -10565,49 +10626,50 @@ async function startServer() {
     res.json({ success: true, message: `Exam ${id} deleted` });
   });
 
-  app.post('/api/exams/:id/publish', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
+  app.post('/api/exams/:id/publish', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const targetStatus = req.body.status || 'PUBLISHED';
     const exam = exams.find((e) => e.id === id);
     if (!exam) return res.status(404).json({ error: 'Exam not found' });
     exam.status = targetStatus;
     persistentStorage.saveExamsToDisk(exams);
-    syncExamNotice(exam);
+    await syncExamNotice(exam);
     broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} status changed to ${targetStatus}` });
     res.json({ success: true, exam });
   });
 
-  app.post('/api/exams/:id/publish-admit-card', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
+  app.post('/api/exams/:id/publish-admit-card', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const targetStatus = req.body.status || 'PUBLISHED';
     const exam = exams.find((e) => e.id === id);
     if (!exam) return res.status(404).json({ error: 'Exam not found' });
     exam.admitCardStatus = targetStatus;
     persistentStorage.saveExamsToDisk(exams);
+    await syncExamNotice(exam);
     broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} admit card status changed to ${targetStatus}` });
     res.json({ success: true, exam });
   });
 
-  app.post('/api/exams/:id/publish-results', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
+  app.post('/api/exams/:id/publish-results', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const targetStatus = req.body.status || 'PUBLISHED';
     const exam = exams.find((e) => e.id === id);
     if (!exam) return res.status(404).json({ error: 'Exam not found' });
     exam.resultsStatus = targetStatus;
     persistentStorage.saveExamsToDisk(exams);
-    syncExamNotice(exam);
+    await syncExamNotice(exam);
     broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Exam ${exam.title} results status changed to ${targetStatus}` });
     res.json({ success: true, exam });
   });
 
-  app.put('/api/exams/:id/approve', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
+  app.put('/api/exams/:id/approve', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const exam = exams.find((e) => e.id === id);
     if (exam) {
       exam.isApprovedByPrincipal = true;
       exam.resultsStatus = 'PUBLISHED';
       persistentStorage.saveExamsToDisk(exams);
-      syncExamNotice(exam);
+      await syncExamNotice(exam);
       logAudit('Dr. Rajeshwar Sharma', 'PRINCIPAL', 'EXAM_RESULTS_APPROVED', 'Exam', id, `Approved official results for ${exam.title}`);
       broadcastRealtimeEvent('EXAM', 'UPDATE', exam, { description: `Principal approved results for ${exam.title}` });
     }

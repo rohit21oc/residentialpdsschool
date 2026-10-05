@@ -59,19 +59,14 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Institutional Top Header */}
+      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-2xs">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">
-              Communication & Official Circulars
-            </h2>
-            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
-              ERP v2026.1
-            </span>
-          </div>
+          <h2 className="text-base sm:text-lg font-bold text-slate-900">
+            Communication & Circulars
+          </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            {schoolName} • Omni-channel announcements, circulars & instant SMS broadcast gateway.
+            {schoolName}
           </p>
         </div>
 

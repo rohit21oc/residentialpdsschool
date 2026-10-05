@@ -229,3 +229,7 @@ To maintain visual purity across the codebase, adhere to these normalization rul
 3. **Modal Z-Index Uniformity:** Backdrops use `z-50`; nested tooltips or dropdowns use `z-60`. Never introduce arbitrary `z-[9999]`.
 4. **Card Padding Uniformity:** Standard cards use `p-6`; compact list items use `p-4`.
 5. **Border Consistency:** Standard card borders use `border border-slate-200`; dark theme top bars use `border-b border-slate-800`.
+6. **Communication Center Clean UI Standards:**
+   - **Zero Marketing Fluff:** Strictly omit explanatory slogans, decorative introductory paragraphs ("Broadcast institutional circulars...", "Omni-channel announcements..."), and instructional descriptions.
+   - **Operational Compactness:** Prioritize clean metric chips, functional labels, clear status badges (`PUBLISHED`, `DRAFT`, `EXPIRED`, `SENT`, `FAILED`), and scannable tabular rows.
+   - **Interactive Modals:** Ensure modal headers are concise ("Publish Circular", "Custom SMS Composer", "SMS Dispatch Details") with clear validation alerts, character counters, and confirmation buttons.

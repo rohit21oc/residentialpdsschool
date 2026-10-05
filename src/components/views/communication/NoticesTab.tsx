@@ -150,15 +150,12 @@ export const NoticesTab: React.FC<NoticesTabProps> = ({
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-sm sm:text-base font-bold text-slate-900">
-              Institutional Circulars & Official Notices
+              Notices & Circulars
             </h3>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
               {notices.length} Total
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Published circulars are dynamically distributed across Student, Parent, Staff Portals and Public Notice Boards.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -229,11 +226,8 @@ export const NoticesTab: React.FC<NoticesTabProps> = ({
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <div>
               <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                Latest Official Circulars (Latest 4–5)
+                Latest Circulars
               </h4>
-              <p className="text-[11px] text-slate-500">
-                Compact row format showing the most recent institutional updates.
-              </p>
             </div>
             <button
               onClick={() => {
@@ -242,7 +236,7 @@ export const NoticesTab: React.FC<NoticesTabProps> = ({
               }}
               className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition-colors"
             >
-              <span>View All Notices ({notices.length})</span>
+              <span>View All ({notices.length})</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -251,7 +245,6 @@ export const NoticesTab: React.FC<NoticesTabProps> = ({
             <div className="py-10 text-center text-slate-400 space-y-1">
               <Bell className="w-8 h-8 mx-auto text-slate-300" />
               <p className="text-xs font-semibold text-slate-600">No circulars published at this moment.</p>
-              <p className="text-[11px] text-slate-400">Published notices will appear here automatically.</p>
             </div>
           ) : (
             <div className="space-y-2">
@@ -286,18 +279,15 @@ export const NoticesTab: React.FC<NoticesTabProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <div>
               <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                All Circulars Directory & Archives
+                All Circulars
               </h4>
-              <p className="text-[11px] text-slate-500">
-                Search, filter by audience/type/status, and browse historical notices.
-              </p>
             </div>
             <button
               onClick={() => setViewMode('DASHBOARD')}
               className="self-start sm:self-auto inline-flex items-center gap-1 text-xs font-bold text-slate-700 hover:bg-slate-100 border border-slate-300 px-3 py-1.5 rounded-lg transition-colors"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
-              <span>Back to Compact Dashboard</span>
+              <span>Back to Overview</span>
             </button>
           </div>
 

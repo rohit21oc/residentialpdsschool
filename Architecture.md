@@ -193,6 +193,7 @@ The repository maintains strict Mongoose models in `server/models/index.ts`:
 | `ExamMarkModel` | `Exam.ts` | `exam_marks` | Student marks records |
 | `HomeworkModel` | `Homework.ts` | `homework` | Daily assignments |
 | `NoticeModel` | `Notice.ts` | `notices` | Institutional circulars |
+| `SmsLogModel` | `SmsLog.ts` | `sms_logs` | SMS dispatch audit logs & idempotency telemetry |
 | `StudyMaterialModel` | `StudyMaterial.ts` | `study_materials` | Downloadable syllabus & notes |
 | `FacilityModel` | `PublicWebsite.ts` | `facilities` | Public campus facilities |
 | `GalleryItemModel` | `PublicWebsite.ts` | `gallery` | Photo and event gallery |
@@ -276,6 +277,20 @@ Acts as a unified service coordinating MongoDB read/writes with Mongoose bulk op
   - Five core tabs: Overview, Personal Info, Professional Info, Payroll & Compensation, Documents & Credentials.
   - Full document viewing integrated with secure Cloudflare R2 preview (`DocumentPreviewModal`).
   - Responsive header with identity badge, profile photo, contact chips, and dedicated "Change Account Password" modal.
+
+#### 6.3 SMS Gateway & Idempotency Subsystem Architecture (`server/services/smsService.ts`)
+* **Core Gateway Integration:**
+  - Pluggable provider adapter supporting external gateways (Fast2SMS) and verified internal institutional gateway (`PDS_SMS_GATEWAY`) with sender ID `PDSSHR`.
+  - Phone Normalization: Cleans incoming mobile numbers to standard 10-digit Indian numbers (`[6-9]\d{9}`), stripping international `+91`, prefixes, and spaces.
+  - GSM Credit Calculation: 1 credit unit per 160 GSM characters (`Math.ceil(charCount / 160)`).
+* **Strict Server-Side Idempotency Architecture:**
+  - Idempotency key generated per dispatch event: `<triggerType>-<studentId>-<date/uniqueHash>`.
+  - Compound unique index on `{ idempotencyKey: 1 }` in MongoDB Atlas `sms_logs` collection.
+  - Pre-flight check queries existing log with status `SENT` or `DELIVERED`. If found, the message is immediately flagged as a duplicate and skipped, returning the existing dispatch metadata without re-calling the SMS provider.
+  - Concurrent race condition safety: MongoDB `E11000 duplicate key error` is gracefully trapped and handled without crashing the server.
+* **Persistent Audit History (`sms_logs`):**
+  - Full audit tracking with `id`, `sentAt`, `date`, `triggerType`, `recipientPhone`, `recipientName`, `studentId`, `admissionNumber`, `className`, `section`, `message`, `characterCount`, `smsUnits`, `provider`, `providerMessageId`, `status` (`SENT`, `FAILED`), `errorReason`, `idempotencyKey`, and `sentBy`.
+  - Indexed for sub-millisecond historical queries, dashboard telemetry, and date/status filtering.
 
 ---
 
@@ -363,6 +378,46 @@ Acts as a unified service coordinating MongoDB read/writes with Mongoose bulk op
    Served with ETag, Cache-Control, and in-memory buffer acceleration
 ```
 
+#### 7.3 Communication Center & SMS Broadcast Gateway Architecture
+
+```
+[Trigger Source]
+(Attendance Absentees / Overdue Fees / Exam Schedules / Admit Cards / Result Declarations / Custom SMS)
+                                |
+                                v
+                [Quick Trigger / Custom Dispatch]
+                  POST /api/sms/quick-triggers/dispatch
+                  POST /api/sms/send
+                                |
+                                v
+                [server.ts & smsService.ts Validation]
+     1. Validates JWT & User Role (SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, ...)
+     2. Validates 10-digit Indian Mobile Numbers (/^[6-9]\d{9}$/)
+     3. Computes Deterministic Idempotency Key (e.g. absentee-{id}-{date})
+                                |
+                                v
+                [MongoDB Atlas Atomic Idempotency Check]
+        SmsLogModel.findOne({ idempotencyKey })
+        -> If found (already SENT): Gracefully skip recipient (duplicate prevention)
+        -> If not found: Proceed to Gateway Dispatch
+                                |
+                                v
+                [SMS Gateway Adapter (PDS / Fast2SMS / Gateway)]
+        Dispatches HTTP POST to SMS Provider with institutional Sender ID (PDSSHR)
+        Parses gateway response & message ID
+                                |
+                                v
+                [MongoDB Atlas Persistence]
+        SmsLogModel.create({
+          idempotencyKey, recipientPhone, recipientName,
+          message, status: 'SENT' | 'FAILED', triggerType, providerMessageId
+        })
+                                |
+                                v
+                [Live SSE Broadcast]
+        broadcastRealtimeEvent('SMS_LOG', 'CREATE', smsLogDoc)
+```
+
 ---
 
 ### 8. Environment Variables Reference
@@ -383,6 +438,9 @@ Defined in `/.env.example` and configured in production:
 | `SMTP_HOST` | Backend | SMTP Host (default `smtp.gmail.com`) | Backend Config |
 | `SMTP_PORT` | Backend | SMTP Port (strictly `587`) | Backend Config |
 | `EMAIL_FROM` | Backend | Display sender header (e.g., `RESIDENTIAL PDS PUBLIC SCHOOL <no-reply@...>`) | Backend Config |
+| `SMS_PROVIDER` | Backend | Active SMS provider gateway (`fast2sms` or `mock`) | Backend Config |
+| `FAST2SMS_API_KEY` | Backend | Fast2SMS / Gateway API Key | Backend Secret |
+| `SMS_SENDER_ID` | Backend | DLT registered sender ID (default `PDSSHR`) | Backend Config |
 | `FRONTEND_URL` | Backend | Canonical frontend URL (`https://residentialpdspublicschool.onrender.com`)| Backend Config |
 | `APP_URL` | Backend | General application domain reference | Backend Config |
 | `VITE_API_URL` | Frontend | Remote backend API URL for static frontend builds | Public Config |

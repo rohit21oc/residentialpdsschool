@@ -105,15 +105,12 @@ export const SmsHistoryTab: React.FC<SmsHistoryTabProps> = ({ userRole }) => {
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-sm sm:text-base font-bold text-slate-900">
-              Persistent SMS Dispatch History & Audit Logs
+              SMS History & Logs
             </h3>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
               {total} Logged
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            MongoDB Atlas persistent audit history with delivery status, idempotency keys, and gateway responses.
-          </p>
         </div>
 
         <button

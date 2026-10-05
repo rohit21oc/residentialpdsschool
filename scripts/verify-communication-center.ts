@@ -237,6 +237,66 @@ async function main() {
   const cleanData: any = await cleanRes.json();
   assert(cleanRes.ok && cleanData.success === true, 'Duplicate notices cleanup endpoint executed cleanly');
 
+  // 11. Exam / Admit Card / Result Notices Automatic Integration
+  console.log('\n--- Step 9: Exam, Admit Card & Result Auto-Circular Integrations ---');
+  const testExamId = `exam-comm-${Date.now()}`;
+  const createExamRes = await fetch(`${BASE_URL}/api/exams`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      id: testExamId,
+      name: 'Half Yearly Examination 2026',
+      title: 'Half Yearly Examination 2026',
+      academicSession: '2026-2027',
+      examType: 'HALF_YEARLY',
+      startDate: '2026-11-10',
+      endDate: '2026-11-20',
+      status: 'PUBLISHED',
+      admitCardStatus: 'DRAFT',
+      resultsStatus: 'DRAFT',
+    }),
+  });
+  assert(createExamRes.ok, 'Exam created and published');
+
+  // Verify Exam Notice was generated automatically
+  const noticesAfterExam = await (await fetch(`${BASE_URL}/api/notices`, { headers: adminHeaders })).json();
+  const examNotice = noticesAfterExam.find((n: any) => n.id === `notice-exam-${testExamId}`);
+  assert(Boolean(examNotice), 'Exam timetable circular automatically created upon exam publication');
+  assert(examNotice.noticeType === 'EXAM' && examNotice.status === 'PUBLISHED', 'Exam circular marked as EXAM type and PUBLISHED');
+
+  // Publish Admit Card for this exam
+  const pubAdmitRes = await fetch(`${BASE_URL}/api/exams/${testExamId}/publish-admit-card`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({ status: 'PUBLISHED' }),
+  });
+  assert(pubAdmitRes.ok, 'Admit card publish endpoint executed');
+
+  const noticesAfterAdmit = await (await fetch(`${BASE_URL}/api/notices`, { headers: adminHeaders })).json();
+  const admitNotice = noticesAfterAdmit.find((n: any) => n.id === `notice-admitcard-${testExamId}`);
+  assert(Boolean(admitNotice), 'Admit Card release circular automatically generated upon admit card publication');
+  assert(admitNotice.status === 'PUBLISHED', 'Admit card circular status is PUBLISHED');
+
+  // Publish Results for this exam
+  const pubResultsRes = await fetch(`${BASE_URL}/api/exams/${testExamId}/publish-results`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({ status: 'PUBLISHED' }),
+  });
+  assert(pubResultsRes.ok, 'Results publish endpoint executed');
+
+  const noticesAfterResults = await (await fetch(`${BASE_URL}/api/notices`, { headers: adminHeaders })).json();
+  const resultNotice = noticesAfterResults.find((n: any) => n.id === `notice-result-${testExamId}`);
+  assert(Boolean(resultNotice), 'Result declaration circular automatically generated upon result publication');
+  assert(resultNotice.noticeType === 'RESULT' && resultNotice.status === 'PUBLISHED', 'Result circular marked as RESULT type and PUBLISHED');
+
+  // Clean up test exam
+  const deleteExamRes = await fetch(`${BASE_URL}/api/exams/${testExamId}`, {
+    method: 'DELETE',
+    headers: adminHeaders,
+  });
+  assert(deleteExamRes.ok, 'Test exam and associated notices cleaned up cleanly');
+
   console.log('\n========================================================================');
   console.log(`ALL VERIFICATION TESTS COMPLETED SUCCESSFULLY: ${passedTests}/${totalTests} PASSED`);
   console.log('========================================================================');

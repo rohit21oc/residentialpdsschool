@@ -1031,6 +1031,42 @@
   - `npx tsc --noEmit` / `lint_applet`: 0 errors.
   - `npm run build` / `compile_applet`: Build succeeded cleanly.
 
+---
+
+### 13. Communication Center, Official Circulars & SMS Broadcast Gateway Implementation
+
+#### 13.1 Overview & Architecture
+The Communication Center provides institutional circular management, audience targeting, multi-channel automated triggers, and an SMS gateway integrated with MongoDB Atlas and Cloudflare R2 storage.
+
+#### 13.2 Core Capabilities & Workflows
+1. **Notice & Circular Lifecycle (`NoticesTab.tsx`, `NoticeComposerModal.tsx`, `NoticeDetailsModal.tsx`):**
+   - Full CRUD support: Create, edit, preview, unpublish, publish, and delete.
+   - Dynamic expiration: Notices with `expiryDate < today` automatically evaluate to `EXPIRED`.
+   - Audience Filtering: Supports `ALL`, `STUDENTS`, `PARENTS`, `STAFF`, `CLASS` (specific class and section), and `INDIVIDUAL` (selected student IDs).
+   - Strict RBAC: Public visitors only see `PUBLISHED` circulars. Students/Parents only see published notices targeting their specific audience or enrolled class/ID.
+   - Cloudflare R2 Attachments: Official circulars support PDF, DOCX, and image attachments up to 25MB with live preview and download modals.
+2. **Institutional SMS Gateway Center (`SmsCenterTab.tsx`, `smsService.ts`, `SmsLog.ts`):**
+   - Live telemetry cards: Today dispatched, today failed, total dispatched, and active provider/sender ID (`PDSSHR`).
+   - Quick triggers for 6 critical school workflows: Daily Absentees, Overdue Fee Reminders, Exam Schedules, Admit Card Releases, Result Declarations, and Emergency Advisories.
+   - Live Trigger Preview (`GET /api/sms/quick-triggers/preview`): Calculates eligible recipients, validates 10-digit Indian numbers (`/^[6-9]\d{9}$/`), detects already-sent messages today, and renders a live resolved sample message with GSM credit unit estimation without sending.
+   - Custom SMS Composer (`SmsComposerModal.tsx`): Real-time recipient selection (All Parents, Class/Section, Selected Students, Individual Mobile), character counter, and SMS unit estimation.
+3. **Strict Server-Side MongoDB Idempotency & Duplicate Protection:**
+   - Every SMS dispatch requires a unique, deterministic `idempotencyKey` (e.g. `absentee-{studentId}-{date}`, `admit-card-{examId}-{studentId}`, `fee-reminder-{studentId}-{month}-{date}`).
+   - Backed by an atomic compound unique index in MongoDB Atlas (`idempotencyKey: 1` in `sms_logs`).
+   - Re-running triggers, repeated API hits, network retries, or browser refreshes automatically skip already-sent messages with zero duplicate dispatches or extra costs.
+4. **Automated Cross-Module Circular & SMS Integrations:**
+   - **Exam Publishing:** Automatically creates or updates deterministic exam notice `notice-exam-${id}` in MongoDB with exam timetable and instructions.
+   - **Admit Card Release:** Publishing admit cards creates official notice `notice-admitcard-${id}` and triggers parent SMS notifications.
+   - **Result Declaration:** Publishing results creates official notice `notice-result-${id}` with marksheet instructions.
+   - **Fee Dues & Daily Attendance:** Overdue fee triggers identify pending invoices past the 10th of the month; absentee triggers notify parents of students marked ABSENT.
+5. **UI Cleanup & Polish:**
+   - Stripped away unnecessary marketing/explanatory paragraphs ("Broadcast institutional circulars...", long feature descriptions, and redundant subtitles).
+   - Kept only essential, compact operational UI: clean cards, metric badges, counters, validation alerts, and clear confirmation actions.
+6. **Automated Verification:**
+   - `scripts/verify-communication-center.ts` executed and verified with 41/41 test assertions passing (100%).
+   - Production compilation (`compile_applet`) and TypeScript checks pass with 0 errors.
+
+
 
 
 

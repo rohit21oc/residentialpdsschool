@@ -78,76 +78,55 @@ export const SmsCenterTab: React.FC<SmsCenterTabProps> = ({
   const triggerCards = [
     {
       type: 'DAILY_ABSENTEE' as SmsTriggerType,
-      title: 'Daily Absentees Broadcast',
-      description:
-        'Analyzes today’s student attendance records and sends immediate alerts to parents of students marked ABSENT.',
+      title: 'Daily Absentees Alert',
       icon: Users,
-      color: 'blue',
-      badge: 'Automated Hook',
+      badge: 'Attendance',
     },
     {
       type: 'FEE_REMINDER' as SmsTriggerType,
-      title: 'Fee Dues & Overdue Reminder',
-      description:
-        'Identifies students with pending or overdue fee balances and delivers personalized balance reminders to parents.',
+      title: 'Fee Dues Reminder',
       icon: CreditCard,
-      color: 'emerald',
-      badge: 'Financial Notice',
+      badge: 'Fees',
     },
     {
       type: 'EXAM_ANNOUNCEMENT' as SmsTriggerType,
-      title: 'Exam Schedule Announcement',
-      description:
-        'Broadcasts examination start dates, academic session details, and timetable availability alerts to target classes.',
+      title: 'Exam Schedule Alert',
       icon: GraduationCap,
-      color: 'indigo',
       badge: 'Academic',
     },
     {
       type: 'ADMIT_CARD_PUBLISHED' as SmsTriggerType,
-      title: 'Admit Cards Published Alert',
-      description:
-        'Notifies students and parents that exam admit cards/hall tickets are ready for download in their portals.',
+      title: 'Admit Cards Released',
       icon: FileCheck2,
-      color: 'purple',
-      badge: 'Exam Center',
+      badge: 'Exams',
     },
     {
       type: 'RESULT_PUBLISHED' as SmsTriggerType,
-      title: 'Official Results & Marksheet Alert',
-      description:
-        'Informs parents of formal exam result declaration and provides portal link for digital report card access.',
+      title: 'Results Declared Alert',
       icon: Trophy,
-      color: 'amber',
-      badge: 'Evaluation',
+      badge: 'Results',
     },
     {
       type: 'EMERGENCY_CIRCULAR' as SmsTriggerType,
-      title: 'Emergency / Weather Advisory',
-      description:
-        'Instant high-priority SMS broadcast for urgent school closures, holiday announcements, or administrative notices.',
+      title: 'Emergency / Closure Alert',
       icon: ShieldAlert,
-      color: 'rose',
-      badge: 'High Priority',
+      badge: 'Emergency',
     },
   ];
 
   return (
     <div className="space-y-4">
-      {/* Header & Gateway Health Banner */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-2xs">
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-sm sm:text-base font-bold text-slate-900">
-              SMS Management Center & Gateway Triggers
+              SMS Gateway Center
             </h3>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-              Gateway Active
+              Active
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Real-time SMS broadcast system for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR.
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -190,21 +169,12 @@ export const SmsCenterTab: React.FC<SmsCenterTabProps> = ({
         </div>
       </div>
 
-      {/* Idempotency Protection Info Banner */}
-      <div className="p-3.5 bg-blue-50/60 border border-blue-200 rounded-xl flex items-start gap-2.5">
-        <Zap className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-        <div className="text-xs text-blue-900 leading-relaxed">
-          <strong>Server-Side Duplicate-Send Protection Active:</strong> Every SMS dispatch uses atomic MongoDB idempotency keys (<code className="bg-white/80 px-1 py-0.5 rounded text-[11px] font-mono text-blue-950">student + triggerType + date</code>). Re-executing triggers or page refreshes will never bill or send duplicate SMS messages.
-        </div>
-      </div>
-
       {/* Quick Trigger Cards Grid */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <h4 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wider">
-            Automated Quick SMS Triggers
+            Quick Triggers
           </h4>
-          <span className="text-[11px] text-slate-500">Click any trigger for live preview & confirmation</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -213,7 +183,7 @@ export const SmsCenterTab: React.FC<SmsCenterTabProps> = ({
             return (
               <div
                 key={trig.type}
-                className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs hover:shadow-xs hover:border-slate-300 transition-all flex flex-col justify-between space-y-3"
+                className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs hover:shadow-xs hover:border-slate-300 transition-all flex flex-col justify-between space-y-3"
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
@@ -227,7 +197,6 @@ export const SmsCenterTab: React.FC<SmsCenterTabProps> = ({
 
                   <div>
                     <h5 className="text-sm font-bold text-slate-900">{trig.title}</h5>
-                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">{trig.description}</p>
                   </div>
                 </div>
 
@@ -237,7 +206,7 @@ export const SmsCenterTab: React.FC<SmsCenterTabProps> = ({
                     className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-blue-700 text-white text-xs font-bold transition-colors shadow-2xs"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Preview & Trigger SMS</span>
+                    <span>Preview & Trigger</span>
                   </button>
                 </div>
               </div>
@@ -247,23 +216,18 @@ export const SmsCenterTab: React.FC<SmsCenterTabProps> = ({
       </div>
 
       {/* Custom SMS Launcher Card */}
-      <div className="bg-gradient-to-r from-blue-900 to-indigo-900 text-white rounded-xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <MessageSquare className="w-5 h-5 text-blue-300" />
-            <h4 className="text-sm sm:text-base font-bold">Custom Recipient SMS Broadcast</h4>
-          </div>
-          <p className="text-xs text-blue-200 max-w-xl">
-            Target individual parents, specific classes, or select individual students with custom message templates, phone number validation, and credit unit calculations.
-          </p>
+      <div className="bg-slate-900 text-white rounded-xl p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <MessageSquare className="w-5 h-5 text-blue-400" />
+          <h4 className="text-sm sm:text-base font-bold">Custom Recipient SMS Broadcast</h4>
         </div>
 
         <button
           onClick={() => setIsComposerOpen(true)}
-          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-white hover:bg-blue-50 text-blue-950 font-bold text-xs shadow-md transition-colors shrink-0"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-blue-50 text-slate-950 font-bold text-xs shadow-md transition-colors shrink-0"
         >
           <PhoneForwarded className="w-4 h-4 text-blue-800" />
-          <span>Launch Custom Composer</span>
+          <span>Launch Composer</span>
         </button>
       </div>
 

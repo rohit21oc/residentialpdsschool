@@ -35,7 +35,7 @@ export const SmsLogDetailsModal: React.FC<SmsLogDetailsModalProps> = ({
               <MessageSquare className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-slate-900">SMS Gateway Dispatch Audit</h3>
+              <h3 className="text-base font-bold text-slate-900">SMS Dispatch Details</h3>
               <p className="text-xs text-slate-500">
                 Log ID: <span className="font-mono text-slate-700">{log.id}</span>
               </p>

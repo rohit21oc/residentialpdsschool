@@ -143,8 +143,8 @@ export const SmsQuickTriggerModal: React.FC<SmsQuickTriggerModalProps> = ({
               <h3 className="text-base font-bold text-slate-900">
                 {previewData?.title || 'Quick SMS Gateway Dispatch'}
               </h3>
-              <p className="text-xs text-slate-500">
-                Trigger: <strong className="font-mono text-blue-800">{triggerType}</strong> • Idempotency Protected
+              <p className="text-xs font-mono text-blue-800">
+                {triggerType}
               </p>
             </div>
           </div>
@@ -258,10 +258,10 @@ export const SmsQuickTriggerModal: React.FC<SmsQuickTriggerModalProps> = ({
 
           {/* Idempotency Alert Warning if already sent */}
           {previewData && previewData.alreadySentCount > 0 && (
-            <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-2 text-amber-900">
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-              <div className="text-xs">
-                <strong>Idempotency Warning:</strong> {previewData.alreadySentCount} SMS messages were already sent today for this trigger. Our server-side idempotency protection will prevent sending duplicate messages to the same recipients.
+            <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-2 text-amber-900 text-xs">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <div>
+                <strong>Duplicate Protection:</strong> {previewData.alreadySentCount} message{previewData.alreadySentCount > 1 ? 's' : ''} already sent today will be skipped.
               </div>
             </div>
           )}

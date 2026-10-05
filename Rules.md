@@ -185,3 +185,26 @@
 
 4. **Never Claim Completion Without Verification:**
    - Do not tell the user a task is completed until the build passes with zero errors and the code matches the requirements specified above.
+
+---
+
+### 9. Communication Center & SMS Gateway Rules
+
+1. **Strict Server-Side Idempotency Protection:**
+   - Every SMS dispatch MUST include a unique, deterministic `idempotencyKey` (e.g. `absentee-{studentId}-{date}`, `admit-card-{examId}-{studentId}`, `fee-reminder-{studentId}-{month}-{date}`).
+   - Backed by an atomic compound unique index in MongoDB Atlas (`idempotencyKey: 1` in `sms_logs`).
+   - Re-running triggers, repeated API hits, network retries, or browser refreshes MUST NEVER produce duplicate SMS dispatches or double-bill SMS units.
+
+2. **Audience Filtering & Portal Distribution Enforcement:**
+   - Public visitors only see `PUBLISHED` circulars.
+   - Students only see `PUBLISHED` circulars targeted to `ALL`, `STUDENTS`, their specific `class`, or their specific `studentId`.
+   - Parents only see `PUBLISHED` circulars targeted to `ALL`, `PARENTS`, or their linked children's class/ID.
+   - Draft and expired notices are restricted from student/parent portals.
+
+3. **Zero Fake/Mock Communication Data:**
+   - Do NOT generate hardcoded fake notices or simulated SMS records in production code.
+   - Real-time MongoDB persistence in `notices` and `sms_logs` is mandatory.
+
+4. **Clean UI Discipline:**
+   - Avoid long marketing paragraphs, instructional descriptions, or redundant subtitles in the Communication UI.
+   - Maintain a compact, professional UI with clean tables, badges, action buttons, and essential counters. Do not remove functional elements.

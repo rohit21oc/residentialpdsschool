@@ -209,9 +209,6 @@ export const SmsComposerModal: React.FC<SmsComposerModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-slate-900">Custom SMS Composer</h3>
-              <p className="text-xs text-slate-500">
-                Institutional SMS Dispatch • RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
-              </p>
             </div>
           </div>
           <button
@@ -453,7 +450,7 @@ export const SmsComposerModal: React.FC<SmsComposerModalProps> = ({
               className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-normal leading-relaxed"
             ></textarea>
             <p className="text-[10px] text-slate-400">
-              Sender ID: <strong className="font-mono text-slate-600">PDSSHR</strong> • Institutional SMS Gateway
+              Sender ID: <strong className="font-mono text-slate-600">PDSSHR</strong>
             </p>
           </div>
         </div>

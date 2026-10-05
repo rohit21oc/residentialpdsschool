@@ -173,7 +173,6 @@ export const NoticeDetailsModal: React.FC<NoticeDetailsModalProps> = ({
                   <div className="text-xs font-bold text-slate-900 truncate">
                     {attachmentName}
                   </div>
-                  <div className="text-[11px] text-blue-700">Official attachment document</div>
                 </div>
               </div>
 
