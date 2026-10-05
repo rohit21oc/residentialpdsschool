@@ -30,7 +30,7 @@ const NoticeSchema = new Schema(
     content: { type: String, required: true },
     noticeType: {
       type: String,
-      enum: ['GENERAL', 'ACADEMIC', 'EXAM', 'RESULT', 'HOLIDAY', 'EVENT', 'FEE', 'ADMISSION', 'EMERGENCY'],
+      enum: ['GENERAL', 'ACADEMIC', 'EXAM', 'RESULT', 'HOLIDAY', 'EVENT', 'FEE', 'ADMISSION', 'EMERGENCY', 'OFFICIAL_SMS', 'MESSAGE', 'CIRCULAR'],
       default: 'GENERAL',
       index: true,
     },
@@ -49,6 +49,7 @@ const NoticeSchema = new Schema(
     targetClassId: { type: String, default: '' },
     targetSection: { type: String, default: '' },
     targetStudentIds: [{ type: String }],
+    targetPhone: { type: String, index: true },
     date: { type: String, required: true, index: true },
     publishDate: { type: String, required: true, index: true },
     publishedDate: { type: String, index: true },
@@ -79,6 +80,21 @@ const NoticeSchema = new Schema(
     attachmentFileKey: { type: String, default: '' },
     attachmentName: { type: String, default: '' },
     academicSession: { type: String, index: true },
+    // Read & Seen Receipts Tracking
+    seenBy: [
+      {
+        userId: { type: String },
+        userName: { type: String },
+        role: { type: String },
+        studentId: { type: String },
+        phone: { type: String },
+        seenAt: { type: String },
+      },
+    ],
+    seenCount: { type: Number, default: 0 },
+    isSeen: { type: Boolean, default: false, index: true },
+    seenAt: { type: String },
+    smsLogId: { type: String, index: true },
   },
   {
     timestamps: true,

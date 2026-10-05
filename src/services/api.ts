@@ -557,14 +557,19 @@ class SchoolApiService {
       }
 
       // 15. Notices
-      if (noticesRes.status === 'fulfilled' && Array.isArray(noticesRes.value)) {
-        const seen = new Set<string>();
-        this.cache.notices = noticesRes.value.filter((n) => {
-          const id = n?.id || (n as any)?._id;
-          if (!id || seen.has(id)) return false;
-          seen.add(id);
-          return true;
-        });
+      if (noticesRes.status === 'fulfilled' && noticesRes.value) {
+        const rawNotices = Array.isArray(noticesRes.value)
+          ? noticesRes.value
+          : noticesRes.value?.notices || [];
+        if (Array.isArray(rawNotices)) {
+          const seen = new Set<string>();
+          this.cache.notices = rawNotices.filter((n: any) => {
+            const id = n?.id || n?._id;
+            if (!id || seen.has(id)) return false;
+            seen.add(id);
+            return true;
+          });
+        }
       }
 
       // 16. Study Materials
@@ -911,7 +916,15 @@ class SchoolApiService {
 
   public async syncNotices(): Promise<Notice[]> {
     try {
-      const res = await fetch(getApiUrl('/api/notices'), {
+      const user = this.getCurrentUser();
+      let endpoint = '/api/notices';
+      if (user?.role === 'STUDENT') {
+        endpoint = '/api/student/notices';
+      } else if (user?.role === 'PARENT') {
+        endpoint = '/api/parent/notices';
+      }
+
+      const res = await fetch(getApiUrl(endpoint), {
         headers: getAuthHeaders(),
       });
       if (res.ok) {
@@ -1365,6 +1378,20 @@ class SchoolApiService {
 
   // Auth & Session
   getCurrentUser(): User {
+    try {
+      if (typeof window !== 'undefined') {
+        const raw =
+          localStorage.getItem('pradnya_erp_current_user') ||
+          sessionStorage.getItem('pradnya_erp_current_user');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.id) {
+            this.cache.currentUser = parsed;
+            return parsed;
+          }
+        }
+      }
+    } catch {}
     return this.cache.currentUser;
   }
 

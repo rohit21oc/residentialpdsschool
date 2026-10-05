@@ -14,6 +14,7 @@ export type SmsStatus =
   | 'SUBMITTED'
   | 'SENT'
   | 'DELIVERED'
+  | 'SEEN'
   | 'FAILED'
   | 'UNKNOWN';
 
@@ -23,6 +24,10 @@ const SmsLogSchema = new Schema(
     sentAt: { type: String, required: true, index: true },
     date: { type: String, required: true, index: true },
     deliveredAt: { type: String },
+    seenAt: { type: String },
+    seen: { type: Boolean, default: false, index: true },
+    seenBy: { type: String },
+    portalNoticeId: { type: String, index: true },
     triggerType: {
       type: String,
       enum: [

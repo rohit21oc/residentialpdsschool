@@ -1109,6 +1109,15 @@ export type NoticeAudience =
 export type NoticePriority = 'NORMAL' | 'IMPORTANT' | 'URGENT';
 export type NoticeStatus = 'DRAFT' | 'PUBLISHED' | 'EXPIRED';
 
+export interface NoticeSeenReceipt {
+  userId: string;
+  userName: string;
+  role: string;
+  studentId?: string;
+  phone?: string;
+  seenAt: string;
+}
+
 export interface Notice {
   id: string;
   title: string;
@@ -1120,6 +1129,7 @@ export interface Notice {
   targetClassId?: string;
   targetSection?: string;
   targetStudentIds?: string[];
+  targetPhone?: string;
   date?: string;
   publishDate?: string;
   publishedDate?: string;
@@ -1144,6 +1154,13 @@ export interface Notice {
   academicSession?: string;
   createdAt?: string;
   updatedAt?: string;
+  // Seen & Read Tracking
+  seenBy?: NoticeSeenReceipt[];
+  seenCount?: number;
+  isSeen?: boolean;
+  seen?: boolean;
+  seenAt?: string;
+  smsLogId?: string;
 }
 
 export type SmsTriggerType =
@@ -1156,11 +1173,12 @@ export type SmsTriggerType =
   | 'CUSTOM';
 
 export type SmsStatus =
-  | 'QUEUED'
-  | 'SUBMITTED'
   | 'SENT'
   | 'DELIVERED'
+  | 'SEEN'
   | 'FAILED'
+  | 'SUBMITTED'
+  | 'QUEUED'
   | 'UNKNOWN';
 
 export interface SmsLog {
@@ -1168,6 +1186,10 @@ export interface SmsLog {
   sentAt: string;
   date: string;
   deliveredAt?: string;
+  seenAt?: string;
+  seen?: boolean;
+  seenBy?: string;
+  portalNoticeId?: string;
   triggerType: SmsTriggerType;
   recipientPhone: string;
   recipientName: string;
