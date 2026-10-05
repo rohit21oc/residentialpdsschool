@@ -12660,69 +12660,129 @@ async function startServer() {
     });
 
     const { user, session } = getAuthContext(req);
-    const { audience, status, category, noticeType, search, limit, page, targetClass } = req.query;
+    const { audience, status, category, noticeType, search, limit, page, targetClass, targetSection } = req.query;
 
     let filtered = [...notices];
 
     // Role-based visibility enforcement
     if (!user) {
-      // Public / Unauthenticated visitors
+      // Public / Unauthenticated visitors: only published, non-expired public notices
       filtered = filtered.filter(
         (n) =>
           n.status === 'PUBLISHED' &&
-          (n.isPublic !== false || n.targetAudience === 'ALL' || (n.targetAudience as any) === 'PUBLIC')
+          (n.isPublic !== false || n.targetAudience === 'ALL' || (n.targetAudience as any) === 'PUBLIC' || n.showOnHomepage === true)
       );
     } else if (user.role === 'STUDENT') {
-      // Student portal view: only published notices matching student
+      // Student portal view: only published, non-expired notices matching this student
       const userStuId = user.studentId || user.id;
-      const studentObj = students.find((s) => s.id === userStuId || s.admissionNumber === userStuId);
-      const studentClass = studentObj?.className || '';
+      let studentObj = students.find((s) => s.id === userStuId || s.admissionNumber === userStuId);
+      if (!studentObj && mongoService.isConnected()) {
+        try {
+          const dbStu = await StudentModel.findOne({ $or: [{ id: userStuId }, { admissionNumber: userStuId }] }).lean();
+          if (dbStu) studentObj = dbStu as any;
+        } catch {}
+      }
+
+      const studentClass = (studentObj?.className || '').toLowerCase().trim();
       const studentClassId = studentObj?.classId || '';
+      const studentSection = (studentObj?.section || '').toUpperCase().trim();
 
       filtered = filtered.filter((n) => {
         if (n.status !== 'PUBLISHED') return false;
         const aud = String(n.targetAudience || 'ALL').toUpperCase();
         if (aud === 'ALL' || aud === 'STUDENTS' || aud === 'PUBLIC') return true;
-        if (aud === 'CLASS') {
-          return (
-            (n.targetClass && n.targetClass.toLowerCase() === studentClass.toLowerCase()) ||
-            (n.targetClassId && n.targetClassId === studentClassId)
-          );
+        if (aud === 'CLASS' || aud === 'SECTION') {
+          const classMatch =
+            (n.targetClass && n.targetClass.toLowerCase().trim() === studentClass) ||
+            (n.targetClassId && n.targetClassId === studentClassId);
+          if (!classMatch) return false;
+          // Section filtering: if notice specifies a section other than ALL, student must match
+          if (n.targetSection && n.targetSection !== 'ALL' && n.targetSection.trim() !== '') {
+            return n.targetSection.toUpperCase().trim() === studentSection;
+          }
+          return true;
         }
         if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
-          return n.targetStudentIds.includes(userStuId);
+          return (
+            n.targetStudentIds.includes(userStuId) ||
+            (studentObj?.id && n.targetStudentIds.includes(studentObj.id)) ||
+            (studentObj?.admissionNumber && n.targetStudentIds.includes(studentObj.admissionNumber))
+          );
         }
         return false;
       });
     } else if (user.role === 'PARENT') {
-      // Parent portal view: only published notices matching any linked children
-      const linkedStudentIds: string[] = session?.linkedStudentIds || [];
-      const parentPhone = user.phone || user.username || '';
-      const linkedStudentsList = students.filter(
+      // Parent portal view: only published, non-expired notices matching any linked children
+      const linkedStudentIds: string[] = session?.linkedStudentIds || user.linkedStudentIds || [];
+      const parentPhone = smsService.normalizePhone(user.phone || user.username || '');
+      let linkedStudentsList = students.filter(
         (s) =>
           linkedStudentIds.includes(s.id) ||
-          (parentPhone && (s.parentPhone === parentPhone || s.fatherMobile === parentPhone))
+          linkedStudentIds.includes(s.admissionNumber) ||
+          (parentPhone && (
+            smsService.normalizePhone(s.parentPhone) === parentPhone ||
+            smsService.normalizePhone(s.fatherMobile) === parentPhone ||
+            smsService.normalizePhone(s.motherMobile) === parentPhone ||
+            smsService.normalizePhone(s.guardianMobile) === parentPhone ||
+            smsService.normalizePhone(s.mobile) === parentPhone
+          ))
       );
-      const linkedClasses = new Set(linkedStudentsList.map((s) => (s.className || '').toLowerCase()));
-      const linkedClassIds = new Set(linkedStudentsList.map((s) => s.classId || ''));
-      const studentIdSet = new Set(linkedStudentsList.map((s) => s.id));
+
+      if (linkedStudentsList.length === 0 && mongoService.isConnected() && parentPhone) {
+        try {
+          const dbStudents = await StudentModel.find({
+            $or: [
+              { parentPhone: parentPhone },
+              { fatherMobile: parentPhone },
+              { motherMobile: parentPhone },
+              { guardianMobile: parentPhone },
+              { mobile: parentPhone },
+            ],
+          }).lean();
+          if (Array.isArray(dbStudents) && dbStudents.length > 0) {
+            linkedStudentsList = dbStudents as any;
+          }
+        } catch {}
+      }
+
+      const studentIdSet = new Set<string>();
+      linkedStudentsList.forEach((s) => {
+        if (s.id) studentIdSet.add(s.id);
+        if (s.admissionNumber) studentIdSet.add(s.admissionNumber);
+      });
 
       filtered = filtered.filter((n) => {
         if (n.status !== 'PUBLISHED') return false;
         const aud = String(n.targetAudience || 'ALL').toUpperCase();
         if (aud === 'ALL' || aud === 'PARENTS' || aud === 'PUBLIC') return true;
-        if (aud === 'CLASS') {
-          return (
-            (n.targetClass && linkedClasses.has(n.targetClass.toLowerCase())) ||
-            (n.targetClassId && linkedClassIds.has(n.targetClassId))
-          );
+        if (aud === 'CLASS' || aud === 'SECTION') {
+          return linkedStudentsList.some((stu) => {
+            const classMatch =
+              (n.targetClass && n.targetClass.toLowerCase().trim() === (stu.className || '').toLowerCase().trim()) ||
+              (n.targetClassId && n.targetClassId === stu.classId);
+            if (!classMatch) return false;
+            if (n.targetSection && n.targetSection !== 'ALL' && n.targetSection.trim() !== '') {
+              return n.targetSection.toUpperCase().trim() === (stu.section || '').toUpperCase().trim();
+            }
+            return true;
+          });
         }
         if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
           return n.targetStudentIds.some((sid) => studentIdSet.has(sid));
         }
         return false;
       });
+    } else if (['TEACHER', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACCOUNTANT'].includes(user.role)) {
+      // Staff view: published notices for staff, all, public
+      filtered = filtered.filter((n) => {
+        if (n.status !== 'PUBLISHED') return false;
+        const aud = String(n.targetAudience || 'ALL').toUpperCase();
+        if (aud === 'ALL' || aud === 'STAFF' || aud === 'PUBLIC') return true;
+        if (aud === 'CLASS' && user.assignedClasses?.includes(n.targetClass)) return true;
+        return false;
+      });
     }
+    // Note: SUPER_ADMIN, SCHOOL_ADMIN, PRINCIPAL, VICE_PRINCIPAL, ACADEMIC_COORDINATOR see all notices.
 
     // Query Filters (applicable for all, especially staff/admins)
     if (status && status !== 'ALL') {
@@ -12781,6 +12841,162 @@ async function startServer() {
     }
 
     res.json(filtered);
+  });
+
+  // 1.1 Dedicated Public Notices Endpoint (No auth required)
+  app.get(['/api/notices/public', '/api/public/notices'], async (req: Request, res: Response) => {
+    try {
+      const dbNotices = await persistentStorage.loadNotices();
+      if (Array.isArray(dbNotices)) notices = dbNotices;
+    } catch {}
+    notices.forEach((n) => {
+      n.status = evaluateNoticeStatus(n);
+    });
+    const publicList = notices
+      .filter(
+        (n) =>
+          n.status === 'PUBLISHED' &&
+          (n.isPublic !== false || n.targetAudience === 'ALL' || (n.targetAudience as any) === 'PUBLIC' || n.showOnHomepage === true)
+      )
+      .sort((a, b) => {
+        if (a.isPinned && !b.isPinned) return -1;
+        if (!a.isPinned && b.isPinned) return 1;
+        const dateA = a.publishDate || a.publishedDate || a.date || '';
+        const dateB = b.publishDate || b.publishedDate || b.date || '';
+        return dateB.localeCompare(dateA);
+      });
+    res.json(publicList);
+  });
+
+  // 1.2 Dedicated Student Portal Notices Endpoint
+  app.get('/api/student/notices', requireAuth, async (req: Request, res: Response) => {
+    const user = (req as any).currentUser;
+    if (user.role !== 'STUDENT' && !['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'].includes(user.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Student portal notices only' });
+    }
+    try {
+      const dbNotices = await persistentStorage.loadNotices();
+      if (Array.isArray(dbNotices)) notices = dbNotices;
+    } catch {}
+    notices.forEach((n) => {
+      n.status = evaluateNoticeStatus(n);
+    });
+
+    const userStuId = user.studentId || user.id;
+    let studentObj = students.find((s) => s.id === userStuId || s.admissionNumber === userStuId);
+    if (!studentObj && mongoService.isConnected()) {
+      try {
+        const dbStu = await StudentModel.findOne({ $or: [{ id: userStuId }, { admissionNumber: userStuId }] }).lean();
+        if (dbStu) studentObj = dbStu as any;
+      } catch {}
+    }
+    const studentClass = (studentObj?.className || '').toLowerCase().trim();
+    const studentClassId = studentObj?.classId || '';
+    const studentSection = (studentObj?.section || '').toUpperCase().trim();
+
+    const studentNotices = notices.filter((n) => {
+      if (n.status !== 'PUBLISHED') return false;
+      const aud = String(n.targetAudience || 'ALL').toUpperCase();
+      if (aud === 'ALL' || aud === 'STUDENTS' || aud === 'PUBLIC') return true;
+      if (aud === 'CLASS' || aud === 'SECTION') {
+        const classMatch =
+          (n.targetClass && n.targetClass.toLowerCase().trim() === studentClass) ||
+          (n.targetClassId && n.targetClassId === studentClassId);
+        if (!classMatch) return false;
+        if (n.targetSection && n.targetSection !== 'ALL' && n.targetSection.trim() !== '') {
+          return n.targetSection.toUpperCase().trim() === studentSection;
+        }
+        return true;
+      }
+      if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
+        return (
+          n.targetStudentIds.includes(userStuId) ||
+          (studentObj?.id && n.targetStudentIds.includes(studentObj.id)) ||
+          (studentObj?.admissionNumber && n.targetStudentIds.includes(studentObj.admissionNumber))
+        );
+      }
+      return false;
+    });
+
+    res.json(studentNotices);
+  });
+
+  // 1.3 Dedicated Parent Portal Notices Endpoint
+  app.get('/api/parent/notices', requireAuth, async (req: Request, res: Response) => {
+    const user = (req as any).currentUser;
+    const session = (req as any).currentSession;
+    if (user.role !== 'PARENT' && !['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'].includes(user.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Parent portal notices only' });
+    }
+    try {
+      const dbNotices = await persistentStorage.loadNotices();
+      if (Array.isArray(dbNotices)) notices = dbNotices;
+    } catch {}
+    notices.forEach((n) => {
+      n.status = evaluateNoticeStatus(n);
+    });
+
+    const linkedStudentIds: string[] = session?.linkedStudentIds || user.linkedStudentIds || [];
+    const parentPhone = smsService.normalizePhone(user.phone || user.username || '');
+    let linkedStudentsList = students.filter(
+      (s) =>
+        linkedStudentIds.includes(s.id) ||
+        linkedStudentIds.includes(s.admissionNumber) ||
+        (parentPhone && (
+          smsService.normalizePhone(s.parentPhone) === parentPhone ||
+          smsService.normalizePhone(s.fatherMobile) === parentPhone ||
+          smsService.normalizePhone(s.motherMobile) === parentPhone ||
+          smsService.normalizePhone(s.guardianMobile) === parentPhone ||
+          smsService.normalizePhone(s.mobile) === parentPhone
+        ))
+    );
+
+    if (linkedStudentsList.length === 0 && mongoService.isConnected() && parentPhone) {
+      try {
+        const dbStudents = await StudentModel.find({
+          $or: [
+            { parentPhone: parentPhone },
+            { fatherMobile: parentPhone },
+            { motherMobile: parentPhone },
+            { guardianMobile: parentPhone },
+            { mobile: parentPhone },
+          ],
+        }).lean();
+        if (Array.isArray(dbStudents) && dbStudents.length > 0) {
+          linkedStudentsList = dbStudents as any;
+        }
+      } catch {}
+    }
+
+    const studentIdSet = new Set<string>();
+    linkedStudentsList.forEach((s) => {
+      if (s.id) studentIdSet.add(s.id);
+      if (s.admissionNumber) studentIdSet.add(s.admissionNumber);
+    });
+
+    const parentNotices = notices.filter((n) => {
+      if (n.status !== 'PUBLISHED') return false;
+      const aud = String(n.targetAudience || 'ALL').toUpperCase();
+      if (aud === 'ALL' || aud === 'PARENTS' || aud === 'PUBLIC') return true;
+      if (aud === 'CLASS' || aud === 'SECTION') {
+        return linkedStudentsList.some((stu) => {
+          const classMatch =
+            (n.targetClass && n.targetClass.toLowerCase().trim() === (stu.className || '').toLowerCase().trim()) ||
+            (n.targetClassId && n.targetClassId === stu.classId);
+          if (!classMatch) return false;
+          if (n.targetSection && n.targetSection !== 'ALL' && n.targetSection.trim() !== '') {
+            return n.targetSection.toUpperCase().trim() === (stu.section || '').toUpperCase().trim();
+          }
+          return true;
+        });
+      }
+      if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
+        return n.targetStudentIds.some((sid) => studentIdSet.has(sid));
+      }
+      return false;
+    });
+
+    res.json(parentNotices);
   });
 
   // 2. POST Notice (Create / Publish)
@@ -13146,6 +13362,21 @@ async function startServer() {
     }
   );
 
+  // Helper to reliably extract student's parent/guardian mobile and contact name
+  function getStudentParentContact(s: any): { phone: string; name: string } {
+    const rawPhone =
+      s?.parentPhone ||
+      s?.fatherMobile ||
+      s?.motherMobile ||
+      s?.guardianMobile ||
+      s?.emergencyContact ||
+      s?.mobile ||
+      '';
+    const cleanPhone = smsService.normalizePhone(rawPhone);
+    const name = s?.parentName || s?.fatherName || s?.motherName || s?.guardianName || 'Parent / Guardian';
+    return { phone: cleanPhone, name };
+  }
+
   // 8. GET Quick Triggers Live Preview (Calculates recipients, templates & counts without sending)
   app.get(
     '/api/sms/quick-triggers/preview',
@@ -13170,15 +13401,19 @@ async function startServer() {
           const todayAttendance = attendance.filter((a) => (a.date === todayStr || a.date?.startsWith(todayStr)) && a.status === 'ABSENT');
           const absentStudentIds = new Set(todayAttendance.map((a) => a.studentId));
 
-          // Also check class-level attendance if any
-          const absentStudents = students.filter((s) => absentStudentIds.has(s.id) && s.status === 'ACTIVE');
+          let absentStudents = students.filter((s) => absentStudentIds.has(s.id) && s.status === 'ACTIVE');
+          if (classId && classId !== 'ALL') {
+            absentStudents = absentStudents.filter((s) => s.classId === classId || s.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            absentStudents = absentStudents.filter((s) => (s.section || '').toUpperCase() === String(section).toUpperCase());
+          }
 
           recipients = absentStudents.map((s) => {
-            const rawPhone = s.fatherMobile || s.parentPhone || s.mobile || '';
-            const cleanPhone = smsService.normalizePhone(rawPhone);
+            const { phone: cleanPhone, name: recipientName } = getStudentParentContact(s);
             return {
               phone: cleanPhone,
-              recipientName: s.parentName || s.fatherName || 'Parent',
+              recipientName,
               studentId: s.id,
               studentName: s.name,
               admissionNumber: s.admissionNumber,
@@ -13196,16 +13431,21 @@ async function startServer() {
           templateMessage = `${schoolName}: Dear Parent, fee reminder for {student_name} (Adm: {admission_no}). Pending balance of Rs.{amount} for {detail}. Kindly clear dues promptly.`;
 
           // Pull pending or overdue fee ledgers
-          const pendingLedgers = feeLedgers.filter((l) => (l.status === 'OVERDUE' || l.status === 'PENDING') && (l.pendingAmount || 0) > 0);
+          let pendingLedgers = feeLedgers.filter((l) => (l.status === 'OVERDUE' || l.status === 'PENDING') && (l.pendingAmount || 0) > 0);
+          if (classId && classId !== 'ALL') {
+            pendingLedgers = pendingLedgers.filter((l) => l.classId === classId || l.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            pendingLedgers = pendingLedgers.filter((l) => (l.section || '').toUpperCase() === String(section).toUpperCase());
+          }
           const studentMap = new Map(students.map((s) => [s.id, s]));
 
           recipients = pendingLedgers.map((l) => {
             const s = studentMap.get(l.studentId);
-            const rawPhone = s?.fatherMobile || s?.parentPhone || s?.mobile || '';
-            const cleanPhone = smsService.normalizePhone(rawPhone);
+            const { phone: cleanPhone, name: parentName } = getStudentParentContact(s);
             return {
               phone: cleanPhone,
-              recipientName: s?.parentName || s?.fatherName || l.studentName || 'Parent',
+              recipientName: parentName,
               studentId: l.studentId,
               studentName: l.studentName,
               admissionNumber: l.admissionNumber,
@@ -13228,19 +13468,25 @@ async function startServer() {
 
           let targetStudents = students.filter((s) => s.status === 'ACTIVE');
           if (classId && classId !== 'ALL') {
-            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => (s.section || '').toUpperCase() === String(section).toUpperCase());
           }
 
-          recipients = targetStudents.map((s) => ({
-            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
-            recipientName: s.parentName || s.fatherName || 'Parent',
-            studentId: s.id,
-            studentName: s.name,
-            admissionNumber: s.admissionNumber,
-            className: s.className,
-            section: s.section,
-            examName,
-          }));
+          recipients = targetStudents.map((s) => {
+            const { phone: cleanPhone, name: recipientName } = getStudentParentContact(s);
+            return {
+              phone: cleanPhone,
+              recipientName,
+              studentId: s.id,
+              studentName: s.name,
+              admissionNumber: s.admissionNumber,
+              className: s.className,
+              section: s.section,
+              examName,
+            };
+          });
 
           sampleResolvedMessage = `${schoolName}: Official announcement - ${examName} commences on ${targetExam?.startDate || 'scheduled date'}. Timetable published on portal. Best wishes!`;
         } else if (type === 'ADMIT_CARD_PUBLISHED') {
@@ -13251,19 +13497,25 @@ async function startServer() {
 
           let targetStudents = students.filter((s) => s.status === 'ACTIVE');
           if (classId && classId !== 'ALL') {
-            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => (s.section || '').toUpperCase() === String(section).toUpperCase());
           }
 
-          recipients = targetStudents.map((s) => ({
-            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
-            recipientName: s.parentName || s.fatherName || 'Parent',
-            studentId: s.id,
-            studentName: s.name,
-            admissionNumber: s.admissionNumber,
-            className: s.className,
-            section: s.section,
-            examName,
-          }));
+          recipients = targetStudents.map((s) => {
+            const { phone: cleanPhone, name: recipientName } = getStudentParentContact(s);
+            return {
+              phone: cleanPhone,
+              recipientName,
+              studentId: s.id,
+              studentName: s.name,
+              admissionNumber: s.admissionNumber,
+              className: s.className,
+              section: s.section,
+              examName,
+            };
+          });
 
           sampleResolvedMessage = `${schoolName}: Dear Parent, Admit Card for ${recipients[0]?.studentName || 'Student'} (${examName}) is now generated and ready for download in your Student & Parent Portal.`;
         } else if (type === 'RESULT_PUBLISHED') {
@@ -13274,19 +13526,25 @@ async function startServer() {
 
           let targetStudents = students.filter((s) => s.status === 'ACTIVE');
           if (classId && classId !== 'ALL') {
-            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => (s.section || '').toUpperCase() === String(section).toUpperCase());
           }
 
-          recipients = targetStudents.map((s) => ({
-            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
-            recipientName: s.parentName || s.fatherName || 'Parent',
-            studentId: s.id,
-            studentName: s.name,
-            admissionNumber: s.admissionNumber,
-            className: s.className,
-            section: s.section,
-            examName,
-          }));
+          recipients = targetStudents.map((s) => {
+            const { phone: cleanPhone, name: recipientName } = getStudentParentContact(s);
+            return {
+              phone: cleanPhone,
+              recipientName,
+              studentId: s.id,
+              studentName: s.name,
+              admissionNumber: s.admissionNumber,
+              className: s.className,
+              section: s.section,
+              examName,
+            };
+          });
 
           sampleResolvedMessage = `${schoolName}: Dear Parent, official results for ${examName} have been declared. Report cards are now accessible online in your Parent Portal.`;
         } else {
@@ -13296,15 +13554,25 @@ async function startServer() {
           sampleResolvedMessage = `${schoolName}: Urgent announcement - School remains closed on scheduled holiday due to weather/administrative advisory. Classes resume normally.`;
 
           let targetStudents = students.filter((s) => s.status === 'ACTIVE');
-          recipients = targetStudents.map((s) => ({
-            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
-            recipientName: s.parentName || s.fatherName || 'Parent',
-            studentId: s.id,
-            studentName: s.name,
-            admissionNumber: s.admissionNumber,
-            className: s.className,
-            section: s.section,
-          }));
+          if (classId && classId !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => (s.section || '').toUpperCase() === String(section).toUpperCase());
+          }
+
+          recipients = targetStudents.map((s) => {
+            const { phone: cleanPhone, name: recipientName } = getStudentParentContact(s);
+            return {
+              phone: cleanPhone,
+              recipientName,
+              studentId: s.id,
+              studentName: s.name,
+              admissionNumber: s.admissionNumber,
+              className: s.className,
+              section: s.section,
+            };
+          });
         }
 
         const validRecipients = recipients.filter((r) => smsService.isValidIndianMobile(r.phone));
@@ -13353,33 +13621,49 @@ async function startServer() {
         if (type === 'DAILY_ABSENTEE') {
           const todayAttendance = attendance.filter((a) => (a.date === todayStr || a.date?.startsWith(todayStr)) && a.status === 'ABSENT');
           const absentStudentIds = new Set(todayAttendance.map((a) => a.studentId));
-          const absentStudents = students.filter((s) => absentStudentIds.has(s.id) && s.status === 'ACTIVE');
+          let absentStudents = students.filter((s) => absentStudentIds.has(s.id) && s.status === 'ACTIVE');
+          if (classId && classId !== 'ALL') {
+            absentStudents = absentStudents.filter((s) => s.classId === classId || s.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            absentStudents = absentStudents.filter((s) => (s.section || '').toUpperCase() === String(section).toUpperCase());
+          }
 
-          recipients = absentStudents.map((s) => ({
-            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
-            recipientName: s.parentName || s.fatherName || 'Parent',
-            studentId: s.id,
-            studentName: s.name,
-            admissionNumber: s.admissionNumber,
-            className: s.className,
-            section: s.section,
-            rollNumber: s.rollNumber,
-            idempotencyKey: `absentee-${s.id}-${todayStr}`,
-          }));
+          recipients = absentStudents.map((s) => {
+            const { phone: cleanPhone, name: recipientName } = getStudentParentContact(s);
+            return {
+              phone: cleanPhone,
+              recipientName,
+              studentId: s.id,
+              studentName: s.name,
+              admissionNumber: s.admissionNumber,
+              className: s.className,
+              section: s.section,
+              rollNumber: s.rollNumber,
+              idempotencyKey: `absentee-${s.id}-${todayStr}`,
+            };
+          });
 
           messageBuilder = (r) =>
             customMessage && customMessage.trim()
               ? customMessage.replace('{student_name}', r.studentName).replace('{class_name}', r.className)
               : `${schoolName}: Dear Parent, your ward ${r.studentName} (Class ${r.className}-${r.section}, Roll ${r.rollNumber || '—'}) is marked ABSENT today ${todayStr}. Contact school office for any query.`;
         } else if (type === 'FEE_REMINDER') {
-          const pendingLedgers = feeLedgers.filter((l) => (l.status === 'OVERDUE' || l.status === 'PENDING') && (l.pendingAmount || 0) > 0);
+          let pendingLedgers = feeLedgers.filter((l) => (l.status === 'OVERDUE' || l.status === 'PENDING') && (l.pendingAmount || 0) > 0);
+          if (classId && classId !== 'ALL') {
+            pendingLedgers = pendingLedgers.filter((l) => l.classId === classId || l.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            pendingLedgers = pendingLedgers.filter((l) => (l.section || '').toUpperCase() === String(section).toUpperCase());
+          }
           const studentMap = new Map(students.map((s) => [s.id, s]));
 
           recipients = pendingLedgers.map((l) => {
             const s = studentMap.get(l.studentId);
+            const { phone: cleanPhone, name: parentName } = getStudentParentContact(s);
             return {
-              phone: smsService.normalizePhone(s?.fatherMobile || s?.parentPhone || s?.mobile || ''),
-              recipientName: s?.parentName || s?.fatherName || l.studentName || 'Parent',
+              phone: cleanPhone,
+              recipientName: parentName,
               studentId: l.studentId,
               studentName: l.studentName,
               admissionNumber: l.admissionNumber,
@@ -13400,20 +13684,26 @@ async function startServer() {
           const examName = targetExam?.name || targetExam?.title || 'Exam 2026';
           let targetStudents = students.filter((s) => s.status === 'ACTIVE');
           if (classId && classId !== 'ALL') {
-            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => (s.section || '').toUpperCase() === String(section).toUpperCase());
           }
 
-          recipients = targetStudents.map((s) => ({
-            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
-            recipientName: s.parentName || s.fatherName || 'Parent',
-            studentId: s.id,
-            studentName: s.name,
-            admissionNumber: s.admissionNumber,
-            className: s.className,
-            section: s.section,
-            examName,
-            idempotencyKey: `exam-${targetExam?.id || 'gen'}-${s.id}`,
-          }));
+          recipients = targetStudents.map((s) => {
+            const { phone: cleanPhone, name: recipientName } = getStudentParentContact(s);
+            return {
+              phone: cleanPhone,
+              recipientName,
+              studentId: s.id,
+              studentName: s.name,
+              admissionNumber: s.admissionNumber,
+              className: s.className,
+              section: s.section,
+              examName,
+              idempotencyKey: `exam-${targetExam?.id || 'gen'}-${s.id}`,
+            };
+          });
 
           messageBuilder = (r) =>
             customMessage && customMessage.trim()
@@ -13424,20 +13714,26 @@ async function startServer() {
           const examName = targetExam?.name || targetExam?.title || 'Evaluation 2026';
           let targetStudents = students.filter((s) => s.status === 'ACTIVE');
           if (classId && classId !== 'ALL') {
-            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => (s.section || '').toUpperCase() === String(section).toUpperCase());
           }
 
-          recipients = targetStudents.map((s) => ({
-            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
-            recipientName: s.parentName || s.fatherName || 'Parent',
-            studentId: s.id,
-            studentName: s.name,
-            admissionNumber: s.admissionNumber,
-            className: s.className,
-            section: s.section,
-            examName,
-            idempotencyKey: `admit-card-${targetExam?.id || 'gen'}-${s.id}`,
-          }));
+          recipients = targetStudents.map((s) => {
+            const { phone: cleanPhone, name: recipientName } = getStudentParentContact(s);
+            return {
+              phone: cleanPhone,
+              recipientName,
+              studentId: s.id,
+              studentName: s.name,
+              admissionNumber: s.admissionNumber,
+              className: s.className,
+              section: s.section,
+              examName,
+              idempotencyKey: `admit-card-${targetExam?.id || 'gen'}-${s.id}`,
+            };
+          });
 
           messageBuilder = (r) =>
             customMessage && customMessage.trim()
@@ -13448,20 +13744,26 @@ async function startServer() {
           const examName = targetExam?.name || targetExam?.title || 'Evaluation 2026';
           let targetStudents = students.filter((s) => s.status === 'ACTIVE');
           if (classId && classId !== 'ALL') {
-            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => (s.section || '').toUpperCase() === String(section).toUpperCase());
           }
 
-          recipients = targetStudents.map((s) => ({
-            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
-            recipientName: s.parentName || s.fatherName || 'Parent',
-            studentId: s.id,
-            studentName: s.name,
-            admissionNumber: s.admissionNumber,
-            className: s.className,
-            section: s.section,
-            examName,
-            idempotencyKey: `result-${targetExam?.id || 'gen'}-${s.id}`,
-          }));
+          recipients = targetStudents.map((s) => {
+            const { phone: cleanPhone, name: recipientName } = getStudentParentContact(s);
+            return {
+              phone: cleanPhone,
+              recipientName,
+              studentId: s.id,
+              studentName: s.name,
+              admissionNumber: s.admissionNumber,
+              className: s.className,
+              section: s.section,
+              examName,
+              idempotencyKey: `result-${targetExam?.id || 'gen'}-${s.id}`,
+            };
+          });
 
           messageBuilder = (r) =>
             customMessage && customMessage.trim()
@@ -13470,16 +13772,25 @@ async function startServer() {
         } else {
           // EMERGENCY_CIRCULAR
           let targetStudents = students.filter((s) => s.status === 'ACTIVE');
-          recipients = targetStudents.map((s) => ({
-            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
-            recipientName: s.parentName || s.fatherName || 'Parent',
-            studentId: s.id,
-            studentName: s.name,
-            admissionNumber: s.admissionNumber,
-            className: s.className,
-            section: s.section,
-            idempotencyKey: `emergency-circular-${todayStr}-${s.id}`,
-          }));
+          if (classId && classId !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className?.toLowerCase() === String(classId).toLowerCase());
+          }
+          if (section && section !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => (s.section || '').toUpperCase() === String(section).toUpperCase());
+          }
+          recipients = targetStudents.map((s) => {
+            const { phone: cleanPhone, name: recipientName } = getStudentParentContact(s);
+            return {
+              phone: cleanPhone,
+              recipientName,
+              studentId: s.id,
+              studentName: s.name,
+              admissionNumber: s.admissionNumber,
+              className: s.className,
+              section: s.section,
+              idempotencyKey: `emergency-circular-${todayStr}-${s.id}`,
+            };
+          });
 
           messageBuilder = () =>
             customMessage && customMessage.trim()

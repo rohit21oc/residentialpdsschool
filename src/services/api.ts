@@ -417,7 +417,7 @@ class SchoolApiService {
         // 14. Homework
         fetch(getApiUrl('/api/homework')).then(async (r) => (r.ok ? r.json() : null)),
         // 15. Notices
-        fetch(getApiUrl('/api/notices')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/notices'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 16. Study Materials
         fetch(getApiUrl('/api/study-materials')).then(async (r) => (r.ok ? r.json() : null)),
         // 17. Hostels
@@ -8322,6 +8322,76 @@ class SchoolApiService {
       throw new Error(err.error || 'Failed to send custom SMS');
     }
     return await res.json();
+  }
+
+  async checkSmsDelivery(id: string): Promise<{
+    success: boolean;
+    status: SmsStatus;
+    provider: string;
+    message: string;
+    log?: SmsLog;
+  }> {
+    const res = await fetch(getApiUrl(`/api/sms/${id}/check-delivery`), {
+      method: 'POST',
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to check SMS delivery status');
+    }
+    return await res.json();
+  }
+
+  async getStudentNotices(): Promise<Notice[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/student/notices'), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : (data.notices || []);
+        if (Array.isArray(list) && list.length > 0) {
+          return list;
+        }
+      }
+    } catch (e) {
+      console.warn('[api] getStudentNotices error:', e);
+    }
+    return this.getNotices();
+  }
+
+  async getParentNotices(): Promise<Notice[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/parent/notices'), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : (data.notices || []);
+        if (Array.isArray(list) && list.length > 0) {
+          return list;
+        }
+      }
+    } catch (e) {
+      console.warn('[api] getParentNotices error:', e);
+    }
+    return this.getNotices();
+  }
+
+  async getPublicNotices(): Promise<Notice[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/notices/public'));
+      if (res.ok) {
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : (data.notices || []);
+        if (Array.isArray(list)) {
+          return list;
+        }
+      }
+    } catch (e) {
+      console.warn('[api] getPublicNotices error:', e);
+    }
+    return (this.cache.notices || []).filter((n) => (n.status || 'PUBLISHED') === 'PUBLISHED');
   }
 
   // --- Media Library ---

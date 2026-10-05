@@ -143,7 +143,11 @@ export class SmsService {
     try {
       const existingLog = await SmsLogModel.findOne({ idempotencyKey: options.idempotencyKey }).lean();
       if (existingLog) {
-        if (existingLog.status === 'SENT' || existingLog.status === 'DELIVERED') {
+        if (
+          existingLog.status === 'SUBMITTED' ||
+          existingLog.status === 'SENT' ||
+          existingLog.status === 'DELIVERED'
+        ) {
           return {
             success: true,
             logId: existingLog.id,
@@ -206,7 +210,8 @@ export class SmsService {
     }
 
     const logId = `sms-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-    const finalStatus: SmsStatus = gatewaySuccess ? 'SENT' : 'FAILED';
+    // Provider only confirms submission/acceptance at this stage. Delivery confirmation requires DLR/webhook.
+    const finalStatus: SmsStatus = gatewaySuccess ? 'SUBMITTED' : 'FAILED';
 
     // 4. Save Record in MongoDB Atlas atomically
     try {
@@ -246,7 +251,7 @@ export class SmsService {
         return {
           success: true,
           provider: activeProvider,
-          status: 'SENT',
+          status: 'SUBMITTED',
           isDuplicate: true,
           sentAt,
           phone: cleanPhone,
@@ -266,6 +271,125 @@ export class SmsService {
       sentAt,
       phone: cleanPhone,
       recipientName: options.recipientName,
+    };
+  }
+
+  /**
+   * Updates delivery status from external DLR webhook or callback.
+   */
+  public async handleDlrWebhook(payload: {
+    request_id?: string;
+    message_id?: string;
+    idempotency_key?: string;
+    status: 'DELIVERED' | 'FAILED' | 'SUBMITTED' | 'SENT';
+    delivered_at?: string;
+    phone?: string;
+    error?: string;
+  }): Promise<{ updated: boolean; log: any }> {
+    const query: any = {};
+    if (payload.request_id || payload.message_id) {
+      query.providerMessageId = payload.request_id || payload.message_id;
+    } else if (payload.idempotency_key) {
+      query.idempotencyKey = payload.idempotency_key;
+    } else {
+      return { updated: false, log: null };
+    }
+
+    const update: any = {
+      status: payload.status,
+    };
+    if (payload.status === 'DELIVERED') {
+      update.deliveredAt = payload.delivered_at || new Date().toISOString();
+    }
+    if (payload.error) {
+      update.errorReason = payload.error;
+    }
+
+    const updatedDoc = await SmsLogModel.findOneAndUpdate(query, { $set: update }, { new: true }).lean();
+    return { updated: Boolean(updatedDoc), log: updatedDoc };
+  }
+
+  /**
+   * Checks delivery status for a specific SMS log record against the provider or updates appropriately.
+   */
+  public async checkDeliveryStatus(logIdOrMessageId: string): Promise<{
+    success: boolean;
+    status: SmsStatus;
+    provider: string;
+    message: string;
+    log?: any;
+  }> {
+    const log = await SmsLogModel.findOne({
+      $or: [{ id: logIdOrMessageId }, { providerMessageId: logIdOrMessageId }],
+    }).lean();
+
+    if (!log) {
+      return {
+        success: false,
+        status: 'UNKNOWN',
+        provider: this.defaultProvider,
+        message: 'SMS log not found in database.',
+      };
+    }
+
+    if (log.status === 'DELIVERED') {
+      return {
+        success: true,
+        status: 'DELIVERED',
+        provider: log.provider,
+        message: `Carrier delivery verified on ${log.deliveredAt || log.sentAt}.`,
+        log,
+      };
+    }
+
+    if (log.status === 'FAILED') {
+      return {
+        success: true,
+        status: 'FAILED',
+        provider: log.provider,
+        message: log.errorReason || 'Transmission failed at gateway.',
+        log,
+      };
+    }
+
+    // If Fast2SMS is active and API key exists, query provider status
+    if (this.apiKey && log.provider === 'FAST2SMS' && log.providerMessageId) {
+      try {
+        const res = await fetch(`https://www.fast2sms.com/dev/status?request_id=${log.providerMessageId}`, {
+          headers: { authorization: this.apiKey },
+        });
+        if (res.ok) {
+          const data: any = await res.json().catch(() => ({}));
+          const providerStatus = (data?.status || data?.state || '').toUpperCase();
+          if (providerStatus === 'DELIVERED' || providerStatus === 'SUCCESS') {
+            const updated = await SmsLogModel.findOneAndUpdate(
+              { id: log.id },
+              { $set: { status: 'DELIVERED', deliveredAt: new Date().toISOString() } },
+              { new: true }
+            ).lean();
+            return {
+              success: true,
+              status: 'DELIVERED',
+              provider: log.provider,
+              message: 'Carrier delivery confirmed by Fast2SMS DLR.',
+              log: updated,
+            };
+          }
+        }
+      } catch (e: any) {
+        console.warn('[SmsService] Fast2SMS status check error:', e?.message);
+      }
+    }
+
+    return {
+      success: true,
+      status: log.status as SmsStatus,
+      provider: log.provider,
+      message:
+        log.status === 'SUBMITTED'
+          ? 'Message was accepted by SMS gateway. Carrier delivery report pending.'
+          : `Current status is ${log.status}.`,
+      log,
     };
   }
 
@@ -313,9 +437,9 @@ export class SmsService {
     const todayStr = new Date().toISOString().substring(0, 10);
     try {
       const [todaySent, todayFailed, totalSent, totalFailed] = await Promise.all([
-        SmsLogModel.countDocuments({ date: todayStr, status: { $in: ['SENT', 'DELIVERED'] } }),
+        SmsLogModel.countDocuments({ date: todayStr, status: { $in: ['SUBMITTED', 'SENT', 'DELIVERED'] } }),
         SmsLogModel.countDocuments({ date: todayStr, status: 'FAILED' }),
-        SmsLogModel.countDocuments({ status: { $in: ['SENT', 'DELIVERED'] } }),
+        SmsLogModel.countDocuments({ status: { $in: ['SUBMITTED', 'SENT', 'DELIVERED'] } }),
         SmsLogModel.countDocuments({ status: 'FAILED' }),
       ]);
 

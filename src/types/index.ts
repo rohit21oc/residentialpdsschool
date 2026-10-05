@@ -1154,12 +1154,19 @@ export type SmsTriggerType =
   | 'EMERGENCY_CIRCULAR'
   | 'CUSTOM';
 
-export type SmsStatus = 'SENT' | 'FAILED' | 'DELIVERED' | 'QUEUED';
+export type SmsStatus =
+  | 'QUEUED'
+  | 'SUBMITTED'
+  | 'SENT'
+  | 'DELIVERED'
+  | 'FAILED'
+  | 'UNKNOWN';
 
 export interface SmsLog {
   id: string;
   sentAt: string;
   date: string;
+  deliveredAt?: string;
   triggerType: SmsTriggerType;
   recipientPhone: string;
   recipientName: string;

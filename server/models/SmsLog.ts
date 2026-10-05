@@ -9,13 +9,20 @@ export type SmsTriggerType =
   | 'EMERGENCY_CIRCULAR'
   | 'CUSTOM';
 
-export type SmsStatus = 'SENT' | 'FAILED' | 'DELIVERED' | 'QUEUED';
+export type SmsStatus =
+  | 'QUEUED'
+  | 'SUBMITTED'
+  | 'SENT'
+  | 'DELIVERED'
+  | 'FAILED'
+  | 'UNKNOWN';
 
 const SmsLogSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
     sentAt: { type: String, required: true, index: true },
     date: { type: String, required: true, index: true },
+    deliveredAt: { type: String },
     triggerType: {
       type: String,
       enum: [
@@ -47,11 +54,11 @@ const SmsLogSchema = new Schema(
     characterCount: { type: Number, default: 0 },
     smsUnits: { type: Number, default: 1 },
     provider: { type: String, default: 'PDS_SMS_GATEWAY' },
-    providerMessageId: { type: String },
+    providerMessageId: { type: String, index: true },
     status: {
       type: String,
-      enum: ['SENT', 'FAILED', 'DELIVERED', 'QUEUED'],
-      default: 'SENT',
+      enum: ['QUEUED', 'SUBMITTED', 'SENT', 'DELIVERED', 'FAILED', 'UNKNOWN'],
+      default: 'SUBMITTED',
       index: true,
     },
     errorReason: { type: String },

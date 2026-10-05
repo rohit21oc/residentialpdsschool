@@ -216,13 +216,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               aria-label="Notifications"
             >
               <Bell className="w-4 h-4" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-white"></span>
+              {api.getNotices().length > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-blue-600 rounded-full ring-2 ring-white"></span>
+              )}
             </button>
 
             {showNotifMenu && (
               <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in duration-150">
                 <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-900">School Notices</span>
+                  <span className="text-xs font-bold text-slate-900">Official Notices</span>
                   <span
                     className="text-[11px] text-blue-600 font-semibold cursor-pointer hover:underline"
                     onClick={() => {
@@ -230,30 +232,39 @@ export const Navbar: React.FC<NavbarProps> = ({
                       onNavigate('communication');
                     }}
                   >
-                    View all
+                    View all ({api.getNotices().length})
                   </span>
                 </div>
-                <div className="divide-y divide-slate-100 text-xs">
-                  <div
-                    className="p-3 hover:bg-slate-50 cursor-pointer transition-colors"
-                    onClick={() => {
-                      setShowNotifMenu(false);
-                      onNavigate('communication');
-                    }}
-                  >
-                    <p className="font-bold text-slate-800">Mid-Term Date Sheet Released</p>
-                    <p className="text-slate-500 text-[11px] mt-0.5">Exams scheduled for upcoming term. Review timetable.</p>
-                  </div>
-                  <div
-                    className="p-3 hover:bg-slate-50 cursor-pointer transition-colors"
-                    onClick={() => {
-                      setShowNotifMenu(false);
-                      onNavigate('fees');
-                    }}
-                  >
-                    <p className="font-bold text-slate-800">Quarter 2 Fee Due Reminder</p>
-                    <p className="text-slate-500 text-[11px] mt-0.5">Clear outstanding dues before quarter deadline.</p>
-                  </div>
+                <div className="divide-y divide-slate-100 text-xs max-h-72 overflow-y-auto">
+                  {api.getNotices().length === 0 ? (
+                    <div className="p-4 text-center text-slate-400 text-xs">
+                      No active notices published at this moment.
+                    </div>
+                  ) : (
+                    api.getNotices().slice(0, 4).map((n) => (
+                      <div
+                        key={n.id}
+                        className="p-3 hover:bg-slate-50 cursor-pointer transition-colors"
+                        onClick={() => {
+                          setShowNotifMenu(false);
+                          onNavigate('communication');
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <p className="font-bold text-slate-800 line-clamp-1">{n.title}</p>
+                          {n.isUrgent && (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-rose-100 text-rose-800 shrink-0">
+                              URGENT
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-slate-500 text-[11px] mt-0.5 line-clamp-2">{n.content}</p>
+                        <span className="text-[10px] text-slate-400 mt-1 block">
+                          {n.publishDate || n.publishedDate || n.date}
+                        </span>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
             )}
