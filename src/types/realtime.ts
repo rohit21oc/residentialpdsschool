@@ -30,9 +30,10 @@ export type RealtimeEntityType =
   | 'STAFF_PAYROLL'
   | 'ADMIN_ACCOUNT'
   | 'WEBSITE'
-  | 'HOLIDAY';
+  | 'HOLIDAY'
+  | 'SMS';
 
-export type RealtimeAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'ACTIVATE' | 'ALLOCATE' | 'DEALLOCATE';
+export type RealtimeAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'ACTIVATE' | 'ALLOCATE' | 'DEALLOCATE' | 'DISPATCH';
 
 export type RealtimeConnectionStatus = 'CONNECTED' | 'CONNECTING' | 'DISCONNECTED' | 'FALLBACK_POLLING';
 

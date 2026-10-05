@@ -992,6 +992,61 @@ class PersistentStorageManager {
     await NoticeModel.bulkWrite(ops, { ordered: false });
   }
 
+  public async deleteNotice(id: string): Promise<boolean> {
+    try {
+      const res = await NoticeModel.deleteMany({ id });
+      return (res.deletedCount || 0) > 0;
+    } catch (err) {
+      console.warn('[PersistentStorage] Error deleting notice from MongoDB:', err);
+      return false;
+    }
+  }
+
+  public async deduplicateNoticesInDb(): Promise<number> {
+    try {
+      const all = await NoticeModel.find().lean();
+      const seenTitles = new Set<string>();
+      const toDeleteIds: string[] = [];
+      const sorted = (all as any[]).sort((a, b) => new Date(b.createdAt || b.publishDate || b.date || 0).getTime() - new Date(a.createdAt || a.publishDate || a.date || 0).getTime());
+
+      for (const n of sorted) {
+        const cleanTitle = (n.title || '').trim().toLowerCase();
+        if (cleanTitle.includes('authoritative db verification notice') || cleanTitle.includes('unauthorized parent notice')) {
+          toDeleteIds.push(n.id);
+          continue;
+        }
+        if (
+          cleanTitle.includes('annual sports meet 2026 scheduled') ||
+          cleanTitle.includes('examination notice: cbse mid-term evaluation 2026') ||
+          cleanTitle.includes('official results declared: cbse mid-term evaluation 2026')
+        ) {
+          if (seenTitles.has(cleanTitle)) {
+            toDeleteIds.push(n.id);
+            continue;
+          }
+          seenTitles.add(cleanTitle);
+          continue;
+        }
+        if (cleanTitle) {
+          if (seenTitles.has(cleanTitle)) {
+            toDeleteIds.push(n.id);
+            continue;
+          }
+          seenTitles.add(cleanTitle);
+        }
+      }
+
+      if (toDeleteIds.length > 0) {
+        await NoticeModel.deleteMany({ id: { $in: toDeleteIds } });
+        console.log(`[PersistentStorage] Cleaned up ${toDeleteIds.length} duplicate test notices from MongoDB.`);
+      }
+      return toDeleteIds.length;
+    } catch (err) {
+      console.warn('[PersistentStorage] Error deduplicating notices in MongoDB:', err);
+      return 0;
+    }
+  }
+
   public saveNoticesToDisk(noticesList: Notice[]): void {
     this.saveNotices(noticesList).catch((err) => {
       console.error('[PersistentStorage] Error saving notices to MongoDB:', err);

@@ -1,33 +1,83 @@
 import mongoose, { Schema } from 'mongoose';
 
+export type NoticeType =
+  | 'GENERAL'
+  | 'ACADEMIC'
+  | 'EXAM'
+  | 'RESULT'
+  | 'HOLIDAY'
+  | 'EVENT'
+  | 'FEE'
+  | 'ADMISSION'
+  | 'EMERGENCY';
+
+export type NoticeAudience =
+  | 'ALL'
+  | 'STUDENTS'
+  | 'PARENTS'
+  | 'STAFF'
+  | 'CLASS'
+  | 'SECTION'
+  | 'INDIVIDUAL';
+
+export type NoticePriority = 'NORMAL' | 'IMPORTANT' | 'URGENT';
+export type NoticeStatus = 'DRAFT' | 'PUBLISHED' | 'EXPIRED';
+
 const NoticeSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
     title: { type: String, required: true, trim: true, index: true },
     content: { type: String, required: true },
-    date: { type: String, required: true, index: true },
-    publishedDate: { type: String },
-    author: { type: String, required: true },
-    authorId: { type: String },
-    authorRole: { type: String },
-    targetAudience: {
+    noticeType: {
       type: String,
-      enum: ['ALL', 'STUDENTS', 'TEACHERS', 'PARENTS', 'STAFF', 'PUBLIC', 'All', 'Students', 'Teachers', 'Parents', 'Staff'],
-      default: 'ALL',
+      enum: ['GENERAL', 'ACADEMIC', 'EXAM', 'RESULT', 'HOLIDAY', 'EVENT', 'FEE', 'ADMISSION', 'EMERGENCY'],
+      default: 'GENERAL',
       index: true,
     },
     category: {
       type: String,
-      enum: ['ACADEMIC', 'EXAM', 'EVENT', 'HOLIDAY', 'URGENT', 'GENERAL', 'CIRCULAR'],
       default: 'GENERAL',
       index: true,
     },
+    targetAudience: {
+      type: String,
+      enum: ['ALL', 'STUDENTS', 'PARENTS', 'STAFF', 'CLASS', 'SECTION', 'INDIVIDUAL', 'TEACHERS', 'All', 'Students', 'Teachers', 'Parents', 'Staff'],
+      default: 'ALL',
+      index: true,
+    },
+    targetClass: { type: String, default: '' },
+    targetClassId: { type: String, default: '' },
+    targetSection: { type: String, default: '' },
+    targetStudentIds: [{ type: String }],
+    date: { type: String, required: true, index: true },
+    publishDate: { type: String, required: true, index: true },
+    publishedDate: { type: String, index: true },
+    expiryDate: { type: String, default: '', index: true },
+    publishedBy: { type: String, default: 'Principal Secretariat' },
+    author: { type: String, required: true, default: 'Administration' },
+    authorId: { type: String, default: '' },
+    authorRole: { type: String, default: 'SUPER_ADMIN' },
+    priority: {
+      type: String,
+      enum: ['NORMAL', 'IMPORTANT', 'URGENT'],
+      default: 'NORMAL',
+      index: true,
+    },
+    status: {
+      type: String,
+      enum: ['DRAFT', 'PUBLISHED', 'EXPIRED'],
+      default: 'PUBLISHED',
+      index: true,
+    },
+    isUrgent: { type: Boolean, default: false },
     isImportant: { type: Boolean, default: false },
     isPinned: { type: Boolean, default: false },
     isPublic: { type: Boolean, default: false, index: true },
-    attachmentUrl: { type: String },
-    attachmentFileKey: { type: String },
-    attachmentName: { type: String },
+    showOnHomepage: { type: Boolean, default: true },
+    showInTicker: { type: Boolean, default: false },
+    attachmentUrl: { type: String, default: '' },
+    attachmentFileKey: { type: String, default: '' },
+    attachmentName: { type: String, default: '' },
     academicSession: { type: String, index: true },
   },
   {
@@ -35,6 +85,12 @@ const NoticeSchema = new Schema(
     collection: 'notices',
   }
 );
+
+// Indexes for high performance querying
+NoticeSchema.index({ status: 1, publishDate: -1 });
+NoticeSchema.index({ targetAudience: 1, status: 1 });
+NoticeSchema.index({ noticeType: 1, status: 1 });
+NoticeSchema.index({ expiryDate: 1 });
 
 export const NoticeModel: mongoose.Model<any> =
   mongoose.models.Notice || mongoose.model('Notice', NoticeSchema);

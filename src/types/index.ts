@@ -1084,24 +1084,136 @@ export interface TransportDashboardStats {
   totalRoutes: number;
 }
 
+export type NoticeType =
+  | 'GENERAL'
+  | 'ACADEMIC'
+  | 'EXAM'
+  | 'RESULT'
+  | 'HOLIDAY'
+  | 'EVENT'
+  | 'FEE'
+  | 'ADMISSION'
+  | 'EMERGENCY';
+
+export type NoticeAudience =
+  | 'ALL'
+  | 'STUDENTS'
+  | 'PARENTS'
+  | 'STAFF'
+  | 'CLASS'
+  | 'SECTION'
+  | 'INDIVIDUAL'
+  | 'TEACHERS';
+
+export type NoticePriority = 'NORMAL' | 'IMPORTANT' | 'URGENT';
+export type NoticeStatus = 'DRAFT' | 'PUBLISHED' | 'EXPIRED';
+
 export interface Notice {
   id: string;
   title: string;
   content: string;
-  targetAudience: 'ALL' | 'TEACHERS' | 'PARENTS' | 'STUDENTS';
-  category: 'ATTENDANCE' | 'FEE_REMINDER' | 'EXAM' | 'RESULT' | 'HOMEWORK' | 'EVENT' | 'EMERGENCY' | 'GENERAL';
-  publishedDate: string;
-  publishedBy: string;
-  isUrgent: boolean;
-  shortDescription?: string;
+  noticeType?: NoticeType;
+  category: NoticeType | 'ATTENDANCE' | 'FEE_REMINDER' | 'HOMEWORK' | string;
+  targetAudience: NoticeAudience;
+  targetClass?: string;
+  targetClassId?: string;
+  targetSection?: string;
+  targetStudentIds?: string[];
+  date?: string;
+  publishDate?: string;
+  publishedDate?: string;
+  publishedBy?: string;
+  author?: string;
+  authorId?: string;
+  authorRole?: string;
   expiryDate?: string;
-  priority?: 'NORMAL' | 'IMPORTANT' | 'URGENT';
+  priority?: NoticePriority;
+  status?: NoticeStatus;
+  isUrgent?: boolean;
+  isImportant?: boolean;
+  isPinned?: boolean;
+  isPublic?: boolean;
+  shortDescription?: string;
   attachmentUrl?: string;
   attachmentFileKey?: string;
   attachmentName?: string;
   isActive?: boolean;
   showOnHomepage?: boolean;
   showInTicker?: boolean;
+  academicSession?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type SmsTriggerType =
+  | 'DAILY_ABSENTEE'
+  | 'FEE_REMINDER'
+  | 'EXAM_ANNOUNCEMENT'
+  | 'ADMIT_CARD_PUBLISHED'
+  | 'RESULT_PUBLISHED'
+  | 'EMERGENCY_CIRCULAR'
+  | 'CUSTOM';
+
+export type SmsStatus = 'SENT' | 'FAILED' | 'DELIVERED' | 'QUEUED';
+
+export interface SmsLog {
+  id: string;
+  sentAt: string;
+  date: string;
+  triggerType: SmsTriggerType;
+  recipientPhone: string;
+  recipientName: string;
+  recipientRole: 'PARENT' | 'STUDENT' | 'STAFF';
+  studentId?: string;
+  studentName?: string;
+  admissionNumber?: string;
+  className?: string;
+  section?: string;
+  message: string;
+  characterCount: number;
+  smsUnits: number;
+  provider: string;
+  providerMessageId?: string;
+  status: SmsStatus;
+  errorReason?: string;
+  idempotencyKey: string;
+  sentBy: string;
+  sentByUserId?: string;
+}
+
+export interface SmsQuickTriggerRecipient {
+  phone: string;
+  recipientName: string;
+  studentId?: string;
+  studentName?: string;
+  admissionNumber?: string;
+  className?: string;
+  section?: string;
+  detail?: string;
+  amount?: number;
+  dueDate?: string;
+  examName?: string;
+}
+
+export interface SmsQuickTriggerPreview {
+  triggerType: SmsTriggerType;
+  title: string;
+  templateMessage: string;
+  sampleResolvedMessage: string;
+  recipientsCount: number;
+  validRecipientsCount: number;
+  invalidPhonesCount: number;
+  recipients: SmsQuickTriggerRecipient[];
+  alreadySentCount?: number;
+}
+
+export interface SmsStats {
+  todaySent: number;
+  todayFailed: number;
+  totalSent: number;
+  totalFailed: number;
+  activeProvider: string;
+  senderId: string;
 }
 
 export interface AuditLog {

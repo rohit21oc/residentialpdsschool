@@ -90,7 +90,10 @@ import {
   HomeworkModel,
   TimetableSlotModel,
   AuditLogModel,
+  NoticeModel,
+  SmsLogModel,
 } from './server/models/index.ts';
+import { smsService } from './server/services/smsService.ts';
 
 // Central in-memory state for school holidays (authoritative MongoDB persistence)
 let holidays: Holiday[] = [];
@@ -1877,10 +1880,10 @@ async function startServer() {
         parent = parentAccounts.get(cleanPhone);
       }
 
-      if (!parent && !parentUserDoc && linkedStudents.length === 0) {
+      if (linkedStudents.length === 0) {
         return res.status(401).json({
           success: false,
-          error: 'Account not found',
+          error: 'No registered student found under this parent mobile number. If your number changed, please log in with your updated mobile number.',
         });
       }
 
@@ -6133,6 +6136,16 @@ async function startServer() {
       await mongoService.insertStudent(newStudent);
     }
 
+    const initialParentPhone = newStudent.fatherMobile || newStudent.parentPhone || newStudent.mobile || '';
+    if (initialParentPhone) {
+      handleParentPhoneMigration(
+        newStudent.id,
+        '',
+        initialParentPhone,
+        newStudent.parentName || newStudent.fatherName
+      ).catch(() => {});
+    }
+
     // Automatically update hostel room bed allocation if student is a hosteller
     if (newStudent.hostelRequired && newStudent.hostelRoomId && newStudent.hostelBedNumber) {
       const roomIdx = hostelRooms.findIndex((r) => r.id === newStudent.hostelRoomId);
@@ -6339,6 +6352,7 @@ async function startServer() {
 
     const existing = students[index];
     const targetId = existing.id;
+    const oldPrimaryPhone = existing.fatherMobile || existing.parentPhone || existing.mobile || '';
     // Preserve immutable identifiers
     const immutableAdmissionNumber = existing.admissionNumber;
     const immutableRegistrationNumber = existing.registrationNumber;
@@ -6466,6 +6480,20 @@ async function startServer() {
     await persistentStorage.saveStudent(students[index]);
     if (mongoService.isConnected()) {
       await mongoService.updateStudent(targetId, students[index]);
+    }
+
+    const newPrimaryPhone = students[index].fatherMobile || students[index].parentPhone || students[index].mobile || '';
+    if (oldPrimaryPhone && newPrimaryPhone && normalizePhone(oldPrimaryPhone) !== normalizePhone(newPrimaryPhone)) {
+      try {
+        await handleParentPhoneMigration(
+          targetId,
+          oldPrimaryPhone,
+          newPrimaryPhone,
+          students[index].parentName || students[index].fatherName
+        );
+      } catch (migErr) {
+        console.warn('[StudentUpdate] Error migrating parent phone:', migErr);
+      }
     }
 
     try {
@@ -12536,71 +12564,976 @@ async function startServer() {
     res.json({ success: true, message: `Transport deallocated for ${student.name}`, student });
   });
 
-  // Notices
+  // =========================================================================
+  // COMMUNICATION CENTER: NOTICES, CIRCULARS & SMS SYSTEM (MONGODB ATLAS)
+  // =========================================================================
+
+  // Helper to evaluate dynamic status based on expiryDate
+  function evaluateNoticeStatus(notice: any): 'DRAFT' | 'PUBLISHED' | 'EXPIRED' {
+    if (notice.status === 'DRAFT') return 'DRAFT';
+    if (notice.expiryDate && typeof notice.expiryDate === 'string' && notice.expiryDate.trim()) {
+      const todayStr = new Date().toISOString().substring(0, 10);
+      if (notice.expiryDate.trim() < todayStr) {
+        return 'EXPIRED';
+      }
+    }
+    return notice.status || 'PUBLISHED';
+  }
+
+  // 1. GET Notices with RBAC & Audience Filtering
   app.get('/api/notices', async (req: Request, res: Response) => {
     try {
       const dbNotices = await persistentStorage.loadNotices();
-      if (Array.isArray(dbNotices) && dbNotices.length > 0) {
-        const dbMap = new Map(dbNotices.map((n) => [n.id, n]));
-        notices.forEach((n) => {
-          if (!dbMap.has(n.id)) {
-            dbNotices.unshift(n);
-          }
-        });
+      if (Array.isArray(dbNotices)) {
         notices = dbNotices;
       }
     } catch (e: any) {
       console.warn('[Notices] Error loading from MongoDB Atlas, using cache:', e?.message);
     }
-    const cleanNotices = persistentStorage.deduplicateById(notices);
-    res.json(cleanNotices);
-  });
 
-  app.post('/api/notices', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TEACHER', 'ADMIN']), async (req: Request, res: Response) => {
-    const newNotice = {
-      ...req.body,
-      id: req.body.id || `nt-${Date.now()}`,
-      publishedDate: req.body.publishedDate || new Date().toISOString().substring(0, 10),
-      publishedBy: req.body.publishedBy || 'Principal Secretariat',
-    };
-    notices = persistentStorage.deduplicateById([newNotice, ...notices.filter((n) => n.id !== newNotice.id)]);
-    await persistentStorage.saveNotices(notices);
-    logAudit('Principal Secretariat', 'PRINCIPAL', 'NOTICE_PUBLISHED', 'Notice', newNotice.id, `Published notice: ${newNotice.title}`);
-    broadcastRealtimeEvent('NOTICE', 'CREATE', newNotice, { description: `Published notice: ${newNotice.title}` });
-    res.status(201).json(newNotice);
-  });
+    const todayStr = new Date().toISOString().substring(0, 10);
+    // Evaluate dynamic expiration & update
+    notices.forEach((n) => {
+      n.status = evaluateNoticeStatus(n);
+    });
 
-  app.put('/api/notices/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TEACHER', 'ADMIN']), async (req: Request, res: Response) => {
-    const { id } = req.params;
-    const idx = notices.findIndex((n) => n.id === id);
-    if (idx !== -1) {
-      const oldAtt = notices[idx].attachmentFileKey || notices[idx].attachmentUrl;
-      const newAtt = req.body.attachmentFileKey || req.body.attachmentUrl;
-      if (oldAtt && newAtt && oldAtt !== newAtt) {
-        await persistentStorage.deleteFile(oldAtt.replace(/^\/+/, '')).catch(() => {});
-      }
-      notices[idx] = { ...notices[idx], ...req.body };
-      await persistentStorage.saveNotices(notices);
-      broadcastRealtimeEvent('NOTICE', 'UPDATE', notices[idx], { description: `Updated notice: ${notices[idx].title}` });
-      return res.json(notices[idx]);
+    const { user, session } = getAuthContext(req);
+    const { audience, status, category, noticeType, search, limit, page, targetClass } = req.query;
+
+    let filtered = [...notices];
+
+    // Role-based visibility enforcement
+    if (!user) {
+      // Public / Unauthenticated visitors
+      filtered = filtered.filter(
+        (n) =>
+          n.status === 'PUBLISHED' &&
+          (n.isPublic !== false || n.targetAudience === 'ALL' || (n.targetAudience as any) === 'PUBLIC')
+      );
+    } else if (user.role === 'STUDENT') {
+      // Student portal view: only published notices matching student
+      const userStuId = user.studentId || user.id;
+      const studentObj = students.find((s) => s.id === userStuId || s.admissionNumber === userStuId);
+      const studentClass = studentObj?.className || '';
+      const studentClassId = studentObj?.classId || '';
+
+      filtered = filtered.filter((n) => {
+        if (n.status !== 'PUBLISHED') return false;
+        const aud = String(n.targetAudience || 'ALL').toUpperCase();
+        if (aud === 'ALL' || aud === 'STUDENTS' || aud === 'PUBLIC') return true;
+        if (aud === 'CLASS') {
+          return (
+            (n.targetClass && n.targetClass.toLowerCase() === studentClass.toLowerCase()) ||
+            (n.targetClassId && n.targetClassId === studentClassId)
+          );
+        }
+        if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
+          return n.targetStudentIds.includes(userStuId);
+        }
+        return false;
+      });
+    } else if (user.role === 'PARENT') {
+      // Parent portal view: only published notices matching any linked children
+      const linkedStudentIds: string[] = session?.linkedStudentIds || [];
+      const parentPhone = user.phone || user.username || '';
+      const linkedStudentsList = students.filter(
+        (s) =>
+          linkedStudentIds.includes(s.id) ||
+          (parentPhone && (s.parentPhone === parentPhone || s.fatherMobile === parentPhone))
+      );
+      const linkedClasses = new Set(linkedStudentsList.map((s) => (s.className || '').toLowerCase()));
+      const linkedClassIds = new Set(linkedStudentsList.map((s) => s.classId || ''));
+      const studentIdSet = new Set(linkedStudentsList.map((s) => s.id));
+
+      filtered = filtered.filter((n) => {
+        if (n.status !== 'PUBLISHED') return false;
+        const aud = String(n.targetAudience || 'ALL').toUpperCase();
+        if (aud === 'ALL' || aud === 'PARENTS' || aud === 'PUBLIC') return true;
+        if (aud === 'CLASS') {
+          return (
+            (n.targetClass && linkedClasses.has(n.targetClass.toLowerCase())) ||
+            (n.targetClassId && linkedClassIds.has(n.targetClassId))
+          );
+        }
+        if (aud === 'INDIVIDUAL' && Array.isArray(n.targetStudentIds)) {
+          return n.targetStudentIds.some((sid) => studentIdSet.has(sid));
+        }
+        return false;
+      });
     }
-    res.status(404).json({ error: 'Notice not found' });
+
+    // Query Filters (applicable for all, especially staff/admins)
+    if (status && status !== 'ALL') {
+      filtered = filtered.filter((n) => n.status === status);
+    }
+    if (audience && audience !== 'ALL') {
+      filtered = filtered.filter(
+        (n) => String(n.targetAudience || '').toUpperCase() === String(audience).toUpperCase()
+      );
+    }
+    const cat = category || noticeType;
+    if (cat && cat !== 'ALL') {
+      filtered = filtered.filter(
+        (n) =>
+          String(n.noticeType || n.category || '').toUpperCase() === String(cat).toUpperCase()
+      );
+    }
+    if (targetClass && targetClass !== 'ALL') {
+      filtered = filtered.filter(
+        (n) =>
+          (n.targetClass && n.targetClass.toLowerCase() === String(targetClass).toLowerCase()) ||
+          (n.targetClassId && n.targetClassId === String(targetClass))
+      );
+    }
+    if (search) {
+      const q = String(search).toLowerCase();
+      filtered = filtered.filter(
+        (n) =>
+          (n.title || '').toLowerCase().includes(q) ||
+          (n.content || '').toLowerCase().includes(q) ||
+          (n.publishedBy || '').toLowerCase().includes(q)
+      );
+    }
+
+    // Sorting: Pinned first, then publishDate descending, then createdAt descending
+    filtered.sort((a, b) => {
+      if (a.isPinned && !b.isPinned) return -1;
+      if (!a.isPinned && b.isPinned) return 1;
+      const dateA = a.publishDate || a.publishedDate || a.date || a.createdAt || '';
+      const dateB = b.publishDate || b.publishedDate || b.date || b.createdAt || '';
+      return dateB.localeCompare(dateA);
+    });
+
+    const total = filtered.length;
+    if (page && limit) {
+      const p = Math.max(1, parseInt(String(page), 10) || 1);
+      const l = Math.max(1, parseInt(String(limit), 10) || 20);
+      const paginated = filtered.slice((p - 1) * l, p * l);
+      return res.json({
+        notices: paginated,
+        total,
+        page: p,
+        limit: l,
+        totalPages: Math.ceil(total / l),
+      });
+    }
+
+    res.json(filtered);
   });
 
-  app.delete('/api/notices/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TEACHER', 'ADMIN']), async (req: Request, res: Response) => {
-    const { id } = req.params;
-    const targetNotice = notices.find((n) => n.id === id);
-    if (targetNotice) {
-      const att = targetNotice.attachmentFileKey || targetNotice.attachmentUrl;
-      if (att) {
-        await persistentStorage.deleteFile(att.replace(/^\/+/, '')).catch(() => {});
+  // 2. POST Notice (Create / Publish)
+  app.post(
+    '/api/notices',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TEACHER', 'ADMIN']),
+    async (req: Request, res: Response) => {
+      try {
+        const { user: currentUser } = getAuthContext(req);
+        const {
+          title,
+          content,
+          noticeType = 'GENERAL',
+          category = 'GENERAL',
+          targetAudience = 'ALL',
+          targetClass = '',
+          targetClassId = '',
+          targetSection = '',
+          targetStudentIds = [],
+          publishDate,
+          expiryDate = '',
+          priority = 'NORMAL',
+          status = 'PUBLISHED',
+          isUrgent = false,
+          isImportant = false,
+          isPinned = false,
+          isPublic = true,
+          showOnHomepage = true,
+          showInTicker = false,
+          attachmentUrl = '',
+          attachmentFileKey = '',
+          attachmentName = '',
+          sendSmsBroadcast = false,
+        } = req.body;
+
+        if (!title || !String(title).trim()) {
+          return res.status(400).json({ success: false, error: 'Notice title is required.' });
+        }
+        if (!content || !String(content).trim()) {
+          return res.status(400).json({ success: false, error: 'Notice content is required.' });
+        }
+
+        const effectivePublishDate =
+          publishDate || req.body.publishedDate || new Date().toISOString().substring(0, 10);
+        const cleanTitle = String(title).trim();
+
+        // Prevent rapid duplicate creations with identical title on the same day
+        const duplicateCheck = notices.find(
+          (n) =>
+            n.title.toLowerCase() === cleanTitle.toLowerCase() &&
+            (n.publishDate === effectivePublishDate || n.publishedDate === effectivePublishDate)
+        );
+        if (duplicateCheck && req.body.force !== true) {
+          return res.status(200).json(duplicateCheck);
+        }
+
+        const noticeId = req.body.id || `nt-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+        const effectiveStatus = evaluateNoticeStatus({ status, expiryDate });
+
+        const newNotice: Notice = {
+          id: noticeId,
+          title: cleanTitle,
+          content: String(content).trim(),
+          noticeType: (noticeType as any) || (category as any) || 'GENERAL',
+          category: (category as any) || (noticeType as any) || 'GENERAL',
+          targetAudience: (targetAudience as any) || 'ALL',
+          targetClass: String(targetClass || ''),
+          targetClassId: String(targetClassId || ''),
+          targetSection: String(targetSection || ''),
+          targetStudentIds: Array.isArray(targetStudentIds) ? targetStudentIds : [],
+          publishDate: effectivePublishDate,
+          publishedDate: effectivePublishDate,
+          date: effectivePublishDate,
+          expiryDate: String(expiryDate || ''),
+          priority: (priority as any) || (isUrgent ? 'URGENT' : 'NORMAL'),
+          status: effectiveStatus,
+          isUrgent: isUrgent || priority === 'URGENT',
+          isImportant: isImportant || priority === 'IMPORTANT',
+          isPinned: Boolean(isPinned),
+          isPublic: isPublic !== false,
+          showOnHomepage: showOnHomepage !== false,
+          showInTicker: Boolean(showInTicker),
+          attachmentUrl: String(attachmentUrl || ''),
+          attachmentFileKey: String(attachmentFileKey || ''),
+          attachmentName: String(attachmentName || ''),
+          publishedBy: currentUser?.name || 'Principal Secretariat',
+          author: currentUser?.name || 'Administration',
+          authorId: currentUser?.id || '',
+          authorRole: currentUser?.role || 'SUPER_ADMIN',
+          academicSession: req.body.academicSession || schoolSettings.currentAcademicSession,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+
+        notices.unshift(newNotice);
+        await persistentStorage.saveNotices(notices);
+        if (mongoService.isConnected()) {
+          try {
+            await NoticeModel.findOneAndUpdate({ id: newNotice.id }, { $set: newNotice }, { upsert: true });
+          } catch (e) {
+            console.warn('[Notices] NoticeModel upsert warning:', e);
+          }
+        }
+
+        logAudit(
+          currentUser?.name || 'Principal Secretariat',
+          currentUser?.role || 'PRINCIPAL',
+          'NOTICE_PUBLISHED',
+          'Notice',
+          newNotice.id,
+          `Published notice: ${newNotice.title} (Audience: ${newNotice.targetAudience})`
+        );
+
+        broadcastRealtimeEvent('NOTICE', 'CREATE', newNotice, {
+          description: `Published circular: ${newNotice.title}`,
+        });
+
+        // Optional Automatic SMS Broadcast to applicable audience
+        let smsDispatchSummary: any = null;
+        if (sendSmsBroadcast && effectiveStatus === 'PUBLISHED') {
+          try {
+            let recipients: { phone: string; name: string; studentId?: string; studentName?: string }[] = [];
+            const aud = String(newNotice.targetAudience).toUpperCase();
+
+            let targetStudents = students.filter((s) => s.status === 'ACTIVE');
+            if (aud === 'CLASS' && (newNotice.targetClass || newNotice.targetClassId)) {
+              targetStudents = targetStudents.filter(
+                (s) =>
+                  (newNotice.targetClass && s.className?.toLowerCase() === newNotice.targetClass.toLowerCase()) ||
+                  (newNotice.targetClassId && s.classId === newNotice.targetClassId)
+              );
+            }
+            if (aud === 'INDIVIDUAL' && newNotice.targetStudentIds?.length) {
+              targetStudents = targetStudents.filter((s) => newNotice.targetStudentIds?.includes(s.id));
+            }
+
+            const seenPhones = new Set<string>();
+            targetStudents.forEach((st) => {
+              const phone = st.fatherMobile || st.parentPhone || st.mobile || '';
+              const cleanP = smsService.normalizePhone(phone);
+              if (cleanP && smsService.isValidIndianMobile(cleanP) && !seenPhones.has(cleanP)) {
+                seenPhones.add(cleanP);
+                recipients.push({
+                  phone: cleanP,
+                  name: st.parentName || st.fatherName || 'Parent',
+                  studentId: st.id,
+                  studentName: st.name,
+                });
+              }
+            });
+
+            if (recipients.length > 0) {
+              const smsMessage = `RESIDENTIAL PDS PUBLIC SCHOOL: Circular - ${newNotice.title}. Please check student/parent portal for full notice.`;
+              const batchPayload = recipients.map((r) => ({
+                recipientPhone: r.phone,
+                recipientName: r.name,
+                studentId: r.studentId,
+                studentName: r.studentName,
+                message: smsMessage,
+                triggerType: 'EMERGENCY_CIRCULAR' as const,
+                idempotencyKey: `notice-${newNotice.id}-${r.phone}`,
+                sentBy: currentUser?.name || 'Principal Secretariat',
+              }));
+
+              smsDispatchSummary = await smsService.sendBatchSms(batchPayload);
+            }
+          } catch (smsErr) {
+            console.error('[NoticeCreate] SMS Broadcast error:', smsErr);
+          }
+        }
+
+        res.status(201).json({
+          ...newNotice,
+          smsDispatch: smsDispatchSummary,
+        });
+      } catch (err: any) {
+        console.error('[NoticeCreate] Error creating notice:', err);
+        res.status(500).json({ success: false, error: err?.message || 'Failed to create circular.' });
       }
     }
-    notices = notices.filter((n) => n.id !== id);
-    await persistentStorage.saveNotices(notices);
-    broadcastRealtimeEvent('NOTICE', 'DELETE', { id }, { description: `Deleted notice: ${targetNotice?.title || id}` });
-    res.json({ success: true, message: `Notice ${id} deleted` });
-  });
+  );
+
+  // 3. PUT Notice (Update / Edit / Toggle Publish / Expire)
+  app.put(
+    '/api/notices/:id',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TEACHER', 'ADMIN']),
+    async (req: Request, res: Response) => {
+      try {
+        const { id } = req.params;
+        const idx = notices.findIndex((n) => n.id === id);
+        if (idx === -1) {
+          return res.status(404).json({ success: false, error: 'Notice not found.' });
+        }
+
+        const oldAtt = notices[idx].attachmentFileKey || notices[idx].attachmentUrl;
+        const newAtt = req.body.attachmentFileKey || req.body.attachmentUrl;
+        if (oldAtt && newAtt && oldAtt !== newAtt) {
+          await persistentStorage.deleteFile(oldAtt.replace(/^\/+/, '')).catch(() => {});
+        }
+
+        const updatedFields = {
+          ...req.body,
+          updatedAt: new Date().toISOString(),
+        };
+
+        if (updatedFields.expiryDate !== undefined || updatedFields.status !== undefined) {
+          updatedFields.status = evaluateNoticeStatus({
+            ...notices[idx],
+            ...updatedFields,
+          });
+        }
+
+        notices[idx] = {
+          ...notices[idx],
+          ...updatedFields,
+        };
+
+        await persistentStorage.saveNotices(notices);
+        if (mongoService.isConnected()) {
+          try {
+            await NoticeModel.findOneAndUpdate({ id }, { $set: notices[idx] }, { upsert: true });
+          } catch (e) {
+            console.warn('[Notices] NoticeModel update warning:', e);
+          }
+        }
+
+        broadcastRealtimeEvent('NOTICE', 'UPDATE', notices[idx], {
+          description: `Updated notice: ${notices[idx].title}`,
+        });
+
+        res.json(notices[idx]);
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err?.message || 'Failed to update notice.' });
+      }
+    }
+  );
+
+  // 4. DELETE Notice
+  app.delete(
+    '/api/notices/:id',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TEACHER', 'ADMIN']),
+    async (req: Request, res: Response) => {
+      try {
+        const { id } = req.params;
+        const targetNotice = notices.find((n) => n.id === id);
+        if (!targetNotice) {
+          return res.status(404).json({ success: false, error: 'Notice not found.' });
+        }
+
+        const att = targetNotice.attachmentFileKey || targetNotice.attachmentUrl;
+        if (att) {
+          await persistentStorage.deleteFile(att.replace(/^\/+/, '')).catch(() => {});
+        }
+
+        notices = notices.filter((n) => n.id !== id);
+        await persistentStorage.deleteNotice(id);
+        await persistentStorage.saveNotices(notices);
+
+        broadcastRealtimeEvent('NOTICE', 'DELETE', { id }, {
+          description: `Deleted circular: ${targetNotice.title || id}`,
+        });
+
+        res.json({ success: true, message: `Circular ${id} deleted successfully.` });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err?.message || 'Failed to delete notice.' });
+      }
+    }
+  );
+
+  // 5. POST Cleanup Duplicate Test Notices
+  app.post(
+    '/api/notices/cleanup-duplicates',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']),
+    async (req: Request, res: Response) => {
+      try {
+        const removedDb = await persistentStorage.deduplicateNoticesInDb();
+        const fresh = await persistentStorage.loadNotices();
+        if (Array.isArray(fresh)) {
+          notices = fresh;
+        }
+        res.json({
+          success: true,
+          message: `Deduplicated notices successfully. Removed ${removedDb} duplicate/test entries.`,
+          remainingCount: notices.length,
+        });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err?.message || 'Failed to clean duplicates.' });
+      }
+    }
+  );
+
+  // 6. GET SMS Statistics & Gateway Health
+  app.get(
+    '/api/sms/stats',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'TEACHER', 'ACCOUNTANT']),
+    async (req: Request, res: Response) => {
+      try {
+        const stats = await smsService.getStats();
+        res.json({
+          success: true,
+          ...stats,
+          gatewayStatus: 'OPERATIONAL',
+          senderId: schoolSettings.schoolCode || 'PDSSHR',
+          schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+        });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err?.message || 'Failed to get SMS stats.' });
+      }
+    }
+  );
+
+  // 7. GET SMS History with Filtering & Pagination
+  app.get(
+    '/api/sms/history',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'TEACHER', 'ACCOUNTANT']),
+    async (req: Request, res: Response) => {
+      try {
+        const { triggerType, status, search, date, page = 1, limit = 20 } = req.query;
+        const p = Math.max(1, parseInt(String(page), 10) || 1);
+        const l = Math.max(1, Math.min(100, parseInt(String(limit), 10) || 20));
+
+        const filter: any = {};
+        if (triggerType && triggerType !== 'ALL') {
+          filter.triggerType = triggerType;
+        }
+        if (status && status !== 'ALL') {
+          filter.status = status;
+        }
+        if (date) {
+          filter.date = String(date);
+        }
+        if (search) {
+          const q = String(search).trim();
+          filter.$or = [
+            { recipientPhone: new RegExp(q, 'i') },
+            { recipientName: new RegExp(q, 'i') },
+            { studentName: new RegExp(q, 'i') },
+            { admissionNumber: new RegExp(q, 'i') },
+            { message: new RegExp(q, 'i') },
+          ];
+        }
+
+        const [total, logs] = await Promise.all([
+          SmsLogModel.countDocuments(filter),
+          SmsLogModel.find(filter)
+            .sort({ sentAt: -1 })
+            .skip((p - 1) * l)
+            .limit(l)
+            .lean(),
+        ]);
+
+        res.json({
+          success: true,
+          logs,
+          total,
+          page: p,
+          limit: l,
+          totalPages: Math.ceil(total / l),
+        });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err?.message || 'Failed to retrieve SMS history.' });
+      }
+    }
+  );
+
+  // 8. GET Quick Triggers Live Preview (Calculates recipients, templates & counts without sending)
+  app.get(
+    '/api/sms/quick-triggers/preview',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'TEACHER', 'ACCOUNTANT']),
+    async (req: Request, res: Response) => {
+      try {
+        const { triggerType = 'DAILY_ABSENTEE', classId, section, examId } = req.query;
+        const type = String(triggerType).toUpperCase();
+        const todayStr = new Date().toISOString().substring(0, 10);
+        const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
+
+        let title = '';
+        let templateMessage = '';
+        let sampleResolvedMessage = '';
+        let recipients: any[] = [];
+
+        if (type === 'DAILY_ABSENTEE') {
+          title = 'Daily Student Absentees SMS Broadcast';
+          templateMessage = `${schoolName}: Dear Parent, your ward {student_name} (Class {class_name}-{section}, Roll {roll_no}) is marked ABSENT today ${todayStr}. Kindly contact school office if this is in error.`;
+
+          // Pull today's absent attendance records
+          const todayAttendance = attendance.filter((a) => (a.date === todayStr || a.date?.startsWith(todayStr)) && a.status === 'ABSENT');
+          const absentStudentIds = new Set(todayAttendance.map((a) => a.studentId));
+
+          // Also check class-level attendance if any
+          const absentStudents = students.filter((s) => absentStudentIds.has(s.id) && s.status === 'ACTIVE');
+
+          recipients = absentStudents.map((s) => {
+            const rawPhone = s.fatherMobile || s.parentPhone || s.mobile || '';
+            const cleanPhone = smsService.normalizePhone(rawPhone);
+            return {
+              phone: cleanPhone,
+              recipientName: s.parentName || s.fatherName || 'Parent',
+              studentId: s.id,
+              studentName: s.name,
+              admissionNumber: s.admissionNumber,
+              className: s.className,
+              section: s.section,
+              detail: `Absent on ${todayStr}`,
+            };
+          });
+
+          sampleResolvedMessage = absentStudents.length > 0
+            ? `${schoolName}: Dear Parent, your ward ${absentStudents[0].name} (Class ${absentStudents[0].className}-${absentStudents[0].section}, Roll ${absentStudents[0].rollNumber}) is marked ABSENT today ${todayStr}. Kindly contact school office if this is in error.`
+            : `${schoolName}: Dear Parent, your ward Rahul Kumar (Class 10-A, Roll 12) is marked ABSENT today ${todayStr}. Kindly contact school office if this is in error.`;
+        } else if (type === 'FEE_REMINDER') {
+          title = 'Overdue Fee Payment Reminders';
+          templateMessage = `${schoolName}: Dear Parent, fee reminder for {student_name} (Adm: {admission_no}). Pending balance of Rs.{amount} for {detail}. Kindly clear dues promptly.`;
+
+          // Pull pending or overdue fee ledgers
+          const pendingLedgers = feeLedgers.filter((l) => (l.status === 'OVERDUE' || l.status === 'PENDING') && (l.pendingAmount || 0) > 0);
+          const studentMap = new Map(students.map((s) => [s.id, s]));
+
+          recipients = pendingLedgers.map((l) => {
+            const s = studentMap.get(l.studentId);
+            const rawPhone = s?.fatherMobile || s?.parentPhone || s?.mobile || '';
+            const cleanPhone = smsService.normalizePhone(rawPhone);
+            return {
+              phone: cleanPhone,
+              recipientName: s?.parentName || s?.fatherName || l.studentName || 'Parent',
+              studentId: l.studentId,
+              studentName: l.studentName,
+              admissionNumber: l.admissionNumber,
+              className: l.className,
+              section: l.section,
+              amount: l.pendingAmount,
+              detail: l.feeMonth || l.feeType || 'Academic Term',
+              dueDate: l.dueDate,
+            };
+          });
+
+          sampleResolvedMessage = recipients.length > 0
+            ? `${schoolName}: Dear Parent, fee reminder for ${recipients[0].studentName} (Adm: ${recipients[0].admissionNumber}). Pending balance of Rs.${recipients[0].amount} for ${recipients[0].detail}. Kindly clear dues promptly.`
+            : `${schoolName}: Dear Parent, fee reminder for Aditya Roy (Adm: 2026001). Pending balance of Rs.3300 for October 2026. Kindly clear dues promptly.`;
+        } else if (type === 'EXAM_ANNOUNCEMENT') {
+          title = 'Examination Schedule Announcement';
+          const targetExam = examId ? exams.find((e) => e.id === examId) : exams[0];
+          const examName = targetExam?.name || targetExam?.title || 'Term Examination 2026';
+          templateMessage = `${schoolName}: Official announcement - ${examName} commences on ${targetExam?.startDate || 'the scheduled date'}. Timetable published on portal. Best wishes!`;
+
+          let targetStudents = students.filter((s) => s.status === 'ACTIVE');
+          if (classId && classId !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+          }
+
+          recipients = targetStudents.map((s) => ({
+            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
+            recipientName: s.parentName || s.fatherName || 'Parent',
+            studentId: s.id,
+            studentName: s.name,
+            admissionNumber: s.admissionNumber,
+            className: s.className,
+            section: s.section,
+            examName,
+          }));
+
+          sampleResolvedMessage = `${schoolName}: Official announcement - ${examName} commences on ${targetExam?.startDate || 'scheduled date'}. Timetable published on portal. Best wishes!`;
+        } else if (type === 'ADMIT_CARD_PUBLISHED') {
+          title = 'Admit Cards Published Notification';
+          const targetExam = examId ? exams.find((e) => e.id === examId) : exams[0];
+          const examName = targetExam?.name || targetExam?.title || 'Mid-Term Evaluation 2026';
+          templateMessage = `${schoolName}: Dear Parent, Admit Card for {student_name} (${examName}) is now generated and ready for download in your Student & Parent Portal.`;
+
+          let targetStudents = students.filter((s) => s.status === 'ACTIVE');
+          if (classId && classId !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+          }
+
+          recipients = targetStudents.map((s) => ({
+            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
+            recipientName: s.parentName || s.fatherName || 'Parent',
+            studentId: s.id,
+            studentName: s.name,
+            admissionNumber: s.admissionNumber,
+            className: s.className,
+            section: s.section,
+            examName,
+          }));
+
+          sampleResolvedMessage = `${schoolName}: Dear Parent, Admit Card for ${recipients[0]?.studentName || 'Student'} (${examName}) is now generated and ready for download in your Student & Parent Portal.`;
+        } else if (type === 'RESULT_PUBLISHED') {
+          title = 'Exam Results & Marksheets Declared';
+          const targetExam = examId ? exams.find((e) => e.id === examId) : exams[0];
+          const examName = targetExam?.name || targetExam?.title || 'Mid-Term Evaluation 2026';
+          templateMessage = `${schoolName}: Dear Parent, official results for ${examName} have been declared. Report cards are now accessible online in your Parent Portal.`;
+
+          let targetStudents = students.filter((s) => s.status === 'ACTIVE');
+          if (classId && classId !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+          }
+
+          recipients = targetStudents.map((s) => ({
+            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
+            recipientName: s.parentName || s.fatherName || 'Parent',
+            studentId: s.id,
+            studentName: s.name,
+            admissionNumber: s.admissionNumber,
+            className: s.className,
+            section: s.section,
+            examName,
+          }));
+
+          sampleResolvedMessage = `${schoolName}: Dear Parent, official results for ${examName} have been declared. Report cards are now accessible online in your Parent Portal.`;
+        } else {
+          // EMERGENCY_CIRCULAR
+          title = 'Emergency Notice / Holiday Circular SMS';
+          templateMessage = `${schoolName}: Urgent announcement - School remains closed on {detail} due to weather/administrative advisory. Classes resume normally.`;
+          sampleResolvedMessage = `${schoolName}: Urgent announcement - School remains closed on scheduled holiday due to weather/administrative advisory. Classes resume normally.`;
+
+          let targetStudents = students.filter((s) => s.status === 'ACTIVE');
+          recipients = targetStudents.map((s) => ({
+            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
+            recipientName: s.parentName || s.fatherName || 'Parent',
+            studentId: s.id,
+            studentName: s.name,
+            admissionNumber: s.admissionNumber,
+            className: s.className,
+            section: s.section,
+          }));
+        }
+
+        const validRecipients = recipients.filter((r) => smsService.isValidIndianMobile(r.phone));
+        const invalidPhonesCount = recipients.length - validRecipients.length;
+
+        // Check already sent today for this trigger type
+        const todayPrefix = type.toLowerCase();
+        const alreadySentCount = await SmsLogModel.countDocuments({
+          triggerType: type,
+          date: todayStr,
+          status: { $in: ['SENT', 'DELIVERED'] },
+        });
+
+        res.json({
+          triggerType: type,
+          title,
+          templateMessage,
+          sampleResolvedMessage,
+          recipientsCount: recipients.length,
+          validRecipientsCount: validRecipients.length,
+          invalidPhonesCount,
+          alreadySentCount,
+          recipients: validRecipients.slice(0, 100), // Preview top 100
+        });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err?.message || 'Failed to preview trigger.' });
+      }
+    }
+  );
+
+  // 9. POST Quick Triggers Dispatch (With Server-Side Idempotency Keys)
+  app.post(
+    '/api/sms/quick-triggers/dispatch',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'TEACHER']),
+    async (req: Request, res: Response) => {
+      try {
+        const { user: currentUser } = getAuthContext(req);
+        const { triggerType, classId, section, examId, customMessage } = req.body;
+        const type = String(triggerType).toUpperCase();
+        const todayStr = new Date().toISOString().substring(0, 10);
+        const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
+
+        let recipients: any[] = [];
+        let messageBuilder: (r: any) => string = () => '';
+
+        if (type === 'DAILY_ABSENTEE') {
+          const todayAttendance = attendance.filter((a) => (a.date === todayStr || a.date?.startsWith(todayStr)) && a.status === 'ABSENT');
+          const absentStudentIds = new Set(todayAttendance.map((a) => a.studentId));
+          const absentStudents = students.filter((s) => absentStudentIds.has(s.id) && s.status === 'ACTIVE');
+
+          recipients = absentStudents.map((s) => ({
+            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
+            recipientName: s.parentName || s.fatherName || 'Parent',
+            studentId: s.id,
+            studentName: s.name,
+            admissionNumber: s.admissionNumber,
+            className: s.className,
+            section: s.section,
+            rollNumber: s.rollNumber,
+            idempotencyKey: `absentee-${s.id}-${todayStr}`,
+          }));
+
+          messageBuilder = (r) =>
+            customMessage && customMessage.trim()
+              ? customMessage.replace('{student_name}', r.studentName).replace('{class_name}', r.className)
+              : `${schoolName}: Dear Parent, your ward ${r.studentName} (Class ${r.className}-${r.section}, Roll ${r.rollNumber || '—'}) is marked ABSENT today ${todayStr}. Contact school office for any query.`;
+        } else if (type === 'FEE_REMINDER') {
+          const pendingLedgers = feeLedgers.filter((l) => (l.status === 'OVERDUE' || l.status === 'PENDING') && (l.pendingAmount || 0) > 0);
+          const studentMap = new Map(students.map((s) => [s.id, s]));
+
+          recipients = pendingLedgers.map((l) => {
+            const s = studentMap.get(l.studentId);
+            return {
+              phone: smsService.normalizePhone(s?.fatherMobile || s?.parentPhone || s?.mobile || ''),
+              recipientName: s?.parentName || s?.fatherName || l.studentName || 'Parent',
+              studentId: l.studentId,
+              studentName: l.studentName,
+              admissionNumber: l.admissionNumber,
+              className: l.className,
+              section: l.section,
+              amount: l.pendingAmount,
+              feeMonth: l.feeMonth || 'current period',
+              idempotencyKey: `fee-reminder-${l.studentId}-${l.id || l.feeMonth}-${todayStr}`,
+            };
+          });
+
+          messageBuilder = (r) =>
+            customMessage && customMessage.trim()
+              ? customMessage.replace('{student_name}', r.studentName).replace('{amount}', String(r.amount))
+              : `${schoolName}: Dear Parent, fee reminder for ${r.studentName} (Adm: ${r.admissionNumber}). Pending balance of Rs.${r.amount} for ${r.feeMonth}. Kindly clear dues promptly.`;
+        } else if (type === 'EXAM_ANNOUNCEMENT') {
+          const targetExam = examId ? exams.find((e) => e.id === examId) : exams[0];
+          const examName = targetExam?.name || targetExam?.title || 'Exam 2026';
+          let targetStudents = students.filter((s) => s.status === 'ACTIVE');
+          if (classId && classId !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+          }
+
+          recipients = targetStudents.map((s) => ({
+            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
+            recipientName: s.parentName || s.fatherName || 'Parent',
+            studentId: s.id,
+            studentName: s.name,
+            admissionNumber: s.admissionNumber,
+            className: s.className,
+            section: s.section,
+            examName,
+            idempotencyKey: `exam-${targetExam?.id || 'gen'}-${s.id}`,
+          }));
+
+          messageBuilder = (r) =>
+            customMessage && customMessage.trim()
+              ? customMessage
+              : `${schoolName}: Official announcement - ${examName} commences on ${targetExam?.startDate || 'scheduled date'}. Timetable is available on portal. Best wishes!`;
+        } else if (type === 'ADMIT_CARD_PUBLISHED') {
+          const targetExam = examId ? exams.find((e) => e.id === examId) : exams[0];
+          const examName = targetExam?.name || targetExam?.title || 'Evaluation 2026';
+          let targetStudents = students.filter((s) => s.status === 'ACTIVE');
+          if (classId && classId !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+          }
+
+          recipients = targetStudents.map((s) => ({
+            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
+            recipientName: s.parentName || s.fatherName || 'Parent',
+            studentId: s.id,
+            studentName: s.name,
+            admissionNumber: s.admissionNumber,
+            className: s.className,
+            section: s.section,
+            examName,
+            idempotencyKey: `admit-card-${targetExam?.id || 'gen'}-${s.id}`,
+          }));
+
+          messageBuilder = (r) =>
+            customMessage && customMessage.trim()
+              ? customMessage
+              : `${schoolName}: Dear Parent, Admit Card for ${r.studentName} (${examName}) is now generated and ready for download in your Student & Parent Portal.`;
+        } else if (type === 'RESULT_PUBLISHED') {
+          const targetExam = examId ? exams.find((e) => e.id === examId) : exams[0];
+          const examName = targetExam?.name || targetExam?.title || 'Evaluation 2026';
+          let targetStudents = students.filter((s) => s.status === 'ACTIVE');
+          if (classId && classId !== 'ALL') {
+            targetStudents = targetStudents.filter((s) => s.classId === classId || s.className === classId);
+          }
+
+          recipients = targetStudents.map((s) => ({
+            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
+            recipientName: s.parentName || s.fatherName || 'Parent',
+            studentId: s.id,
+            studentName: s.name,
+            admissionNumber: s.admissionNumber,
+            className: s.className,
+            section: s.section,
+            examName,
+            idempotencyKey: `result-${targetExam?.id || 'gen'}-${s.id}`,
+          }));
+
+          messageBuilder = (r) =>
+            customMessage && customMessage.trim()
+              ? customMessage
+              : `${schoolName}: Dear Parent, official results for ${examName} have been declared. Report cards are now accessible online in your Parent Portal.`;
+        } else {
+          // EMERGENCY_CIRCULAR
+          let targetStudents = students.filter((s) => s.status === 'ACTIVE');
+          recipients = targetStudents.map((s) => ({
+            phone: smsService.normalizePhone(s.fatherMobile || s.parentPhone || s.mobile || ''),
+            recipientName: s.parentName || s.fatherName || 'Parent',
+            studentId: s.id,
+            studentName: s.name,
+            admissionNumber: s.admissionNumber,
+            className: s.className,
+            section: s.section,
+            idempotencyKey: `emergency-circular-${todayStr}-${s.id}`,
+          }));
+
+          messageBuilder = () =>
+            customMessage && customMessage.trim()
+              ? customMessage
+              : `${schoolName}: Urgent announcement - School remains closed on ${todayStr} due to administrative/weather advisory. Classes resume normally tomorrow.`;
+        }
+
+        const validOptions = recipients
+          .filter((r) => smsService.isValidIndianMobile(r.phone))
+          .map((r) => ({
+            recipientPhone: r.phone,
+            recipientName: r.recipientName,
+            studentId: r.studentId,
+            studentName: r.studentName,
+            admissionNumber: r.admissionNumber,
+            className: r.className,
+            section: r.section,
+            message: messageBuilder(r),
+            triggerType: type as any,
+            idempotencyKey: r.idempotencyKey,
+            sentBy: currentUser?.name || 'Administration',
+            sentByUserId: currentUser?.id,
+          }));
+
+        const batchResult = await smsService.sendBatchSms(validOptions);
+
+        logAudit(
+          currentUser?.name || 'Administrator',
+          currentUser?.role || 'SUPER_ADMIN',
+          'SMS_QUICK_TRIGGER',
+          'SmsGateway',
+          type,
+          `Triggered ${type} SMS broadcast: ${batchResult.sent} sent, ${batchResult.duplicatesSkipped} duplicates skipped, ${batchResult.failed} failed.`
+        );
+
+        broadcastRealtimeEvent('SMS', 'DISPATCH', {
+          triggerType: type,
+          count: batchResult.sent,
+        });
+
+        res.json({
+          success: true,
+          ...batchResult,
+        });
+      } catch (err: any) {
+        console.error('[SmsQuickTriggerDispatch] Error:', err);
+        res.status(500).json({ success: false, error: err?.message || 'Failed to dispatch trigger SMS.' });
+      }
+    }
+  );
+
+  // 10. POST Custom SMS Dispatch
+  app.post(
+    '/api/sms/send',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'TEACHER']),
+    async (req: Request, res: Response) => {
+      try {
+        const { user: currentUser } = getAuthContext(req);
+        const { recipients, message, triggerType = 'CUSTOM' } = req.body;
+
+        if (!Array.isArray(recipients) || recipients.length === 0) {
+          return res.status(400).json({ success: false, error: 'At least one recipient is required.' });
+        }
+        if (!message || !String(message).trim()) {
+          return res.status(400).json({ success: false, error: 'SMS message text cannot be empty.' });
+        }
+
+        const cleanMsg = String(message).trim();
+        const dateStr = new Date().toISOString().substring(0, 10);
+
+        const optionsList = recipients.map((r: any) => {
+          const cleanPhone = smsService.normalizePhone(r.phone);
+          const baseKey = r.idempotencyKey || `custom-${cleanPhone}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+          return {
+            recipientPhone: cleanPhone,
+            recipientName: r.recipientName || r.name || 'Parent',
+            recipientRole: r.recipientRole || 'PARENT',
+            studentId: r.studentId,
+            studentName: r.studentName,
+            admissionNumber: r.admissionNumber,
+            className: r.className,
+            section: r.section,
+            message: cleanMsg,
+            triggerType: triggerType as any,
+            idempotencyKey: baseKey,
+            sentBy: currentUser?.name || 'Administration',
+            sentByUserId: currentUser?.id,
+          };
+        });
+
+        const batchResult = await smsService.sendBatchSms(optionsList);
+
+        logAudit(
+          currentUser?.name || 'Administrator',
+          currentUser?.role || 'SUPER_ADMIN',
+          'SMS_CUSTOM_SENT',
+          'SmsGateway',
+          triggerType,
+          `Dispatched custom SMS to ${batchResult.sent} recipients (${batchResult.failed} failed).`
+        );
+
+        broadcastRealtimeEvent('SMS', 'DISPATCH', {
+          count: batchResult.sent,
+          triggerType,
+        });
+
+        res.json({
+          success: true,
+          ...batchResult,
+        });
+      } catch (err: any) {
+        console.error('[SmsSend] Error sending SMS:', err);
+        res.status(500).json({ success: false, error: err?.message || 'Failed to send SMS.' });
+      }
+    }
+  );
 
   // Audit Logs
   app.get('/api/audit-logs', (req: Request, res: Response) => {

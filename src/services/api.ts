@@ -99,6 +99,9 @@ import {
   PublicWebsiteContent,
   PublicMediaItem,
   Holiday,
+  SmsLog,
+  SmsTriggerType,
+  SmsStatus,
 } from '../types';
 import { getApiUrl, getAuthHeaders, getAuthToken, getFileContentUrl, getStoredUser } from './apiConfig';
 
@@ -908,12 +911,15 @@ class SchoolApiService {
 
   public async syncNotices(): Promise<Notice[]> {
     try {
-      const res = await fetch(getApiUrl('/api/notices'));
+      const res = await fetch(getApiUrl('/api/notices'), {
+        headers: getAuthHeaders(),
+      });
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data)) {
+        const list = Array.isArray(data) ? data : (data && Array.isArray(data.notices) ? data.notices : []);
+        if (Array.isArray(list)) {
           const seen = new Set<string>();
-          this.cache.notices = data.filter((n) => {
+          this.cache.notices = list.filter((n) => {
             const id = n?.id || (n as any)?._id;
             if (!id || seen.has(id)) return false;
             seen.add(id);
@@ -8030,23 +8036,43 @@ class SchoolApiService {
     return this.deleteLeadershipProfile(id);
   }
 
-  async createNotice(notice: Partial<Notice>): Promise<Notice> {
+  async createNotice(notice: Partial<Notice> & { sendSmsBroadcast?: boolean }): Promise<Notice> {
+    const effectiveStatus = notice.status || 'PUBLISHED';
+    const effectivePublishDate = notice.publishDate || notice.publishedDate || new Date().toISOString().substring(0, 10);
     const created: Notice = {
-      id: notice.id || `nt-${Date.now()}`,
+      id: notice.id || `nt-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
       title: notice.title || '',
       content: notice.content || (notice as any).description || '',
-      category: (notice.category as any) || 'GENERAL',
+      noticeType: notice.noticeType || (notice.category as any) || 'GENERAL',
+      category: notice.category || notice.noticeType || 'GENERAL',
       targetAudience: notice.targetAudience || 'ALL',
-      publishedDate: notice.publishedDate || new Date().toISOString().substring(0, 10),
+      targetClass: notice.targetClass || '',
+      targetClassId: notice.targetClassId || '',
+      targetSection: notice.targetSection || '',
+      targetStudentIds: Array.isArray(notice.targetStudentIds) ? notice.targetStudentIds : [],
+      publishDate: effectivePublishDate,
+      publishedDate: effectivePublishDate,
+      date: effectivePublishDate,
       publishedBy: notice.publishedBy || this.cache.currentUser?.name || 'Administration',
-      expiryDate: notice.expiryDate,
-      priority: notice.priority || 'NORMAL',
+      author: notice.author || this.cache.currentUser?.name || 'Administration',
+      authorId: notice.authorId || this.cache.currentUser?.id || '',
+      authorRole: notice.authorRole || this.cache.currentUser?.role || 'SUPER_ADMIN',
+      expiryDate: notice.expiryDate || '',
+      priority: notice.priority || (notice.isUrgent ? 'URGENT' : 'NORMAL'),
+      status: effectiveStatus,
       isUrgent: notice.isUrgent || notice.priority === 'URGENT' || false,
-      attachmentUrl: notice.attachmentUrl,
-      attachmentFileKey: notice.attachmentFileKey,
+      isImportant: notice.isImportant || notice.priority === 'IMPORTANT' || false,
+      isPinned: Boolean(notice.isPinned),
+      isPublic: notice.isPublic !== false,
+      attachmentUrl: notice.attachmentUrl || '',
+      attachmentFileKey: notice.attachmentFileKey || '',
+      attachmentName: notice.attachmentName || '',
       showOnHomepage: notice.showOnHomepage !== false,
-      showInTicker: notice.showInTicker !== false,
+      showInTicker: Boolean(notice.showInTicker),
       isActive: notice.isActive !== false,
+      academicSession: notice.academicSession || this.cache.settings?.currentAcademicSession || '2026-2027',
+      createdAt: notice.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
     if (!this.cache.notices) this.cache.notices = [];
     this.cache.notices = [created, ...this.cache.notices.filter((n) => n.id !== created.id)];
@@ -8055,15 +8081,247 @@ class SchoolApiService {
       const res = await fetch(getApiUrl('/api/notices'), {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify(created),
+        body: JSON.stringify({
+          ...created,
+          sendSmsBroadcast: Boolean(notice.sendSmsBroadcast),
+        }),
       });
       if (res.ok) {
-        return await res.json();
+        const saved = await res.json();
+        const finalNotice = saved && saved.id ? saved : created;
+        const idx = this.cache.notices.findIndex((n) => n.id === finalNotice.id);
+        if (idx !== -1) {
+          this.cache.notices[idx] = finalNotice;
+        } else {
+          this.cache.notices.unshift(finalNotice);
+        }
+        this.persist();
+        return finalNotice;
       }
     } catch (e) {
       console.warn('Failed to persist notice to server:', e);
     }
     return created;
+  }
+
+  async fetchNotices(params?: {
+    audience?: string;
+    status?: string;
+    category?: string;
+    noticeType?: string;
+    targetClass?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{ notices: Notice[]; total: number; page?: number; limit?: number; totalPages?: number }> {
+    try {
+      const query = new URLSearchParams();
+      if (params?.audience && params.audience !== 'ALL') query.set('audience', params.audience);
+      if (params?.status && params.status !== 'ALL') query.set('status', params.status);
+      if (params?.category && params.category !== 'ALL') query.set('category', params.category);
+      if (params?.noticeType && params.noticeType !== 'ALL') query.set('noticeType', params.noticeType);
+      if (params?.targetClass && params.targetClass !== 'ALL') query.set('targetClass', params.targetClass);
+      if (params?.search && params.search.trim()) query.set('search', params.search.trim());
+      if (params?.page) query.set('page', String(params.page));
+      if (params?.limit) query.set('limit', String(params.limit));
+
+      const res = await fetch(getApiUrl(`/api/notices?${query.toString()}`), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          return { notices: data, total: data.length };
+        }
+        return {
+          notices: Array.isArray(data.notices) ? data.notices : [],
+          total: Number(data.total) || 0,
+          page: Number(data.page) || 1,
+          limit: Number(data.limit) || 20,
+          totalPages: Number(data.totalPages) || 1,
+        };
+      }
+    } catch (err) {
+      console.warn('[api] Failed to fetch notices:', err);
+    }
+    const local = this.getNotices();
+    return { notices: local, total: local.length };
+  }
+
+  async cleanupDuplicateNotices(): Promise<{ success: boolean; message: string; remainingCount: number }> {
+    try {
+      const res = await fetch(getApiUrl('/api/notices/cleanup-duplicates'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const result = await res.json();
+        await this.syncNotices();
+        return result;
+      }
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to cleanup duplicates');
+    } catch (err: any) {
+      throw new Error(err?.message || 'Failed to cleanup duplicate notices');
+    }
+  }
+
+  // --- SMS Center API ---
+  async getSmsStats(): Promise<{
+    success: boolean;
+    todaySent: number;
+    todayFailed: number;
+    totalSent: number;
+    totalFailed: number;
+    activeProvider: string;
+    senderId: string;
+    schoolName: string;
+  }> {
+    try {
+      const res = await fetch(getApiUrl('/api/sms/stats'), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (e) {
+      console.warn('[api] Failed to get SMS stats:', e);
+    }
+    return {
+      success: false,
+      todaySent: 0,
+      todayFailed: 0,
+      totalSent: 0,
+      totalFailed: 0,
+      activeProvider: 'PDS_SMS_GATEWAY',
+      senderId: 'PDSSHR',
+      schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+    };
+  }
+
+  async getSmsHistory(params?: {
+    triggerType?: string;
+    status?: string;
+    search?: string;
+    date?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    success: boolean;
+    logs: SmsLog[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }> {
+    try {
+      const query = new URLSearchParams();
+      if (params?.triggerType && params.triggerType !== 'ALL') query.set('triggerType', params.triggerType);
+      if (params?.status && params.status !== 'ALL') query.set('status', params.status);
+      if (params?.search && params.search.trim()) query.set('search', params.search.trim());
+      if (params?.date) query.set('date', params.date);
+      if (params?.page) query.set('page', String(params.page));
+      if (params?.limit) query.set('limit', String(params.limit));
+
+      const res = await fetch(getApiUrl(`/api/sms/history?${query.toString()}`), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (e) {
+      console.warn('[api] Failed to get SMS history:', e);
+    }
+    return {
+      success: false,
+      logs: [],
+      total: 0,
+      page: 1,
+      limit: 20,
+      totalPages: 0,
+    };
+  }
+
+  async getQuickTriggerPreview(params: {
+    triggerType: string;
+    classId?: string;
+    section?: string;
+    examId?: string;
+  }): Promise<{
+    triggerType: string;
+    title: string;
+    templateMessage: string;
+    sampleResolvedMessage: string;
+    recipientsCount: number;
+    validRecipientsCount: number;
+    invalidPhonesCount: number;
+    alreadySentCount: number;
+    recipients: any[];
+  }> {
+    const query = new URLSearchParams();
+    query.set('triggerType', params.triggerType);
+    if (params.classId && params.classId !== 'ALL') query.set('classId', params.classId);
+    if (params.section && params.section !== 'ALL') query.set('section', params.section);
+    if (params.examId) query.set('examId', params.examId);
+
+    const res = await fetch(getApiUrl(`/api/sms/quick-triggers/preview?${query.toString()}`), {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to fetch quick trigger preview');
+    }
+    return await res.json();
+  }
+
+  async dispatchQuickTrigger(payload: {
+    triggerType: string;
+    classId?: string;
+    section?: string;
+    examId?: string;
+    customMessage?: string;
+  }): Promise<{
+    success: boolean;
+    total: number;
+    sent: number;
+    failed: number;
+    duplicatesSkipped: number;
+    results: any[];
+  }> {
+    const res = await fetch(getApiUrl('/api/sms/quick-triggers/dispatch'), {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to dispatch trigger SMS');
+    }
+    return await res.json();
+  }
+
+  async sendCustomSms(payload: {
+    recipients: any[];
+    message: string;
+    triggerType?: string;
+  }): Promise<{
+    success: boolean;
+    total: number;
+    sent: number;
+    failed: number;
+    duplicatesSkipped: number;
+    results: any[];
+  }> {
+    const res = await fetch(getApiUrl('/api/sms/send'), {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Failed to send custom SMS');
+    }
+    return await res.json();
   }
 
   // --- Media Library ---
