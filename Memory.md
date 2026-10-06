@@ -1132,6 +1132,43 @@ The Communication Center provides institutional circular management, audience ta
 6. **Comprehensive Automated Verification Suite:**
    - Verified via `scripts/verify-teacher-assignment-attendance.ts` (33/33 tests passing, 100% success rate).
 
+---
+
+### 15. Fees & Finance: Pay Full Due Atomic Settlement & Receipt Flow
+
+#### 15.1 Problem Identification & Analysis
+* Previously, clicking "Pay Full Due" in `StudentFeeProfile.tsx` invoked `window.confirm` and directly called `api.payFullStudentDues` bypassing the standard payment collection form/modal.
+* The user required clicking "Pay Full Due (₹...)" to open the existing **Collect Fee / Payment** modal (`CollectPaymentModal.tsx`), with the full outstanding amount prefilled automatically.
+* All existing payment fields (payment mode, date, transaction reference, collected by, remarks, fine/discount) and validation rules needed to be preserved.
+* The payment submission needed to be strictly atomic, idempotent, and persisted to MongoDB Atlas and disk, settling all current and previous outstanding/overdue invoices to status `PAID` with ₹0 pending balance.
+* Duplicate payments and duplicate invoices needed to be prevented via concurrency locks and idempotency keys.
+* Upon settlement, a payment receipt modal (`PrintableReceiptModal.tsx`) needed to open automatically with instant preview, print (`window.print()`), and 1-page A4 dual-slip PDF export (`exportReceiptToPdf`).
+
+#### 15.2 Implementation Details
+1. **Modal Integration in `StudentFeeProfile.tsx`:**
+   - Updated `handlePayFullDue` to set `isPayFullMode(true)` and open `CollectPaymentModal` with `initialPayFull={true}`.
+   - Connected `onPaymentSuccess` to set `receiptToPrint(payment)`, refresh financial summary, invoices, and payment ledger, and trigger the receipt modal automatically.
+2. **Enhanced `CollectPaymentModal.tsx`:**
+   - Added `initialPayFull` prop and `'ALL_FULL_DUE'` option to the invoice selection dropdown.
+   - Automatically populates the full outstanding amount (`totalOutstanding`, e.g. ₹19,650) into `amountPaid`.
+   - Displays itemized summary card with breakdown of all pending invoices, due dates, overdue badges, base due, late fine, and concession discount.
+   - Fully reuses existing payment methods (CASH, ONLINE_UPI, BANK_TRANSFER, CHEQUE), transaction reference, payment date, collected by cashier, and remarks.
+   - Enables quick restoration with "Pay Full Balance (₹...)" button.
+3. **Atomic, Idempotent Server Settlement (`server.ts` & `src/services/api.ts`):**
+   - Upgraded `POST /api/fee-ledgers/student/:studentId/pay-full` to async execution with `processedFeePaymentsCache` and `inFlightFeePayments` concurrency management.
+   - Atomically settles all pending/overdue invoices, allocating the payment chronological by due date.
+   - Marks each settled invoice as `PAID` with `pendingAmount = 0`, updated `paidAmount`, `paymentDate`, and linked `receiptNumber`.
+   - Generates a consolidated master `FeePayment` record with full payment amount, `balanceDue = 0`, itemized `breakdown` of all settled bills, and saves atomically to MongoDB Atlas via `persistentStorage.saveFeeLedgers` and `persistentStorage.saveFeePayments`.
+   - Emits real-time SSE events (`FEE_PAYMENT` CREATE, `FEE_LEDGER` UPDATE) and audit logs (`FEE_PAYMENT_COLLECTED`).
+4. **Receipt System & PDF Integration:**
+   - Updated `PrintableReceiptModal.tsx` and `receiptPdfExporter.ts` to render `payment.breakdown` if present.
+   - Displays School Copy + Student Copy on a single A4 page with student details, receipt number, date, payment mode, transaction reference, itemized fees, total paid, amount in words, and ₹0 balance due.
+5. **Verification:**
+   - Verified via `scripts/verify-pay-full-due-flow.ts` (7/7 tests passed, 100% success rate).
+   - Re-verified `scripts/verify-collect-payment-receipt-flow.ts` (100% pass).
+   - Clean compilation (`compile_applet`) and zero TypeScript/linter errors (`lint_applet`).
+
+
 
 
 

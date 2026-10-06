@@ -10422,109 +10422,267 @@ async function startServer() {
     });
   });
 
-  // Pay Full Due for a Student (settles all outstanding invoices)
-  app.post('/api/fee-ledgers/student/:studentId/pay-full', (req: Request, res: Response) => {
+  // Pay Full Due for a Student (settles all outstanding invoices atomically and idempotently)
+  app.post('/api/fee-ledgers/student/:studentId/pay-full', async (req: Request, res: Response) => {
     const { session } = getAuthContext(req);
     if (session?.role === 'PARENT' || session?.role === 'STUDENT') {
       return res.status(403).json({ error: 'Forbidden: Parents and students cannot record fee payments directly.' });
     }
     const { studentId } = req.params;
     const {
+      amountPaid,
+      paidAmount,
+      discount = 0,
+      fine = 0,
       paymentMethod = 'CASH',
       transactionReference,
       collectedBy = 'Vikram Sethi (Accounts)',
       remarks,
+      paymentDate,
+      idempotencyKey,
     } = req.body;
 
-    const student = students.find((s) => s.id === studentId);
-    if (!student) {
-      return res.status(404).json({ error: 'Student not found' });
+    // Clean up cache entries older than 10 minutes
+    const now = Date.now();
+    for (const [k, v] of processedFeePaymentsCache.entries()) {
+      if (now - v.timestamp > 600000) processedFeePaymentsCache.delete(k);
     }
 
-    const pendingLedgers = feeLedgers.filter(
-      (l) => l.studentId === studentId && (l.pendingAmount ?? ((l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))) > 0
-    );
-
-    if (pendingLedgers.length === 0) {
-      return res.status(400).json({ error: 'No pending dues found for this student.' });
+    // Idempotency check: prevent duplicate submissions
+    const effectiveIdemKey = idempotencyKey || (transactionReference && transactionReference !== 'CASH-COUNTER' ? `full-${studentId}-${transactionReference}` : null);
+    if (effectiveIdemKey) {
+      if (processedFeePaymentsCache.has(effectiveIdemKey)) {
+        const cached = processedFeePaymentsCache.get(effectiveIdemKey)!;
+        return res.json({
+          success: true,
+          settledCount: cached.ledger ? 1 : 0,
+          ledgers: cached.ledger ? [cached.ledger] : [],
+          payment: cached.payment,
+          receipt: cached.payment,
+          receipts: cached.payment ? [cached.payment] : [],
+          isIdempotentReplay: true,
+        });
+      }
+      if (inFlightFeePayments.has(effectiveIdemKey)) {
+        try {
+          const inFlightResult = await inFlightFeePayments.get(effectiveIdemKey);
+          return res.json({
+            ...inFlightResult,
+            isIdempotentReplay: true,
+          });
+        } catch (e: any) {
+          return res.status(500).json({ error: e.message || 'Payment processing failed in concurrent task' });
+        }
+      }
     }
 
-    const pDate = new Date().toISOString().substring(0, 10);
-    const updatedLedgers: FeeLedgerEntry[] = [];
-    const createdPayments: FeePayment[] = [];
+    const executeFullPayment = async () => {
+      let student = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+      if (!student) {
+        try {
+          const freshStudents = await persistentStorage.loadStudents();
+          if (Array.isArray(freshStudents)) {
+            students = freshStudents;
+            student = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+          }
+        } catch {}
+      }
+      if (!student) {
+        throw new Error('Student not found');
+      }
 
-    for (const ledger of pendingLedgers) {
-      const idx = feeLedgers.findIndex((l) => l.id === ledger.id);
-      if (idx === -1) continue;
+      // Check pending ledgers
+      let studentLedgers = feeLedgers.filter(
+        (l) => (l.studentId === student!.id || l.studentId === studentId) &&
+               (l.pendingAmount ?? ((l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))) > 0
+      );
 
-      const due = Number(ledger.pendingAmount ?? Math.max(0, (ledger.total ?? ledger.amount ?? 0) - (ledger.paidAmount ?? 0)));
-      if (due <= 0) continue;
+      if (studentLedgers.length === 0) {
+        try {
+          const fresh = await persistentStorage.loadFeeLedgers();
+          if (Array.isArray(fresh) && fresh.length > 0) {
+            feeLedgers = fresh;
+            studentLedgers = feeLedgers.filter(
+              (l) => (l.studentId === student!.id || l.studentId === studentId) &&
+                     (l.pendingAmount ?? ((l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))) > 0
+            );
+          }
+        } catch {}
+      }
 
-      const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
-      const updatedPaid = (Number(ledger.paidAmount) || 0) + due;
-      const updatedPending = 0;
+      if (studentLedgers.length === 0) {
+        throw new Error('No pending dues found for this student.');
+      }
 
-      feeLedgers[idx] = {
-        ...ledger,
-        paidAmount: updatedPaid,
-        pendingAmount: updatedPending,
-        status: 'PAID',
-        paymentDate: pDate,
-        receiptNumber,
-        paymentMethod,
-        transactionReference: transactionReference || `TXN-FULL-${Date.now()}`,
-        collectedBy,
-        remarks: remarks || `Full settlement for ${ledger.feeMonth || ledger.feeType}`,
-        updatedAt: new Date().toISOString(),
-      };
-      updatedLedgers.push(feeLedgers[idx]);
+      // Sort chronological by dueDate or createdAt
+      studentLedgers.sort((a, b) => {
+        const dateA = a.dueDate ? new Date(a.dueDate).getTime() : (a.createdAt ? new Date(a.createdAt).getTime() : 0);
+        const dateB = b.dueDate ? new Date(b.dueDate).getTime() : (b.createdAt ? new Date(b.createdAt).getTime() : 0);
+        return dateA - dateB;
+      });
 
-      const paymentRecord: FeePayment = {
+      const totalPendingDue = studentLedgers.reduce((sum, l) => {
+        const due = Number(l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0)));
+        return sum + due;
+      }, 0);
+
+      const numDiscount = Math.max(0, Number(discount) || 0);
+      const numFine = Math.max(0, Number(fine) || 0);
+      const totalPayable = Math.max(0, totalPendingDue + numFine - numDiscount);
+
+      const inputAmount = Number(amountPaid ?? paidAmount ?? req.body.amount);
+      const actualAmountToPay = !isNaN(inputAmount) && inputAmount > 0 ? Math.min(inputAmount, totalPayable) : totalPayable;
+
+      const pDate = paymentDate || new Date().toISOString().substring(0, 10);
+      const collector = collectedBy || 'Vikram Sethi (Accounts)';
+      const masterReceiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
+      const effectiveTxnRef = transactionReference || (paymentMethod === 'CASH' ? 'CASH-COUNTER' : `TXN-FULL-${Date.now()}`);
+
+      let remainingToAllocate = actualAmountToPay;
+      const updatedLedgers: FeeLedgerEntry[] = [];
+      const itemizedBreakdown: { head: string; amount: number }[] = [];
+
+      for (const ledger of studentLedgers) {
+        const idx = feeLedgers.findIndex((l) => l.id === ledger.id);
+        if (idx === -1) continue;
+
+        const due = Number(ledger.pendingAmount ?? Math.max(0, (ledger.total ?? ledger.amount ?? 0) - (ledger.paidAmount ?? 0)));
+        if (due <= 0) continue;
+
+        const alloc = Math.min(remainingToAllocate, due);
+        remainingToAllocate = Math.max(0, remainingToAllocate - alloc);
+
+        const newPaid = (Number(ledger.paidAmount) || 0) + alloc;
+        const newPending = Math.max(0, due - alloc);
+        const newStatus: 'PAID' | 'PARTIAL' | 'PENDING' | 'OVERDUE' =
+          newPending <= 0 ? 'PAID' : newPaid > 0 ? 'PARTIAL' : 'PENDING';
+
+        feeLedgers[idx] = {
+          ...ledger,
+          paidAmount: newPaid,
+          pendingAmount: newPending,
+          status: newStatus,
+          paymentDate: pDate,
+          receiptNumber: masterReceiptNumber,
+          paymentMethod: paymentMethod as any,
+          transactionReference: effectiveTxnRef,
+          collectedBy: collector,
+          remarks: remarks || `Full settlement towards ${ledger.feeMonth || ledger.feeType}`,
+          updatedAt: new Date().toISOString(),
+        };
+        updatedLedgers.push(feeLedgers[idx]);
+
+        itemizedBreakdown.push({
+          head: ledger.feeMonth || ledger.feeType || 'Tuition & School Fee',
+          amount: alloc,
+        });
+      }
+
+      // Remaining total outstanding balance for this student across all ledgers
+      const remainingTotalDue = Math.max(0, totalPayable - actualAmountToPay);
+
+      // Create consolidated Master FeePayment record with exact paid amount and breakdown
+      const masterPayment: FeePayment = {
         id: `fp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-        receiptNumber,
-        studentId: ledger.studentId,
-        studentName: ledger.studentName,
-        admissionNumber: ledger.admissionNumber,
-        className: ledger.className,
-        section: ledger.section,
-        amount: due,
-        feeType: ledger.feeType,
-        academicSession: ledger.academicSession,
+        receiptNumber: masterReceiptNumber,
+        studentId: student.id,
+        studentName: student.name,
+        admissionNumber: student.admissionNumber,
+        className: student.className,
+        section: student.section,
+        amount: actualAmountToPay,
+        feeType: updatedLedgers.length === 1 
+          ? (updatedLedgers[0].feeType || 'School Fee')
+          : `Full Settlement of All Outstanding Dues (${updatedLedgers.length} Bills)`,
+        academicSession: student.academicSession || '2026-2027',
         paymentMethod: paymentMethod === 'ONLINE_UPI' ? 'UPI' : (paymentMethod as any),
-        transactionReference: transactionReference || `TXN-FULL-${Date.now()}`,
+        paymentMode: paymentMethod,
+        transactionReference: effectiveTxnRef,
         paymentDate: pDate,
-        collectedBy,
-        discount: 0,
-        remarks: remarks || `Full settlement for ${ledger.feeMonth || ledger.feeType}`,
+        collectedBy: collector,
+        discount: numDiscount,
+        fine: numFine,
+        remarks: remarks || `Full settlement of all outstanding invoices (${updatedLedgers.length} bills cleared)`,
+        invoiceNumber: updatedLedgers.map((l) => l.invoiceNumber || l.id).filter(Boolean).join(', '),
+        ledgerId: updatedLedgers[0]?.id,
+        balanceDue: remainingTotalDue,
+        totalBill: totalPayable,
+        baseDue: totalPendingDue,
+        feeMonth: updatedLedgers.map((l) => l.feeMonth || l.monthYear || l.feeType).filter(Boolean).join(', '),
+        billingPeriod: updatedLedgers.map((l) => l.billingPeriod || l.feeMonth).filter(Boolean).join(', '),
+        breakdown: itemizedBreakdown,
       };
-      feePayments.unshift(paymentRecord);
-      createdPayments.push(paymentRecord);
+
+      // Add to server memory feePayments
+      feePayments.unshift(masterPayment);
+
+      // Atomically persist to MongoDB Atlas and disk
+      try {
+        await persistentStorage.saveFeeLedgers(feeLedgers);
+        await persistentStorage.saveFeePayments(feePayments);
+      } catch (saveErr) {
+        console.error('[PayFullDue] MongoDB Atlas save error:', saveErr);
+        persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+        persistentStorage.saveFeePaymentsToDisk(feePayments);
+      }
+
+      logAudit(
+        collector,
+        'ACCOUNTANT',
+        'FEE_PAYMENT_COLLECTED',
+        'FeePayment',
+        masterReceiptNumber,
+        `Full settlement: Collected ₹${actualAmountToPay} from ${student.name} (${masterReceiptNumber}) - ${updatedLedgers.length} bills cleared.`
+      );
+
+      broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', masterPayment, {
+        studentId: student.id,
+        description: `Full dues cleared for ${student.name}`,
+      });
+      broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', {
+        studentId: student.id,
+        count: updatedLedgers.length,
+      });
+
+      const resultPayload = {
+        success: true,
+        settledCount: updatedLedgers.length,
+        ledgers: updatedLedgers,
+        payment: masterPayment,
+        receipt: masterPayment,
+        receipts: [masterPayment],
+      };
+
+      if (effectiveIdemKey) {
+        processedFeePaymentsCache.set(effectiveIdemKey, {
+          timestamp: Date.now(),
+          ledger: updatedLedgers[0],
+          payment: masterPayment,
+        });
+      }
+
+      return resultPayload;
+    };
+
+    if (effectiveIdemKey) {
+      const taskPromise = executeFullPayment();
+      inFlightFeePayments.set(effectiveIdemKey, taskPromise);
+      try {
+        const outcome = await taskPromise;
+        return res.json(outcome);
+      } catch (err: any) {
+        return res.status(400).json({ error: err.message || 'Payment processing failed' });
+      } finally {
+        inFlightFeePayments.delete(effectiveIdemKey);
+      }
+    } else {
+      try {
+        const outcome = await executeFullPayment();
+        return res.json(outcome);
+      } catch (err: any) {
+        return res.status(400).json({ error: err.message || 'Payment processing failed' });
+      }
     }
-
-    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
-    persistentStorage.saveFeePaymentsToDisk(feePayments);
-
-    logAudit(
-      collectedBy,
-      'ACCOUNTANT',
-      'FEE_PAYMENT_COLLECTED',
-      'FeePayment',
-      studentId,
-      `Full due cleared for ${student.name}: ${createdPayments.length} invoices settled.`
-    );
-
-    broadcastRealtimeEvent('FEE_PAYMENT', 'CREATE', createdPayments[0], {
-      studentId,
-      description: `Full dues cleared for ${student.name}`,
-    });
-    broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', { studentId, count: updatedLedgers.length });
-
-    res.json({
-      success: true,
-      settledCount: updatedLedgers.length,
-      ledgers: updatedLedgers,
-      receipts: createdPayments,
-    });
   });
 
   // Helper to synchronize exam notices and result notices without duplicates

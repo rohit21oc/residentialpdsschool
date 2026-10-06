@@ -115,7 +115,9 @@ function drawReceiptSlip(
   const fineAmount = Number(payment.fine || ledger?.fine || 0);
 
   const rawBreakdownItems =
-    ledger?.breakdown && ledger.breakdown.length > 0
+    (payment as any)?.breakdown && (payment as any).breakdown.length > 0
+      ? (payment as any).breakdown
+      : ledger?.breakdown && ledger.breakdown.length > 0
       ? ledger.breakdown
       : [
           {

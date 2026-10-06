@@ -10,7 +10,8 @@ interface CollectPaymentModalProps {
   student: Student;
   ledgers: FeeLedgerEntry[];
   initialSelectedLedger?: FeeLedgerEntry | null;
-  onPaymentSuccess: (payment: FeePayment, updatedLedger: FeeLedgerEntry) => void;
+  initialPayFull?: boolean;
+  onPaymentSuccess: (payment: FeePayment, updatedLedger?: FeeLedgerEntry) => void;
 }
 
 export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
@@ -19,6 +20,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
   student,
   ledgers,
   initialSelectedLedger,
+  initialPayFull,
   onPaymentSuccess,
 }) => {
   // Available unpaid/partial ledgers (strictly deduplicated)
@@ -32,14 +34,41 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
     });
   }, [ledgers]);
 
+  // Total outstanding balance across all pending invoices
+  const totalOutstanding = useMemo(() => {
+    return pendingLedgers.reduce((acc, l) => {
+      const due = Number(
+        l.pendingAmount !== undefined
+          ? l.pendingAmount
+          : Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))
+      );
+      return acc + due;
+    }, 0);
+  }, [pendingLedgers]);
+
   const [selectedLedgerId, setSelectedLedgerId] = useState<string>(() => {
+    if (initialPayFull) return 'ALL_FULL_DUE';
     if (initialSelectedLedger && (initialSelectedLedger.pendingAmount ?? 0) > 0) {
       return initialSelectedLedger.id;
     }
-    return pendingLedgers[0]?.id || '';
+    return pendingLedgers.length > 1 ? 'ALL_FULL_DUE' : (pendingLedgers[0]?.id || '');
   });
 
-  const activeLedger = ledgers.find((l) => l.id === selectedLedgerId);
+  // Keep selected ledger in sync when modal opens or initial props change
+  useEffect(() => {
+    if (isOpen) {
+      if (initialPayFull) {
+        setSelectedLedgerId('ALL_FULL_DUE');
+      } else if (initialSelectedLedger && (initialSelectedLedger.pendingAmount ?? 0) > 0) {
+        setSelectedLedgerId(initialSelectedLedger.id);
+      } else if (pendingLedgers.length > 0) {
+        setSelectedLedgerId(pendingLedgers.length > 1 ? 'ALL_FULL_DUE' : pendingLedgers[0].id);
+      }
+    }
+  }, [isOpen, initialPayFull, initialSelectedLedger]);
+
+  const isPayFullActive = selectedLedgerId === 'ALL_FULL_DUE';
+  const activeLedger = isPayFullActive ? null : ledgers.find((l) => l.id === selectedLedgerId);
 
   const [fine, setFine] = useState<number>(0);
   const [discount, setDiscount] = useState<number>(0);
@@ -67,6 +96,9 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
 
   // Base Due calculation: current outstanding before this payment
   const baseDue = useMemo(() => {
+    if (isPayFullActive) {
+      return totalOutstanding;
+    }
     if (!activeLedger) return 0;
     if (activeLedger.pendingAmount !== undefined) {
       return Number(activeLedger.pendingAmount);
@@ -74,25 +106,34 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
     const tot = Number(activeLedger.total ?? activeLedger.amount ?? 0);
     const pd = Number(activeLedger.paidAmount ?? 0);
     return Math.max(0, tot - pd);
-  }, [activeLedger]);
+  }, [isPayFullActive, totalOutstanding, activeLedger]);
 
-  // Is this invoice overdue?
+  // Is this invoice (or any invoice in full due) overdue?
   const isOverdue = useMemo(() => {
+    if (isPayFullActive) {
+      return pendingLedgers.some((l) => {
+        const due = Number(l.pendingAmount ?? ((l.total || l.amount || 0) - (l.paidAmount || 0)));
+        return due > 0 && l.dueDate && new Date(l.dueDate) < new Date(new Date().toDateString());
+      });
+    }
     if (!activeLedger || baseDue <= 0 || !activeLedger.dueDate) return false;
     return new Date(activeLedger.dueDate) < new Date(new Date().toDateString());
-  }, [activeLedger, baseDue]);
+  }, [isPayFullActive, pendingLedgers, activeLedger, baseDue]);
 
-  // Sync fine, discount, and amountPaid when activeLedger changes (Default: ₹50 for overdue bills)
+  // Sync fine, discount, remarks, and amountPaid when selection or baseDue changes
   useEffect(() => {
-    if (activeLedger) {
-      const defaultFine = isOverdue ? 50 : 0;
-      const defaultDiscount = 0;
-      const initialPayable = Math.max(0, baseDue + defaultFine - defaultDiscount);
-      setFine(defaultFine);
-      setDiscount(defaultDiscount);
-      setAmountPaid(initialPayable);
+    const defaultFine = isOverdue ? 50 : 0;
+    const defaultDiscount = 0;
+    const initialPayable = Math.max(0, baseDue + defaultFine - defaultDiscount);
+    setFine(defaultFine);
+    setDiscount(defaultDiscount);
+    setAmountPaid(initialPayable);
+    if (isPayFullActive) {
+      setRemarks(`Full settlement of all outstanding invoices (${pendingLedgers.length} bills cleared)`);
+    } else if (activeLedger) {
+      setRemarks(`Payment towards ${activeLedger.feeMonth || activeLedger.feeType}`);
     }
-  }, [selectedLedgerId, baseDue, isOverdue]);
+  }, [selectedLedgerId, baseDue, isOverdue, isPayFullActive]);
 
   // Final Payable Calculation: Base Due + Fine - Discount (Never allow negative)
   const finalPayable = Math.max(0, baseDue + Number(fine || 0) - Number(discount || 0));
@@ -119,19 +160,16 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
     const newFine = Math.max(0, val);
     setFine(newFine);
     const newPayable = Math.max(0, baseDue + newFine - Number(discount || 0));
-    // If amountPaid was tracking full payable, update it
     if (amountPaid === finalPayable || amountPaid > newPayable) {
       setAmountPaid(newPayable);
     }
   };
 
   const handleDiscountChange = (val: number) => {
-    // Discount cannot exceed Base Due + Fine (never allow negative payable)
     const maxDiscount = baseDue + Number(fine || 0);
     const newDiscount = Math.min(maxDiscount, Math.max(0, val));
     setDiscount(newDiscount);
     const newPayable = Math.max(0, baseDue + Number(fine || 0) - newDiscount);
-    // If amountPaid was tracking full payable, update it
     if (amountPaid === finalPayable || amountPaid > newPayable) {
       setAmountPaid(newPayable);
     }
@@ -143,7 +181,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeLedger) {
+    if (!isPayFullActive && !activeLedger) {
       setErrorMsg('Please select an invoice/bill to collect payment for.');
       return;
     }
@@ -159,26 +197,49 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
     setIsSubmitting(true);
     setErrorMsg(null);
 
-    // Idempotency token to guarantee single execution
-    const idempotencyKey = `idem-${activeLedger.id}-${amountPaid}-${paymentMethod}-${Date.now()}`;
-
     try {
-      const res = await api.collectFeeLedgerPayment(activeLedger.id, {
-        amountPaid: Number(amountPaid),
-        discount: Number(discount || 0),
-        fine: Number(fine || 0),
-        paymentMethod,
-        transactionReference: transactionRef,
-        remarks: remarks.trim() || `Payment towards ${activeLedger.feeMonth || activeLedger.feeType}`,
-        idempotencyKey,
-      });
+      if (isPayFullActive) {
+        // Full Settlement for All Outstanding Invoices
+        const idempotencyKey = `idem-full-${student.id}-${amountPaid}-${paymentMethod}-${Date.now()}`;
+        const res = await api.payFullStudentDues(student.id, {
+          amountPaid: Number(amountPaid),
+          discount: Number(discount || 0),
+          fine: Number(fine || 0),
+          paymentMethod,
+          transactionReference: transactionRef,
+          collectedBy,
+          remarks: remarks.trim() || `Full settlement of all outstanding invoices`,
+          paymentDate,
+          idempotencyKey,
+        });
 
-      const paymentObj = res.payment || (res as any).receipt;
-      if (res.success && paymentObj) {
-        onPaymentSuccess(paymentObj, res.ledger);
-        onClose();
-      } else {
-        setErrorMsg('Failed to process payment. Please try again.');
+        const paymentObj = res.payment || res.receipt || (res as any).receipts?.[0];
+        if (res.success && paymentObj) {
+          onPaymentSuccess(paymentObj, res.ledgers?.[0]);
+          onClose();
+        } else {
+          setErrorMsg('Failed to process full payment. Please try again.');
+        }
+      } else if (activeLedger) {
+        // Single Ledger Bill Payment
+        const idempotencyKey = `idem-${activeLedger.id}-${amountPaid}-${paymentMethod}-${Date.now()}`;
+        const res = await api.collectFeeLedgerPayment(activeLedger.id, {
+          amountPaid: Number(amountPaid),
+          discount: Number(discount || 0),
+          fine: Number(fine || 0),
+          paymentMethod,
+          transactionReference: transactionRef,
+          remarks: remarks.trim() || `Payment towards ${activeLedger.feeMonth || activeLedger.feeType}`,
+          idempotencyKey,
+        });
+
+        const paymentObj = res.payment || (res as any).receipt;
+        if (res.success && paymentObj) {
+          onPaymentSuccess(paymentObj, res.ledger);
+          onClose();
+        } else {
+          setErrorMsg('Failed to process payment. Please try again.');
+        }
       }
     } catch (err: any) {
       setErrorMsg(err.message || 'An error occurred during payment processing.');
@@ -248,6 +309,9 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium text-slate-900 focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
                 required
               >
+                <option value="ALL_FULL_DUE">
+                  🌟 Pay Full Due — Settle All Invoices (₹{totalOutstanding.toLocaleString('en-IN')})
+                </option>
                 {pendingLedgers.map((l, idx) => (
                   <option key={`${l.id}-${idx}`} value={l.id}>
                     {l.feeMonth || l.feeType} — Due: ₹{(l.pendingAmount || 0).toLocaleString('en-IN')} (Total: ₹
@@ -258,7 +322,96 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
             )}
           </div>
 
-          {/* Active Ledger Summary & Calculation Breakdown */}
+          {/* Full Due Summary Card */}
+          {isPayFullActive && pendingLedgers.length > 0 && (
+            <div className="p-3.5 bg-rose-50/70 border border-rose-200 rounded-xl space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-rose-950 text-xs">Full Outstanding Settlement</span>
+                    <span className="px-2 py-0.5 rounded-full bg-rose-200/80 text-rose-900 text-[10px] font-extrabold">
+                      {pendingLedgers.length} Bills
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Settle all current & previous pending invoices in one atomic transaction.
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] text-slate-500 block">Total Base Due</span>
+                  <span className="text-sm font-black font-mono text-rose-900">
+                    ₹{baseDue.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+
+              {/* Itemized List of Invoices to Clear */}
+              <div className="space-y-1.5 max-h-32 overflow-y-auto pr-1">
+                {pendingLedgers.map((l, idx) => {
+                  const billDue = Number(
+                    l.pendingAmount !== undefined
+                      ? l.pendingAmount
+                      : Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))
+                  );
+                  const isBillOverdue = l.dueDate ? new Date(l.dueDate) < new Date(new Date().toDateString()) : false;
+                  return (
+                    <div
+                      key={`${l.id}-${idx}`}
+                      className="flex items-center justify-between text-[11px] p-2 bg-white rounded-lg border border-rose-100 shadow-2xs"
+                    >
+                      <div>
+                        <span className="font-semibold text-slate-800">{l.feeMonth || l.feeType}</span>
+                        <div className="text-[10px] text-slate-500 font-mono">
+                          Inv: {l.invoiceNumber || l.id} • Due:{' '}
+                          <span className={isBillOverdue ? 'text-rose-700 font-bold' : ''}>
+                            {l.dueDate || 'N/A'}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="font-bold font-mono text-rose-800">
+                        ₹{billDue.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {isOverdue && (
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[11px]">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                  <span>One or more invoices are overdue. Default ₹50 late fee applied (editable below).</span>
+                </div>
+              )}
+
+              {/* Formula Card: Base Due + Fine - Discount = Final Payable */}
+              <div className="p-2.5 bg-white border border-slate-200 rounded-lg space-y-1.5 font-mono text-[11px]">
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Total Base Due:</span>
+                  <span>₹{baseDue.toLocaleString('en-IN')}</span>
+                </div>
+                {fine > 0 && (
+                  <div className="flex items-center justify-between text-amber-700 font-semibold">
+                    <span>(+) Late Fee / Fine:</span>
+                    <span>+₹{fine.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                {discount > 0 && (
+                  <div className="flex items-center justify-between text-emerald-700 font-semibold">
+                    <span>(−) Concession / Discount:</span>
+                    <span>−₹{discount.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                <div className="pt-1 border-t border-slate-200 flex items-center justify-between font-bold text-slate-900 text-xs">
+                  <span>(=) Final Payable:</span>
+                  <span className="text-emerald-800 font-black text-sm">
+                    ₹{finalPayable.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Single Active Ledger Summary & Calculation Breakdown */}
           {activeLedger && (
             <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
               <div className="flex items-center justify-between">
@@ -369,7 +522,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="text-slate-700 font-semibold">Payment Amount (₹) *</label>
-              {activeLedger && (
+              {(activeLedger || isPayFullActive) && (
                 <button
                   type="button"
                   onClick={handlePayFullRemaining}
@@ -493,7 +646,7 @@ export const CollectPaymentModal: React.FC<CollectPaymentModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || !activeLedger}
+              disabled={isSubmitting || (!activeLedger && !isPayFullActive)}
               className="px-5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:bg-emerald-400 text-white font-semibold shadow-xs transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
             >
               {isSubmitting ? (

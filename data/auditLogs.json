@@ -1,13 +1,13 @@
 [
   {
-    "id": "log-1791283958739-ltmqr",
-    "timestamp": "2026-10-06 10:52:38",
-    "userName": "HR Officer",
-    "role": "HR_STAFF",
-    "action": "STAFF_UPDATE",
-    "entity": "TeacherStaff",
-    "entityId": "t-1789975368118",
+    "id": "log-1791287391133-vqbs0i",
+    "timestamp": "2026-10-06 11:49:51",
+    "userName": "Vikram Sethi",
+    "role": "ACCOUNTANT",
+    "action": "FEE_PAYMENT_COLLECTED",
+    "entity": "FeePayment",
+    "entityId": "REC-2026-0047",
     "ipAddress": "127.0.0.1",
-    "details": "Updated staff profile for Sunita Verma"
+    "details": "Collected ₹4500 (REC-2026-0047)"
   }
 ]

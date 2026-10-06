@@ -40,9 +40,11 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
   const discountAmount = Number(payment.discount || ledger?.discount || 0);
   const fineAmount = Number(payment.fine || ledger?.fine || 0);
 
-  // Dynamic breakdown items from ledger if available, else standard payment item
+  // Dynamic breakdown items from payment or ledger if available, else standard payment item
   const rawBreakdownItems =
-    ledger?.breakdown && ledger.breakdown.length > 0
+    (payment as any)?.breakdown && (payment as any).breakdown.length > 0
+      ? (payment as any).breakdown
+      : ledger?.breakdown && ledger.breakdown.length > 0
       ? ledger.breakdown
       : [
           {

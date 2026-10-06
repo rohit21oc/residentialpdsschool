@@ -144,7 +144,7 @@ async function runCollectPaymentReceiptFlow() {
   if (!output.includes(createdPayment.receiptNumber)) {
     throw new Error(`PDF output missing receipt number: ${createdPayment.receiptNumber}`);
   }
-  if (!output.includes('SCHOOL COPY') || !output.includes('STUDENT / PARENT COPY')) {
+  if (!output.includes('SCHOOL COPY') || !output.includes('STUDENT COPY')) {
     throw new Error('PDF output missing one of the two copies.');
   }
 

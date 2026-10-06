@@ -132,6 +132,7 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
 
   // Modals state
   const [isCollectModalOpen, setIsCollectModalOpen] = useState<boolean>(false);
+  const [isPayFullMode, setIsPayFullMode] = useState<boolean>(false);
   const [selectedLedgerForPayment, setSelectedLedgerForPayment] = useState<FeeLedgerEntry | null>(null);
   const [isAddBillModalOpen, setIsAddBillModalOpen] = useState<boolean>(false);
   const [isGenerateInvoiceModalOpen, setIsGenerateInvoiceModalOpen] = useState<boolean>(false);
@@ -347,39 +348,12 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
     );
   }
 
-  // Quick Pay Full Due handler
-  const handlePayFullDue = async () => {
+  // Quick Pay Full Due handler: opens existing Collect Fee modal with full outstanding amount populated
+  const handlePayFullDue = () => {
     if (financialSummary.totalPending <= 0) return;
-    const confirmPay = window.confirm(
-      `Confirm settlement of full outstanding balance of ₹${financialSummary.totalPending.toLocaleString(
-        'en-IN'
-      )} for ${student.name}?`
-    );
-    if (!confirmPay) return;
-
-    try {
-      setIsLoadingSummary(true);
-      const res = await api.payFullStudentDues(student.id, {
-        paymentMethod: 'CASH',
-        collectedBy: 'Vikram Sethi (Accounts)',
-        remarks: 'Full settlement of all outstanding invoices',
-      });
-
-      if (res.success) {
-        setNotification(
-          `Successfully settled ${res.settledCount} outstanding bills for ${student.name}.`
-        );
-        setTimeout(() => setNotification(null), 5000);
-        await refreshData();
-        if (res.receipts && res.receipts.length > 0) {
-          setReceiptToPrint(res.receipts[0]);
-        }
-      }
-    } catch (e: any) {
-      alert(e.message || 'Failed to settle full dues.');
-    } finally {
-      setIsLoadingSummary(false);
-    }
+    setSelectedLedgerForPayment(null);
+    setIsPayFullMode(true);
+    setIsCollectModalOpen(true);
   };
 
   // Direct PDF Download Handler
@@ -1252,10 +1226,12 @@ export const StudentFeeProfile: React.FC<StudentFeeProfileProps> = ({
         onClose={() => {
           setIsCollectModalOpen(false);
           setSelectedLedgerForPayment(null);
+          setIsPayFullMode(false);
         }}
         student={student}
         ledgers={allLedgers}
         initialSelectedLedger={selectedLedgerForPayment}
+        initialPayFull={isPayFullMode}
         onPaymentSuccess={(payment, updatedLedger) => {
           setReceiptToPrint(payment);
           refreshData();

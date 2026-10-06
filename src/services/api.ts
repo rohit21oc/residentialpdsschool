@@ -6374,16 +6374,23 @@ class SchoolApiService {
   public async payFullStudentDues(
     studentId: string,
     payload: {
+      amountPaid?: number;
       paymentMethod: string;
       transactionReference?: string;
       collectedBy?: string;
       remarks?: string;
+      paymentDate?: string;
+      discount?: number;
+      fine?: number;
+      idempotencyKey?: string;
     }
   ): Promise<{
     success: boolean;
     settledCount: number;
     ledgers: FeeLedgerEntry[];
     receipts: FeePayment[];
+    payment?: FeePayment;
+    receipt?: FeePayment;
   }> {
     try {
       const res = await fetch(
@@ -6398,10 +6405,19 @@ class SchoolApiService {
         const data = await res.json();
         await this.getFeeLedgers();
         await this.syncWithServer();
+        if (studentId) {
+          await this.fetchFeePayments({ studentId }).catch(() => {});
+        }
         return data;
+      } else {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || errData?.message || `Payment failed with status ${res.status}`);
       }
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Failed to pay full student dues on server:', e);
+      if (e.message && !e.message.includes('fetch') && !e.message.includes('Failed to fetch')) {
+        throw e;
+      }
     }
 
     // Client fallback
@@ -6411,54 +6427,87 @@ class SchoolApiService {
         (l.pendingAmount ?? (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0)) > 0
     );
     const updatedLedgers: FeeLedgerEntry[] = [];
-    const createdPayments: FeePayment[] = [];
-    const pDate = new Date().toISOString().substring(0, 10);
+    const pDate = payload.paymentDate || new Date().toISOString().substring(0, 10);
+    const masterReceiptNumber = `REC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    const effectiveTxn = payload.transactionReference || (payload.paymentMethod === 'CASH' ? 'CASH-COUNTER' : `TXN-FULL-${Date.now()}`);
+    const collector = payload.collectedBy || 'Accounts Department';
+
+    const totalDue = pending.reduce((acc, l) => acc + Number(l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))), 0);
+    const numFine = Math.max(0, payload.fine || 0);
+    const numDiscount = Math.max(0, payload.discount || 0);
+    const payableTotal = Math.max(0, totalDue + numFine - numDiscount);
+    const actualPay = payload.amountPaid !== undefined && payload.amountPaid > 0 ? Math.min(payload.amountPaid, payableTotal) : payableTotal;
+
+    let remToAlloc = actualPay;
+    const breakdownItems: { head: string; amount: number }[] = [];
 
     for (const l of pending) {
       const due = Number(
         l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))
       );
       if (due <= 0) continue;
-      const receiptNumber = `REC-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-      l.paidAmount = (l.paidAmount || 0) + due;
-      l.pendingAmount = 0;
-      l.status = 'PAID';
+      const alloc = Math.min(remToAlloc, due);
+      remToAlloc = Math.max(0, remToAlloc - alloc);
+
+      l.paidAmount = (l.paidAmount || 0) + alloc;
+      l.pendingAmount = Math.max(0, due - alloc);
+      l.status = l.pendingAmount <= 0 ? 'PAID' : 'PARTIAL';
       l.paymentDate = pDate;
-      l.receiptNumber = receiptNumber;
+      l.receiptNumber = masterReceiptNumber;
       l.paymentMethod = payload.paymentMethod as any;
-      l.transactionReference = payload.transactionReference || `TXN-FULL-${Date.now()}`;
-      l.collectedBy = payload.collectedBy || 'Accounts Department';
+      l.transactionReference = effectiveTxn;
+      l.collectedBy = collector;
       l.updatedAt = new Date().toISOString();
       updatedLedgers.push(l);
 
-      const p: FeePayment = {
-        id: `fp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-        receiptNumber,
-        studentId: l.studentId,
-        studentName: l.studentName,
-        admissionNumber: l.admissionNumber,
-        className: l.className,
-        section: l.section,
-        amount: due,
-        feeType: l.feeType,
-        academicSession: l.academicSession,
-        paymentMethod: (payload.paymentMethod as any) || 'CASH',
-        transactionReference: payload.transactionReference || `TXN-FULL-${Date.now()}`,
-        paymentDate: pDate,
-        collectedBy: payload.collectedBy || 'Accounts Department',
-        discount: 0,
-        remarks: payload.remarks || `Full settlement for ${l.feeMonth || l.feeType}`,
-      };
-      this.cache.feePayments.unshift(p);
-      createdPayments.push(p);
+      breakdownItems.push({
+        head: l.feeMonth || l.feeType || 'Tuition & School Fee',
+        amount: alloc,
+      });
     }
 
+    const firstL = updatedLedgers[0] || pending[0];
+    const targetStudent = (this.cache.students || []).find((s) => s.id === studentId);
+
+    const masterPayment: FeePayment = {
+      id: `fp-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      receiptNumber: masterReceiptNumber,
+      studentId: studentId,
+      studentName: targetStudent?.name || firstL?.studentName || 'Student',
+      admissionNumber: targetStudent?.admissionNumber || firstL?.admissionNumber || '',
+      className: targetStudent?.className || firstL?.className || '',
+      section: targetStudent?.section || firstL?.section || '',
+      amount: actualPay,
+      feeType: updatedLedgers.length === 1 ? (firstL?.feeType || 'School Fee') : `Full Settlement of Outstanding Dues (${updatedLedgers.length} Bills)`,
+      academicSession: firstL?.academicSession || '2026-2027',
+      paymentMethod: (payload.paymentMethod as any) || 'CASH',
+      paymentMode: payload.paymentMethod,
+      transactionReference: effectiveTxn,
+      paymentDate: pDate,
+      collectedBy: collector,
+      discount: numDiscount,
+      fine: numFine,
+      remarks: payload.remarks || `Full settlement for all outstanding invoices`,
+      invoiceNumber: updatedLedgers.map((l) => l.invoiceNumber || l.id).filter(Boolean).join(', '),
+      ledgerId: firstL?.id,
+      balanceDue: Math.max(0, payableTotal - actualPay),
+      totalBill: payableTotal,
+      baseDue: totalDue,
+      feeMonth: updatedLedgers.map((l) => l.feeMonth || l.monthYear || l.feeType).filter(Boolean).join(', '),
+      billingPeriod: updatedLedgers.map((l) => l.billingPeriod || l.feeMonth).filter(Boolean).join(', '),
+      breakdown: breakdownItems,
+    };
+
+    this.cache.feePayments.unshift(masterPayment);
     this.persist();
+
     return {
       success: true,
       settledCount: updatedLedgers.length,
       ledgers: updatedLedgers,
-      receipts: createdPayments,
+      receipts: [masterPayment],
+      payment: masterPayment,
+      receipt: masterPayment,
     };
   }
 

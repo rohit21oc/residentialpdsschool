@@ -852,6 +852,7 @@ export interface FeePayment {
   feeMonth?: string;
   billingPeriod?: string;
   remarks?: string;
+  breakdown?: { head: string; amount: number }[];
 }
 
 export interface ExamScheduleItem {
