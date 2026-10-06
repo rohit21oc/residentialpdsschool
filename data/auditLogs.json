@@ -1,13 +1,13 @@
 [
   {
-    "id": "log-1791288218427-jytul",
-    "timestamp": "2026-10-06 12:03:38",
-    "userName": "Vikram Sethi (Accounts)",
-    "role": "ACCOUNTANT",
-    "action": "FEE_PAYMENT_COLLECTED",
-    "entity": "FeePayment",
-    "entityId": "REC-2026-0044",
+    "id": "log-1791310583062-w5eoy",
+    "timestamp": "2026-10-06 18:16:23",
+    "userName": "Administrator",
+    "role": "SCHOOL_ADMIN",
+    "action": "STUDENT_UPDATE",
+    "entity": "Student",
+    "entityId": "st-1790075658822",
     "ipAddress": "127.0.0.1",
-    "details": "Full settlement: Collected ₹67100 from Aarav Test Sharma (REC-2026-0044) - 10 bills cleared."
+    "details": "Updated student record for Rohan Sharma"
   }
 ]

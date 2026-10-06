@@ -1,34 +1,5 @@
 [
   {
-    "id": "st-test-payfull-1791288212097",
-    "name": "Aarav Test Sharma",
-    "admissionNumber": "64013434",
-    "className": "Class 9",
-    "section": "A",
-    "gender": "MALE",
-    "dob": "2011-05-15",
-    "fatherName": "Rajesh Sharma",
-    "fatherMobile": "9876500001",
-    "parentPhone": "9876500001",
-    "address": "Sheohar, Bihar",
-    "status": "ACTIVE",
-    "enrollmentDate": "2026-04-01",
-    "academicSession": "2026-2027",
-    "hostelRequired": false,
-    "hostelMonthlyFee": 0,
-    "messMonthlyFee": 0,
-    "registrationNumber": "PDS2026090040",
-    "rollNumber": "7",
-    "admissionDate": "2026-04-01",
-    "feeStartDate": "2026-04-01",
-    "portalEntryDate": "2026-10-06",
-    "classId": "c-9",
-    "parentName": "Rajesh Sharma",
-    "photo": "",
-    "photoFileKey": "",
-    "documents": []
-  },
-  {
     "name": "Rohan Sharma",
     "admissionNumber": "64013066",
     "classId": "c-1",
@@ -47,7 +18,7 @@
     "photo": "school/students/photos/2026/10/232ec7bc-772f-4060-a221-45d17c15b3a8.jpg",
     "photoFileKey": "school/students/photos/2026/10/232ec7bc-772f-4060-a221-45d17c15b3a8.jpg",
     "documents": [],
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "remarks": "Tested by VICE_PRINCIPAL at 1791212677560",
     "academicHistory": [
       {
@@ -106,13 +77,11 @@
     "transportStopName": "",
     "vehicleNumber": "",
     "hostelAllocationDate": "2026-10-01",
-    "hostelBedNumber": "Bed A",
     "hostelFloor": 1,
     "hostelId": "hst-1790870039054-5yq6vb",
     "hostelMonthlyFee": 2000,
     "hostelName": "Boys Hostel",
     "hostelRequired": false,
-    "hostelRoomId": "hr-1790870078476-hi5slk",
     "hostelStatus": "VACATED",
     "hostelWarden": "Rohit",
     "messMonthlyFee": 2500
@@ -131,7 +100,7 @@
     "documents": [],
     "dob": "2003-12-27",
     "gender": "MALE",
-    "bloodGroup": "B+",
+    "bloodGroup": "O+",
     "aadhaarNumber": "87841234567897",
     "category": "GENERAL",
     "religion": "Hindu",
@@ -174,12 +143,12 @@
     "loginEnabled": true,
     "accountStatus": "ACTIVE",
     "hostelRequired": true,
-    "hostelRoomId": "HR-101",
-    "hostelBedNumber": "Bed-1",
-    "hostelName": "Vivekananda Boys Hostel",
+    "hostelRoomId": "hr-101",
+    "hostelBedNumber": "Bed-2",
+    "hostelName": "Boys Hostel",
     "transportRequired": true,
-    "transportRouteId": "TR-1",
-    "transportStopName": "Shahpur Road Crossing",
+    "transportRouteId": "tr-1790768985743",
+    "transportStopName": "KANUANI",
     "identificationMark": "NA",
     "allergies": "",
     "medicalConditions": "",
@@ -205,7 +174,7 @@
     "failedLoginAttempts": 0,
     "lockoutUntil": null,
     "lastLoginAt": "2026-09-22T10:59:33.148Z",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2026-06-01",
     "feeStartDate": "2026-06-01",
     "portalEntryDate": "2026-09-16",
@@ -216,19 +185,31 @@
           "head": "Transport Fee",
           "category": "FACILITY",
           "frequency": "Monthly",
-          "amount": 0,
+          "amount": 800,
           "selected": true,
           "isDefault": false,
           "remarks": "School Bus Shahpur Road Crossing"
         }
       ],
       "totalOneTimeFee": 0,
-      "totalMonthlyFee": 0,
+      "totalMonthlyFee": 800,
       "totalYearlyFee": 0,
-      "monthlyPayableAmount": 0,
-      "totalApplicableFee": 0,
+      "monthlyPayableAmount": 800,
+      "totalApplicableFee": 9600,
       "transportIncluded": true
-    }
+    },
+    "driverContact": "7894561330",
+    "driverName": "UMA SHANKAR SAHNI",
+    "transportMonthlyFee": 800,
+    "transportStopId": "stp-1790769113757-jjpd",
+    "vehicleNumber": "HR-55AW-1819",
+    "hostelAllocationDate": "2026-09-16",
+    "hostelFloor": 1,
+    "hostelId": "hst-1",
+    "hostelMonthlyFee": 2000,
+    "hostelStatus": "ACTIVE",
+    "hostelWarden": "Rohit",
+    "messMonthlyFee": 2500
   },
   {
     "id": "st-1",
@@ -407,18 +388,49 @@
     "status": "ACTIVE",
     "transportRequired": true,
     "transportRouteId": "tr-1",
-    "transportStopName": "Shahpur Road Crossing",
+    "transportStopName": "Sector 15 Market",
     "vehicleNumber": "BR-06-P-6401",
     "firstName": "ROHIT",
     "lastName": "KUMAR",
     "failedLoginAttempts": 0,
     "lockoutUntil": null,
     "lastLoginAt": "2026-09-25T12:11:17.032Z",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2020-04-05",
     "feeStartDate": "2020-04-05",
     "portalEntryDate": "2020-04-05",
-    "passwordHash": "$2b$10$9x12XdHK.i6oXAeojIN6KO1SnI1t/poUSlpeAhzMye3Zb6zNfEvlC"
+    "passwordHash": "$2b$10$9x12XdHK.i6oXAeojIN6KO1SnI1t/poUSlpeAhzMye3Zb6zNfEvlC",
+    "hostelBedNumber": null,
+    "hostelRoomId": null,
+    "hostelStatus": "VACATED",
+    "feeProfile": {
+      "feeHeads": [
+        {
+          "id": "head-transport-1791309224316",
+          "head": "Transport Fee",
+          "category": "FACILITY",
+          "frequency": "Monthly",
+          "amount": 0,
+          "selected": true,
+          "isDefault": false,
+          "remarks": "School Bus Sector 15 Market"
+        }
+      ],
+      "totalOneTimeFee": 0,
+      "totalMonthlyFee": 0,
+      "totalYearlyFee": 0,
+      "monthlyPayableAmount": 0,
+      "totalApplicableFee": 0,
+      "transportIncluded": true
+    },
+    "hostelAllocationDate": "2026-10-06",
+    "hostelFloor": 1,
+    "hostelId": "hst-1",
+    "hostelMonthlyFee": 3500,
+    "hostelName": "Vivekananda Boys Hostel",
+    "hostelWarden": "Col. Jagdish Narain (Retd.)",
+    "messMonthlyFee": 1500,
+    "transportMonthlyFee": 0
   },
   {
     "id": "st-2",
@@ -431,8 +443,8 @@
     "bloodGroup": "O+",
     "category": "GENERAL",
     "city": "Sheohar",
-    "classId": "c-10",
-    "className": "Class 10",
+    "classId": "c-8",
+    "className": "Class 8",
     "dob": "2003-12-27",
     "email": "ananya.s@residentialpdssheohar.edu.in",
     "emergencyContact": "9310875287",
@@ -459,7 +471,7 @@
     "transportRequired": true,
     "transportRouteId": "tr-1",
     "transportStopName": "",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2020-04-06",
     "feeStartDate": "2020-04-06",
     "portalEntryDate": "2020-04-06",
@@ -504,8 +516,8 @@
     "bloodGroup": "A+",
     "category": "GENERAL",
     "city": "Sheohar",
-    "classId": "c-10",
-    "className": "Class 10",
+    "classId": "c-8",
+    "className": "Class 8",
     "dob": "2011-02-19",
     "email": "devansh.s@residentialpdssheohar.edu.in",
     "emergencyContact": "9822334466",
@@ -534,7 +546,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2021-04-10",
     "feeStartDate": "2021-04-10",
     "portalEntryDate": "2021-04-10"
@@ -548,8 +560,8 @@
     "admissionNumber": "64010004",
     "bloodGroup": "AB+",
     "city": "Sheohar",
-    "classId": "c-10",
-    "className": "Class 10",
+    "classId": "c-8",
+    "className": "Class 8",
     "dob": "2011-10-11",
     "email": "diya.p@residentialpdssheohar.edu.in",
     "emergencyContact": "9833445577",
@@ -575,7 +587,7 @@
     "transportRequired": true,
     "transportRouteId": "tr-2",
     "transportStopName": "Collectorate Gate",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2022-04-01",
     "feeStartDate": "2022-04-01",
     "portalEntryDate": "2022-04-01"
@@ -589,8 +601,8 @@
     "admissionNumber": "64010005",
     "bloodGroup": "O-",
     "city": "Sheohar",
-    "classId": "c-10",
-    "className": "Class 10",
+    "classId": "c-8",
+    "className": "Class 8",
     "dob": "2011-07-03",
     "email": "kavya.n@residentialpdssheohar.edu.in",
     "emergencyContact": "9844556688",
@@ -617,7 +629,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2021-04-12",
     "feeStartDate": "2021-04-12",
     "portalEntryDate": "2021-04-12",
@@ -669,8 +681,8 @@
     "bloodGroup": "AB+",
     "category": "GENERAL",
     "city": "Sheohar",
-    "classId": "c-10",
-    "className": "Class 10",
+    "classId": "c-8",
+    "className": "Class 8",
     "dob": "2013-08-20",
     "documents": [
       {
@@ -720,7 +732,7 @@
     "status": "ACTIVE",
     "transportRequired": true,
     "transportStopName": "Bus Stand Sheohar",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2026-09-20",
     "feeStartDate": "2026-09-20",
     "portalEntryDate": "2026-09-20"
@@ -734,8 +746,8 @@
     "admissionNumber": "64010007",
     "bloodGroup": "A-",
     "city": "Sheohar",
-    "classId": "c-9",
-    "className": "Class 9",
+    "classId": "c-7",
+    "className": "Class 7",
     "dob": "2012-03-30",
     "emergencyContact": "9866778800",
     "fatherMobile": "9866778899",
@@ -755,7 +767,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2024-04-05",
     "feeStartDate": "2024-04-05",
     "portalEntryDate": "2024-04-05",
@@ -830,7 +842,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "academicHistory": [
       {
         "session": "2026-2027",
@@ -899,7 +911,7 @@
     "transportRequired": true,
     "transportRouteId": "tr-1",
     "transportStopName": "Shahpur Road Crossing",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2023-04-10",
     "feeStartDate": "2023-04-10",
     "portalEntryDate": "2023-04-10"
@@ -910,8 +922,8 @@
     "admissionNumber": "64010016",
     "booksSelected": true,
     "category": "GENERAL",
-    "classId": "c-9",
-    "className": "Class 9",
+    "classId": "c-7",
+    "className": "Class 7",
     "dob": "2011-03-12",
     "documents": [],
     "dressCodeSelected": true,
@@ -924,10 +936,10 @@
     "photoFileKey": "",
     "registrationNumber": "PDS2026090016",
     "rollNumber": "1",
-    "section": "B",
+    "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2026-04-01",
     "feeStartDate": "2026-04-01",
     "portalEntryDate": "2026-10-01"
@@ -951,7 +963,7 @@
     "rollNumber": "4",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "academicHistory": [
       {
         "session": "2026-2027",
@@ -1237,7 +1249,7 @@
     "transportRequired": false,
     "transportRouteId": "",
     "transportStopName": "",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "failedLoginAttempts": 0,
     "passwordHash": "$2b$10$fA3fvtyQvZmSuiS7DJgwRONPzFUEyCUZpat9uLHKiH/V8MMEMO0pK",
     "enrollmentDate": "2026-09-26",
@@ -1258,8 +1270,8 @@
     "bloodGroup": "O+",
     "category": "GENERAL",
     "city": "Sheohar",
-    "classId": "c-10",
-    "className": "Class 10",
+    "classId": "c-8",
+    "className": "Class 8",
     "dob": "2014-06-15",
     "documents": [],
     "enrollmentDate": "2026-08-01",
@@ -1281,7 +1293,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-enroll-test-1790507700631",
@@ -1292,8 +1304,8 @@
     "bloodGroup": "O+",
     "category": "GENERAL",
     "city": "Sheohar",
-    "classId": "c-10",
-    "className": "Class 10",
+    "classId": "c-8",
+    "className": "Class 8",
     "dob": "2014-06-15",
     "documents": [],
     "enrollmentDate": "2026-08-01",
@@ -1315,7 +1327,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "stu-test-1-1790663267213",
@@ -1327,7 +1339,7 @@
     "admissionNumber": "PDS/TEST/001",
     "booksSelected": false,
     "category": "GENERAL",
-    "className": "Class 9",
+    "className": "Class 7",
     "createdAt": "2026-09-29T06:27:47.416Z",
     "documents": [],
     "dressCodeSelected": false,
@@ -1349,10 +1361,11 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2026-04-01",
     "feeStartDate": "2026-04-01",
-    "portalEntryDate": "2026-10-01"
+    "portalEntryDate": "2026-10-01",
+    "classId": "c-7"
   },
   {
     "id": "stu-test-2-1790663267743",
@@ -1364,7 +1377,7 @@
     "admissionNumber": "PDS/TEST/002",
     "booksSelected": false,
     "category": "GENERAL",
-    "className": "Class 9",
+    "className": "Class 7",
     "createdAt": "2026-09-29T06:27:47.814Z",
     "documents": [],
     "dressCodeSelected": false,
@@ -1386,10 +1399,11 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "enrollmentDate": "2026-04-01",
     "feeStartDate": "2026-04-01",
-    "portalEntryDate": "2026-10-01"
+    "portalEntryDate": "2026-10-01",
+    "classId": "c-7"
   },
   {
     "id": "st-1790677941929",
@@ -1429,7 +1443,7 @@
     "rollNumber": "1",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-1790677942106",
@@ -1469,7 +1483,7 @@
     "rollNumber": "2",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-1790677942297",
@@ -1509,7 +1523,7 @@
     "rollNumber": "1",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-1790677942423",
@@ -1551,7 +1565,7 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "feeProfile": null,
     "hostelAllocationDate": null,
     "hostelBedNumber": null,
@@ -1600,7 +1614,7 @@
     "rollNumber": "1",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-1790677944353",
@@ -1640,7 +1654,7 @@
     "rollNumber": "2",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-enroll-test-1790761175675",
@@ -1656,8 +1670,8 @@
     "booksSelected": false,
     "category": "GENERAL",
     "city": "Sheohar",
-    "classId": "c-10",
-    "className": "Class 10",
+    "classId": "c-8",
+    "className": "Class 8",
     "createdAt": "2026-09-30T09:39:36.042Z",
     "dob": "2014-06-15",
     "documents": [],
@@ -1686,7 +1700,7 @@
     "state": "Bihar",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-1790769784943",
@@ -1941,7 +1955,7 @@
     "transportStopId": "stp-1790769113757-jjpd",
     "transportStopName": "KANUANI",
     "vehicleNumber": "HR-55AW-1819",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "failedLoginAttempts": 0,
     "passwordHash": "$2b$10$NwS6n2wb7m1iM.dc2vl4gOzjVxosRDN3ex.DwThP63ws6DaYlKaPm"
   },
@@ -2214,7 +2228,7 @@
     "transportStopId": "stp-1790770397484-917p",
     "transportStopName": "shoehar- kahtarwa",
     "vehicleNumber": "DL-1PA-8841",
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "failedLoginAttempts": 0,
     "passwordHash": "$2b$10$965OVDmfYWShyCSZRBa9v.wgCdhdSWotSUPMs60vi9wS0s7S2Ut6e"
   },
@@ -2226,8 +2240,8 @@
     "admissionNumber": "20260115",
     "bloodGroup": "B+",
     "city": "Sheohar",
-    "classId": "c-10",
-    "className": "Class 10",
+    "classId": "c-8",
+    "className": "Class 8",
     "dob": "2010-05-15",
     "documents": [],
     "emergencyContact": "9876500015",
@@ -2259,7 +2273,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-enroll-test-1791198993618",
@@ -2270,8 +2284,8 @@
     "bloodGroup": "O+",
     "category": "GENERAL",
     "city": "Sheohar",
-    "classId": "c-10",
-    "className": "Class 10",
+    "classId": "c-8",
+    "className": "Class 8",
     "dob": "2014-06-15",
     "documents": [],
     "enrollmentDate": "2026-08-01",
@@ -2304,7 +2318,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-future-test-2026",
@@ -2339,7 +2353,7 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-06T12:03:15.780Z",
+    "updatedAt": "2026-10-06T18:01:04.298Z",
     "portalEntryDate": "2026-12-01"
   },
   {
@@ -2351,8 +2365,8 @@
     "bloodGroup": "O+",
     "category": "GENERAL",
     "city": "Sheohar",
-    "classId": "c-10",
-    "className": "Class 10",
+    "classId": "c-8",
+    "className": "Class 8",
     "dob": "2014-06-15",
     "documents": [],
     "enrollmentDate": "2026-06-01",
@@ -2385,15 +2399,15 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-sync-1791205483227",
     "academicSession": "2028-2029",
     "admissionDate": "2026-04-01",
     "admissionNumber": "ADM-3227",
-    "classId": "c-10",
-    "className": "Class 8th",
+    "classId": "c-8",
+    "className": "Class 8",
     "documents": [],
     "enrollmentDate": "2026-04-01",
     "fatherMobile": "9871112233",
@@ -2421,15 +2435,15 @@
     "rollNumber": "88",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-sync-1791205503669",
     "academicSession": "2028-2029",
     "admissionDate": "2026-04-01",
     "admissionNumber": "ADM-3669",
-    "classId": "c-10",
-    "className": "Class 8th",
+    "classId": "c-8",
+    "className": "Class 8",
     "documents": [],
     "enrollmentDate": "2026-04-01",
     "fatherMobile": "9879998877",
@@ -2457,15 +2471,15 @@
     "rollNumber": "88",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-sync-1791205649712",
     "academicSession": "2028-2029",
     "admissionDate": "2026-04-01",
     "admissionNumber": "ADM-9712",
-    "classId": "c-10",
-    "className": "Class 8th",
+    "classId": "c-8",
+    "className": "Class 8",
     "documents": [],
     "enrollmentDate": "2026-04-01",
     "fatherMobile": "9879998877",
@@ -2493,7 +2507,7 @@
     "rollNumber": "88",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-test-payfull-1791287052395",
@@ -2501,8 +2515,8 @@
     "address": "Sheohar, Bihar",
     "admissionDate": "2026-04-01",
     "admissionNumber": "64014584",
-    "classId": "c-9",
-    "className": "Class 9",
+    "classId": "c-7",
+    "className": "Class 7",
     "dateOfBirth": "2011-05-15",
     "documents": [],
     "enrollmentDate": "2026-04-01",
@@ -2532,7 +2546,7 @@
     "rollNumber": "2",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-test-payfull-1791287083867",
@@ -2540,8 +2554,8 @@
     "address": "Sheohar, Bihar",
     "admissionDate": "2026-04-01",
     "admissionNumber": "64017396",
-    "classId": "c-9",
-    "className": "Class 9",
+    "classId": "c-7",
+    "className": "Class 7",
     "dateOfBirth": "2011-05-15",
     "documents": [],
     "enrollmentDate": "2026-04-01",
@@ -2571,7 +2585,7 @@
     "rollNumber": "3",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-test-payfull-1791287117780",
@@ -2579,8 +2593,8 @@
     "address": "Sheohar, Bihar",
     "admissionDate": "2026-04-01",
     "admissionNumber": "64016006",
-    "classId": "c-9",
-    "className": "Class 9",
+    "classId": "c-7",
+    "className": "Class 7",
     "dateOfBirth": "2011-05-15",
     "documents": [],
     "enrollmentDate": "2026-04-01",
@@ -2610,7 +2624,7 @@
     "rollNumber": "4",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-test-payfull-1791287321361",
@@ -2618,8 +2632,8 @@
     "address": "Sheohar, Bihar",
     "admissionDate": "2026-04-01",
     "admissionNumber": "64016363",
-    "classId": "c-9",
-    "className": "Class 9",
+    "classId": "c-7",
+    "className": "Class 7",
     "dob": "2011-05-15",
     "documents": [],
     "enrollmentDate": "2026-04-01",
@@ -2649,7 +2663,7 @@
     "rollNumber": "5",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   },
   {
     "id": "st-test-payfull-1791287356718",
@@ -2657,8 +2671,8 @@
     "address": "Sheohar, Bihar",
     "admissionDate": "2026-04-01",
     "admissionNumber": "64012049",
-    "classId": "c-9",
-    "className": "Class 9",
+    "classId": "c-7",
+    "className": "Class 7",
     "dob": "2011-05-15",
     "documents": [],
     "enrollmentDate": "2026-04-01",
@@ -2688,6 +2702,45 @@
     "rollNumber": "6",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-06T12:03:15.780Z"
+    "updatedAt": "2026-10-06T18:01:04.298Z"
+  },
+  {
+    "id": "st-test-payfull-1791288212097",
+    "academicSession": "2026-2027",
+    "address": "Sheohar, Bihar",
+    "admissionDate": "2026-04-01",
+    "admissionNumber": "64013434",
+    "classId": "c-7",
+    "className": "Class 7",
+    "dob": "2011-05-15",
+    "documents": [],
+    "enrollmentDate": "2026-04-01",
+    "fatherMobile": "9876500001",
+    "fatherName": "Rajesh Sharma",
+    "feeProfile": null,
+    "feeStartDate": "2026-04-01",
+    "gender": "MALE",
+    "hostelAllocationDate": null,
+    "hostelBedNumber": null,
+    "hostelFloor": null,
+    "hostelId": null,
+    "hostelMonthlyFee": 0,
+    "hostelName": null,
+    "hostelRequired": false,
+    "hostelRoomId": null,
+    "hostelStatus": null,
+    "hostelWarden": null,
+    "messMonthlyFee": 0,
+    "name": "Aarav Test Sharma",
+    "parentName": "Rajesh Sharma",
+    "parentPhone": "9876500001",
+    "photo": "",
+    "photoFileKey": "",
+    "portalEntryDate": "2026-10-06",
+    "registrationNumber": "PDS2026090040",
+    "rollNumber": "7",
+    "section": "A",
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-06T18:01:04.298Z"
   }
 ]

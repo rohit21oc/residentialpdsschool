@@ -193,6 +193,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     Promise.allSettled([
       api.fetchExams({ studentId: student.id }),
       api.fetchExamMarks(undefined, student.classId),
+      api.syncHostel(),
     ])
       .then(([exRes, marksRes]) => {
         if (exRes.status === 'fulfilled' && Array.isArray(exRes.value)) {
@@ -1960,7 +1961,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               {(() => {
                 const currentHostelRooms = api.getHostelRooms();
                 const currentHostels = api.getHostels();
-                const currentRoom = currentHostelRooms.find((r) => r.id === student.hostelRoomId);
+                const currentRoom = currentHostelRooms.find((r) => r.id === student.hostelRoomId || r.roomNumber === student.hostelRoomId);
                 const currentHostel = currentHostels.find(
                   (h) => h.id === student.hostelId || h.name === student.hostelName || h.id === currentRoom?.hostelId
                 );

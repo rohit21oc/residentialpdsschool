@@ -58,43 +58,43 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
     doc.setLineWidth(0.3);
     doc.rect(margin + 3.8, margin + 3.8, pageWidth - (margin + 3.8) * 2, pageHeight - (margin + 3.8) * 2);
 
-    let currentY = margin + 10;
+    let currentY = margin + 5;
 
     // School Logo
     if (logoBase64) {
       try {
-        const logoSize = 20;
+        const logoSize = 15;
         const logoX = (pageWidth - logoSize) / 2;
         const format = logoBase64.startsWith('data:image/png') ? 'PNG' : 'JPEG';
         doc.addImage(logoBase64, format, logoX, currentY, logoSize, logoSize);
-        currentY += logoSize + 3;
+        currentY += logoSize + 2;
       } catch {
         currentY += 2;
       }
     } else {
-      currentY += 3;
+      currentY += 2;
     }
 
     // School Name
     doc.setFont('times', 'bold');
-    doc.setFontSize(17);
+    doc.setFontSize(16);
     doc.setTextColor(11, 31, 75);
     const schoolName = (settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR').toUpperCase();
     doc.text(schoolName, pageWidth / 2, currentY, { align: 'center' });
-    currentY += 5.5;
+    currentY += 4.5;
 
     // School Address
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8);
     doc.setTextColor(71, 85, 105);
     doc.text(settings.schoolAddress || 'Sheohar, Bihar - 843329', pageWidth / 2, currentY, { align: 'center' });
-    currentY += 4;
+    currentY += 3.5;
 
     // Affiliation Line
     const affCode = settings.affiliationCode || settings.affiliationNumber || '10030206405';
     const schCode = settings.schoolCode || 'PDS-7821';
     const board = settings.affiliatedBoard || 'CBSE, New Delhi';
-    doc.setFontSize(8);
+    doc.setFontSize(7.5);
     doc.setTextColor(51, 65, 85);
     doc.text(
       `Affiliated to ${board} • Affiliation No: ${affCode} • School Code: ${schCode}`,
@@ -102,13 +102,13 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
       currentY,
       { align: 'center' }
     );
-    currentY += 6;
+    currentY += 4;
 
     // Divider Line
     doc.setDrawColor(51, 65, 85);
-    doc.setLineWidth(0.6);
-    doc.line(margin + 10, currentY, pageWidth - margin - 10, currentY);
-    currentY += 6;
+    doc.setLineWidth(0.5);
+    doc.line(margin + 8, currentY, pageWidth - margin - 8, currentY);
+    currentY += 3.5;
 
     // Certificate Badge Box
     const badgeTitle =
@@ -121,41 +121,41 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(15, 23, 42);
     doc.setLineWidth(0.5);
-    const badgeWidth = 140;
-    const badgeHeight = 8;
+    const badgeWidth = 135;
+    const badgeHeight = 6.5;
     const badgeX = (pageWidth - badgeWidth) / 2;
     doc.rect(badgeX, currentY, badgeWidth, badgeHeight, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
+    doc.setFontSize(8.5);
     doc.setTextColor(15, 23, 42);
-    doc.text(badgeTitle, pageWidth / 2, currentY + 5.5, { align: 'center' });
-    currentY += badgeHeight + 8;
+    doc.text(badgeTitle, pageWidth / 2, currentY + 4.5, { align: 'center' });
+    currentY += badgeHeight + 3.5;
 
     // Certificate Meta Row (Ref No, Date, Student Photo)
     const refNo = `${certType}/2026/${student.admissionNumber}`;
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(51, 65, 85);
-
-    doc.text('Certificate Ref No: ', margin + 12, currentY);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(15, 23, 42);
-    doc.text(refNo, margin + 42, currentY);
+    const photoW = 18;
+    const photoH = 22.5; // Strictly proportional passport ratio (3.5 : 4.5)
+    const photoX = pageWidth - margin - 30;
+    const photoY = currentY - 1;
 
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(51, 65, 85);
-    doc.text('Date of Issue: ', margin + 12, currentY + 5);
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+
+    doc.text('Certificate Ref No: ', margin + 12, currentY + 4);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(15, 23, 42);
-    doc.text(issueDate, margin + 42, currentY + 5);
+    doc.text(refNo, margin + 42, currentY + 4);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(71, 85, 105);
+    doc.text('Date of Issue: ', margin + 12, currentY + 9);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text(issueDate, margin + 42, currentY + 9);
 
     // Embed student photo if available
-    const photoW = 20;
-    const photoH = 25;
-    const photoX = pageWidth - margin - 35;
-    const photoY = currentY - 5;
-
     let photoRendered = false;
     if (photoBase64) {
       try {
@@ -168,18 +168,18 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
       doc.setFillColor(241, 245, 249);
       doc.rect(photoX, photoY, photoW, photoH, 'F');
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(12);
+      doc.setFontSize(11);
       doc.setTextColor(100, 116, 139);
-      doc.text(student.name.charAt(0).toUpperCase(), photoX + photoW / 2, photoY + photoH / 2 + 2, { align: 'center' });
+      doc.text(student.name.charAt(0).toUpperCase(), photoX + photoW / 2, photoY + photoH / 2 + 1.5, { align: 'center' });
       doc.setFontSize(5.5);
       doc.setFont('helvetica', 'normal');
-      doc.text('PHOTO', photoX + photoW / 2, photoY + photoH / 2 + 7, { align: 'center' });
+      doc.text('PHOTO', photoX + photoW / 2, photoY + photoH / 2 + 6.5, { align: 'center' });
     }
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.3);
     doc.rect(photoX, photoY, photoW, photoH);
 
-    currentY += 15;
+    currentY = Math.max(currentY + 14, photoY + photoH + 2.5);
 
     // Body Content by Certificate Type
     const studentFather = student.fatherName || student.parentName || 'Father';
@@ -190,10 +190,6 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
 
     if (certType === 'TC') {
       // Transfer Certificate itemized list
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
-      doc.setTextColor(30, 41, 59);
-
       const tcItems: [string, string][] = [
         ['1. Name of Pupil', student.name.toUpperCase()],
         ["2. Father's / Guardian's Name", studentFather.toUpperCase()],
@@ -215,19 +211,35 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
 
       const itemStartX = margin + 12;
       const valStartX = margin + 85;
+      const sigTargetY = pageHeight - margin - 22;
+      const availableSpace = sigTargetY - currentY - 14;
+      const itemSpacing = Math.min(8.0, Math.max(6.6, availableSpace / tcItems.length));
 
       for (const [label, val] of tcItems) {
         doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.2);
         doc.setTextColor(51, 65, 85);
         doc.text(label + ':', itemStartX, currentY);
 
         doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.2);
         doc.setTextColor(15, 23, 42);
         const splitVal = doc.splitTextToSize(val, 95);
         doc.text(splitVal, valStartX, currentY);
 
-        currentY += Math.max(splitVal.length * 4.2, 5.5);
+        currentY += Math.max(splitVal.length * 3.8, itemSpacing);
       }
+
+      // Verification note smoothly bridging between item 16 and signatures
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(7.2);
+      doc.setTextColor(100, 116, 139);
+      doc.text(
+        'Certified that the above institutional information is verified against the school register.',
+        pageWidth / 2,
+        Math.min(currentY + 3, sigTargetY - 7),
+        { align: 'center' }
+      );
     } else if (certType === 'CHARACTER') {
       // Character Certificate Narrative
       doc.setFont('times', 'normal');

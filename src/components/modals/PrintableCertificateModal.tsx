@@ -262,33 +262,33 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
         {/* PREVIEW CONTAINER & A4 PRINT ISOLATED SHEET */}
         {/* ========================================================================= */}
         <div className="overflow-x-auto overflow-y-auto max-h-[82vh] p-2 sm:p-5 bg-slate-100 print:bg-white print:p-0 print:overflow-visible print:max-h-none">
-          <div className="certificate-sheet-container min-w-[620px] print:min-w-0 max-w-[800px] mx-auto p-5 sm:p-8 font-serif text-slate-900 bg-white border-4 sm:border-8 border-double border-slate-900 shadow-md print:shadow-none print:m-0 print:border-4 print:border-slate-900">
+          <div className="certificate-sheet-container min-w-[620px] print:min-w-0 max-w-[780px] mx-auto p-4 sm:p-6 font-serif text-slate-900 bg-white border-4 sm:border-6 border-double border-slate-900 shadow-md print:shadow-none print:m-0 print:border-4 print:border-slate-900 flex flex-col justify-between">
             
             {/* School Institutional Header */}
-            <div className="text-center border-b-2 border-slate-900 pb-3 mb-4">
-              <div className="flex justify-center mb-1.5">
+            <div className="text-center border-b border-slate-900 pb-2 mb-2">
+              <div className="flex justify-center mb-1">
                 {logoSrc ? (
                   <img
                     src={logoSrc}
                     alt={activeSettings.schoolName}
-                    className="h-14 w-14 sm:h-16 sm:w-16 object-contain border border-slate-200 rounded-lg p-0.5"
+                    className="h-12 w-12 sm:h-14 sm:w-14 object-contain rounded-md"
                     referrerPolicy="no-referrer"
                     onError={handleLogoError}
                   />
                 ) : (
-                  <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-lg bg-blue-900 text-amber-300 flex items-center justify-center border border-slate-200 p-0.5">
-                    <GraduationCap className="w-8 h-8 text-amber-400" />
+                  <div className="h-12 w-12 sm:h-14 sm:w-14 rounded-md bg-blue-900 text-amber-300 flex items-center justify-center p-0.5">
+                    <GraduationCap className="w-7 h-7 text-amber-400" />
                   </div>
                 )}
               </div>
-              <h2 className="text-lg sm:text-xl font-bold uppercase tracking-wider text-slate-950 font-serif">
+              <h2 className="text-base sm:text-lg font-bold uppercase tracking-wider text-slate-950 font-serif leading-tight">
                 {activeSettings.schoolName}
               </h2>
-              <p className="text-xs font-sans text-slate-700 mt-0.5">{activeSettings.schoolAddress}</p>
-              <p className="text-[10.5px] font-sans text-slate-600 font-medium">
+              <p className="text-[11px] sm:text-xs font-sans text-slate-700 mt-0.5 leading-snug">{activeSettings.schoolAddress}</p>
+              <p className="text-[10px] sm:text-[10.5px] font-sans text-slate-600 font-medium leading-snug mt-0.5">
                 Affiliated to {affiliatedBoard} • Affiliation No: {affiliationCode} • School Code: {schoolCode}
               </p>
-              <div className="mt-2.5 inline-block border-2 border-slate-950 px-4 py-0.5 text-xs sm:text-sm font-bold uppercase tracking-widest bg-slate-50 font-sans shadow-2xs">
+              <div className="mt-1.5 inline-block border border-slate-950 px-3 py-0.5 text-xs font-bold uppercase tracking-widest bg-slate-50 font-sans shadow-2xs">
                 {currentCertType === 'TC'
                   ? 'TRANSFER CERTIFICATE / SCHOOL LEAVING CERTIFICATE'
                   : currentCertType === 'CHARACTER'
@@ -298,15 +298,15 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
             </div>
 
             {/* Certificate Meta & Student Photo */}
-            <div className="flex items-center justify-between text-xs font-sans mb-4 text-slate-700">
-              <div>
+            <div className="flex items-center justify-between text-xs font-sans mb-2 text-slate-700">
+              <div className="space-y-0.5">
                 <p>
                   Cert Ref No:{' '}
                   <strong className="font-mono text-slate-950 font-bold">
                     {currentCertType}/2026/{currentStudent.admissionNumber}
                   </strong>
                 </p>
-                <p className="mt-0.5">
+                <p>
                   Date of Issue: <strong className="text-slate-950">{new Date().toLocaleDateString('en-GB')}</strong>
                 </p>
               </div>
@@ -314,12 +314,12 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
                 <img
                   src={photoSrc}
                   alt={currentStudent.name}
-                  className="w-16 h-20 object-cover border border-slate-400 rounded shadow-2xs"
+                  className="w-14 h-[68px] sm:w-16 sm:h-[76px] object-cover border border-slate-400 rounded shadow-2xs"
                   referrerPolicy="no-referrer"
                 />
               ) : (
-                <div className="w-16 h-20 rounded bg-slate-100 border border-slate-300 flex flex-col items-center justify-center text-slate-400 font-sans text-[10px]">
-                  <span className="font-bold text-base text-slate-600">{currentStudent.name.charAt(0)}</span>
+                <div className="w-14 h-[68px] sm:w-16 sm:h-[76px] rounded bg-slate-100 border border-slate-300 flex flex-col items-center justify-center text-slate-400 font-sans text-[10px]">
+                  <span className="font-bold text-sm text-slate-600">{currentStudent.name.charAt(0)}</span>
                   <span>PHOTO</span>
                 </div>
               )}
@@ -327,68 +327,83 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
 
             {/* Certificate Body (Dynamic Student Data) */}
             {currentCertType === 'TC' ? (
-              <div className="space-y-1.5 sm:space-y-2 text-xs font-sans print:space-y-1 print:text-[11px]">
-                <p>
-                  1. Name of the Pupil:{' '}
-                  <strong className="uppercase border-b border-slate-400 pb-0.5 px-2 text-slate-950 font-bold">
-                    {currentStudent.name}
-                  </strong>
+              <div className="space-y-1 sm:space-y-1.5 text-xs font-sans print:space-y-0.5 print:text-[10.5px]">
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">1. Name of the Pupil:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong className="uppercase text-slate-950 font-bold">{currentStudent.name}</strong>
                 </p>
-                <p>
-                  2. Father&apos;s / Guardian&apos;s Name:{' '}
-                  <strong className="uppercase border-b border-slate-400 pb-0.5 px-2 text-slate-950">
-                    {studentFather}
-                  </strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">2. Father&apos;s / Guardian&apos;s Name:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong className="uppercase text-slate-950">{studentFather}</strong>
                 </p>
-                <p>
-                  3. Mother&apos;s Name:{' '}
-                  <strong className="uppercase border-b border-slate-400 pb-0.5 px-2 text-slate-950">
-                    {studentMother}
-                  </strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">3. Mother&apos;s Name:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong className="uppercase text-slate-950">{studentMother}</strong>
                 </p>
-                <p>
-                  4. Nationality: <strong className="border-b border-slate-400 pb-0.5 px-2">Indian</strong>
-                  {'   '}Category: <strong className="border-b border-slate-400 pb-0.5 px-2">{currentStudent.category || 'GENERAL'}</strong>
-                  {'   '}Gender: <strong className="border-b border-slate-400 pb-0.5 px-2">{currentStudent.gender || 'MALE'}</strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">4. Nationality:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong className="px-1">Indian</strong>
+                  <span className="text-slate-400 mx-1.5">|</span>
+                  <span className="text-slate-700 shrink-0">Category:</span>
+                  <strong className="px-1">{currentStudent.category || 'GENERAL'}</strong>
+                  <span className="text-slate-400 mx-1.5">|</span>
+                  <span className="text-slate-700 shrink-0">Gender:</span>
+                  <strong className="px-1">{currentStudent.gender || 'MALE'}</strong>
                 </p>
-                <p>
-                  5. Institutional Admission Number:{' '}
-                  <strong className="font-mono border-b border-slate-400 pb-0.5 px-2 font-bold">{currentStudent.admissionNumber}</strong>
-                  {'   '}Class Roll No:{' '}
-                  <strong className="font-mono border-b border-slate-400 pb-0.5 px-2">{currentStudent.rollNumber || '—'}</strong>
-                  {'   '}Registration No:{' '}
-                  <strong className="font-mono border-b border-slate-400 pb-0.5 px-2">{regNo}</strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">5. Institutional Admission No:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong className="font-mono font-bold">{currentStudent.admissionNumber}</strong>
+                  <span className="text-slate-400 mx-1.5">|</span>
+                  <span className="text-slate-700 shrink-0">Roll No:</span>
+                  <strong className="font-mono px-1">{currentStudent.rollNumber || '—'}</strong>
+                  <span className="text-slate-400 mx-1.5">|</span>
+                  <span className="text-slate-700 shrink-0">Reg No:</span>
+                  <strong className="font-mono px-1">{regNo}</strong>
                 </p>
-                <p>
-                  6. Date of Birth (in figures):{' '}
-                  <strong className="border-b border-slate-400 pb-0.5 px-2 font-bold">{currentStudent.dob || '—'}</strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">6. Date of Birth (in figures):</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong className="font-bold">{currentStudent.dob || '—'}</strong>
                 </p>
-                <p>
-                  7. Class in which pupil last studied:{' '}
-                  <strong className="border-b border-slate-400 pb-0.5 px-2 font-bold">{currentStudent.className} ({currentStudent.section})</strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">7. Class in which pupil last studied:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong className="font-bold">{currentStudent.className} ({currentStudent.section})</strong>
                 </p>
-                <p>
-                  8. School / Board Annual Examination last taken with result:{' '}
-                  <strong className="border-b border-slate-400 pb-0.5 px-2">PROMOTED / PASSED</strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">8. School / Board Annual Exam last taken with result:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong>PROMOTED / PASSED</strong>
                 </p>
-                <p>
-                  9. Academic Session:{' '}
-                  <strong className="border-b border-slate-400 pb-0.5 px-2">{session}</strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">9. Academic Session:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong>{session}</strong>
                 </p>
-                <p>
-                  10. Month up to which the pupil has paid school dues:{' '}
-                  <strong className="border-b border-slate-400 pb-0.5 px-2">ALL DUES CLEARED IN FULL</strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">10. Month up to which pupil paid school dues:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong>ALL DUES CLEARED IN FULL</strong>
                 </p>
-                <p>
-                  11. General Conduct & Character: <strong className="border-b border-slate-400 pb-0.5 px-2">VERY GOOD & EXEMPLARY</strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">11. General Conduct & Character:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong>VERY GOOD & EXEMPLARY</strong>
                 </p>
-                <p>
-                  12. Reason for leaving the school:{' '}
-                  <strong className="border-b border-slate-400 pb-0.5 px-2">Course completion / Transfer on parent request</strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">12. Reason for leaving the school:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong>Course completion / Transfer on parent request</strong>
                 </p>
-                <p>
-                  13. Permanent Residential Address:{' '}
-                  <strong className="border-b border-slate-400 pb-0.5 px-2">{studentAddress}</strong>
+                <p className="flex items-baseline">
+                  <span className="text-slate-700 shrink-0">13. Permanent Residential Address:</span>
+                  <span className="grow border-b border-dotted border-slate-300 mx-1.5"></span>
+                  <strong className="text-right text-[11px] truncate">{studentAddress}</strong>
                 </p>
               </div>
             ) : currentCertType === 'CHARACTER' ? (
@@ -473,22 +488,22 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
             )}
 
             {/* Institutional Signatures */}
-            <div className="grid grid-cols-3 gap-3 sm:gap-6 text-center text-xs font-sans pt-6 sm:pt-8 mt-4 sm:mt-6 border-t border-slate-300">
+            <div className="grid grid-cols-3 gap-3 sm:gap-6 text-center text-xs font-sans pt-3 sm:pt-4 mt-2 sm:mt-3 border-t border-slate-300">
               <div>
-                <div className="h-7 border-b border-dashed border-slate-400 mx-3 sm:mx-6"></div>
+                <div className="h-6 border-b border-dashed border-slate-400 mx-3 sm:mx-6"></div>
                 <span className="font-semibold block mt-1 text-slate-700 text-[11px]">Prepared By (Admin)</span>
               </div>
               <div>
-                <div className="h-7 border-b border-dashed border-slate-400 mx-3 sm:mx-6"></div>
-                <span className="font-semibold block mt-1 text-slate-700 text-[11px]">Checked by Academic Registrar</span>
+                <div className="h-6 border-b border-dashed border-slate-400 mx-3 sm:mx-6"></div>
+                <span className="font-semibold block mt-1 text-slate-700 text-[11px]">Checked by Registrar</span>
               </div>
               <div>
-                <div className="h-7 border-b border-dashed border-slate-400 mx-3 sm:mx-6 flex items-center justify-center">
+                <div className="h-6 border-b border-dashed border-slate-400 mx-3 sm:mx-6 flex items-center justify-center">
                   {sigSrc ? (
                     <img
                       src={sigSrc}
                       alt="Principal Signature"
-                      className="max-h-7 max-w-[110px] object-contain"
+                      className="max-h-6 max-w-[100px] object-contain"
                     />
                   ) : null}
                 </div>

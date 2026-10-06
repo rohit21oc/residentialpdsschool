@@ -111,6 +111,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
     Promise.allSettled([
       api.fetchExams({ studentId: student.id }),
       api.fetchExamMarks(undefined, student.classId),
+      api.syncHostel(),
     ])
       .then(([exRes, marksRes]) => {
         if (exRes.status === 'fulfilled' && Array.isArray(exRes.value)) {
@@ -1089,7 +1090,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
               {(() => {
                 const currentHostelRooms = api.getHostelRooms();
                 const currentHostels = api.getHostels();
-                const currentRoom = currentHostelRooms.find((r) => r.id === student.hostelRoomId);
+                const currentRoom = currentHostelRooms.find((r) => r.id === student.hostelRoomId || r.roomNumber === student.hostelRoomId);
                 const currentHostel = currentHostels.find(
                   (h) => h.id === student.hostelId || h.name === student.hostelName || h.id === currentRoom?.hostelId
                 );
@@ -1169,12 +1170,12 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                       </div>
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                          student.hostelRequired && student.hostelRoomId
+                          student.hostelRequired && student.hostelStatus !== 'VACATED' && student.hostelRoomId
                             ? 'bg-indigo-100 text-indigo-800'
                             : 'bg-slate-200 text-slate-700'
                         }`}
                       >
-                        {student.hostelRequired && student.hostelRoomId ? 'Hostel Resident' : 'Day Scholar'}
+                        {student.hostelRequired && student.hostelStatus !== 'VACATED' && student.hostelRoomId ? 'Hostel Resident' : 'Day Scholar'}
                       </span>
                     </div>
 
@@ -1191,7 +1192,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                       </div>
                     )}
 
-                    {student.hostelRequired && student.hostelRoomId ? (
+                    {student.hostelRequired && student.hostelStatus !== 'VACATED' && student.hostelRoomId ? (
                       <div className="space-y-2 text-xs text-slate-700">
                         <div className="grid grid-cols-2 gap-2 bg-white p-2.5 rounded-lg border border-slate-200">
                           <div>

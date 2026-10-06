@@ -6499,6 +6499,213 @@ async function startServer() {
       syncRouteStudentCounts();
     }
 
+    // Synchronize Hostel Residency if hostel fields were provided / updated
+    const hostelUpdated =
+      updates.hostelRequired !== undefined ||
+      updates.hostelRoomId !== undefined ||
+      updates.hostelBedNumber !== undefined ||
+      updates.hostelId !== undefined ||
+      updates.hostelStatus !== undefined ||
+      updates.hostelMonthlyFee !== undefined ||
+      updates.messMonthlyFee !== undefined;
+
+    if (hostelUpdated) {
+      const s = students[index];
+      const isHostelActive = s.hostelRequired && s.hostelStatus !== 'VACATED' && Boolean(s.hostelRoomId) && Boolean(s.hostelBedNumber);
+
+      if (!isHostelActive) {
+        // Student is Day Scholar or Vacated: release any beds previously occupied by this student
+        for (const rm of hostelRooms) {
+          let modified = false;
+          for (const b of rm.beds || []) {
+            if (b.allocatedStudentId === targetId || (existing.hostelRoomId === rm.id && String(b.bedNumber) === String(existing.hostelBedNumber))) {
+              b.allocatedStudentId = undefined;
+              b.allocatedStudentName = undefined;
+              b.allocatedAdmissionNo = undefined;
+              b.allocationDate = undefined;
+              b.status = 'AVAILABLE';
+              modified = true;
+            }
+          }
+          if (modified) {
+            rm.occupiedBeds = (rm.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+            if (rm.status === 'FULL') rm.status = 'AVAILABLE';
+          }
+        }
+        // Mark active allocations as VACATED
+        const activeAllocs = hostelAllocations.filter((a) => a.studentId === targetId && a.status === 'ACTIVE');
+        for (const a of activeAllocs) {
+          a.status = 'VACATED';
+          a.vacateDate = new Date().toISOString().substring(0, 10);
+          a.remarks = a.remarks || 'Vacated via Student Profile edit';
+        }
+        if (mongoService.isConnected()) {
+          HostelAllocationModel.updateMany(
+            { studentId: targetId, status: 'ACTIVE' },
+            { $set: { status: 'VACATED', vacateDate: new Date().toISOString().substring(0, 10) } }
+          ).catch(() => {});
+        }
+
+        s.hostelRequired = false;
+        s.hostelStatus = 'VACATED';
+        s.hostelRoomId = undefined;
+        s.hostelBedNumber = undefined;
+      } else {
+        // Student is a Hostel Resident: find target room
+        const targetRoom = hostelRooms.find(
+          (r) => r.id === s.hostelRoomId || r.roomNumber === s.hostelRoomId
+        );
+
+        if (targetRoom) {
+          const targetBed = targetRoom.beds?.find(
+            (b) => String(b.bedNumber) === String(s.hostelBedNumber)
+          );
+
+          if (targetBed) {
+            // Anti-double-booking: check if already occupied by someone else
+            if (targetBed.allocatedStudentId && targetBed.allocatedStudentId !== targetId) {
+              return res.status(409).json({
+                error: 'BED_ALREADY_OCCUPIED',
+                message: `Bed ${s.hostelBedNumber} in Room ${targetRoom.roomNumber} is already occupied by ${targetBed.allocatedStudentName || 'another student'}.`,
+              });
+            }
+
+            // If changing bed from another room or bed, vacate previous bed
+            const isBedChanged =
+              existing.hostelRoomId &&
+              existing.hostelBedNumber &&
+              (existing.hostelRoomId !== targetRoom.id || String(existing.hostelBedNumber) !== String(targetBed.bedNumber));
+
+            if (isBedChanged) {
+              for (const rm of hostelRooms) {
+                let modified = false;
+                for (const b of rm.beds || []) {
+                  if (b.allocatedStudentId === targetId && (rm.id !== targetRoom.id || String(b.bedNumber) !== String(targetBed.bedNumber))) {
+                    b.allocatedStudentId = undefined;
+                    b.allocatedStudentName = undefined;
+                    b.allocatedAdmissionNo = undefined;
+                    b.allocationDate = undefined;
+                    b.status = 'AVAILABLE';
+                    modified = true;
+                  }
+                }
+                if (modified) {
+                  rm.occupiedBeds = (rm.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+                  if (rm.status === 'FULL') rm.status = 'AVAILABLE';
+                }
+              }
+              const prevAllocs = hostelAllocations.filter((a) => a.studentId === targetId && a.status === 'ACTIVE');
+              for (const a of prevAllocs) {
+                a.status = 'TRANSFERRED';
+                a.vacateDate = new Date().toISOString().substring(0, 10);
+              }
+              if (mongoService.isConnected()) {
+                HostelAllocationModel.updateMany(
+                  { studentId: targetId, status: 'ACTIVE' },
+                  { $set: { status: 'TRANSFERRED', vacateDate: new Date().toISOString().substring(0, 10) } }
+                ).catch(() => {});
+              }
+            }
+
+            // Allocate target bed
+            targetBed.allocatedStudentId = targetId;
+            targetBed.allocatedStudentName = s.name;
+            targetBed.allocatedAdmissionNo = s.admissionNumber;
+            targetBed.allocationDate = s.hostelAllocationDate || new Date().toISOString().substring(0, 10);
+            targetBed.status = 'OCCUPIED';
+
+            targetRoom.occupiedBeds = (targetRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+            if (targetRoom.occupiedBeds >= (targetRoom.capacity || targetRoom.capacityBeds)) {
+              targetRoom.status = 'FULL';
+            }
+
+            const hostel = hostels.find((h) => h.id === targetRoom.hostelId);
+            s.hostelId = targetRoom.hostelId;
+            s.hostelName = targetRoom.hostelName || hostel?.name || s.hostelName;
+            s.hostelRoomId = targetRoom.id;
+            s.hostelFloor = targetRoom.floor;
+            s.hostelBedNumber = targetBed.bedNumber;
+            s.hostelWarden = hostel?.wardenName || s.hostelWarden;
+            s.hostelStatus = 'ACTIVE';
+            if (s.hostelMonthlyFee === undefined || s.hostelMonthlyFee === null) {
+              s.hostelMonthlyFee = targetRoom.monthlyFee || hostel?.monthlyFee || 0;
+            }
+            if (s.messMonthlyFee === undefined || s.messMonthlyFee === null) {
+              s.messMonthlyFee = hostel?.messFee || 0;
+            }
+            if (!s.hostelAllocationDate) {
+              s.hostelAllocationDate = new Date().toISOString().substring(0, 10);
+            }
+
+            // Sync active allocation
+            let currentAlloc = hostelAllocations.find(
+              (a) => a.studentId === targetId && a.status === 'ACTIVE'
+            );
+            if (!currentAlloc || currentAlloc.roomId !== targetRoom.id || String(currentAlloc.bedNumber) !== String(targetBed.bedNumber)) {
+              if (currentAlloc) {
+                currentAlloc.status = 'TRANSFERRED';
+                currentAlloc.vacateDate = new Date().toISOString().substring(0, 10);
+              }
+              currentAlloc = {
+                id: `ha-${targetId}-${Date.now()}`,
+                studentId: targetId,
+                studentName: s.name,
+                admissionNumber: s.admissionNumber,
+                hostelId: targetRoom.hostelId,
+                hostelName: targetRoom.hostelName || hostel?.name || 'Hostel',
+                roomId: targetRoom.id,
+                roomNumber: targetRoom.roomNumber,
+                floor: targetRoom.floor,
+                bedNumber: targetBed.bedNumber,
+                allocationDate: s.hostelAllocationDate,
+                monthlyRent: s.hostelMonthlyFee || 0,
+                messFee: s.messMonthlyFee || 0,
+                status: 'ACTIVE',
+                remarks: 'Allocated/updated via Student Profile edit',
+              };
+              hostelAllocations.push(currentAlloc);
+            } else {
+              currentAlloc.monthlyRent = s.hostelMonthlyFee || 0;
+              currentAlloc.messFee = s.messMonthlyFee || 0;
+              currentAlloc.allocationDate = s.hostelAllocationDate;
+            }
+
+            if (mongoService.isConnected()) {
+              HostelAllocationModel.findOneAndUpdate(
+                { studentId: targetId, status: 'ACTIVE' },
+                {
+                  $set: {
+                    hostelId: targetRoom.hostelId,
+                    hostelName: targetRoom.hostelName,
+                    roomId: targetRoom.id,
+                    roomNumber: targetRoom.roomNumber,
+                    floor: targetRoom.floor,
+                    bedNumber: targetBed.bedNumber,
+                    allocationDate: s.hostelAllocationDate,
+                    monthlyRent: s.hostelMonthlyFee,
+                    messFee: s.messMonthlyFee,
+                  },
+                },
+                { upsert: true, new: true }
+              ).catch(() => {});
+            }
+          }
+        }
+      }
+
+      // Persist hostel rooms & allocations to disk and MongoDB
+      persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+      persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+      if (mongoService.isConnected()) {
+        persistentStorage.saveHostelRooms(hostelRooms).catch(() => {});
+        persistentStorage.saveHostelAllocations(hostelAllocations).catch(() => {});
+      }
+      broadcastRealtimeEvent('HOSTEL', 'UPDATE', { studentId: targetId }, {
+        studentId: targetId,
+        description: `Hostel residency updated for ${s.name}`,
+      });
+    }
+
     persistentStorage.saveStudentsToDisk(students);
     await persistentStorage.saveStudent(students[index]);
     if (mongoService.isConnected()) {
@@ -11875,7 +12082,7 @@ async function startServer() {
   });
 
   // 9. Allocate Bed with Multi-Level Anti-Double-Booking Protection
-  app.post('/api/hostels/allocate', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), async (req: Request, res: Response) => {
+  app.post('/api/hostels/allocate', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN', 'ADMIN', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     let { roomId, bedNumber, studentId, remarks } = req.body;
 
     // Parameter ordering tolerance if called as (studentId, roomId, bedNumber)
@@ -12015,7 +12222,7 @@ async function startServer() {
   });
 
   // 10. Vacate Bed
-  app.post('/api/hostels/vacate', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), (req: Request, res: Response) => {
+  app.post('/api/hostels/vacate', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN', 'ADMIN', 'VICE_PRINCIPAL']), (req: Request, res: Response) => {
     const { studentId, remarks } = req.body;
     if (!studentId) {
       return res.status(400).json({ error: 'studentId is required.' });
@@ -12107,7 +12314,7 @@ async function startServer() {
   });
 
   // 11. Change Bed
-  app.post('/api/hostels/change-bed', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), async (req: Request, res: Response) => {
+  app.post('/api/hostels/change-bed', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN', 'ADMIN', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { studentId, targetRoomId, targetBedNumber, remarks } = req.body;
     if (!studentId || !targetRoomId || !targetBedNumber) {
       return res.status(400).json({ error: 'studentId, targetRoomId, and targetBedNumber are required.' });

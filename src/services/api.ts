@@ -2560,6 +2560,18 @@ class SchoolApiService {
         if (idx !== -1) {
           this.cache.students[idx] = { ...this.cache.students[idx], ...serverUpdated };
         }
+        if (
+          updates.hostelRequired !== undefined ||
+          updates.hostelRoomId !== undefined ||
+          updates.hostelBedNumber !== undefined ||
+          updates.hostelStatus !== undefined
+        ) {
+          try {
+            await this.syncHostel();
+          } catch (hErr) {
+            console.warn('[API] syncHostel after updateStudent error:', hErr);
+          }
+        }
         this.persist();
         return serverUpdated;
       } else {
@@ -6935,6 +6947,15 @@ class SchoolApiService {
     return {
       hostels: this.cache.hostels,
       rooms: this.cache.hostelRooms,
+      allocations: this.cache.hostelAllocations || [],
+    };
+  }
+
+  async fetchHostels(): Promise<{ hostels: Hostel[]; rooms: HostelRoom[]; allocations: HostelAllocation[]; stats?: any }> {
+    await this.syncHostel();
+    return {
+      hostels: this.cache.hostels || [],
+      rooms: this.cache.hostelRooms || [],
       allocations: this.cache.hostelAllocations || [],
     };
   }

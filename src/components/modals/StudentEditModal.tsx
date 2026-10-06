@@ -1,6 +1,27 @@
 import React, { useState, useEffect } from 'react';
-import { X, CheckCircle2, AlertCircle, ShieldAlert, FileText, Lock, Loader2, Bus } from 'lucide-react';
-import { AcademicClass, Student, AttachedDocument, StudentStatus, TransportRoute } from '../../types';
+import {
+  X,
+  CheckCircle2,
+  AlertCircle,
+  ShieldAlert,
+  FileText,
+  Lock,
+  Loader2,
+  Bus,
+  Building2,
+  Bed,
+  LogOut,
+  Calendar,
+} from 'lucide-react';
+import {
+  AcademicClass,
+  Student,
+  AttachedDocument,
+  StudentStatus,
+  TransportRoute,
+  Hostel,
+  HostelRoom,
+} from '../../types';
 import { api } from '../../services/api';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -25,11 +46,18 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
   const [isSuccess, setIsSuccess] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [routesList, setRoutesList] = useState<TransportRoute[]>(() => api.getRoutes());
+  const [hostelsList, setHostelsList] = useState<Hostel[]>(() => api.getHostels());
+  const [roomsList, setRoomsList] = useState<HostelRoom[]>(() => api.getHostelRooms());
 
   useEffect(() => {
     if (isOpen) {
       api.fetchTransport().then((data) => {
         if (Array.isArray(data.routes)) setRoutesList(data.routes);
+      }).catch(() => {});
+
+      api.syncHostel().then(() => {
+        setHostelsList(api.getHostels());
+        setRoomsList(api.getHostelRooms());
       }).catch(() => {});
     }
   }, [isOpen]);
@@ -43,6 +71,17 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
       const initialFatherMobile = student.fatherMobile || student.parentPhone || '';
       const initialFatherName = student.fatherName || student.parentName || '';
 
+      const currentRooms = api.getHostelRooms();
+      const currentHostels = api.getHostels();
+      const matchedRoom = currentRooms.find(
+        (r) => r.id === student.hostelRoomId || r.roomNumber === student.hostelRoomId
+      );
+      const matchedHostel = currentHostels.find(
+        (h) => h.id === student.hostelId || h.name === student.hostelName || h.id === matchedRoom?.hostelId
+      );
+
+      const isHostelReq = Boolean(student.hostelRequired && student.hostelStatus !== 'VACATED');
+
       setFormData({
         ...student,
         firstName,
@@ -53,6 +92,18 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
         parentPhone: initialFatherMobile,
         enrollmentDate: student.enrollmentDate || student.admissionDate || '',
         feeStartDate: student.feeStartDate || student.enrollmentDate || student.admissionDate || '',
+        // Campus Hostel Residency initialization
+        hostelRequired: isHostelReq,
+        hostelId: student.hostelId || matchedRoom?.hostelId || matchedHostel?.id || '',
+        hostelName: student.hostelName || matchedHostel?.name || matchedRoom?.hostelName || '',
+        hostelFloor: student.hostelFloor ?? matchedRoom?.floor ?? 1,
+        hostelRoomId: student.hostelRoomId || matchedRoom?.id || '',
+        hostelBedNumber: student.hostelBedNumber || '',
+        hostelStatus: student.hostelStatus || (isHostelReq ? 'ACTIVE' : 'VACATED'),
+        hostelAllocationDate: student.hostelAllocationDate || student.admissionDate || new Date().toISOString().substring(0, 10),
+        hostelMonthlyFee: student.hostelMonthlyFee ?? matchedRoom?.monthlyFee ?? matchedHostel?.monthlyFee ?? 0,
+        messMonthlyFee: student.messMonthlyFee ?? matchedHostel?.messFee ?? 0,
+        hostelWarden: student.hostelWarden || matchedHostel?.wardenName || '',
       });
       setValidationError(null);
       setIsSuccess(false);
@@ -120,6 +171,21 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
         `Roll Number ${targetRoll} is already allocated to another student in ${formData.className || 'this class'} Section ${targetSection}. Please choose a unique Roll Number.`
       );
       return;
+    }
+
+    if (formData.hostelRequired && formData.hostelStatus !== 'VACATED') {
+      if (!formData.hostelRoomId?.trim() || !formData.hostelBedNumber?.trim()) {
+        setValidationError('Please select both a Room and Bed for Campus Hostel Residency.');
+        return;
+      }
+      const targetRoom = roomsList.find((r) => r.id === formData.hostelRoomId || r.roomNumber === formData.hostelRoomId);
+      const targetBed = targetRoom?.beds?.find((b) => String(b.bedNumber) === String(formData.hostelBedNumber));
+      if (targetBed && targetBed.allocatedStudentId && targetBed.allocatedStudentId !== student.id) {
+        setValidationError(
+          `Bed ${formData.hostelBedNumber} in Room ${targetRoom?.roomNumber} is already occupied by ${targetBed.allocatedStudentName || 'another student'}. Please choose an available bed.`
+        );
+        return;
+      }
     }
 
     try {
@@ -837,6 +903,417 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
                   <p className="text-slate-500 italic text-xs">
                     Student uses private / personal conveyance (Day Scholar).
                   </p>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Section 6: Campus Hostel Residency */}
+          {(() => {
+            const activeHostels = hostelsList.filter((h) => h.status !== 'INACTIVE');
+            const availableHostels = activeHostels.length > 0 ? activeHostels : hostelsList;
+
+            // Determine currently selected hostel
+            const selectedHostelId = formData.hostelId || availableHostels[0]?.id || '';
+            const selectedHostel = availableHostels.find((h) => h.id === selectedHostelId) || availableHostels[0];
+
+            // Rooms belonging to this hostel
+            const hostelRooms = roomsList.filter((r) => r.hostelId === selectedHostel?.id);
+
+            // Floors in this hostel
+            const availableFloors = Array.from(
+              new Set([...(selectedHostel?.floors || []), ...hostelRooms.map((r) => r.floor)])
+            )
+              .filter((f) => !isNaN(f) && f > 0)
+              .sort((a, b) => a - b);
+            const effectiveFloors = availableFloors.length > 0 ? availableFloors : [1];
+
+            const currentFloor = formData.hostelFloor !== undefined && formData.hostelFloor !== null && !isNaN(Number(formData.hostelFloor))
+              ? Number(formData.hostelFloor)
+              : effectiveFloors[0];
+
+            // Rooms on current floor
+            const floorRooms = hostelRooms.filter((r) => Number(r.floor) === Number(currentFloor));
+            const displayRooms = floorRooms.length > 0 ? floorRooms : hostelRooms;
+
+            // Selected room
+            const selectedRoomId = formData.hostelRoomId || displayRooms[0]?.id || '';
+            const selectedRoom = displayRooms.find(
+              (r) => r.id === selectedRoomId || r.roomNumber === selectedRoomId
+            ) || hostelRooms.find((r) => r.id === selectedRoomId || r.roomNumber === selectedRoomId) || displayRooms[0];
+
+            // Beds in selected room
+            const roomBeds = selectedRoom?.beds || [];
+
+            const roomRent = Number(formData.hostelMonthlyFee ?? selectedRoom?.monthlyFee ?? selectedHostel?.monthlyFee ?? 0);
+            const messRent = Number(formData.messMonthlyFee ?? selectedHostel?.messFee ?? 0);
+            const totalMonthlyBoarding = roomRent + messRent;
+
+            // Handlers
+            const handleHostelChange = (newHId: string) => {
+              const nh = availableHostels.find((h) => h.id === newHId);
+              if (!nh) return;
+              const nhRooms = roomsList.filter((r) => r.hostelId === nh.id);
+              const nhFloors = Array.from(new Set([...(nh.floors || []), ...nhRooms.map((r) => r.floor)]))
+                .filter((f) => !isNaN(f) && f > 0)
+                .sort((a, b) => a - b);
+              const firstFloor = nhFloors[0] || 1;
+              const firstFloorRooms = nhRooms.filter((r) => Number(r.floor) === Number(firstFloor));
+              const firstRoom = firstFloorRooms[0] || nhRooms[0];
+              const firstBed = (firstRoom?.beds || []).find(
+                (b) => !b.allocatedStudentId || b.allocatedStudentId === student.id
+              );
+
+              setFormData((prev) => ({
+                ...prev,
+                hostelId: nh.id,
+                hostelName: nh.name,
+                hostelFloor: firstFloor,
+                hostelRoomId: firstRoom?.id || '',
+                hostelBedNumber: firstBed?.bedNumber || (firstRoom?.beds?.[0]?.bedNumber || 'Bed A'),
+                hostelMonthlyFee: firstRoom?.monthlyFee ?? nh.monthlyFee ?? 0,
+                messMonthlyFee: nh.messFee ?? 0,
+                hostelWarden: nh.wardenName || '',
+              }));
+            };
+
+            const handleFloorChange = (newFNum: number) => {
+              const fRooms = hostelRooms.filter((r) => Number(r.floor) === Number(newFNum));
+              const firstRoom = fRooms[0] || hostelRooms[0];
+              const firstBed = (firstRoom?.beds || []).find(
+                (b) => !b.allocatedStudentId || b.allocatedStudentId === student.id
+              );
+
+              setFormData((prev) => ({
+                ...prev,
+                hostelFloor: newFNum,
+                hostelRoomId: firstRoom?.id || '',
+                hostelBedNumber: firstBed?.bedNumber || (firstRoom?.beds?.[0]?.bedNumber || 'Bed A'),
+                hostelMonthlyFee: firstRoom?.monthlyFee ?? prev.hostelMonthlyFee,
+              }));
+            };
+
+            const handleRoomChange = (newRId: string) => {
+              const nr = hostelRooms.find((r) => r.id === newRId || r.roomNumber === newRId);
+              if (!nr) return;
+              const firstBed = (nr.beds || []).find(
+                (b) => !b.allocatedStudentId || b.allocatedStudentId === student.id
+              );
+
+              setFormData((prev) => ({
+                ...prev,
+                hostelRoomId: nr.id,
+                hostelFloor: nr.floor,
+                hostelBedNumber: firstBed?.bedNumber || (nr.beds?.[0]?.bedNumber || 'Bed A'),
+                hostelMonthlyFee: nr.monthlyFee ?? prev.hostelMonthlyFee,
+              }));
+            };
+
+            const isCurrentlyOccupied = Boolean(student.hostelRequired && student.hostelBedNumber && student.hostelStatus !== 'VACATED');
+
+            return (
+              <div className="bg-slate-50/50 p-4 rounded-xl border border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-3 border-b border-slate-200">
+                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                    <Building2 className="w-4 h-4 text-indigo-600" />
+                    <span>6. Campus Hostel Residency</span>
+                  </h4>
+                  <div className="flex items-center gap-2">
+                    <label className="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={!!(formData.hostelRequired && formData.hostelStatus !== 'VACATED')}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          if (!checked) {
+                            setFormData((prev) => ({
+                              ...prev,
+                              hostelRequired: false,
+                              hostelStatus: 'VACATED',
+                            }));
+                          } else {
+                            const defaultH = selectedHostel || availableHostels[0];
+                            const defaultHRooms = roomsList.filter((r) => r.hostelId === defaultH?.id);
+                            const defaultRoom = defaultHRooms[0];
+                            const defaultBed = (defaultRoom?.beds || []).find(
+                              (b) => !b.allocatedStudentId || b.allocatedStudentId === student.id
+                            );
+
+                            setFormData((prev) => ({
+                              ...prev,
+                              hostelRequired: true,
+                              hostelStatus: 'ACTIVE',
+                              hostelId: prev.hostelId || defaultH?.id || '',
+                              hostelName: prev.hostelName || defaultH?.name || '',
+                              hostelFloor: prev.hostelFloor ?? defaultRoom?.floor ?? 1,
+                              hostelRoomId: prev.hostelRoomId || defaultRoom?.id || '',
+                              hostelBedNumber: prev.hostelBedNumber || defaultBed?.bedNumber || 'Bed A',
+                              hostelMonthlyFee: prev.hostelMonthlyFee ?? defaultRoom?.monthlyFee ?? defaultH?.monthlyFee ?? 0,
+                              messMonthlyFee: prev.messMonthlyFee ?? defaultH?.messFee ?? 0,
+                              hostelWarden: prev.hostelWarden || defaultH?.wardenName || '',
+                              hostelAllocationDate: prev.hostelAllocationDate || new Date().toISOString().substring(0, 10),
+                            }));
+                          }
+                        }}
+                        className="w-4 h-4 text-indigo-600 rounded border-slate-300 cursor-pointer"
+                      />
+                      <span className="ml-2 text-xs font-bold text-slate-700">
+                        {formData.hostelRequired && formData.hostelStatus !== 'VACATED' ? 'Hostel Resident' : 'Day Scholar'}
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                {formData.hostelRequired && formData.hostelStatus !== 'VACATED' ? (
+                  <div className="space-y-4 text-xs">
+                    {/* Primary Selection Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      {/* 1. Hostel Wing */}
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Hostel Wing *</label>
+                        <select
+                          value={selectedHostel?.id || ''}
+                          onChange={(e) => handleHostelChange(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 focus:outline-hidden font-medium bg-white"
+                        >
+                          {availableHostels.length === 0 ? (
+                            <option value="">No hostels configured</option>
+                          ) : (
+                            availableHostels.map((h) => (
+                              <option key={h.id} value={h.id}>
+                                {h.name} ({h.type})
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+
+                      {/* 2. Floor */}
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Floor *</label>
+                        <select
+                          value={currentFloor}
+                          onChange={(e) => handleFloorChange(Number(e.target.value))}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 focus:outline-hidden font-medium bg-white"
+                        >
+                          {effectiveFloors.map((fl) => (
+                            <option key={fl} value={fl}>
+                              Floor {fl}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* 3. Room */}
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Room Number *</label>
+                        <select
+                          value={selectedRoom?.id || ''}
+                          onChange={(e) => handleRoomChange(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 focus:outline-hidden font-medium bg-white"
+                        >
+                          {displayRooms.length === 0 ? (
+                            <option value="">No rooms on this floor</option>
+                          ) : (
+                            displayRooms.map((r) => {
+                              const freeBeds = (r.beds || []).filter(
+                                (b) => !b.allocatedStudentId || b.allocatedStudentId === student.id
+                              ).length;
+                              return (
+                                <option key={r.id} value={r.id}>
+                                  Room {r.roomNumber} ({freeBeds} free beds • ₹{r.monthlyFee || selectedHostel?.monthlyFee || 0}/mo)
+                                </option>
+                              );
+                            })
+                          )}
+                        </select>
+                      </div>
+
+                      {/* 4. Bed Identifier */}
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Bed Identifier *</label>
+                        <select
+                          value={formData.hostelBedNumber || ''}
+                          onChange={(e) => setFormData({ ...formData, hostelBedNumber: e.target.value })}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 focus:outline-hidden font-mono font-medium bg-white"
+                        >
+                          {roomBeds.length === 0 ? (
+                            <option value="">No beds configured</option>
+                          ) : (
+                            roomBeds.map((b) => {
+                              const isOwnBed = (student.hostelRoomId === selectedRoom?.id && String(b.bedNumber) === String(student.hostelBedNumber)) || b.allocatedStudentId === student.id;
+                              const isOccupiedByOther = Boolean(b.allocatedStudentId && b.allocatedStudentId !== student.id);
+                              const isMaintenance = b.status === 'MAINTENANCE' || b.status === 'INACTIVE';
+                              const isDisabled = isOccupiedByOther || isMaintenance;
+
+                              return (
+                                <option
+                                  key={b.bedNumber}
+                                  value={b.bedNumber}
+                                  disabled={isDisabled && !isOwnBed}
+                                >
+                                  {isOwnBed
+                                    ? `${b.bedNumber} ★ (Currently Assigned to Student)`
+                                    : isOccupiedByOther
+                                    ? `${b.bedNumber} (Occupied by ${b.allocatedStudentName || 'Student'} - Adm: ${b.allocatedAdmissionNo || '—'})`
+                                    : isMaintenance
+                                    ? `${b.bedNumber} (${b.status || 'Maintenance'} - Unavailable)`
+                                    : `${b.bedNumber} (Available)`}
+                                </option>
+                              );
+                            })
+                          )}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Secondary Row: Status, Date, Warden */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Hostel Status</label>
+                        <select
+                          value={formData.hostelStatus || 'ACTIVE'}
+                          onChange={(e) => {
+                            const val = e.target.value as 'ACTIVE' | 'VACATED';
+                            setFormData({
+                              ...formData,
+                              hostelStatus: val,
+                              hostelRequired: val === 'ACTIVE',
+                            });
+                          }}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 focus:outline-hidden font-medium bg-white"
+                        >
+                          <option value="ACTIVE">ACTIVE (Residing in Campus)</option>
+                          <option value="VACATED">VACATED (Left / Former Resident)</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Allocation Date</label>
+                        <input
+                          type="date"
+                          value={formData.hostelAllocationDate || ''}
+                          onChange={(e) => setFormData({ ...formData, hostelAllocationDate: e.target.value })}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 focus:outline-hidden font-medium bg-white"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Chief Warden In-Charge</label>
+                        <input
+                          type="text"
+                          value={formData.hostelWarden || selectedHostel?.wardenName || ''}
+                          onChange={(e) => setFormData({ ...formData, hostelWarden: e.target.value })}
+                          placeholder="Warden Name"
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-600 focus:outline-hidden font-medium bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Financial & Rent Breakdown */}
+                    <div className="p-3.5 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-indigo-950 text-xs flex items-center gap-1.5">
+                          <span>Monthly Boarding & Residency Charges</span>
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[11px] text-indigo-700 font-medium">Total Monthly:</span>
+                          <strong className="text-indigo-900 font-mono font-bold bg-white px-2.5 py-0.5 rounded-md border border-indigo-200 text-xs">
+                            ₹{Number(totalMonthlyBoarding).toLocaleString('en-IN')} / mo
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
+                        <div>
+                          <label className="block text-indigo-900 font-medium mb-1">Room Rent Fee (₹ / month)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={formData.hostelMonthlyFee ?? roomRent}
+                            onChange={(e) => setFormData({ ...formData, hostelMonthlyFee: Number(e.target.value) || 0 })}
+                            className="w-full px-3 py-1.5 bg-white border border-indigo-200 rounded-lg font-mono focus:ring-2 focus:ring-indigo-600 focus:outline-hidden"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-indigo-900 font-medium mb-1">Mess & Dining Fee (₹ / month)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={formData.messMonthlyFee ?? messRent}
+                            onChange={(e) => setFormData({ ...formData, messMonthlyFee: Number(e.target.value) || 0 })}
+                            className="w-full px-3 py-1.5 bg-white border border-indigo-200 rounded-lg font-mono focus:ring-2 focus:ring-indigo-600 focus:outline-hidden"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Vacate Bed Action Button */}
+                    {isCurrentlyOccupied && (
+                      <div className="pt-1 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200">
+                        <div className="text-[11px] text-slate-500">
+                          Currently Occupied: <strong className="text-slate-800">{student.hostelName || selectedHostel?.name}</strong> • Floor {student.hostelFloor || currentFloor} • Room {selectedRoom?.roomNumber || student.hostelRoomId} • Bed <strong className="font-mono text-indigo-900">{student.hostelBedNumber}</strong>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormData((prev) => ({
+                              ...prev,
+                              hostelRequired: false,
+                              hostelStatus: 'VACATED',
+                            }));
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 hover:bg-red-100 text-red-700 text-xs font-semibold cursor-pointer transition-colors"
+                        >
+                          <LogOut className="w-3.5 h-3.5 text-red-600" />
+                          <span>Vacate Current Bed</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-3 bg-white rounded-lg border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div>
+                      <p className="text-slate-700 font-medium">
+                        Student resides at home / personal conveyance (Day Scholar).
+                      </p>
+                      {student.hostelBedNumber && (
+                        <p className="text-amber-700 text-[11px] mt-0.5">
+                          Notice: Previously occupied Bed {student.hostelBedNumber} in Room {student.hostelRoomId} will be released back to available inventory upon save.
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const defaultH = selectedHostel || availableHostels[0];
+                        const defaultHRooms = roomsList.filter((r) => r.hostelId === defaultH?.id);
+                        const defaultRoom = defaultHRooms[0];
+                        const defaultBed = (defaultRoom?.beds || []).find(
+                          (b) => !b.allocatedStudentId || b.allocatedStudentId === student.id
+                        );
+
+                        setFormData((prev) => ({
+                          ...prev,
+                          hostelRequired: true,
+                          hostelStatus: 'ACTIVE',
+                          hostelId: defaultH?.id || '',
+                          hostelName: defaultH?.name || '',
+                          hostelFloor: defaultRoom?.floor || 1,
+                          hostelRoomId: defaultRoom?.id || '',
+                          hostelBedNumber: defaultBed?.bedNumber || 'Bed A',
+                          hostelMonthlyFee: defaultRoom?.monthlyFee ?? defaultH?.monthlyFee ?? 0,
+                          messMonthlyFee: defaultH?.messFee ?? 0,
+                          hostelWarden: defaultH?.wardenName || '',
+                          hostelAllocationDate: prev.hostelAllocationDate || new Date().toISOString().substring(0, 10),
+                        }));
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer shadow-xs transition-colors"
+                    >
+                      <Bed className="w-3.5 h-3.5" />
+                      <span>Allocate Campus Hostel Bed</span>
+                    </button>
+                  </div>
                 )}
               </div>
             );
