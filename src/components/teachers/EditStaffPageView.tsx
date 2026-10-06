@@ -121,7 +121,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   const [academicSubjects, setAcademicSubjects] = useState<Subject[]>([]);
 
   // 1. Personal Information State
-  const [fullName, setFullName] = useState(staff.name);
+  const [fullName, setFullName] = useState(staff.name || '');
   const [photo, setPhoto] = useState(staff.photo || '');
   const [photoFileKey, setPhotoFileKey] = useState(staff.photoFileKey || '');
   const [fatherOrMotherName, setFatherOrMotherName] = useState(
@@ -667,7 +667,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <input
                 type="text"
                 required
-                value={fullName}
+                value={fullName || ''}
                 onChange={(e) => setFullName(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
               />
@@ -676,7 +676,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Gender</label>
               <select
-                value={gender}
+                value={gender || 'MALE'}
                 onChange={(e) => setGender(e.target.value as any)}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
               >
@@ -690,7 +690,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <label className="block text-xs font-bold text-slate-700 mb-1">Date of Birth</label>
               <input
                 type="date"
-                value={dob}
+                value={dob || ''}
                 onChange={(e) => setDob(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
               />
@@ -699,7 +699,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Blood Group</label>
               <select
-                value={bloodGroup}
+                value={bloodGroup || 'B+'}
                 onChange={(e) => setBloodGroup(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
               >
@@ -715,7 +715,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <label className="block text-xs font-bold text-slate-700 mb-1">Father / Mother Name</label>
               <input
                 type="text"
-                value={fatherOrMotherName}
+                value={fatherOrMotherName || ''}
                 onChange={(e) => setFatherOrMotherName(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
               />
@@ -728,7 +728,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <input
                 type="tel"
                 required
-                value={mobileNumber}
+                value={mobileNumber || ''}
                 onChange={(e) => setMobileNumber(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
               />
@@ -738,7 +738,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <label className="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
               <input
                 type="email"
-                value={emailAddress}
+                value={emailAddress || ''}
                 onChange={(e) => setEmailAddress(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
               />
@@ -748,7 +748,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <label className="block text-xs font-bold text-slate-700 mb-1">Alternate Phone</label>
               <input
                 type="tel"
-                value={alternateMobile}
+                value={alternateMobile || ''}
                 onChange={(e) => setAlternateMobile(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
               />
@@ -884,7 +884,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <label className="block text-xs font-bold text-slate-700 mb-1">Total Experience</label>
               <input
                 type="text"
-                value={totalExperience}
+                value={totalExperience || ''}
                 onChange={(e) => setTotalExperience(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
               />
@@ -895,7 +895,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                 Department / Wing <span className="text-rose-600">*</span>
               </label>
               <select
-                value={departmentWing}
+                value={departmentWing || 'Senior Wing'}
                 onChange={(e) => setDepartmentWing(e.target.value)}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white font-medium"
               >
@@ -910,7 +910,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Account Status</label>
               <select
-                value={status}
+                value={status || 'ACTIVE'}
                 onChange={(e) => setStatus(e.target.value as any)}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white font-bold"
               >
@@ -933,7 +933,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                     type="text"
                     required
                     placeholder="Enter academic qualification"
-                    value={customQualification}
+                    value={customQualification || ''}
                     onChange={(e) => setCustomQualification(e.target.value)}
                     className="w-full px-3.5 py-2 rounded-lg border border-amber-300 text-xs bg-white"
                   />
@@ -948,7 +948,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                     type="text"
                     required
                     placeholder="Enter custom department or unit"
-                    value={customDepartment}
+                    value={customDepartment || ''}
                     onChange={(e) => setCustomDepartment(e.target.value)}
                     className="w-full px-3.5 py-2 rounded-lg border border-amber-300 text-xs bg-white"
                   />
@@ -992,7 +992,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                     Assigned Class <span className="text-emerald-600 font-semibold">(Active Only)</span>
                   </label>
                   <select
-                    value={assignedClassId}
+                    value={assignedClassId || ''}
                     onChange={(e) => setAssignedClassId(e.target.value)}
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
                   >
@@ -1010,7 +1010,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                     Assigned Section
                   </label>
                   <select
-                    value={assignedSection}
+                    value={assignedSection || 'A'}
                     onChange={(e) => setAssignedSection(e.target.value)}
                     disabled={!assignedClassId}
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white disabled:bg-slate-100"
@@ -1028,7 +1028,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                     Primary Subject
                   </label>
                   <select
-                    value={assignedPrimarySubject}
+                    value={assignedPrimarySubject || ''}
                     onChange={(e) => setAssignedPrimarySubject(e.target.value)}
                     className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
                   >
@@ -1051,7 +1051,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                       min={0}
                       max={50}
                       step={1}
-                      value={teachingWorkload}
+                      value={teachingWorkload ?? 0}
                       onChange={(e) => {
                         const val = Number(e.target.value);
                         setTeachingWorkload(Math.min(50, Math.max(0, val)));
