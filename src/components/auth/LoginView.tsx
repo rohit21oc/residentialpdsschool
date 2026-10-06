@@ -675,7 +675,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                             ? 'Sign In to Student Portal'
                             : activeTab === 'parent'
                             ? 'Sign In to Parent Portal'
-                            : 'Sign In to Staff / Admin Portal'}
+                            : 'Sign In to Portal'}
                         </span>
                       </>
                     )}
