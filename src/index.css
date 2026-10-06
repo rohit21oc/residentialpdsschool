@@ -345,15 +345,18 @@
     height: auto !important;
     max-height: 275mm !important;
     margin: 0 auto !important;
-    padding: 5mm 8mm !important;
+    padding: 6mm 8mm !important;
     background: #ffffff !important;
-    border: 3px double #0f172a !important;
+    border: 4.5px double #0f172a !important;
     box-sizing: border-box !important;
     page-break-after: avoid !important;
     break-after: avoid !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
     overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
   }
 
   body.report-card-modal-active .print\:hidden,
