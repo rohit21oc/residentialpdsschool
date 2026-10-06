@@ -1,20 +1,70 @@
 [
   {
-    "_id": "6ab25e7e191ec7f9e8902eef",
     "id": "hst-1",
     "name": "Vivekananda Boys Hostel",
     "type": "BOYS",
     "wardenName": "Col. Jagdish Narain (Retd.)",
     "wardenPhone": "9810056789",
-    "totalRooms": 20
+    "totalRooms": 2,
+    "updatedAt": "2026-10-06T10:44:23.903Z",
+    "floors": [
+      1,
+      2
+    ]
   },
   {
-    "_id": "6ab25e7e191ec7f9e8902ef0",
     "id": "hst-2",
     "name": "Gargi Girls Hostel",
     "type": "GIRLS",
     "wardenName": "Mrs. Shailaja Trivedi",
     "wardenPhone": "9810056799",
-    "totalRooms": 15
+    "totalRooms": 3,
+    "updatedAt": "2026-10-06T10:44:23.903Z",
+    "floors": [
+      1,
+      2,
+      4,
+      5
+    ]
+  },
+  {
+    "id": "hst-1790870039054-5yq6vb",
+    "capacity": 0,
+    "createdAt": "2026-10-01T15:53:59.055Z",
+    "emergencyPhone": "7645050131",
+    "floors": [
+      1,
+      2,
+      3
+    ],
+    "messFee": 2500,
+    "monthlyFee": 2000,
+    "name": "Boys Hostel",
+    "status": "ACTIVE",
+    "totalRooms": 9,
+    "type": "BOYS",
+    "updatedAt": "2026-10-06T10:44:23.903Z",
+    "wardenName": "Rohit",
+    "wardenPhone": "7645050131"
+  },
+  {
+    "id": "hst-1790870312671-kcn4vd",
+    "capacity": 0,
+    "createdAt": "2026-10-01T15:58:32.671Z",
+    "emergencyPhone": "1023456987",
+    "floors": [
+      1,
+      2,
+      3
+    ],
+    "messFee": 2500,
+    "monthlyFee": 3500,
+    "name": "Girls Hostel",
+    "status": "ACTIVE",
+    "totalRooms": 0,
+    "type": "BOYS",
+    "updatedAt": "2026-10-06T10:44:23.903Z",
+    "wardenName": "Prity",
+    "wardenPhone": "1023456987"
   }
 ]

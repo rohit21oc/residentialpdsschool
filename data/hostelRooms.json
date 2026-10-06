@@ -1,6 +1,5 @@
 [
   {
-    "_id": "6ab25e7f191ec7f9e8902ef1",
     "id": "hr-101",
     "hostelId": "hst-1",
     "hostelName": "Vivekananda Boys Hostel",
@@ -12,15 +11,22 @@
         "bedNumber": "Bed-1",
         "allocatedStudentId": "st-3",
         "allocatedStudentName": "Devansh Singhania",
-        "allocatedAdmissionNo": "20260403"
+        "allocatedAdmissionNo": "20260403",
+        "status": "AVAILABLE"
       },
       {
-        "bedNumber": "Bed-2"
+        "bedNumber": "Bed-2",
+        "status": "AVAILABLE"
       }
-    ]
+    ],
+    "updatedAt": "2026-10-06T10:44:23.904Z",
+    "capacity": 2,
+    "occupiedBeds": 1,
+    "monthlyFee": 3500,
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE"
   },
   {
-    "_id": "6ab25e7f191ec7f9e8902ef2",
     "id": "hr-102",
     "hostelId": "hst-1",
     "hostelName": "Vivekananda Boys Hostel",
@@ -29,15 +35,26 @@
     "capacityBeds": 2,
     "beds": [
       {
-        "bedNumber": "Bed-1"
+        "bedNumber": "Bed-1",
+        "allocatedStudentId": "st-1790769784943",
+        "allocatedStudentName": "ANKUSH KUMAR",
+        "allocatedAdmissionNo": "64013068",
+        "allocationDate": "2026-09-24",
+        "status": "OCCUPIED"
       },
       {
-        "bedNumber": "Bed-2"
+        "bedNumber": "Bed-2",
+        "status": "AVAILABLE"
       }
-    ]
+    ],
+    "updatedAt": "2026-10-06T10:44:23.904Z",
+    "capacity": 2,
+    "occupiedBeds": 1,
+    "monthlyFee": 3500,
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE"
   },
   {
-    "_id": "6ab25e7f191ec7f9e8902ef3",
     "id": "hr-201",
     "hostelId": "hst-2",
     "hostelName": "Gargi Girls Hostel",
@@ -47,13 +64,434 @@
     "beds": [
       {
         "bedNumber": "Bed-1",
-        "allocatedStudentId": "st-5",
-        "allocatedStudentName": "Kavya Nair",
-        "allocatedAdmissionNo": "20260405"
+        "status": "AVAILABLE"
       },
       {
-        "bedNumber": "Bed-2"
+        "bedNumber": "Bed-2",
+        "status": "AVAILABLE"
       }
-    ]
+    ],
+    "updatedAt": "2026-10-06T10:44:23.904Z",
+    "capacity": 2,
+    "occupiedBeds": 0,
+    "status": "AVAILABLE"
+  },
+  {
+    "id": "hr-1790664487164",
+    "amenities": [
+      "Bed & Mattress",
+      "Wardrobe",
+      "Study Desk"
+    ],
+    "beds": [
+      {
+        "bedNumber": "Bed A",
+        "allocatedStudentId": "st-5",
+        "allocatedStudentName": "Kavya Nair",
+        "allocatedAdmissionNo": "64010005",
+        "allocationDate": "2026-09-30",
+        "status": "OCCUPIED"
+      },
+      {
+        "bedNumber": "Bed B",
+        "status": "AVAILABLE"
+      }
+    ],
+    "capacity": 2,
+    "capacityBeds": 2,
+    "createdAt": "2026-09-29T06:48:07.165Z",
+    "floor": 1,
+    "hostelId": "hst-2",
+    "hostelName": "Gargi Girls Hostel",
+    "monthlyFee": 3000,
+    "occupiedBeds": 1,
+    "roomNumber": "999",
+    "roomType": "Standard Non-AC",
+    "status": "AVAILABLE",
+    "updatedAt": "2026-10-06T10:44:23.904Z"
+  },
+  {
+    "id": "hr-1790665682722-nv3vy",
+    "amenities": [
+      "Bed & Mattress",
+      "Wardrobe",
+      "Study Desk"
+    ],
+    "beds": [
+      {
+        "bedNumber": "Bed A",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed B",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed C",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed D",
+        "status": "AVAILABLE"
+      }
+    ],
+    "capacity": 4,
+    "capacityBeds": 4,
+    "createdAt": "2026-09-29T07:08:02.977Z",
+    "floor": 1,
+    "hostelId": "hst-2",
+    "hostelName": "Gargi Girls Hostel",
+    "monthlyFee": 1500,
+    "occupiedBeds": 0,
+    "roomNumber": "102",
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE",
+    "updatedAt": "2026-10-06T10:44:23.904Z"
+  },
+  {
+    "id": "hr-1790870078476-hi5slk",
+    "amenities": [
+      "Bed & Mattress",
+      "Wardrobe",
+      "Study Desk"
+    ],
+    "beds": [
+      {
+        "bedNumber": "Bed A",
+        "allocatedStudentId": "st-1790942622523",
+        "allocatedStudentName": "RAVI RAJ",
+        "allocatedAdmissionNo": "64013069",
+        "allocationDate": "2026-10-01",
+        "status": "OCCUPIED"
+      },
+      {
+        "bedNumber": "Bed B",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed C",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed D",
+        "status": "AVAILABLE"
+      }
+    ],
+    "capacity": 4,
+    "capacityBeds": 4,
+    "createdAt": "2026-10-01T15:54:38.716Z",
+    "floor": 1,
+    "hostelId": "hst-1790870039054-5yq6vb",
+    "hostelName": "Boys Hostel",
+    "monthlyFee": 2000,
+    "occupiedBeds": 1,
+    "roomNumber": "101",
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE",
+    "updatedAt": "2026-10-06T10:44:23.904Z"
+  },
+  {
+    "id": "hr-1790870087927-e6xpw",
+    "amenities": [
+      "Bed & Mattress",
+      "Wardrobe",
+      "Study Desk"
+    ],
+    "beds": [
+      {
+        "bedNumber": "Bed A",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed B",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed C",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed D",
+        "status": "AVAILABLE"
+      }
+    ],
+    "capacity": 4,
+    "capacityBeds": 4,
+    "createdAt": "2026-10-01T15:54:48.166Z",
+    "floor": 1,
+    "hostelId": "hst-1790870039054-5yq6vb",
+    "hostelName": "Boys Hostel",
+    "monthlyFee": 2000,
+    "occupiedBeds": 0,
+    "roomNumber": "102",
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE",
+    "updatedAt": "2026-10-06T10:44:23.904Z"
+  },
+  {
+    "id": "hr-1790870097485-are2ql",
+    "amenities": [
+      "Bed & Mattress",
+      "Wardrobe",
+      "Study Desk"
+    ],
+    "beds": [
+      {
+        "bedNumber": "Bed A",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed B",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed C",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed D",
+        "status": "AVAILABLE"
+      }
+    ],
+    "capacity": 4,
+    "capacityBeds": 4,
+    "createdAt": "2026-10-01T15:54:57.723Z",
+    "floor": 1,
+    "hostelId": "hst-1790870039054-5yq6vb",
+    "hostelName": "Boys Hostel",
+    "monthlyFee": 2000,
+    "occupiedBeds": 0,
+    "roomNumber": "103",
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE",
+    "updatedAt": "2026-10-06T10:44:23.904Z"
+  },
+  {
+    "id": "hr-1790870104755-nnb7n4",
+    "amenities": [
+      "Bed & Mattress",
+      "Wardrobe",
+      "Study Desk"
+    ],
+    "beds": [
+      {
+        "bedNumber": "Bed A",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed B",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed C",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed D",
+        "status": "AVAILABLE"
+      }
+    ],
+    "capacity": 4,
+    "capacityBeds": 4,
+    "createdAt": "2026-10-01T15:55:04.998Z",
+    "floor": 2,
+    "hostelId": "hst-1790870039054-5yq6vb",
+    "hostelName": "Boys Hostel",
+    "monthlyFee": 2000,
+    "occupiedBeds": 0,
+    "roomNumber": "201",
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE",
+    "updatedAt": "2026-10-06T10:44:23.904Z"
+  },
+  {
+    "id": "hr-1790870109992-ay5kw",
+    "amenities": [
+      "Bed & Mattress",
+      "Wardrobe",
+      "Study Desk"
+    ],
+    "beds": [
+      {
+        "bedNumber": "Bed A",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed B",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed C",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed D",
+        "status": "AVAILABLE"
+      }
+    ],
+    "capacity": 4,
+    "capacityBeds": 4,
+    "createdAt": "2026-10-01T15:55:10.230Z",
+    "floor": 2,
+    "hostelId": "hst-1790870039054-5yq6vb",
+    "hostelName": "Boys Hostel",
+    "monthlyFee": 2000,
+    "occupiedBeds": 0,
+    "roomNumber": "202",
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE",
+    "updatedAt": "2026-10-06T10:44:23.904Z"
+  },
+  {
+    "id": "hr-1790870114911-wbv1h",
+    "amenities": [
+      "Bed & Mattress",
+      "Wardrobe",
+      "Study Desk"
+    ],
+    "beds": [
+      {
+        "bedNumber": "Bed A",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed B",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed C",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed D",
+        "status": "AVAILABLE"
+      }
+    ],
+    "capacity": 4,
+    "capacityBeds": 4,
+    "createdAt": "2026-10-01T15:55:15.148Z",
+    "floor": 2,
+    "hostelId": "hst-1790870039054-5yq6vb",
+    "hostelName": "Boys Hostel",
+    "monthlyFee": 2000,
+    "occupiedBeds": 0,
+    "roomNumber": "203",
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE",
+    "updatedAt": "2026-10-06T10:44:23.904Z"
+  },
+  {
+    "id": "hr-1790870121698-ncyrj",
+    "amenities": [
+      "Bed & Mattress",
+      "Wardrobe",
+      "Study Desk"
+    ],
+    "beds": [
+      {
+        "bedNumber": "Bed A",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed B",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed C",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed D",
+        "status": "AVAILABLE"
+      }
+    ],
+    "capacity": 4,
+    "capacityBeds": 4,
+    "createdAt": "2026-10-01T15:55:21.936Z",
+    "floor": 3,
+    "hostelId": "hst-1790870039054-5yq6vb",
+    "hostelName": "Boys Hostel",
+    "monthlyFee": 2000,
+    "occupiedBeds": 0,
+    "roomNumber": "301",
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE",
+    "updatedAt": "2026-10-06T10:44:23.904Z"
+  },
+  {
+    "id": "hr-1790870127125-nbq0y",
+    "amenities": [
+      "Bed & Mattress",
+      "Wardrobe",
+      "Study Desk"
+    ],
+    "beds": [
+      {
+        "bedNumber": "Bed A",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed B",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed C",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed D",
+        "status": "AVAILABLE"
+      }
+    ],
+    "capacity": 4,
+    "capacityBeds": 4,
+    "createdAt": "2026-10-01T15:55:27.363Z",
+    "floor": 3,
+    "hostelId": "hst-1790870039054-5yq6vb",
+    "hostelName": "Boys Hostel",
+    "monthlyFee": 2000,
+    "occupiedBeds": 0,
+    "roomNumber": "302",
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE",
+    "updatedAt": "2026-10-06T10:44:23.904Z"
+  },
+  {
+    "id": "hr-1790870132281-8u5xtp",
+    "amenities": [
+      "Bed & Mattress",
+      "Wardrobe",
+      "Study Desk"
+    ],
+    "beds": [
+      {
+        "bedNumber": "Bed A",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed B",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed C",
+        "status": "AVAILABLE"
+      },
+      {
+        "bedNumber": "Bed D",
+        "status": "AVAILABLE"
+      }
+    ],
+    "capacity": 4,
+    "capacityBeds": 4,
+    "createdAt": "2026-10-01T15:55:32.519Z",
+    "floor": 3,
+    "hostelId": "hst-1790870039054-5yq6vb",
+    "hostelName": "Boys Hostel",
+    "monthlyFee": 2000,
+    "occupiedBeds": 0,
+    "roomNumber": "303",
+    "roomType": "Standard 2-Bed Sharing",
+    "status": "AVAILABLE",
+    "updatedAt": "2026-10-06T10:44:23.904Z"
   }
 ]

@@ -581,3 +581,44 @@ The production environment on Render is configured via `/render.yaml`:
         ├── qrcodeHelper.ts                    # QR code data URL generator
         └── timetablePdf.ts                    # Master timetable PDF generator
 ```
+
+---
+
+## 11. Class Teacher Assignment & Dynamic Attendance Architecture
+
+```
+[Admin / Principal]
+       │
+       ▼ (PUT /api/teachers/:id)
+┌─────────────────────────────────────────────────────────────┐
+│ Express Server & Persistent Storage Layer                   │
+│ 1. Updates Staff in MongoDB `staff` collection:             │
+│    - classTeacherOf: "Class 1-A"                            │
+│    - teachingProfile: { assignedClassId, assignedSection }   │
+│    - assignedClasses: ["Class 1-A"]                         │
+│ 2. Cascades to `classes` collection in MongoDB:             │
+│    - class.classTeacherId / detailedSections.classTeacherId  │
+│ 3. Broadcasts SSE: TEACHER & STAFF UPDATE events            │
+└─────────────────────────────────────────────────────────────┘
+       │
+       ▼ Realtime SSE Event
+┌─────────────────────────────────────────────────────────────┐
+│ Client Attendance Module (AttendanceView.tsx)                │
+│ 1. `api.getAssignedClassesForAttendance()` resolves:        │
+│    - `defaultClassId`, `defaultSection` automatically       │
+│    - `classes`: strictly active classes & sections          │
+│ 2. Queries `/api/students?classId=...&section=...`:         │
+│    - Dynamically renders active student roster              │
+│ 3. Queries `/api/attendance?classId=...&date=...`:          │
+│    - Populates existing marked statuses (no duplicates)      │
+│ 4. `POST /api/attendance`:                                  │
+│    - Enforces teacher assignment validation (RBAC)          │
+│    - Upserts records atomically to MongoDB Atlas            │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Architectural Security & Data Integrity Highlights:
+1. **Strict Active-Only Filtering:** Inactive classes (e.g. `c-archived-sample`) and inactive sections are excluded from dropdowns and assignment options.
+2. **Atomic Upsert Mechanics:** Prevents duplicate rows for the same `classId + section + date` combination by matching student identifiers and replacing matching rows atomically.
+3. **RBAC Boundary:** `/api/attendance` validates that teachers can only view and mutate attendance for classes and sections explicitly assigned via `classTeacherOf`, `teachingProfile`, or timetable assignments, returning HTTP 403 Forbidden for unauthorized requests.
+

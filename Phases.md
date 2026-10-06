@@ -307,3 +307,19 @@
   7. Preserve strict SPA rewrite rules (`/* -> /index.html`) on Render static frontend.
 * **APIs Involved:** `GET/POST /api/audit-logs`, `GET/POST/PUT /api/staff-leaves`, `GET/POST /api/staff-payroll`, `DELETE /api/admin/accounts/:id`, `GET /api/health`, `GET /api/files/storage-status`.
 * **Testing Requirements:** Run `scripts/e2e-verification.ts` and `scripts/verify-mongodb-crud.ts` to ensure 100% test pass rate.
+
+---
+
+#### Phase 15: Class Teacher Assignment & Attendance Workflow Hardening
+* **Objective:** Complete lifecycle consistency from Teacher assignment in staff registry to dynamic attendance defaulting, student roster loading, and atomic MongoDB upserting.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. *Dynamic MongoDB Active Classes:* Teacher forms (`AddStaffPageView`, `EditStaffPageView`, `AddStaffModal`) dynamically pull and synchronize active classes and sections via `api.syncClasses()`. Inactive and archived classes/sections are strictly excluded.
+  2. *Teacher Assignment Persistence:* Persist both `classTeacherOf` string and structured `teachingProfile` in MongoDB Atlas (`staff` collection), mirrored to `classes` (`classTeacherId`).
+  3. *Attendance Auto-Defaulting:* `/api/attendance/assigned-classes` computes assigned classes/sections for teachers. The Attendance module defaults to the teacher's active assignment automatically and reactively updates on assignment changes via SSE.
+  4. *Dynamic Student Roster:* Selected class/section loads enrolled students dynamically from MongoDB Atlas.
+  5. *Existing Attendance Loading & Atomic Upsert:* Existing records for same date + class + section load into UI; edits perform atomic upserts without duplicate records.
+  6. *Strict RBAC Authorization:* Teachers attempting unauthorized access to unassigned classes/sections are blocked with HTTP 403 Forbidden.
+* **APIs Involved:** `GET /api/classes`, `PUT /api/teachers/:id`, `GET /api/attendance/assigned-classes`, `GET /api/students`, `GET/POST /api/attendance`.
+* **Testing Requirements:** Run `scripts/verify-teacher-assignment-attendance.ts` (33/33 tests pass, 100%).
+

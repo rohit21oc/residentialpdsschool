@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useMemo, useId } from 'react';
 import {
   AlertCircle,
   Award,
@@ -180,9 +180,12 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
     if (isOpen) {
       const nextId = api.getNextStaffEmployeeId();
       setEmployeeId(nextId);
-      const classes = api.getClasses();
+      api.syncClasses().then((cls) => {
+        const active = (cls || []).filter((c) => (c.status || 'ACTIVE') === 'ACTIVE');
+        setAcademicClasses(active);
+      });
+      setAcademicClasses(api.getActiveClasses());
       const subs = api.getSubjects();
-      setAcademicClasses(classes);
       setAcademicSubjects(subs);
       setErrorMessage(null);
       setFormTouched(false);
@@ -196,10 +199,22 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
   };
 
   // Selected class's sections
-  const selectedClassObj = academicClasses.find(
-    (c) => c.id === assignedClassId || c.name === assignedClassId
-  );
-  const availableSections = selectedClassObj?.sections || ['A'];
+  const selectedClassObj = useMemo(() => {
+    return academicClasses.find(
+      (c) => c.id === assignedClassId || c.name === assignedClassId
+    );
+  }, [academicClasses, assignedClassId]);
+
+  const availableSections = useMemo(() => {
+    if (!selectedClassObj) return ['A'];
+    if (selectedClassObj.detailedSections && selectedClassObj.detailedSections.length > 0) {
+      const active = selectedClassObj.detailedSections
+        .filter((ds) => (ds.status || 'ACTIVE') === 'ACTIVE')
+        .map((ds) => ds.name);
+      return active.length > 0 ? active : ['A'];
+    }
+    return selectedClassObj.sections || ['A'];
+  }, [selectedClassObj]);
 
   // Reset section when class changes
   useEffect(() => {
@@ -210,7 +225,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
     } else {
       setAssignedSection('');
     }
-  }, [assignedClassId, selectedClassObj]);
+  }, [assignedClassId, selectedClassObj, availableSections]);
 
   if (!isOpen) return null;
 

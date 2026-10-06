@@ -460,3 +460,26 @@ The system provides exactly three distinct login experiences:
   - `GET /api/audit-logs`
   - `POST /api/audit-logs`
 * **Persistence:** MongoDB Atlas `audit_logs` collection.
+
+---
+
+#### 4.16 Class Teacher Assignment & Dynamic Attendance Workflow
+* **Module Identifiers:** `teachers`, `attendance`, `academic`
+* **Purpose:** End-to-end integration connecting Class Teacher designation in the staff registry directly with real-time class attendance roster population, role authorization, and duplicate-safe MongoDB persistence.
+* **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `ACADEMIC_COORDINATOR`, `TEACHER`.
+* **Core Requirements & Workflows:**
+  1. *Dynamic MongoDB Active Class/Section Loading:* Teacher creation and edit forms load active academic classes and sections dynamically via `api.syncClasses()`. Archived or inactive classes (e.g. status `INACTIVE`) are strictly filtered out.
+  2. *Dual-Model Class Teacher Persistence:* When a teacher is assigned as Section Incharge/Class Teacher, updates are saved to MongoDB `staff` collection (`classTeacherOf`, `teachingProfile`, `assignedClasses`) and mirrored to `classes` collection (`classTeacherId`, `classTeacherName`, `detailedSections.classTeacherId`).
+  3. *Automatic Default Selection in Attendance View:* On opening the Attendance module, assigned class and section automatically default to the teacher's active assignment (`/api/attendance/assigned-classes`). If an admin changes the teacher's assignment, the attendance default updates reactively without manual re-selection.
+  4. *Dynamic Student Roster Loading:* Active students enrolled in the selected class and section are fetched dynamically from MongoDB (`/api/students?classId=...&section=...`).
+  5. *Existing Attendance Loading & Duplicate Prevention:* When opening attendance for a class, section, and date that has already been marked, existing attendance records load into the register rather than generating blank or duplicate rows.
+  6. *Atomic Attendance Upsert & Update:* Saving edits updates existing student records in MongoDB Atlas via batch atomic upsert/update and broadcasts real-time SSE events. Refreshing retains the latest updated statuses and teacher remarks.
+  7. *Strict RBAC Authorization:* Teachers attempting to view or submit attendance records for classes and sections not assigned to them are strictly denied with HTTP 403 Forbidden.
+* **APIs Used:**
+  - `GET /api/classes` & `POST /api/classes/sync`
+  - `PUT /api/teachers/:id` & `POST /api/teachers`
+  - `GET /api/attendance/assigned-classes`
+  - `GET /api/students`
+  - `GET /api/attendance` & `POST /api/attendance`
+* **Persistence:** MongoDB Atlas collections: `staff`, `classes`, `students`, `attendance`.
+

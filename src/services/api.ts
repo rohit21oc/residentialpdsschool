@@ -5023,7 +5023,15 @@ class SchoolApiService {
 
   // --- Dynamic Attendance Helpers ---
 
-  async getAssignedClassesForAttendance(): Promise<{ allAccess: boolean; classes: { classId: string; className: string; sections: string[] }[] }> {
+  async getAssignedClassesForAttendance(): Promise<{
+    allAccess: boolean;
+    classes: { classId: string; className: string; sections: string[] }[];
+    defaultClassId?: string;
+    defaultSection?: string;
+    teacherId?: string;
+    teacherName?: string;
+    classTeacherOf?: string;
+  }> {
     try {
       const res = await fetch(getApiUrl('/api/attendance/assigned-classes'), {
         headers: getAuthHeaders(),
@@ -5033,18 +5041,29 @@ class SchoolApiService {
         return {
           allAccess: !!data.allAccess,
           classes: data.classes || [],
+          defaultClassId: data.defaultClassId,
+          defaultSection: data.defaultSection,
+          teacherId: data.teacherId,
+          teacherName: data.teacherName,
+          classTeacherOf: data.classTeacherOf,
         };
       }
     } catch (e) {
       console.warn('[API] getAssignedClassesForAttendance error:', e);
     }
+    const active = this.getActiveClasses();
     return {
       allAccess: true,
-      classes: this.cache.classes.map((c) => ({
+      classes: active.map((c) => ({
         classId: c.id,
         className: c.name,
-        sections: c.sections || ['A'],
+        sections:
+          c.detailedSections && c.detailedSections.length > 0
+            ? c.detailedSections.filter((ds) => (ds.status || 'ACTIVE') === 'ACTIVE').map((ds) => ds.name)
+            : c.sections || ['A'],
       })),
+      defaultClassId: active[0]?.id,
+      defaultSection: active[0]?.sections?.[0] || 'A',
     };
   }
 

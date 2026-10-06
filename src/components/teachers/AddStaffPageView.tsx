@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -230,7 +230,11 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   useEffect(() => {
     const nextId = api.getNextStaffEmployeeId();
     setEmployeeId(nextId);
-    setAcademicClasses(api.getClasses());
+    api.syncClasses().then((cls) => {
+      const active = (cls || []).filter((c) => (c.status || 'ACTIVE') === 'ACTIVE');
+      setAcademicClasses(active);
+    });
+    setAcademicClasses(api.getActiveClasses());
     setAcademicSubjects(api.getSubjects());
     setHostelsList(api.getHostels());
     setRoutesList(api.getRoutes());
@@ -250,10 +254,22 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
     }
   };
 
-  const selectedClassObj = academicClasses.find(
-    (c) => c.id === assignedClassId || c.name === assignedClassId
-  );
-  const availableSections = selectedClassObj?.sections || ['A'];
+  const selectedClassObj = useMemo(() => {
+    return academicClasses.find(
+      (c) => c.id === assignedClassId || c.name === assignedClassId
+    );
+  }, [academicClasses, assignedClassId]);
+
+  const availableSections = useMemo(() => {
+    if (!selectedClassObj) return ['A'];
+    if (selectedClassObj.detailedSections && selectedClassObj.detailedSections.length > 0) {
+      const active = selectedClassObj.detailedSections
+        .filter((ds) => (ds.status || 'ACTIVE') === 'ACTIVE')
+        .map((ds) => ds.name);
+      return active.length > 0 ? active : ['A'];
+    }
+    return selectedClassObj.sections || ['A'];
+  }, [selectedClassObj]);
 
   useEffect(() => {
     if (selectedClassObj && availableSections.length > 0) {
@@ -263,7 +279,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
     } else {
       setAssignedSection('');
     }
-  }, [assignedClassId, selectedClassObj]);
+  }, [assignedClassId, selectedClassObj, availableSections]);
 
   const toggleSubjectExpertise = (subName: string) => {
     setSelectedSubjectExpertise((prev) =>

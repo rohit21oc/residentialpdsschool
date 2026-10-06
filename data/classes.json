@@ -1,73 +1,12 @@
 [
   {
-    "id": "c-nursery",
-    "name": "Nursery",
-    "numericOrder": 0,
-    "sections": [
-      "A",
-      "B"
-    ],
-    "maxCapacity": 30,
-    "status": "ACTIVE",
-    "academicSession": "2026-2027",
-    "detailedSections": [
-      {
-        "id": "sec-cnur-a",
-        "name": "A",
-        "maxCapacity": 30,
-        "roomNumber": "Pre-Primary 1",
-        "status": "ACTIVE"
-      },
-      {
-        "id": "sec-cnur-b",
-        "name": "B",
-        "maxCapacity": 30,
-        "roomNumber": "Pre-Primary 2",
-        "status": "ACTIVE"
-      }
-    ]
-  },
-  {
-    "_id": "6ab265d65873cc85ee99ff3f",
-    "id": "c-1",
-    "name": "Class 1",
-    "numericOrder": 1,
-    "sections": [
-      "A",
-      "B"
-    ],
-    "maxCapacity": 40,
-    "status": "ACTIVE",
-    "academicSession": "2026-2027",
-    "detailedSections": [
-      {
-        "id": "sec-c1-a",
-        "name": "A",
-        "maxCapacity": 40,
-        "roomNumber": "Room 101",
-        "status": "ACTIVE"
-      },
-      {
-        "id": "sec-c1-b",
-        "name": "B",
-        "maxCapacity": 40,
-        "roomNumber": "Room 102",
-        "status": "ACTIVE"
-      }
-    ]
-  },
-  {
-    "_id": "6ab265d65873cc85ee99ff40",
+    "_id": "6ac4d278b0e6223abd4a7259",
     "id": "c-2",
-    "name": "Class 2",
-    "numericOrder": 2,
-    "sections": [
-      "A",
-      "B"
-    ],
-    "maxCapacity": 40,
-    "status": "ACTIVE",
+    "__v": 0,
     "academicSession": "2026-2027",
+    "classTeacherId": "t-1789975368118",
+    "classTeacherName": "Sunita Verma",
+    "createdAt": "2026-10-06T10:50:32.888Z",
     "detailedSections": [
       {
         "id": "sec-c2-a",
@@ -80,23 +19,28 @@
         "id": "sec-c2-b",
         "name": "B",
         "maxCapacity": 40,
+        "classTeacherId": "t-1789975368118",
+        "classTeacherName": "Sunita Verma",
         "roomNumber": "Room 104",
         "status": "ACTIVE"
       }
-    ]
-  },
-  {
-    "_id": "6ab265d65873cc85ee99ff41",
-    "id": "c-3",
-    "name": "Class 3",
-    "numericOrder": 3,
+    ],
+    "maxCapacity": 40,
+    "name": "Class 2",
+    "numericOrder": 6,
     "sections": [
       "A",
       "B"
     ],
-    "maxCapacity": 40,
     "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:50:32.888Z"
+  },
+  {
+    "_id": "6ac4d278b0e6223abd4a725a",
+    "id": "c-3",
+    "__v": 0,
     "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:50:32.888Z",
     "detailedSections": [
       {
         "id": "sec-c3-a",
@@ -112,20 +56,23 @@
         "roomNumber": "Room 106",
         "status": "ACTIVE"
       }
-    ]
-  },
-  {
-    "_id": "6ab265d65873cc85ee99ff42",
-    "id": "c-4",
-    "name": "Class 4",
-    "numericOrder": 4,
+    ],
+    "maxCapacity": 40,
+    "name": "Class 3",
+    "numericOrder": 7,
     "sections": [
       "A",
       "B"
     ],
-    "maxCapacity": 40,
     "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:50:32.888Z"
+  },
+  {
+    "_id": "6ac4d278a2964c200d3b4328",
+    "id": "c-4",
+    "__v": 0,
     "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:48:28.584Z",
     "detailedSections": [
       {
         "id": "sec-c4-a",
@@ -141,137 +88,23 @@
         "roomNumber": "Room 108",
         "status": "ACTIVE"
       }
-    ]
-  },
-  {
-    "_id": "6ab265d65873cc85ee99ff43",
-    "id": "c-5",
-    "name": "Class 5",
-    "numericOrder": 5,
-    "sections": [
-      "A",
-      "B"
     ],
     "maxCapacity": 40,
-    "status": "ACTIVE",
-    "academicSession": "2026-2027",
-    "detailedSections": [
-      {
-        "id": "sec-c5-a",
-        "name": "A",
-        "maxCapacity": 40,
-        "roomNumber": "Room 109",
-        "status": "ACTIVE"
-      },
-      {
-        "id": "sec-c5-b",
-        "name": "B",
-        "maxCapacity": 40,
-        "roomNumber": "Room 110",
-        "status": "ACTIVE"
-      }
-    ]
-  },
-  {
-    "_id": "6ab265d65873cc85ee99ff44",
-    "id": "c-6",
-    "name": "Class 6",
-    "numericOrder": 6,
-    "sections": [
-      "A",
-      "B"
-    ],
-    "maxCapacity": 40,
-    "status": "ACTIVE",
-    "academicSession": "2026-2027",
-    "detailedSections": [
-      {
-        "id": "sec-c6-a",
-        "name": "A",
-        "maxCapacity": 40,
-        "roomNumber": "Room 111",
-        "status": "ACTIVE"
-      },
-      {
-        "id": "sec-c6-b",
-        "name": "B",
-        "maxCapacity": 40,
-        "roomNumber": "Room 112",
-        "status": "ACTIVE"
-      }
-    ]
-  },
-  {
-    "_id": "6ab265d65873cc85ee99ff45",
-    "id": "c-7",
-    "name": "Class 7",
-    "numericOrder": 7,
-    "sections": [
-      "A",
-      "B"
-    ],
-    "maxCapacity": 40,
-    "status": "ACTIVE",
-    "academicSession": "2026-2027",
-    "detailedSections": [
-      {
-        "id": "sec-c7-a",
-        "name": "A",
-        "maxCapacity": 40,
-        "roomNumber": "Room 113",
-        "status": "ACTIVE"
-      },
-      {
-        "id": "sec-c7-b",
-        "name": "B",
-        "maxCapacity": 40,
-        "roomNumber": "Room 114",
-        "status": "ACTIVE"
-      }
-    ]
-  },
-  {
-    "_id": "6ab265d65873cc85ee99ff46",
-    "id": "c-8",
-    "name": "Class 8",
+    "name": "Class 4",
     "numericOrder": 8,
     "sections": [
       "A",
       "B"
     ],
-    "maxCapacity": 40,
     "status": "ACTIVE",
-    "academicSession": "2026-2027",
-    "detailedSections": [
-      {
-        "id": "sec-c8-a",
-        "name": "A",
-        "maxCapacity": 40,
-        "roomNumber": "Room 115",
-        "status": "ACTIVE"
-      },
-      {
-        "id": "sec-c8-b",
-        "name": "B",
-        "maxCapacity": 40,
-        "roomNumber": "Room 116",
-        "status": "ACTIVE"
-      }
-    ]
+    "updatedAt": "2026-10-06T10:48:28.584Z"
   },
   {
-    "_id": "6ab265d65873cc85ee99ff47",
+    "_id": "6ac4d278a2964c200d3b4329",
     "id": "c-9",
-    "name": "Class 9",
-    "numericOrder": 9,
-    "sections": [
-      "A",
-      "B",
-      "C"
-    ],
-    "maxCapacity": 40,
-    "status": "ACTIVE",
+    "__v": 0,
     "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:48:28.584Z",
     "detailedSections": [
       {
         "id": "sec-c9-a",
@@ -296,23 +129,88 @@
         "roomNumber": "Room 203",
         "status": "ACTIVE"
       }
-    ]
-  },
-  {
-    "_id": "6ab265d65873cc85ee99ff48",
-    "id": "c-10",
-    "name": "Class 10",
-    "numericOrder": 10,
+    ],
+    "maxCapacity": 40,
+    "name": "Class 9",
+    "numericOrder": 9,
     "sections": [
       "A",
       "B",
       "C"
     ],
-    "classTeacherId": "t-2",
-    "classTeacherName": "Mrs. Sunita Verma",
-    "maxCapacity": 45,
     "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:48:28.584Z"
+  },
+  {
+    "_id": "6ac4d278a2964c200d3b432a",
+    "id": "c-5",
+    "__v": 0,
     "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:48:28.584Z",
+    "detailedSections": [
+      {
+        "id": "sec-c5-a",
+        "name": "A",
+        "maxCapacity": 40,
+        "roomNumber": "Room 109",
+        "status": "ACTIVE"
+      },
+      {
+        "id": "sec-c5-b",
+        "name": "B",
+        "maxCapacity": 40,
+        "roomNumber": "Room 110",
+        "status": "ACTIVE"
+      }
+    ],
+    "maxCapacity": 40,
+    "name": "Class 5",
+    "numericOrder": 9,
+    "sections": [
+      "A",
+      "B"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:48:28.584Z"
+  },
+  {
+    "_id": "6ac4d278a2964c200d3b432b",
+    "id": "c-6",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:48:28.584Z",
+    "detailedSections": [
+      {
+        "id": "sec-c6-a",
+        "name": "A",
+        "maxCapacity": 40,
+        "roomNumber": "Room 111",
+        "status": "ACTIVE"
+      },
+      {
+        "id": "sec-c6-b",
+        "name": "B",
+        "maxCapacity": 40,
+        "roomNumber": "Room 112",
+        "status": "ACTIVE"
+      }
+    ],
+    "maxCapacity": 40,
+    "name": "Class 6",
+    "numericOrder": 10,
+    "sections": [
+      "A",
+      "B"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:48:28.584Z"
+  },
+  {
+    "_id": "6ac4d278a2964c200d3b432c",
+    "id": "c-10",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:48:28.584Z",
     "detailedSections": [
       {
         "id": "sec-c10-a",
@@ -339,84 +237,257 @@
         "roomNumber": "Room 206",
         "status": "ACTIVE"
       }
-    ]
+    ],
+    "maxCapacity": 40,
+    "name": "Class 10",
+    "numericOrder": 10,
+    "sections": [
+      "A",
+      "B",
+      "C"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:48:28.584Z"
   },
   {
-    "_id": "6ab265d65873cc85ee99ff49",
-    "id": "c-11",
-    "name": "Class 11",
+    "_id": "6ac4d278a2964c200d3b432d",
+    "id": "c-7",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:48:28.584Z",
+    "detailedSections": [
+      {
+        "id": "sec-c7-a",
+        "name": "A",
+        "maxCapacity": 40,
+        "roomNumber": "Room 113",
+        "status": "ACTIVE"
+      },
+      {
+        "id": "sec-c7-b",
+        "name": "B",
+        "maxCapacity": 40,
+        "roomNumber": "Room 114",
+        "status": "ACTIVE"
+      }
+    ],
+    "maxCapacity": 40,
+    "name": "Class 7",
     "numericOrder": 11,
     "sections": [
-      "A (Science)",
-      "B (Commerce)",
-      "C (Humanities)"
+      "A",
+      "B"
     ],
-    "maxCapacity": 40,
     "status": "ACTIVE",
-    "academicSession": "2026-2027",
-    "detailedSections": [
-      {
-        "id": "sec-c11-a",
-        "name": "A (Science)",
-        "maxCapacity": 40,
-        "roomNumber": "Lab Block A",
-        "status": "ACTIVE"
-      },
-      {
-        "id": "sec-c11-b",
-        "name": "B (Commerce)",
-        "maxCapacity": 40,
-        "roomNumber": "Commerce Wing 1",
-        "status": "ACTIVE"
-      },
-      {
-        "id": "sec-c11-c",
-        "name": "C (Humanities)",
-        "maxCapacity": 40,
-        "roomNumber": "Arts Block 1",
-        "status": "ACTIVE"
-      }
-    ]
+    "updatedAt": "2026-10-06T10:48:28.584Z"
   },
   {
-    "_id": "6ab265d65873cc85ee99ff4a",
-    "id": "c-12",
-    "name": "Class 12",
-    "numericOrder": 12,
-    "sections": [
-      "A (Science)",
-      "B (Commerce)",
-      "C (Humanities)"
-    ],
-    "classTeacherId": "t-1",
-    "classTeacherName": "Dr. Rajeshwar Sharma",
-    "maxCapacity": 40,
-    "status": "ACTIVE",
+    "_id": "6ac4d278a2964c200d3b432e",
+    "id": "c-8",
+    "__v": 0,
     "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:48:28.584Z",
     "detailedSections": [
       {
-        "id": "sec-c12-a",
-        "name": "A (Science)",
+        "id": "sec-c8-a",
+        "name": "A",
         "maxCapacity": 40,
-        "classTeacherId": "t-1",
-        "classTeacherName": "Dr. Rajeshwar Sharma",
-        "roomNumber": "Physics Lab",
+        "roomNumber": "Room 115",
         "status": "ACTIVE"
       },
       {
-        "id": "sec-c12-b",
-        "name": "B (Commerce)",
+        "id": "sec-c8-b",
+        "name": "B",
         "maxCapacity": 40,
-        "roomNumber": "Commerce Wing 2",
-        "status": "ACTIVE"
-      },
-      {
-        "id": "sec-c12-c",
-        "name": "C (Humanities)",
-        "maxCapacity": 40,
-        "roomNumber": "Arts Block 2",
+        "roomNumber": "Room 116",
         "status": "ACTIVE"
       }
-    ]
+    ],
+    "maxCapacity": 40,
+    "name": "Class 8",
+    "numericOrder": 12,
+    "sections": [
+      "A",
+      "B"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:48:28.584Z"
+  },
+  {
+    "_id": "6ac4d278a2964c200d3b432f",
+    "id": "c-e2e-test-class",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:48:28.584Z",
+    "detailedSections": [],
+    "maxCapacity": 45,
+    "name": "Class E2E Test (Renamed)",
+    "numericOrder": 88,
+    "sections": [
+      "A",
+      "B"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:48:28.584Z"
+  },
+  {
+    "_id": "6ac4d278a2964c200d3b4330",
+    "id": "c-archived-sample",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:48:28.584Z",
+    "detailedSections": [
+      {
+        "id": "sec-archived-a",
+        "name": "A",
+        "maxCapacity": 20,
+        "roomNumber": "Old Block",
+        "status": "INACTIVE"
+      }
+    ],
+    "maxCapacity": 20,
+    "name": "Archived Vocational Batch",
+    "numericOrder": 99,
+    "sections": [
+      "A"
+    ],
+    "status": "INACTIVE",
+    "updatedAt": "2026-10-06T10:48:28.584Z"
+  },
+  {
+    "_id": "6ac4d278a2964c200d3b4331",
+    "id": "c-nur",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:45:30.840Z",
+    "detailedSections": [
+      {
+        "id": "sec-nur-a",
+        "name": "A",
+        "maxCapacity": 30,
+        "roomNumber": "Room 001",
+        "status": "ACTIVE"
+      }
+    ],
+    "maxCapacity": 30,
+    "name": "Nursery",
+    "numericOrder": 0,
+    "sections": [
+      "A"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:45:30.840Z"
+  },
+  {
+    "_id": "6ac4d278a2964c200d3b4332",
+    "id": "c-lkg",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:45:30.840Z",
+    "detailedSections": [
+      {
+        "id": "sec-lkg-a",
+        "name": "A",
+        "maxCapacity": 30,
+        "roomNumber": "Room 002",
+        "status": "ACTIVE"
+      }
+    ],
+    "maxCapacity": 30,
+    "name": "LKG",
+    "numericOrder": 2,
+    "sections": [
+      "A"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:45:30.840Z"
+  },
+  {
+    "_id": "6ac4d278a2964c200d3b4333",
+    "id": "c-ukg",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:45:30.840Z",
+    "detailedSections": [
+      {
+        "id": "sec-ukg-a",
+        "name": "A",
+        "maxCapacity": 30,
+        "roomNumber": "Room 003",
+        "status": "ACTIVE"
+      }
+    ],
+    "maxCapacity": 30,
+    "name": "UKG",
+    "numericOrder": 3,
+    "sections": [
+      "A"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:45:30.840Z"
+  },
+  {
+    "_id": "6ac4d278a2964c200d3b4334",
+    "id": "c-1790998355737",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:45:30.840Z",
+    "detailedSections": [
+      {
+        "id": "sec-1790998355737-0",
+        "name": "A",
+        "maxCapacity": 40,
+        "roomNumber": "Room 261",
+        "status": "ACTIVE"
+      },
+      {
+        "id": "sec-1790998355737-1",
+        "name": "B",
+        "maxCapacity": 40,
+        "roomNumber": "Room 262",
+        "status": "ACTIVE"
+      }
+    ],
+    "maxCapacity": 40,
+    "name": "ELP",
+    "numericOrder": 4,
+    "sections": [
+      "A",
+      "B"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:45:30.840Z"
+  },
+  {
+    "_id": "6ac4d278a2964c200d3b4335",
+    "id": "c-1",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-06T10:45:30.840Z",
+    "detailedSections": [
+      {
+        "id": "sec-c1-a",
+        "name": "A",
+        "maxCapacity": 40,
+        "roomNumber": "Room 101",
+        "status": "ACTIVE"
+      },
+      {
+        "id": "sec-c1-b",
+        "name": "B",
+        "maxCapacity": 40,
+        "roomNumber": "Room 102",
+        "status": "ACTIVE"
+      }
+    ],
+    "maxCapacity": 40,
+    "name": "Class 1",
+    "numericOrder": 5,
+    "sections": [
+      "A",
+      "B"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-06T10:45:30.840Z"
   }
 ]

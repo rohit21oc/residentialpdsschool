@@ -208,3 +208,29 @@
 4. **Clean UI Discipline:**
    - Avoid long marketing paragraphs, instructional descriptions, or redundant subtitles in the Communication UI.
    - Maintain a compact, professional UI with clean tables, badges, action buttons, and essential counters. Do not remove functional elements.
+
+---
+
+### 11. Class Teacher Assignment & Attendance Workflow Rules
+
+1. **Dynamic MongoDB Loading Only:**
+   - Hardcoded class names or section letters in teacher forms and attendance views are strictly prohibited.
+   - All classes and sections must be retrieved dynamically from active MongoDB database records via `api.syncClasses()`.
+   - Inactive classes (e.g. `status === 'INACTIVE'`) must never be selectable for teacher assignment or shown in active attendance dropdowns.
+
+2. **Persistence Integrity:**
+   - When updating or adding a teacher's class assignment, persist both `classTeacherOf` (string, e.g. "Class 1-A") and structured `teachingProfile` (`assignedClassId`, `assignedClassName`, `assignedSection`, `isClassTeacher`) in MongoDB Atlas.
+   - Synchronize corresponding class records (`c.classTeacherId`, `c.classTeacherName`, `detailedSections.classTeacherId`) to preserve bilateral consistency across reloads and logins.
+
+3. **Attendance Automatic Defaulting:**
+   - For teachers logging in or viewing the Attendance module, their assigned class and section must be pre-selected automatically based on backend `/api/attendance/assigned-classes`.
+   - Real-time updates (`TEACHER` and `STAFF` SSE events) must dynamically refresh the attendance view's default selections without page reload.
+
+4. **Zero Duplicate Attendance Records:**
+   - Attendance submission for an already marked class, section, and date must perform an atomic upsert/update rather than creating duplicate entries.
+   - Loading attendance must pull the existing saved statuses and remarks from MongoDB Atlas so teachers can review and edit previous marks accurately.
+
+5. **Strict RBAC Enforcement:**
+   - Teachers are strictly forbidden from viewing or recording attendance for classes/sections they are not assigned to.
+   - Unauthorized attempts must be blocked with HTTP 403 Forbidden on both GET and POST `/api/attendance`.
+

@@ -233,3 +233,19 @@ To maintain visual purity across the codebase, adhere to these normalization rul
    - **Zero Marketing Fluff:** Strictly omit explanatory slogans, decorative introductory paragraphs ("Broadcast institutional circulars...", "Omni-channel announcements..."), and instructional descriptions.
    - **Operational Compactness:** Prioritize clean metric chips, functional labels, clear status badges (`PUBLISHED`, `DRAFT`, `EXPIRED`, `SENT`, `FAILED`), and scannable tabular rows.
    - **Interactive Modals:** Ensure modal headers are concise ("Publish Circular", "Custom SMS Composer", "SMS Dispatch Details") with clear validation alerts, character counters, and confirmation buttons.
+
+---
+
+### 9. Class Teacher Assignment & Attendance UX/UI Design Specifications
+
+1. **Teacher Assignment Controls (Staff Edit & Add Views):**
+   - **Dynamic Selection Dropdown:** Populated directly from MongoDB active classes (`(c.status || 'ACTIVE') === 'ACTIVE'`). Shows clean badge indicator `(Active Only)`.
+   - **Dependent Section Picker:** Automatically filters sections belonging to the selected class. Defaults to the first active section and disables cleanly if no class is selected.
+   - **Incharge Toggle:** Emerald toggle (`peer-checked:bg-emerald-600`) with descriptive status subtitle confirming the exact class and section the teacher is designated to manage.
+
+2. **Attendance Register Workspace:**
+   - **Auto-Default Banner:** Clearly indicates the teacher's active section assignment without requiring tedious manual dropdown hunting.
+   - **Student Roster Layout:** Clean table with roll numbers, student names, admission numbers, quick status action pills (`PRESENT`, `ABSENT`, `LEAVE`, `LATE`), and inline remark inputs.
+   - **Duplicate-Safe State Transition:** Replaces blank records seamlessly with existing saved records if a date has already been marked, indicating current saved status clearly with color-coded badges.
+   - **Feedback & Feedback Alerts:** Prominent toast banners (`text-emerald-800 bg-emerald-50` for success; `text-rose-800 bg-rose-50` for validation/RBAC errors).
+

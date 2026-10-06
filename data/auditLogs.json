@@ -1,13 +1,13 @@
 [
   {
-    "id": "log-1791214551197-settql",
-    "timestamp": "2026-10-05 15:35:51",
-    "userName": "Shri Ramakant Saxena",
-    "role": "SUPER_ADMIN",
-    "action": "NOTICE_PUBLISHED",
-    "entity": "Notice",
-    "entityId": "nt-1791214550901-rjzm3",
+    "id": "log-1791283958739-ltmqr",
+    "timestamp": "2026-10-06 10:52:38",
+    "userName": "HR Officer",
+    "role": "HR_STAFF",
+    "action": "STAFF_UPDATE",
+    "entity": "TeacherStaff",
+    "entityId": "t-1789975368118",
     "ipAddress": "127.0.0.1",
-    "details": "Published notice: Class 1 Sec B Msg 1791214550897 (Audience: CLASS)"
+    "details": "Updated staff profile for Sunita Verma"
   }
 ]

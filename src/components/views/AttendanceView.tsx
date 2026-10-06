@@ -80,6 +80,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   const [assignedClassesData, setAssignedClassesData] = useState<{
     allAccess: boolean;
     classes: { classId: string; className: string; sections: string[] }[];
+    defaultClassId?: string;
+    defaultSection?: string;
+    teacherId?: string;
+    teacherName?: string;
+    classTeacherOf?: string;
   }>({
     allAccess: !isTeacher,
     classes: [],
@@ -102,8 +107,8 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     loadHolidays();
   }, [refreshTrigger]);
 
-  // Live real-time sync for attendance records, staff leaves & holidays
-  useRealtimeListener(['ATTENDANCE', 'STAFF_ATTENDANCE', 'STAFF_LEAVE', 'HOLIDAY', 'STUDENT'], () => {
+  // Live real-time sync for attendance records, staff leaves, teacher assignments & holidays
+  useRealtimeListener(['ATTENDANCE', 'STAFF_ATTENDANCE', 'STAFF_LEAVE', 'HOLIDAY', 'STUDENT', 'TEACHER', 'STAFF', 'CLASS'], () => {
     setRefreshTrigger((prev) => prev + 1);
   });
 
@@ -114,35 +119,49 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       if (!isMounted) return;
       setAssignedClassesData(res);
       if (res.classes.length > 0) {
-        // Default to first permitted class & section
-        const first = res.classes[0];
-        setSelectedClassId((prev) => {
-          if (!prev || !res.classes.some((c) => c.classId === prev)) {
-            return first.classId;
-          }
-          return prev;
-        });
-        setSelectedSection((prev) => {
-          if (!first.sections.includes(prev)) {
-            return first.sections[0] || 'A';
-          }
-          return prev;
-        });
+        if (isTeacher) {
+          // Strictly default to teacher's assigned class & section
+          const targetClassId = res.defaultClassId || res.classes[0].classId;
+          const matchedClass = res.classes.find((c) => c.classId === targetClassId) || res.classes[0];
+          const targetSection = res.defaultSection || matchedClass.sections[0] || 'A';
+          setSelectedClassId(matchedClass.classId);
+          setSelectedSection(targetSection);
+        } else {
+          // Admin role: maintain selection if valid, otherwise use default
+          setSelectedClassId((prev) => {
+            if (!prev || !res.classes.some((c) => c.classId === prev)) {
+              return res.defaultClassId || res.classes[0].classId;
+            }
+            return prev;
+          });
+          setSelectedSection((prev) => {
+            const currentCls = res.classes.find((c) => c.classId === (selectedClassId || res.classes[0].classId));
+            if (!currentCls || !currentCls.sections.includes(prev)) {
+              return currentCls?.sections[0] || 'A';
+            }
+            return prev;
+          });
+        }
       }
     });
     return () => {
       isMounted = false;
     };
-  }, [activeUser.id, activeUser.role]);
+  }, [activeUser.id, activeUser.role, isTeacher, refreshTrigger]);
 
   // Available classes for dropdown based on assigned permissions
   const availableClasses = useMemo(() => {
     if (assignedClassesData.allAccess) {
-      return api.getClasses().map((c) => ({
-        classId: c.id,
-        className: c.name,
-        sections: c.sections || ['A'],
-      }));
+      return api
+        .getActiveClasses()
+        .map((c) => ({
+          classId: c.id,
+          className: c.name,
+          sections:
+            c.detailedSections && c.detailedSections.length > 0
+              ? c.detailedSections.filter((ds) => (ds.status || 'ACTIVE') === 'ACTIVE').map((ds) => ds.name)
+              : c.sections || ['A'],
+        }));
     }
     return assignedClassesData.classes;
   }, [assignedClassesData]);
@@ -158,17 +177,45 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     return api.isHoliday(selectedDate);
   }, [selectedDate, refreshTrigger]);
 
+  // Sync students from MongoDB whenever class changes or on refresh
+  useEffect(() => {
+    if (selectedClassId) {
+      api.syncStudents();
+    }
+  }, [selectedClassId, refreshTrigger]);
+
   // Students enrolled in selected class & section
   const enrolledStudents = useMemo(() => {
     if (!selectedClassId) return [];
+    const matchedClass = availableClasses.find((c) => c.classId === selectedClassId);
+    const targetClassName = matchedClass?.className?.toLowerCase();
+
     return api
       .getStudents()
-      .filter((s) => s.classId === selectedClassId && (s.section || 'A').toUpperCase() === selectedSection.toUpperCase());
-  }, [selectedClassId, selectedSection, refreshTrigger]);
+      .filter((s) => {
+        if (s.status && s.status !== 'ACTIVE') return false;
+        const classMatch =
+          s.classId === selectedClassId ||
+          (targetClassName &&
+            (s.classId?.toLowerCase() === targetClassName || s.className?.toLowerCase() === targetClassName));
+        if (!classMatch) return false;
+        const studentSec = (s.section || 'A').trim().toUpperCase();
+        const targetSec = (selectedSection || 'A').trim().toUpperCase();
+        return studentSec === targetSec;
+      })
+      .sort((a, b) => {
+        const rollA = parseInt(a.rollNumber || '0', 10);
+        const rollB = parseInt(b.rollNumber || '0', 10);
+        if (!isNaN(rollA) && !isNaN(rollB) && rollA !== rollB) {
+          return rollA - rollB;
+        }
+        return (a.name || '').localeCompare(b.name || '');
+      });
+  }, [selectedClassId, selectedSection, availableClasses, refreshTrigger]);
 
   // Local student attendance status map for Mark Daily
   const [studentStatusMap, setStudentStatusMap] = useState<
-    Record<string, { status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'NOT_MARKED' | 'HOLIDAY'; remarks: string }>
+    Record<string, { id?: string; status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'NOT_MARKED' | 'HOLIDAY'; remarks: string }>
   >({});
 
   const [isLoadingAttendance, setIsLoadingAttendance] = useState(false);
@@ -186,7 +233,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       .fetchAttendance({ classId: selectedClassId, section: selectedSection, date: selectedDate })
       .then((records) => {
         if (isCancelled) return;
-        const newMap: Record<string, { status: any; remarks: string }> = {};
+        const newMap: Record<string, { id?: string; status: any; remarks: string }> = {};
 
         // If today is a school holiday, default all to HOLIDAY
         const holidayToday = api.isHoliday(selectedDate);
@@ -195,6 +242,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
           const found = records.find((r) => r.studentId === st.id);
           if (found) {
             newMap[st.id] = {
+              id: found.id,
               status: found.status as any,
               remarks: found.remarks || '',
             };
@@ -293,6 +341,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       const entry = studentStatusMap[st.id];
       const statusToSave = entry?.status && entry.status !== 'NOT_MARKED' ? entry.status : 'PRESENT';
       return {
+        id: entry?.id || undefined,
         studentId: st.id,
         studentName: st.name,
         rollNumber: st.rollNumber,
@@ -832,7 +881,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
               {/* Class Selector (Filtered if Teacher) */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  Class {isTeacher && <span className="text-purple-600">(Assigned Only)</span>}
+                  Class {isTeacher && <span className="text-emerald-700 font-semibold">(Assigned Class Teacher)</span>}
                 </label>
                 <select
                   value={selectedClassId}

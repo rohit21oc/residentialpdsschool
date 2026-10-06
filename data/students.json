@@ -18,7 +18,7 @@
     "photo": "school/students/photos/2026/10/232ec7bc-772f-4060-a221-45d17c15b3a8.jpg",
     "photoFileKey": "school/students/photos/2026/10/232ec7bc-772f-4060-a221-45d17c15b3a8.jpg",
     "documents": [],
-    "updatedAt": "2026-10-05T15:03:25.425Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "remarks": "Tested by VICE_PRINCIPAL at 1791212677560",
     "academicHistory": [
       {
@@ -77,13 +77,11 @@
     "transportStopName": "",
     "vehicleNumber": "",
     "hostelAllocationDate": "2026-10-01",
-    "hostelBedNumber": "Bed A",
     "hostelFloor": 1,
     "hostelId": "hst-1790870039054-5yq6vb",
     "hostelMonthlyFee": 2000,
     "hostelName": "Boys Hostel",
     "hostelRequired": false,
-    "hostelRoomId": "hr-1790870078476-hi5slk",
     "hostelStatus": "VACATED",
     "hostelWarden": "Rohit",
     "messMonthlyFee": 2500
@@ -176,7 +174,7 @@
     "failedLoginAttempts": 0,
     "lockoutUntil": null,
     "lastLoginAt": "2026-09-22T10:59:33.148Z",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2026-06-01",
     "feeStartDate": "2026-06-01",
     "portalEntryDate": "2026-09-16",
@@ -385,7 +383,7 @@
     "failedLoginAttempts": 0,
     "lockoutUntil": null,
     "lastLoginAt": "2026-09-25T12:11:17.032Z",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2020-04-05",
     "feeStartDate": "2020-04-05",
     "portalEntryDate": "2020-04-05",
@@ -430,7 +428,7 @@
     "transportRequired": true,
     "transportRouteId": "tr-1",
     "transportStopName": "",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2020-04-06",
     "feeStartDate": "2020-04-06",
     "portalEntryDate": "2020-04-06",
@@ -505,7 +503,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2021-04-10",
     "feeStartDate": "2021-04-10",
     "portalEntryDate": "2021-04-10"
@@ -546,7 +544,7 @@
     "transportRequired": true,
     "transportRouteId": "tr-2",
     "transportStopName": "Collectorate Gate",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2022-04-01",
     "feeStartDate": "2022-04-01",
     "portalEntryDate": "2022-04-01"
@@ -588,7 +586,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2021-04-12",
     "feeStartDate": "2021-04-12",
     "portalEntryDate": "2021-04-12",
@@ -691,7 +689,7 @@
     "status": "ACTIVE",
     "transportRequired": true,
     "transportStopName": "Bus Stand Sheohar",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2026-09-20",
     "feeStartDate": "2026-09-20",
     "portalEntryDate": "2026-09-20"
@@ -726,12 +724,10 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2024-04-05",
     "feeStartDate": "2024-04-05",
     "portalEntryDate": "2024-04-05",
-    "hostelBedNumber": "Bed A",
-    "hostelRoomId": "hr-1790665875871-0citx",
     "hostelAllocationDate": "2026-09-29",
     "hostelFloor": 3,
     "hostelId": "hst-1790665875323-f2gj5t",
@@ -801,7 +797,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "academicHistory": [
       {
         "session": "2026-2027",
@@ -870,7 +866,7 @@
     "transportRequired": true,
     "transportRouteId": "tr-1",
     "transportStopName": "Shahpur Road Crossing",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2023-04-10",
     "feeStartDate": "2023-04-10",
     "portalEntryDate": "2023-04-10"
@@ -898,7 +894,7 @@
     "section": "B",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2026-04-01",
     "feeStartDate": "2026-04-01",
     "portalEntryDate": "2026-10-01"
@@ -922,7 +918,7 @@
     "rollNumber": "4",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "academicHistory": [
       {
         "session": "2026-2027",
@@ -1163,11 +1159,9 @@
     "guardianMobile": "",
     "guardianName": "",
     "guardianRelationship": "Guardian",
-    "hostelBedNumber": "Bed-1",
     "hostelMonthlyFee": 5500,
     "hostelName": "Vivekananda Boys Hostel",
     "hostelRequired": false,
-    "hostelRoomId": "HR-101",
     "identificationMark": "",
     "lastName": "KUMAR",
     "loginEnabled": true,
@@ -1208,7 +1202,7 @@
     "transportRequired": false,
     "transportRouteId": "",
     "transportStopName": "",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "failedLoginAttempts": 0,
     "passwordHash": "$2b$10$fA3fvtyQvZmSuiS7DJgwRONPzFUEyCUZpat9uLHKiH/V8MMEMO0pK",
     "enrollmentDate": "2026-09-26",
@@ -1252,7 +1246,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-enroll-test-1790507700631",
@@ -1286,11 +1280,10 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "stu-test-1-1790663267213",
-    "__v": 0,
     "academicHistory": [],
     "academicSession": "2026-2027",
     "accountStatus": "ACTIVE",
@@ -1304,13 +1297,11 @@
     "dressCodeSelected": false,
     "failedLoginAttempts": 0,
     "hostelAllocationDate": "2026-04-01",
-    "hostelBedNumber": "Bed A",
     "hostelFloor": 2,
     "hostelId": "hostel-test-1790663266188",
     "hostelMonthlyFee": 3500,
     "hostelName": "Gargi Girls Hostel (Test Wing)",
     "hostelRequired": false,
-    "hostelRoomId": "room-test-1790663267047",
     "hostelStatus": "VACATED",
     "hostelWarden": "Dr. Sunita Kumari",
     "loginEnabled": true,
@@ -1320,14 +1311,13 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2026-04-01",
     "feeStartDate": "2026-04-01",
     "portalEntryDate": "2026-10-01"
   },
   {
     "id": "stu-test-2-1790663267743",
-    "__v": 0,
     "academicHistory": [],
     "academicSession": "2026-2027",
     "accountStatus": "ACTIVE",
@@ -1341,13 +1331,11 @@
     "dressCodeSelected": false,
     "failedLoginAttempts": 0,
     "hostelAllocationDate": "2026-04-01",
-    "hostelBedNumber": "Bed B",
     "hostelFloor": 2,
     "hostelId": "hostel-test-1790663266188",
     "hostelMonthlyFee": 3500,
     "hostelName": "Gargi Girls Hostel (Test Wing)",
     "hostelRequired": false,
-    "hostelRoomId": "room-test-1790663267047",
     "hostelStatus": "VACATED",
     "hostelWarden": "Dr. Sunita Kumari",
     "loginEnabled": true,
@@ -1357,7 +1345,7 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "enrollmentDate": "2026-04-01",
     "feeStartDate": "2026-04-01",
     "portalEntryDate": "2026-10-01"
@@ -1400,7 +1388,7 @@
     "rollNumber": "1",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-1790677942106",
@@ -1440,7 +1428,7 @@
     "rollNumber": "2",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-1790677942297",
@@ -1480,11 +1468,10 @@
     "rollNumber": "1",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-1790677942423",
-    "__v": 0,
     "academicHistory": [],
     "academicSession": "2026-2027",
     "accountStatus": "ACTIVE",
@@ -1522,7 +1509,7 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "feeProfile": null,
     "hostelAllocationDate": null,
     "hostelBedNumber": null,
@@ -1571,7 +1558,7 @@
     "rollNumber": "1",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-1790677944353",
@@ -1611,11 +1598,10 @@
     "rollNumber": "2",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-enroll-test-1790761175675",
-    "__v": 0,
     "academicHistory": [],
     "academicSession": "2026-2027",
     "accountStatus": "ACTIVE",
@@ -1657,7 +1643,7 @@
     "state": "Bihar",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-1790769784943",
@@ -1912,7 +1898,7 @@
     "transportStopId": "stp-1790769113757-jjpd",
     "transportStopName": "KANUANI",
     "vehicleNumber": "HR-55AW-1819",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "failedLoginAttempts": 0,
     "passwordHash": "$2b$10$NwS6n2wb7m1iM.dc2vl4gOzjVxosRDN3ex.DwThP63ws6DaYlKaPm"
   },
@@ -2185,7 +2171,7 @@
     "transportStopId": "stp-1790770397484-917p",
     "transportStopName": "shoehar- kahtarwa",
     "vehicleNumber": "DL-1PA-8841",
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "failedLoginAttempts": 0,
     "passwordHash": "$2b$10$965OVDmfYWShyCSZRBa9v.wgCdhdSWotSUPMs60vi9wS0s7S2Ut6e"
   },
@@ -2230,7 +2216,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-enroll-test-1791198993618",
@@ -2275,11 +2261,10 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-future-test-2026",
-    "__v": 0,
     "academicHistory": [],
     "academicSession": "2026-2027",
     "accountStatus": "ACTIVE",
@@ -2310,7 +2295,7 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-05T15:04:36.901Z",
+    "updatedAt": "2026-10-06T10:44:23.915Z",
     "portalEntryDate": "2026-12-01"
   },
   {
@@ -2356,7 +2341,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-sync-1791205483227",
@@ -2392,7 +2377,7 @@
     "rollNumber": "88",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-sync-1791205503669",
@@ -2428,7 +2413,7 @@
     "rollNumber": "88",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   },
   {
     "id": "st-sync-1791205649712",
@@ -2464,6 +2449,6 @@
     "rollNumber": "88",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-05T15:04:36.901Z"
+    "updatedAt": "2026-10-06T10:44:23.915Z"
   }
 ]

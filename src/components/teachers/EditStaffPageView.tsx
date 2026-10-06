@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -229,7 +229,30 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   );
 
   // 3. Teaching & Assignment Fields
-  const [assignedClassTeacherOf, setAssignedClassTeacherOf] = useState(staff.classTeacherOf || '');
+  const initialClassTeacherOf = staff.classTeacherOf || '';
+  const initialParsedClass = (() => {
+    if (staff.teachingProfile?.assignedClassId) return staff.teachingProfile.assignedClassId;
+    if (initialClassTeacherOf) {
+      const parts = initialClassTeacherOf.split(/[-:]/);
+      return parts[0].trim();
+    }
+    return '';
+  })();
+  const initialParsedSection = (() => {
+    if (staff.teachingProfile?.assignedSection) return staff.teachingProfile.assignedSection;
+    if (initialClassTeacherOf) {
+      const parts = initialClassTeacherOf.split(/[-:]/);
+      if (parts.length >= 2) return parts[1].trim().toUpperCase();
+    }
+    return 'A';
+  })();
+  const initialIsClassTeacher = staff.teachingProfile?.isClassTeacher !== undefined
+    ? Boolean(staff.teachingProfile.isClassTeacher)
+    : Boolean(staff.classTeacherOf);
+
+  const [assignedClassId, setAssignedClassId] = useState<string>(initialParsedClass);
+  const [assignedSection, setAssignedSection] = useState<string>(initialParsedSection);
+  const [isClassTeacher, setIsClassTeacher] = useState<boolean>(initialIsClassTeacher);
   const [assignedPrimarySubject, setAssignedPrimarySubject] = useState(
     staff.assignedPrimarySubject || ''
   );
@@ -293,9 +316,55 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   useEffect(() => {
-    setAcademicClasses(api.getClasses());
+    api.syncClasses().then((cls) => {
+      const active = (cls || []).filter((c) => (c.status || 'ACTIVE') === 'ACTIVE');
+      setAcademicClasses(active);
+    });
+    const cachedActive = api.getActiveClasses();
+    setAcademicClasses(cachedActive);
     setAcademicSubjects(api.getSubjects());
   }, []);
+
+  // Match assignedClassId with canonical class ID once active classes are loaded
+  useEffect(() => {
+    if (academicClasses.length > 0 && assignedClassId) {
+      const matched = academicClasses.find(
+        (c) =>
+          c.id.toLowerCase() === assignedClassId.toLowerCase() ||
+          c.name.toLowerCase() === assignedClassId.toLowerCase()
+      );
+      if (matched && matched.id !== assignedClassId) {
+        setAssignedClassId(matched.id);
+      }
+    }
+  }, [academicClasses, assignedClassId]);
+
+  const selectedClassObj = useMemo(() => {
+    return academicClasses.find(
+      (c) =>
+        c.id.toLowerCase() === assignedClassId.toLowerCase() ||
+        c.name.toLowerCase() === assignedClassId.toLowerCase()
+    );
+  }, [academicClasses, assignedClassId]);
+
+  const availableSections = useMemo(() => {
+    if (!selectedClassObj) return ['A'];
+    if (selectedClassObj.detailedSections && selectedClassObj.detailedSections.length > 0) {
+      const activeSecs = selectedClassObj.detailedSections
+        .filter((ds) => (ds.status || 'ACTIVE') === 'ACTIVE')
+        .map((ds) => ds.name);
+      return activeSecs.length > 0 ? activeSecs : ['A'];
+    }
+    return selectedClassObj.sections && selectedClassObj.sections.length > 0
+      ? selectedClassObj.sections
+      : ['A'];
+  }, [selectedClassObj]);
+
+  useEffect(() => {
+    if (availableSections.length > 0 && !availableSections.includes(assignedSection)) {
+      setAssignedSection(availableSections[0] || 'A');
+    }
+  }, [availableSections, assignedSection]);
 
   const handleRoleChange = (newRole: PortalStaffRole) => {
     setPortalRole(newRole);
@@ -439,13 +508,36 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         subjectExpertise: selectedSubjectExpertise,
         specializationSubjects: selectedSubjectExpertise,
         classesQualifiedToTeach: classesQualified.join(', '),
-        classTeacherOf: assignedClassTeacherOf.trim() || undefined,
+        classTeacherOf:
+          isClassTeacher && assignedClassId && selectedClassObj
+            ? `${selectedClassObj.name}-${assignedSection}`
+            : undefined,
+        assignedClasses:
+          assignedClassId && selectedClassObj
+            ? [`${selectedClassObj.name}-${assignedSection}`]
+            : (staff.assignedClasses || []),
         assignedPrimarySubject: assignedPrimarySubject.trim() || undefined,
         teachingWorkload: isTeachingVisible ? Math.min(50, Math.max(0, Number(teachingWorkload) || 0)) : undefined,
         houseClubResponsibility: combinedHouseClubStr || undefined,
         houseClubResponsibilities,
         customHouseClub: customHouseClub.trim() || undefined,
         documents,
+
+        // Structured role-specific teachingProfile
+        teachingProfile: isTeachingVisible
+          ? {
+              ...staff.teachingProfile,
+              subjectExpertise: selectedSubjectExpertise,
+              classesQualifiedToTeach: classesQualified,
+              assignedClassId: assignedClassId || undefined,
+              assignedClassName: selectedClassObj?.name || undefined,
+              assignedSection: assignedClassId ? assignedSection : undefined,
+              isClassTeacher: Boolean(isClassTeacher && assignedClassId),
+              assignedPrimarySubject: assignedPrimarySubject.trim() || undefined,
+              teachingWorkloadPeriods: Number(teachingWorkload) || 0,
+              academicDepartment: finalDepartment,
+            }
+          : undefined,
 
         // Non-teaching fields
         accountingResponsibilities: accountingResponsibilities.trim() || undefined,
@@ -894,18 +986,41 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
           {/* Dynamic Teaching Details */}
           {isTeachingVisible && (
             <div className="space-y-4 pt-3 border-t border-slate-100">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Class Teacher Assignment
+                    Assigned Class <span className="text-emerald-600 font-semibold">(Active Only)</span>
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Class 10-A (Leave empty if none)"
-                    value={assignedClassTeacherOf}
-                    onChange={(e) => setAssignedClassTeacherOf(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs"
-                  />
+                  <select
+                    value={assignedClassId}
+                    onChange={(e) => setAssignedClassId(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                  >
+                    <option value="">-- No Class Assigned --</option>
+                    {academicClasses.map((cls) => (
+                      <option key={cls.id} value={cls.id}>
+                        {cls.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Assigned Section
+                  </label>
+                  <select
+                    value={assignedSection}
+                    onChange={(e) => setAssignedSection(e.target.value)}
+                    disabled={!assignedClassId}
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white disabled:bg-slate-100"
+                  >
+                    {availableSections.map((sec) => (
+                      <option key={sec} value={sec}>
+                        Section {sec}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -948,6 +1063,28 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Class Teacher Designation Toggle */}
+              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold text-emerald-950 block">Designate as Class Teacher</span>
+                  <span className="text-[11px] text-emerald-800">
+                    {assignedClassId && selectedClassObj
+                      ? `Teacher will be designated Section Incharge for ${selectedClassObj.name} - Section ${assignedSection}`
+                      : 'Select an assigned class above to enable class teacher incharge designation.'}
+                  </span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isClassTeacher}
+                    onChange={(e) => setIsClassTeacher(e.target.checked)}
+                    disabled={!assignedClassId}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
               </div>
 
               <div>

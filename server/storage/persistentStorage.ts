@@ -856,7 +856,13 @@ class PersistentStorageManager {
 
   public async saveAttendance(records: AttendanceRecord[]): Promise<void> {
     if (!Array.isArray(records) || records.length === 0) return;
-    this.saveJsonData('attendance.json', records);
+    try {
+      const existing = this.loadJsonData<AttendanceRecord[]>('attendance.json', []);
+      const map = new Map<string, AttendanceRecord>();
+      existing.forEach((e) => map.set(`${e.studentId}-${e.date}`, e));
+      records.forEach((r) => map.set(`${r.studentId}-${r.date}`, r));
+      this.saveJsonData('attendance.json', Array.from(map.values()));
+    } catch {}
     if (mongoose.connection.readyState === 1) {
       try {
         const ops = records.map((r) => {
@@ -882,7 +888,15 @@ class PersistentStorageManager {
   }
 
   public saveAttendanceToDisk(records: AttendanceRecord[]): void {
-    this.saveJsonData('attendance.json', records);
+    try {
+      const existing = this.loadJsonData<AttendanceRecord[]>('attendance.json', []);
+      const map = new Map<string, AttendanceRecord>();
+      existing.forEach((e) => map.set(`${e.studentId}-${e.date}`, e));
+      records.forEach((r) => map.set(`${r.studentId}-${r.date}`, r));
+      this.saveJsonData('attendance.json', Array.from(map.values()));
+    } catch {
+      this.saveJsonData('attendance.json', records);
+    }
     this.saveAttendance(records).catch((err) => {
       console.error('[PersistentStorage] Error saving attendance to MongoDB:', err);
     });

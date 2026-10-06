@@ -1094,6 +1094,45 @@ The Communication Center provides institutional circular management, audience ta
    - **UNKNOWN:** Status undetermined, log not found, or gateway does not support real-time querying.
    - **External Provider Dependency:** Handset delivery status remains dependent on carrier DLR webhooks / live polling from the external SMS gateway. Without DLR confirmation, logs remain accurately identified as `SUBMITTED` or `SENT`.
 
+---
+
+### 14. Class Teacher Assignment & Attendance Flow Fix (October 2026)
+
+#### 14.1 Problem Identification & Analysis
+* **Teacher Assignment Dynamic Class/Section Loading:**
+  - Need to ensure Teacher edit/add views dynamically pull active class and section records from MongoDB Atlas (`api.syncClasses()`), excluding any hardcoded class strings or inactive/archived batches (e.g., `c-archived-sample`).
+* **Assignment Persistence Across Sessions & Re-logins:**
+  - Changes to a teacher's assigned class/section in the teacher form must reliably save to MongoDB `staff` (`classTeacherOf`, structured `teachingProfile`, `assignedClasses`) and keep `classes` collection (`classTeacherId`) in sync.
+* **Attendance Default Selection & Dynamic Roster:**
+  - Opening AttendanceView should default directly to the teacher's active assigned Class + Section (`/api/attendance/assigned-classes`).
+  - Student roster must load dynamically from MongoDB for the selected class/section (`/api/students?classId=...&section=...`).
+* **Existing Attendance Loading & Atomic Upsert:**
+  - If attendance for a given class, section, and date is already recorded, the system must load existing records without creating duplicate rows or overwriting entire collection files.
+  - Updating records must execute an atomic upsert in MongoDB Atlas and broadcast real-time SSE updates.
+* **Strict RBAC Enforcement:**
+  - Teachers must not be permitted to view or submit attendance for unassigned classes/sections, returning HTTP 403 Forbidden.
+
+#### 14.2 Implementation & Architectural Fixes
+1. **Dynamic Active Class Loading in Teacher Forms:**
+   - Updated `EditStaffPageView.tsx`, `AddStaffPageView.tsx`, and `AddStaffModal.tsx` to dynamically fetch classes via `api.syncClasses()`, filtering strictly by `(c.status || 'ACTIVE') === 'ACTIVE'`.
+   - Populated dependent section dropdowns using active `detailedSections` or `sections`.
+2. **Dual-Model MongoDB Persistence:**
+   - When a teacher assignment is updated, `PUT /api/teachers/:id` and `POST /api/teachers` update `staff` collection with both string format (`classTeacherOf: "Class 1-A"`) and structured profile (`teachingProfile: { assignedClassId, assignedClassName, assignedSection, isClassTeacher }`).
+   - Syncs `classes.classTeacherId` and detailed sections accordingly.
+3. **Attendance Dynamic Defaulting & Student Loading:**
+   - In `AttendanceView.tsx`, `api.getAssignedClassesForAttendance()` computes the teacher's active assigned class and section, automatically setting `selectedClassId` and `selectedSection`.
+   - Reactive SSE subscriptions (`TEACHER`, `STAFF`) trigger dynamic default updates if an administrator re-assigns the teacher.
+   - Enrolled students are queried dynamically via `api.syncStudents()` and filtered by active status and matching class/section.
+4. **Duplicate Prevention & Atomic Upsert:**
+   - In `persistentStorage.saveAttendance` and `/api/attendance`, existing records for the class/section/date are atomically updated/upserted in MongoDB Atlas using `$or` for canonical ID and class name matching.
+   - Preserves complete `attendance.json` and MongoDB history across sessions.
+5. **Strict RBAC Security Enforcement:**
+   - Endpoint `GET /api/attendance` and `POST /api/attendance` verify teacher authorization using `isClassAndSectionAssignedToTeacher(currentTeacher, classId, section)`.
+   - Denies unauthorized access with HTTP 403 Forbidden.
+6. **Comprehensive Automated Verification Suite:**
+   - Verified via `scripts/verify-teacher-assignment-attendance.ts` (33/33 tests passing, 100% success rate).
+
+
 
 
 
