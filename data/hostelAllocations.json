@@ -15,7 +15,7 @@
     "status": "VACATED",
     "studentId": "stu-test-1-1790663267213",
     "studentName": "Ananya Sharma",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "remarks": "Vacated",
     "vacateDate": "2026-09-30"
   },
@@ -35,7 +35,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "remarks": "Vacated",
     "vacateDate": "2026-09-30"
   },
@@ -55,7 +55,7 @@
     "status": "TRANSFERRED",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "vacateDate": "2026-09-29"
   },
   {
@@ -74,7 +74,7 @@
     "status": "ACTIVE",
     "studentId": "st-3",
     "studentName": "Devansh Singhania",
-    "updatedAt": "2026-10-06T10:44:23.932Z"
+    "updatedAt": "2026-10-06T12:02:06.705Z"
   },
   {
     "id": "ha-stu-test-2-1790663267743-1790663337053",
@@ -92,7 +92,7 @@
     "status": "VACATED",
     "studentId": "stu-test-2-1790663267743",
     "studentName": "Pooja Kumari",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "remarks": "Term ended / hostel vacated",
     "vacateDate": "2026-09-29"
   },
@@ -113,7 +113,7 @@
     "status": "TRANSFERRED",
     "remarks": "Direct room allocation",
     "createdAt": "2026-09-29T07:08:22.635Z",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "vacateDate": "2026-09-30"
   },
   {
@@ -133,7 +133,7 @@
     "status": "TRANSFERRED",
     "remarks": "Direct room allocation",
     "createdAt": "2026-09-29T07:08:44.561Z",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "vacateDate": "2026-09-30"
   },
   {
@@ -153,7 +153,7 @@
     "status": "TRANSFERRED",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "vacateDate": "2026-09-29"
   },
   {
@@ -173,7 +173,7 @@
     "status": "VACATED",
     "remarks": "Vacated",
     "createdAt": "2026-09-29T07:11:16.396Z",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "vacateDate": "2026-09-30"
   },
   {
@@ -193,7 +193,7 @@
     "status": "VACATED",
     "studentId": "st-7",
     "studentName": "Ishaan Deshmukh",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "vacateDate": "2026-09-29"
   },
   {
@@ -213,7 +213,7 @@
     "status": "TRANSFERRED",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "vacateDate": "2026-09-30"
   },
   {
@@ -233,7 +233,7 @@
     "status": "ACTIVE",
     "remarks": "Direct room allocation",
     "createdAt": "2026-09-30T11:54:41.578Z",
-    "updatedAt": "2026-10-06T10:44:23.932Z"
+    "updatedAt": "2026-10-06T12:02:06.705Z"
   },
   {
     "id": "ha-st-1790769784943-1790769786236",
@@ -251,7 +251,7 @@
     "status": "ACTIVE",
     "studentId": "st-1790769784943",
     "studentName": "ANKUSH KUMAR",
-    "updatedAt": "2026-10-06T10:44:23.932Z"
+    "updatedAt": "2026-10-06T12:02:06.705Z"
   },
   {
     "id": "ha-st-1790075658822-1790870397093",
@@ -270,7 +270,7 @@
     "status": "VACATED",
     "remarks": "Term ended / hostel vacated",
     "createdAt": "2026-10-01T15:59:57.098Z",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "vacateDate": "2026-10-01"
   },
   {
@@ -290,7 +290,7 @@
     "status": "VACATED",
     "studentId": "st-1790075658822",
     "studentName": "Rohan Sharma",
-    "updatedAt": "2026-10-06T10:44:23.932Z",
+    "updatedAt": "2026-10-06T12:02:06.705Z",
     "vacateDate": "2026-10-01"
   },
   {
@@ -309,7 +309,7 @@
     "status": "ACTIVE",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-06T10:44:23.932Z"
+    "updatedAt": "2026-10-06T12:02:06.705Z"
   },
   {
     "id": "ha-st-1790942622523-1791034181782",
@@ -327,6 +327,6 @@
     "status": "ACTIVE",
     "studentId": "st-1790942622523",
     "studentName": "RAVI RAJ",
-    "updatedAt": "2026-10-06T10:44:23.932Z"
+    "updatedAt": "2026-10-06T12:02:06.705Z"
   }
 ]

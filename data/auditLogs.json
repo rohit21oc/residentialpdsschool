@@ -1,13 +1,13 @@
 [
   {
-    "id": "log-1791287391133-vqbs0i",
-    "timestamp": "2026-10-06 11:49:51",
-    "userName": "Vikram Sethi",
+    "id": "log-1791288218427-jytul",
+    "timestamp": "2026-10-06 12:03:38",
+    "userName": "Vikram Sethi (Accounts)",
     "role": "ACCOUNTANT",
     "action": "FEE_PAYMENT_COLLECTED",
     "entity": "FeePayment",
-    "entityId": "REC-2026-0047",
+    "entityId": "REC-2026-0044",
     "ipAddress": "127.0.0.1",
-    "details": "Collected ₹4500 (REC-2026-0047)"
+    "details": "Full settlement: Collected ₹67100 from Aarav Test Sharma (REC-2026-0044) - 10 bills cleared."
   }
 ]

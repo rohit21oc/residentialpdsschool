@@ -1168,6 +1168,24 @@ The Communication Center provides institutional circular management, audience ta
    - Re-verified `scripts/verify-collect-payment-receipt-flow.ts` (100% pass).
    - Clean compilation (`compile_applet`) and zero TypeScript/linter errors (`lint_applet`).
 
+#### 15.3 Responsive Fee Receipt Modal Architecture
+1. **Sticky Top Action Bar:**
+   - Pinned at the top of the modal dialog using `sticky top-0 z-30 shrink-0`.
+   - Never crops, cuts, or scrolls out of view when scrolling receipt content.
+2. **Dynamic Viewport Height & Safe Insets:**
+   - Handled via `h-[100dvh] sm:h-[94dvh] max-h-[100dvh] sm:max-h-[94dvh]`.
+   - On mobile, takes full `100dvh` with `p-0` backdrop to maximize touch real estate.
+   - On tablet/desktop, takes centered card with `sm:max-w-2xl md:max-w-3xl lg:max-w-4xl` and `sm:rounded-2xl`.
+3. **Independent Content Scroll Container:**
+   - Inner container `#printable-fee-receipt-container` utilizes `flex-1 min-h-0 overflow-y-auto overflow-x-hidden`.
+   - Outer backdrop has `overflow-hidden`, preventing unwanted backdrop slide or off-screen header shifting.
+4. **Adaptive Multi-Breakpoint Button Layout:**
+   - On mobile (< 640px / < 480px), action buttons wrap cleanly side-by-side with full touch targets and dedicated top-row close button.
+   - On tablet & desktop (>= 640px), action buttons align in a single sleek row alongside receipt title and subtitle.
+5. **Preserved Print & Vector PDF Capabilities:**
+   - Print isolation styles (`@media print` in `src/index.css`) remain 100% untouched and strictly produce a single 1-page A4 portrait document (School Copy + Student Copy).
+   - Verified via `scripts/verify-receipt-modal-responsive.ts`.
+
 
 
 

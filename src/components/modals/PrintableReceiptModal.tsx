@@ -256,13 +256,13 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
 
         {/* 3. Fee Breakdown Table */}
         <div className="overflow-x-auto print:overflow-visible mb-1">
-          <table className="w-full text-left border border-slate-300 text-[9.5px] min-w-[320px] sm:min-w-0">
+          <table className="w-full text-left border border-slate-300 text-[9.5px]">
             <thead>
               <tr className="bg-slate-100 border-b border-slate-300 text-slate-800 font-bold">
-                <th className="p-1 border-r border-slate-300 w-8 text-center text-[9px]">#</th>
-                <th className="p-1 border-r border-slate-300 text-[9px]">Fee Particulars / Head</th>
-                <th className="p-1 border-r border-slate-300 w-28 text-center text-[9px]">Period</th>
-                <th className="p-1 text-right w-24 text-[9px]">Amount (₹)</th>
+                <th className="p-1 border-r border-slate-300 w-6 sm:w-8 text-center text-[8.5px] sm:text-[9px]">#</th>
+                <th className="p-1 border-r border-slate-300 text-[8.5px] sm:text-[9px]">Fee Particulars / Head</th>
+                <th className="p-1 border-r border-slate-300 w-20 sm:w-28 text-center text-[8.5px] sm:text-[9px]">Period</th>
+                <th className="p-1 text-right w-20 sm:w-24 text-[8.5px] sm:text-[9px]">Amount (₹)</th>
               </tr>
             </thead>
             <tbody>
@@ -271,13 +271,13 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
                   <td className="p-1 border-r border-slate-300 text-center text-slate-500 text-[8.5px]">
                     {idx + 1}
                   </td>
-                  <td className="p-1 border-r border-slate-300 font-medium text-slate-800 truncate max-w-[200px]">
+                  <td className="p-1 border-r border-slate-300 font-medium text-slate-800 truncate max-w-[140px] sm:max-w-[200px]">
                     {item.head}
                   </td>
-                  <td className="p-1 border-r border-slate-300 text-center text-slate-600 text-[8.5px] truncate max-w-[100px]">
+                  <td className="p-1 border-r border-slate-300 text-center text-slate-600 text-[8.5px] truncate max-w-[80px] sm:max-w-[100px]">
                     {periodLabel}
                   </td>
-                  <td className="p-1 text-right font-semibold text-slate-900 font-mono">
+                  <td className="p-1 text-right font-semibold text-slate-900 font-mono text-[9px] sm:text-[9.5px]">
                     ₹{(Number(item.amount) || 0).toLocaleString('en-IN')}
                   </td>
                 </tr>
@@ -512,73 +512,92 @@ export const PrintableReceiptModal: React.FC<PrintableReceiptModalProps> = ({
   const modalContent = (
     <div
       id="receipt-modal-portal-root"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 md:p-6 overflow-y-auto print:p-0 print:bg-white print:static print:overflow-visible print:block print:h-auto print:w-full"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-0 sm:p-3 md:p-5 overflow-hidden print:p-0 print:bg-white print:static print:overflow-visible print:block print:h-auto print:w-full"
     >
-      {/* Modal Container: responsive on mobile, tablet & desktop */}
+      {/* Modal Dialog: 100dvh on mobile, max 94dvh on tablet & desktop */}
       <div
         id="receipt-modal-dialog"
-        className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-full sm:max-w-2xl md:max-w-3xl my-2 sm:my-6 overflow-hidden flex flex-col print:border-none print:shadow-none print:max-w-none print:w-full print:m-0 print:rounded-none"
+        className="bg-white rounded-none sm:rounded-2xl shadow-2xl border-0 sm:border border-slate-200/90 w-full max-w-full sm:max-w-2xl md:max-w-3xl lg:max-w-4xl h-[100dvh] sm:h-[94dvh] max-h-[100dvh] sm:max-h-[94dvh] flex flex-col overflow-hidden relative print:border-none print:shadow-none print:max-w-none print:w-full print:m-0 print:rounded-none print:h-auto print:max-h-none print:overflow-visible"
       >
-        {/* Controls Toolbar (strictly hidden during print) */}
-        <div className="px-3 py-2.5 sm:px-5 sm:py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2.5 print:hidden">
-          <div className="min-w-0 pr-2">
-            <div className="text-xs sm:text-sm font-bold flex items-center gap-1.5 sm:gap-2 flex-wrap">
-              <span className="truncate">Fee Receipt #{effectivePayment.receiptNumber}</span>
-              <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300 font-semibold whitespace-nowrap">
-                Two-Copy A4 Print Layout • 1 Page
-              </span>
+        {/* Sticky Action Header: Always visible, never cut or scrolled out */}
+        <div className="sticky top-0 z-30 shrink-0 w-full bg-slate-900 text-white border-b border-slate-800 shadow-md print:hidden">
+          <div className="px-3 py-2 sm:px-4 sm:py-2.5 md:px-5 md:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
+            {/* Left: Receipt Title & Status Badges */}
+            <div className="min-w-0 flex items-center justify-between sm:justify-start gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                  <h3 className="text-xs sm:text-sm font-bold font-mono tracking-tight text-white truncate">
+                    Fee Receipt #{effectivePayment.receiptNumber}
+                  </h3>
+                  <span className="px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] bg-emerald-500/20 text-emerald-300 font-semibold whitespace-nowrap">
+                    2-Copy A4 Slip
+                  </span>
+                  {downloadSuccess && (
+                    <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1 animate-pulse">
+                      <CheckCircle2 className="w-3 h-3 shrink-0" />
+                      <span>PDF Saved!</span>
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10px] sm:text-[11px] text-slate-400 truncate mt-0.5 hidden xs:block">
+                  {resolvedStudent?.name ? `${resolvedStudent.name} • ` : ''}School & Student Copies on 1 A4 Portrait Sheet
+                </p>
+              </div>
+
+              {/* Close Button on mobile header top row */}
+              <button
+                type="button"
+                onClick={onClose}
+                className="sm:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                title="Close receipt preview"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
-            <p className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 hidden xs:block">
-              School Copy and Student Copy formatted to fit on a single A4 portrait sheet.
-            </p>
-          </div>
 
-          <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0">
-            {downloadSuccess && (
-              <span className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Downloaded!</span>
-              </span>
-            )}
+            {/* Right: Actions Row (Download PDF, Print, Close) */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 justify-end">
+              <button
+                id="btn-download-pdf"
+                type="button"
+                onClick={handleDownloadPdf}
+                disabled={isExportingPdf}
+                className="flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                title="Download single-page vector A4 PDF"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{isExportingPdf ? 'Exporting...' : 'Download PDF'}</span>
+              </button>
 
-            <button
-              id="btn-download-pdf"
-              type="button"
-              onClick={handleDownloadPdf}
-              disabled={isExportingPdf}
-              className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer disabled:opacity-50"
-              title="Download single-page vector A4 PDF"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{isExportingPdf ? 'Generating...' : 'Download PDF'}</span>
-            </button>
+              <button
+                id="btn-print-action"
+                type="button"
+                onClick={handlePrint}
+                className="flex-1 sm:flex-none px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer whitespace-nowrap"
+                title="Print 1-page A4 document (School & Student Copy)"
+              >
+                <Printer className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden md:inline">Print A4 Receipt (2 Copies)</span>
+                <span className="md:hidden">Print Receipt</span>
+              </button>
 
-            <button
-              id="btn-print-action"
-              type="button"
-              onClick={handlePrint}
-              className="px-2.5 sm:px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors shadow-xs cursor-pointer"
-              title="Print 1-page A4 document"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print A4 Receipt (2 Copies)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
-              title="Close receipt preview"
-            >
-              <X className="w-5 h-5" />
-            </button>
+              {/* Close Button on Tablet & PC */}
+              <button
+                type="button"
+                onClick={onClose}
+                className="hidden sm:flex p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                title="Close receipt preview"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Printable Area: Single A4 Sheet containing exactly 2 copies (School Copy + Student Copy) */}
+        {/* Scrollable Printable Container: Independently scrolls while action bar stays pinned */}
         <div
           id="printable-fee-receipt-container"
-          className="p-2 sm:p-4 bg-white font-sans text-slate-900 print:p-0 flex flex-col justify-between w-full h-auto overflow-y-auto print:h-[272mm] print:max-h-[272mm] print:overflow-hidden box-border space-y-3 sm:space-y-4 print:space-y-0"
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-2 sm:p-4 md:p-6 bg-slate-100/70 font-sans text-slate-900 flex flex-col w-full h-auto space-y-3 sm:space-y-4 box-border print:p-0 print:bg-white print:overflow-hidden print:h-[272mm] print:max-h-[272mm] print:space-y-0"
         >
           {/* COPY 1: SCHOOL COPY */}
           <ReceiptSlip

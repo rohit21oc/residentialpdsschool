@@ -1,115 +1,10 @@
 [
   {
-    "studentId": "st-1790075658822",
-    "studentName": "Rohan Sharma",
-    "admissionNumber": "64013066",
-    "className": "Class 1",
-    "section": "A",
-    "academicSession": "2026-2027",
-    "feeType": "Tuition Fee (Quarterly Settlement)",
-    "amount": 4500,
-    "discount": 250,
-    "paymentMethod": "UPI",
-    "transactionReference": "UPI/87391129",
-    "remarks": "Counter Payment - A4 Receipt Verification Test",
-    "collectedBy": "Accountant Desk (Accounts Dept)",
-    "id": "fp-1791287391131",
-    "receiptNumber": "REC-2026-0047",
-    "paymentDate": "2026-10-06"
-  },
-  {
-    "studentId": "st-1790075658822",
-    "studentName": "Rohan Sharma",
-    "admissionNumber": "64013066",
-    "className": "Class 1",
-    "section": "A",
-    "academicSession": "2026-2027",
-    "feeType": "Tuition Fee (Quarterly Settlement)",
-    "amount": 4500,
-    "discount": 250,
-    "paymentMethod": "UPI",
-    "transactionReference": "UPI/87372579",
-    "remarks": "Counter Payment - A4 Receipt Verification Test",
-    "collectedBy": "Accountant Desk (Accounts Dept)",
-    "id": "fp-1791287372582",
-    "receiptNumber": "REC-2026-0046",
-    "paymentDate": "2026-10-06"
-  },
-  {
-    "id": "fp-1791287357583-dqwkw",
-    "receiptNumber": "REC-2026-0045",
-    "studentId": "st-test-payfull-1791287356718",
-    "studentName": "Aarav Test Sharma",
-    "admissionNumber": "64012049",
-    "className": "Class 9",
-    "section": "A",
-    "amount": 67100,
-    "feeType": "Full Settlement of All Outstanding Dues (10 Bills)",
-    "academicSession": "2026-2027",
-    "paymentMethod": "UPI",
-    "paymentMode": "ONLINE_UPI",
-    "transactionReference": "UPI-FULL-357581",
-    "paymentDate": "2026-10-06",
-    "collectedBy": "Vikram Sethi (Accounts)",
-    "discount": 0,
-    "fine": 0,
-    "remarks": "Full settlement of all outstanding invoices",
-    "invoiceNumber": "INV-202604-2049-199, INV-202605-2049-205, INV-202606-2049-488, INV-202607-2049-946, INV-202608-2049-404, INV-202609-2049-573, INV-357140-469, INV-202610-2049-618, fl-1791287356893-zr3uis, INV-357388-480",
-    "ledgerId": "fl-1791287356903-ygrao",
-    "balanceDue": 0,
-    "totalBill": 67100,
-    "baseDue": 67100,
-    "feeMonth": "April 2026, May 2026, June 2026, July 2026, August 2026, September 2026, Admission 2026, October 2026, Admission 2026, December 2026",
-    "billingPeriod": "April 2026, May 2026, June 2026, July 2026, August 2026, September 2026, ONE_TIME, October 2026, Admission 2026, ONE_TIME",
-    "breakdown": [
-      {
-        "head": "April 2026",
-        "amount": 4850
-      },
-      {
-        "head": "May 2026",
-        "amount": 4850
-      },
-      {
-        "head": "June 2026",
-        "amount": 4850
-      },
-      {
-        "head": "July 2026",
-        "amount": 4850
-      },
-      {
-        "head": "August 2026",
-        "amount": 4850
-      },
-      {
-        "head": "September 2026",
-        "amount": 4850
-      },
-      {
-        "head": "Admission 2026",
-        "amount": 16850
-      },
-      {
-        "head": "October 2026",
-        "amount": 4800
-      },
-      {
-        "head": "Admission 2026",
-        "amount": 13550
-      },
-      {
-        "head": "December 2026",
-        "amount": 2800
-      }
-    ]
-  },
-  {
-    "id": "fp-1791287322038-nvm80d",
+    "id": "fp-1791288212968-ug4if7",
     "receiptNumber": "REC-2026-0044",
-    "studentId": "st-test-payfull-1791287321361",
+    "studentId": "st-test-payfull-1791288212097",
     "studentName": "Aarav Test Sharma",
-    "admissionNumber": "64016363",
+    "admissionNumber": "64013434",
     "className": "Class 9",
     "section": "A",
     "amount": 67100,
@@ -117,14 +12,14 @@
     "academicSession": "2026-2027",
     "paymentMethod": "UPI",
     "paymentMode": "ONLINE_UPI",
-    "transactionReference": "UPI-FULL-322031",
+    "transactionReference": "UPI-FULL-212964",
     "paymentDate": "2026-10-06",
     "collectedBy": "Vikram Sethi (Accounts)",
     "discount": 0,
     "fine": 0,
     "remarks": "Full settlement of all outstanding invoices",
-    "invoiceNumber": "INV-202604-6363-382, INV-202605-6363-741, INV-202606-6363-657, INV-202607-6363-250, INV-202608-6363-173, INV-202609-6363-519, INV-321764-235, INV-202610-6363-685, fl-1791287321537-g8nzj9, INV-321858-602",
-    "ledgerId": "fl-1791287321546-xgdzof",
+    "invoiceNumber": "INV-202604-3434-341, INV-202605-3434-131, INV-202606-3434-552, INV-202607-3434-251, INV-202608-3434-119, INV-202609-3434-703, INV-212591-370, INV-202610-3434-265, fl-1791288212296-86k8h, INV-212808-706",
+    "ledgerId": "fl-1791288212308-75yu3i",
     "balanceDue": 0,
     "totalBill": 67100,
     "baseDue": 67100,
@@ -187,7 +82,7 @@
     "className": "Class 10",
     "paymentDate": "2026-09-23",
     "collectedBy": "Vikram Sethi (Accounts)",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "studentId": "st-1",
@@ -203,7 +98,7 @@
     "className": "Class 10",
     "paymentDate": "2026-09-22",
     "collectedBy": "Vikram Sethi (Accounts)",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "studentId": "st-1",
@@ -219,7 +114,7 @@
     "className": "Class 10",
     "paymentDate": "2026-09-22",
     "collectedBy": "Vikram Sethi (Accounts)",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "studentId": "st-1",
@@ -235,7 +130,7 @@
     "className": "Class 10",
     "paymentDate": "2026-09-22",
     "collectedBy": "Vikram Sethi (Accounts)",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1789886839355",
@@ -254,7 +149,7 @@
     "collectedBy": "Vikram Sethi (Accounts)",
     "discount": 0,
     "remarks": "Paid online by parent",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1789886811315",
@@ -273,7 +168,7 @@
     "collectedBy": "Vikram Sethi (Accounts)",
     "discount": 0,
     "remarks": "Paid online by parent",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1",
@@ -291,7 +186,7 @@
     "collectedBy": "Vikram Sethi (Accounts)",
     "discount": 0,
     "remarks": "Full payment received via school QR code",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-2",
@@ -308,7 +203,7 @@
     "paymentDate": "2026-09-04",
     "collectedBy": "Vikram Sethi (Accounts)",
     "discount": 0,
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-3",
@@ -326,7 +221,7 @@
     "collectedBy": "Vikram Sethi (Accounts)",
     "discount": 0,
     "remarks": "First installment of Tuition Fee",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790177176478",
@@ -346,7 +241,7 @@
     "status": "SUCCESS",
     "studentId": "st-1",
     "studentName": "Aarav Gupta",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790255539128",
@@ -366,7 +261,7 @@
     "status": "SUCCESS",
     "studentId": "st-1",
     "studentName": "Aarav Gupta",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790260774008",
@@ -386,7 +281,7 @@
     "status": "SUCCESS",
     "studentId": "st-1",
     "studentName": "Aarav Gupta",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790261949717",
@@ -405,7 +300,7 @@
     "status": "SUCCESS",
     "studentId": "st-4",
     "studentName": "Diya Patel",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790325219614",
@@ -425,7 +320,7 @@
     "status": "SUCCESS",
     "studentId": "st-1",
     "studentName": "Aarav Kumar",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790335414777",
@@ -445,7 +340,7 @@
     "status": "SUCCESS",
     "studentId": "st-1",
     "studentName": "Aarav Kumar",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790338279361",
@@ -465,7 +360,7 @@
     "status": "SUCCESS",
     "studentId": "st-1",
     "studentName": "Aarav Kumar",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790412829148",
@@ -484,7 +379,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790173574804",
     "studentName": "Rohan Sharma",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790507739782",
@@ -503,7 +398,7 @@
     "status": "SUCCESS",
     "studentId": "st-enroll-test-1790507739416",
     "studentName": "Aarav Kumar (Enrollment Test)",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790761175999",
@@ -522,7 +417,7 @@
     "status": "SUCCESS",
     "studentId": "st-enroll-test-1790761175675",
     "studentName": "Aarav Kumar (Enrollment Test)",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790771468653",
@@ -541,7 +436,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790769784943",
     "studentName": "ANKUSH KUMAR",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790771554388",
@@ -560,7 +455,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790769784943",
     "studentName": "ANKUSH KUMAR",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790772084681",
@@ -579,7 +474,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790769784943",
     "studentName": "ANKUSH KUMAR",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790772569986",
@@ -598,7 +493,7 @@
     "status": "SUCCESS",
     "studentId": "st-3",
     "studentName": "Devansh Singhania",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790772590093",
@@ -617,7 +512,7 @@
     "status": "SUCCESS",
     "studentId": "st-3",
     "studentName": "Devansh Singhania",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790772590243",
@@ -636,7 +531,7 @@
     "status": "SUCCESS",
     "studentId": "st-3",
     "studentName": "Devansh Singhania",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790779914771",
@@ -655,7 +550,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790769784943",
     "studentName": "ANKUSH KUMAR",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790781073427",
@@ -674,7 +569,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790173574804",
     "studentName": "Rohan Sharma",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790781508874-6wlh",
@@ -705,7 +600,7 @@
     "studentId": "st-1789973683760",
     "studentName": "Aarav Patel",
     "transactionReference": "TXN-TEST-1790781508853",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790781796369",
@@ -724,7 +619,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790769784943",
     "studentName": "ANKUSH KUMAR",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790781882082",
@@ -743,7 +638,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790769784943",
     "studentName": "ANKUSH KUMAR",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790781913620",
@@ -762,7 +657,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790769784943",
     "studentName": "ANKUSH KUMAR",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790781928903",
@@ -781,7 +676,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790769784943",
     "studentName": "ANKUSH KUMAR",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790782495581-ctxh2g",
@@ -805,7 +700,7 @@
     "studentId": "st-1790769784943",
     "studentName": "ANKUSH KUMAR",
     "transactionReference": "TXN-FULL-1790782495581",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790844360152",
@@ -824,7 +719,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790075658822",
     "studentName": "Rohan Sharma",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790849934908",
@@ -843,7 +738,7 @@
     "status": "SUCCESS",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790851838871",
@@ -862,7 +757,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790767906239",
     "studentName": "Aditya Kumar Transit Test",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790851843104",
@@ -881,7 +776,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790767906239",
     "studentName": "Aditya Kumar Transit Test",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790851854319",
@@ -900,7 +795,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790767906239",
     "studentName": "Aditya Kumar Transit Test",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790851854365",
@@ -919,7 +814,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790767906239",
     "studentName": "Aditya Kumar Transit Test",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790851907857",
@@ -938,7 +833,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790768213141",
     "studentName": "Aditya Kumar Transit Test",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790851907892",
@@ -957,7 +852,7 @@
     "status": "SUCCESS",
     "studentId": "st-1790768213141",
     "studentName": "Aditya Kumar Transit Test",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790853506708-ltf9x",
@@ -988,7 +883,7 @@
     "studentName": "Rohan Sharma",
     "totalBill": 16100,
     "transactionReference": "CASH-COUNTER",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790853871941",
@@ -1011,7 +906,7 @@
     "studentId": "st-1790075658822",
     "studentName": "Rohan Sharma",
     "transactionReference": "UPI/53871939",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790855582769-yx2c37",
@@ -1042,7 +937,7 @@
     "studentName": "Rohan Sharma",
     "totalBill": 11950,
     "transactionReference": "CASH-COUNTER",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1790867654039-dkt1tu",
@@ -1073,7 +968,7 @@
     "studentName": "Rohan Sharma",
     "totalBill": 11950,
     "transactionReference": "CASH-COUNTER",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1791197705338-jfqji",
@@ -1104,7 +999,7 @@
     "studentName": "Aditya Roy",
     "totalBill": 3350,
     "transactionReference": "TXN-1791197705338",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1791197705517-764i5",
@@ -1135,7 +1030,7 @@
     "studentName": "Aditya Roy",
     "totalBill": 3350,
     "transactionReference": "UPI-REF-123456",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1791197742846-u7piqq",
@@ -1166,7 +1061,7 @@
     "studentName": "Aditya Roy",
     "totalBill": 3350,
     "transactionReference": "TXN-1791197742846",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1791197743000-7nzpk",
@@ -1197,7 +1092,7 @@
     "studentName": "Aditya Roy",
     "totalBill": 3350,
     "transactionReference": "UPI-FINAL-SETTLE",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1791199008661-wdtvio",
@@ -1228,7 +1123,7 @@
     "studentName": "Aarav Kumar (Enrollment Test)",
     "totalBill": 3350,
     "transactionReference": "TXN-1791199008661",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1791199022751-cxktn6",
@@ -1259,7 +1154,7 @@
     "studentName": "Aarav Kumar (Enrollment Test)",
     "totalBill": 3350,
     "transactionReference": "TXN-1791199022751",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   },
   {
     "id": "fp-1791287118554-k5i3ig",
@@ -1282,7 +1177,7 @@
     "studentId": "st-test-payfull-1791287117780",
     "studentName": "Aarav Test Sharma",
     "transactionReference": "UPI-FULL-118551",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:49:51.134Z"
   },
   {
     "id": "fp-1791287118554-n1ekei",
@@ -1305,7 +1200,7 @@
     "studentId": "st-test-payfull-1791287117780",
     "studentName": "Aarav Test Sharma",
     "transactionReference": "UPI-FULL-118551",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:49:51.134Z"
   },
   {
     "id": "fp-1791287118554-yvfimr",
@@ -1328,7 +1223,7 @@
     "studentId": "st-test-payfull-1791287117780",
     "studentName": "Aarav Test Sharma",
     "transactionReference": "UPI-FULL-118551",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:49:51.134Z"
   },
   {
     "id": "fp-1791287118554-g3bg1w",
@@ -1351,7 +1246,7 @@
     "studentId": "st-test-payfull-1791287117780",
     "studentName": "Aarav Test Sharma",
     "transactionReference": "UPI-FULL-118551",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:49:51.134Z"
   },
   {
     "id": "fp-1791287118554-pn8fpr",
@@ -1374,7 +1269,7 @@
     "studentId": "st-test-payfull-1791287117780",
     "studentName": "Aarav Test Sharma",
     "transactionReference": "UPI-FULL-118551",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:49:51.134Z"
   },
   {
     "id": "fp-1791287118554-wec9n6",
@@ -1397,7 +1292,7 @@
     "studentId": "st-test-payfull-1791287117780",
     "studentName": "Aarav Test Sharma",
     "transactionReference": "UPI-FULL-118551",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:49:51.134Z"
   },
   {
     "id": "fp-1791287118554-9ypzf5",
@@ -1420,7 +1315,7 @@
     "studentId": "st-test-payfull-1791287117780",
     "studentName": "Aarav Test Sharma",
     "transactionReference": "UPI-FULL-118551",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:49:51.134Z"
   },
   {
     "id": "fp-1791287118554-ocknz1q",
@@ -1443,7 +1338,7 @@
     "studentId": "st-test-payfull-1791287117780",
     "studentName": "Aarav Test Sharma",
     "transactionReference": "UPI-FULL-118551",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:49:51.134Z"
   },
   {
     "id": "fp-1791287118554-b63ryn",
@@ -1466,7 +1361,7 @@
     "studentId": "st-test-payfull-1791287117780",
     "studentName": "Aarav Test Sharma",
     "transactionReference": "UPI-FULL-118551",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:49:51.134Z"
   },
   {
     "id": "fp-1791287118554-8czv5g",
@@ -1489,6 +1384,499 @@
     "studentId": "st-test-payfull-1791287117780",
     "studentName": "Aarav Test Sharma",
     "transactionReference": "UPI-FULL-118551",
-    "updatedAt": "2026-10-06T11:45:18.703Z"
+    "updatedAt": "2026-10-06T11:49:51.134Z"
+  },
+  {
+    "id": "fp-1791287322038-nvm80d",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64016363",
+    "amount": 67100,
+    "balanceDue": 0,
+    "baseDue": 67100,
+    "billingPeriod": "April 2026, May 2026, June 2026, July 2026, August 2026, September 2026, ONE_TIME, October 2026, Admission 2026, ONE_TIME",
+    "breakdown": [
+      {
+        "head": "April 2026",
+        "amount": 4850
+      },
+      {
+        "head": "May 2026",
+        "amount": 4850
+      },
+      {
+        "head": "June 2026",
+        "amount": 4850
+      },
+      {
+        "head": "July 2026",
+        "amount": 4850
+      },
+      {
+        "head": "August 2026",
+        "amount": 4850
+      },
+      {
+        "head": "September 2026",
+        "amount": 4850
+      },
+      {
+        "head": "Admission 2026",
+        "amount": 16850
+      },
+      {
+        "head": "October 2026",
+        "amount": 4800
+      },
+      {
+        "head": "Admission 2026",
+        "amount": 13550
+      },
+      {
+        "head": "December 2026",
+        "amount": 2800
+      }
+    ],
+    "className": "Class 9",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:48:44.834Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeMonth": "April 2026, May 2026, June 2026, July 2026, August 2026, September 2026, Admission 2026, October 2026, Admission 2026, December 2026",
+    "feeType": "Full Settlement of All Outstanding Dues (10 Bills)",
+    "fine": 0,
+    "fineAmount": 0,
+    "invoiceNumber": "INV-202604-6363-382, INV-202605-6363-741, INV-202606-6363-657, INV-202607-6363-250, INV-202608-6363-173, INV-202609-6363-519, INV-321764-235, INV-202610-6363-685, fl-1791287321537-g8nzj9, INV-321858-602",
+    "ledgerId": "fl-1791287321546-xgdzof",
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "UPI",
+    "paymentMode": "ONLINE_UPI",
+    "receiptNumber": "REC-2026-0044",
+    "remarks": "Full settlement of all outstanding invoices",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-test-payfull-1791287321361",
+    "studentName": "Aarav Test Sharma",
+    "totalBill": 67100,
+    "transactionReference": "UPI-FULL-322031",
+    "updatedAt": "2026-10-06T11:49:51.134Z"
+  },
+  {
+    "id": "fp-1791287357583-dqwkw",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64012049",
+    "amount": 67100,
+    "balanceDue": 0,
+    "baseDue": 67100,
+    "billingPeriod": "April 2026, May 2026, June 2026, July 2026, August 2026, September 2026, ONE_TIME, October 2026, Admission 2026, ONE_TIME",
+    "breakdown": [
+      {
+        "head": "April 2026",
+        "amount": 4850
+      },
+      {
+        "head": "May 2026",
+        "amount": 4850
+      },
+      {
+        "head": "June 2026",
+        "amount": 4850
+      },
+      {
+        "head": "July 2026",
+        "amount": 4850
+      },
+      {
+        "head": "August 2026",
+        "amount": 4850
+      },
+      {
+        "head": "September 2026",
+        "amount": 4850
+      },
+      {
+        "head": "Admission 2026",
+        "amount": 16850
+      },
+      {
+        "head": "October 2026",
+        "amount": 4800
+      },
+      {
+        "head": "Admission 2026",
+        "amount": 13550
+      },
+      {
+        "head": "December 2026",
+        "amount": 2800
+      }
+    ],
+    "className": "Class 9",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:49:19.267Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeMonth": "April 2026, May 2026, June 2026, July 2026, August 2026, September 2026, Admission 2026, October 2026, Admission 2026, December 2026",
+    "feeType": "Full Settlement of All Outstanding Dues (10 Bills)",
+    "fine": 0,
+    "fineAmount": 0,
+    "invoiceNumber": "INV-202604-2049-199, INV-202605-2049-205, INV-202606-2049-488, INV-202607-2049-946, INV-202608-2049-404, INV-202609-2049-573, INV-357140-469, INV-202610-2049-618, fl-1791287356893-zr3uis, INV-357388-480",
+    "ledgerId": "fl-1791287356903-ygrao",
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "UPI",
+    "paymentMode": "ONLINE_UPI",
+    "receiptNumber": "REC-2026-0045",
+    "remarks": "Full settlement of all outstanding invoices",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-test-payfull-1791287356718",
+    "studentName": "Aarav Test Sharma",
+    "totalBill": 67100,
+    "transactionReference": "UPI-FULL-357581",
+    "updatedAt": "2026-10-06T11:49:51.134Z"
+  },
+  {
+    "id": "fp-1791287372582",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64013066",
+    "amount": 4500,
+    "className": "Class 1",
+    "collectedBy": "Accountant Desk (Accounts Dept)",
+    "createdAt": "2026-10-06T11:49:32.585Z",
+    "discount": 250,
+    "discountAmount": 0,
+    "feeType": "Tuition Fee (Quarterly Settlement)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "UPI",
+    "receiptNumber": "REC-2026-0046",
+    "remarks": "Counter Payment - A4 Receipt Verification Test",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1790075658822",
+    "studentName": "Rohan Sharma",
+    "transactionReference": "UPI/87372579",
+    "updatedAt": "2026-10-06T11:49:51.134Z"
+  },
+  {
+    "id": "fp-1791287391131",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64013066",
+    "amount": 4500,
+    "className": "Class 1",
+    "collectedBy": "Accountant Desk (Accounts Dept)",
+    "createdAt": "2026-10-06T11:49:51.134Z",
+    "discount": 250,
+    "discountAmount": 0,
+    "feeType": "Tuition Fee (Quarterly Settlement)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "UPI",
+    "receiptNumber": "REC-2026-0047",
+    "remarks": "Counter Payment - A4 Receipt Verification Test",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1790075658822",
+    "studentName": "Rohan Sharma",
+    "transactionReference": "UPI/87391129",
+    "updatedAt": "2026-10-06T11:49:51.134Z"
+  },
+  {
+    "id": "fp-1791287598730-crml2g",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64013066",
+    "amount": 2250,
+    "className": "Class 1",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:53:19.583Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (April 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0051",
+    "remarks": "Full settlement of all outstanding invoices (8 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1790075658822",
+    "studentName": "Rohan Sharma",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287598730-4vnev",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64013066",
+    "amount": 2250,
+    "className": "Class 1",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:53:19.583Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (May 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0050",
+    "remarks": "Full settlement of all outstanding invoices (8 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1790075658822",
+    "studentName": "Rohan Sharma",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287598730-fp8dg",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64013066",
+    "amount": 2250,
+    "className": "Class 1",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:53:19.583Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (June 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0049",
+    "remarks": "Full settlement of all outstanding invoices (8 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1790075658822",
+    "studentName": "Rohan Sharma",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287598730-9kifrj",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64013066",
+    "amount": 2250,
+    "className": "Class 1",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:53:19.583Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (July 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0048",
+    "remarks": "Full settlement of all outstanding invoices (8 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1790075658822",
+    "studentName": "Rohan Sharma",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287598730-28021",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64013066",
+    "amount": 2250,
+    "className": "Class 1",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:53:19.583Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (August 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0047",
+    "remarks": "Full settlement of all outstanding invoices (8 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1790075658822",
+    "studentName": "Rohan Sharma",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287598729-ey18ma",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64013066",
+    "amount": 2250,
+    "className": "Class 1",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:53:19.583Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (September 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0046",
+    "remarks": "Full settlement of all outstanding invoices (8 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1790075658822",
+    "studentName": "Rohan Sharma",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287598729-z1035d",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64013066",
+    "amount": 2200,
+    "className": "Class 1",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:53:19.583Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (October 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0045",
+    "remarks": "Full settlement of all outstanding invoices (8 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1790075658822",
+    "studentName": "Rohan Sharma",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287598729-p8o8n9",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64013066",
+    "amount": 3950,
+    "className": "Class 10",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:53:19.583Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Admission & Initial Charges",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0044",
+    "remarks": "Full settlement of all outstanding invoices (8 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1790075658822",
+    "studentName": "Rohan Sharma",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287660077-41ms8i",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64010009",
+    "amount": 10850,
+    "className": "Class 2",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:54:20.974Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (June 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0056",
+    "remarks": "Full settlement of all outstanding invoices (5 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287660077-q17tr",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64010009",
+    "amount": 10850,
+    "className": "Class 2",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:54:20.974Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (July 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0055",
+    "remarks": "Full settlement of all outstanding invoices (5 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287660076-kt44rf",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64010009",
+    "amount": 10850,
+    "className": "Class 2",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:54:20.974Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (August 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0054",
+    "remarks": "Full settlement of all outstanding invoices (5 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287660076-4xzmm6",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64010009",
+    "amount": 10850,
+    "className": "Class 2",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:54:20.974Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (September 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0053",
+    "remarks": "Full settlement of all outstanding invoices (5 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
+  },
+  {
+    "id": "fp-1791287660076-46vfaq",
+    "academicSession": "2026-2027",
+    "admissionNumber": "64010009",
+    "amount": 10800,
+    "className": "Class 2",
+    "collectedBy": "Vikram Sethi (Accounts)",
+    "createdAt": "2026-10-06T11:54:20.974Z",
+    "discount": 0,
+    "discountAmount": 0,
+    "feeType": "Monthly School Fee (October 2026)",
+    "fineAmount": 0,
+    "paymentDate": "2026-10-06",
+    "paymentMethod": "CASH",
+    "receiptNumber": "REC-2026-0052",
+    "remarks": "Full settlement of all outstanding invoices (5 bills cleared)",
+    "section": "A",
+    "status": "SUCCESS",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "transactionReference": "CASH-COUNTER",
+    "updatedAt": "2026-10-06T11:54:20.974Z"
   }
 ]
