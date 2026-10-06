@@ -250,10 +250,12 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
 
   // Filtered Subjects List
   const filteredSubjects = useMemo(() => {
-    return subjects.filter((s) => {
-      const matchSearch =
-        s.name.toLowerCase().includes(subjectSearch.toLowerCase()) ||
-        s.code.toLowerCase().includes(subjectSearch.toLowerCase());
+    const q = (subjectSearch || '').trim().toLowerCase();
+    return (subjects || []).filter((s) => {
+      if (!s) return false;
+      const sName = (s.name || '').toLowerCase();
+      const sCode = (s.code || '').toLowerCase();
+      const matchSearch = !q || sName.includes(q) || sCode.includes(q);
       const matchType = subjectTypeFilter === 'ALL' || s.type === subjectTypeFilter;
       return matchSearch && matchType;
     });

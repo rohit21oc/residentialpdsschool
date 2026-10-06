@@ -2290,16 +2290,17 @@ class SchoolApiService {
       const q = filters.search.toLowerCase().trim();
       list = list.filter(
         (s) =>
-          s.name.toLowerCase().includes(q) ||
-          (s.firstName && s.firstName.toLowerCase().includes(q)) ||
-          (s.lastName && s.lastName.toLowerCase().includes(q)) ||
-          s.admissionNumber.includes(q) ||
-          s.registrationNumber.toLowerCase().includes(q) ||
-          s.rollNumber === q ||
-          s.parentPhone.includes(q) ||
-          s.parentName.toLowerCase().includes(q) ||
-          (s.fatherName && s.fatherName.toLowerCase().includes(q)) ||
-          (s.mobile && s.mobile.includes(q))
+          Boolean(s) &&
+          ((s.name && s.name.toLowerCase().includes(q)) ||
+            (s.firstName && s.firstName.toLowerCase().includes(q)) ||
+            (s.lastName && s.lastName.toLowerCase().includes(q)) ||
+            (s.admissionNumber && s.admissionNumber.toLowerCase().includes(q)) ||
+            (s.registrationNumber && s.registrationNumber.toLowerCase().includes(q)) ||
+            s.rollNumber === q ||
+            (s.parentPhone && s.parentPhone.includes(q)) ||
+            (s.parentName && s.parentName.toLowerCase().includes(q)) ||
+            (s.fatherName && s.fatherName.toLowerCase().includes(q)) ||
+            (s.mobile && s.mobile.includes(q)))
       );
     }
     return list;

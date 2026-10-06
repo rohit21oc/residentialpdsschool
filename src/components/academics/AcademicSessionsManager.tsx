@@ -82,9 +82,11 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
 
   // Filtered list
   const filteredSessions = sessions.filter((ses) => {
-    const matchesSearch =
-      ses.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (ses.description && ses.description.toLowerCase().includes(searchQuery.toLowerCase()));
+    if (!ses) return false;
+    const q = (searchQuery || '').trim().toLowerCase();
+    const sesName = (ses.name || '').toLowerCase();
+    const sesDesc = (ses.description || '').toLowerCase();
+    const matchesSearch = !q || sesName.includes(q) || sesDesc.includes(q);
     const matchesStatus = statusFilter === 'ALL' || ses.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
