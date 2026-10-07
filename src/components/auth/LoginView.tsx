@@ -798,7 +798,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           type="text"
                           value={forgotEmail}
                           onChange={(e) => setForgotEmail(e.target.value)}
-                          placeholder="e.g. webwraptechnology@gmail.com, admin, or mobile"
+                          placeholder="e.g. example@gmail.com, admin, or mobile"
                           disabled={forgotLoading}
                           autoFocus
                           required

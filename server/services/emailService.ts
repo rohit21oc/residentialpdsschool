@@ -77,10 +77,18 @@ class EmailService {
   public async sendEmail(options: EmailSendOptions): Promise<EmailDispatchResult> {
     const timestamp = new Date().toISOString();
 
-    // Re-check configuration in case env vars were updated at runtime
-    if (!this.apiKey) {
-      this.reloadConfiguration();
-    }
+    // Check for fresh environment variable updates on every dispatch to eliminate caching of old deployment values
+    this.reloadConfiguration();
+
+    // Safe backend diagnostic logging without exposing secret key value
+    console.log('[EmailService] Dispatch Verification:', {
+      keyExists: Boolean(this.apiKey),
+      keyPrefix: this.apiKey ? this.apiKey.substring(0, 8) : 'NONE',
+      keyLength: this.apiKey ? this.apiKey.length : 0,
+      senderEmail: this.senderEmail,
+      endpoint: BREVO_API_URL,
+      header: 'api-key',
+    });
 
     if (!this.configured || !this.apiKey) {
       console.warn('[EmailService] Brevo API error: BREVO_API_KEY or BREVO_SENDER_EMAIL not configured in backend environment variables.');
@@ -235,6 +243,7 @@ class EmailService {
    * Backward-compatible with existing server diagnostic endpoints.
    */
   public async verifyActiveTransporter(): Promise<{ success: boolean; config: any; error?: string }> {
+    this.reloadConfiguration();
     const config = this.getStatus();
     if (!this.configured || !this.apiKey) {
       return {
