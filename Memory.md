@@ -64,7 +64,7 @@
 * ✅ **Examinations & Report Cards:** Assessment schedules, roster marks entry with max mark enforcement, principal approval locking, and CBSE-compliant printable report cards.
 * ✅ **Communication & Study Materials:** Notices with target filters and urgency tags, daily homework assignments, and R2 study material uploads up to 25MB.
 * ✅ **Official Document Printing:** Student ID cards (single and batch A4 grid) with dynamic QR codes, Teacher ID cards, Transfer Certificates (TC), Character Certificates, and Bonafide Certificates with `@media print` isolation.
-* ✅ **Public Website & CMS:** Responsive public landing page with Hero carousel, About, Academics, Facilities, Leadership, Gallery, Notice ticker, and Contact. Full CMS editing in ERP.
+* ✅ **Public Website & CMS:** Responsive public landing page with Hero carousel, About, Academics, Facilities, Management Team Carousel (responsive 3-card desktop / 2-card tablet / 1-card mobile with 3s auto-advance, dynamic pagination dots, swipe/drag gestures, and circular infinite wrapping), Gallery, Notice ticker, and Contact. Full CMS editing in ERP.
 * ✅ **Admission Enquiry Desk:** Public website enquiry form logging directly to database for administrative follow-up.
 * ✅ **Online Board Result Verification:** Public `/results` page enabling students and parents to look up official results by roll number or admission number.
 * ✅ **Cloudflare R2 Object Storage:** S3 SDK presigned upload URL generation, fallback streaming gateway, and permanent `/api/files/content?key=...` accelerated delivery.

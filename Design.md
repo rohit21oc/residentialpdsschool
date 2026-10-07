@@ -129,6 +129,26 @@ Loaded via Google Fonts in `/index.html`:
 * **Forgot Password Flow:** Inline transition to single-input reset request; on success, renders clean confirmation card with zero token/link exposure.
 * **Public Registration:** Strictly omitted; zero "Register / Create Account" CTAs.
 
+#### 5.7 Public Management Team Carousel (`src/components/public/PublicManagementTeamSection.tsx`)
+* **Display Structure:** Smooth horizontal sliding carousel presenting member cards in a single overflow-hidden row.
+* **Responsive Card Viewport:**
+  - Desktop (`lg:`, $\ge 1024$px): 3 cards visible side-by-side (`gap-6`, 24px gap).
+  - Tablet (`sm:` to `md:`, 640px - 1023px): 2 cards visible (`gap-6`, 24px gap).
+  - Mobile (`< 640`px): 1 card visible (`gap-4`, 16px gap).
+* **Card Anatomy:**
+  - Portrait photo container with 4:5 aspect ratio (`aspect-[4/5]`) and subtle zoom-on-hover transition (`duration-500 hover:scale-105`).
+  - Designation pill badge in upper-left corner with `Sparkles` icon (`bg-white/95 text-[#123B8C] font-black uppercase text-xs`).
+  - Optional italic quote overlay with gradient backdrop on hover.
+  - Bold member name in `Outfit`, designation chip, qualification badge with `GraduationCap` icon, and 2-line clamped short bio.
+  - Full-width "More Info" action button with `ArrowRight` icon triggering `PublicManagementProfileModal` or direct URL route `/management/:id`.
+* **Motion & Interaction Tokens:**
+  - Auto-slide: 3000ms automatic horizontal translation interval.
+  - Transition timing: 500ms `cubic-bezier(0.25, 1, 0.5, 1)` with reduced-motion fallback.
+  - Pause & Resume: Auto-slide pauses during hover, mouse drag, touch swipe, or dot interaction; automatically resumes after a 4-second delay.
+  - Dynamic Pagination: Generates exactly $N$ clickable rounded dots (`w-2.5 bg-slate-300` inactive, `w-8 bg-[#123B8C]` active) centered beneath cards.
+  - Circular Loop: Seamless infinite looping using boundary clone buffers without duplicate layout rendering.
+* **Edge Cases:** 0 members gracefully hidden; 1 member rendered as centered static card; 2 members rendered responsively; 3 members stable on desktop; 4+ members active sliding carousel.
+
 ---
 
 ### 6. Official Printable Documents & Print Isolation Standards

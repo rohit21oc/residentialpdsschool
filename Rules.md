@@ -45,6 +45,14 @@
    - Passwords must always be hashed with bcrypt (10 rounds).
    - Password reset/change operations must invalidate relevant active sessions.
 
+9. **Management Team Carousel Invariants:**
+   - The Management Team module on the public website MUST use the responsive carousel/slider display: 3 cards on desktop, 2 on tablet, 1 on mobile.
+   - The carousel auto-advances every 3 seconds, pauses on interaction (hover, drag, dot click), and resumes automatically.
+   - Dynamic pagination dots MUST generate exactly N dots for N active members; never hardcode dot counts.
+   - Cards must NEVER overflow or wrap into a secondary vertical row.
+   - MongoDB remains the single source of truth; members are loaded dynamically via `/api/public/leadership` and sorted by `displayOrder`.
+   - Never remove existing team members, profiles, routes (`/management/:id`, `/leadership/:id`), or admin CRUD functionality.
+
 ---
 
 ### 2. API Contract & Backend Rules

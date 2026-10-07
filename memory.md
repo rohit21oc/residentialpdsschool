@@ -49,3 +49,13 @@ The Examination Management module provides end-to-end examination lifecycle mana
    - Report Cards (`PrintableReportCardModal`): verified report cards generated from recorded marks.
    - Student & Parent Portals: controlled visibility (drafts hidden until published).
    - Public Website Notices: `syncExamNotice` synchronizes official exam schedule and result circulars.
+
+---
+
+## Management Team Carousel System (`src/components/public/PublicManagementTeamSection.tsx`)
+- **Architecture:** Responsive carousel/slider displaying 3 member cards on desktop, 2 on tablet, 1 on mobile in a single overflow-hidden row.
+- **Auto-Advance:** Automatically advances every 3 seconds; pauses on hover, touch swipe, mouse drag, and pagination click; resumes after 4 seconds of inactivity.
+- **Dynamic Pagination:** Generates exactly N clickable dots for N active members; each dot navigates to that member's leading position.
+- **Gestures & Controls:** Touch swipe, mouse drag with delta threshold (50px), previous/next arrow buttons, and keyboard arrow navigation.
+- **Single Source of Truth:** Backed dynamically by MongoDB (`leadership` collection) via `/api/public/leadership` with real-time SSE sync.
+- **Preserved Invariants:** No hardcoded arrays, no duplicate vertical rows, cards retain exact 4:5 portrait photo ratio, badges, qualifications, quotes, short bios, and "More Info" profile routes (`/management/:id`, `/leadership/:id`).

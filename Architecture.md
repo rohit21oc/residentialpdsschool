@@ -72,7 +72,7 @@ The entry point `src/main.tsx` mounts `<App />` from `src/App.tsx`. The componen
 
 1. **Public Website Route (`/`, `/website`, `/home`):**
    - Renders `src/components/public/PublicLandingPage.tsx`.
-   - Sub-sections: `PublicTopBar`, `PublicNavbar`, `PublicHeroCarousel`, `PublicAboutSection`, `PublicAcademicsSection`, `PublicFacilitiesSection`, `PublicManagementTeamSection`, `PublicNoticeBoard`, `PublicGallerySection`, `PublicContactSection`, `PublicFooter`.
+   - Sub-sections: `PublicTopBar`, `PublicNavbar`, `PublicHeroCarousel`, `PublicAboutSection`, `PublicAcademicsSection`, `PublicFacilitiesSection`, `PublicManagementTeamSection` (responsive 3-card desktop / 2-card tablet / 1-card mobile carousel with 3s auto-advance, dynamic pagination dots, swipe/drag gestures, and circular infinite wrapping), `PublicNoticeBoard`, `PublicGallerySection`, `PublicContactSection`, `PublicFooter`.
    - Modals: `QuickEnquiryModal`, `MandatoryDisclosureModal`, `AcademicCalendarModal`, `PublicManagementProfileModal`.
    - Public Results Check: `src/components/public/PublicResultCheckPage.tsx` (`/results`).
 

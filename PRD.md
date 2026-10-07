@@ -378,7 +378,7 @@ The system provides exactly three distinct login experiences:
   2. *About Institutional Profile:* School history, vision, mission, and principal's message.
   3. *Academic Programs:* Overview of curriculum from Pre-Primary, Primary, Middle, to Secondary/Senior Secondary.
   4. *Facilities Showcase:* Smart classrooms, computer laboratories, composite science labs, sports grounds, digital library, and transport fleet.
-  5. *Leadership & Management Team:* Profiles of Chairman, Director, Principal, and Advisory Board with photographs and biographies.
+  5. *Leadership & Management Team (`PublicManagementTeamSection`):* Profiles of Chairman, Director, Principal, and Advisory Board with photographs and biographies. Frontend features a responsive carousel/slider showing 3 member cards at a time on desktop (2 on tablet, 1 on mobile) with automatic 3-second horizontal sliding, dynamic pagination dots (generating exactly N dots for N active members), interactive touch swipe/mouse drag, previous/next controls, interaction-pause with auto-resume, seamless circular looping, and modal/direct URL routing (`/management/:id`, `/leadership/:id`). MongoDB Atlas remains the single source of truth with real-time updates.
   6. *Public Notice Board:* Real-time ticker and bulletin board of active circulars and CBSE announcements.
   7. *Photo & Video Gallery:* Event categories (Annual Day, Sports Meet, Science Exhibition, Independence Day).
   8. *Admission Enquiry Desk (`QuickEnquiryModal`):* Prospective parent enquiry form capturing parent name, email, phone, child name, target class, and query. Real-time logging into `admission_enquiries` for administrative follow-up.

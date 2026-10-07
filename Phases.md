@@ -32,7 +32,7 @@
 | **Homework** | ✅ Implemented & Working | High | `HomeworkModel` | Daily homework assignment by class, subject, due dates. |
 | **Study Materials** | ✅ Implemented & Working | High | `StudyMaterialModel` | Cloudflare R2 file uploads up to 25MB, subject-wise repository. |
 | **ID Cards & Certificates** | ✅ Implemented & Working | High | Dynamic / Print Engine | Student ID cards with QR, Teacher ID cards, TC, Character certificates. |
-| **Public Website CMS** | ✅ Implemented & Working | High | `PublicWebsite.ts` (7 models) | Hero slides, leadership, facilities, gallery, notices, events, content. |
+| **Public Website CMS** | ✅ Implemented & Working | High | `PublicWebsite.ts` (7 models) | Hero slides, leadership carousel (3-card desktop/2 tablet/1 mobile, 3s auto-advance, dynamic dots, touch swipe), facilities, gallery, notices, events, content. |
 | **Admission Enquiries** | ✅ Implemented & Working | High | `AdmissionEnquiryModel` | Public enquiry form on website, administrative enquiry tracker. |
 | **Public Result Checker** | ✅ Implemented & Working | High | `ExamMarkModel`, `StudentModel` | Online public result check by admission number / roll number. |
 | **Cloudflare R2 Storage** | ✅ Implemented & Working | High | `R2StorageService`, `FileMetadataModel` | Dual upload mode: Direct S3 presigned PUT with server stream gateway CORS fallback. |
