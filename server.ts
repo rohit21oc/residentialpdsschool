@@ -3455,33 +3455,37 @@ async function startServer() {
           entity.id,
           `Password reset link delivered to ${targetEmail} via Brevo (Message ID: ${emailRes.messageId || 'N/A'})`
         );
-        console.log(`[Server] [PASSWORD RESET SUCCESS] Email successfully delivered to ${targetEmail} for user ${userName}`);
-      } else {
-        // Log the real server-side provider error for debugging with root cause
-        console.error(
-          `[Server] [EMAIL DELIVERY FAILURE] Failed to deliver password reset email to ${targetEmail} for user ${userName}:`,
-          {
-            provider: emailRes.provider,
-            error: emailRes.error,
-            diagnostic: emailRes.diagnostic,
-          }
-        );
-        console.log(`[Server] [PASSWORD RESET LINK GENERATED] Reset URL: ${resetUrl} (Token valid for 15 minutes)`);
+        console.log(`[Server] [PASSWORD RESET SUCCESS] Email successfully delivered to ${targetEmail} for user ${userName} via Brevo (Message ID: ${emailRes.messageId})`);
 
-        logAudit(
-          userName,
-          match.role,
-          'PASSWORD_RESET_LINK_REQUESTED',
-          match.type,
-          entity.id,
-          `Password reset link generated for ${targetEmail}. Brevo dispatch status: ${emailRes.error || 'Failed'}. Reset link active for 15m.`
-        );
+        return res.json({
+          success: true,
+          message: 'Password reset link sent to your registered email address.',
+          messageId: emailRes.messageId,
+        });
       }
 
-      // Return clean success response without exposing whether email sending failed or account existence
-      return res.json({
-        success: true,
-        message: 'If an account exists with this email or username, a password reset link has been sent to the registered email address.',
+      // If Brevo rejected the request, return failure instead of showing false success (Requirement 6)
+      console.error(
+        `[Server] [EMAIL DELIVERY FAILURE] Failed to deliver password reset email to ${targetEmail} for user ${userName}:`,
+        {
+          provider: emailRes.provider,
+          error: emailRes.error,
+        }
+      );
+      console.log(`[Server] [PASSWORD RESET LINK GENERATED] Reset URL: ${resetUrl} (Token valid for 15 minutes)`);
+
+      logAudit(
+        userName,
+        match.role,
+        'PASSWORD_RESET_LINK_FAILED',
+        match.type,
+        entity.id,
+        `Password reset link failed for ${targetEmail}. Brevo error: ${emailRes.error || 'Failed'}. Reset token valid for 15m.`
+      );
+
+      return res.status(502).json({
+        success: false,
+        error: emailRes.error || 'Unable to send the email. Please try again later.',
       });
     } finally {
       inFlightPasswordResets.delete(cleanInput);
