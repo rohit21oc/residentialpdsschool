@@ -14,7 +14,7 @@
   - Backend: Node.js Express 4 bundled with esbuild into `dist/server.cjs`.
   - Database: MongoDB Atlas (Database: `pds_school_erp`, Single Source of Truth).
   - Storage: Cloudflare R2 (`@aws-sdk/client-s3`).
-  - Email: Nodemailer with Gmail SMTP on Port 587 with STARTTLS.
+  - Email: Brevo Transactional Email API (REST v3: `https://api.brevo.com/v3/smtp/email`).
   - Deployment: Render (Frontend static site `residentialpdspublicschool`, Backend web service `residentialpdsschool`).
 * **Active Verification State:**
   - Build: PASS (`compile_applet` succeeds cleanly).
@@ -38,7 +38,7 @@
    - Central Data Access Layer (`server/storage/persistentStorage.ts`) wrapping Mongoose models and atomic operations.
    - Cloudflare R2 Dual Upload Architecture: Direct presigned S3 PUT upload (`uploadMode: 'DIRECT_R2'`) for high-throughput browser uploads, paired with an automatic server streaming gateway fallback (`uploadMode: 'SERVER_GATEWAY'`, `PUT /api/files/stream-upload/:fileKey(*)`) to guarantee 100% upload reliability against browser CORS restrictions.
    - Real-Time Event Engine: Native SSE endpoint (`/api/realtime/events`) with an in-memory 250-event circular buffer (`recentEventsBuffer`) and 15-second keepalive heartbeats (`: heartbeat\n\n`), supplemented by a polling fallback (`/api/realtime/poll`).
-   - Gmail SMTP service on port 587 with STARTTLS and IPv4 DNS prioritization.
+   - Brevo Transactional Email API service (`https://api.brevo.com/v3/smtp/email`) for system emails and password recovery.
 
 3. **Database Architecture:**
    - MongoDB Atlas holds 35 collections mapped by strict Mongoose models in `server/models/`.

@@ -3450,7 +3450,7 @@ async function startServer() {
           'PASSWORD_RESET_LINK_SENT',
           match.type,
           entity.id,
-          `Password reset link delivered to ${targetEmail} via Gmail SMTP (Message ID: ${emailRes.messageId || 'N/A'})`
+          `Password reset link delivered to ${targetEmail} via Brevo (Message ID: ${emailRes.messageId || 'N/A'})`
         );
 
         console.log(`[Server] [PASSWORD RESET SUCCESS] Email successfully delivered to ${targetEmail} for user ${userName}`);
@@ -3660,7 +3660,7 @@ async function startServer() {
     });
   });
 
-  // Auth: Email Service & Diagnostic Endpoint (Gmail SMTP Audit)
+  // Auth: Email Service & Diagnostic Endpoint (Brevo Transactional Email Audit)
   const handleEmailDiagnostic = async (req: Request, res: Response) => {
     try {
       const envAudit = emailService.getEnvironmentAudit();
@@ -3670,17 +3670,17 @@ async function startServer() {
       const shouldSend = req.method === 'POST' || req.query.sendTest === 'true';
 
       if (shouldSend) {
-        const targetTo = String(req.body?.to || req.query.to || process.env.GMAIL_USER || 'admin@residentialpdspublicschool.onrender.com').trim();
+        const targetTo = String(req.body?.to || req.query.to || process.env.BREVO_SENDER_EMAIL || 'admin@residentialpdspublicschool.onrender.com').trim();
         const startSend = Date.now();
         const sendResult = await emailService.sendEmail({
           to: targetTo,
           subject: 'Email Service Diagnostic Verification - Residential PDS Public School',
           html: `
             <div style="font-family: Arial, sans-serif; padding: 20px; color: #1e293b;">
-              <h2 style="color: #1e3a8a;">Email Service Diagnostic Test</h2>
-              <p>This is a real diagnostic email dispatched from the production backend via Gmail SMTP.</p>
+              <h2 style="color: #1e3a8a;">Brevo Email Service Diagnostic Test</h2>
+              <p>This is a real diagnostic email dispatched from the production backend via Brevo Transactional Email API.</p>
               <p><strong>Recipient:</strong> ${targetTo}</p>
-              <p><strong>Active Provider:</strong> ${verification.config.provider} (${verification.config.host}:${verification.config.port} ${verification.config.tls})</p>
+              <p><strong>Active Provider:</strong> ${verification.config.provider}</p>
               <p><strong>Timestamp:</strong> ${new Date().toISOString()}</p>
             </div>
           `,
@@ -4093,7 +4093,7 @@ async function startServer() {
             identifier,
             temporaryPassword: cleanPassword,
             portalUrl: portalBaseUrl,
-            schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+            schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
           });
           emailDispatched = emailRes.success;
         } else {
@@ -4101,7 +4101,7 @@ async function startServer() {
             to: recipientEmail,
             userName: entity.name || entity.parentName || identifier,
             identifier,
-            schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+            schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
             portalUrl: portalBaseUrl,
           });
           emailDispatched = emailRes.success;
@@ -4157,7 +4157,7 @@ async function startServer() {
       identifier,
       temporaryPassword: temporaryPassword || undefined,
       portalUrl: portalBaseUrl,
-      schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+      schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
       instructions: customNote || undefined,
     });
 
@@ -4371,7 +4371,7 @@ async function startServer() {
             identifier: staffMember.employeeId,
             temporaryPassword: cleanPass,
             portalUrl: portalBaseUrl,
-            schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+            schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
           });
           emailDispatched = emailRes.success;
         } else {
@@ -4379,7 +4379,7 @@ async function startServer() {
             to: staffMember.email,
             userName: staffMember.name,
             identifier: staffMember.employeeId,
-            schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+            schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
             portalUrl: portalBaseUrl,
           });
           emailDispatched = emailRes.success;
@@ -4658,7 +4658,7 @@ async function startServer() {
             identifier: student.admissionNumber,
             temporaryPassword: cleanPass,
             portalUrl: portalBaseUrl,
-            schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+            schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
           });
           emailDispatched = emailRes.success;
         } else {
@@ -4666,7 +4666,7 @@ async function startServer() {
             to: recipientEmail,
             userName: student.name,
             identifier: student.admissionNumber,
-            schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+            schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
             portalUrl: portalBaseUrl,
           });
           emailDispatched = emailRes.success;
@@ -4762,7 +4762,7 @@ async function startServer() {
             identifier: parent.phone,
             temporaryPassword: String(newPassword).trim(),
             portalUrl: portalBaseUrl,
-            schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+            schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
           });
           emailDispatched = emailRes.success;
         } else {
@@ -4770,7 +4770,7 @@ async function startServer() {
             to: parent.email,
             userName: parent.parentName,
             identifier: parent.phone,
-            schoolName: schoolSettings.schoolName || 'Pradnya Public School',
+            schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
             portalUrl: portalBaseUrl,
           });
           emailDispatched = emailRes.success;
@@ -5279,13 +5279,13 @@ async function startServer() {
     const portalBaseUrl = process.env.FRONTEND_URL || `${req.protocol}://${req.get('host')}` || 'http://localhost:3000';
     const result = await emailService.sendEmail({
       to: String(to).trim(),
-      subject: `[${schoolSettings.schoolName || 'Pradnya Public School'}] Institutional SMTP Delivery Test`,
+      subject: `[${schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}] Institutional Brevo Delivery Test`,
       html: `
         <div style="font-family: Arial, sans-serif; padding: 24px; background: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0; max-width: 500px;">
-          <h2 style="color: #1e3a8a; margin-top: 0;">SMTP Test Successful</h2>
-          <p>This is a verified test email sent from the <strong>${schoolSettings.schoolName || 'Pradnya Public School'}</strong> ERP backend.</p>
+          <h2 style="color: #1e3a8a; margin-top: 0;">Brevo Delivery Test Successful</h2>
+          <p>This is a verified test email sent from the <strong>${schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}</strong> ERP backend via Brevo API.</p>
           <p style="font-size: 12px; color: #64748b;">Timestamp: ${new Date().toISOString()}</p>
-          <a href="${portalBaseUrl}" style="display: inline-block; background: #2563eb; color: #fff; padding: 10px 20px; border-radius: 6px; text-decoration: none;">Go to School Portal</a>
+          <a href="${portalBaseUrl}" style="display: inline-block; background: #1e3a8a; color: #fff; padding: 10px 20px; border-radius: 6px; text-decoration: none;">Go to School Portal</a>
         </div>
       `,
     });
@@ -6346,6 +6346,30 @@ async function startServer() {
       section: newStudent.section,
       description: `Admitted student ${newStudent.name} (Adm: ${newStudent.admissionNumber})`,
     });
+
+    // Email dispatch: If student has a valid parent email, send admission confirmation via Brevo
+    const targetParentEmail = (newStudent.parentEmail || newStudent.fatherEmail || newStudent.motherEmail || newStudent.email || '').trim();
+    if (targetParentEmail && targetParentEmail.includes('@')) {
+      const portalBaseUrl = resolveProductionFrontendUrl(req);
+      emailService.sendAdmissionConfirmationEmail({
+        to: targetParentEmail,
+        parentName: newStudent.parentName || newStudent.fatherName || 'Parent / Guardian',
+        studentName: newStudent.name,
+        admissionNumber: newStudent.admissionNumber,
+        registrationNumber: newStudent.registrationNumber,
+        className: newStudent.className,
+        section: newStudent.section,
+        temporaryPassword: (studentData as any).temporaryPassword || undefined,
+        portalUrl: portalBaseUrl,
+        schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+      }).then((res) => {
+        if (res.success) {
+          logAudit('Administrator', 'SCHOOL_ADMIN', 'ADMISSION_EMAIL_SENT', 'Student', newStudent.id, `Admission confirmation delivered to ${targetParentEmail} via Brevo`);
+        }
+      }).catch((err) => {
+        console.warn('[StudentAdmission] Error dispatching admission email:', err?.message);
+      });
+    }
 
     res.status(200).json(newStudent);
   });

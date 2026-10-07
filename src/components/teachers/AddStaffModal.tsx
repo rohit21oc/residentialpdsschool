@@ -445,7 +445,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
         );
       } else {
         setResendStatusMessage(
-          res.message || res.error || 'Failed to send credentials email. Please verify SMTP settings.'
+          res.message || res.error || 'Unable to send credentials email. Please try again later.'
         );
       }
     } catch (err: any) {

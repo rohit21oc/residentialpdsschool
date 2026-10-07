@@ -12,7 +12,7 @@ The application is structured as a full-stack, decoupled-capable, single-school 
 * **Backend:** An Express.js Node.js server providing RESTful endpoints, Server-Sent Events (SSE) for live synchronization, JWT-based RBAC authentication, and integration gateways.
 * **Database (Primary Single Source of Truth):** MongoDB Atlas cloud cluster hosting all institutional data collections.
 * **Object Storage:** Cloudflare R2 (S3-compatible API) for persistent binary media, student photographs, faculty documents, and public website assets.
-* **Email Subsystem:** Nodemailer configured with Gmail SMTP utilizing port 587 with mandatory STARTTLS.
+* **Email Subsystem:** Brevo Transactional Email API (REST v3: `https://api.brevo.com/v3/smtp/email`) for secure password resets, student admission confirmations, staff account credentials, and administrative password updates.
 * **Production Deployment:** Hosted on Render with separate optimized services:
   - Frontend SPA: Static Web Service (`https://residentialpdspublicschool.onrender.com`) with `/* -> /index.html` rewrite rules.
   - Backend API: Node.js Web Service (`https://residentialpdsschool.onrender.com`) running bundled `dist/server.cjs`.
@@ -46,9 +46,9 @@ The application is structured as a full-stack, decoupled-capable, single-school 
                           |  Database: pds_school_erp| |  Bucket: school-documents|
                           +-------------------------+  +-------------------------+
                                              |
-                                             v Gmail SMTP (Port 587 STARTTLS)
+                                             v Brevo Transactional Email API (REST v3)
                                   +--------------------+
-                                  |    Google SMTP     |
+                                  |    Brevo Cloud     |
                                   | Password Resets &  |
                                   | Credential Alerts  |
                                   +--------------------+
@@ -252,17 +252,27 @@ Acts as a unified service coordinating MongoDB read/writes with Mongoose bulk op
 
 ### 6. Email Subsystem Architecture (`server/services/emailService.ts`)
 
-* **Provider:** Gmail SMTP via Nodemailer (`nodemailer` ^10.0.10).
-* **Port & Security Standards:**
-  - Strictly operates on **Port 587 with STARTTLS** (`secure: false`, `requireTLS: true`).
-  - **Port 465 is explicitly forbidden:** Cloud platforms like Render block port 465 outbound connections, causing connection hangs. The service automatically re-routes any port 465 configuration to port 587.
-  - **IPv4-First Resolution:** Enforces Node DNS resolution order to prevent IPv6 timeouts.
-* **Credentials:** Read exclusively on the backend from `GMAIL_USER` and `GMAIL_APP_PASSWORD` (or `SMTP_USER` and `SMTP_PASS`). Never exposed to the frontend.
-* **Logging Sanitization:** All error messages and logs strip passwords, tokens, and authorization hashes before writing to stdout.
+* **Provider:** Brevo Transactional Email API (REST v3: `POST https://api.brevo.com/v3/smtp/email`).
+* **Protocol & Connection Standards:**
+  - Standard RESTful HTTPS API over port 443 with 15-second timeout and `AbortController`.
+  - Immune to cloud provider SMTP port blocks (such as port 465/25 blocking on Render or similar environments).
+  - Diagnostic connectivity check backed by `GET https://api.brevo.com/v3/account`.
+* **Configuration:**
+  - `BREVO_API_KEY`: API key stored strictly in backend environment variables. Never exposed to frontend, GitHub, or public code.
+  - `BREVO_SENDER_EMAIL`: Registered/verified sender email address.
+  - `BREVO_SENDER_NAME`: Institutional sender name (default: `RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR`).
+* **Supported Transactional Use Cases:**
+  1. *Forgot Password:* Single-use cryptographic reset link expiring in 15 minutes. Plaintext passwords never sent.
+  2. *Student Admission / Parent Credentials:* Automatic confirmation upon student enrollment with Admission Number / login ID and password instructions.
+  3. *Staff Account Creation:* Automated welcome email dispatching Employee ID and temporary password with mandatory change-on-first-login notice.
+  4. *Admin Password Reset:* Issued temporary password sent via Brevo only when explicitly requested; bcrypt hash updated in MongoDB immediately.
+* **Branding & Templates:**
+  - All emails rendered with institutional branding: **RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR**, address (`BRC Near Shahpur Road, Sheohar, Bihar - 843329`), secure action buttons, and official confidentiality footer.
+* **Logging Sanitization:** All error messages and logs strip Brevo API keys, passwords, tokens, and authorization hashes before writing to stdout.
 * **Dynamic Production Link Resolution:**
   - Password reset links are dynamically anchored to the canonical production frontend domain:
-    `https://residentialpdspublicschool.onrender.com/reset-password?token={cleanToken}`
-  - Never falls back to `localhost`, internal ports, backend API domains, or temporary development URLs.
+    `/reset-password?token={cleanToken}`
+  - Never falls back to `localhost`, internal ports, or backend API domains in production.
 
 #### 6.2 My Profile & Account Portal Dynamic Architecture
 * **Endpoint Contract:**
@@ -433,11 +443,10 @@ Defined in `/.env.example` and configured in production:
 | `R2_SECRET_KEY`| Backend | Cloudflare R2 S3 Secret Key | **CRITICAL SECRET** |
 | `R2_BUCKET` | Backend | S3 Bucket name (`school-documents`) | Backend Config |
 | `R2_REGION` | Backend | Cloudflare S3 region (`auto`) | Backend Config |
-| `GMAIL_USER` / `SMTP_USER` | Backend | Google account email address for SMTP | Backend Secret |
-| `GMAIL_APP_PASSWORD` / `SMTP_PASS`| Backend| Google 16-character App Password | **CRITICAL SECRET** |
-| `SMTP_HOST` | Backend | SMTP Host (default `smtp.gmail.com`) | Backend Config |
-| `SMTP_PORT` | Backend | SMTP Port (strictly `587`) | Backend Config |
-| `EMAIL_FROM` | Backend | Display sender header (e.g., `RESIDENTIAL PDS PUBLIC SCHOOL <no-reply@...>`) | Backend Config |
+| `BREVO_API_KEY` | Backend | Brevo Transactional Email REST API Key | **CRITICAL SECRET** (Never expose to client) |
+| `BREVO_SENDER_EMAIL` | Backend | Verified sender email for Brevo | Backend Config |
+| `BREVO_SENDER_NAME` | Backend | Institutional sender name (`RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR`) | Backend Config |
+| `EMAIL_FROM` | Backend | Fallback display sender header | Backend Config |
 | `SMS_PROVIDER` | Backend | Active SMS provider gateway (`fast2sms` or `mock`) | Backend Config |
 | `FAST2SMS_API_KEY` | Backend | Fast2SMS / Gateway API Key | Backend Secret |
 | `SMS_SENDER_ID` | Backend | DLT registered sender ID (default `PDSSHR`) | Backend Config |
@@ -538,7 +547,7 @@ The production environment on Render is configured via `/render.yaml`:
 │   │   ├── Transport.ts
 │   │   └── User.ts
 │   ├── services/
-│   │   └── emailService.ts                    # Gmail SMTP (port 587 STARTTLS) service
+│   │   └── emailService.ts                    # Brevo Transactional Email REST API service
 │   └── storage/
 │       ├── persistentStorage.ts               # Centralized Mongoose storage manager
 │       ├── R2StorageService.ts                # Cloudflare R2 S3 SDK client & streaming

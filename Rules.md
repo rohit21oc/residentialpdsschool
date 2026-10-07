@@ -33,8 +33,8 @@
    - All tables, rosters, fee entries, and profile cards must bind dynamically to data retrieved from `src/services/api.ts` and the backend endpoints.
 
 7. **Do NOT Expose Secrets to the Client:**
-   - `MONGODB_URI`, `JWT_SECRET`, `R2_SECRET_KEY`, `R2_ACCESS_KEY`, `GMAIL_APP_PASSWORD`, `SMTP_PASS`, and `GEMINI_API_KEY` must remain strictly on the backend inside environment variables.
-   - Never inject database connection strings or SMTP credentials into client-side code, `.env` files committed to Git, or `src/` files.
+   - `MONGODB_URI`, `JWT_SECRET`, `R2_SECRET_KEY`, `R2_ACCESS_KEY`, `BREVO_API_KEY`, and `GEMINI_API_KEY` must remain strictly on the backend inside environment variables.
+   - Never inject database connection strings, Brevo API keys, or email credentials into client-side code, `.env` files committed to Git, or `src/` files.
 
 8. **Strict Authentication & Login Invariants:**
    - Exactly THREE login experiences: (1) Staff / Admin common login, (2) Student login, (3) Parent login.
@@ -146,19 +146,30 @@
 
 ---
 
-### 6. Email Subsystem & Password Reset Rules
+### 6. Email Subsystem & Brevo Transactional Email Rules
 
-1. **Port 587 STARTTLS Only (Never Port 465):**
-   - Gmail SMTP connections on Render must exclusively use **Port 587 with STARTTLS** (`secure: false`, `requireTLS: true`).
-   - Never revert to port 465, as outbound SSL connections on port 465 are filtered or blocked on Render's network, causing request timeouts.
+1. **Brevo REST API Only:**
+   - All system emails (Forgot Password, Student Admission / Parent Credentials, Staff Account Welcome, Admin Temporary Password) must be sent via Brevo's official Transactional Email API (REST v3: `POST https://api.brevo.com/v3/smtp/email`).
+   - `BREVO_API_KEY` must only be stored in backend environment variables. Never expose it in client code, responses, or Git.
 
-2. **Dynamic Production Links:**
-   - Reset links generated in emails must resolve strictly to the production frontend domain:
-     `https://residentialpdspublicschool.onrender.com/reset-password?token=...`
-   - Never output `localhost`, `127.0.0.1`, internal container hosts, or backend API domains (`residentialpdsschool.onrender.com`) in email links.
+2. **Single-Use Expiring Tokens (Forgot Password):**
+   - Reset tokens must remain single-use and expire strictly after 15 minutes.
+   - Never send existing or plaintext passwords by email.
+   - Do not reveal whether an email or account exists during the password reset request flow.
 
-3. **Sanitized Error Logging:**
-   - If an email dispatch fails, sanitize stdout logs. Never print raw authorization strings or passwords.
+3. **Student Admission & Staff Credentials:**
+   - Student admission confirmation is sent to valid parent email with Admission Number / login ID and password instructions.
+   - New staff account emails deliver Employee ID and temporary password with clear instructions to change password upon first login.
+   - Never expose or log passwords in server output, databases, or client logs.
+
+4. **Dynamic Canonical Links:**
+   - Links generated in transactional emails must resolve strictly to the canonical frontend domain (`/reset-password?token=...`).
+   - Never output internal container hosts or backend API domains in user-facing email links.
+
+5. **Sanitized Error Logging & Safe User Messaging:**
+   - If Brevo rejects a message or fails, log only safe technical details on the backend. Never log API keys, tokens, or passwords.
+   - Return clean, user-friendly error messages (e.g., "Unable to send the email. Please try again later."). Never expose raw upstream Brevo error payloads to users.
+   - Do not falsely report an email as sent if Brevo rejected or failed the dispatch.
 
 ---
 

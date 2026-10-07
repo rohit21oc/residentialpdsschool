@@ -10,7 +10,7 @@
 | Module / Subsystem | Current Implementation Status | Production Readyness | Primary Backing Model | Key Notes & Next Steps |
 | :--- | :--- | :--- | :--- | :--- |
 | **Authentication & RBAC** | ✅ Implemented & Working | High | `UserModel` | Multi-role login, JWT, bcrypt, account lockout, parent student switcher. |
-| **Password Reset (SMTP)** | ✅ Implemented & Working | High | `UserModel`, Gmail SMTP | Port 587 STARTTLS, canonical frontend reset link generation. |
+| **Password Reset (Brevo)** | ✅ Implemented & Working | High | `UserModel`, Brevo API | REST v3 transactional dispatch, canonical frontend reset link generation. |
 | **School Settings** | ✅ Implemented & Working | High | `SchoolSettingsModel` | Campus profile, CBSE affiliation code 10030206405, logo in R2. |
 | **Academic Sessions** | ✅ Implemented & Working | High | `SchoolSettingsModel` | Session activation, context switching across portal views. |
 | **Student Admission** | ✅ Implemented & Working | High | `StudentModel`, `UserModel` | Multi-step wizard, photo upload, preview, auto-parent credentials. |
@@ -68,7 +68,8 @@
   3. **Student Login:** Case-insensitive Admission / Registration Number + Date of Birth verification.
   4. **Parent Login:** Registered 10-digit mobile number + Child's Date of Birth, with instant multi-child session linking.
   5. **Password Management Lifecycle:**
-     - Forgot Password flow with single-use SHA-256 hashed expiring token via Gmail SMTP port 587 STARTTLS. No tokens or URLs leaked to client.
+     - Forgot Password flow with single-use SHA-256 hashed expiring token via Brevo Transactional Email API. No tokens or URLs leaked to client.
+     - Admission confirmation and staff onboarding credentials dispatched via Brevo with secure instructions.
      - Authenticated user password change with current password verification and concurrent session invalidation.
      - Admin direct password reset with strict RBAC (Super Admin only can reset Principal/Admins; unauthorized resets rejected with HTTP 403).
      - Bcrypt 10 salt rounds hashing; zero plaintext password exposure.

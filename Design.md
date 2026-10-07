@@ -307,3 +307,33 @@ To maintain visual purity across the codebase, adhere to these normalization rul
      2. Center: `Checked by Registrar` (Helvetica bold 8pt)
      3. Right: Principal Signature image (28mm x 8.5mm) above dashed line + Principal Name (8.5pt bold) + `Principal / Head of Institution` (7pt slate-500).
 
+---
+
+### 11. Institutional Transactional Email Design System (Brevo API)
+
+All transactional emails dispatched via Brevo adhere to the school's official visual brand identity:
+
+1. **Brand Architecture & Color Palette:**
+   - **Primary Banner:** Deep Institutional Navy Blue (`#1e3a8a` to `#0f172a` gradient).
+   - **Accent Border:** School Gold (`#f59e0b` 4px accent divider).
+   - **Background Frame:** `#f1f5f9` with centered 620px max-width card (`#ffffff`), subtle border (`#e2e8f0`), and soft shadow.
+   - **Primary CTA Buttons:** Solid `#1e3a8a` with 8px radius, bold white text (`#ffffff`), 14px/36px padding, and 0.5px letter spacing.
+
+2. **Institutional Header Block:**
+   - **Title:** `RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR` (20px uppercase, font-weight 800).
+   - **Address Subtitle:** `BRC Near Shahpur Road, Sheohar, Bihar - 843329` (13px `#cbd5e1`).
+   - **Portal Badge:** `School Management ERP Portal` (12px `#93c5fd` uppercase tracking).
+
+3. **Core Email Templates:**
+   - **Password Reset:** Centered reset CTA button, direct link fallback in monospace font, warning box with 15-minute expiration and single-use security badge.
+   - **Admission Confirmation:** Student name, admission number, class & section details, portal URL, and initial login guidance.
+   - **Staff Welcome Credentials:** Employee ID, portal user ID, assigned role badge, temporary password container (`#fef08a`), and mandatory change password on first login instruction.
+   - **Admin Password Reset:** Issued temporary password box with 24px monospace font, dashed golden border (`#ca8a04`), and direct portal sign-in button.
+
+4. **Security Notice Boxes:**
+   - Warning callouts use `#fefce8` background with `#eab308` left accent border and `#854d0e` text for critical expiration or change password requirements.
+   - Success alerts use `#ecfdf5` background with `#10b981` border and `#065f46` text.
+
+5. **Institutional Footer:**
+   - Official contact details, school address, automated notification disclaimer ("Do not reply to this email"), and copyright notice.
+
