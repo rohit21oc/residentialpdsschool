@@ -1237,6 +1237,30 @@ The Communication Center provides institutional circular management, audience ta
     - Transfer Certificate PDF (`/tmp/tc_cert_test.pdf`): 2.63 MB, 1 page, embedded images verified.
   - Build & Compilation: `compile_applet` passed with zero errors.
 
+---
+
+### Session Record: Public Login Page User-Facing Cleanup
+* **Objective:** Clean up the public Login page by removing technical and security implementation details, replacing technical error messages with simple user-facing copy, and maintaining all internal authentication functionality intact.
+* **Changes Made:**
+  1. **Removed Technical Footer Elements from `src/components/auth/LoginView.tsx`:**
+     - Removed "Role-Based Authentication • Strict Data Isolation • BCrypt Protection" badge.
+     - Removed "Server Connection" button and `BackendStatusModal` import/usage from the public login interface (retained in administrative `SettingsView.tsx`).
+     - Added clean institutional copyright footer: `© {year} {schoolFullName}. All rights reserved.`
+  2. **Sanitized Error Messages:**
+     - Replaced technical connection/network/server errors with: `"Unable to sign in right now. Please try again."`
+     - Replaced technical reset email errors with: `"Unable to send the email right now. Please try again."`
+  3. **Simplified Reset Page Security Badge in `src/components/auth/ResetPasswordPage.tsx`:**
+     - Replaced "Single-use cryptographic reset token" with user-friendly "Secure link • 15-minute validity".
+  4. **Preserved All Internal Authentication Mechanics:**
+     - Staff/Admin unified login (all 10 roles: `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`).
+     - Student login with Admission/Registration Number + DOB.
+     - Parent login with Mobile Number + Child's DOB/Password.
+     - Backend role authorization, bcrypt hashing, and JWT session handling remain unchanged.
+* **Verification:**
+  - `lint_applet` passed with zero errors.
+  - `compile_applet` passed with zero errors.
+  - Live login verification for Staff, Student, and Parent returned `{"success": true}` with valid JWT tokens.
+
 
 
 

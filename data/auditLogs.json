@@ -1,13 +1,13 @@
 [
   {
-    "id": "log-1791310583062-w5eoy",
-    "timestamp": "2026-10-06 18:16:23",
-    "userName": "Administrator",
-    "role": "SCHOOL_ADMIN",
-    "action": "STUDENT_UPDATE",
-    "entity": "Student",
-    "entityId": "st-1790075658822",
+    "id": "log-1791362326819-t7n3fn",
+    "timestamp": "2026-10-07 08:38:46",
+    "userName": "Shri Ramakant Saxena",
+    "role": "SUPER_ADMIN",
+    "action": "USER_LOGIN",
+    "entity": "Admin",
+    "entityId": "admin-1",
     "ipAddress": "127.0.0.1",
-    "details": "Updated student record for Rohan Sharma"
+    "details": "Staff/Admin logged in via admin (SUPER_ADMIN)"
   }
 ]

@@ -317,10 +317,9 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
           )}
         </div>
 
-        {/* Security badge */}
-        <div className="text-center mt-4 text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
-          <span>Single-use cryptographic reset token &bull; 15-minute validity</span>
+        {/* Clean user notice */}
+        <div className="text-center mt-4 text-[11px] text-slate-500">
+          <span>Secure link &bull; 15-minute validity</span>
         </div>
       </div>
     </div>

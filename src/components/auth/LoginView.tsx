@@ -16,13 +16,11 @@ import {
   ShieldCheck,
   User as UserIcon,
   Users,
-  Server,
   X,
 } from 'lucide-react';
 import { SchoolSettings, User } from '../../types';
 import { authService } from '../../services/authService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
-import { BackendStatusModal } from '../common/BackendStatusModal';
 import { api } from '../../services/api';
 
 interface LoginViewProps {
@@ -82,7 +80,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [showBackendModal, setShowBackendModal] = useState(false);
 
   // Forgot password workflow state (Email reset link - single use secure token)
   const [isForgotMode, setIsForgotMode] = useState(initialForgotMode);
@@ -258,10 +255,33 @@ export const LoginView: React.FC<LoginViewProps> = ({
       if (result.success && result.user) {
         onLoginSuccess(result.user);
       } else {
-        setErrorMessage(result.error || 'Authentication failed. Please verify your credentials.');
+        const rawErr = (result.error || '').toLowerCase();
+        const isTechnicalOrNetwork =
+          !rawErr ||
+          rawErr.includes('connect') ||
+          rawErr.includes('network') ||
+          rawErr.includes('server') ||
+          rawErr.includes('service') ||
+          rawErr.includes('database') ||
+          rawErr.includes('mongo') ||
+          rawErr.includes('internal') ||
+          rawErr.includes('jwt') ||
+          rawErr.includes('token') ||
+          rawErr.includes('bcrypt') ||
+          rawErr.includes('500') ||
+          rawErr.includes('503') ||
+          rawErr.includes('timeout') ||
+          rawErr.includes('response') ||
+          rawErr.includes('fetch');
+
+        if (isTechnicalOrNetwork) {
+          setErrorMessage('Unable to sign in right now. Please try again.');
+        } else {
+          setErrorMessage(result.error || 'Unable to sign in right now. Please try again.');
+        }
       }
     } catch {
-      setErrorMessage('Could not connect to authentication service. Please check your network and try again.');
+      setErrorMessage('Unable to sign in right now. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -294,12 +314,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
           'success'
         );
       } else {
-        const errorMsg = res.error || 'Unable to send the email. Please try again later.';
+        const rawErr = (res.error || '').toLowerCase();
+        const errorMsg =
+          rawErr.includes('server') ||
+          rawErr.includes('smtp') ||
+          rawErr.includes('connect') ||
+          rawErr.includes('database')
+            ? 'Unable to send the email right now. Please try again.'
+            : res.error || 'Unable to send the email right now. Please try again.';
         setForgotError(errorMsg);
         showToast(errorMsg, 'error');
       }
-    } catch (err: any) {
-      const errorMsg = 'Unable to send the email. Please try again later.';
+    } catch {
+      const errorMsg = 'Unable to send the email right now. Please try again.';
       setForgotError(errorMsg);
       showToast(errorMsg, 'error');
     } finally {
@@ -807,28 +834,10 @@ export const LoginView: React.FC<LoginViewProps> = ({
           )}
         </div>
 
-        {/* Security & Access Notice */}
-        <div className="text-center mt-6 text-xs text-slate-400 flex flex-col sm:flex-row items-center justify-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Role-Based Authentication • Strict Data Isolation • BCrypt Protection</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowBackendModal(true)}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px] transition-colors"
-            title="Configure Backend API Server URL for Static Deployments"
-          >
-            <Server className="w-3 h-3 text-blue-400" />
-            <span>Server Connection</span>
-          </button>
+        {/* Clean Institutional Footer */}
+        <div className="text-center mt-6 text-xs text-slate-500">
+          <span>© {new Date().getFullYear()} {schoolFullName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}. All rights reserved.</span>
         </div>
-
-        {/* Backend Configuration Modal */}
-        <BackendStatusModal
-          isOpen={showBackendModal}
-          onClose={() => setShowBackendModal(false)}
-        />
       </div>
     </div>
   );
