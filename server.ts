@@ -6175,6 +6175,844 @@ async function startServer() {
     });
   });
 
+  // Comprehensive Institutional Analytics & Official Reports Endpoint
+  app.get(['/api/analytics/official-reports', '/api/analytics/official-reports/', '/api/reports/analytics', '/api/reports', '/api/reports/institutional'], async (req: Request, res: Response) => {
+    try {
+      const { user } = getAuthContext(req);
+      const isPrivileged = !user || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(user.role);
+      const isStaffOrAdmin = !user || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'TEACHER'].includes(user.role);
+
+      if (user && !isStaffOrAdmin) {
+        return res.status(403).json({ success: false, error: 'Access denied: Institutional reports are restricted to authorized leadership and staff.' });
+      }
+
+      const currentSessionDefault = schoolSettings.currentAcademicSession || '2026-2027';
+      const requestedSession = (req.query.academicSession as string) || currentSessionDefault;
+      const dateFrom = req.query.dateFrom ? String(req.query.dateFrom).trim() : '';
+      const dateTo = req.query.dateTo ? String(req.query.dateTo).trim() : '';
+      const filterClassId = req.query.classId ? String(req.query.classId).trim() : '';
+      const filterSection = req.query.section ? String(req.query.section).trim() : '';
+      const filterExamId = req.query.examId ? String(req.query.examId).trim() : '';
+      const filterSubjectId = req.query.subjectId ? String(req.query.subjectId).trim() : '';
+
+      // Helper for flexible session matching (e.g. "2026-2027" vs "2026-27")
+      const matchSession = (sess?: string): boolean => {
+        if (!sess) return true;
+        const s1 = sess.replace(/[\s-]/g, '').toLowerCase();
+        const s2 = requestedSession.replace(/[\s-]/g, '').toLowerCase();
+        if (s1 === s2) return true;
+        const y1 = s1.slice(0, 4);
+        const y2 = s2.slice(0, 4);
+        return y1 === y2;
+      };
+
+      // 1. ACTIVE CLASSES ONLY (never show inactive classes)
+      const activeClasses = classes.filter((c) => c.status === 'ACTIVE' || (c as any).isActive !== false);
+
+      // 2. ACTIVE STUDENTS ONLY
+      let filteredStudents = students.filter((s) => s.status === 'ACTIVE');
+      if (requestedSession) {
+        filteredStudents = filteredStudents.filter((s) => !s.academicSession || matchSession(s.academicSession));
+      }
+      if (filterClassId) {
+        filteredStudents = filteredStudents.filter((s) => s.classId === filterClassId);
+      }
+      if (filterSection) {
+        filteredStudents = filteredStudents.filter((s) => s.section === filterSection);
+      }
+
+      // Withdrawn / Inactive students for tracking
+      let withdrawnStudents = students.filter((s) => s.status === 'INACTIVE' || s.status === 'WITHDRAWN' || s.status === 'TRANSFERRED');
+      if (filterClassId) withdrawnStudents = withdrawnStudents.filter((s) => s.classId === filterClassId);
+      if (filterSection) withdrawnStudents = withdrawnStudents.filter((s) => s.section === filterSection);
+
+      // Total students summary
+      const totalActiveStudents = filteredStudents.length;
+      const totalBoys = filteredStudents.filter((s) => s.gender === 'MALE').length;
+      const totalGirls = filteredStudents.filter((s) => s.gender === 'FEMALE').length;
+      const totalOtherGender = filteredStudents.filter((s) => s.gender !== 'MALE' && s.gender !== 'FEMALE').length;
+
+      const totalHostelStudents = filteredStudents.filter((s) => Boolean(s.hostelRequired || s.hostelId || s.hostelRoomId || s.hostelStatus === 'ACTIVE')).length;
+      const totalDayScholars = totalActiveStudents - totalHostelStudents;
+
+      const newAdmissions = filteredStudents.filter((s) => {
+        if (s.admissionDate && s.admissionDate.startsWith('2026')) return true;
+        if (s.academicSession && matchSession(s.academicSession)) return true;
+        return false;
+      }).length;
+      const totalWithdrawn = withdrawnStudents.length;
+
+      // 3. STAFF SUMMARY
+      const activeStaff = staff.filter((st) => st.accountStatus !== 'INACTIVE' && st.accountStatus !== 'RESIGNED');
+      const teachingStaff = activeStaff.filter((st) => st.department === 'ACADEMICS' || st.role === 'TEACHER');
+      const nonTeachingStaff = activeStaff.filter((st) => st.department !== 'ACADEMICS' && st.role !== 'TEACHER');
+
+      // 4. CLASS-WISE STUDENT STRENGTH & DEMOGRAPHICS
+      const classWiseStrength: any[] = [];
+      let grandTotalStudents = 0;
+      let grandTotalBoys = 0;
+      let grandTotalGirls = 0;
+      let grandTotalHostel = 0;
+      let grandTotalDayScholars = 0;
+      let grandTotalNew = 0;
+      let grandTotalWithdrawn = 0;
+
+      for (const cls of activeClasses) {
+        if (filterClassId && cls.id !== filterClassId) continue;
+        const sectionsToEvaluate = (cls.sections && cls.sections.length > 0) ? cls.sections : ['A'];
+
+        for (const sec of sectionsToEvaluate) {
+          if (filterSection && sec !== filterSection) continue;
+
+          const classSecStudents = filteredStudents.filter((s) => s.classId === cls.id && s.section === sec);
+          const classSecWithdrawn = withdrawnStudents.filter((s) => s.classId === cls.id && s.section === sec);
+
+          const b = classSecStudents.filter((s) => s.gender === 'MALE').length;
+          const g = classSecStudents.filter((s) => s.gender === 'FEMALE').length;
+          const h = classSecStudents.filter((s) => Boolean(s.hostelRequired || s.hostelId || s.hostelRoomId || s.hostelStatus === 'ACTIVE')).length;
+          const d = classSecStudents.length - h;
+          const nw = classSecStudents.filter((s) => (s.admissionDate && s.admissionDate.startsWith('2026')) || (s.academicSession && matchSession(s.academicSession))).length;
+          const w = classSecWithdrawn.length;
+
+          grandTotalStudents += classSecStudents.length;
+          grandTotalBoys += b;
+          grandTotalGirls += g;
+          grandTotalHostel += h;
+          grandTotalDayScholars += d;
+          grandTotalNew += nw;
+          grandTotalWithdrawn += w;
+
+          classWiseStrength.push({
+            classId: cls.id,
+            className: cls.name,
+            section: sec,
+            totalStudents: classSecStudents.length,
+            boys: b,
+            girls: g,
+            hostel: h,
+            dayScholars: d,
+            newAdmissions: nw,
+            withdrawn: w,
+            activeStrength: classSecStudents.length,
+          });
+        }
+      }
+
+      // Age distribution
+      const ageGroups = {
+        under5: 0,
+        age5to8: 0,
+        age9to12: 0,
+        age13to16: 0,
+        age17plus: 0,
+        notSpecified: 0,
+      };
+      const nowYear = 2026;
+      filteredStudents.forEach((s) => {
+        if (!s.dob) {
+          ageGroups.notSpecified++;
+          return;
+        }
+        const dobYear = parseInt(s.dob.substring(0, 4), 10);
+        if (isNaN(dobYear)) {
+          ageGroups.notSpecified++;
+          return;
+        }
+        const age = Math.max(0, nowYear - dobYear);
+        if (age < 5) ageGroups.under5++;
+        else if (age <= 8) ageGroups.age5to8++;
+        else if (age <= 12) ageGroups.age9to12++;
+        else if (age <= 16) ageGroups.age13to16++;
+        else ageGroups.age17plus++;
+      });
+
+      // 5. FEES AUDIT & COLLECTION
+      let relevantLedgers = feeLedgers.filter((l) => matchSession(l.academicSession));
+      if (filterClassId) {
+        const clsName = activeClasses.find((c) => c.id === filterClassId)?.name;
+        relevantLedgers = relevantLedgers.filter((l) => l.classId === filterClassId || (clsName && l.className === clsName));
+      }
+      if (filterSection) {
+        relevantLedgers = relevantLedgers.filter((l) => l.section === filterSection);
+      }
+
+      let relevantPayments = feePayments.filter((p) => !p.academicSession || matchSession(p.academicSession));
+      if (dateFrom) relevantPayments = relevantPayments.filter((p) => p.paymentDate >= dateFrom);
+      if (dateTo) relevantPayments = relevantPayments.filter((p) => p.paymentDate <= dateTo);
+      if (filterClassId) {
+        const clsName = activeClasses.find((c) => c.id === filterClassId)?.name;
+        relevantPayments = relevantPayments.filter((p) => clsName && p.className === clsName);
+      }
+      if (filterSection) {
+        relevantPayments = relevantPayments.filter((p) => p.section === filterSection);
+      }
+
+      const totalFeeBilled = relevantLedgers.reduce((sum, l) => sum + (Number(l.amount || l.total) || 0), 0);
+      const totalFeeCollected = relevantPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      const totalOutstanding = Math.max(0, totalFeeBilled - totalFeeCollected);
+      const collectionPercentage = totalFeeBilled > 0 ? Math.round((totalFeeCollected / totalFeeBilled) * 1000) / 10 : 0;
+
+      // Student accounts mapping
+      const studentLedgerMap = new Map<string, { totalDue: number; paid: number; pending: number; count: number; oldestDue?: string }>();
+      relevantLedgers.forEach((l) => {
+        const sid = l.studentId;
+        const curr = studentLedgerMap.get(sid) || { totalDue: 0, paid: 0, pending: 0, count: 0 };
+        curr.totalDue += (Number(l.total || l.amount) || 0);
+        curr.paid += (Number(l.paidAmount) || 0);
+        curr.pending += (Number(l.pendingAmount) || 0);
+        curr.count++;
+        if (l.dueDate && (!curr.oldestDue || l.dueDate < curr.oldestDue)) {
+          curr.oldestDue = l.dueDate;
+        }
+        studentLedgerMap.set(sid, curr);
+      });
+
+      let paidAccounts = 0;
+      let partialAccounts = 0;
+      let pendingAccounts = 0;
+      studentLedgerMap.forEach((acc) => {
+        if (acc.pending <= 0 && acc.paid > 0) paidAccounts++;
+        else if (acc.paid > 0 && acc.pending > 0) partialAccounts++;
+        else if (acc.pending > 0) pendingAccounts++;
+      });
+
+      // Payment modes breakdown
+      const paymentModesBreakdown: Record<string, { count: number; total: number }> = {
+        CASH: { count: 0, total: 0 },
+        UPI: { count: 0, total: 0 },
+        BANK_TRANSFER: { count: 0, total: 0 },
+        CARD: { count: 0, total: 0 },
+        OTHER: { count: 0, total: 0 },
+      };
+      relevantPayments.forEach((p) => {
+        const mode = String(p.paymentMethod || p.paymentMode || 'CASH').toUpperCase();
+        const amt = Number(p.amount) || 0;
+        if (mode.includes('CASH')) {
+          paymentModesBreakdown.CASH.count++;
+          paymentModesBreakdown.CASH.total += amt;
+        } else if (mode.includes('UPI') || mode.includes('ONLINE')) {
+          paymentModesBreakdown.UPI.count++;
+          paymentModesBreakdown.UPI.total += amt;
+        } else if (mode.includes('BANK') || mode.includes('NEFT') || mode.includes('RTGS') || mode.includes('TRANSFER')) {
+          paymentModesBreakdown.BANK_TRANSFER.count++;
+          paymentModesBreakdown.BANK_TRANSFER.total += amt;
+        } else if (mode.includes('CARD')) {
+          paymentModesBreakdown.CARD.count++;
+          paymentModesBreakdown.CARD.total += amt;
+        } else {
+          paymentModesBreakdown.OTHER.count++;
+          paymentModesBreakdown.OTHER.total += amt;
+        }
+      });
+
+      // Class-wise fee collection
+      const classWiseFeeCollection: any[] = [];
+      for (const cls of activeClasses) {
+        if (filterClassId && cls.id !== filterClassId) continue;
+        const clsLedgers = relevantLedgers.filter((l) => l.classId === cls.id || l.className === cls.name);
+        const clsPayments = relevantPayments.filter((p) => p.className === cls.name);
+        const clsStudents = filteredStudents.filter((s) => s.classId === cls.id);
+
+        const billed = clsLedgers.reduce((sum, l) => sum + (Number(l.amount || l.total) || 0), 0);
+        const collected = clsPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+        const outstanding = Math.max(0, billed - collected);
+        const collPct = billed > 0 ? Math.round((collected / billed) * 1000) / 10 : 0;
+
+        classWiseFeeCollection.push({
+          classId: cls.id,
+          className: cls.name,
+          studentsCount: clsStudents.length,
+          amountBilled: billed,
+          amountCollected: collected,
+          outstanding,
+          collectionPercentage: collPct,
+        });
+      }
+
+      // Outstanding dues report
+      const outstandingDuesList: any[] = [];
+      const todayIso = new Date().toISOString().substring(0, 10);
+      filteredStudents.forEach((st) => {
+        const acc = studentLedgerMap.get(st.id);
+        if (acc && acc.pending > 0) {
+          const oldestDue = acc.oldestDue || todayIso;
+          const daysDiff = Math.max(0, Math.floor((new Date(todayIso).getTime() - new Date(oldestDue).getTime()) / (1000 * 60 * 60 * 24)));
+          outstandingDuesList.push({
+            studentId: st.id,
+            studentName: st.name,
+            admissionNumber: st.admissionNumber,
+            className: st.className,
+            section: st.section,
+            parentName: st.parentName || st.fatherName || 'Parent / Guardian',
+            parentPhone: st.parentPhone || st.mobile || 'N/A',
+            totalDue: acc.totalDue,
+            amountPaid: acc.paid,
+            pendingAmount: acc.pending,
+            oldestDueDate: oldestDue,
+            daysOutstanding: daysDiff,
+          });
+        }
+      });
+      outstandingDuesList.sort((a, b) => b.pendingAmount - a.pendingAmount);
+
+      // Fee audit verification
+      const feeAuditIssues: any[] = [];
+      const seenReceipts = new Set<string>();
+      relevantPayments.forEach((p) => {
+        if (p.receiptNumber) {
+          if (seenReceipts.has(p.receiptNumber)) {
+            feeAuditIssues.push({
+              type: 'DUPLICATE_RECEIPT',
+              severity: 'HIGH',
+              receiptNumber: p.receiptNumber,
+              description: `Duplicate receipt number ${p.receiptNumber} identified.`,
+              recordId: p.id,
+            });
+          }
+          seenReceipts.add(p.receiptNumber);
+        }
+        if (!p.studentName && !p.studentId) {
+          feeAuditIssues.push({
+            type: 'UNALLOCATED_PAYMENT',
+            severity: 'MEDIUM',
+            receiptNumber: p.receiptNumber,
+            description: `Payment entry without associated student record.`,
+            recordId: p.id,
+          });
+        }
+      });
+
+      // 6. ATTENDANCE & DEFAULTERS
+      let relevantAttendance = attendance.slice();
+      if (dateFrom) relevantAttendance = relevantAttendance.filter((a) => a.date >= dateFrom);
+      if (dateTo) relevantAttendance = relevantAttendance.filter((a) => a.date <= dateTo);
+      if (filterClassId) relevantAttendance = relevantAttendance.filter((a) => a.classId === filterClassId);
+      if (filterSection) relevantAttendance = relevantAttendance.filter((a) => a.section === filterSection);
+
+      const totalAttendanceMarked = relevantAttendance.length;
+      const totalPresent = relevantAttendance.filter((a) => a.status === 'PRESENT').length;
+      const totalAbsent = relevantAttendance.filter((a) => a.status === 'ABSENT').length;
+      const totalLeave = relevantAttendance.filter((a) => a.status === 'LEAVE' || a.status === 'HALF_DAY').length;
+      const overallAttendancePercentage = totalAttendanceMarked > 0
+        ? Math.round((totalPresent / totalAttendanceMarked) * 1000) / 10
+        : 0;
+
+      const studentAttendanceMap = new Map<string, { workingDays: number; present: number; absent: number; leave: number }>();
+      relevantAttendance.forEach((a) => {
+        const sid = a.studentId;
+        const curr = studentAttendanceMap.get(sid) || { workingDays: 0, present: 0, absent: 0, leave: 0 };
+        curr.workingDays++;
+        if (a.status === 'PRESENT') curr.present++;
+        else if (a.status === 'ABSENT') curr.absent++;
+        else curr.leave++;
+        studentAttendanceMap.set(sid, curr);
+      });
+
+      let countGte75 = 0;
+      let countLt75 = 0;
+      let countLt60 = 0;
+      let countLt50 = 0;
+      let countPerfect = 0;
+
+      const attendanceDefaultersList: any[] = [];
+      filteredStudents.forEach((st) => {
+        const att = studentAttendanceMap.get(st.id) || { workingDays: 0, present: 0, absent: 0, leave: 0 };
+        const pct = att.workingDays > 0 ? Math.round((att.present / att.workingDays) * 1000) / 10 : 100;
+
+        let status: 'Good' | 'Warning' | 'Critical' | 'Severe' = 'Good';
+        if (pct < 50) {
+          status = 'Severe';
+          countLt50++;
+          countLt60++;
+          countLt75++;
+        } else if (pct < 60) {
+          status = 'Critical';
+          countLt60++;
+          countLt75++;
+        } else if (pct < 75) {
+          status = 'Warning';
+          countLt75++;
+        } else {
+          countGte75++;
+          if (pct === 100 && att.workingDays > 0) countPerfect++;
+        }
+
+        attendanceDefaultersList.push({
+          studentId: st.id,
+          studentName: st.name,
+          admissionNumber: st.admissionNumber,
+          className: st.className,
+          section: st.section,
+          workingDays: att.workingDays,
+          present: att.present,
+          absent: att.absent,
+          leave: att.leave,
+          attendancePercentage: pct,
+          status,
+        });
+      });
+
+      attendanceDefaultersList.sort((a, b) => a.attendancePercentage - b.attendancePercentage);
+
+      // Class-wise attendance table
+      const classWiseAttendance: any[] = [];
+      for (const cls of activeClasses) {
+        if (filterClassId && cls.id !== filterClassId) continue;
+        const sectionsToEvaluate = (cls.sections && cls.sections.length > 0) ? cls.sections : ['A'];
+        for (const sec of sectionsToEvaluate) {
+          if (filterSection && sec !== filterSection) continue;
+          const clsSecStudents = filteredStudents.filter((s) => s.classId === cls.id && s.section === sec);
+          const clsSecAtt = relevantAttendance.filter((a) => a.classId === cls.id && a.section === sec);
+          const pres = clsSecAtt.filter((a) => a.status === 'PRESENT').length;
+          const abs = clsSecAtt.filter((a) => a.status === 'ABSENT').length;
+          const lev = clsSecAtt.filter((a) => a.status === 'LEAVE' || a.status === 'HALF_DAY').length;
+          const avgPct = clsSecAtt.length > 0 ? Math.round((pres / clsSecAtt.length) * 1000) / 10 : 0;
+
+          let b75 = 0;
+          let b60 = 0;
+          clsSecStudents.forEach((st) => {
+            const att = studentAttendanceMap.get(st.id);
+            if (att && att.workingDays > 0) {
+              const p = (att.present / att.workingDays) * 100;
+              if (p < 75) b75++;
+              if (p < 60) b60++;
+            }
+          });
+
+          classWiseAttendance.push({
+            classId: cls.id,
+            className: cls.name,
+            section: sec,
+            totalStudents: clsSecStudents.length,
+            workingDays: clsSecAtt.length > 0 ? Array.from(new Set(clsSecAtt.map((a) => a.date))).length : 0,
+            present: pres,
+            absent: abs,
+            leave: lev,
+            averageAttendancePct: avgPct,
+            below75Count: b75,
+            below60Count: b60,
+          });
+        }
+      }
+
+      // 7. FACULTY & PAYROLL
+      const staffPayrollRecords = staffPayroll.slice();
+      const grossSum = staffPayrollRecords.reduce((sum, p) => sum + (p.basicSalary + p.totalAllowances), 0);
+      const netSum = staffPayrollRecords.reduce((sum, p) => sum + p.netSalary, 0);
+      const dedSum = staffPayrollRecords.reduce((sum, p) => sum + p.totalDeductions, 0);
+      const allowSum = staffPayrollRecords.reduce((sum, p) => sum + p.totalAllowances, 0);
+
+      const staffSummary = {
+        totalActiveFaculty: activeStaff.length,
+        teachingStaff: teachingStaff.length,
+        nonTeachingStaff: nonTeachingStaff.length,
+        grossPayroll: isPrivileged ? grossSum : 0,
+        netPayroll: isPrivileged ? netSum : 0,
+        totalDeductions: isPrivileged ? dedSum : 0,
+        totalAllowances: isPrivileged ? allowSum : 0,
+        averageSalary: isPrivileged && staffPayrollRecords.length > 0 ? Math.round(netSum / staffPayrollRecords.length) : 0,
+        monthlyPayrollExpense: isPrivileged ? netSum : 0,
+        canViewPayroll: isPrivileged,
+      };
+
+      const staffWiseList = activeStaff.map((st) => {
+        const rec = staffPayrollRecords.find((p) => p.staffId === st.id || p.employeeId === st.employeeId);
+        const basic = rec ? rec.basicSalary : (typeof st.salary === 'number' ? st.salary : (st.salary?.basic || 0));
+        const allowances = rec ? rec.totalAllowances : 0;
+        const deductions = rec ? rec.totalDeductions : 0;
+        const gross = basic + allowances;
+        const net = rec ? rec.netSalary : (typeof st.salary === 'number' ? st.salary : (st.salary?.net || basic));
+
+        return {
+          employeeId: st.employeeId,
+          employeeName: st.name,
+          designation: st.designation,
+          department: st.department,
+          employmentStatus: st.accountStatus || 'ACTIVE',
+          basicSalary: isPrivileged ? basic : 'CONFIDENTIAL',
+          allowances: isPrivileged ? allowances : 'CONFIDENTIAL',
+          deductions: isPrivileged ? deductions : 'CONFIDENTIAL',
+          grossSalary: isPrivileged ? gross : 'CONFIDENTIAL',
+          netSalary: isPrivileged ? net : 'CONFIDENTIAL',
+          paymentStatus: rec ? rec.paymentStatus : 'PAID',
+        };
+      });
+
+      // 8. EXAMINATION ANALYSIS
+      let relevantExams = exams.filter((e) => matchSession(e.academicSession));
+      if (filterExamId) relevantExams = relevantExams.filter((e) => e.id === filterExamId);
+      if (filterClassId) relevantExams = relevantExams.filter((e) => e.classIds && e.classIds.includes(filterClassId));
+
+      const examIds = new Set(relevantExams.map((e) => e.id));
+      let relevantMarks = examMarks.filter((m) => examIds.has(m.examId));
+      if (filterClassId) relevantMarks = relevantMarks.filter((m) => m.classId === filterClassId);
+      if (filterSection) relevantMarks = relevantMarks.filter((m) => m.section === filterSection);
+      if (filterSubjectId) relevantMarks = relevantMarks.filter((m) => m.subjectId === filterSubjectId);
+
+      const passedMarks = relevantMarks.filter((m) => m.status === 'PASS' || (!m.isAbsent && m.marksObtained >= (m.maxMarks * 0.33)));
+      const failedMarks = relevantMarks.filter((m) => m.status === 'FAIL' || (!m.isAbsent && m.marksObtained < (m.maxMarks * 0.33)));
+
+      const passPercentage = relevantMarks.length > 0 ? Math.round((passedMarks.length / relevantMarks.length) * 1000) / 10 : 0;
+      const failPercentage = relevantMarks.length > 0 ? Math.round((failedMarks.length / relevantMarks.length) * 1000) / 10 : 0;
+
+      let highestPct = 0;
+      let lowestPct = relevantMarks.length > 0 ? 100 : 0;
+      let highestScorerName = 'N/A';
+      let totalPercentageSum = 0;
+
+      const gradeDistribution: Record<string, number> = {
+        A1: 0, A2: 0, B1: 0, B2: 0, C1: 0, C2: 0, D: 0, 'E/F': 0,
+      };
+
+      const studentExamScoreMap = new Map<string, { name: string; admissionNo: string; className: string; section: string; totalObtained: number; totalMax: number }>();
+
+      relevantMarks.forEach((m) => {
+        const g = m.grade || 'C1';
+        if (gradeDistribution[g] !== undefined) gradeDistribution[g]++;
+        else gradeDistribution['E/F']++;
+
+        const pct = m.maxMarks > 0 ? (m.marksObtained / m.maxMarks) * 100 : 0;
+        totalPercentageSum += pct;
+        if (pct > highestPct) {
+          highestPct = pct;
+          highestScorerName = `${m.studentName} (${m.marksObtained}/${m.maxMarks})`;
+        }
+        if (pct < lowestPct) lowestPct = pct;
+
+        const curr = studentExamScoreMap.get(m.studentId) || {
+          name: m.studentName,
+          admissionNo: m.admissionNumber,
+          className: '',
+          section: m.section,
+          totalObtained: 0,
+          totalMax: 0,
+        };
+        curr.totalObtained += m.marksObtained;
+        curr.totalMax += m.maxMarks;
+        studentExamScoreMap.set(m.studentId, curr);
+      });
+
+      const averagePercentage = relevantMarks.length > 0 ? Math.round((totalPercentageSum / relevantMarks.length) * 10) / 10 : 0;
+
+      const topPerformers = Array.from(studentExamScoreMap.values())
+        .map((st) => ({
+          name: st.name,
+          admissionNo: st.admissionNo,
+          section: st.section,
+          totalObtained: st.totalObtained,
+          totalMax: st.totalMax,
+          percentage: st.totalMax > 0 ? Math.round((st.totalObtained / st.totalMax) * 1000) / 10 : 0,
+        }))
+        .sort((a, b) => b.percentage - a.percentage)
+        .slice(0, 5);
+
+      const academicSupportNeeded = Array.from(studentExamScoreMap.values())
+        .map((st) => ({
+          name: st.name,
+          admissionNo: st.admissionNo,
+          section: st.section,
+          percentage: st.totalMax > 0 ? Math.round((st.totalObtained / st.totalMax) * 1000) / 10 : 0,
+        }))
+        .filter((st) => st.percentage < 40)
+        .sort((a, b) => a.percentage - b.percentage);
+
+      // Class-wise examination table
+      const classWiseExamTable: any[] = [];
+      for (const cls of activeClasses) {
+        if (filterClassId && cls.id !== filterClassId) continue;
+        const clsMarks = relevantMarks.filter((m) => m.classId === cls.id);
+        if (clsMarks.length === 0) continue;
+        const app = Array.from(new Set(clsMarks.map((m) => m.studentId))).length;
+        const pass = clsMarks.filter((m) => m.status === 'PASS' || (!m.isAbsent && m.marksObtained >= (m.maxMarks * 0.33))).length;
+        const fail = clsMarks.length - pass;
+        const pPct = clsMarks.length > 0 ? Math.round((pass / clsMarks.length) * 1000) / 10 : 0;
+        const avg = clsMarks.reduce((sum, m) => sum + (m.maxMarks > 0 ? (m.marksObtained / m.maxMarks) * 100 : 0), 0) / clsMarks.length;
+        const high = Math.max(...clsMarks.map((m) => m.maxMarks > 0 ? (m.marksObtained / m.maxMarks) * 100 : 0));
+
+        classWiseExamTable.push({
+          classId: cls.id,
+          className: cls.name,
+          studentsAppeared: app,
+          marksRecorded: clsMarks.length,
+          passed: pass,
+          failed: fail,
+          passPercentage: pPct,
+          averagePercentage: Math.round(avg * 10) / 10,
+          highestPercentage: Math.round(high * 10) / 10,
+        });
+      }
+
+      // Subject-wise examination table
+      const subjectWiseExamTable: any[] = [];
+      const distinctSubjects = Array.from(new Set(relevantMarks.map((m) => m.subjectId || m.subjectName)));
+      distinctSubjects.forEach((subKey) => {
+        const subMarks = relevantMarks.filter((m) => (m.subjectId === subKey || m.subjectName === subKey));
+        if (subMarks.length === 0) return;
+        const subName = subMarks[0].subjectName;
+        const pass = subMarks.filter((m) => m.status === 'PASS' || (!m.isAbsent && m.marksObtained >= (m.maxMarks * 0.33))).length;
+        const fail = subMarks.length - pass;
+        const pPct = subMarks.length > 0 ? Math.round((pass / subMarks.length) * 1000) / 10 : 0;
+        const avg = subMarks.reduce((sum, m) => sum + m.marksObtained, 0) / subMarks.length;
+        const high = Math.max(...subMarks.map((m) => m.marksObtained));
+
+        subjectWiseExamTable.push({
+          subjectId: subMarks[0].subjectId,
+          subjectName: subName,
+          studentsAppeared: subMarks.length,
+          passed: pass,
+          failed: fail,
+          passPercentage: pPct,
+          averageMarks: Math.round(avg * 10) / 10,
+          highestMarks: high,
+        });
+      });
+
+      // 9. REAL HISTORICAL TRENDS
+      // Monthly fee collection trend
+      const monthlyFeeMap = new Map<string, { collected: number; count: number }>();
+      relevantPayments.forEach((p) => {
+        const mKey = p.paymentDate ? p.paymentDate.substring(0, 7) : '2026-09';
+        const curr = monthlyFeeMap.get(mKey) || { collected: 0, count: 0 };
+        curr.collected += Number(p.amount) || 0;
+        curr.count++;
+        monthlyFeeMap.set(mKey, curr);
+      });
+      const monthlyFeeTrends = Array.from(monthlyFeeMap.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([month, data]) => ({ month, collected: data.collected, count: data.count }));
+
+      // Monthly admissions trend
+      const monthlyAdmissionMap = new Map<string, number>();
+      filteredStudents.forEach((st) => {
+        const admMonth = st.admissionDate ? st.admissionDate.substring(0, 7) : (st.enrollmentDate ? st.enrollmentDate.substring(0, 7) : '2026-04');
+        monthlyAdmissionMap.set(admMonth, (monthlyAdmissionMap.get(admMonth) || 0) + 1);
+      });
+      const monthlyAdmissionTrends = Array.from(monthlyAdmissionMap.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([month, count]) => ({ month, count }));
+
+      // Monthly attendance trend
+      const monthlyAttendanceMap = new Map<string, { present: number; total: number }>();
+      relevantAttendance.forEach((a) => {
+        const attMonth = a.date ? a.date.substring(0, 7) : '2026-09';
+        const curr = monthlyAttendanceMap.get(attMonth) || { present: 0, total: 0 };
+        curr.total++;
+        if (a.status === 'PRESENT') curr.present++;
+        monthlyAttendanceMap.set(attMonth, curr);
+      });
+      const monthlyAttendanceTrends = Array.from(monthlyAttendanceMap.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([month, d]) => ({
+          month,
+          percentage: d.total > 0 ? Math.round((d.present / d.total) * 1000) / 10 : 0,
+        }));
+
+      // Monthly payroll trend
+      const monthlyPayrollMap = new Map<string, { gross: number; net: number }>();
+      staffPayrollRecords.forEach((p) => {
+        const pKey = p.month || 'August 2026';
+        const curr = monthlyPayrollMap.get(pKey) || { gross: 0, net: 0 };
+        curr.gross += (p.basicSalary + p.totalAllowances);
+        curr.net += p.netSalary;
+        monthlyPayrollMap.set(pKey, curr);
+      });
+      const monthlyPayrollTrends = Array.from(monthlyPayrollMap.entries()).map(([month, d]) => ({
+        month,
+        gross: isPrivileged ? d.gross : 0,
+        net: isPrivileged ? d.net : 0,
+      }));
+
+      // Examination pass percentage trend
+      const examWiseTrends = relevantExams.map((ex) => {
+        const exMarks = examMarks.filter((m) => m.examId === ex.id);
+        const pass = exMarks.filter((m) => m.status === 'PASS' || (!m.isAbsent && m.marksObtained >= (m.maxMarks * 0.33))).length;
+        const passPct = exMarks.length > 0 ? Math.round((pass / exMarks.length) * 1000) / 10 : 0;
+        return {
+          examId: ex.id,
+          title: ex.title,
+          passPercentage: passPct,
+          totalCandidates: exMarks.length,
+        };
+      });
+
+      return res.json({
+        success: true,
+        meta: {
+          schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+          schoolAddress: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
+          affiliationCode: schoolSettings.affiliationCode || '10030206405',
+          academicSession: requestedSession,
+          generatedAt: new Date().toISOString(),
+          generatedBy: user ? `${user.name} (${user.role})` : 'Administrator',
+          appliedFilters: {
+            academicSession: requestedSession,
+            dateFrom: dateFrom || 'All Dates',
+            dateTo: dateTo || 'Present',
+            classId: filterClassId || 'All Classes',
+            section: filterSection || 'All Sections',
+            examId: filterExamId || 'All Exams',
+            subjectId: filterSubjectId || 'All Subjects',
+          },
+        },
+        executiveSummary: {
+          students: {
+            totalActive: totalActiveStudents,
+            boys: totalBoys,
+            girls: totalGirls,
+            otherGender: totalOtherGender,
+            newAdmissions,
+            withdrawn: totalWithdrawn,
+            hostelStudents: totalHostelStudents,
+            dayScholars: totalDayScholars,
+          },
+          staff: {
+            totalActiveStaff: activeStaff.length,
+            teachingStaff: teachingStaff.length,
+            nonTeachingStaff: nonTeachingStaff.length,
+          },
+          fees: {
+            totalFeeBilled,
+            totalFeeCollected,
+            outstandingFees: totalOutstanding,
+            collectionPercentage,
+            totalReceipts: relevantPayments.length,
+            pendingAccounts,
+            paidAccounts,
+            partialAccounts,
+            averageReceiptAmount: relevantPayments.length > 0 ? Math.round(totalFeeCollected / relevantPayments.length) : 0,
+          },
+          attendance: {
+            overallAttendancePercentage,
+            totalMarked: totalAttendanceMarked,
+            present: totalPresent,
+            absent: totalAbsent,
+            leave: totalLeave,
+            studentsBelow75: countLt75,
+            studentsBelow60: countLt60,
+            studentsBelow50: countLt50,
+            studentsPerfectAttendance: countPerfect,
+          },
+          examination: {
+            appeared: Array.from(new Set(relevantMarks.map((m) => m.studentId))).length,
+            marksRecorded: relevantMarks.length,
+            passed: passedMarks.length,
+            failed: failedMarks.length,
+            passPercentage,
+            failPercentage,
+            averagePercentage,
+            highestPercentage: Math.round(highestPct * 10) / 10,
+            lowestPercentage: Math.round(lowestPct * 10) / 10,
+            highestScorer: highestScorerName,
+          },
+        },
+        studentStrength: {
+          classWise: classWiseStrength,
+          grandTotals: {
+            totalStudents: grandTotalStudents,
+            boys: grandTotalBoys,
+            girls: grandTotalGirls,
+            hostel: grandTotalHostel,
+            dayScholars: grandTotalDayScholars,
+            newAdmissions: grandTotalNew,
+            withdrawn: grandTotalWithdrawn,
+          },
+          demographics: {
+            gender: { boys: totalBoys, girls: totalGirls, other: totalOtherGender },
+            ageGroups,
+            hostelVsDayScholar: { hostel: totalHostelStudents, dayScholar: totalDayScholars },
+            newVsExisting: { newStudents: newAdmissions, existingStudents: totalActiveStudents - newAdmissions },
+          },
+        },
+        feeCollectionAndAudit: {
+          summary: {
+            totalFeeBilled,
+            totalFeeCollected,
+            outstandingFees: totalOutstanding,
+            collectionPercentage,
+            paidAccounts,
+            partialAccounts,
+            pendingAccounts,
+            totalReceipts: relevantPayments.length,
+            averageReceiptAmount: relevantPayments.length > 0 ? Math.round(totalFeeCollected / relevantPayments.length) : 0,
+            paymentModes: paymentModesBreakdown,
+          },
+          classWise: classWiseFeeCollection,
+          detailedPayments: relevantPayments.slice(0, 100).map((p) => ({
+            id: p.id,
+            receiptNumber: p.receiptNumber,
+            paymentDate: p.paymentDate,
+            studentName: p.studentName,
+            admissionNumber: p.admissionNumber,
+            className: p.className,
+            feeType: p.feeType,
+            invoiceNumber: p.invoiceNumber || '-',
+            amountDue: p.totalBill || p.amount,
+            amountPaid: p.amount,
+            balance: p.balanceDue || 0,
+            paymentMode: p.paymentMethod || p.paymentMode || 'CASH',
+            collectedBy: p.collectedBy || 'Accounts Office',
+            status: 'COMPLETED',
+          })),
+          outstandingDues: outstandingDuesList,
+          audit: {
+            clean: feeAuditIssues.length === 0,
+            discrepanciesCount: feeAuditIssues.length,
+            issues: feeAuditIssues,
+          },
+        },
+        attendanceAndDefaulters: {
+          summary: {
+            overallAttendancePercentage,
+            totalStudents: filteredStudents.length,
+            studentsGte75: countGte75,
+            studentsLt75: countLt75,
+            studentsLt60: countLt60,
+            studentsLt50: countLt50,
+            studentsPerfectAttendance: countPerfect,
+            totalMarked: totalAttendanceMarked,
+            present: totalPresent,
+            absent: totalAbsent,
+            leave: totalLeave,
+          },
+          classWise: classWiseAttendance,
+          defaulters: attendanceDefaultersList,
+        },
+        facultyAndPayroll: {
+          summary: staffSummary,
+          staffWise: staffWiseList,
+        },
+        examinationAnalysis: {
+          summary: {
+            appeared: Array.from(new Set(relevantMarks.map((m) => m.studentId))).length,
+            passed: passedMarks.length,
+            failed: failedMarks.length,
+            passPercentage,
+            failPercentage,
+            averagePercentage,
+            highestPercentage: Math.round(highestPct * 10) / 10,
+            lowestPercentage: Math.round(lowestPct * 10) / 10,
+            highestScorer: highestScorerName,
+          },
+          classWise: classWiseExamTable,
+          subjectWise: subjectWiseExamTable,
+          gradeDistribution,
+          topPerformers,
+          academicSupportNeeded,
+        },
+        trends: {
+          monthlyFee: monthlyFeeTrends,
+          monthlyAdmission: monthlyAdmissionTrends,
+          monthlyAttendance: monthlyAttendanceTrends,
+          monthlyPayroll: monthlyPayrollTrends,
+          examWisePassPercentage: examWiseTrends,
+        },
+      });
+    } catch (err: any) {
+      console.error('[OfficialReports] Analytics aggregation failed:', err);
+      res.status(500).json({ success: false, error: 'Failed to generate institutional analytics report: ' + (err.message || 'Server error') });
+    }
+  });
+
   // Database connection and health diagnostic endpoint
   app.get('/api/db/status', async (req: Request, res: Response) => {
     const status = mongoService.getStatus();

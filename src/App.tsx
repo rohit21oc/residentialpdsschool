@@ -422,7 +422,13 @@ export default function App() {
               <CommunicationView userRole={effectiveUser.role} />
             )}
 
-            {activeModule === 'reports' && <ReportsView />}
+            {activeModule === 'reports' && (
+              <ReportsView
+                userRole={effectiveUser.role}
+                currentUser={effectiveUser}
+                onNavigateModule={(mod) => navigate(mod.startsWith('/') ? mod : `/${mod}`)}
+              />
+            )}
 
             {activeModule === 'audit-logs' && <AuditLogsView />}
 
