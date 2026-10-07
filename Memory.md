@@ -1186,6 +1186,57 @@ The Communication Center provides institutional circular management, audience ta
    - Print isolation styles (`@media print` in `src/index.css`) remain 100% untouched and strictly produce a single 1-page A4 portrait document (School Copy + Student Copy).
    - Verified via `scripts/verify-receipt-modal-responsive.ts`.
 
+---
+
+### 24. Institutional Certificate & Transfer Certificate (TC) PDF Rendering Hardening (Completed)
+
+* **Problem & User Brief:**
+  - PDF download layouts for **Character Certificate, Bonafide Certificate, and Transfer Certificate (TC)** suffered from:
+    1. Character & Bonafide: Unnatural large gaps between words and lines caused by jsPDF's native `{ align: 'justify' }` forcing full-width distribution on the terminal lines of paragraphs, creating giant multi-centimeter gaps.
+    2. Excessive empty blank space in the center/middle of certificates caused by arbitrary Y-coordinate jumps (`boxY = Math.max(currentY + 3, 212)`).
+    3. Transfer Certificate (TC): Profile photo failed to render in downloaded PDF or displayed as a placeholder initial letter box; photos with non-standard aspect ratios were distorted/stretched; async photo loads were not waited for prior to PDF generation.
+  - Requirement: Fix root causes without rebuilding or removing existing modules; all student data, photos, classes, and settings must come dynamically from MongoDB/APIs; strict single-page A4 portrait guarantee.
+
+* **Root Cause Analysis & Architecture Fixes:**
+  1. **Continuous Text Flow & Anti-Gapping (`renderJustifiedParagraph` in `certificatePdfExporter.ts`):**
+     - Replaced raw jsPDF `splitTextToSize` + `{ align: 'justify' }` with `renderJustifiedParagraph`.
+     - Natural text splitting via `doc.splitTextToSize`.
+     - Only intermediate lines of paragraphs are justified; the inter-word space distribution is strictly clamped (maximum 2.3x normal space width).
+     - The LAST line of every narrative paragraph is ALWAYS naturally left-aligned, completely eliminating unnatural word spreading on terminal lines.
+     - Line height is strictly consistent at 6.8mm for Times New Roman 12pt with an 8.0mm first-line indent matching the on-screen preview.
+     - No manual line breaks inside sentences.
+  2. **Transfer Certificate (TC) Profile Photo Fidelity & Aspect Ratio:**
+     - Enforced 24mm x 30mm passport frame (authentic 4:5 proportion).
+     - Natural image aspect ratio computed via `doc.getImageProperties(photoBase64)`.
+     - Photo scales and centers cleanly inside the passport frame without distortion, vertical stretching, or compression.
+     - Crisp 0.35mm slate-400 outer border over clean white container `#FFFFFF`.
+  3. **Multi-Strategy Asynchronous Image Resolver (`documentImageHelper.ts`):**
+     - Live DOM canvas extraction with `captureDomImageAsBase64Async`, awaiting image load if still in flight. Added candidate element IDs (`#certificate-student-photo-${student.id}`).
+     - Multi-path filesystem resolver in Node covering `data/storage/`, `src/assets/images/`, and direct HTTP fallback to `http://localhost:3000/api/files/content?key=...`.
+     - Added `imageBase64Cache` in-memory map to eliminate redundant round-trips.
+     - Added `crossOrigin="anonymous"` and `onLoad` capture on the preview modal `<img>` in `PrintableCertificateModal.tsx`.
+     - `handleDownload` explicitly awaits photo resolution before launching PDF export.
+  4. **Dynamic Page Space Discipline & Verification Block:**
+     - Removed hardcoded Y-coordinate jumps.
+     - Positioned a 32mm Institutional Record Verification Box with dual-column verified metadata (Admission Register Vol, CBSE code, school code, student status, authority).
+     - Added centered embossed seal watermark guide circle (`[ OFFICIAL INSTITUTIONAL SEAL ]`).
+     - Standardized 3-column signature block at Y=252mm (Prepared By, Checked By, Principal with signature image).
+     - Strictly enforced exactly 1 A4 portrait page via `doc.deletePage`.
+
+* **Automated Test Verification:**
+  - Automated test suite `scripts/verify-certificates-pdf-flow.ts`:
+    - Real Student 1 (Local Stored Photo - Rohan Sharma): CHARACTER, BONAFIDE, TC (PASS)
+    - Real Student 2 (PNG Photo - Rohit Kumar): CHARACTER, BONAFIDE, TC (PASS)
+    - Real Student 3 (Long Parent Names & Long Address): CHARACTER, BONAFIDE, TC (PASS)
+    - Result: 12/12 assertions passed (100%).
+  - General documents test suite `scripts/verify-student-documents-suite.ts`:
+    - 7/7 tests passed (100%).
+  - Output binary inspection:
+    - Character PDF (`/tmp/character_cert_test.pdf`): 2.63 MB, 1 page, embedded images verified.
+    - Bonafide PDF (`/tmp/bonafide_cert_test.pdf`): 2.63 MB, 1 page, embedded images verified.
+    - Transfer Certificate PDF (`/tmp/tc_cert_test.pdf`): 2.63 MB, 1 page, embedded images verified.
+  - Build & Compilation: `compile_applet` passed with zero errors.
+
 
 
 

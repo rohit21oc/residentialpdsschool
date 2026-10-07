@@ -323,3 +323,27 @@
 * **APIs Involved:** `GET /api/classes`, `PUT /api/teachers/:id`, `GET /api/attendance/assigned-classes`, `GET /api/students`, `GET/POST /api/attendance`.
 * **Testing Requirements:** Run `scripts/verify-teacher-assignment-attendance.ts` (33/33 tests pass, 100%).
 
+---
+
+#### Phase 16: Institutional Certificate & TC PDF Rendering Hardening
+* **Objective:** Ensure Character Certificate, Bonafide Certificate, and Transfer Certificate (TC) render with high-fidelity typography, natural word-flow, zero gap stretching, authentic student photo reproduction, and balanced A4 page layout in both preview and downloaded PDF.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. *Transfer Certificate (TC) Profile Photo Fidelity:*
+     - Student profile photo resolved dynamically via multi-strategy loader (DOM canvas extraction, local storage, Cloudflare R2, and remote CORS proxy).
+     - Natural aspect ratio (4:5 passport proportions) preserved with zero vertical stretching or squishing.
+     - Async resolution preloaded and awaited before PDF download starts, eliminating placeholder boxes.
+  2. *Character & Bonafide Paragraph Flow:*
+     - Implemented custom `renderJustifiedParagraph` to replace native jsPDF justification.
+     - Standard inter-word spacing applied only to intermediate lines; terminal lines of paragraphs are strictly left-aligned naturally.
+     - Zero manual hardcoded line breaks inside sentences.
+  3. *Page Space Balancing:*
+     - Eliminated arbitrary Y-coordinate jumps and central blank voids.
+     - Structured Institutional Record Verification Box (32mm) with dual-column verified metadata.
+     - Embossed official seal stamp guide ring positioned harmoniously above the signatures block.
+     - Three signature columns: Prepared By (Admin), Checked by Registrar, and Principal (with signature image).
+  4. *Strict 1 A4 Page Fit:*
+     - Both preview modal and exported PDF strictly fit onto exactly one A4 portrait page.
+* **APIs Involved:** `GET /api/students/:id`, `GET /api/settings`, `GET /api/files/content`, `GET /api/files/image-proxy`.
+* **Testing Requirements:** Run `scripts/verify-certificates-pdf-flow.ts` (12/12 assertions pass, 100%) and `scripts/verify-student-documents-suite.ts` (7/7 tests pass, 100%).
+

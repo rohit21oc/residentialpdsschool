@@ -483,3 +483,32 @@ The system provides exactly three distinct login experiences:
   - `GET /api/attendance` & `POST /api/attendance`
 * **Persistence:** MongoDB Atlas collections: `staff`, `classes`, `students`, `attendance`.
 
+---
+
+#### 4.17 Institutional Certificate & TC PDF Rendering System (Bonafide, Character, Transfer Certificate)
+* **Module Identifiers:** `documents`, `certificates`, `transfer-certificate`
+* **Purpose:** Institutional issuance of CBSE-standardized Character Certificates, Bonafide Certificates, and School Leaving / Transfer Certificates (TC) with pixel-perfect A4 vector PDF export and high-fidelity preview matching.
+* **Core Requirements & Workflows:**
+  1. *Transfer Certificate (TC) Profile Photo Fidelity:*
+     - The student's actual profile photo is dynamically resolved and rendered in the downloaded PDF and on-screen preview.
+     - Preserves the authentic passport aspect ratio (4:5); strictly avoids distortion, stretching, or disproportionate scaling.
+     - Preloads and awaits image resolution asynchronously before initiating PDF export, eliminating broken images and placeholder fallbacks for registered students.
+     - Supports local storage, Cloudflare R2, image proxying for remote CDN URLs, and canvas DOM extraction with cross-origin safeguards.
+  2. *Character & Bonafide Continuous Paragraph Justification:*
+     - Custom paragraph text renderer (`renderJustifiedParagraph`) that flows body text continuously with natural word-wrapping across the page width.
+     - Eliminates unnatural large gaps between words by enforcing standard word spacing on intermediate lines (capped at 2.3x normal space) and strictly left-aligning the last line of every narrative paragraph.
+     - No manual line breaks inside sentences.
+  3. *Page Space Utilization & Vertical Balance:*
+     - Distributes vertical whitespace dynamically across the A4 portrait sheet (210mm x 297mm) to eliminate excessive blank voids in the middle.
+     - Structured Institutional Record Verification & Official Seal box with dual-column authenticity details (Admission Register volume, affiliation code, school code, character verification, authorizing authority, and legal validity).
+     - Official embossed institutional seal guide circle placeholder between verification box and signature row.
+     - Three institutional signature columns: Prepared By (Admin), Checked by Registrar, and Principal / Head of Institution (with signature image).
+  4. *Strict 1 A4 Portrait Page Guarantee:*
+     - Both browser preview and downloaded vector PDF strictly fit onto exactly one A4 portrait page without overflow.
+* **APIs Used:**
+  - `GET /api/students/:id`
+  - `GET /api/settings`
+  - `GET /api/files/content?key=...`
+  - `GET /api/files/image-proxy?url=...`
+* **Persistence:** MongoDB Atlas collections: `students`, `school_settings`, `file_metadata`.
+

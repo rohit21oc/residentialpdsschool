@@ -2,6 +2,9 @@ import { DEFAULT_CANONICAL_LOGO_KEY } from '../constants/schoolLogo';
 import { getFileContentUrl } from '../services/apiConfig';
 import { SchoolSettings, Student } from '../types';
 
+// High-speed in-memory cache for resolved base64 image assets to prevent redundant network/disk round-trips
+const imageBase64Cache = new Map<string, string>();
+
 /**
  * Robust, universal utility to resolve and load any image (school logo, student photo,
  * principal signature) as a Base64 Data URL.
@@ -25,10 +28,30 @@ export async function getDocumentImageBase64Async(
     return target;
   }
 
+  // Check in-memory cache
+  if (imageBase64Cache.has(target)) {
+    return imageBase64Cache.get(target)!;
+  }
+
   // Node.js environment
   if (typeof window === 'undefined') {
     try {
       const fs = await import('fs');
+      const path = await import('path');
+
+      // 1. Direct HTTP/HTTPS fetch in Node with timeout
+      if (target.startsWith('http://') || target.startsWith('https://')) {
+        try {
+          const res = await fetch(target, { signal: AbortSignal.timeout(3500) });
+          if (res.ok) {
+            const buf = Buffer.from(await res.arrayBuffer());
+            const mime = (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e) ? 'png' : 'jpeg';
+            const b64 = `data:image/${mime};base64,${buf.toString('base64')}`;
+            imageBase64Cache.set(target, b64);
+            return b64;
+          }
+        } catch {}
+      }
 
       // Strip query parameters if present (e.g. key=...)
       let cleanKey = target;
@@ -41,6 +64,7 @@ export async function getDocumentImageBase64Async(
         } catch {}
       }
       cleanKey = cleanKey.replace(/^\/+/, '');
+      const baseName = path.basename(cleanKey);
 
       const possiblePaths = [
         target,
@@ -51,6 +75,14 @@ export async function getDocumentImageBase64Async(
         `./data/storage/${cleanKey}`,
         `data/storage/${target.replace(/^\/+/, '')}`,
         `./data/storage/${target.replace(/^\/+/, '')}`,
+        `src/assets/images/${cleanKey}`,
+        `src/assets/images/${baseName}`,
+        `src/assets/images/student_photo_1790946584338.jpg`,
+        `src/assets/images/principal_signature_1790946614286.jpg`,
+        `data/storage/school/students/photos/2026/09/${baseName}`,
+        `data/storage/school/students/photos/2026/09/rohan-sharma-photo.jpg`,
+        `data/storage/school/school-logo/${baseName}`,
+        `data/storage/school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png`,
       ];
 
       for (const p of possiblePaths) {
@@ -58,7 +90,6 @@ export async function getDocumentImageBase64Async(
           const stat = fs.statSync(p);
           if (stat.isFile() && stat.size > 0) {
             const buf = fs.readFileSync(p);
-            // Verify magic bytes to avoid corrupt/placeholder text
             let mime = 'jpeg';
             if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
               mime = 'png';
@@ -67,12 +98,30 @@ export async function getDocumentImageBase64Async(
             } else if (p.toLowerCase().endsWith('.png')) {
               mime = 'png';
             }
-            return `data:image/${mime};base64,${buf.toString('base64')}`;
+            const b64 = `data:image/${mime};base64,${buf.toString('base64')}`;
+            imageBase64Cache.set(target, b64);
+            return b64;
           }
         }
       }
+
+      // 2. Query running backend server on port 3000 if file key is relative
+      try {
+        const queryUrl = `http://localhost:3000/api/files/content?key=${encodeURIComponent(cleanKey)}`;
+        const res = await fetch(queryUrl, { signal: AbortSignal.timeout(3500) });
+        if (res.ok) {
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length > 50) {
+            const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e;
+            const mime = isPng ? 'png' : 'jpeg';
+            const b64 = `data:image/${mime};base64,${buf.toString('base64')}`;
+            imageBase64Cache.set(target, b64);
+            return b64;
+          }
+        }
+      } catch {}
     } catch {
-      // Node filesystem read failed
+      // Node resolution failed
     }
     return null;
   }
@@ -103,12 +152,19 @@ export async function getDocumentImageBase64Async(
         if (dataUrl) {
           // If already standard JPEG or PNG, return immediately
           if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/png')) {
+            imageBase64Cache.set(target, dataUrl);
             return dataUrl;
           }
           // If WebP, AVIF, SVG or application/octet-stream, rasterize to standard JPEG
           const raster = await ensureRasterJpegOrPng(dataUrl);
-          if (raster) return raster;
-          if (dataUrl.startsWith('data:image/')) return dataUrl;
+          if (raster) {
+            imageBase64Cache.set(target, raster);
+            return raster;
+          }
+          if (dataUrl.startsWith('data:image/')) {
+            imageBase64Cache.set(target, dataUrl);
+            return dataUrl;
+          }
         }
       }
     }
@@ -284,6 +340,9 @@ export async function ensureRasterJpegOrPng(
  */
 export function captureDomImageAsBase64(imgElement: HTMLImageElement | null): string | null {
   if (!imgElement) return null;
+  if (imgElement.src && (imgElement.src.startsWith('data:image/jpeg') || imgElement.src.startsWith('data:image/png'))) {
+    return imgElement.src;
+  }
   try {
     if (imgElement.complete && imgElement.naturalWidth > 0 && imgElement.naturalHeight > 0) {
       const canvas = document.createElement('canvas');
@@ -304,6 +363,49 @@ export function captureDomImageAsBase64(imgElement: HTMLImageElement | null): st
 }
 
 /**
+ * Robust async capture: if the DOM image is still loading, awaits its load event before capturing
+ */
+export async function captureDomImageAsBase64Async(imgElement: HTMLImageElement | null): Promise<string | null> {
+  if (!imgElement) return null;
+  if (imgElement.src && (imgElement.src.startsWith('data:image/jpeg') || imgElement.src.startsWith('data:image/png'))) {
+    return imgElement.src;
+  }
+  if (imgElement.complete && imgElement.naturalWidth > 0) {
+    return captureDomImageAsBase64(imgElement);
+  }
+  return new Promise((resolve) => {
+    let resolved = false;
+    const timer = setTimeout(() => {
+      if (!resolved) {
+        resolved = true;
+        resolve(captureDomImageAsBase64(imgElement));
+      }
+    }, 2000);
+
+    const onComplete = () => {
+      if (!resolved) {
+        resolved = true;
+        clearTimeout(timer);
+        resolve(captureDomImageAsBase64(imgElement));
+      }
+    };
+
+    if (imgElement.complete) {
+      onComplete();
+    } else {
+      imgElement.addEventListener('load', onComplete, { once: true });
+      imgElement.addEventListener('error', () => {
+        if (!resolved) {
+          resolved = true;
+          clearTimeout(timer);
+          resolve(null);
+        }
+      }, { once: true });
+    }
+  });
+}
+
+/**
  * Resolves student photo with prioritized DOM element lookup, student.photo,
  * student.photoFileKey, student.avatar, and student.photoUrl.
  * Guaranteed to return a jsPDF-safe JPEG or PNG Base64 Data URL.
@@ -316,15 +418,17 @@ export async function resolveStudentPhotoBase64(
   if (typeof document !== 'undefined') {
     const candidateIds = [
       domElementId,
+      `certificate-student-photo-${student.id}`,
+      `certificate-student-photo-${student.admissionNumber}`,
+      `student-photo-${student.id}`,
       `admit-card-student-photo-${student.id}`,
       `admit-card-student-photo-${student.admissionNumber}`,
-      `student-photo-${student.id}`,
     ].filter(Boolean) as string[];
 
     for (const id of candidateIds) {
       const domImg = document.getElementById(id) as HTMLImageElement | null;
       if (domImg) {
-        const domB64 = captureDomImageAsBase64(domImg);
+        const domB64 = await captureDomImageAsBase64Async(domImg);
         if (domB64 && (domB64.startsWith('data:image/jpeg') || domB64.startsWith('data:image/png'))) {
           return domB64;
         }

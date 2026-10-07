@@ -622,3 +622,58 @@ The production environment on Render is configured via `/render.yaml`:
 2. **Atomic Upsert Mechanics:** Prevents duplicate rows for the same `classId + section + date` combination by matching student identifiers and replacing matching rows atomically.
 3. **RBAC Boundary:** `/api/attendance` validates that teachers can only view and mutate attendance for classes and sections explicitly assigned via `classTeacherOf`, `teachingProfile`, or timetable assignments, returning HTTP 403 Forbidden for unauthorized requests.
 
+---
+
+## 12. Institutional Certificate & TC PDF Rendering Architecture
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│ 1. Data Ingestion & Preloading Layer (PrintableCertificateModal.tsx)   │
+│    - Dynamic Student Retrieval: api.fetchStudentDirect(student.id)     │
+│    - School Settings Sync: api.syncSettings()                          │
+│    - Asset Preloader: preloadDocumentAssets() / resolveStudentPhoto()   │
+│      * DOM Canvas Extraction: #certificate-student-photo-{id}          │
+│      * Cloudflare R2 / Local Storage: /api/files/content?key=...       │
+│      * Remote CDN Safe Proxy: /api/files/image-proxy?url=...           │
+│      * Pre-Rasterization to standard JPEG/PNG Base64                   │
+└────────────────────────────────────┬───────────────────────────────────┘
+                                     │
+                                     ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│ 2. Vector PDF Generation Engine (certificatePdfExporter.ts)            │
+│    - Canvas: 210mm x 297mm (Standard A4 Portrait), Margin 8mm          │
+│    - Double Outer Institutional Border: 1.2mm slate-900 / 0.4mm inner  │
+│    - Header Block: School Crest + School Title + Affiliation + Badge   │
+│    - Student Profile Photo: 24mm x 30mm Passport Box                   │
+│      * Aspect Ratio Preserved: Natural fit centered inside box         │
+│      * Zero Distortion / Stretching                                    │
+│                                                                        │
+│    A. Transfer Certificate (TC):                                       │
+│       - 17 itemized CBSE-standard particulars with dynamic spacing     │
+│       - Values highlighted with subtle underline                       │
+│       - Verified registration note                                     │
+│                                                                        │
+│    B. Character & Bonafide Certificates:                               │
+│       - Custom `renderJustifiedParagraph` Word Distribution:           │
+│         * Natural line-wrapping (splitTextToSize)                      │
+│         * Standard inter-word spacing on intermediate lines            │
+│         * Last line strictly naturally left-aligned (no stretching)    │
+│       - Balanced Vertical Space Allocation:                            │
+│         * Dynamic gaps between paragraphs                              │
+│         * Dual-column Institutional Record Verification Box (32mm)     │
+│         * Embossed Official Seal Stamp Placeholder Area                │
+│                                                                        │
+│    - 3-Column Signatures: Prepared By | Checked By | Principal         │
+│      * Embedded Principal Signature Image (if present)                 │
+│    - Single-Page Guarantee: Truncates extraneous page buffers          │
+└────────────────────────────────────┬───────────────────────────────────┘
+                                     │
+                                     ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│ 3. Client Export & Print Isolation                                     │
+│    - Download: Direct vector file download (doc.save(filename))        │
+│    - Print CSS: body.certificate-modal-active isolates sheet container │
+│      * @media print: A4 portrait, 0 margin, background app hidden      │
+└────────────────────────────────────────────────────────────────────────┘
+```
+

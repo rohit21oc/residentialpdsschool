@@ -111,13 +111,36 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
     if (!currentStudent) return;
     setIsExportingPdf(true);
     try {
+      // Ensure all visual assets (student photo, logo, signature) are fully loaded and rasterized before generation
+      let currentPhoto = photoBase64;
+      let currentLogo = logoBase64;
+      let currentSig = sigBase64;
+
+      if (!currentPhoto && (currentStudent.photo || currentStudent.photoFileKey || (currentStudent as any).photoUrl || (currentStudent as any).avatar)) {
+        currentPhoto = await resolveStudentPhotoBase64(
+          currentStudent,
+          `certificate-student-photo-${currentStudent.id}`
+        );
+        if (currentPhoto) setPhotoBase64(currentPhoto);
+      }
+
+      if (!currentLogo) {
+        currentLogo = await getDocumentImageBase64Async(activeSettings.schoolLogo, true);
+        if (currentLogo) setLogoBase64(currentLogo);
+      }
+
+      if (!currentSig && activeSettings.principalSignature) {
+        currentSig = await getDocumentImageBase64Async(activeSettings.principalSignature);
+        if (currentSig) setSigBase64(currentSig);
+      }
+
       await exportCertificateToPdf({
         student: currentStudent,
         certType: currentCertType,
         settings: activeSettings,
-        photoBase64,
-        logoBase64,
-        sigBase64,
+        photoBase64: currentPhoto,
+        logoBase64: currentLogo,
+        sigBase64: currentSig,
       });
     } finally {
       setIsExportingPdf(false);
@@ -273,6 +296,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
                     <img
                       src={logoSrc}
                       alt={activeSettings.schoolName}
+                      crossOrigin="anonymous"
                       className="h-14 w-14 sm:h-16 sm:w-16 object-contain rounded"
                       referrerPolicy="no-referrer"
                       onError={handleLogoError}
@@ -331,10 +355,30 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
               </div>
               {photoSrc ? (
                 <img
+                  id={`certificate-student-photo-${currentStudent.id}`}
                   src={photoSrc}
                   alt={currentStudent.name}
+                  crossOrigin="anonymous"
                   className="w-18 h-[90px] sm:w-22 sm:h-[110px] object-cover border border-slate-400 rounded shadow-xs"
                   referrerPolicy="no-referrer"
+                  onLoad={(e) => {
+                    const img = e.currentTarget;
+                    if (img && img.complete && img.naturalWidth > 0 && !photoBase64) {
+                      try {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = img.naturalWidth;
+                        canvas.height = img.naturalHeight;
+                        const ctx = canvas.getContext('2d');
+                        if (ctx) {
+                          ctx.fillStyle = '#FFFFFF';
+                          ctx.fillRect(0, 0, canvas.width, canvas.height);
+                          ctx.drawImage(img, 0, 0);
+                          const b64 = canvas.toDataURL('image/jpeg', 0.95);
+                          if (b64) setPhotoBase64(b64);
+                        }
+                      } catch {}
+                    }
+                  }}
                 />
               ) : (
                 <div className="w-18 h-[90px] sm:w-22 sm:h-[110px] rounded bg-slate-100 border border-slate-300 flex flex-col items-center justify-center text-slate-400 font-sans text-xs">
@@ -454,7 +498,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
               <div className="flex-1 flex flex-col justify-between py-2 sm:py-3">
                 <div className="text-sm sm:text-base leading-relaxed sm:leading-loose font-serif px-2 sm:px-3 space-y-4 sm:space-y-6 text-slate-900">
                   <p className="indent-6 sm:indent-8 text-justify">
-                    This is to certify that Master / Kumari{' '}
+                    This is to certify that Mr./Mrs.{' '}
                     <strong className="uppercase text-slate-950 font-sans border-b border-slate-500 px-2 font-bold">
                       {currentStudent.name}
                     </strong>
@@ -509,7 +553,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
               <div className="flex-1 flex flex-col justify-between py-2 sm:py-3">
                 <div className="text-sm sm:text-base leading-relaxed sm:leading-loose font-serif px-2 sm:px-3 space-y-4 sm:space-y-6 text-slate-900">
                   <p className="indent-6 sm:indent-8 text-justify">
-                    This is to certify that Master / Kumari{' '}
+                    This is to certify that Mr. / Mrs. {' '}
                     <strong className="uppercase text-slate-950 font-sans border-b border-slate-500 px-2 font-bold">
                       {currentStudent.name}
                     </strong>
@@ -577,6 +621,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
                     <img
                       src={sigSrc}
                       alt="Principal Signature"
+                      crossOrigin="anonymous"
                       className="max-h-6 max-w-[100px] object-contain"
                     />
                   ) : null}

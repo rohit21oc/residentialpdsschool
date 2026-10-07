@@ -10,6 +10,74 @@ export interface CertificatePdfOptions {
   photoBase64?: string | null;
   logoBase64?: string | null;
   sigBase64?: string | null;
+  saveToFile?: string;
+}
+
+/**
+ * Renders a justified paragraph in jsPDF with natural, continuous text flow:
+ * - Natural word wrapping across available width without manual line breaks inside sentences.
+ * - Intermediate lines are smoothly justified within reasonable word spacing bounds.
+ * - The LAST line of the paragraph is ALWAYS naturally left-aligned, NEVER stretched.
+ * - Consistent line-height and optional first-line indent.
+ * Returns the updated Y coordinate.
+ */
+function renderJustifiedParagraph(
+  doc: jsPDF,
+  text: string,
+  x: number,
+  startY: number,
+  maxWidth: number,
+  lineHeight: number = 7.0,
+  indent: number = 8.0
+): number {
+  let currentY = startY;
+  const normalSpace = doc.getTextWidth(' ');
+
+  // Split into lines based on available line width
+  const lines = doc.splitTextToSize(text, maxWidth - indent);
+  if (!lines || lines.length === 0) return currentY;
+
+  lines.forEach((lineText: string, idx: number) => {
+    const isFirstLine = idx === 0;
+    const isLastLine = idx === lines.length - 1;
+    const lineX = x + (isFirstLine ? indent : 0);
+    const lineMaxWidth = maxWidth - (isFirstLine ? indent : 0);
+
+    // If it's the last line of the paragraph, ALWAYS render naturally left-aligned
+    if (isLastLine) {
+      doc.text(lineText, lineX, currentY);
+      currentY += lineHeight;
+      return;
+    }
+
+    const words = lineText.trim().split(/\s+/);
+    if (words.length <= 1) {
+      doc.text(lineText, lineX, currentY);
+      currentY += lineHeight;
+      return;
+    }
+
+    const totalWordWidth = words.reduce((sum, w) => sum + doc.getTextWidth(w), 0);
+    const availableGapSpace = lineMaxWidth - totalWordWidth;
+    const gapCount = words.length - 1;
+    const gapWidth = availableGapSpace / gapCount;
+
+    // Only apply distributed justification if gapWidth is within natural bounds (up to 2.3x normal space)
+    if (gapWidth > 0 && gapWidth <= normalSpace * 2.3) {
+      let curX = lineX;
+      for (let w = 0; w < words.length; w++) {
+        const word = words[w];
+        doc.text(word, curX, currentY);
+        curX += doc.getTextWidth(word) + gapWidth;
+      }
+    } else {
+      doc.text(lineText, lineX, currentY);
+    }
+
+    currentY += lineHeight;
+  });
+
+  return currentY;
 }
 
 /**
@@ -182,16 +250,17 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
       margin + 4.5
     );
 
-    // Certificate Meta Row & Student Photo (Slightly larger photo with authentic passport ratio)
+    // Certificate Meta Row & Student Photo (Preserving authentic passport ratio and sharp vector boundaries)
     const refNo = `${certType}/2026/${student.admissionNumber}`;
-    const photoW = 22; // Enlarged sharp student photo (35:45 passport proportion)
-    const photoH = 28;
+    const photoW = 24; // Standard 24mm x 30mm passport ratio (4:5)
+    const photoH = 30;
     const photoX = contentRight - photoW;
     const photoY = currentY;
 
-    const metaY1 = currentY + 6;
-    const metaY2 = currentY + 14;
-    const metaY3 = currentY + 22;
+    const metaY1 = currentY + 5.5;
+    const metaY2 = currentY + 13.0;
+    const metaY3 = currentY + 20.5;
+    const metaY4 = currentY + 27.5;
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
@@ -221,17 +290,66 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
     doc.setTextColor(15, 23, 42);
     doc.text(student.admissionNumber, contentX + admLabelWidth, metaY3);
 
-    // Embed student photo on the top-right
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(71, 85, 105);
+    doc.text('Academic Session: ', contentX, metaY4);
+
+    const sessLabelWidth = doc.getTextWidth('Academic Session: ');
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    const session = student.academicSession || settings.currentAcademicSession || '2026-2027';
+    doc.text(session, contentX + sessLabelWidth, metaY4);
+
+    // Embed student photo on the top-right preserving exact natural aspect ratio
     let photoRendered = false;
     if (photoBase64) {
       try {
         const photoFormat = photoBase64.includes('png') ? 'PNG' : 'JPEG';
-        doc.addImage(photoBase64, photoFormat, photoX, photoY, photoW, photoH);
+        let imgWidth = photoW;
+        let imgHeight = photoH;
+
+        try {
+          const imgProps = (doc as any).getImageProperties(photoBase64);
+          if (imgProps && imgProps.width > 0 && imgProps.height > 0) {
+            imgWidth = imgProps.width;
+            imgHeight = imgProps.height;
+          }
+        } catch {}
+
+        const imgAspect = imgWidth / imgHeight;
+        const boxAspect = photoW / photoH;
+
+        let drawW = photoW;
+        let drawH = photoH;
+        let drawX = photoX;
+        let drawY = photoY;
+
+        if (imgAspect > boxAspect) {
+          // Photo is wider than container box: constrain by width, center vertically
+          drawW = photoW;
+          drawH = photoW / imgAspect;
+          drawY = photoY + (photoH - drawH) / 2;
+        } else {
+          // Photo is taller than container box: constrain by height, center horizontally
+          drawH = photoH;
+          drawW = photoH * imgAspect;
+          drawX = photoX + (photoW - drawW) / 2;
+        }
+
+        // Clean white background container
+        doc.setFillColor(255, 255, 255);
+        doc.rect(photoX, photoY, photoW, photoH, 'F');
+
+        // Draw photo at preserved aspect ratio
+        doc.addImage(photoBase64, photoFormat, drawX, drawY, drawW, drawH);
         photoRendered = true;
-      } catch {}
+      } catch (e) {
+        console.warn('[CertificatePdf] Failed to add student image:', e);
+      }
     }
+
     if (!photoRendered) {
-      doc.setFillColor(241, 245, 249);
+      doc.setFillColor(248, 250, 252);
       doc.rect(photoX, photoY, photoW, photoH, 'F');
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(13);
@@ -241,18 +359,27 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
       doc.setFont('helvetica', 'normal');
       doc.text('PHOTO', photoX + photoW / 2, photoY + photoH / 2 + 8, { align: 'center' });
     }
+
+    // Outer photo frame border
     doc.setDrawColor(148, 163, 184);
     doc.setLineWidth(0.35);
     doc.rect(photoX, photoY, photoW, photoH);
 
-    currentY = photoY + photoH + 5;
+    currentY = photoY + photoH + 4.5;
+
+    // Subtle divider below meta row
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.35);
+    doc.line(contentX, currentY, contentRight, currentY);
+    currentY += 4.5;
 
     // Student Shared Data
     const studentFather = student.fatherName || student.parentName || 'Father';
     const studentMother = student.motherName || 'Verified Mother';
-    const session = student.academicSession || settings.currentAcademicSession || '2026-2027';
     const regNo = student.registrationNumber || `PDS${student.admissionNumber}`;
     const studentAddress = `${student.address || ''}, ${student.city || ''}, ${student.state || 'Bihar'} - ${student.pincode || '843329'}`.trim();
+    const affCode = settings.affiliationCode || settings.affiliationNumber || '10030206405';
+    const schCode = settings.schoolCode || 'PDS-7821';
 
     if (certType === 'TC') {
       // Transfer Certificate: Exactly 17 distinct numbered items matching portal preview
@@ -276,10 +403,9 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
         ['17. Permanent Residential Address', studentAddress],
       ];
 
-      // Signatures divider target is at 254mm; note target is at 249mm.
       const targetContentEnd = 246;
       const availableSpace = targetContentEnd - currentY;
-      const itemSpacing = Math.min(10.0, Math.max(8.8, availableSpace / tcItems.length));
+      const itemSpacing = Math.min(9.8, Math.max(8.5, availableSpace / tcItems.length));
 
       for (const [label, val] of tcItems) {
         doc.setFont('helvetica', 'normal');
@@ -307,7 +433,7 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
           doc.line(valX - 0.5, currentY + 1.2, valX + textWidth + 1.5, currentY + 1.2);
           currentY += itemSpacing;
         } else {
-          // Wrap gracefully if address is exceptionally long
+          // Wrap gracefully if address or parent name is exceptionally long
           const splitVal = doc.splitTextToSize(val, maxValWidth);
           doc.text(splitVal, valX, currentY);
 
@@ -329,128 +455,155 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
       doc.text(
         'Certified that the above institutional information is verified against the school register.',
         pageWidth / 2,
-        Math.min(currentY + 2, 250),
-        { align: 'center' }
-      );
-    } else if (certType === 'CHARACTER') {
-      // Character Certificate Narrative: Generous, readable 12.5pt typography extending down the page
-      doc.setFont('times', 'normal');
-      doc.setFontSize(12.5);
-      doc.setTextColor(15, 23, 42);
-
-      const paraLineHeight = 7.8;
-      const paraGap = 13.0;
-
-      const p1 = `This is to certify that Master / Kumari ${student.name.toUpperCase()}, Son / Daughter of Shri ${studentFather.toUpperCase()} and Smt. ${studentMother.toUpperCase()}, bearing Admission Number ${student.admissionNumber} and Registration Number ${regNo}, has been a regular student of this institution studying in ${student.className}, Section ${student.section} during the Academic Session ${session}.`;
-      const splitP1 = doc.splitTextToSize(p1, contentWidth - 4);
-      doc.text(splitP1, contentX + 2, currentY, { align: 'justify', maxWidth: contentWidth - 4 });
-      currentY += splitP1.length * paraLineHeight + paraGap;
-
-      const p2 = `According to institutional admission records, his / her official date of birth is ${student.dob || '—'}. To the best of our knowledge and official institutional records, he / she bears an EXEMPLARY MORAL CHARACTER and pleasant conduct. He / She has demonstrated active discipline, courteous demeanor, and cheerful participation in scholastic and co-curricular programs.`;
-      const splitP2 = doc.splitTextToSize(p2, contentWidth - 4);
-      doc.text(splitP2, contentX + 2, currentY, { align: 'justify', maxWidth: contentWidth - 4 });
-      currentY += splitP2.length * paraLineHeight + paraGap;
-
-      const p3 = `We wish him / her immense success, bright health, and outstanding prospects in all future academic pursuits.`;
-      const splitP3 = doc.splitTextToSize(p3, contentWidth - 4);
-      doc.text(splitP3, contentX + 2, currentY, { align: 'justify', maxWidth: contentWidth - 4 });
-      currentY += splitP3.length * paraLineHeight + 10;
-
-      // Institutional Record Verification Box (Extends cleanly to lower portion of page)
-      const boxY = Math.max(currentY + 3, 212);
-      const boxW = contentWidth - 8;
-      const boxH = 18;
-      const boxX = contentX + 4;
-
-      doc.setFillColor(248, 250, 252);
-      doc.setDrawColor(203, 213, 225);
-      doc.setLineWidth(0.35);
-      doc.roundedRect(boxX, boxY, boxW, boxH, 2, 2, 'FD');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.5);
-      doc.setTextColor(30, 41, 59);
-      doc.text('INSTITUTIONAL RECORD VERIFICATION & SEAL', pageWidth / 2, boxY + 5.5, { align: 'center' });
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
-      doc.setTextColor(71, 85, 105);
-      doc.text(
-        'This certificate is an official record verified against the school admission register and bears institutional authenticity.',
-        pageWidth / 2,
-        boxY + 10.5,
-        { align: 'center' }
-      );
-      doc.text(
-        'Valid for official admission, governmental, educational, and verification requirements.',
-        pageWidth / 2,
-        boxY + 14.5,
+        Math.min(currentY + 2, 248),
         { align: 'center' }
       );
     } else {
-      // Bonafide Certificate Narrative: Generous, readable 12.5pt typography extending down the page
+      // Character or Bonafide Certificate: Beautiful, continuous justified typography with balanced vertical flow
       doc.setFont('times', 'normal');
-      doc.setFontSize(12.5);
+      doc.setFontSize(12);
       doc.setTextColor(15, 23, 42);
 
-      const paraLineHeight = 7.8;
-      const paraGap = 13.0;
+      const p1 =
+        certType === 'CHARACTER'
+          ? `This is to certify that Mr./Mrs. ${student.name.toUpperCase()}, Son / Daughter of Shri ${studentFather.toUpperCase()} and Smt. ${studentMother.toUpperCase()}, bearing Admission Number ${student.admissionNumber} and Registration Number ${regNo}, has been a regular student of this institution studying in ${student.className}, Section ${student.section} during the Academic Session ${session}.`
+          : `This is to certify that Mr./Mrs. ${student.name.toUpperCase()}, Son / Daughter of Shri ${studentFather.toUpperCase()} and Smt. ${studentMother.toUpperCase()}, bearing Admission Number ${student.admissionNumber} and Registration Number ${regNo}, is a bonafide student of this institution currently enrolled in ${student.className}, Section ${student.section} during the Academic Session ${session}.`;
 
-      const p1 = `This is to certify that Master / Kumari ${student.name.toUpperCase()}, Son / Daughter of Shri ${studentFather.toUpperCase()} and Smt. ${studentMother.toUpperCase()}, bearing Admission Number ${student.admissionNumber} and Registration Number ${regNo}, is a bonafide student of this institution currently enrolled in ${student.className}, Section ${student.section} during the Academic Session ${session}.`;
-      const splitP1 = doc.splitTextToSize(p1, contentWidth - 4);
-      doc.text(splitP1, contentX + 2, currentY, { align: 'justify', maxWidth: contentWidth - 4 });
-      currentY += splitP1.length * paraLineHeight + paraGap;
+      const p2 =
+        certType === 'CHARACTER'
+          ? `According to institutional admission records, his / her official date of birth is ${student.dob || '—'}. To the best of our knowledge and official institutional records, he / she bears an EXEMPLARY MORAL CHARACTER and pleasant conduct. He / She has demonstrated active discipline, courteous demeanor, and cheerful participation in scholastic and co-curricular programs.`
+          : `According to the school admission register, his / her official date of birth is ${student.dob || '—'}. His / Her registered permanent address is ${studentAddress}. He / She bears a good moral character.`;
 
-      const p2 = `According to the school admission register, his / her official date of birth is ${student.dob || '—'}. His / Her registered permanent address is ${studentAddress}. He / She bears a good moral character.`;
-      const splitP2 = doc.splitTextToSize(p2, contentWidth - 4);
-      doc.text(splitP2, contentX + 2, currentY, { align: 'justify', maxWidth: contentWidth - 4 });
-      currentY += splitP2.length * paraLineHeight + paraGap;
+      const p3 =
+        certType === 'CHARACTER'
+          ? `We wish him / her immense success, bright health, and outstanding prospects in all future academic pursuits.`
+          : `This certificate is issued upon the request of the parent / guardian for official documentation, banking, passport, and educational verification purposes.`;
 
-      const p3 = `This certificate is issued upon the request of the parent / guardian for official documentation, banking, passport, and educational verification purposes.`;
-      const splitP3 = doc.splitTextToSize(p3, contentWidth - 4);
-      doc.text(splitP3, contentX + 2, currentY, { align: 'justify', maxWidth: contentWidth - 4 });
-      currentY += splitP3.length * paraLineHeight + 10;
+      const sigDividerTargetY = 252;
+      const boxHeight = 32;
+      const lineHeight = 6.8;
+      const indent = 8.0;
 
-      // Institutional Record Verification Box (Extends cleanly to lower portion of page)
-      const boxY = Math.max(currentY + 3, 212);
-      const boxW = contentWidth - 8;
-      const boxH = 18;
-      const boxX = contentX + 4;
+      // Render Paragraph 1
+      currentY = renderJustifiedParagraph(doc, p1, contentX, currentY, contentWidth, lineHeight, indent);
+      currentY += 8.0;
+
+      // Render Paragraph 2
+      currentY = renderJustifiedParagraph(doc, p2, contentX, currentY, contentWidth, lineHeight, indent);
+      currentY += 8.0;
+
+      // Render Paragraph 3
+      currentY = renderJustifiedParagraph(doc, p3, contentX, currentY, contentWidth, lineHeight, indent);
+      currentY += 9.0;
+
+      // Institutional Record Verification Box: Cleanly positioned with no dead void in middle
+      const maxBoxY = sigDividerTargetY - boxHeight - 12;
+      const boxY = Math.min(Math.max(currentY, 180), maxBoxY);
+      const boxW = contentWidth;
+      const boxX = contentX;
 
       doc.setFillColor(248, 250, 252);
       doc.setDrawColor(203, 213, 225);
       doc.setLineWidth(0.35);
-      doc.roundedRect(boxX, boxY, boxW, boxH, 2, 2, 'FD');
+      doc.roundedRect(boxX, boxY, boxW, boxHeight, 2, 2, 'FD');
 
+      // Box Header
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8.5);
       doc.setTextColor(30, 41, 59);
-      doc.text('INSTITUTIONAL RECORD VERIFICATION & SEAL', pageWidth / 2, boxY + 5.5, { align: 'center' });
+      doc.text('INSTITUTIONAL RECORD VERIFICATION & OFFICIAL SEAL', pageWidth / 2, boxY + 5.2, { align: 'center' });
+
+      // Subtle horizontal rule inside box
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.25);
+      doc.line(boxX + 6, boxY + 7.5, boxX + boxW - 6, boxY + 7.5);
+
+      // Two-column Institutional Record particulars
+      const colLeftX = boxX + 8;
+      const colRightX = boxX + boxW / 2 + 4;
+      const rowY1 = boxY + 13.0;
+      const rowY2 = boxY + 18.5;
+      const rowY3 = boxY + 24.0;
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(7.5);
       doc.setTextColor(71, 85, 105);
+
+      // Left Column
+      doc.text('• Admission Register: ', colLeftX, rowY1);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(`Vol. 2026/27 • Verified Record`, colLeftX + doc.getTextWidth('• Admission Register: '), rowY1);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text('• Affiliated Board: ', colLeftX, rowY2);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(`CBSE, New Delhi (Code: ${affCode})`, colLeftX + doc.getTextWidth('• Affiliated Board: '), rowY2);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text('• School Registration: ', colLeftX, rowY3);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(`${schCode} • Sheohar`, colLeftX + doc.getTextWidth('• School Registration: '), rowY3);
+
+      // Right Column
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text('• Institutional Status: ', colRightX, rowY1);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      const statusText = certType === 'CHARACTER' ? 'Exemplary Conduct & Character' : 'Bonafide Active Student';
+      doc.text(statusText, colRightX + doc.getTextWidth('• Institutional Status: '), rowY1);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text('• Legal Validity: ', colRightX, rowY2);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text('Official Institutional Record', colRightX + doc.getTextWidth('• Legal Validity: '), rowY2);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text('• Authorizing Authority: ', colRightX, rowY3);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text('School Administration Cell', colRightX + doc.getTextWidth('• Authorizing Authority: '), rowY3);
+
+      // Bottom legal validity note inside box
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(6.8);
+      doc.setTextColor(100, 116, 139);
       doc.text(
-        'This certificate is an official record verified against the school admission register and bears institutional authenticity.',
+        'Valid for official admission, governmental, educational, banking, and scholarship verification requirements.',
         pageWidth / 2,
-        boxY + 10.5,
+        boxY + 29.0,
         { align: 'center' }
       );
-      doc.text(
-        'Valid for official admission, governmental, educational, and verification requirements.',
-        pageWidth / 2,
-        boxY + 14.5,
-        { align: 'center' }
-      );
+
+      // Official embossed institutional seal guide circle between box and signatures
+      const sealY = (boxY + boxHeight + sigDividerTargetY) / 2;
+      doc.setDrawColor(203, 213, 225);
+      doc.setLineWidth(0.35);
+      doc.setLineDashPattern([1.5, 1.5], 0);
+      doc.circle(pageWidth / 2, sealY, 7.5, 'S');
+      doc.setLineDashPattern([], 0);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.5);
+      doc.setTextColor(148, 163, 184);
+      doc.text('OFFICIAL INSTITUTIONAL SEAL', pageWidth / 2, sealY + 0.5, { align: 'center' });
     }
 
     // Institutional Signatures at Bottom (3 Columns matching portal preview)
-    const sigDividerY = 254;
+    const sigDividerY = 252;
     doc.setDrawColor(203, 213, 225); // slate-300
     doc.setLineWidth(0.35);
     doc.line(contentX, sigDividerY, contentRight, sigDividerY);
 
-    const sigLineY = 269;
+    const sigLineY = 268;
     const col1Center = contentX + 28;
     const col1Width = 36;
     const col2Center = pageWidth / 2;
@@ -511,7 +664,13 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
     if (typeof window !== 'undefined') {
       doc.save(filename);
     } else {
-      doc.output('arraybuffer');
+      const buffer = Buffer.from(doc.output('arraybuffer'));
+      if (options.saveToFile) {
+        try {
+          const fs = await import('fs');
+          fs.writeFileSync(options.saveToFile, buffer);
+        } catch {}
+      }
     }
     return true;
   } catch (err) {

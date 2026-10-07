@@ -249,3 +249,41 @@ To maintain visual purity across the codebase, adhere to these normalization rul
    - **Duplicate-Safe State Transition:** Replaces blank records seamlessly with existing saved records if a date has already been marked, indicating current saved status clearly with color-coded badges.
    - **Feedback & Feedback Alerts:** Prominent toast banners (`text-emerald-800 bg-emerald-50` for success; `text-rose-800 bg-rose-50` for validation/RBAC errors).
 
+---
+
+### 10. Institutional Certificate & Transfer Certificate (TC) Design Specifications
+
+1. **A4 Sheet Geometry & Framing:**
+   - **Canvas Dimensions:** Exact A4 portrait (210mm x 297mm).
+   - **Margin System:** 8mm outer margin, 10.5mm inner margin creating a classical institutional double border (`1.2mm` outer slate-900 line, `0.4mm` inner fine line).
+   - **Content Width:** 182mm (`contentX: 14mm`, `contentRight: 196mm`).
+
+2. **Typography & Word Flow Hierarchy:**
+   - **Institutional Heading:** Times New Roman Bold 15.5pt in Deep Navy (`#0F172A`), centered alongside the institutional crest.
+   - **Affiliation & Address:** Helvetica 8.5pt/8pt in Slate-700 (`#334155`).
+   - **Certificate Badge:** Centered title rectangle in `#F8FAFC` with `#0F172A` border and uppercase 8.5pt bold title text.
+   - **Narrative Paragraphs (Character & Bonafide):**
+     - Font: Times New Roman 12pt regular, Deep Slate (`#0F172A`).
+     - Line Height: 6.8mm consistent line spacing.
+     - Indentation: 8mm first-line paragraph indent matching portal preview.
+     - Alignment: Justified on body lines with word spacing capped at 2.3x normal space; last line strictly left-aligned with natural letter/word spacing.
+
+3. **Student Profile Photo Specifications (Transfer Certificate & Certificates):**
+   - **Frame Dimensions:** Exactly 24mm width x 30mm height (authentic Indian passport photo proportion 4:5).
+   - **Position:** Right-aligned within the meta row (`photoX: 172mm`, `photoY: 48mm`).
+   - **Border & Fill:** 0.35mm slate-400 stroke over a clean white background `#FFFFFF`.
+   - **Aspect Ratio Preservation:** Computes natural image aspect ratio; fits and centers the image within the container without vertical or horizontal stretching.
+
+4. **Institutional Record Verification & Seal Component:**
+   - **Geometry:** Full content width (182mm) x 32mm height, rounded corners (2mm radius), fill `#F8FAFC`, border 0.35mm `#CBD5E1`.
+   - **Header:** Uppercase bold 8.5pt `INSTITUTIONAL RECORD VERIFICATION & OFFICIAL SEAL` centered above a fine divider.
+   - **Grid:** Two balanced columns detailing Admission Register Volume, CBSE Affiliation Code, Institutional Status, and Authorizing Authority.
+   - **Seal Watermark Guide:** Centered dotted ring (7.5mm radius, `#CBD5E1`, dash pattern `[1.5, 1.5]`) representing the official embossed institutional stamp zone.
+
+5. **Signature Block Hierarchy:**
+   - **Y-Target:** Solid divider at Y=252mm, dashed signature lines at Y=268mm.
+   - **Trio Arrangement:**
+     1. Left: `Prepared By (Admin)` (Helvetica bold 8pt)
+     2. Center: `Checked by Registrar` (Helvetica bold 8pt)
+     3. Right: Principal Signature image (28mm x 8.5mm) above dashed line + Principal Name (8.5pt bold) + `Principal / Head of Institution` (7pt slate-500).
+
