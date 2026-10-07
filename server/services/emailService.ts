@@ -100,7 +100,7 @@ class EmailService {
       };
     }
 
-    const payload = {
+    const payload: any = {
       sender: {
         name: this.senderName || SCHOOL_NAME_DEFAULT,
         email: this.senderEmail,
@@ -112,12 +112,16 @@ class EmailService {
         },
       ],
       subject: options.subject,
-      htmlContent: options.html,
-      textContent: options.text || options.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
     };
 
+    if (options.html) {
+      payload.htmlContent = options.html;
+    } else {
+      payload.textContent = options.text || 'Notification from school portal';
+    }
+
     try {
-      console.log(`[EmailService] Dispatching transactional email via Brevo API to ${options.to.replace(/(.{2})(.*)(@.*)/, '$1***$3')}...`);
+      console.log(`[EmailService] Dispatching transactional email via Brevo API to ${options.to.replace(/(.{2})(.*)(@.*)/, '$1***$3')} (Sender: "${this.senderName}" <${this.senderEmail}>)...`);
 
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 15000); // 15-second timeout
@@ -148,14 +152,27 @@ class EmailService {
         };
       }
 
-      // Safe technical logging on backend - never leak api keys or passwords
-      const safeErrorMsg = this.sanitizeError(responseData.message || responseData.code || `HTTP ${response.status}`);
-      console.error(`[EmailService] Brevo API rejection [HTTP ${response.status}]:`, safeErrorMsg);
+      // Safe technical logging on backend - clearly state the actual Brevo failure
+      const rawBrevoMessage = responseData.message || responseData.code || `HTTP ${response.status}`;
+      console.error(`[EmailService] [BREVO ERROR] Brevo API responded with status ${response.status}:`, rawBrevoMessage);
+
+      if (response.status === 401) {
+        console.error(`[EmailService] [BREVO 401 AUTHENTICATION ROOT CAUSE] Brevo API rejected authentication (Key not found / unauthorized).`);
+        if (this.apiKey.startsWith('xsmtpsib-')) {
+          console.error(`[EmailService] [ROOT CAUSE IDENTIFIED] The configured BREVO_API_KEY begins with 'xsmtpsib-'. In Brevo, keys starting with 'xsmtpsib-' are SMTP relay credentials, NOT REST API v3 keys ('xkeysib-').`);
+          console.error(`[EmailService] [ACTION REQUIRED] Please generate a REST API v3 key in Brevo Dashboard -> Settings -> SMTP & API -> API Keys (starts with 'xkeysib-') and configure it in your environment as BREVO_API_KEY.`);
+        } else {
+          console.error(`[EmailService] [ACTION REQUIRED] Please verify that your BREVO_API_KEY is active and valid in your Brevo account dashboard.`);
+        }
+      } else if (response.status === 400) {
+        console.error(`[EmailService] [BREVO 400 SENDER REJECTION] Brevo rejected request: ${rawBrevoMessage}`);
+        console.error(`[EmailService] [ACTION REQUIRED] Sender email "${this.senderEmail}" must be a verified sender in Brevo Dashboard -> Senders & IP.`);
+      }
 
       return {
         success: false,
         provider: 'Brevo Transactional Email API',
-        error: 'Unable to send the email. Please try again later.',
+        error: rawBrevoMessage,
         timestamp,
       };
     } catch (err: any) {

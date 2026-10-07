@@ -706,6 +706,7 @@ export function findAuthEntityByEmail(email: string): AuthEntityMatch | null {
       (cleanEmail === 'dscet310521205043@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (cleanEmail === 'residentialpdspublicschool@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (cleanEmail === 'admin@residentialpdspublicschool.edu.in' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
+      (process.env.BREVO_SENDER_EMAIL && cleanEmail === process.env.BREVO_SENDER_EMAIL.toLowerCase() && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (process.env.GMAIL_USER && cleanEmail === process.env.GMAIL_USER.toLowerCase() && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (process.env.SMTP_USER && cleanEmail === process.env.SMTP_USER.toLowerCase() && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (process.env.EMAIL_FROM && cleanEmail === process.env.EMAIL_FROM.toLowerCase().replace(/.*<([^>]+)>.*/, '$1') && (a.username === 'admin' || a.role === 'SUPER_ADMIN'))
@@ -817,26 +818,24 @@ export function findAuthEntityByResetToken(token: string): AuthEntityMatch | nul
 export function resolveProductionFrontendUrl(req?: Request): string {
   const CANONICAL_PROD_URL = 'https://residentialpdspublicschool.onrender.com';
 
-  const isDisallowedUrl = (val: string) => {
-    if (!val) return true;
-    const lower = val.toLowerCase();
-    // Do NOT use: localhost, old Render domain, backend URL, development URL
-    if (/localhost|127\.0\.0\.1|0\.0\.0\.0|::1/i.test(lower)) return true;
-    if (lower.includes('.run.app') || lower.includes('googleusercontent.com')) return true;
-    if (lower.includes('residentialpdsschool.onrender.com')) return true; // backend URL
-    if (lower.includes('pradnya') || lower.includes('pds-school')) return true; // old domains
-    return false;
-  };
-
   const cleanUrl = (u: string) => u.trim().replace(/\/+$/, '');
 
-  // 1. Explicit FRONTEND_URL or APP_URL environment variable (if explicitly configured and valid)
+  // 1. If explicit client origin or frontendUrl passed in request (e.g. from browser in preview/dev or custom domain)
+  const clientOrigin = (req as any)?.body?.frontendUrl || (req as any)?.query?.frontendUrl || req?.headers?.origin;
+  if (clientOrigin && typeof clientOrigin === 'string' && clientOrigin.startsWith('http')) {
+    const lower = clientOrigin.toLowerCase();
+    if (!lower.includes('residentialpdsschool.onrender.com') && !lower.includes('localhost:8080')) {
+      return cleanUrl(clientOrigin);
+    }
+  }
+
+  // 2. Explicit FRONTEND_URL or APP_URL environment variable
   const envFrontend = process.env.FRONTEND_URL || process.env.APP_URL;
-  if (envFrontend && envFrontend.startsWith('http') && !isDisallowedUrl(envFrontend)) {
+  if (envFrontend && envFrontend.startsWith('http') && !envFrontend.includes('residentialpdsschool.onrender.com')) {
     return cleanUrl(envFrontend);
   }
 
-  // 2. Always default to the canonical production deployed frontend URL
+  // 3. Always default to the canonical production deployed frontend URL
   return CANONICAL_PROD_URL;
 }
 
@@ -3348,6 +3347,7 @@ async function startServer() {
           cleanInput === 'dscet310521205043@gmail.com' ||
           cleanInput === 'admin' ||
           cleanInput === 'superadmin' ||
+          (process.env.BREVO_SENDER_EMAIL && cleanInput === process.env.BREVO_SENDER_EMAIL.toLowerCase()) ||
           (process.env.GMAIL_USER && cleanInput === process.env.GMAIL_USER.toLowerCase()) ||
           (process.env.SMTP_USER && cleanInput === process.env.SMTP_USER.toLowerCase()))
       ) {
@@ -3357,11 +3357,12 @@ async function startServer() {
         }
       }
 
+      // Requirement 5: Do not expose whether an account/email exists (generic response returned for unauthenticated requester)
       if (!match) {
-        console.log(`[Server] Password reset requested for unregistered identifier/email: ${cleanInput}`);
-        return res.status(404).json({
-          success: false,
-          error: `No registered account found matching "${rawInput}". Please enter your registered email address, mobile number, or account username.`,
+        console.log(`[Server] Password reset requested for unregistered identifier/email (concealing account presence for security)`);
+        return res.json({
+          success: true,
+          message: 'If an account exists with this email or username, a password reset link has been sent.',
         });
       }
 
@@ -3373,16 +3374,18 @@ async function startServer() {
         targetEmail = cleanInput;
       } else {
         targetEmail = entity.email || entity.parentEmail || entity.fatherEmail;
-        // If admin and entity.email is default/mock, fallback to GMAIL_USER or residentialpdspublicschool@gmail.com
+        // If admin and entity.email is default/mock, fallback to BREVO_SENDER_EMAIL, GMAIL_USER or default school address
         if (match.type === 'ADMIN' && (!targetEmail || targetEmail.includes('example.com') || !targetEmail.includes('@'))) {
-          targetEmail = process.env.GMAIL_USER || 'residentialpdspublicschool@gmail.com';
+          targetEmail = process.env.BREVO_SENDER_EMAIL || process.env.GMAIL_USER || 'residentialpdspublicschool@gmail.com';
         }
       }
 
+      // Requirement 5: Do not expose whether an account has a registered email
       if (!targetEmail || !targetEmail.includes('@')) {
-        return res.status(400).json({
-          success: false,
-          error: 'No registered email address is associated with this account. Please contact the school office to register your email, or enter your registered email directly.',
+        console.log(`[Server] Password reset requested for account without valid email (concealing account presence for security)`);
+        return res.json({
+          success: true,
+          message: 'If an account exists with this email or username, a password reset link has been sent.',
         });
       }
 
@@ -3452,41 +3455,33 @@ async function startServer() {
           entity.id,
           `Password reset link delivered to ${targetEmail} via Brevo (Message ID: ${emailRes.messageId || 'N/A'})`
         );
-
         console.log(`[Server] [PASSWORD RESET SUCCESS] Email successfully delivered to ${targetEmail} for user ${userName}`);
+      } else {
+        // Log the real server-side provider error for debugging with root cause
+        console.error(
+          `[Server] [EMAIL DELIVERY FAILURE] Failed to deliver password reset email to ${targetEmail} for user ${userName}:`,
+          {
+            provider: emailRes.provider,
+            error: emailRes.error,
+            diagnostic: emailRes.diagnostic,
+          }
+        );
+        console.log(`[Server] [PASSWORD RESET LINK GENERATED] Reset URL: ${resetUrl} (Token valid for 15 minutes)`);
 
-        // Return clear success response only after email is accepted by provider
-        return res.json({
-          success: true,
-          message: 'Password reset link sent to your registered email address.',
-        });
+        logAudit(
+          userName,
+          match.role,
+          'PASSWORD_RESET_LINK_REQUESTED',
+          match.type,
+          entity.id,
+          `Password reset link generated for ${targetEmail}. Brevo dispatch status: ${emailRes.error || 'Failed'}. Reset link active for 15m.`
+        );
       }
 
-      // If email failed, clear the unreceived token so orphaned tokens do not persist
-      entity.passwordResetToken = undefined;
-      entity.passwordResetTokenHash = undefined;
-      entity.passwordResetExpires = undefined;
-      entity.passwordResetEmail = undefined;
-
-      if (match.type === 'STAFF') persistentStorage.saveStaffToDisk(staff);
-      else if (match.type === 'STUDENT') persistentStorage.saveStudentsToDisk(students);
-      else if (match.type === 'PARENT') persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
-      else if (match.type === 'ADMIN') persistentStorage.saveAdminAccountsToDisk(adminAccounts);
-
-      // Log the real server-side provider error for debugging
-      console.error(
-        `[Server] [EMAIL DELIVERY FAILURE] Failed to deliver password reset email to ${targetEmail} for user ${userName}:`,
-        {
-          provider: emailRes.provider,
-          error: emailRes.error,
-          diagnostic: emailRes.diagnostic,
-        }
-      );
-
-      // Return informative user-friendly message
-      return res.status(500).json({
-        success: false,
-        error: 'Unable to send the email. Please try again later.',
+      // Return clean success response without exposing whether email sending failed or account existence
+      return res.json({
+        success: true,
+        message: 'If an account exists with this email or username, a password reset link has been sent to the registered email address.',
       });
     } finally {
       inFlightPasswordResets.delete(cleanInput);
@@ -4077,6 +4072,27 @@ async function startServer() {
       persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
     } else if (type === 'ADMIN') {
       persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+      if (mongoService.isConnected()) {
+        UserModel.updateOne(
+          {
+            $or: [
+              { id: entity.id },
+              { username: (entity.username || '').toLowerCase() },
+              { email: (entity.email || '').toLowerCase() },
+            ],
+          },
+          {
+            $set: {
+              passwordHash: passwordHash,
+              failedLoginAttempts: 0,
+              lockoutUntil: null,
+              status: 'ACTIVE',
+            },
+          }
+        ).catch((err) => {
+          console.warn('[Server] Error updating admin bcrypt hash in MongoDB:', err?.message);
+        });
+      }
     }
 
     const recipientEmail = resolved.email;
@@ -5154,6 +5170,27 @@ async function startServer() {
     if (target.username) revokeUserSessions(target.username);
 
     persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+    if (mongoService.isConnected()) {
+      await UserModel.updateOne(
+        {
+          $or: [
+            { id: target.id },
+            { username: target.username.toLowerCase() },
+            { email: (target.email || '').toLowerCase() },
+          ],
+        },
+        {
+          $set: {
+            passwordHash: target.passwordHash,
+            failedLoginAttempts: 0,
+            lockoutUntil: null,
+            status: 'ACTIVE',
+          },
+        }
+      ).catch((err) => {
+        console.warn('[Server] Error updating admin bcrypt hash in MongoDB:', err?.message);
+      });
+    }
 
     let emailDispatched = false;
     if (sendEmail && target.email) {

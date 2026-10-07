@@ -1,13 +1,13 @@
 [
   {
-    "id": "log-1791362326819-t7n3fn",
-    "timestamp": "2026-10-07 08:38:46",
+    "id": "log-1791367718865-8k6szk",
+    "timestamp": "2026-10-07 10:08:38",
     "userName": "Shri Ramakant Saxena",
     "role": "SUPER_ADMIN",
-    "action": "USER_LOGIN",
-    "entity": "Admin",
+    "action": "PASSWORD_CHANGED",
+    "entity": "ADMIN",
     "entityId": "admin-1",
     "ipAddress": "127.0.0.1",
-    "details": "Staff/Admin logged in via admin (SUPER_ADMIN)"
+    "details": "User changed their own password"
   }
 ]
