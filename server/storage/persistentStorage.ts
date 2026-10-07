@@ -1984,6 +1984,9 @@ class PersistentStorageManager {
       try {
         const ops = admins.map((a) => {
           const { _id, ...clean } = a as any;
+          if (!clean.passwordHash) {
+            delete clean.passwordHash;
+          }
           return {
             updateOne: {
               filter: { id: clean.id },

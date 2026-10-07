@@ -700,17 +700,7 @@ export function findAuthEntityByEmail(email: string): AuthEntityMatch | null {
 
   // 1. Admin
   const admin = adminAccounts.find(
-    (a) =>
-      (a.email && a.email.toLowerCase() === cleanEmail) ||
-      (cleanEmail === 'webwraptechnology@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
-      (cleanEmail === 'dscet310521205043@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
-      (cleanEmail === 'hanikumari2102@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
-      (cleanEmail === 'residentialpdspublicschool@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
-      (cleanEmail === 'admin@residentialpdspublicschool.edu.in' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
-      (process.env.BREVO_SENDER_EMAIL && cleanEmail === process.env.BREVO_SENDER_EMAIL.toLowerCase() && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
-      (process.env.GMAIL_USER && cleanEmail === process.env.GMAIL_USER.toLowerCase() && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
-      (process.env.SMTP_USER && cleanEmail === process.env.SMTP_USER.toLowerCase() && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
-      (process.env.EMAIL_FROM && cleanEmail === process.env.EMAIL_FROM.toLowerCase().replace(/.*<([^>]+)>.*/, '$1') && (a.username === 'admin' || a.role === 'SUPER_ADMIN'))
+    (a) => a.email && a.email.toLowerCase() === cleanEmail
   );
   if (admin) {
     return { type: 'ADMIN', entity: admin, role: admin.role };
@@ -802,6 +792,175 @@ export function findAuthEntityByResetToken(token: string): AuthEntityMatch | nul
     if (matchesToken(p)) {
       return { type: 'PARENT', entity: p, role: 'PARENT' };
     }
+  }
+
+  return null;
+}
+
+export async function findAuthEntityByResetTokenAsync(token: string): Promise<{
+  match: AuthEntityMatch;
+  userDoc?: any;
+  studentDoc?: any;
+} | null> {
+  let cleanToken = String(token || '').trim();
+  cleanToken = cleanToken.replace(/^["'<(\[]+|["'>)\]]+$/g, '').replace(/[.,;:]+$/, '').replace(/\/+$/, '').trim();
+  if (!cleanToken) return null;
+  const tokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
+
+  // 1. Authoritative check in MongoDB Atlas UserModel
+  if (mongoose.connection && mongoose.connection.readyState === 1) {
+    try {
+      const userDoc = await UserModel.findOne({
+        $or: [
+          { passwordResetToken: tokenHash },
+          { passwordResetToken: cleanToken },
+          { passwordResetTokenHash: tokenHash },
+          { passwordResetTokenHash: cleanToken },
+        ],
+      }).lean();
+
+      if (userDoc) {
+        if (userDoc.userType === 'ADMIN') {
+          let matchedAdmin = adminAccounts.find(
+            (a) =>
+              a.id === userDoc.id ||
+              (userDoc.username && a.username.toLowerCase() === userDoc.username.toLowerCase()) ||
+              (userDoc.email && a.email?.toLowerCase() === userDoc.email.toLowerCase())
+          );
+          if (!matchedAdmin) {
+            matchedAdmin = {
+              id: userDoc.id,
+              name: userDoc.name,
+              username: userDoc.username || 'admin',
+              email: userDoc.email || '',
+              phone: userDoc.phone || '',
+              role: (userDoc.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'SCHOOL_ADMIN') as any,
+              status: userDoc.status || 'ACTIVE',
+              accountStatus: userDoc.accountStatus || 'ACTIVE',
+              loginEnabled: userDoc.loginEnabled !== false,
+              passwordHash: userDoc.passwordHash,
+              passwordResetToken: userDoc.passwordResetToken,
+              passwordResetTokenHash: userDoc.passwordResetTokenHash,
+              passwordResetExpires: userDoc.passwordResetExpires ? new Date(userDoc.passwordResetExpires).getTime() : undefined,
+              failedLoginAttempts: userDoc.failedLoginAttempts || 0,
+            } as any;
+            adminAccounts.push(matchedAdmin);
+          } else {
+            matchedAdmin.passwordResetToken = userDoc.passwordResetToken;
+            (matchedAdmin as any).passwordResetTokenHash = userDoc.passwordResetTokenHash;
+            matchedAdmin.passwordResetExpires = userDoc.passwordResetExpires ? new Date(userDoc.passwordResetExpires).getTime() : undefined;
+          }
+          return {
+            match: { type: 'ADMIN', entity: matchedAdmin, role: userDoc.role as UserRole },
+            userDoc,
+          };
+        } else if (userDoc.userType === 'STAFF') {
+          let matchedStaff = staff.find(
+            (s) =>
+              s.id === userDoc.id ||
+              s.id === userDoc.id.replace(/^user-staff-/, '') ||
+              (userDoc.employeeId && s.employeeId && s.employeeId.toUpperCase() === userDoc.employeeId.toUpperCase()) ||
+              (userDoc.email && s.email && s.email.toLowerCase() === userDoc.email.toLowerCase())
+          );
+          if (!matchedStaff) {
+            matchedStaff = {
+              id: userDoc.id,
+              name: userDoc.name,
+              employeeId: userDoc.employeeId,
+              email: userDoc.email,
+              phone: userDoc.phone,
+              systemRole: userDoc.role || 'TEACHER',
+              role: userDoc.role || 'TEACHER',
+              status: userDoc.status || 'ACTIVE',
+              passwordHash: userDoc.passwordHash,
+              passwordResetToken: userDoc.passwordResetToken,
+              passwordResetTokenHash: userDoc.passwordResetTokenHash,
+              passwordResetExpires: userDoc.passwordResetExpires ? new Date(userDoc.passwordResetExpires).getTime() : undefined,
+            } as any;
+            staff.push(matchedStaff as any);
+          } else {
+            (matchedStaff as any).passwordResetToken = userDoc.passwordResetToken;
+            (matchedStaff as any).passwordResetTokenHash = userDoc.passwordResetTokenHash;
+            (matchedStaff as any).passwordResetExpires = userDoc.passwordResetExpires ? new Date(userDoc.passwordResetExpires).getTime() : undefined;
+          }
+          return {
+            match: { type: 'STAFF', entity: matchedStaff as any, role: (matchedStaff.systemRole || userDoc.role || 'TEACHER') as UserRole },
+            userDoc,
+          };
+        } else if (userDoc.userType === 'PARENT') {
+          syncParentAccounts();
+          const cleanPhone = normalizePhone(userDoc.phone || userDoc.username);
+          let p = cleanPhone ? parentAccounts.get(cleanPhone) : null;
+          if (!p && cleanPhone) {
+            p = {
+              id: userDoc.id || `parent-${cleanPhone}`,
+              parentName: userDoc.name || 'Parent / Guardian',
+              phone: cleanPhone,
+              email: userDoc.email,
+              studentIds: userDoc.linkedStudentIds || userDoc.studentIds || [],
+              loginEnabled: userDoc.loginEnabled !== false,
+              accountStatus: userDoc.status || 'ACTIVE',
+              passwordHash: userDoc.passwordHash,
+              passwordResetToken: userDoc.passwordResetToken,
+              passwordResetTokenHash: userDoc.passwordResetTokenHash,
+              passwordResetExpires: userDoc.passwordResetExpires ? new Date(userDoc.passwordResetExpires).getTime() : undefined,
+            } as any;
+            parentAccounts.set(cleanPhone, p);
+          } else if (p) {
+            p.passwordResetToken = userDoc.passwordResetToken;
+            (p as any).passwordResetTokenHash = userDoc.passwordResetTokenHash;
+            p.passwordResetExpires = userDoc.passwordResetExpires ? new Date(userDoc.passwordResetExpires).getTime() : undefined;
+          }
+          return {
+            match: { type: 'PARENT', entity: p || userDoc, role: 'PARENT' },
+            userDoc,
+          };
+        } else {
+          return {
+            match: { type: 'STAFF', entity: userDoc, role: (userDoc.role || 'TEACHER') as UserRole },
+            userDoc,
+          };
+        }
+      }
+    } catch (err: any) {
+      console.warn('[Server] Error querying UserModel by reset token:', err?.message);
+    }
+
+    // 2. Authoritative check in MongoDB Atlas StudentModel
+    try {
+      const studentDoc = await StudentModel.findOne({
+        $or: [
+          { passwordResetToken: tokenHash },
+          { passwordResetToken: cleanToken },
+          { passwordResetTokenHash: tokenHash },
+          { passwordResetTokenHash: cleanToken },
+        ],
+      }).lean();
+
+      if (studentDoc) {
+        let matchedStudent = students.find((s) => s.id === studentDoc.id || s.admissionNumber === studentDoc.admissionNumber);
+        if (!matchedStudent) {
+          matchedStudent = studentDoc as any;
+          students.push(matchedStudent as any);
+        } else {
+          (matchedStudent as any).passwordResetToken = studentDoc.passwordResetToken;
+          (matchedStudent as any).passwordResetTokenHash = studentDoc.passwordResetTokenHash;
+          (matchedStudent as any).passwordResetExpires = studentDoc.passwordResetExpires ? new Date(studentDoc.passwordResetExpires).getTime() : undefined;
+        }
+        return {
+          match: { type: 'STUDENT', entity: matchedStudent as any, role: 'STUDENT' },
+          studentDoc,
+        };
+      }
+    } catch (err: any) {
+      console.warn('[Server] Error querying StudentModel by reset token:', err?.message);
+    }
+  }
+
+  // 3. Fallback to in-memory match
+  const inMemoryMatch = findAuthEntityByResetToken(cleanToken);
+  if (inMemoryMatch) {
+    return { match: inMemoryMatch };
   }
 
   return null;
@@ -1701,12 +1860,35 @@ async function startServer() {
         });
       }
 
-      const student = students.find(
+      let student = students.find(
         (s) =>
           s.admissionNumber.toLowerCase() === cleanId ||
           s.registrationNumber.toLowerCase() === cleanId ||
           (s.email && s.email.toLowerCase() === cleanId)
       ) as any;
+
+      if (mongoService.isConnected() && mongoose.connection.readyState === 1) {
+        try {
+          const dbStudent = await StudentModel.findOne({
+            $or: [
+              { admissionNumber: cleanId.toUpperCase() },
+              { admissionNumber: cleanId },
+              { registrationNumber: cleanId.toUpperCase() },
+              { registrationNumber: cleanId },
+              { email: cleanId },
+              { id: cleanId },
+            ],
+          }).lean();
+          if (dbStudent) {
+            if (student) {
+              Object.assign(student, dbStudent);
+            } else {
+              student = dbStudent as any;
+              students.push(student);
+            }
+          }
+        } catch (_) {}
+      }
 
       if (!student) {
         return res.status(401).json({
@@ -1955,13 +2137,17 @@ async function startServer() {
         });
       }
 
-      // Check if password matches (authoritative MongoDB hash, custom parent account hash, default PDS123/admin123, or child DOB)
+      // Check if password matches (authoritative MongoDB hash, custom parent account hash, default PDS123, or child DOB)
       const effectiveHash = parentUserDoc?.passwordHash || parent?.passwordHash;
-      const isCustomPasswordMatch = !!(effectiveHash && bcrypt.compareSync(enteredCredential, effectiveHash));
-      const isInitialPdsPassword =
-        isCustomPasswordMatch ||
-        enteredCredential.toUpperCase() === 'PDS123' ||
-        enteredCredential === 'admin123';
+      const isCustomPasswordMatch = !!(effectiveHash && (effectiveHash.startsWith('$2b$') || effectiveHash.startsWith('$2a$')) && bcrypt.compareSync(enteredCredential, effectiveHash));
+      let isInitialPdsPassword = false;
+      if (isCustomPasswordMatch) {
+        isInitialPdsPassword = true;
+      } else if (!effectiveHash || (!effectiveHash.startsWith('$2b$') && !effectiveHash.startsWith('$2a$'))) {
+        if (enteredCredential.toUpperCase() === 'PDS123') {
+          isInitialPdsPassword = true;
+        }
+      }
 
       let matchingChild: any = null;
       if (isInitialPdsPassword) {
@@ -2245,11 +2431,13 @@ async function startServer() {
             phone: userDoc.phone || '',
             role: (role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'SCHOOL_ADMIN') as any,
             status: 'ACTIVE',
-            passwordHash: userDoc.passwordHash || DEFAULT_PASSWORD_HASH,
+            passwordHash: userDoc.passwordHash,
             failedLoginAttempts: 0,
             createdAt: userDoc.createdAt ? new Date(userDoc.createdAt).toISOString() : new Date().toISOString(),
           } as any;
           adminAccounts.push(matchedAdmin);
+        } else {
+          matchedAdmin.passwordHash = userDoc.passwordHash;
         }
         entity = matchedAdmin;
       } else {
@@ -3355,27 +3543,79 @@ async function startServer() {
     inFlightPasswordResets.add(cleanInput);
 
     try {
-      // Lookup user by email or by identifier/username/ID (Requirement 5: validate user first)
-      let match = findAuthEntityByEmail(cleanInput) || findAuthEntityByIdentifier(cleanInput);
+      let matchedUserDocs: any[] = [];
+      let matchedStudentDoc: any = null;
+      let match: AuthEntityMatch | null = null;
 
-      // Fallback check: if user entered webwraptechnology@gmail.com, dscet310521205043@gmail.com, hanikumari2102@gmail.com, or admin or configured admin email
-      if (
-        !match &&
-        (cleanInput === 'webwraptechnology@gmail.com' ||
-          cleanInput === 'dscet310521205043@gmail.com' ||
-          cleanInput === 'hanikumari2102@gmail.com' ||
-          cleanInput === 'residentialpdspublicschool@gmail.com' ||
-          cleanInput === 'admin@residentialpdspublicschool.edu.in' ||
-          cleanInput === 'admin' ||
-          cleanInput === 'superadmin' ||
-          (process.env.BREVO_SENDER_EMAIL && cleanInput === process.env.BREVO_SENDER_EMAIL.toLowerCase()) ||
-          (process.env.GMAIL_USER && cleanInput === process.env.GMAIL_USER.toLowerCase()) ||
-          (process.env.SMTP_USER && cleanInput === process.env.SMTP_USER.toLowerCase()))
-      ) {
-        const superAdmin = adminAccounts.find((a) => a.username === 'admin' || a.role === 'SUPER_ADMIN') || adminAccounts[0];
-        if (superAdmin) {
-          match = { type: 'ADMIN', entity: superAdmin, role: superAdmin.role };
+      // 1. Authoritative check in MongoDB Atlas UserModel first (Requirement 7)
+      if (mongoose.connection && mongoose.connection.readyState === 1) {
+        try {
+          const uFilters: any[] = [
+            { email: cleanInput },
+            { username: cleanInput },
+            { id: cleanInput },
+            { employeeId: cleanInput.toUpperCase() },
+            { employeeId: cleanInput },
+          ];
+          const cleanPhone = normalizePhone(cleanInput);
+          if (cleanPhone && cleanPhone.length >= 10) {
+            uFilters.push({ phone: cleanPhone });
+          }
+          matchedUserDocs = await UserModel.find({ $or: uFilters }).lean();
+
+          if (!matchedUserDocs || matchedUserDocs.length === 0) {
+            const stuFilters: any[] = [
+              { email: cleanInput },
+              { admissionNumber: cleanInput.toUpperCase() },
+              { registrationNumber: cleanInput.toUpperCase() },
+              { id: cleanInput },
+            ];
+            if (cleanPhone && cleanPhone.length >= 10) {
+              stuFilters.push({ mobile: cleanPhone });
+              stuFilters.push({ parentPhone: cleanPhone });
+            }
+            matchedStudentDoc = await StudentModel.findOne({ $or: stuFilters }).lean();
+          }
+        } catch (dbErr: any) {
+          console.warn('[ForgotPassword] Notice querying MongoDB Atlas:', dbErr?.message);
         }
+      }
+
+      if (matchedUserDocs && matchedUserDocs.length > 0) {
+        const primary = matchedUserDocs[0];
+        if (primary.userType === 'ADMIN') {
+          let adm = adminAccounts.find((a) => a.id === primary.id || a.username?.toLowerCase() === (primary.username || '').toLowerCase());
+          if (!adm) {
+            adm = { ...primary, role: primary.role } as any;
+            adminAccounts.push(adm);
+          }
+          match = { type: 'ADMIN', entity: adm, role: primary.role as UserRole };
+        } else if (primary.userType === 'STAFF') {
+          let st = staff.find((s) => s.id === primary.id || (primary.employeeId && s.employeeId?.toUpperCase() === primary.employeeId.toUpperCase()));
+          if (!st) {
+            st = { ...primary, role: primary.role } as any;
+            staff.push(st as any);
+          }
+          match = { type: 'STAFF', entity: st as any, role: (primary.role || 'TEACHER') as UserRole };
+        } else if (primary.userType === 'PARENT') {
+          syncParentAccounts();
+          const p = primary.phone ? parentAccounts.get(normalizePhone(primary.phone)) : null;
+          match = { type: 'PARENT', entity: p || primary, role: 'PARENT' };
+        } else {
+          match = { type: 'STAFF', entity: primary, role: (primary.role || 'TEACHER') as UserRole };
+        }
+      } else if (matchedStudentDoc) {
+        let memStu = students.find((s) => s.id === matchedStudentDoc.id || s.admissionNumber === matchedStudentDoc.admissionNumber);
+        if (!memStu) {
+          memStu = matchedStudentDoc as any;
+          students.push(memStu as any);
+        }
+        match = { type: 'STUDENT', entity: memStu as any, role: 'STUDENT' };
+      }
+
+      // 2. Fallback to in-memory lookup if not matched via MongoDB Atlas
+      if (!match) {
+        match = findAuthEntityByEmail(cleanInput) || findAuthEntityByIdentifier(cleanInput);
       }
 
       // Requirement 5: Do not expose whether an account/email exists (generic response returned for unauthenticated requester)
@@ -3394,11 +3634,7 @@ async function startServer() {
       if (isEmail) {
         targetEmail = cleanInput;
       } else {
-        targetEmail = entity.email || entity.parentEmail || entity.fatherEmail;
-        // If admin and entity.email is default/mock, fallback to BREVO_SENDER_EMAIL, GMAIL_USER or default school address
-        if (match.type === 'ADMIN' && (!targetEmail || targetEmail.includes('example.com') || !targetEmail.includes('@'))) {
-          targetEmail = process.env.BREVO_SENDER_EMAIL || process.env.GMAIL_USER || 'residentialpdspublicschool@gmail.com';
-        }
+        targetEmail = entity.email || (matchedUserDocs[0]?.email) || entity.parentEmail || entity.fatherEmail;
       }
 
       // Requirement 5: Do not expose whether an account has a registered email
@@ -3410,40 +3646,111 @@ async function startServer() {
         });
       }
 
-      // Generate cryptographically secure, single-use, time-limited token (Requirement 5)
+      // Generate cryptographically secure, single-use, time-limited token (Requirement 5 & 11)
       const resetToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
+      const expiresAtMs = Date.now() + 15 * 60 * 1000; // 15 mins expiry
+      const expiresAtDate = new Date(expiresAtMs);
 
       entity.passwordResetToken = tokenHash;
       entity.passwordResetTokenHash = tokenHash;
-      entity.passwordResetExpires = Date.now() + 15 * 60 * 1000; // 15 mins expiry
+      entity.passwordResetExpires = expiresAtMs;
       entity.passwordResetEmail = targetEmail;
       delete entity.passwordResetLinkToken;
       delete entity.passwordResetOtp;
 
-      // Persist token to disk and database immediately
+      // 1. Authoritative persistence directly to MongoDB Atlas via Mongoose (AWAITED) (Requirements 1, 5, 7)
+      if (mongoose.connection && mongoose.connection.readyState === 1) {
+        try {
+          if (matchedUserDocs.length > 0) {
+            await UserModel.updateMany(
+              { _id: { $in: matchedUserDocs.map((u: any) => u._id) } },
+              {
+                $set: {
+                  passwordResetToken: tokenHash,
+                  passwordResetTokenHash: tokenHash,
+                  passwordResetExpires: expiresAtDate,
+                },
+              }
+            );
+
+            for (const u of matchedUserDocs) {
+              if (u.userType === 'STAFF') {
+                await StaffModel.updateMany(
+                  { $or: [{ id: u.id }, ...(u.employeeId ? [{ employeeId: u.employeeId }] : [])] },
+                  {
+                    $set: {
+                      passwordResetToken: tokenHash,
+                      passwordResetTokenHash: tokenHash,
+                      passwordResetExpires: expiresAtDate,
+                    },
+                  }
+                ).catch(() => {});
+              }
+            }
+          } else if (matchedStudentDoc) {
+            await StudentModel.updateOne(
+              { _id: matchedStudentDoc._id },
+              {
+                $set: {
+                  passwordResetToken: tokenHash,
+                  passwordResetTokenHash: tokenHash,
+                  passwordResetExpires: expiresAtDate,
+                },
+              }
+            );
+          } else {
+            // General Mongoose fallback matching by exact entity id / username
+            const fallbackFilters: any[] = [];
+            if (entity.id) {
+              fallbackFilters.push({ id: entity.id });
+              fallbackFilters.push({ id: `user-staff-${entity.id}` });
+              fallbackFilters.push({ id: `user-admin-${entity.id}` });
+            }
+            if (entity.username) fallbackFilters.push({ username: entity.username.toLowerCase() });
+            if (entity.employeeId) fallbackFilters.push({ employeeId: entity.employeeId.toUpperCase() }, { employeeId: entity.employeeId });
+
+            if (fallbackFilters.length > 0) {
+              await UserModel.updateMany(
+                { $or: fallbackFilters },
+                {
+                  $set: {
+                    passwordResetToken: tokenHash,
+                    passwordResetTokenHash: tokenHash,
+                    passwordResetExpires: expiresAtDate,
+                  },
+                }
+              ).catch(() => {});
+            }
+          }
+        } catch (dbErr: any) {
+          console.warn('[ForgotPassword] Notice updating MongoDB with reset token:', dbErr?.message);
+        }
+      }
+
+      // Persist token to disk and native mongoService
       if (match.type === 'STAFF') {
         persistentStorage.saveStaffToDisk(staff);
         if (mongoService.isConnected()) {
-          mongoService.updateStaff(entity.id, {
+          await mongoService.updateStaff(entity.id, {
             passwordResetToken: tokenHash,
             passwordResetTokenHash: tokenHash,
-            passwordResetExpires: entity.passwordResetExpires,
+            passwordResetExpires: expiresAtMs,
           }).catch(() => {});
         }
       } else if (match.type === 'STUDENT') {
         persistentStorage.saveStudentsToDisk(students);
         if (mongoService.isConnected()) {
-          mongoService.updateStudent(entity.id, {
+          await mongoService.updateStudent(entity.id, {
             passwordResetToken: tokenHash,
             passwordResetTokenHash: tokenHash,
-            passwordResetExpires: entity.passwordResetExpires,
+            passwordResetExpires: expiresAtMs,
           }).catch(() => {});
         }
       } else if (match.type === 'PARENT') {
         persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
       } else if (match.type === 'ADMIN') {
-        persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+        await persistentStorage.saveAdminAccounts(adminAccounts).catch(() => {});
       }
 
       // Determine production portal URL - matches caller's active deployed environment (Requirement 11)
@@ -3514,7 +3821,7 @@ async function startServer() {
   });
 
   // Auth: Verify Reset Token (Accepts GET query and POST body)
-  app.all('/api/auth/verify-reset-token', (req: Request, res: Response) => {
+  app.all('/api/auth/verify-reset-token', async (req: Request, res: Response) => {
     const rawToken = req.query.token || req.body?.token;
     const cleanToken = String(rawToken || '').trim();
 
@@ -3522,13 +3829,35 @@ async function startServer() {
       return res.status(400).json({ valid: false, error: 'This password reset link is invalid or has expired. Please request a new reset link.' });
     }
 
-    const match = findAuthEntityByResetToken(cleanToken);
-    if (!match) {
+    const resolved = await findAuthEntityByResetTokenAsync(cleanToken);
+    if (!resolved) {
       return res.status(400).json({ valid: false, error: 'This password reset link is invalid or has expired. Please request a new reset link.' });
     }
 
+    const { match, userDoc, studentDoc } = resolved;
     const entity = match.entity as any;
-    if (!entity.passwordResetExpires || Date.now() > entity.passwordResetExpires) {
+
+    const expiryTime = userDoc?.passwordResetExpires
+      ? new Date(userDoc.passwordResetExpires).getTime()
+      : studentDoc?.passwordResetExpires
+      ? new Date(studentDoc.passwordResetExpires).getTime()
+      : entity.passwordResetExpires;
+
+    if (!expiryTime || Date.now() > expiryTime) {
+      if (mongoose.connection && mongoose.connection.readyState === 1) {
+        if (userDoc?._id) {
+          await UserModel.updateOne(
+            { _id: userDoc._id },
+            { $unset: { passwordResetToken: 1, passwordResetTokenHash: 1, passwordResetExpires: 1 } }
+          ).catch(() => {});
+        }
+        if (studentDoc?._id) {
+          await StudentModel.updateOne(
+            { _id: studentDoc._id },
+            { $unset: { passwordResetToken: 1, passwordResetTokenHash: 1, passwordResetExpires: 1 } }
+          ).catch(() => {});
+        }
+      }
       entity.passwordResetToken = undefined;
       entity.passwordResetTokenHash = undefined;
       entity.passwordResetExpires = undefined;
@@ -3537,7 +3866,7 @@ async function startServer() {
 
     res.json({
       valid: true,
-      userName: entity.name || entity.parentName || entity.username || 'User',
+      userName: entity.name || userDoc?.name || entity.parentName || entity.username || 'User',
       role: match.role,
     });
   });
@@ -3556,17 +3885,39 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Password must be at least 6 characters long.' });
     }
 
-    const match = findAuthEntityByResetToken(cleanToken);
-    if (!match) {
+    // Authoritative lookup via MongoDB Atlas and in-memory
+    const resolved = await findAuthEntityByResetTokenAsync(cleanToken);
+    if (!resolved) {
       return res.status(400).json({
         success: false,
         error: 'This password reset link is invalid or has expired. Please request a new reset link.',
       });
     }
 
+    const { match, userDoc, studentDoc } = resolved;
     const entity = match.entity as any;
 
-    if (!entity.passwordResetExpires || Date.now() > entity.passwordResetExpires) {
+    const expiryTime = userDoc?.passwordResetExpires
+      ? new Date(userDoc.passwordResetExpires).getTime()
+      : studentDoc?.passwordResetExpires
+      ? new Date(studentDoc.passwordResetExpires).getTime()
+      : entity.passwordResetExpires;
+
+    if (!expiryTime || Date.now() > expiryTime) {
+      if (mongoose.connection && mongoose.connection.readyState === 1) {
+        if (userDoc?._id) {
+          await UserModel.updateOne(
+            { _id: userDoc._id },
+            { $unset: { passwordResetToken: 1, passwordResetTokenHash: 1, passwordResetExpires: 1 } }
+          ).catch(() => {});
+        }
+        if (studentDoc?._id) {
+          await StudentModel.updateOne(
+            { _id: studentDoc._id },
+            { $unset: { passwordResetToken: 1, passwordResetTokenHash: 1, passwordResetExpires: 1 } }
+          ).catch(() => {});
+        }
+      }
       entity.passwordResetToken = undefined;
       entity.passwordResetTokenHash = undefined;
       entity.passwordResetExpires = undefined;
@@ -3576,9 +3927,110 @@ async function startServer() {
       });
     }
 
-    // Set authoritative bcrypt hash
-    entity.passwordHash = bcrypt.hashSync(cleanPassword, 10);
-    // Token must become invalid immediately after successful password reset
+    // 1. Compute authoritative bcrypt hash (Requirement 1 & 8)
+    const newPasswordHash = bcrypt.hashSync(cleanPassword, 10);
+    const tokenHash = crypto.createHash('sha256').update(cleanToken).digest('hex');
+
+    // 2. CRITICAL: Persist directly and authoritatively to MongoDB Atlas (AWAITED) (Requirements 1, 5, 7)
+    let matchedUserDocs: any[] = [];
+    let matchedStudentDocs: any[] = [];
+
+    if (mongoose.connection && mongoose.connection.readyState === 1) {
+      matchedUserDocs = await UserModel.find({
+        $or: [
+          { passwordResetToken: tokenHash },
+          { passwordResetToken: cleanToken },
+          { passwordResetTokenHash: tokenHash },
+          { passwordResetTokenHash: cleanToken },
+          ...(userDoc?._id ? [{ _id: userDoc._id }] : []),
+          ...(entity.id ? [{ id: entity.id }, { id: `user-staff-${entity.id}` }, { id: `user-admin-${entity.id}` }] : []),
+        ],
+      }).lean();
+
+      matchedStudentDocs = await StudentModel.find({
+        $or: [
+          { passwordResetToken: tokenHash },
+          { passwordResetToken: cleanToken },
+          { passwordResetTokenHash: tokenHash },
+          { passwordResetTokenHash: cleanToken },
+          ...(studentDoc?._id ? [{ _id: studentDoc._id }] : []),
+          ...(match.type === 'STUDENT' && entity.id ? [{ id: entity.id }] : []),
+        ],
+      }).lean();
+
+      if (matchedUserDocs.length > 0) {
+        const targetUserIds = matchedUserDocs.map((u: any) => u._id);
+        const updateResult = await UserModel.updateMany(
+          { _id: { $in: targetUserIds } },
+          {
+            $set: {
+              passwordHash: newPasswordHash,
+              failedLoginAttempts: 0,
+              lockoutUntil: null,
+              updatedAt: new Date(),
+            },
+            $unset: {
+              passwordResetToken: 1,
+              passwordResetTokenHash: 1,
+              passwordResetExpires: 1,
+              passwordResetLinkToken: 1,
+              passwordResetOtp: 1,
+            },
+          }
+        );
+        console.log(`[ResetPassword] Updated ${updateResult.modifiedCount} UserModel record(s) in MongoDB Atlas with new bcrypt hash.`);
+
+        // Also update StaffModel for any staff accounts
+        for (const u of matchedUserDocs) {
+          if (u.userType === 'STAFF') {
+            await StaffModel.updateMany(
+              {
+                $or: [
+                  { id: u.id },
+                  ...(u.employeeId ? [{ employeeId: u.employeeId.toUpperCase() }, { employeeId: u.employeeId }] : []),
+                ],
+              },
+              {
+                $set: {
+                  passwordHash: newPasswordHash,
+                  failedLoginAttempts: 0,
+                  lockoutUntil: null,
+                  updatedAt: new Date().toISOString(),
+                },
+                $unset: {
+                  passwordResetToken: 1,
+                  passwordResetTokenHash: 1,
+                  passwordResetExpires: 1,
+                },
+              }
+            ).catch(() => {});
+          }
+        }
+      }
+
+      if (matchedStudentDocs.length > 0) {
+        const targetStudentIds = matchedStudentDocs.map((s: any) => s._id);
+        await StudentModel.updateMany(
+          { _id: { $in: targetStudentIds } },
+          {
+            $set: {
+              passwordHash: newPasswordHash,
+              failedLoginAttempts: 0,
+              lockoutUntil: null,
+              updatedAt: new Date().toISOString(),
+            },
+            $unset: {
+              passwordResetToken: 1,
+              passwordResetTokenHash: 1,
+              passwordResetExpires: 1,
+            },
+          }
+        ).catch(() => {});
+      }
+    }
+
+    // 3. Invalidate reset token immediately (single-use enforcement) (Requirement 11)
+    entity.passwordHash = newPasswordHash;
     entity.passwordResetToken = undefined;
     entity.passwordResetTokenHash = undefined;
     entity.passwordResetExpires = undefined;
@@ -3587,75 +4039,141 @@ async function startServer() {
     entity.failedLoginAttempts = 0;
     entity.lockoutUntil = undefined;
 
-    // Revoke and invalidate active sessions/tokens upon password reset
+    // 4. Update runtime in-memory stores & disk backups (Requirement 6)
+    for (const u of matchedUserDocs) {
+      if (u.userType === 'STAFF') {
+        const staffIdx = staff.findIndex(
+          (s) => s.id === u.id || (u.employeeId && s.employeeId?.toUpperCase() === u.employeeId.toUpperCase())
+        );
+        if (staffIdx !== -1) {
+          staff[staffIdx].passwordHash = newPasswordHash;
+          staff[staffIdx].failedLoginAttempts = 0;
+          delete (staff[staffIdx] as any).passwordResetToken;
+          delete (staff[staffIdx] as any).passwordResetTokenHash;
+          delete (staff[staffIdx] as any).passwordResetExpires;
+          staff[staffIdx].lockoutUntil = undefined;
+        }
+      } else if (u.userType === 'ADMIN') {
+        const adminIdx = adminAccounts.findIndex(
+          (a) => a.id === u.id || a.username?.toLowerCase() === (u.username || '').toLowerCase()
+        );
+        if (adminIdx !== -1) {
+          adminAccounts[adminIdx].passwordHash = newPasswordHash;
+          adminAccounts[adminIdx].failedLoginAttempts = 0;
+          delete (adminAccounts[adminIdx] as any).passwordResetToken;
+          delete (adminAccounts[adminIdx] as any).passwordResetTokenHash;
+          delete (adminAccounts[adminIdx] as any).passwordResetExpires;
+          adminAccounts[adminIdx].lockoutUntil = undefined;
+        }
+      } else if (u.userType === 'PARENT') {
+        const cleanPhone = normalizePhone(u.phone || u.username);
+        if (cleanPhone) {
+          const p = parentAccounts.get(cleanPhone);
+          if (p) {
+            p.passwordHash = newPasswordHash;
+            delete (p as any).passwordResetToken;
+            delete (p as any).passwordResetTokenHash;
+            delete (p as any).passwordResetExpires;
+            p.failedLoginAttempts = 0;
+          }
+        }
+      }
+    }
+
+    if (match.type === 'STAFF') {
+      const staffIdx = staff.findIndex(
+        (s) => s.id === entity.id || (entity.employeeId && s.employeeId?.toUpperCase() === entity.employeeId.toUpperCase())
+      );
+      if (staffIdx !== -1) {
+        staff[staffIdx].passwordHash = newPasswordHash;
+        delete (staff[staffIdx] as any).passwordResetToken;
+        delete (staff[staffIdx] as any).passwordResetTokenHash;
+        delete (staff[staffIdx] as any).passwordResetExpires;
+        staff[staffIdx].failedLoginAttempts = 0;
+      }
+      persistentStorage.saveJsonData('staff.json', staff);
+    } else if (match.type === 'ADMIN') {
+      const adminIdx = adminAccounts.findIndex(
+        (a) => a.id === entity.id || (entity.username && a.username.toLowerCase() === entity.username.toLowerCase())
+      );
+      if (adminIdx !== -1) {
+        adminAccounts[adminIdx].passwordHash = newPasswordHash;
+        delete (adminAccounts[adminIdx] as any).passwordResetToken;
+        delete (adminAccounts[adminIdx] as any).passwordResetTokenHash;
+        delete (adminAccounts[adminIdx] as any).passwordResetExpires;
+        adminAccounts[adminIdx].failedLoginAttempts = 0;
+      }
+      persistentStorage.saveJsonData('adminAccounts.json', adminAccounts);
+    } else if (match.type === 'STUDENT') {
+      const stuIdx = students.findIndex((s) => s.id === entity.id);
+      if (stuIdx !== -1) {
+        (students[stuIdx] as any).passwordHash = newPasswordHash;
+        delete (students[stuIdx] as any).passwordResetToken;
+        delete (students[stuIdx] as any).passwordResetTokenHash;
+        delete (students[stuIdx] as any).passwordResetExpires;
+      }
+      persistentStorage.saveJsonData('students.json', students);
+    } else if (match.type === 'PARENT') {
+      syncParentAccounts();
+      const cleanPhone = normalizePhone(entity.phone);
+      if (cleanPhone) {
+        const p = parentAccounts.get(cleanPhone);
+        if (p) {
+          p.passwordHash = newPasswordHash;
+          delete (p as any).passwordResetToken;
+          delete (p as any).passwordResetTokenHash;
+          delete (p as any).passwordResetExpires;
+        }
+      }
+      persistentStorage.saveJsonData('parentAccounts.json', Array.from(parentAccounts.values()));
+    }
+
+    // 5. Revoke active sessions (Requirement 12)
     revokeUserSessions(entity.id);
     if (entity.employeeId) revokeUserSessions(entity.employeeId);
     if (entity.admissionNumber) revokeUserSessions(entity.admissionNumber);
     if (entity.username) revokeUserSessions(entity.username);
-
-    // Determine recipient email for confirmation alert
-    let recipientEmail: string | undefined = entity.passwordResetEmail;
-    delete entity.passwordResetEmail;
-
-    // Persist to disk and databases immediately
-    if (match.type === 'STAFF') {
-      persistentStorage.saveStaffToDisk(staff);
-      if (mongoService.isConnected()) {
-        mongoService.updateStaff(entity.id, {
-          passwordHash: entity.passwordHash,
-          passwordResetToken: undefined,
-          passwordResetTokenHash: undefined,
-          passwordResetExpires: undefined,
-          failedLoginAttempts: 0,
-        }).catch(() => {});
-        mongoService.updateUser(entity.id, {
-          passwordHash: entity.passwordHash,
-        }).catch(() => {});
-      }
-      recipientEmail = recipientEmail || entity.email;
-    } else if (match.type === 'STUDENT') {
-      persistentStorage.saveStudentsToDisk(students);
-      if (mongoService.isConnected()) {
-        mongoService.updateStudent(entity.id, {
-          passwordHash: entity.passwordHash,
-          passwordResetToken: undefined,
-          passwordResetTokenHash: undefined,
-          passwordResetExpires: undefined,
-          failedLoginAttempts: 0,
-        }).catch(() => {});
-        mongoService.updateUser(entity.id, {
-          passwordHash: entity.passwordHash,
-        }).catch(() => {});
-      }
-      recipientEmail = recipientEmail || entity.email || entity.parentEmail || entity.fatherEmail;
-    } else if (match.type === 'PARENT') {
-      persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
-      if (mongoService.isConnected()) {
-        mongoService.updateUser(entity.id, {
-          passwordHash: entity.passwordHash,
-        }).catch(() => {});
-      }
-      recipientEmail = recipientEmail || entity.email;
-    } else if (match.type === 'ADMIN') {
-      persistentStorage.saveAdminAccountsToDisk(adminAccounts);
-      if (mongoService.isConnected()) {
-        mongoService.updateUser(entity.id, {
-          passwordHash: entity.passwordHash,
-        }).catch(() => {});
-      }
-      recipientEmail = recipientEmail || entity.email;
+    for (const u of matchedUserDocs) {
+      if (u.id) revokeUserSessions(u.id);
+      if (u.username) revokeUserSessions(u.username);
+      if (u.employeeId) revokeUserSessions(u.employeeId);
+    }
+    for (const s of matchedStudentDocs) {
+      if (s.id) revokeUserSessions(s.id);
+      if (s.admissionNumber) revokeUserSessions(s.admissionNumber);
     }
 
-    // Send confirmation email: "Your password has been successfully updated."
+    // 6. Safe verification of persistence (Requirement 15)
+    if (mongoose.connection && mongoose.connection.readyState === 1) {
+      if (matchedUserDocs.length > 0) {
+        for (const u of matchedUserDocs) {
+          const verifyDoc = await UserModel.findById(u._id).lean();
+          if (!verifyDoc || verifyDoc.passwordHash !== newPasswordHash) {
+            console.error(`[ResetPassword] Verification anomaly for ${u.username || u.id}: MongoDB hash does not match newly saved hash!`);
+          } else {
+            console.log(`[ResetPassword] Verified: MongoDB Atlas UserModel (${u.username || u.id}) contains updated bcrypt hash prefix ${verifyDoc.passwordHash.substring(0, 10)}...`);
+          }
+        }
+      } else if (userDoc?._id) {
+        const verifyDoc = await UserModel.findById(userDoc._id).lean();
+        if (verifyDoc && verifyDoc.passwordHash === newPasswordHash) {
+          console.log(`[ResetPassword] Verified: MongoDB Atlas UserModel contains updated bcrypt hash prefix ${verifyDoc.passwordHash.substring(0, 10)}...`);
+        }
+      }
+    }
+
+    // 7. Send confirmation email
+    let recipientEmail = entity.passwordResetEmail || entity.email || userDoc?.email || (entity as any).parentEmail || (entity as any).fatherEmail;
+    delete entity.passwordResetEmail;
+
     if (recipientEmail) {
-      const portalBaseUrl = 'https://residentialpdspublicschool.onrender.com';
       emailService
         .sendPasswordChangedConfirmation({
           to: recipientEmail,
-          userName: entity.name || entity.parentName || entity.username || 'User',
+          userName: entity.name || userDoc?.name || entity.parentName || entity.username || 'User',
           identifier: entity.username || entity.employeeId || entity.admissionNumber || entity.email || 'Account',
           schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-          portalUrl: portalBaseUrl,
+          portalUrl: resolveProductionFrontendUrl(req),
         })
         .then((res) => {
           console.log(`[Server] Password update confirmation email dispatched to ${recipientEmail} (Success: ${res.success})`);
@@ -3666,12 +4184,12 @@ async function startServer() {
     }
 
     logAudit(
-      entity.name || entity.username || 'User',
+      entity.name || userDoc?.name || entity.username || 'User',
       match.role,
       'PASSWORD_RESET_COMPLETED',
       match.type,
       entity.id,
-      'Successfully reset password via secure token'
+      'Successfully reset password and persisted to authoritative MongoDB Atlas database'
     );
 
     res.json({

@@ -74,7 +74,7 @@
     "payrollHistory": [],
     "passwordHash": "$2b$10$I661ELw8ZFtKniDDjvO9Wu10vRvEJ25vlj1jtuSelNj.b8VZwtvNK",
     "role": "PRINCIPAL",
-    "updatedAt": "2026-10-07T08:28:10.538Z",
+    "updatedAt": "2026-10-07T12:08:39.979Z",
     "portalRole": "PRINCIPAL",
     "failedLoginAttempts": 0,
     "lockoutUntil": null
@@ -92,12 +92,11 @@
     "employeeId": "PDS0011",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-07T08:28:10.957Z",
+    "updatedAt": "2026-10-07T12:08:40.506Z",
     "failedLoginAttempts": 0,
     "lastLoginAt": "2026-09-24T14:28:50.718Z",
     "portalRole": "TEACHER",
-    "passwordHash": "$2b$10$RAmG4X6Pq9oUIuqLi2942u3fLwHjiKumm1Sbo5/DQhPVx4Wa0LaFK",
-    "lockoutUntil": null,
+    "passwordHash": "$2b$10$syE.wzlpLFkhFmsOOOh4DO9/cnV3rObOl20kVNWozB2Nj.68TVMNy",
     "address": "ward no 06 vill kanuani kalyanpur post parrahi",
     "alternatePhone": "9876543210",
     "bloodGroup": "O+",
@@ -119,8 +118,6 @@
     "sameAsPermanentAddress": true,
     "state": "Bihar",
     "role": "TEACHER",
-    "passwordResetExpires": null,
-    "passwordResetToken": null,
     "department": "Other",
     "assignedClasses": [
       "Class 1-A"
@@ -170,7 +167,8 @@
       "Hindi"
     ],
     "teachingWorkload": 24,
-    "totalExperience": "0 Years"
+    "totalExperience": "0 Years",
+    "passwordResetEmail": "sunita.verma.school@gmail.com"
   },
   {
     "name": "Anil Kumar Mishra",
@@ -185,7 +183,7 @@
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
     "failedLoginAttempts": 1,
-    "updatedAt": "2026-10-07T08:28:11.387Z",
+    "updatedAt": "2026-10-07T12:08:39.979Z",
     "lastLoginAt": "2026-09-24T14:28:51.229Z",
     "portalRole": "TEACHER",
     "passwordHash": "$2b$10$SZexe9PRc/Fi2QRJYWPy3O2Q6yQkqi45ueLhPfPbX2oYiSc/iz9nG",
@@ -204,13 +202,13 @@
     "gender": "MALE",
     "dob": "1972-04-12",
     "phone": "9810023456",
-    "email": "webwraptechnology@gmail.com",
+    "email": "residentialpdspublicschool@gmail.com",
     "address": "BRC Campus Block 1634, Sheohar, Bihar - 843329",
-    "qualification": "Other",
+    "qualification": "MA",
     "experienceYears": 24,
     "joiningDate": "2012-04-01",
     "designation": "Super Administrator",
-    "department": "Other",
+    "department": "Science Department",
     "assignedClasses": [
       "Class 12-A"
     ],
@@ -243,7 +241,10 @@
     "classesQualifiedToTeach": "",
     "monthlySalary": 125000,
     "role": "SUPER_ADMIN",
-    "updatedAt": "2026-10-07T08:28:11.798Z",
+    "lockoutUntil": null,
+    "passwordResetToken": null,
+    "passwordResetExpires": null,
+    "updatedAt": "2026-10-07T12:08:39.979Z",
     "portalRole": "SUPER_ADMIN",
     "alternatePhone": "",
     "assignedPrimarySubject": "",
@@ -275,7 +276,7 @@
     "sameAsPermanentAddress": true,
     "teachingWorkload": 0,
     "uanNumber": "",
-    "academicDepartment": "Other",
+    "academicDepartment": "Science Department",
     "alsoPerformsTeaching": false,
     "dutyTiming": "08:00 AM - 04:00 PM",
     "residentialDuty": false
@@ -310,6 +311,7 @@
     "accountStatus": "ACTIVE",
     "failedLoginAttempts": 0,
     "lastLoginAt": "2026-09-23T14:26:13.775Z",
+    "lockoutUntil": null,
     "bloodGroup": "B+",
     "city": "Sheohar",
     "state": "Bihar",
@@ -324,8 +326,10 @@
     "role": "TEACHER",
     "photo": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
     "photoFileKey": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
-    "updatedAt": "2026-10-07T08:28:12.213Z",
+    "updatedAt": "2026-10-07T12:08:39.979Z",
     "passwordHash": "$2b$10$dbMYjAKlhxkIIVjjHbohp.l9lyNCUYCXGaL.PAlQ8pnMQMtjwvhwq",
+    "passwordResetExpires": null,
+    "passwordResetToken": null,
     "portalRole": "TEACHER",
     "documents": [],
     "initialPassword": "admin123"
@@ -359,7 +363,7 @@
     "loginEnabled": true,
     "systemRole": "TEACHER",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-07T08:19:09.045Z",
+    "updatedAt": "2026-10-07T12:08:39.979Z",
     "photo": "school/staff/photos/2026/09/fd5e29db-adaf-4f05-8318-83961d96fa06.jpeg",
     "photoFileKey": "school/staff/photos/2026/09/fd5e29db-adaf-4f05-8318-83961d96fa06.jpeg",
     "portalRole": "TEACHER",
@@ -424,7 +428,7 @@
     "loginEnabled": true,
     "systemRole": "HR_STAFF",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-07T08:19:09.253Z",
+    "updatedAt": "2026-10-07T12:08:39.979Z",
     "passwordHash": "$2b$10$4B6e71mfzGph6Kgexekn9OQRrouBoiSJtaG.I3zKW5PQ5CtE3bF4e",
     "portalRole": "HR_STAFF",
     "documents": []
@@ -455,7 +459,7 @@
     "loginEnabled": true,
     "systemRole": "HOSTEL_WARDEN",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-07T08:19:09.457Z",
+    "updatedAt": "2026-10-07T12:08:39.979Z",
     "passwordHash": "$2b$10$6AseLCoQioxMRNcE5luOnuvedJ4K.ls/.VChJGzdo02Gmo586EXnO",
     "portalRole": "HOSTEL_WARDEN",
     "documents": []
@@ -486,7 +490,7 @@
     "loginEnabled": true,
     "systemRole": "TRANSPORT_MANAGER",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-07T08:19:09.656Z",
+    "updatedAt": "2026-10-07T12:08:39.979Z",
     "passwordHash": "$2b$10$tA19LeigG5yAbKxo.OJvCu7UHjlf7qKsMa0PjRdO/eIynmS81n.16",
     "portalRole": "TRANSPORT_MANAGER",
     "documents": []
@@ -572,12 +576,14 @@
     "totalExperience": "2 Years",
     "failedLoginAttempts": 0,
     "lockoutUntil": null,
-    "passwordResetExpires": null,
-    "passwordResetToken": null,
+    "passwordResetExpires": 1791372196538,
+    "passwordResetToken": "892dc99c4e1aa47b85dab5e713dfef1acc06387db63db6b41c8cb0a601a43a27",
     "classesQualifiedToTeach": "",
     "dutyTiming": "08:00 AM - 04:00 PM",
     "residentialDuty": false,
-    "updatedAt": "2026-10-07T08:19:09.857Z"
+    "updatedAt": "2026-10-07T12:08:39.979Z",
+    "passwordResetTokenHash": "892dc99c4e1aa47b85dab5e713dfef1acc06387db63db6b41c8cb0a601a43a27",
+    "passwordResetEmail": "rohit21oc@gmail.com"
   },
   {
     "accountStatus": "ACTIVE",
@@ -617,7 +623,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "ACCOUNTANT",
-    "updatedAt": "2026-10-07T08:19:10.058Z",
+    "updatedAt": "2026-10-07T12:08:39.979Z",
     "portalRole": "ACCOUNTANT",
     "assignedSubjects": [],
     "academicDepartment": "Other",
@@ -684,7 +690,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "ACADEMIC_COORDINATOR",
-    "updatedAt": "2026-10-07T08:19:10.259Z",
+    "updatedAt": "2026-10-07T12:08:39.979Z",
     "portalRole": "ACADEMIC_COORDINATOR",
     "assignedSubjects": [
       "English"
@@ -730,7 +736,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "VICE_PRINCIPAL",
-    "updatedAt": "2026-10-07T08:19:10.458Z",
+    "updatedAt": "2026-10-07T12:08:39.979Z",
     "portalRole": "VICE_PRINCIPAL",
     "assignedSubjects": [
       "Mathematics"
