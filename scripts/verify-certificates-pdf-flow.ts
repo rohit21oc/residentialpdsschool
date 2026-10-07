@@ -16,10 +16,10 @@ const realSettings: SchoolSettings = {
   principalSignature: 'school/school-logo/4f810c82-2cc5-4300-a78d-94597ee47bca.png',
   principalName: 'Mr. R. K. Sharma',
   currentAcademicSession: '2026-2027',
-};
+} as any;
 
 // Students for testing
-const testStudents: { label: string; student: Student }[] = [
+const testStudents: { label: string; student: any }[] = [
   {
     label: 'Real Student 1 (Local Stored Photo - Rohan Sharma)',
     student: {

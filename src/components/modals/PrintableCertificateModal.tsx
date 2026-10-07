@@ -6,7 +6,7 @@ import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { exportCertificateToPdf } from '../../utils/certificatePdfExporter';
-import { getDocumentImageBase64Async, preloadDocumentAssets } from '../../utils/documentImageHelper';
+import { getDocumentImageBase64Async, preloadDocumentAssets, resolveStudentPhotoBase64 } from '../../utils/documentImageHelper';
 
 interface PrintableCertificateModalProps {
   student: Student | null;
