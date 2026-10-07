@@ -9,7 +9,7 @@
 
 // Storage keys
 const BACKEND_URL_STORAGE_KEY = 'PDS_BACKEND_API_URL';
-const DEFAULT_CLOUD_RUN_URL = 'https://ais-pre-gx7lhrstjxjavixpw5awpd-331235736004.asia-southeast1.run.app';
+const DEFAULT_CLOUD_RUN_URL = 'https://ais-pre-33dmqmqitv4ywi35kbrwp2-632237213498.asia-southeast1.run.app';
 
 declare global {
   interface Window {
@@ -83,7 +83,11 @@ export function getApiBaseUrl(): string {
   // 3. Manually configured URL from user/admin saved in localStorage
   const savedUrl = localStorage.getItem(BACKEND_URL_STORAGE_KEY);
   if (savedUrl) {
-    return normalizeUrl(savedUrl);
+    if (savedUrl.includes('gx7lhrstjxjavixpw5awpd')) {
+      localStorage.removeItem(BACKEND_URL_STORAGE_KEY);
+    } else {
+      return normalizeUrl(savedUrl);
+    }
   }
 
   // 4. Global runtime variable injected by server or deployment script

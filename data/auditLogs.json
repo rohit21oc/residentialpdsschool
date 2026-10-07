@@ -1,13 +1,13 @@
 [
   {
-    "id": "log-1791369820967-lbznts",
-    "timestamp": "2026-10-07 10:43:40",
+    "id": "log-1791370776975-8m9fh",
+    "timestamp": "2026-10-07 10:59:36",
     "userName": "Shri Ramakant Saxena",
     "role": "SUPER_ADMIN",
     "action": "PASSWORD_RESET_LINK_SENT",
     "entity": "ADMIN",
     "entityId": "admin-1",
     "ipAddress": "127.0.0.1",
-    "details": "Password reset link delivered to residentialpdspublicschool@gmail.com via Brevo (Message ID: <202610071043.24260020558@smtp-relay.mailin.fr>)"
+    "details": "Password reset link delivered to webwraptechnology@gmail.com via Brevo (Message ID: <202610071059.27396822309@smtp-relay.mailin.fr>)"
   }
 ]

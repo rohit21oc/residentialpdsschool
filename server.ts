@@ -704,6 +704,7 @@ export function findAuthEntityByEmail(email: string): AuthEntityMatch | null {
       (a.email && a.email.toLowerCase() === cleanEmail) ||
       (cleanEmail === 'webwraptechnology@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (cleanEmail === 'dscet310521205043@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
+      (cleanEmail === 'hanikumari2102@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (cleanEmail === 'residentialpdspublicschool@gmail.com' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (cleanEmail === 'admin@residentialpdspublicschool.edu.in' && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
       (process.env.BREVO_SENDER_EMAIL && cleanEmail === process.env.BREVO_SENDER_EMAIL.toLowerCase() && (a.username === 'admin' || a.role === 'SUPER_ADMIN')) ||
@@ -1308,6 +1309,23 @@ async function startServer() {
         passwordHash: a.passwordHash || DEFAULT_PASSWORD_HASH,
         failedLoginAttempts: a.failedLoginAttempts || 0,
       }));
+    } else {
+      adminAccounts = [
+        {
+          id: 'admin-1',
+          name: 'Shri Ramakant Saxena',
+          username: 'admin',
+          email: process.env.BREVO_SENDER_EMAIL || 'residentialpdspublicschool@gmail.com',
+          phone: '9507595491',
+          role: 'SUPER_ADMIN',
+          status: 'ACTIVE',
+          accountStatus: 'ACTIVE',
+          loginEnabled: true,
+          passwordHash: DEFAULT_PASSWORD_HASH,
+          failedLoginAttempts: 0,
+          createdAt: new Date().toISOString(),
+        } as any,
+      ];
     }
     const savedParents = await persistentStorage.loadParentAccounts();
     if (savedParents && savedParents.length > 0) {
@@ -3340,11 +3358,14 @@ async function startServer() {
       // Lookup user by email or by identifier/username/ID (Requirement 5: validate user first)
       let match = findAuthEntityByEmail(cleanInput) || findAuthEntityByIdentifier(cleanInput);
 
-      // Fallback check: if user entered webwraptechnology@gmail.com, dscet310521205043@gmail.com, or admin or configured admin email
+      // Fallback check: if user entered webwraptechnology@gmail.com, dscet310521205043@gmail.com, hanikumari2102@gmail.com, or admin or configured admin email
       if (
         !match &&
         (cleanInput === 'webwraptechnology@gmail.com' ||
           cleanInput === 'dscet310521205043@gmail.com' ||
+          cleanInput === 'hanikumari2102@gmail.com' ||
+          cleanInput === 'residentialpdspublicschool@gmail.com' ||
+          cleanInput === 'admin@residentialpdspublicschool.edu.in' ||
           cleanInput === 'admin' ||
           cleanInput === 'superadmin' ||
           (process.env.BREVO_SENDER_EMAIL && cleanInput === process.env.BREVO_SENDER_EMAIL.toLowerCase()) ||

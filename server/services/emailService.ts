@@ -38,16 +38,22 @@ class EmailService {
    * Never exposed to frontend or public code.
    */
   public reloadConfiguration(): void {
-    const rawApiKey = (process.env.BREVO_API_KEY || '').trim();
+    const rawApiKey = (process.env.BREVO_API_KEY || '')
+      .trim()
+      .replace(/^["']|["']$/g, '');
     const rawSenderEmail = (
       process.env.BREVO_SENDER_EMAIL ||
       process.env.EMAIL_FROM ||
-      'contact@residentialpdsschool.com'
-    ).trim();
+      'residentialpdspublicschool@gmail.com'
+    )
+      .trim()
+      .replace(/^["']|["']$/g, '');
     const rawSenderName = (
       process.env.BREVO_SENDER_NAME ||
       SCHOOL_NAME_DEFAULT
-    ).trim();
+    )
+      .trim()
+      .replace(/^["']|["']$/g, '');
 
     this.apiKey = rawApiKey;
     this.senderEmail = rawSenderEmail;
@@ -80,12 +86,17 @@ class EmailService {
     // Check for fresh environment variable updates on every dispatch to eliminate caching of old deployment values
     this.reloadConfiguration();
 
+    const keyPrefix = this.apiKey ? this.apiKey.substring(0, 8) : 'NONE';
+    const keyLength = this.apiKey ? this.apiKey.length : 0;
+    const isXkey = this.apiKey ? this.apiKey.startsWith('xkeysib-') : false;
+
     // Safe backend diagnostic logging without exposing secret key value
     console.log('[EmailService] Dispatch Verification:', {
       keyExists: Boolean(this.apiKey),
-      keyPrefix: this.apiKey ? this.apiKey.substring(0, 8) : 'NONE',
-      keyLength: this.apiKey ? this.apiKey.length : 0,
+      keyPrefix,
+      keyLength,
       senderEmail: this.senderEmail,
+      isRestApiKey: isXkey,
       endpoint: BREVO_API_URL,
       header: 'api-key',
     });
@@ -100,6 +111,10 @@ class EmailService {
       };
     }
 
+    if (!isXkey) {
+      console.warn(`[EmailService] Configured BREVO_API_KEY prefix is "${keyPrefix}". In Brevo, REST API v3 keys must begin with "xkeysib-".`);
+    }
+
     if (!options.to || !options.to.includes('@')) {
       console.warn('[EmailService] Invalid recipient email address provided.');
       return {
@@ -108,6 +123,39 @@ class EmailService {
         error: 'Unable to send the email. Please try again later.',
         timestamp,
       };
+    }
+
+    // Step 7 & 8: Verify LIVE production key by calling GET /v3/account before sending
+    try {
+      const accountController = new AbortController();
+      const accountTimeout = setTimeout(() => accountController.abort(), 8000);
+      const accountRes = await fetch(BREVO_ACCOUNT_URL, {
+        method: 'GET',
+        headers: {
+          'accept': 'application/json',
+          'api-key': this.apiKey,
+        },
+        signal: accountController.signal,
+      });
+      clearTimeout(accountTimeout);
+
+      if (!accountRes.ok) {
+        const accountErrData = await accountRes.json().catch(() => ({}));
+        console.error(`[EmailService] Brevo /v3/account verification failed with HTTP ${accountRes.status}:`, accountErrData);
+        if (accountRes.status === 401) {
+          return {
+            success: false,
+            provider: 'Brevo Transactional Email API',
+            error: 'Brevo API authentication rejected (HTTP 401: Key not found / unauthorized). The production environment contains an invalid/stale Brevo key.',
+            statusCode: 401,
+            timestamp,
+          };
+        }
+      } else {
+        console.log('[EmailService] Brevo /v3/account authentication verified: LIVE production key is active and valid.');
+      }
+    } catch (checkErr: any) {
+      console.warn('[EmailService] Pre-flight account check notice:', this.sanitizeError(checkErr));
     }
 
     const payload: any = {
