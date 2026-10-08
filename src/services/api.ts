@@ -2007,107 +2007,223 @@ class SchoolApiService {
   }
 
   // Dashboard Metrics
+  // Dashboard Metrics & Live Aggregation
+  async fetchDashboardSummary(academicSession?: string, date?: string) {
+    try {
+      const queryParams = new URLSearchParams();
+      if (academicSession) queryParams.set('academicSession', academicSession);
+      if (date) queryParams.set('date', date);
+      const url = getApiUrl(`/api/dashboard/summary?${queryParams.toString()}`);
+      const res = await fetch(url, { headers: getAuthHeaders() });
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      console.warn('[API] Could not fetch /api/dashboard/summary, falling back to cache:', err);
+    }
+    return this.getDashboardMetrics();
+  }
+
   getDashboardMetrics() {
     const activeStudents = this.cache.students.filter((s) => s.status === 'ACTIVE');
-    const teachers = this.cache.staff.filter((s) => s.department === 'ACADEMICS' || s.role === 'TEACHER');
-    const nonTeaching = this.cache.staff.filter((s) => s.department !== 'ACADEMICS' && s.role !== 'TEACHER');
-    const totalStaff = this.cache.staff.length;
+    const activeStudentIdSet = new Set(activeStudents.map((s) => s.id));
+
+    // Active classes strictly excluding inactive classes like ELP
+    const activeClasses = this.cache.classes
+      .filter((c) => c.status === 'ACTIVE' && (c as any).isActive !== false && c.name !== 'ELP')
+      .sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
+
+    const classDistribution = activeClasses.map((c) => {
+      const studentCount = activeStudents.filter((s) => s.classId === c.id || s.className === c.name).length;
+      return {
+        id: c.id,
+        name: c.name,
+        numericOrder: c.numericOrder || 0,
+        count: studentCount,
+        capacity: c.maxCapacity || 40,
+        sections: c.sections || ['A'],
+      };
+    });
+
+    const activeStaff = this.cache.staff.filter((s) => (s as any).status === 'ACTIVE' || !(s as any).status);
+    const teachers = activeStaff.filter(
+      (s) =>
+        s.role === 'TEACHER' ||
+        s.designation?.toLowerCase().includes('teacher') ||
+        s.designation?.toLowerCase().includes('faculty') ||
+        (s.department === 'ACADEMICS' && s.role !== 'SUPER_ADMIN' && s.role !== 'SCHOOL_ADMIN' && s.role !== 'PRINCIPAL')
+    );
+    const nonTeaching = activeStaff.filter((s) => !teachers.includes(s));
+    const totalStaff = activeStaff.length;
 
     const todayStr = new Date().toISOString().substring(0, 10);
-    const studentDates = Array.from(new Set(this.cache.attendance.map((a) => a.date))).sort().reverse();
-    const targetStudentDate = this.cache.attendance.some((a) => a.date === todayStr)
-      ? todayStr
-      : (studentDates[0] || todayStr);
-    const relevantAtt = this.cache.attendance.filter((a) => a.date === targetStudentDate);
+    const dateObj = new Date(todayStr + 'T12:00:00Z');
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const todayDay = days[dateObj.getDay()] || 'Thursday';
+
+    // Student Attendance for today strictly
+    const relevantAtt = this.cache.attendance.filter((a) => a.date === todayStr);
+    const isAttMarked = relevantAtt.length > 0;
     const presentCount = relevantAtt.filter((a) => a.status === 'PRESENT').length;
     const absentCount = relevantAtt.filter((a) => a.status === 'ABSENT').length;
-    const leaveCount = relevantAtt.filter((a) => a.status === 'LATE' || a.status === 'HOLIDAY').length;
-    const attPercentage = relevantAtt.length > 0 ? Math.round((presentCount / relevantAtt.length) * 100) : 0;
+    const leaveCount = relevantAtt.filter((a) => a.status === 'LEAVE' || a.status === 'LATE' || a.status === 'HOLIDAY').length;
+    const attPercentage = isAttMarked ? Math.round((presentCount / relevantAtt.length) * 100) : null;
+    const notMarkedCount = Math.max(0, activeStudents.length - relevantAtt.length);
 
-    const staffDates = Array.from(new Set(this.cache.staffAttendance.map((a) => a.date))).sort().reverse();
-    const targetStaffDate = this.cache.staffAttendance.some((a) => a.date === todayStr)
-      ? todayStr
-      : (staffDates[0] || todayStr);
-    const relevantStaffAtt = this.cache.staffAttendance.filter((a) => a.date === targetStaffDate);
+    // Staff Attendance for today strictly
+    const relevantStaffAtt = this.cache.staffAttendance.filter((a) => a.date === todayStr);
+    const isStaffAttMarked = relevantStaffAtt.length > 0;
     const staffPresent = relevantStaffAtt.filter((a) => a.status === 'PRESENT').length;
     const staffAbsent = relevantStaffAtt.filter((a) => a.status === 'ABSENT').length;
-    const staffOnLeave = relevantStaffAtt.filter((a) => a.status === 'LEAVE').length;
+    const staffOnLeave = relevantStaffAtt.filter((a) => a.status === 'LEAVE' || a.status === 'LATE').length;
+    const staffPercentage = isStaffAttMarked ? Math.round((staffPresent / relevantStaffAtt.length) * 100) : null;
 
     const todayFee = this.cache.feePayments
-      .filter((p) => p.paymentDate === todayStr)
+      .filter((p) => p.paymentDate === todayStr && (p as any).status !== 'FAILED')
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
     const thisMonthPrefix = todayStr.substring(0, 7);
     const monthlyFee = this.cache.feePayments
-      .filter((p) => p.paymentDate && p.paymentDate.startsWith(thisMonthPrefix))
+      .filter((p) => p.paymentDate && p.paymentDate.startsWith(thisMonthPrefix) && (p as any).status !== 'FAILED')
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
-    // Calculate real pending fees per student based on dynamic FeeLedgers if present, otherwise applicable FeeStructures
+    // Calculate pending fees strictly for ACTIVE students in current academic session
+    const activeLedgers = (this.cache.feeLedgers || []).filter((l) => activeStudentIdSet.has(l.studentId));
     let totalPendingAmount = 0;
     let studentsWithPendingCount = 0;
-    if (this.cache.feeLedgers && this.cache.feeLedgers.length > 0) {
-      totalPendingAmount = this.cache.feeLedgers.reduce(
+    for (const st of activeStudents) {
+      const stLedgers = activeLedgers.filter((l) => l.studentId === st.id);
+      const dues = stLedgers.reduce(
         (sum, l) => sum + (Number(l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))) || 0),
         0
       );
-      studentsWithPendingCount = new Set(
-        this.cache.feeLedgers
-          .filter((l) => (Number(l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))) || 0) > 0)
-          .map((l) => l.studentId)
-      ).size;
-    } else {
-      activeStudents.forEach((student) => {
-        const applicableStructures = this.cache.feeStructures.filter(
-          (fs) => !fs.classIds?.length || fs.classIds.includes(student.classId)
-        );
-        const totalApplicable = applicableStructures.reduce((sum, fs) => sum + (Number(fs.amount) || 0), 0);
-        const studentPaid = this.cache.feePayments
-          .filter((p) => p.studentId === student.id)
-          .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-        const dues = Math.max(0, totalApplicable - studentPaid);
-        if (dues > 0) {
-          totalPendingAmount += dues;
-          studentsWithPendingCount++;
-        }
+      if (dues > 0) {
+        totalPendingAmount += dues;
+        studentsWithPendingCount++;
+      }
+    }
+
+    // Unique recent transactions deduplicated by receipt number
+    const seenReceipts = new Set<string>();
+    const recentPayments: any[] = [];
+    const sortedPayments = [...this.cache.feePayments].sort(
+      (a: any, b: any) => new Date(b.createdAt || b.paymentDate).getTime() - new Date(a.createdAt || a.paymentDate).getTime()
+    );
+    for (const p of sortedPayments) {
+      const rKey = (p.receiptNumber || p.id || '').trim();
+      if (!rKey || seenReceipts.has(rKey)) continue;
+      seenReceipts.add(rKey);
+
+      const st = activeStudents.find((s) => s.id === p.studentId) || this.cache.students.find((s) => s.id === p.studentId);
+      const displayClass = st ? (st.className || p.className) : (p.className && p.className !== 'Class 10' && p.className !== 'Class 9' ? p.className : '—');
+      const displaySection = st?.section || p.section || 'A';
+
+      recentPayments.push({
+        id: p.id,
+        receiptNumber: p.receiptNumber || '—',
+        studentId: p.studentId,
+        studentName: st?.name || p.studentName || '—',
+        className: displayClass || '—',
+        section: displaySection,
+        feeType: p.feeType || (p as any).feeHead || '—',
+        paymentMethod: p.paymentMethod || (p as any).paymentMode || '—',
+        amount: Number(p.amount) || 0,
+        paymentDate: p.paymentDate || '—',
+        status: (p as any).status || 'SUCCESS',
       });
+      if (recentPayments.length >= 7) break;
     }
 
     let totalBeds = 0;
     let occupiedBeds = 0;
     this.cache.hostelRooms.forEach((r) => {
-      totalBeds += Number(r.capacityBeds) || 0;
-      occupiedBeds += (r.beds || []).filter((b) => b.allocatedStudentId).length;
+      totalBeds += Number(r.capacityBeds || r.capacity || 0);
+      occupiedBeds += (r.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
     });
 
+    const activeVehicles = this.cache.vehicles.filter((v) => v.status === 'ACTIVE').length;
+    const activeRoutes = this.cache.routes.filter((r) => r.status === 'ACTIVE').length;
+
+    // Timetable slots for today
+    const todayTimetableSlots = this.cache.timetable
+      .filter((t) => (t.dayOfWeek || '').toLowerCase() === todayDay.toLowerCase())
+      .sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
+
+    // Upcoming exams strictly with valid dates
+    const seenExamNames = new Set<string>();
+    const upcomingExams = this.cache.exams
+      .filter((e) => {
+        const examName = (e.name || e.title || '').trim();
+        if (!examName) return false;
+        const validDate = e.endDate || e.startDate;
+        if (!validDate || !/^\d{4}-\d{2}-\d{2}/.test(validDate)) return false;
+        if (validDate < todayStr) return false;
+        const dedupeKey = `${examName.toLowerCase()}_${e.startDate || ''}_${e.endDate || ''}`;
+        if (seenExamNames.has(dedupeKey)) return false;
+        seenExamNames.add(dedupeKey);
+        return true;
+      })
+      .sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
+
+    // Legitimate published notices
+    const legitimateNotices = this.cache.notices
+      .filter((n) => {
+        if (n.status !== 'PUBLISHED') return false;
+        const title = (n.title || '').trim().toLowerCase();
+        const id = (n.id || '').trim().toLowerCase();
+        if (id.includes('test-debug') || title.includes('debug draft') || title.startsWith('test all notice') || /msg \d+$/i.test(title)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
+
+    const activeSubjects = this.cache.subjects.filter((s) => s.status === 'ACTIVE' || (s as any).isActive !== false);
+    const totalSectionsCount = activeClasses.reduce(
+      (sum, c) => sum + (c.detailedSections?.filter((s) => s.status === 'ACTIVE').length || c.sections?.length || 1),
+      0
+    );
+
     return {
+      academicSession: this.cache.settings.currentAcademicSession || '2026-2027',
+      todayDate: todayStr,
+      todayDay,
       totalStudents: activeStudents.length,
       enrolledStudents: this.cache.students.length,
+      classDistribution,
       totalTeachers: teachers.length,
       totalNonTeaching: nonTeaching.length,
       totalStaff,
       attendance: {
-        date: targetStudentDate,
-        isToday: targetStudentDate === todayStr,
+        isMarked: isAttMarked,
+        date: todayStr,
+        isToday: true,
         percentage: attPercentage,
         present: presentCount,
         absent: absentCount,
         leave: leaveCount,
+        notMarked: notMarkedCount,
         totalMarked: relevantAtt.length,
+        totalActive: activeStudents.length,
+        displayText: isAttMarked ? `${attPercentage}%` : 'Not recorded',
       },
       staffAttendance: {
-        date: targetStaffDate,
-        isToday: targetStaffDate === todayStr,
+        isMarked: isStaffAttMarked,
+        date: todayStr,
+        isToday: true,
         present: staffPresent,
         absent: staffAbsent,
         onLeave: staffOnLeave,
         totalMarked: relevantStaffAtt.length,
+        totalStaff,
+        percentage: staffPercentage,
       },
       fees: {
         todayCollection: todayFee,
-        monthlyCollection: monthlyFee > 0 ? monthlyFee : this.cache.feePayments.reduce((s, p) => s + (Number(p.amount) || 0), 0),
+        monthlyCollection: monthlyFee,
         pendingAmount: totalPendingAmount,
         studentsWithPendingCount,
-        recentPayments: this.cache.feePayments.slice(0, 5),
+        recentPayments,
       },
       hostel: {
         totalRooms: this.cache.hostelRooms.length,
@@ -2118,22 +2234,25 @@ class SchoolApiService {
       },
       transport: {
         totalVehicles: this.cache.vehicles.length,
+        activeVehicles,
+        activeBuses: activeVehicles,
         totalRoutes: this.cache.routes.length,
-        activeBuses: this.cache.vehicles.filter((v) => v.status === 'ACTIVE').length,
+        activeRoutes,
         maintenanceBuses: this.cache.vehicles.filter((v) => v.status === 'MAINTENANCE').length,
       },
       academics: {
-        totalClasses: this.cache.classes.length,
-        totalSections: this.cache.classes.reduce((sum, c) => sum + (c.detailedSections?.length || c.sections?.length || 0), 0),
-        totalSubjects: this.cache.subjects.length,
-        scheduledPeriodsToday: this.cache.timetable.filter((t) => {
-          const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-          const todayDay = days[new Date().getDay()];
-          return (t.dayOfWeek || '').toLowerCase() === todayDay.toLowerCase();
-        }).length,
+        totalClasses: activeClasses.length,
+        totalSections: totalSectionsCount,
+        totalSubjects: activeSubjects.length,
+        scheduledPeriodsToday: todayTimetableSlots.length,
       },
-      upcomingExams: this.cache.exams,
-      recentNotices: this.cache.notices.slice(0, 5),
+      timetable: {
+        todayDay,
+        scheduledCount: todayTimetableSlots.length,
+        slots: todayTimetableSlots,
+      },
+      upcomingExams: upcomingExams.slice(0, 3),
+      recentNotices: legitimateNotices.slice(0, 5),
     };
   }
 

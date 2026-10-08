@@ -6118,61 +6118,267 @@ async function startServer() {
     res.json({ success: true });
   });
 
-  // Dashboard metrics
-  app.get('/api/dashboard', (req: Request, res: Response) => {
-    const totalStudents = students.filter((s) => s.status === 'ACTIVE').length;
-    const totalTeachers = staff.filter((s) => s.department === 'ACADEMICS').length;
-    const totalStaffMembers = staff.length;
+  // Helper function for building dynamic executive dashboard summary
+  const buildExecutiveDashboardSummary = (req: Request) => {
+    const currentSession = (req.query.academicSession as string) || schoolSettings.currentAcademicSession || '2026-2027';
+    const matchSession = (sess?: string): boolean => {
+      if (!sess) return true;
+      const s1 = sess.replace(/[\s-]/g, '').toLowerCase();
+      const s2 = currentSession.replace(/[\s-]/g, '').toLowerCase();
+      if (s1 === s2) return true;
+      return s1.slice(0, 4) === s2.slice(0, 4);
+    };
 
-    const todayDate = new Date().toISOString().substring(0, 10);
-    const todayAtt = attendance.filter((a) => a.date === '2026-09-12');
-    const presentStudents = todayAtt.filter((a) => a.status === 'PRESENT').length;
-    const absentStudents = todayAtt.filter((a) => a.status === 'ABSENT').length;
-    const attPercentage = todayAtt.length > 0 ? Math.round((presentStudents / todayAtt.length) * 100) : 95;
+    // Current Date & Day
+    const todayDate = req.query.date ? String(req.query.date).trim() : new Date().toISOString().substring(0, 10);
+    const dateObj = new Date(todayDate + 'T12:00:00Z');
+    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const todayDay = dayNames[dateObj.getDay()] || 'Thursday';
 
-    const todayCollection = feePayments
-      .filter((f) => f.paymentDate === '2026-09-10' || f.paymentDate === '2026-09-12')
-      .reduce((sum, f) => sum + f.amount, 0);
+    // 1. ACTIVE STUDENTS (Enrolled & Active in Session)
+    const activeStudents = students.filter(
+      (s) => s.status === 'ACTIVE' && (!s.academicSession || matchSession(s.academicSession))
+    );
+    const activeStudentIdSet = new Set(activeStudents.map((s) => s.id));
 
-    const monthlyCollection = feePayments.reduce((sum, f) => sum + f.amount, 0);
+    // 2. ACTIVE CLASSES ONLY (Nursery to 8, excluding inactive classes like ELP)
+    const activeClasses = classes
+      .filter((c) => c.status === 'ACTIVE' && (c as any).isActive !== false && c.name !== 'ELP')
+      .sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
 
-    // Total hostel beds
+    const classDistribution = activeClasses.map((c) => {
+      const studentCount = activeStudents.filter((s) => s.classId === c.id || s.className === c.name).length;
+      return {
+        id: c.id,
+        name: c.name,
+        numericOrder: c.numericOrder || 0,
+        count: studentCount,
+        capacity: c.maxCapacity || 40,
+        sections: c.sections || ['A'],
+      };
+    });
+
+    // 3. STUDENT ATTENDANCE (Strictly for today's date)
+    const relevantAtt = attendance.filter(
+      (a) => a.date === todayDate && (!a.academicSession || matchSession(a.academicSession))
+    );
+    const isAttMarked = relevantAtt.length > 0;
+    const presentCount = relevantAtt.filter((a) => a.status === 'PRESENT').length;
+    const absentCount = relevantAtt.filter((a) => a.status === 'ABSENT').length;
+    const leaveCount = relevantAtt.filter((a) => a.status === 'LEAVE' || a.status === 'LATE' || a.status === 'HOLIDAY').length;
+    const attPercentage = isAttMarked ? Math.round((presentCount / relevantAtt.length) * 100) : null;
+    const notMarkedCount = Math.max(0, activeStudents.length - relevantAtt.length);
+
+    // 4. STAFF & STAFF ATTENDANCE
+    const activeStaff = staff.filter((s) => (s as any).status === 'ACTIVE' || !(s as any).status);
+    const teachingStaff = activeStaff.filter(
+      (s) =>
+        s.role === 'TEACHER' ||
+        s.designation?.toLowerCase().includes('teacher') ||
+        s.designation?.toLowerCase().includes('faculty') ||
+        (s.department === 'ACADEMICS' && s.role !== 'SUPER_ADMIN' && s.role !== 'SCHOOL_ADMIN' && s.role !== 'PRINCIPAL')
+    );
+    const nonTeachingStaff = activeStaff.filter((s) => !teachingStaff.includes(s));
+
+    const relevantStaffAtt = staffAttendance.filter((a) => a.date === todayDate);
+    const isStaffAttMarked = relevantStaffAtt.length > 0;
+    const staffPresent = relevantStaffAtt.filter((a) => a.status === 'PRESENT').length;
+    const staffAbsent = relevantStaffAtt.filter((a) => a.status === 'ABSENT').length;
+    const staffOnLeave = relevantStaffAtt.filter((a) => a.status === 'LEAVE' || a.status === 'LATE').length;
+    const staffPercentage = isStaffAttMarked ? Math.round((staffPresent / relevantStaffAtt.length) * 100) : null;
+
+    // 5. FEES & FINANCIALS
+    const todayFeeCollection = feePayments
+      .filter((p) => p.paymentDate === todayDate && (p as any).status !== 'FAILED')
+      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+    const thisMonthPrefix = todayDate.substring(0, 7);
+    const monthFeeCollection = feePayments
+      .filter((p) => p.paymentDate && p.paymentDate.startsWith(thisMonthPrefix) && (p as any).status !== 'FAILED')
+      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+    // Outstanding fees strictly for ACTIVE students in current session
+    const activeLedgers = feeLedgers.filter((l) => activeStudentIdSet.has(l.studentId));
+    let totalPendingAmount = 0;
+    let studentsWithDuesCount = 0;
+    for (const st of activeStudents) {
+      const stLedgers = activeLedgers.filter((l) => l.studentId === st.id);
+      const stPending = stLedgers.reduce(
+        (sum, l) => sum + (Number(l.pendingAmount ?? Math.max(0, (l.total ?? l.amount ?? 0) - (l.paidAmount ?? 0))) || 0),
+        0
+      );
+      if (stPending > 0) {
+        totalPendingAmount += stPending;
+        studentsWithDuesCount++;
+      }
+    }
+
+    // Unique recent transactions deduplicated by receipt number
+    const seenReceipts = new Set<string>();
+    const recentPaymentsList: any[] = [];
+    const sortedPayments = [...feePayments].sort(
+      (a: any, b: any) => new Date(b.createdAt || b.paymentDate).getTime() - new Date(a.createdAt || a.paymentDate).getTime()
+    );
+    for (const p of sortedPayments) {
+      const rKey = (p.receiptNumber || p.id || '').trim();
+      if (!rKey || seenReceipts.has(rKey)) continue;
+      seenReceipts.add(rKey);
+
+      const st = activeStudents.find((s) => s.id === p.studentId) || students.find((s) => s.id === p.studentId);
+      const displayClass = st ? (st.className || p.className) : (p.className && p.className !== 'Class 10' && p.className !== 'Class 9' ? p.className : '—');
+      const displaySection = st?.section || p.section || 'A';
+
+      recentPaymentsList.push({
+        id: p.id,
+        receiptNumber: p.receiptNumber || '—',
+        studentId: p.studentId,
+        studentName: st?.name || p.studentName || '—',
+        className: displayClass || '—',
+        section: displaySection,
+        feeHead: p.feeType || (p as any).feeHead || '—',
+        paymentMode: p.paymentMethod || (p as any).paymentMode || '—',
+        amount: Number(p.amount) || 0,
+        paymentDate: p.paymentDate || '—',
+        status: (p as any).status || 'SUCCESS',
+      });
+      if (recentPaymentsList.length >= 7) break;
+    }
+
+    // 6. ACADEMICS & TIMETABLE
+    const activeSubjects = subjects.filter((s) => s.status === 'ACTIVE' || (s as any).isActive !== false);
+    const totalSectionsCount = activeClasses.reduce(
+      (sum, c) => sum + (c.detailedSections?.filter((s) => s.status === 'ACTIVE').length || c.sections?.length || 1),
+      0
+    );
+    const todayTimetableSlots = timetable
+      .filter((t) => (t.dayOfWeek || '').toLowerCase() === todayDay.toLowerCase())
+      .sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
+
+    // 7. UPCOMING EXAMINATIONS (Strictly with valid future/current dates and published status)
+    const seenExamNames = new Set<string>();
+    const upcomingExams = exams
+      .filter((e) => {
+        const examName = (e.name || e.title || '').trim();
+        if (!examName) return false;
+        const validDate = e.endDate || e.startDate;
+        if (!validDate || !/^\d{4}-\d{2}-\d{2}/.test(validDate)) return false;
+        if (validDate < todayDate) return false;
+        const dedupeKey = `${examName.toLowerCase()}_${e.startDate || ''}_${e.endDate || ''}`;
+        if (seenExamNames.has(dedupeKey)) return false;
+        seenExamNames.add(dedupeKey);
+        return true;
+      })
+      .sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
+
+    // 8. UPCOMING WEBSITE / SCHOOL EVENTS (Strictly future/current dates)
+    const upcomingEvents = websiteEvents
+      .filter((ev) => ev.isActive !== false && ev.eventDate && ev.eventDate >= todayDate)
+      .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+
+    // 9. RECENT NOTICES (Legitimate published notices, no debug/test)
+    const legitimateNotices = notices
+      .filter((n) => {
+        if (n.status !== 'PUBLISHED') return false;
+        const title = (n.title || '').trim().toLowerCase();
+        const id = (n.id || '').trim().toLowerCase();
+        if (id.includes('test-debug') || title.includes('debug draft') || title.startsWith('test all notice') || /msg \d+$/i.test(title)) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
+
+    // 10. HOSTEL METRICS
     let totalBeds = 0;
     let occupiedBeds = 0;
     hostelRooms.forEach((r) => {
-      totalBeds += r.capacityBeds;
-      occupiedBeds += r.beds.filter((b) => b.allocatedStudentId).length;
+      totalBeds += Number(r.capacityBeds || r.capacity || 0);
+      occupiedBeds += (r.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
     });
 
-    res.json({
-      totalStudents,
-      totalTeachers,
-      totalStaff: totalStaffMembers,
+    // 11. TRANSPORT METRICS
+    const activeVehicles = transportVehicles.filter((v) => v.status === 'ACTIVE').length;
+    const activeRoutes = transportRoutes.filter((r) => r.status === 'ACTIVE').length;
+
+    return {
+      academicSession: currentSession,
+      todayDate,
+      todayDay,
+      totalStudents: activeStudents.length,
+      enrolledStudents: students.length,
+      classDistribution,
+      totalTeachers: teachingStaff.length,
+      totalNonTeaching: nonTeachingStaff.length,
+      totalStaff: activeStaff.length,
       attendance: {
+        isMarked: isAttMarked,
+        date: todayDate,
         percentage: attPercentage,
-        present: presentStudents,
-        absent: absentStudents,
-        totalMarked: todayAtt.length,
+        present: presentCount,
+        absent: absentCount,
+        leave: leaveCount,
+        notMarked: notMarkedCount,
+        totalMarked: relevantAtt.length,
+        totalActive: activeStudents.length,
+        displayText: isAttMarked ? `${attPercentage}%` : 'Not recorded',
+      },
+      staffAttendance: {
+        isMarked: isStaffAttMarked,
+        date: todayDate,
+        present: staffPresent,
+        absent: staffAbsent,
+        onLeave: staffOnLeave,
+        totalMarked: relevantStaffAtt.length,
+        totalStaff: activeStaff.length,
+        percentage: staffPercentage,
       },
       fees: {
-        todayCollection: todayCollection || 10000,
-        monthlyCollection,
-        pendingAmount: 185000,
+        todayCollection: todayFeeCollection,
+        monthlyCollection: monthFeeCollection,
+        pendingAmount: totalPendingAmount,
+        studentsWithPendingCount: studentsWithDuesCount,
+        recentPayments: recentPaymentsList,
       },
+      academics: {
+        totalClasses: activeClasses.length,
+        totalSections: totalSectionsCount,
+        totalSubjects: activeSubjects.length,
+        scheduledPeriodsToday: todayTimetableSlots.length,
+      },
+      timetable: {
+        todayDay,
+        scheduledCount: todayTimetableSlots.length,
+        slots: todayTimetableSlots,
+      },
+      upcomingExams: upcomingExams.slice(0, 3),
+      upcomingEvents: upcomingEvents.slice(0, 4),
+      recentNotices: legitimateNotices.slice(0, 5),
       hostel: {
         totalRooms: hostelRooms.length,
         totalBeds,
         occupiedBeds,
+        availableBeds: Math.max(0, totalBeds - occupiedBeds),
         occupancyRate: totalBeds > 0 ? Math.round((occupiedBeds / totalBeds) * 100) : 0,
       },
       transport: {
         totalVehicles: transportVehicles.length,
+        activeVehicles,
+        activeBuses: activeVehicles,
         totalRoutes: transportRoutes.length,
-        activeBuses: transportVehicles.filter((v) => v.status === 'ACTIVE').length,
+        activeRoutes,
       },
-      upcomingExams: exams.filter((e) => !e.isApprovedByPrincipal || new Date(e.startDate) >= new Date()),
-      recentNotices: notices.slice(0, 5),
-    });
+    };
+  };
+
+  // High-performance consolidated dashboard endpoints
+  app.get(['/api/dashboard/summary', '/api/dashboard'], (req: Request, res: Response) => {
+    try {
+      const summary = buildExecutiveDashboardSummary(req);
+      res.json(summary);
+    } catch (err: any) {
+      console.error('[Dashboard] Error generating summary:', err);
+      res.status(500).json({ error: 'Failed to generate dashboard summary', message: err?.message });
+    }
   });
 
   // Comprehensive Institutional Analytics & Official Reports Endpoint

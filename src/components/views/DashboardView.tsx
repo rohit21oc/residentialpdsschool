@@ -114,6 +114,65 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const staffList = useMemo(() => api.getStaff(), [syncing, realtimeRevision]);
   const homeworkList = useMemo(() => api.getHomework(), [syncing, realtimeRevision]);
 
+  const [dashboardSummary, setDashboardSummary] = useState<any>(null);
+  const [summaryLoadError, setSummaryLoadError] = useState<string | null>(null);
+  const [websiteEventsList, setWebsiteEventsList] = useState<any[]>([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    api.fetchDashboardSummary(settings.currentAcademicSession)
+      .then((data) => {
+        if (isMounted) {
+          if (data) {
+            setDashboardSummary(data);
+            setSummaryLoadError(null);
+          } else {
+            setSummaryLoadError('Unable to load data from server.');
+          }
+        }
+      })
+      .catch((err) => {
+        if (isMounted) {
+          console.error('[Dashboard] Error fetching summary:', err);
+          setSummaryLoadError('Unable to load data from server.');
+        }
+      });
+    api.getWebsiteEvents().then((evts) => {
+      if (isMounted && Array.isArray(evts)) {
+        setWebsiteEventsList(evts);
+      }
+    }).catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [syncing, realtimeRevision, settings.currentAcademicSession]);
+
+  const upcomingEventsList = useMemo(() => {
+    const todayStr = new Date().toISOString().substring(0, 10);
+    return websiteEventsList
+      .filter((ev) => ev.isActive !== false && ev.eventDate && ev.eventDate >= todayStr)
+      .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+  }, [websiteEventsList]);
+
+  const publishedNotices = useMemo(() => {
+    return notices
+      .filter((n) => {
+        if (n.status !== 'PUBLISHED') return false;
+        const title = (n.title || '').trim().toLowerCase();
+        const id = (n.id || '').trim().toLowerCase();
+        if (
+          id.includes('test-debug') ||
+          title.includes('debug draft') ||
+          title.startsWith('test all notice') ||
+          /msg \d+$/i.test(title)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => (b.publishedDate || '').localeCompare(a.publishedDate || ''));
+  }, [notices]);
+
   const isParent = user.role === 'PARENT';
   const isStudent = user.role === 'STUDENT';
   const isTeacher = user.role === 'TEACHER';
@@ -272,10 +331,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return todaySlots.sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
   }, [timetable, todayDay, isTeacher, isStudent, isParent, resolvedStudent, user]);
 
-  // Class-wise student distribution
+  // Class-wise student distribution (Active classes Nursery to 8, active students only)
   const classDistribution = useMemo(() => {
-    const counts = classes.map((cls) => {
-      const count = students.filter(
+    const activeClasses = classes
+      .filter((cls) => cls.status === 'ACTIVE' && (cls as any).isActive !== false && cls.name !== 'ELP')
+      .sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
+
+    const activeStudents = students.filter((s) => s.status === 'ACTIVE');
+
+    return activeClasses.map((cls) => {
+      const count = activeStudents.filter(
         (s) => s.classId === cls.id || s.className === cls.name
       ).length;
       return {
@@ -285,12 +350,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         capacity: cls.maxCapacity || 40,
       };
     });
-    // sort naturally by numericOrder or class name
-    return counts.sort((a, b) => {
-      const numA = parseInt(a.name.replace(/\D/g, ''), 10) || 0;
-      const numB = parseInt(b.name.replace(/\D/g, ''), 10) || 0;
-      return numA - numB;
-    });
   }, [classes, students]);
 
   const maxStudentInAnyClass = useMemo(() => {
@@ -298,11 +357,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return max > 0 ? max : 1;
   }, [classDistribution]);
 
-  // Upcoming exams sorted by start date
+  // Upcoming exams with valid dates and published status
   const upcomingExamsList = useMemo(() => {
     const todayStr = new Date().toISOString().substring(0, 10);
+    const seenExamKeys = new Set<string>();
     return exams
-      .filter((e) => !e.endDate || e.endDate >= todayStr)
+      .filter((e) => {
+        const examName = (e.title || e.name || '').trim();
+        if (!examName) return false;
+        const validDate = e.endDate || e.startDate;
+        if (!validDate || !/^\d{4}-\d{2}-\d{2}/.test(validDate)) return false;
+        if (validDate < todayStr || (e.status !== 'PUBLISHED' && !e.isApprovedByPrincipal)) return false;
+        const dedupeKey = `${examName.toLowerCase()}_${e.startDate || ''}_${e.endDate || ''}`;
+        if (seenExamKeys.has(dedupeKey)) return false;
+        seenExamKeys.add(dedupeKey);
+        return true;
+      })
       .sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
   }, [exams]);
 
@@ -798,10 +868,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const assignedClassNames: string[] = Array.from(new Set<string>(teacherSlots.map((s) => `${s.className}-${s.section}`)));
     const assignedSubjects: string[] = Array.from(new Set<string>(teacherSlots.map((s) => s.subjectName)));
 
-    // Primary class for attendance: first assigned class or Class 10-A
+    // Primary class for attendance: first assigned class or first active class
     const primaryClassObj = classes.find((c) =>
       assignedClassNames.some((ac) => ac.startsWith(c.name))
-    ) || classes[0];
+    ) || classes.find((c) => c.status === 'ACTIVE' && c.name !== 'ELP') || classes[0];
     const primarySection = 'A';
     const classAttendanceToday = api.getAttendance(
       primaryClassObj?.id,
@@ -924,7 +994,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-100 text-[11px]">
               <span className="text-slate-500">
-                {primaryClassObj?.name || 'Class 10'}-{primarySection}: <strong className="text-emerald-700">{classPresentCount} Present</strong>
+                {primaryClassObj?.name || 'Class 1'}-{primarySection}: <strong className="text-emerald-700">{classPresentCount} Present</strong>
               </span>
               <span className="text-slate-400">Total: {classTotalMarked || metrics.totalStudents}</span>
             </div>
@@ -1062,7 +1132,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <div className="flex items-center gap-2">
                   <UserCheck className="w-4 h-4 text-emerald-700" />
                   <h2 className="text-sm font-bold text-slate-900">
-                    Class Attendance Register ({primaryClassObj?.name || 'Class 10'}-{primarySection})
+                    Class Attendance Register ({primaryClassObj?.name || 'Class 1'}-{primarySection})
                   </h2>
                 </div>
                 <button
@@ -1075,7 +1145,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
               {classAttendanceToday.length === 0 ? (
                 <div className="text-center py-6 text-slate-500 text-xs">
-                  Attendance not yet recorded for {primaryClassObj?.name || 'Class 10'}-{primarySection} on {metrics.attendance.date}.
+                  Attendance not yet recorded for {primaryClassObj?.name || 'Class 1'}-{primarySection} on {metrics.attendance.date}.
                 </div>
               ) : (
                 <div className="divide-y divide-slate-100 text-xs">
@@ -1238,7 +1308,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="mt-2.5 pt-2 border-t border-slate-200 text-[11px] flex justify-between text-slate-500">
                 <span>Affiliation Code: <strong className="font-mono text-slate-800">10030206405</strong></span>
-                <span>CBSE Board</span>
+                <span>BSEB Affiliated • CBSE Pattern</span>
               </div>
             </div>
           </div>
@@ -1248,31 +1318,77 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }
 
   // =========================================================================
-  // RENDER: ADMIN, PRINCIPAL, ACCOUNTANT DASHBOARD
+  // RENDER: ADMIN / SUPER ADMIN / PRINCIPAL / EXECUTIVE DASHBOARD
   // =========================================================================
+  const activeMetrics = dashboardSummary || metrics;
+  const currentMonthName = new Intl.DateTimeFormat('en-IN', {
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date());
+
+  const recentTransactions = activeMetrics.fees?.recentPayments || [];
+
+  // Genuinely upcoming examinations & school events with valid future dates
+  const combinedUpcoming = [
+    ...upcomingExamsList.map((e) => {
+      const dateStr =
+        e.startDate && e.endDate && e.startDate !== e.endDate
+          ? `${e.startDate} to ${e.endDate}`
+          : e.startDate || e.endDate || '';
+      return {
+        id: `exam-${e.id}`,
+        title: e.title || e.name || 'Examination',
+        type: 'EXAM' as const,
+        date: dateStr,
+        description: e.instructions || e.description || '',
+      };
+    }),
+    ...upcomingEventsList.map((ev) => ({
+      id: `evt-${ev.id}`,
+      title: ev.title || 'School Event',
+      type: 'EVENT' as const,
+      date: ev.eventDate || '',
+      description: ev.description || '',
+    })),
+  ]
+    .filter((item) => Boolean(item.date) && item.date.length >= 8)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 4);
+
   return (
-    <div className="space-y-6 pb-12">
-      {/* 1. COMPACT DASHBOARD HEADER */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs">
+    <div className="space-y-5 pb-12">
+      {summaryLoadError && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-900 flex items-center justify-between">
+          <span>{summaryLoadError} Showing last synchronized local records.</span>
+          <button
+            onClick={handleManualSync}
+            className="text-amber-800 underline font-semibold cursor-pointer"
+          >
+            Retry Connection
+          </button>
+        </div>
+      )}
+
+      {/* 1. COMPACT SCHOOL MIS HEADER */}
+      <div className="bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-900 tracking-wide uppercase">
+            <div className="flex flex-wrap items-center gap-2 mb-1.5">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#0B1F4B] text-white tracking-wide uppercase">
                 {user.role.replace('_', ' ')}
               </span>
-              <span className="text-xs font-semibold text-slate-600">
-                Academic Session: {settings.currentAcademicSession || '2026-2027'}
+              <span className="text-xs font-semibold text-slate-700">
+                Academic Session: {activeMetrics.academicSession || settings.currentAcademicSession || '2026-2027'}
               </span>
-              <span className="inline-flex items-center gap-1.5 text-xs text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
-                School Operational • CBSE Code: 10030206405
+              <span className="inline-flex items-center gap-1.5 text-xs text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200 font-medium">
+                Affiliation Code: 10030206405 • BSEB affiliated • CBSE Pattern of Education
               </span>
             </div>
-            <h1 className="text-xl font-bold text-slate-900">
-              Welcome back, {user.name}
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 font-heading">
+              RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
             </h1>
-            <p className="text-xs text-slate-600">
-              RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR — Central School Management Portal
+            <p className="text-xs text-slate-500 mt-0.5">
+              BRC Near Shahpur Road, Sheohar, Bihar - 843329 • Administrative Control Center
             </p>
           </div>
 
@@ -1286,8 +1402,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               onClick={handleManualSync}
               disabled={syncing}
-              title="Sync dashboard with real database"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
+              title="Refresh dashboard from MongoDB"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-blue-600' : ''}`} />
               <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync DB'}</span>
@@ -1296,115 +1412,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* 2. TOP SUMMARY / KPI CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Total Students */}
-        <div
-          onClick={() => onNavigate('students')}
-          className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs hover:border-blue-400 cursor-pointer transition-all group"
-        >
-          <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-2">
-            <span className="font-semibold text-slate-700">Total Students</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center group-hover:bg-blue-600 group-hover:text-white transition-colors">
-              <GraduationCap className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-bold text-slate-900">
-            {metrics.totalStudents > 0 ? metrics.totalStudents : 'No data available'}
-          </div>
-          <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-100 text-[11px]">
-            <span className="text-slate-500 font-medium">
-              Active: <strong className="text-emerald-700">{metrics.totalStudents}</strong>
-            </span>
-            <span className="text-slate-400">
-              Total Enrolled: {metrics.enrolledStudents}
-            </span>
-          </div>
+      {/* 2. FREQUENT QUICK ACTIONS */}
+      <div className="bg-white border border-slate-200/90 rounded-xl p-3 sm:p-3.5 shadow-xs">
+        <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
+          Administrative Quick Actions
         </div>
-
-        {/* Card 2: Today's Attendance */}
-        <div
-          onClick={() => onNavigate('attendance')}
-          className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs hover:border-emerald-400 cursor-pointer transition-all group"
-        >
-          <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-2">
-            <span className="font-semibold text-slate-700">Today's Attendance</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-colors">
-              <UserCheck className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-bold text-slate-900">
-            {metrics.attendance.totalMarked > 0 ? `${metrics.attendance.percentage}%` : 'Not Marked'}
-          </div>
-          <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-100 text-[11px]">
-            <span className="text-slate-500 font-medium">
-              Present: <strong className="text-emerald-700">{metrics.attendance.present}</strong>
-            </span>
-            <span className="text-slate-500 font-medium">
-              Absent: <strong className="text-rose-700">{metrics.attendance.absent}</strong>
-            </span>
-          </div>
-        </div>
-
-        {/* Card 3: Fee Collection */}
-        <div
-          onClick={() => onNavigate('fees')}
-          className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs hover:border-emerald-400 cursor-pointer transition-all group"
-        >
-          <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-2">
-            <span className="font-semibold text-slate-700">Fee Collection</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-colors">
-              <CreditCard className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-bold text-slate-900">
-            ₹{(metrics.fees.monthlyCollection || 0).toLocaleString('en-IN')}
-          </div>
-          <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-100 text-[11px]">
-            <span className="text-slate-500 font-medium">
-              Today: <strong className="text-emerald-700">₹{(metrics.fees.todayCollection || 0).toLocaleString('en-IN')}</strong>
-            </span>
-            <span className="text-slate-500 font-medium">
-              Dues: <strong className="text-amber-700">₹{(metrics.fees.pendingAmount || 0).toLocaleString('en-IN')}</strong>
-            </span>
-          </div>
-        </div>
-
-        {/* Card 4: Faculty & Staff */}
-        <div
-          onClick={() => onNavigate('teachers')}
-          className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs hover:border-purple-400 cursor-pointer transition-all group"
-        >
-          <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-2">
-            <span className="font-semibold text-slate-700">Faculty & Staff</span>
-            <div className="w-8 h-8 rounded-lg bg-purple-50 text-purple-700 flex items-center justify-center group-hover:bg-purple-600 group-hover:text-white transition-colors">
-              <Users className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="text-2xl font-bold text-slate-900">
-            {metrics.totalStaff > 0 ? metrics.totalStaff : 'No data available'}
-          </div>
-          <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-100 text-[11px]">
-            <span className="text-slate-500 font-medium">
-              Faculty: <strong className="text-slate-800">{metrics.totalTeachers}</strong>
-            </span>
-            <span className="text-slate-500 font-medium">
-              Admin/Staff: <strong className="text-slate-800">{metrics.totalNonTeaching}</strong>
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. COMPACT QUICK ACTIONS ROW */}
-      <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 shadow-xs">
-        <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2.5">
-          Quick Actions
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
           {/* 1. Admit Student */}
           <button
             onClick={() => onNavigate('students', 'admission')}
-            className="flex items-center justify-center gap-1.5 p-2.5 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
+            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5 text-blue-700 group-hover:scale-110 transition-transform" />
             <span className="truncate">Admit Student</span>
@@ -1413,7 +1430,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* 2. Mark Attendance */}
           <button
             onClick={() => onNavigate('attendance')}
-            className="flex items-center justify-center gap-1.5 p-2.5 rounded-lg border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/60 text-slate-700 text-xs font-semibold transition-all group"
+            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
           >
             <CalendarCheck className="w-3.5 h-3.5 text-emerald-700 group-hover:scale-110 transition-transform" />
             <span className="truncate">Mark Attendance</span>
@@ -1422,43 +1439,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* 3. Collect Fee */}
           <button
             onClick={() => onNavigate('fees')}
-            className="flex items-center justify-center gap-1.5 p-2.5 rounded-lg border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/60 text-slate-700 text-xs font-semibold transition-all group"
+            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
           >
             <Receipt className="w-3.5 h-3.5 text-emerald-700 group-hover:scale-110 transition-transform" />
             <span className="truncate">Collect Fee</span>
           </button>
 
-          {/* 4. Add Faculty/Staff */}
-          <button
-            onClick={() => onNavigate('teachers')}
-            className="flex items-center justify-center gap-1.5 p-2.5 rounded-lg border border-slate-200 hover:border-purple-400 hover:bg-purple-50/60 text-slate-700 text-xs font-semibold transition-all group"
-          >
-            <UserCheck className="w-3.5 h-3.5 text-purple-700 group-hover:scale-110 transition-transform" />
-            <span className="truncate">Add Faculty/Staff</span>
-          </button>
-
-          {/* 5. Create Notice */}
-          <button
-            onClick={() => onNavigate('communication')}
-            className="flex items-center justify-center gap-1.5 p-2.5 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 text-slate-700 text-xs font-semibold transition-all group"
-          >
-            <Megaphone className="w-3.5 h-3.5 text-blue-700 group-hover:scale-110 transition-transform" />
-            <span className="truncate">Create Notice</span>
-          </button>
-
-          {/* 6. Enter Result */}
+          {/* 4. Enter Result */}
           <button
             onClick={() => onNavigate('exams')}
-            className="flex items-center justify-center gap-1.5 p-2.5 rounded-lg border border-slate-200 hover:border-amber-400 hover:bg-amber-50/60 text-slate-700 text-xs font-semibold transition-all group"
+            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-amber-400 hover:bg-amber-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
           >
             <Award className="w-3.5 h-3.5 text-amber-700 group-hover:scale-110 transition-transform" />
             <span className="truncate">Enter Result</span>
           </button>
 
-          {/* 7. Weekly Master Timetable */}
+          {/* 5. Create Notice */}
+          <button
+            onClick={() => onNavigate('communication')}
+            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
+          >
+            <Megaphone className="w-3.5 h-3.5 text-blue-700 group-hover:scale-110 transition-transform" />
+            <span className="truncate">Create Notice</span>
+          </button>
+
+          {/* 6. Master Timetable */}
           <button
             onClick={() => onNavigate('timetable')}
-            className="flex items-center justify-center gap-1.5 p-2.5 rounded-lg border border-slate-200 hover:border-slate-400 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-all group col-span-2 sm:col-span-1"
+            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-slate-400 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
           >
             <Clock className="w-3.5 h-3.5 text-slate-700 group-hover:scale-110 transition-transform" />
             <span className="truncate">Master Timetable</span>
@@ -1466,655 +1474,738 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* 4. MAIN CONTENT AREA: 12-COLUMN RESPONSIVE GRID */}
-      <div className="grid grid-cols-12 gap-5">
-        {/* ================================================================= */}
-        {/* LEFT COLUMN (LARGE ~65%): col-span-12 lg:col-span-8 */}
-        {/* ================================================================= */}
-        <div className="col-span-12 lg:col-span-8 space-y-5">
-          {/* SECTION A: TODAY'S SCHOOL OVERVIEW (ATTENDANCE & ACTIVITY) */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2 mb-4">
-              <div className="flex items-center gap-2">
-                <CalendarCheck className="w-4 h-4 text-emerald-700" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Today's School Attendance & Daily Overview
-                </h2>
-              </div>
-              <span className="text-xs text-slate-500 font-medium">
-                Record Date: {metrics.attendance.date}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Student Attendance Block */}
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-                    Student Attendance
-                  </span>
-                  <span className="text-xs font-extrabold text-emerald-700">
-                    {metrics.attendance.percentage}% Present
-                  </span>
-                </div>
-                {/* Progress bar */}
-                <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden mb-3">
-                  <div
-                    className="bg-emerald-600 h-full rounded-full transition-all duration-500"
-                    style={{ width: `${metrics.attendance.percentage}%` }}
-                  ></div>
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                  <div className="p-2 rounded bg-white border border-slate-200">
-                    <span className="block text-[10px] text-slate-500 font-medium">Present</span>
-                    <strong className="text-emerald-700 font-bold text-sm">
-                      {metrics.attendance.present}
-                    </strong>
-                  </div>
-                  <div className="p-2 rounded bg-white border border-slate-200">
-                    <span className="block text-[10px] text-slate-500 font-medium">Absent</span>
-                    <strong className="text-rose-700 font-bold text-sm">
-                      {metrics.attendance.absent}
-                    </strong>
-                  </div>
-                  <div className="p-2 rounded bg-white border border-slate-200">
-                    <span className="block text-[10px] text-slate-500 font-medium">Leave/Late</span>
-                    <strong className="text-amber-700 font-bold text-sm">
-                      {metrics.attendance.leave}
-                    </strong>
-                  </div>
-                </div>
-              </div>
-
-              {/* Staff Attendance Block */}
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-                    Faculty & Staff Attendance
-                  </span>
-                  <span className="text-xs font-extrabold text-blue-700">
-                    {metrics.staffAttendance.totalMarked > 0
-                      ? `${Math.round((metrics.staffAttendance.present / metrics.staffAttendance.totalMarked) * 100)}%`
-                      : 'Not Marked'}
-                  </span>
-                </div>
-                {/* Progress bar */}
-                <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden mb-3">
-                  <div
-                    className="bg-blue-600 h-full rounded-full transition-all duration-500"
-                    style={{
-                      width: `${
-                        metrics.staffAttendance.totalMarked > 0
-                          ? Math.round((metrics.staffAttendance.present / metrics.staffAttendance.totalMarked) * 100)
-                          : 0
-                      }%`,
-                    }}
-                  ></div>
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                  <div className="p-2 rounded bg-white border border-slate-200">
-                    <span className="block text-[10px] text-slate-500 font-medium">Present</span>
-                    <strong className="text-blue-700 font-bold text-sm">
-                      {metrics.staffAttendance.present}
-                    </strong>
-                  </div>
-                  <div className="p-2 rounded bg-white border border-slate-200">
-                    <span className="block text-[10px] text-slate-500 font-medium">Absent</span>
-                    <strong className="text-rose-700 font-bold text-sm">
-                      {metrics.staffAttendance.absent}
-                    </strong>
-                  </div>
-                  <div className="p-2 rounded bg-white border border-slate-200">
-                    <span className="block text-[10px] text-slate-500 font-medium">On Leave</span>
-                    <strong className="text-amber-700 font-bold text-sm">
-                      {metrics.staffAttendance.onLeave}
-                    </strong>
-                  </div>
-                </div>
-              </div>
+      {/* 3. ROW 1: TOP 6 EXECUTIVE KPI CARDS */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
+        {/* Card 1: Active Students */}
+        <div
+          onClick={() => onNavigate('students')}
+          className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-blue-400 cursor-pointer transition-all group"
+        >
+          <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+            <span>Active Students</span>
+            <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-800 flex items-center justify-center group-hover:bg-[#123B8C] group-hover:text-white transition-colors">
+              <GraduationCap className="w-3.5 h-3.5" />
             </div>
           </div>
-
-          {/* SECTION B: ACADEMIC OVERVIEW & TIMETABLE */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <div className="flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-blue-700" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Academic Overview & Curriculum Progress
-                </h2>
-              </div>
-              <button
-                onClick={() => onNavigate('academics')}
-                className="text-xs font-semibold text-blue-600 hover:text-blue-800"
-              >
-                Academic Setup →
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-center">
-                <span className="text-[11px] text-slate-500 font-medium block">Total Classes</span>
-                <strong className="text-lg font-bold text-slate-900">
-                  {metrics.academics.totalClasses}
-                </strong>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-center">
-                <span className="text-[11px] text-slate-500 font-medium block">Total Sections</span>
-                <strong className="text-lg font-bold text-slate-900">
-                  {metrics.academics.totalSections}
-                </strong>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-center">
-                <span className="text-[11px] text-slate-500 font-medium block">Total Subjects</span>
-                <strong className="text-lg font-bold text-slate-900">
-                  {metrics.academics.totalSubjects}
-                </strong>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-center">
-                <span className="text-[11px] text-slate-500 font-medium block">Scheduled Today</span>
-                <strong className="text-lg font-bold text-blue-700">
-                  {metrics.academics.scheduledPeriodsToday} Periods
-                </strong>
-              </div>
-            </div>
-
-            {/* Upcoming Examination Banner */}
-            {upcomingExamsList.length > 0 && (
-              <div className="p-3.5 rounded-lg bg-amber-50/80 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-2.5">
-                  <Award className="w-5 h-5 text-amber-700 flex-shrink-0" />
-                  <div>
-                    <div className="font-bold text-amber-950">
-                      Upcoming Examination: {upcomingExamsList[0].title}
-                    </div>
-                    <div className="text-amber-800 text-[11px]">
-                      Scheduled: {upcomingExamsList[0].startDate} to {upcomingExamsList[0].endDate}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  onClick={() => onNavigate('exams')}
-                  className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-semibold text-xs transition-colors self-start sm:self-auto"
-                >
-                  Manage Exam
-                </button>
-              </div>
-            )}
+          <div className="text-2xl font-bold text-slate-900 font-heading">
+            {activeMetrics.totalStudents > 0 ? activeMetrics.totalStudents : '—'}
           </div>
-
-          {/* SECTION C: CLASS-WISE STUDENT DISTRIBUTION CHART */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <div className="flex items-center gap-2">
-                <Layers className="w-4 h-4 text-purple-700" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Class-Wise Student Distribution
-                </h2>
-              </div>
-              <span className="text-xs text-slate-500 font-medium">
-                Total: {metrics.totalStudents} Active Students
-              </span>
-            </div>
-
-            {classDistribution.length === 0 ? (
-              <div className="text-center py-6 text-slate-500 text-xs">
-                No classes configured in the database.
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {classDistribution.map((item) => {
-                  const percentage = Math.round((item.count / maxStudentInAnyClass) * 100);
-                  return (
-                    <div key={item.id} className="flex items-center gap-3 text-xs">
-                      <div className="w-20 sm:w-24 font-semibold text-slate-700 truncate">
-                        {item.name}
-                      </div>
-                      <div className="flex-1 bg-slate-100 h-4 rounded-md overflow-hidden relative">
-                        <div
-                          className="bg-blue-600 h-full rounded-md transition-all duration-500"
-                          style={{ width: `${Math.max(item.count > 0 ? 5 : 0, percentage)}%` }}
-                        ></div>
-                      </div>
-                      <div className="w-16 text-right font-bold text-slate-900">
-                        {item.count}{' '}
-                        <span className="text-[10px] text-slate-400 font-normal">
-                          / {item.capacity}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* SECTION D: TODAY'S TIMETABLE SUMMARY */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-slate-700" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Today's Scheduled Master Timetable ({todayDay})
-                </h2>
-              </div>
-              <button
-                onClick={() => onNavigate('timetable')}
-                className="text-xs font-semibold text-blue-600 hover:text-blue-800"
-              >
-                Weekly Master Timetable →
-              </button>
-            </div>
-
-            {todayTimetableSlots.length === 0 ? (
-              <div className="text-center py-6 text-slate-500 text-xs">
-                No timetable periods scheduled for {todayDay}.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                    <tr>
-                      <th className="p-2.5">Period</th>
-                      <th className="p-2.5">Timing</th>
-                      <th className="p-2.5">Class & Section</th>
-                      <th className="p-2.5">Subject</th>
-                      <th className="p-2.5">Assigned Teacher</th>
-                      <th className="p-2.5">Room</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {todayTimetableSlots.slice(0, 6).map((slot) => (
-                      <tr key={slot.id} className="hover:bg-slate-50/80">
-                        <td className="p-2.5 font-bold text-blue-950 font-mono">
-                          Period {slot.periodNumber}
-                        </td>
-                        <td className="p-2.5 font-mono text-slate-600">
-                          {slot.startTime} - {slot.endTime}
-                        </td>
-                        <td className="p-2.5 font-semibold text-slate-800">
-                          {slot.className} - {slot.section}
-                        </td>
-                        <td className="p-2.5 text-slate-900 font-medium">
-                          {slot.subjectName}
-                        </td>
-                        <td className="p-2.5 text-slate-600">
-                          {slot.teacherName || 'Faculty Assigned'}
-                        </td>
-                        <td className="p-2.5 text-slate-500 font-mono">
-                          {slot.roomNumber || 'Room 101'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* SECTION E: FEES & FINANCIAL OVERVIEW */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <div className="flex items-center gap-2">
-                <Receipt className="w-4 h-4 text-emerald-700" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Fees & Accounts Summary
-                </h2>
-              </div>
-              <button
-                onClick={() => onNavigate('fees')}
-                className="text-xs font-semibold text-emerald-700 hover:text-emerald-900"
-              >
-                View Fees Module →
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <span className="text-[11px] text-slate-500 font-medium block">Today's Collection</span>
-                <strong className="text-base font-bold text-slate-900">
-                  ₹{(metrics.fees.todayCollection || 0).toLocaleString('en-IN')}
-                </strong>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <span className="text-[11px] text-slate-500 font-medium block">Month-to-Date</span>
-                <strong className="text-base font-bold text-emerald-700">
-                  ₹{(metrics.fees.monthlyCollection || 0).toLocaleString('en-IN')}
-                </strong>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <span className="text-[11px] text-slate-500 font-medium block">Total Pending Dues</span>
-                <strong className="text-base font-bold text-amber-700">
-                  ₹{(metrics.fees.pendingAmount || 0).toLocaleString('en-IN')}
-                </strong>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <span className="text-[11px] text-slate-500 font-medium block">Students with Dues</span>
-                <strong className="text-base font-bold text-slate-800">
-                  {metrics.fees.studentsWithPendingCount} Students
-                </strong>
-              </div>
-            </div>
-
-            {/* Recent Payments Table */}
-            <div className="text-xs font-bold text-slate-800 mb-2">
-              Recent Fee Transactions
-            </div>
-            {metrics.fees.recentPayments.length === 0 ? (
-              <div className="text-center py-4 text-slate-500 text-xs">
-                No fee transactions recorded in the database yet.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                    <tr>
-                      <th className="p-2">Receipt No</th>
-                      <th className="p-2">Student Name</th>
-                      <th className="p-2">Class</th>
-                      <th className="p-2">Fee Head</th>
-                      <th className="p-2">Mode</th>
-                      <th className="p-2 text-right">Amount (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {(metrics?.fees?.recentPayments || []).map((p) => (
-                      <tr key={p.id} className="hover:bg-slate-50">
-                        <td className="p-2 font-mono font-bold text-blue-900">{p.receiptNumber}</td>
-                        <td className="p-2 font-semibold text-slate-900">{p.studentName}</td>
-                        <td className="p-2 text-slate-600">{p.className}-{p.section}</td>
-                        <td className="p-2 text-slate-700">{p.feeType}</td>
-                        <td className="p-2">
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">
-                            {p.paymentMethod}
-                          </span>
-                        </td>
-                        <td className="p-2 text-right font-bold text-emerald-700">
-                          ₹{(Number(p.amount) || 0).toLocaleString('en-IN')}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* SECTION F: NOTICES & CIRCULARS */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
-              <div className="flex items-center gap-2">
-                <Megaphone className="w-4 h-4 text-blue-700" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Latest School Notices & Circulars
-                </h2>
-              </div>
-              <button
-                onClick={() => onNavigate('communication')}
-                className="text-xs font-semibold text-blue-600 hover:text-blue-800"
-              >
-                View All Notices →
-              </button>
-            </div>
-
-            {notices.length === 0 ? (
-              <div className="text-center py-6 text-slate-500 text-xs">
-                No active notices or circulars published yet.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {notices.slice(0, 5).map((n, idx) => (
-                  <div key={n.id ? `notice-list-${n.id}-${idx}` : `notice-list-${idx}`} className="py-3 first:pt-0 last:pb-0 text-xs">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-bold text-slate-900 leading-snug">{n.title}</h3>
-                      <div className="flex items-center gap-1.5 flex-shrink-0">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">
-                          {n.category}
-                        </span>
-                        {n.isUrgent && (
-                          <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-rose-100 text-rose-800">
-                            URGENT
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <p className="text-slate-600 mt-1 line-clamp-2 text-xs">{n.content}</p>
-                    <div className="flex items-center justify-between mt-2 text-[11px] text-slate-400">
-                      <span>Published: {n.publishedDate} • By: {n.publishedBy}</span>
-                      <button
-                        onClick={() => onNavigate('communication')}
-                        className="text-blue-600 hover:text-blue-800 font-semibold"
-                      >
-                        View Details →
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+          <div className="text-[11px] text-slate-500 mt-1 truncate">
+            All active enrollments
           </div>
         </div>
 
-        {/* ================================================================= */}
-        {/* RIGHT COLUMN (SIDEBAR ~35%): col-span-12 lg:col-span-4 */}
-        {/* ================================================================= */}
-        <div className="col-span-12 lg:col-span-4 space-y-5">
-          {/* WIDGET 1: UPCOMING EVENTS & KEY DATES */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+        {/* Card 2: Today's Attendance */}
+        <div
+          onClick={() => onNavigate('attendance')}
+          className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-emerald-400 cursor-pointer transition-all group"
+        >
+          <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+            <span>Today's Attendance</span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-800 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+              <UserCheck className="w-3.5 h-3.5" />
+            </div>
+          </div>
+          <div className="text-2xl font-bold text-slate-900 font-heading">
+            {activeMetrics.attendance?.isMarked && activeMetrics.attendance.percentage !== null
+              ? `${activeMetrics.attendance.percentage}%`
+              : 'Not recorded'}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1 truncate">
+            {activeMetrics.attendance?.isMarked
+              ? `${activeMetrics.attendance.present} of ${activeMetrics.attendance.totalMarked} marked present`
+              : 'Attendance not marked'}
+          </div>
+        </div>
+
+        {/* Card 3: Today's Collection */}
+        <div
+          onClick={() => onNavigate('fees')}
+          className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-emerald-400 cursor-pointer transition-all group"
+        >
+          <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+            <span>Today's Collection</span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-800 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+              <Receipt className="w-3.5 h-3.5" />
+            </div>
+          </div>
+          <div className="text-2xl font-bold text-slate-900 font-heading">
+            ₹{(activeMetrics.fees?.todayCollection || 0).toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1 truncate">
+            {activeMetrics.fees?.todayCollection > 0
+              ? 'Confirmed payments today'
+              : '0 payments recorded today'}
+          </div>
+        </div>
+
+        {/* Card 4: Month-to-Date Collection */}
+        <div
+          onClick={() => onNavigate('fees')}
+          className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-emerald-400 cursor-pointer transition-all group"
+        >
+          <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+            <span>Month-to-Date</span>
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-800 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+              <CreditCard className="w-3.5 h-3.5" />
+            </div>
+          </div>
+          <div className="text-2xl font-bold text-slate-900 font-heading">
+            ₹{(activeMetrics.fees?.monthlyCollection || 0).toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1 truncate">
+            {currentMonthName}
+          </div>
+        </div>
+
+        {/* Card 5: Outstanding Fees */}
+        <div
+          onClick={() => onNavigate('fees')}
+          className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-amber-400 cursor-pointer transition-all group"
+        >
+          <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+            <span>Outstanding Fees</span>
+            <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-800 flex items-center justify-center group-hover:bg-amber-600 group-hover:text-white transition-colors">
+              <AlertCircle className="w-3.5 h-3.5" />
+            </div>
+          </div>
+          <div className="text-2xl font-bold text-amber-800 font-heading">
+            ₹{(activeMetrics.fees?.pendingAmount || 0).toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1 truncate">
+            Students with balance: <strong className="text-amber-900">{activeMetrics.fees?.studentsWithPendingCount || 0}</strong>
+          </div>
+        </div>
+
+        {/* Card 6: Active Staff */}
+        <div
+          onClick={() => onNavigate('teachers')}
+          className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-purple-400 cursor-pointer transition-all group"
+        >
+          <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
+            <span>Active Staff</span>
+            <div className="w-7 h-7 rounded-lg bg-purple-50 text-purple-800 flex items-center justify-center group-hover:bg-purple-600 group-hover:text-white transition-colors">
+              <Users className="w-3.5 h-3.5" />
+            </div>
+          </div>
+          <div className="text-2xl font-bold text-slate-900 font-heading">
+            {activeMetrics.totalStaff > 0 ? activeMetrics.totalStaff : '—'}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1 truncate">
+            {activeMetrics.totalTeachers} teaching • {activeMetrics.totalNonTeaching} non-teaching
+          </div>
+        </div>
+      </div>
+
+      {/* 4. ROW 2: TODAY'S ATTENDANCE & FEE SUMMARY */}
+      <div className="grid grid-cols-12 gap-5">
+        {/* LEFT: TODAY'S ATTENDANCE BREAKDOWN */}
+        <div className="col-span-12 lg:col-span-4 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3.5">
               <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-blue-700" />
-                <h3 className="text-sm font-bold text-slate-900">Upcoming Events & Dates</h3>
+                <CalendarCheck className="w-4 h-4 text-emerald-700" />
+                <h2 className="text-sm font-bold text-slate-900 font-heading">
+                  Today's Student Attendance
+                </h2>
               </div>
-              <span className="text-[11px] text-slate-500 font-medium">Next 30 Days</span>
+              <span className="text-[11px] text-slate-500 font-mono">
+                {activeMetrics.attendance?.date || new Date().toISOString().substring(0, 10)}
+              </span>
             </div>
 
-            <div className="space-y-3 text-xs">
-              {/* Exam Date */}
-              {upcomingExamsList.length > 0 && (
-                <div className="p-3 rounded-lg bg-amber-50/80 border border-amber-200">
-                  <div className="flex items-center justify-between font-bold text-amber-900 mb-1">
-                    <span>{upcomingExamsList[0].title}</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-200 text-amber-900 font-mono">
-                      EXAM
-                    </span>
+            {activeMetrics.attendance?.isMarked ? (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-slate-600 font-medium">Recorded Rate</span>
+                  <span className="text-xs font-bold text-emerald-700">
+                    {activeMetrics.attendance.percentage}% Present
+                  </span>
+                </div>
+
+                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                  <div
+                    className="bg-emerald-600 h-full rounded-full transition-all duration-500"
+                    style={{ width: `${activeMetrics.attendance.percentage || 0}%` }}
+                  ></div>
+                </div>
+
+                <div className="grid grid-cols-4 gap-2 text-center text-xs pt-1">
+                  <div className="p-2 rounded-lg bg-emerald-50/70 border border-emerald-200/60">
+                    <span className="block text-[10px] text-emerald-800 font-medium">Present</span>
+                    <strong className="text-emerald-900 font-bold text-sm">
+                      {activeMetrics.attendance.present}
+                    </strong>
                   </div>
-                  <p className="text-[11px] text-amber-800">
-                    Commences {upcomingExamsList[0].startDate}. Hall tickets issued via Documents.
-                  </p>
+                  <div className="p-2 rounded-lg bg-rose-50/70 border border-rose-200/60">
+                    <span className="block text-[10px] text-rose-800 font-medium">Absent</span>
+                    <strong className="text-rose-900 font-bold text-sm">
+                      {activeMetrics.attendance.absent}
+                    </strong>
+                  </div>
+                  <div className="p-2 rounded-lg bg-amber-50/70 border border-amber-200/60">
+                    <span className="block text-[10px] text-amber-800 font-medium">Leave/Late</span>
+                    <strong className="text-amber-900 font-bold text-sm">
+                      {activeMetrics.attendance.leave}
+                    </strong>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-100 border border-slate-200">
+                    <span className="block text-[10px] text-slate-600 font-medium">Not Marked</span>
+                    <strong className="text-slate-800 font-bold text-sm">
+                      {activeMetrics.attendance.notMarked}
+                    </strong>
+                  </div>
                 </div>
-              )}
 
-              {/* Fee Due Date */}
-              <div className="p-3 rounded-lg bg-blue-50/80 border border-blue-200">
-                <div className="flex items-center justify-between font-bold text-blue-900 mb-1">
-                  <span>Quarter 2 Fee Due Date</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-200 text-blue-900 font-mono">
-                    FEES
-                  </span>
-                </div>
-                <p className="text-[11px] text-blue-800">
-                  Last date for Q2 tuition installment without late fine is September 30, 2026.
+                <p className="text-[11px] text-slate-500 pt-1 leading-relaxed">
+                  {activeMetrics.attendance.totalMarked} students marked on today's roster out of {activeMetrics.attendance.totalActive} active enrolled students.
                 </p>
               </div>
-
-              {/* Parent-Teacher Meeting */}
-              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
-                  <span>Parent-Teacher Meeting (PTM)</span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 text-slate-800 font-mono">
-                    EVENT
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-600">
-                  Periodic academic review and attendance counseling scheduled for Saturday.
+            ) : (
+              <div className="text-center py-6 text-slate-500 text-xs space-y-2">
+                <p className="font-semibold text-slate-700">Attendance not marked today</p>
+                <p className="text-[11px] text-slate-500 max-w-xs mx-auto">
+                  Daily classroom attendance has not yet been recorded for {formattedTodayDate}.
                 </p>
+                <button
+                  onClick={() => onNavigate('attendance')}
+                  className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Mark Attendance Now →
+                </button>
               </div>
+            )}
+          </div>
+
+          <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span className="text-slate-500 font-medium">Class Attendance Register</span>
+            <button
+              onClick={() => onNavigate('attendance')}
+              className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+            >
+              Open Register →
+            </button>
+          </div>
+        </div>
+
+        {/* RIGHT: FEES OVERVIEW & RECENT TRANSACTIONS */}
+        <div className="col-span-12 lg:col-span-8 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3.5">
+            <div className="flex items-center gap-2">
+              <Receipt className="w-4 h-4 text-emerald-700" />
+              <h2 className="text-sm font-bold text-slate-900 font-heading">
+                Fee Collection & Accounts Summary
+              </h2>
+            </div>
+            <button
+              onClick={() => onNavigate('fees')}
+              className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
+            >
+              View Fees Module →
+            </button>
+          </div>
+
+          {/* 4 Metrics Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-3.5">
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <span className="text-[10px] text-slate-500 font-semibold block uppercase">Today's Collection</span>
+              <strong className="text-sm sm:text-base font-bold text-slate-900 font-mono">
+                ₹{(activeMetrics.fees?.todayCollection || 0).toLocaleString('en-IN')}
+              </strong>
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <span className="text-[10px] text-slate-500 font-semibold block uppercase">Month-to-Date</span>
+              <strong className="text-sm sm:text-base font-bold text-emerald-700 font-mono">
+                ₹{(activeMetrics.fees?.monthlyCollection || 0).toLocaleString('en-IN')}
+              </strong>
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <span className="text-[10px] text-slate-500 font-semibold block uppercase">Total Outstanding</span>
+              <strong className="text-sm sm:text-base font-bold text-amber-800 font-mono">
+                ₹{(activeMetrics.fees?.pendingAmount || 0).toLocaleString('en-IN')}
+              </strong>
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <span className="text-[10px] text-slate-500 font-semibold block uppercase">Students with Dues</span>
+              <strong className="text-sm sm:text-base font-bold text-slate-800 font-mono">
+                {activeMetrics.fees?.studentsWithPendingCount || 0} Students
+              </strong>
             </div>
           </div>
 
-          {/* WIDGET 2: FACULTY & STAFF OVERVIEW */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-purple-700" />
-                <h3 className="text-sm font-bold text-slate-900">Faculty & Staff Overview</h3>
-              </div>
+          {/* Recent Unique Transactions Table */}
+          <div className="text-xs font-bold text-slate-800 mb-2">
+            Recent Fee Transactions (Unique Receipts)
+          </div>
+          {recentTransactions.length === 0 ? (
+            <div className="text-center py-6 text-slate-500 text-xs">
+              No fee transactions recorded in the database yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-semibold">
+                  <tr>
+                    <th className="py-2 px-2.5">Receipt No</th>
+                    <th className="py-2 px-2.5">Student</th>
+                    <th className="py-2 px-2.5">Class</th>
+                    <th className="py-2 px-2.5">Fee Head</th>
+                    <th className="py-2 px-2.5">Payment Mode</th>
+                    <th className="py-2 px-2.5 text-right">Amount (₹)</th>
+                    <th className="py-2 px-2.5 text-right">Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {recentTransactions.map((p: any) => (
+                    <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-2 px-2.5 font-mono font-bold text-blue-900">{p.receiptNumber || '—'}</td>
+                      <td className="py-2 px-2.5 font-semibold text-slate-800">{p.studentName || '—'}</td>
+                      <td className="py-2 px-2.5 text-slate-600 font-medium">
+                        {p.className && p.className !== '—' ? `${p.className}${p.section ? `-${p.section}` : ''}` : '—'}
+                      </td>
+                      <td className="py-2 px-2.5 text-slate-600 truncate max-w-[170px]" title={p.feeHead || p.feeType}>
+                        {p.feeHead || p.feeType || '—'}
+                      </td>
+                      <td className="py-2 px-2.5">
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">
+                          {p.paymentMode || p.paymentMethod || '—'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-2.5 text-right font-bold text-emerald-700 font-mono">
+                        ₹{(Number(p.amount) || 0).toLocaleString('en-IN')}
+                      </td>
+                      <td className="py-2 px-2.5 text-right font-mono text-slate-500 text-[11px]">{p.paymentDate || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 5. ROW 3: ACADEMIC OVERVIEW & TODAY'S TIMETABLE */}
+      <div className="grid grid-cols-12 gap-5">
+        {/* LEFT: ACADEMIC OVERVIEW */}
+        <div className="col-span-12 lg:col-span-5 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3.5">
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-blue-800" />
+              <h2 className="text-sm font-bold text-slate-900 font-heading">
+                Academic Structure & Curriculum
+              </h2>
+            </div>
+            <button
+              onClick={() => onNavigate('academics')}
+              className="text-xs font-semibold text-blue-700 hover:text-blue-900 cursor-pointer"
+            >
+              Academic Setup →
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-3.5">
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-center">
+              <span className="text-[10px] text-slate-500 font-semibold block uppercase">Active Classes</span>
+              <strong className="text-base font-bold text-slate-900 font-mono">
+                {activeMetrics.academics?.totalClasses || classDistribution.length}
+              </strong>
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-center">
+              <span className="text-[10px] text-slate-500 font-semibold block uppercase">Sections</span>
+              <strong className="text-base font-bold text-slate-900 font-mono">
+                {activeMetrics.academics?.totalSections ?? classes.filter((c) => c.status === 'ACTIVE' && (c as any).isActive !== false && c.name !== 'ELP').reduce((sum, c) => sum + (c.detailedSections?.filter((s) => s.status === 'ACTIVE').length || c.sections?.length || 1), 0)}
+              </strong>
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-center">
+              <span className="text-[10px] text-slate-500 font-semibold block uppercase">Subjects</span>
+              <strong className="text-base font-bold text-slate-900 font-mono">
+                {activeMetrics.academics?.totalSubjects || subjects.length}
+              </strong>
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-center">
+              <span className="text-[10px] text-slate-500 font-semibold block uppercase">Today's Periods</span>
+              <strong className="text-base font-bold text-blue-900 font-mono">
+                {activeMetrics.academics?.scheduledPeriodsToday || todayTimetableSlots.length}
+              </strong>
+            </div>
+          </div>
+
+          {/* Academic session details */}
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1 text-slate-600">
+            <div className="flex justify-between">
+              <span>Affiliated Board:</span>
+              <strong className="text-slate-800">BSEB Affiliated • CBSE Pattern</strong>
+            </div>
+            <div className="flex justify-between">
+              <span>Class Range:</span>
+              <strong className="text-slate-800">Nursery to Class 8 (11 Active Classes)</strong>
+            </div>
+            <div className="flex justify-between">
+              <span>Grading System:</span>
+              <strong className="text-slate-800">CBSE 8-Tier Scale (A1 to E/F)</strong>
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT: TODAY'S MASTER TIMETABLE */}
+        <div className="col-span-12 lg:col-span-7 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3.5">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-slate-700" />
+              <h2 className="text-sm font-bold text-slate-900 font-heading">
+                Today's Master Timetable ({todayDay})
+              </h2>
+            </div>
+            <button
+              onClick={() => onNavigate('timetable')}
+              className="text-xs font-semibold text-blue-700 hover:text-blue-900 cursor-pointer"
+            >
+              Weekly Master Timetable →
+            </button>
+          </div>
+
+          {todayTimetableSlots.length === 0 ? (
+            <div className="text-center py-7 text-slate-500 text-xs space-y-2">
+              <p className="font-semibold text-slate-700">No periods scheduled today</p>
+              <p className="text-[11px] text-slate-400">
+                There are no timetable slots mapped for {todayDay} in the database.
+              </p>
               <button
-                onClick={() => onNavigate('teachers')}
-                className="text-xs font-semibold text-purple-700 hover:text-purple-900"
+                onClick={() => onNavigate('timetable')}
+                className="mt-1 text-xs font-semibold text-blue-700 hover:underline cursor-pointer"
               >
-                View Staff →
+                Configure Timetable →
               </button>
             </div>
-
-            <div className="grid grid-cols-2 gap-2 text-center text-xs mb-3">
-              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                <span className="text-[11px] text-slate-500 block">Teaching Faculty</span>
-                <strong className="text-base font-bold text-slate-900">
-                  {metrics.totalTeachers}
-                </strong>
-              </div>
-              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                <span className="text-[11px] text-slate-500 block">Non-Teaching Staff</span>
-                <strong className="text-base font-bold text-slate-900">
-                  {metrics.totalNonTeaching}
-                </strong>
-              </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-semibold">
+                  <tr>
+                    <th className="p-2">Period</th>
+                    <th className="p-2">Timing</th>
+                    <th className="p-2">Class</th>
+                    <th className="p-2">Subject</th>
+                    <th className="p-2">Teacher</th>
+                    <th className="p-2 text-right">Room</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {todayTimetableSlots.slice(0, 6).map((slot) => (
+                    <tr key={slot.id} className="hover:bg-slate-50">
+                      <td className="p-2 font-bold text-blue-950 font-mono">
+                        P{slot.periodNumber}
+                      </td>
+                      <td className="p-2 font-mono text-slate-600 text-[11px]">
+                        {slot.startTime} - {slot.endTime}
+                      </td>
+                      <td className="p-2 font-semibold text-slate-800">
+                        {slot.className}-{slot.section}
+                      </td>
+                      <td className="p-2 text-slate-900 font-medium">
+                        {slot.subjectName}
+                      </td>
+                      <td className="p-2 text-slate-600">
+                        {slot.teacherName || '—'}
+                      </td>
+                      <td className="p-2 text-right text-slate-500 font-mono">
+                        {slot.roomNumber || '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+          )}
+        </div>
+      </div>
 
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs mb-3">
-              <div className="flex justify-between text-slate-600 mb-1">
-                <span>Present on Campus:</span>
-                <strong className="text-emerald-700">{metrics.staffAttendance.present}</strong>
-              </div>
-              <div className="flex justify-between text-slate-600 mb-1">
-                <span>On Approved Leave:</span>
-                <strong className="text-amber-700">{metrics.staffAttendance.onLeave}</strong>
-              </div>
-              <div className="flex justify-between text-slate-600">
-                <span>Principal:</span>
-                <strong className="text-slate-800">{settings.principalName || 'Dr. Rajeshwar Sharma'}</strong>
-              </div>
+      {/* 6. ROW 4: CLASS-WISE DISTRIBUTION & FACULTY SUMMARY */}
+      <div className="grid grid-cols-12 gap-5">
+        {/* LEFT: CLASS-WISE DISTRIBUTION */}
+        <div className="col-span-12 lg:col-span-7 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3.5">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-purple-700" />
+              <h2 className="text-sm font-bold text-slate-900 font-heading">
+                Class-Wise Student Distribution
+              </h2>
             </div>
+            <span className="text-xs text-slate-500 font-medium">
+              Total: <strong className="text-slate-800">{activeMetrics.totalStudents}</strong> Active Students
+            </span>
+          </div>
 
-            {/* Staff list preview */}
-            <div className="space-y-1.5 text-xs">
-              {staffList.slice(0, 3).map((st) => (
-                <div
-                  key={st.id}
-                  className="flex items-center justify-between p-2 rounded bg-white border border-slate-100"
-                >
-                  <div className="font-semibold text-slate-800 truncate pr-2">{st.name}</div>
-                  <span className="text-[10px] text-slate-500 font-mono bg-slate-100 px-1.5 py-0.5 rounded">
-                    {st.designation || st.department}
-                  </span>
+          {classDistribution.length === 0 ? (
+            <div className="text-center py-6 text-slate-500 text-xs">
+              No active classes found.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {classDistribution.map((item) => {
+                const percentage = Math.round((item.count / maxStudentInAnyClass) * 100);
+                return (
+                  <div key={item.id} className="flex items-center gap-3 text-xs">
+                    <div className="w-20 sm:w-24 font-semibold text-slate-700 truncate">
+                      {item.name}
+                    </div>
+                    <div className="flex-1 bg-slate-100 h-3.5 rounded overflow-hidden relative">
+                      <div
+                        className="bg-[#123B8C] h-full rounded transition-all duration-500"
+                        style={{ width: `${Math.max(item.count > 0 ? 6 : 0, percentage)}%` }}
+                      ></div>
+                    </div>
+                    <div className="w-16 text-right font-bold text-slate-800 font-mono">
+                      {item.count}{' '}
+                      <span className="text-[10px] text-slate-400 font-normal">
+                        / {item.capacity}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* RIGHT: FACULTY & STAFF SUMMARY */}
+        <div className="col-span-12 lg:col-span-5 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3.5">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-purple-700" />
+              <h2 className="text-sm font-bold text-slate-900 font-heading">
+                Faculty & Staff Overview
+              </h2>
+            </div>
+            <button
+              onClick={() => onNavigate('teachers')}
+              className="text-xs font-semibold text-purple-700 hover:text-purple-900 cursor-pointer"
+            >
+              View Staff Directory →
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 text-center text-xs mb-3">
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+              <span className="text-[10px] text-slate-500 block uppercase font-semibold">Teaching Faculty</span>
+              <strong className="text-base font-bold text-slate-900 font-mono">
+                {activeMetrics.totalTeachers}
+              </strong>
+            </div>
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+              <span className="text-[10px] text-slate-500 block uppercase font-semibold">Non-Teaching Staff</span>
+              <strong className="text-base font-bold text-slate-900 font-mono">
+                {activeMetrics.totalNonTeaching}
+              </strong>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs mb-3 space-y-1.5">
+            <div className="flex justify-between text-slate-600">
+              <span>Campus Presence:</span>
+              <strong className="text-emerald-700 font-mono">
+                {activeMetrics.staffAttendance?.isMarked
+                  ? `${activeMetrics.staffAttendance.present} Present • ${activeMetrics.staffAttendance.onLeave} on leave`
+                  : 'Attendance not marked'}
+              </strong>
+            </div>
+            <div className="flex justify-between text-slate-600">
+              <span>Principal:</span>
+              <strong className="text-slate-800">{settings.principalName || 'Nandini Raut'}</strong>
+            </div>
+          </div>
+
+          {/* Key Staff Preview */}
+          <div className="space-y-1.5 text-xs">
+            {staffList.slice(0, 3).map((st) => (
+              <div
+                key={st.id}
+                className="flex items-center justify-between p-2 rounded bg-white border border-slate-100"
+              >
+                <div className="font-semibold text-slate-800 truncate pr-2">{st.name}</div>
+                <span className="text-[10px] text-slate-500 font-mono bg-slate-100 px-1.5 py-0.5 rounded">
+                  {st.designation || st.department || 'Staff'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* 7. ROW 5: NOTICES, UPCOMING EVENTS/EXAMS & OPERATIONS */}
+      <div className="grid grid-cols-12 gap-5">
+        {/* PUBLISHED NOTICES */}
+        <div className="col-span-12 lg:col-span-6 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3.5">
+            <div className="flex items-center gap-2">
+              <Megaphone className="w-4 h-4 text-blue-700" />
+              <h2 className="text-sm font-bold text-slate-900 font-heading">
+                Published Notices & Circulars
+              </h2>
+            </div>
+            <button
+              onClick={() => onNavigate('communication')}
+              className="text-xs font-semibold text-blue-700 hover:text-blue-900 cursor-pointer"
+            >
+              All Notices →
+            </button>
+          </div>
+
+          {publishedNotices.length === 0 ? (
+            <div className="text-center py-6 text-slate-500 text-xs">
+              No published notices recorded.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {publishedNotices.slice(0, 4).map((n, idx) => (
+                <div key={n.id ? `notice-${n.id}` : `notice-${idx}`} className="py-2.5 first:pt-0 last:pb-0 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="font-bold text-slate-900 leading-snug">{n.title}</h3>
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">
+                        {n.category || 'GENERAL'}
+                      </span>
+                      {n.isUrgent && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-rose-100 text-rose-800">
+                          URGENT
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {n.content && (
+                    <p className="text-slate-600 mt-1 line-clamp-2 text-xs">{n.content}</p>
+                  )}
+                  <div className="flex items-center justify-between mt-1.5 text-[11px] text-slate-400">
+                    <span>
+                      Published: {n.publishedDate}
+                      {n.publishedBy ? ` • By: ${n.publishedBy}` : ''}
+                    </span>
+                    <button
+                      onClick={() => onNavigate('communication')}
+                      className="text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
+                    >
+                      View Details →
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
+          )}
+        </div>
+
+        {/* UPCOMING EXAMINATIONS & EVENTS */}
+        <div className="col-span-12 lg:col-span-3 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3.5">
+            <div className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-amber-700" />
+              <h2 className="text-sm font-bold text-slate-900 font-heading">
+                Upcoming Schedule
+              </h2>
+            </div>
+            <span className="text-[10px] text-slate-400 uppercase font-mono">Future Dates</span>
           </div>
 
-          {/* WIDGET 3: TRANSPORT (Shown dynamically when data exists) */}
-          {metrics.transport.totalVehicles > 0 && (
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
-                <div className="flex items-center gap-2">
-                  <Bus className="w-4 h-4 text-cyan-700" />
-                  <h3 className="text-sm font-bold text-slate-900">Transport Fleet</h3>
-                </div>
-                <button
-                  onClick={() => onNavigate('transport')}
-                  className="text-xs font-semibold text-cyan-700 hover:text-cyan-900"
+          {combinedUpcoming.length === 0 ? (
+            <div className="text-center py-6 text-slate-500 text-xs">
+              No upcoming events or examinations.
+            </div>
+          ) : (
+            <div className="space-y-2.5 text-xs">
+              {combinedUpcoming.map((item) => (
+                <div
+                  key={item.id}
+                  className={`p-2.5 rounded-lg border ${
+                    item.type === 'EXAM'
+                      ? 'bg-amber-50/70 border-amber-200/80 text-amber-950'
+                      : 'bg-blue-50/70 border-blue-200/80 text-blue-950'
+                  }`}
                 >
-                  View Transport →
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 text-center text-xs mb-3">
-                <div className="p-2 rounded bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Active Vehicles</span>
-                  <strong className="text-sm font-bold text-emerald-700">
-                    {metrics.transport.activeBuses} / {metrics.transport.totalVehicles}
-                  </strong>
+                  <div className="flex items-center justify-between font-bold mb-1">
+                    <span className="truncate pr-1">{item.title}</span>
+                    <span
+                      className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold ${
+                        item.type === 'EXAM'
+                          ? 'bg-amber-200 text-amber-900'
+                          : 'bg-blue-200 text-blue-900'
+                      }`}
+                    >
+                      {item.type}
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-600">
+                    {item.date}
+                  </div>
                 </div>
-                <div className="p-2 rounded bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Total Routes</span>
-                  <strong className="text-sm font-bold text-slate-800">
-                    {metrics.transport.totalRoutes} Designated
-                  </strong>
-                </div>
-              </div>
-
-              <div className="text-[11px] text-slate-600 bg-cyan-50/60 p-2.5 rounded-lg border border-cyan-200">
-                School buses and vans operating across Sheohar, Belsand, and Piprahi routes with active driver tracking.
-              </div>
+              ))}
             </div>
           )}
+        </div>
 
-          {/* WIDGET 4: HOSTEL (Shown dynamically when data exists) */}
-          {metrics.hostel.totalRooms > 0 && (
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
-                <div className="flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-stone-700" />
-                  <h3 className="text-sm font-bold text-slate-900">Hostel Facility</h3>
-                </div>
-                <button
-                  onClick={() => onNavigate('hostel')}
-                  className="text-xs font-semibold text-stone-700 hover:text-stone-900"
-                >
-                  View Hostel →
-                </button>
-              </div>
+        {/* HOSTEL & TRANSPORT OPERATIONS */}
+        <div className="col-span-12 lg:col-span-3 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3.5">
+            <div className="flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-stone-700" />
+              <h2 className="text-sm font-bold text-slate-900 font-heading">
+                Campus Operations
+              </h2>
+            </div>
+            <span className="text-[10px] text-slate-400 uppercase font-mono">Facilities</span>
+          </div>
 
+          <div className="space-y-3">
+            {/* Hostel */}
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
               <div className="flex items-center justify-between text-xs mb-1.5">
-                <span className="font-semibold text-slate-700">Bed Occupancy Rate</span>
-                <strong className="text-stone-800">{metrics.hostel.occupancyRate}%</strong>
+                <span className="font-bold text-slate-800">Hostel Beds</span>
+                <span className="font-mono text-[11px] text-slate-600">
+                  {activeMetrics.hostel?.occupancyRate || 0}% Occupied
+                </span>
               </div>
-              <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden mb-3">
+              <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden mb-2">
                 <div
-                  className="bg-stone-700 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${metrics.hostel.occupancyRate}%` }}
+                  className="bg-blue-800 h-full rounded-full transition-all duration-500"
+                  style={{ width: `${activeMetrics.hostel?.occupancyRate || 0}%` }}
                 ></div>
               </div>
-
-              <div className="grid grid-cols-3 gap-1.5 text-center text-xs">
-                <div className="p-2 rounded bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Total</span>
-                  <strong className="text-xs font-bold text-slate-800">{metrics.hostel.totalBeds}</strong>
+              <div className="grid grid-cols-3 gap-1 text-center text-[11px]">
+                <div className="p-1 rounded bg-white border border-slate-200">
+                  <span className="text-[10px] text-slate-400 block">Total</span>
+                  <strong className="text-slate-800 font-mono">{activeMetrics.hostel?.totalBeds || 0}</strong>
                 </div>
-                <div className="p-2 rounded bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Occupied</span>
-                  <strong className="text-xs font-bold text-stone-800">{metrics.hostel.occupiedBeds}</strong>
+                <div className="p-1 rounded bg-white border border-slate-200">
+                  <span className="text-[10px] text-slate-400 block">Occupied</span>
+                  <strong className="text-blue-800 font-mono">{activeMetrics.hostel?.occupiedBeds || 0}</strong>
                 </div>
-                <div className="p-2 rounded bg-slate-50 border border-slate-200">
-                  <span className="text-[10px] text-slate-500 block">Available</span>
-                  <strong className="text-xs font-bold text-emerald-700">{metrics.hostel.availableBeds}</strong>
+                <div className="p-1 rounded bg-white border border-slate-200">
+                  <span className="text-[10px] text-slate-400 block">Available</span>
+                  <strong className="text-emerald-700 font-mono">{activeMetrics.hostel?.availableBeds || 0}</strong>
                 </div>
               </div>
             </div>
-          )}
 
-          {/* WIDGET 5: COMPACT CAMPUS INFORMATION */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 text-xs text-slate-700">
-            <div className="flex items-center gap-2 font-bold text-slate-900 mb-2">
-              <Building2 className="w-4 h-4 text-blue-800" />
-              <span>Campus Information</span>
-            </div>
-            <div className="font-bold text-slate-900">
-              RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
-            </div>
-            <div className="flex items-start gap-1.5 text-slate-600 mt-1.5 text-[11px]">
-              <MapPin className="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5" />
-              <span>BRC Near Shahpur Road, Sheohar, Bihar - 843329</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-slate-600 mt-1.5 text-[11px]">
-              <Phone className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-              <span>Mobile: 95075 95491</span>
-            </div>
-            <div className="mt-2.5 pt-2 border-t border-slate-200 text-[11px] flex justify-between text-slate-500">
-              <span>Affiliation Code: <strong className="font-mono text-slate-800">10030206405</strong></span>
-              <span>CBSE Board</span>
+            {/* Transport */}
+            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80">
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="font-bold text-slate-800">Transport Fleet</span>
+                <span className="font-mono text-[11px] text-emerald-700 font-bold">
+                  {activeMetrics.transport?.activeVehicles || 0} Active
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 text-center text-[11px]">
+                <div className="p-1.5 rounded bg-white border border-slate-200">
+                  <span className="text-[10px] text-slate-400 block">Vehicles</span>
+                  <strong className="text-slate-800 font-mono">
+                    {activeMetrics.transport?.activeVehicles || 0} / {activeMetrics.transport?.totalVehicles || 0}
+                  </strong>
+                </div>
+                <div className="p-1.5 rounded bg-white border border-slate-200">
+                  <span className="text-[10px] text-slate-400 block">Routes</span>
+                  <strong className="text-slate-800 font-mono">
+                    {activeMetrics.transport?.activeRoutes || 0} Designated
+                  </strong>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -2122,3 +2213,4 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     </div>
   );
 };
+

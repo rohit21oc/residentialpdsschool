@@ -1261,6 +1261,36 @@ The Communication Center provides institutional circular management, audience ta
   - `compile_applet` passed with zero errors.
   - Live login verification for Staff, Student, and Parent returned `{"success": true}` with valid JWT tokens.
 
+---
+
+### Session Record: School MIS / Executive Dashboard Overhaul & Real Data Integrity
+
+* **Objective:** Transform the Admin/Super Admin Dashboard into a clean, professional, compact School MIS / Executive Dashboard for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR (Academic Session 2026–2027) with 100% real MongoDB backing, zero fake/static metrics, and strict data consistency.
+* **School Identity Rules Enforced:**
+  - Name: `RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR`
+  - Address: `BRC Near Shahpur Road, Sheohar, Bihar - 843329`
+  - Board Wording: `BSEB affiliated • CBSE Pattern / CBSE Pattern of Education`
+  - Affiliation Code: `10030206405`
+  - Forbidden terms eliminated: `CBSE Code`, `CBSE Affiliation Code`, `CBSE Affiliated School`, `Centralized Campus ERP`, `Global System Hub`, `Multi-tenant`, `Enterprise Portal`.
+* **Zero False / Static / Demo Data Rules:**
+  - Every metric, count, percentage, and financial figure is dynamically computed from MongoDB database records.
+  - When data is not recorded in the DB, clean placeholders like `Not recorded` or `—` are shown instead of misleading fake zeroes or static dummy numbers.
+* **Data Consistency & Query Fixes:**
+  - **Active Students & Classes:** Strictly scoped to active students (40 active students) across 11 active classes (`Nursery` to `Class 8`). Inactive classes like `ELP` and higher classes (`Class 9`, `Class 10`) do not appear on the active dashboard.
+  - **Attendance Calculation:** Accurately reflects marked records for today's date (`2026-10-08`), e.g., `12 of 13 marked present` with recorded percentage, or `Not recorded` if no attendance is logged for the date.
+  - **Financials & Outstanding Fees:** Outstanding fee dues are computed by checking distinct active students with net pending balances > 0 (37 students), removing duplicate or fictitious counts like "78 students with dues".
+  - **Receipt Deduplication:** Fee payment tables deduplicate transactions by unique receipt number (`receiptNumber`), eliminating duplicate displays like REC-2026-0044.
+  - **Examinations & Schedules:** Upcoming examinations strictly require valid future/current start/end dates, eliminating broken "Scheduled: to" cards.
+  - **Notices Sanitization:** Draft, debug, and test notices (`test-debug`, `debug draft`, `Test All Notice`) are filtered from executive dashboard views.
+  - **Campus Operations:** Dynamic real aggregation of Hostel (14 rooms, 48 beds, 4 occupied, 44 available) and Transport (3 vehicles, 3 active routes).
+* **Architecture:**
+  - Added dedicated `/api/dashboard/summary` endpoint in `server.ts` powered by `buildExecutiveDashboardSummary`.
+  - Added `fetchDashboardSummary` method in `src/services/api.ts` with transparent cache fallback.
+  - Re-architected `DashboardView.tsx` with compact MIS header, administrative quick actions, top 6 high-value KPI cards, student attendance breakdown, fee collection table, master timetable, class-wise distribution, faculty overview, and published circulars.
+* **Verification:**
+  - `compile_applet` passed.
+  - Live API testing confirmed `/api/dashboard/summary` serves real MongoDB-backed aggregates.
+
 
 
 
