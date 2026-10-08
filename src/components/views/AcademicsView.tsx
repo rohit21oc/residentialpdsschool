@@ -190,9 +190,18 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
       .catch(() => {});
   };
 
-  const handleToggleClassStatus = (cls: AcademicClass) => {
-    api.toggleClassStatus(cls.id);
-    refreshData();
+  const handleToggleClassStatus = async (cls: AcademicClass) => {
+    try {
+      await api.toggleClassStatusAsync(cls.id);
+      const synced = await api.syncClasses();
+      if (Array.isArray(synced)) {
+        setClasses(synced);
+      }
+      refreshData();
+    } catch (err: any) {
+      console.error('Failed to toggle class status:', err);
+      refreshData();
+    }
   };
 
   // ----------------------------------------------------

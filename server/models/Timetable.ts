@@ -4,32 +4,34 @@ const TimetableSlotSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
     classId: { type: String, ref: 'Class', required: true, index: true },
+    className: { type: String },
     section: { type: String, required: true, index: true },
-    day: {
+    dayOfWeek: {
       type: String,
       required: true,
-      enum: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
       index: true,
     },
-    period: { type: Number, required: true },
+    day: { type: String, index: true },
+    periodNumber: { type: Number, required: true, index: true },
+    period: { type: Number },
     periodId: { type: String },
-    periodNumber: { type: Number },
     subjectId: { type: String, ref: 'Subject', required: true },
     subjectName: { type: String, required: true },
     teacherId: { type: String, ref: 'Staff', required: true, index: true },
     teacherName: { type: String, required: true },
-    startTime: { type: String, required: true },
-    endTime: { type: String, required: true },
-    roomNumber: { type: String },
+    startTime: { type: String, default: '08:00 AM' },
+    endTime: { type: String, default: '08:45 AM' },
+    roomNumber: { type: String, default: 'Room 204' },
     academicSession: { type: String, index: true },
   },
   {
     timestamps: true,
-    collection: 'timetable_slots',
+    collection: 'timetable',
   }
 );
 
-TimetableSlotSchema.index({ classId: 1, section: 1, day: 1, period: 1 });
+TimetableSlotSchema.index({ classId: 1, section: 1, dayOfWeek: 1, periodNumber: 1 });
+TimetableSlotSchema.index({ teacherId: 1, dayOfWeek: 1, periodNumber: 1 });
 
 const TimetablePeriodSchema = new Schema(
   {

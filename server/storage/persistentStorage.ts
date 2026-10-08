@@ -218,7 +218,7 @@ class PersistentStorageManager {
     return result;
   }
 
-  private cleanDoc<T>(doc: any): T {
+  public cleanDoc<T>(doc: any): T {
     if (!doc) return doc;
     const { _id, __v, ...clean } = doc;
     return clean as T;
@@ -745,7 +745,17 @@ class PersistentStorageManager {
           return docs.map((d) => this.cleanDoc<TimetableSlot>(d));
         }
       } catch (err: any) {
-        console.warn('[PersistentStorage] Notice querying timetable from MongoDB:', err?.message);
+        console.warn('[PersistentStorage] Notice querying timetable from MongoDB via Mongoose:', err?.message);
+      }
+    }
+    if (mongoService.isConnected()) {
+      try {
+        const docs = await mongoService.getTimetable();
+        if (docs && docs.length > 0) {
+          return docs.map((d) => this.cleanDoc<TimetableSlot>(d));
+        }
+      } catch (err: any) {
+        console.warn('[PersistentStorage] Notice querying timetable via mongoService:', err?.message);
       }
     }
     return this.loadJsonData<TimetableSlot[]>('timetable.json', []);
@@ -754,25 +764,55 @@ class PersistentStorageManager {
   public async saveTimetable(slots: TimetableSlot[]): Promise<void> {
     if (!Array.isArray(slots)) return;
     this.saveJsonData('timetable.json', slots);
+
+    let mongoSaved = false;
+    let mongoError: Error | null = null;
+
+    if (mongoService.isConnected()) {
+      try {
+        const ok = await mongoService.saveAllTimetable(slots);
+        if (ok) mongoSaved = true;
+      } catch (err: any) {
+        mongoError = err;
+        console.warn('[PersistentStorage] Notice saving timetable to MongoDB via mongoService:', err?.message);
+      }
+    }
+
     if (mongoose.connection.readyState === 1) {
       try {
         await TimetableSlotModel.deleteMany({});
         if (slots.length > 0) {
           const ops = slots.map((s) => {
             const { _id, ...clean } = s as any;
+            const normDay = clean.dayOfWeek || clean.day || 'Monday';
+            const periodNum = Number(clean.periodNumber !== undefined ? clean.periodNumber : clean.period || 1);
             return {
               updateOne: {
                 filter: { id: clean.id },
-                update: { $set: clean },
+                update: {
+                  $set: {
+                    ...clean,
+                    dayOfWeek: normDay,
+                    day: normDay,
+                    periodNumber: periodNum,
+                    period: periodNum,
+                  },
+                },
                 upsert: true,
               },
             };
           });
           await TimetableSlotModel.bulkWrite(ops, { ordered: false });
+          mongoSaved = true;
         }
       } catch (err: any) {
-        console.warn('[PersistentStorage] Notice saving timetable to MongoDB:', err?.message);
+        if (!mongoSaved) mongoError = err;
+        console.warn('[PersistentStorage] Notice saving timetable to MongoDB via Mongoose:', err?.message);
       }
+    }
+
+    if (!mongoSaved && (mongoService.isConnected() || mongoose.connection.readyState === 1) && mongoError) {
+      throw mongoError;
     }
   }
 
@@ -801,7 +841,23 @@ class PersistentStorageManager {
           });
         }
       } catch (err: any) {
-        console.warn('[PersistentStorage] Notice querying timetable periods from MongoDB:', err?.message);
+        console.warn('[PersistentStorage] Notice querying timetable periods from MongoDB via Mongoose:', err?.message);
+      }
+    }
+    if (mongoService.isConnected()) {
+      try {
+        const docs = await mongoService.getTimetablePeriods();
+        if (docs && docs.length > 0) {
+          return docs.map((d) => {
+            const clean = this.cleanDoc<TimetablePeriodConfig>(d);
+            return {
+              ...clean,
+              name: clean.name || (clean as any).label || `Period ${clean.periodNumber}`,
+            };
+          });
+        }
+      } catch (err: any) {
+        console.warn('[PersistentStorage] Notice querying timetable periods via mongoService:', err?.message);
       }
     }
     return this.loadJsonData<TimetablePeriodConfig[]>('timetablePeriods.json', []);
@@ -810,6 +866,15 @@ class PersistentStorageManager {
   public async saveTimetablePeriods(periods: TimetablePeriodConfig[]): Promise<void> {
     if (!Array.isArray(periods) || periods.length === 0) return;
     this.saveJsonData('timetablePeriods.json', periods);
+
+    if (mongoService.isConnected()) {
+      try {
+        await mongoService.saveAllTimetablePeriods(periods);
+      } catch (err: any) {
+        console.warn('[PersistentStorage] Notice saving timetable periods to MongoDB via mongoService:', err?.message);
+      }
+    }
+
     if (mongoose.connection.readyState === 1) {
       try {
         const ops = periods.map((p) => {
@@ -826,7 +891,7 @@ class PersistentStorageManager {
         });
         await TimetablePeriodModel.bulkWrite(ops, { ordered: false });
       } catch (err: any) {
-        console.warn('[PersistentStorage] Notice saving timetable periods to MongoDB:', err?.message);
+        console.warn('[PersistentStorage] Notice saving timetable periods to MongoDB via Mongoose:', err?.message);
       }
     }
   }

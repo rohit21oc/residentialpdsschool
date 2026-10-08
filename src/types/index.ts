@@ -618,7 +618,9 @@ export interface TimetableSlot {
   className: string;
   section: string;
   dayOfWeek: 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY' | 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | string;
+  day?: string;
   periodNumber: number;
+  period?: number;
   startTime: string;
   endTime: string;
   subjectId: string;

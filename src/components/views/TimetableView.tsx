@@ -90,6 +90,7 @@ export const TimetableView: React.FC = () => {
   const [savedSlots, setSavedSlots] = useState<TimetableSlot[]>([]);
   const [currentSlots, setCurrentSlots] = useState<TimetableSlot[]>([]);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
+  const [isSaving, setIsSaving] = useState<boolean>(false);
 
   // Draft State
   const [hasDraft, setHasDraft] = useState<boolean>(false);
@@ -133,7 +134,7 @@ export const TimetableView: React.FC = () => {
   }, [notification]);
 
   // Load database slots & check draft whenever Class, Section, or Session changes
-  const loadDatabaseData = () => {
+  const loadDatabaseData = (forceReload = false) => {
     if (!selectedClassId || !selectedSection) return;
     const dbSlots = api.getTimetable(
       selectedClassId,
@@ -143,8 +144,10 @@ export const TimetableView: React.FC = () => {
       academicSession
     );
     setSavedSlots(dbSlots);
-    setCurrentSlots(dbSlots);
-    setHasUnsavedChanges(false);
+    if (!hasUnsavedChanges || forceReload) {
+      setCurrentSlots(dbSlots);
+      if (forceReload) setHasUnsavedChanges(false);
+    }
 
     // Check for draft
     const draft = api.getTimetableDraft(selectedClassId, selectedSection, academicSession);
@@ -158,13 +161,27 @@ export const TimetableView: React.FC = () => {
   };
 
   useEffect(() => {
-    loadDatabaseData();
+    let isMounted = true;
+    api.syncTimetable().then(() => {
+      if (isMounted) {
+        loadDatabaseData(true);
+      }
+    }).catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    loadDatabaseData(true);
   }, [selectedClassId, selectedSection, academicSession]);
 
   // Live real-time sync for Timetable modifications
   useRealtimeListener(['TIMETABLE', 'CLASS', 'TEACHER', 'SESSION'], () => {
     setTimetableConfig(api.getTimetableConfig());
-    loadDatabaseData();
+    if (!hasUnsavedChanges) {
+      loadDatabaseData(true);
+    }
   });
 
   // Handle Class Switch with unsaved changes guard
@@ -273,7 +290,7 @@ export const TimetableView: React.FC = () => {
   ): string | null => {
     const normDay = api.normalizeDayOfWeek(day);
 
-    // 1. Check against other classes in database via API
+    // 1. Check against other classes in database via API (exclude current class)
     const apiConflict = api.checkTimetableConflict({
       id: currentSlotId,
       dayOfWeek: normDay,
@@ -282,6 +299,7 @@ export const TimetableView: React.FC = () => {
       roomNumber: room,
       classId: selectedClassId,
       section: selectedSection,
+      excludeSameClass: true,
     });
 
     if (apiConflict.hasConflict) {
@@ -348,7 +366,16 @@ export const TimetableView: React.FC = () => {
         prev.map((s) => (s.id === editingSlot.id ? newSlotData : s))
       );
     } else {
-      setCurrentSlots((prev) => [...prev, newSlotData]);
+      setCurrentSlots((prev) => [
+        ...prev.filter(
+          (s) =>
+            !(
+              api.normalizeDayOfWeek(s.dayOfWeek).toLowerCase() === normDay.toLowerCase() &&
+              Number(s.periodNumber) === slotPeriod
+            )
+        ),
+        newSlotData,
+      ]);
     }
 
     setHasUnsavedChanges(true);
@@ -503,39 +530,50 @@ export const TimetableView: React.FC = () => {
 
   // Primary Action 1: SAVE TIMETABLE TO DATABASE
   const handleSaveTimetable = async () => {
-    const result = await api.saveClassTimetableAsync(
-      selectedClassId,
-      selectedSection,
-      currentSlots,
-      academicSession
-    );
+    setIsSaving(true);
+    try {
+      const result = await api.saveClassTimetableAsync(
+        selectedClassId,
+        selectedSection,
+        currentSlots,
+        academicSession
+      );
 
-    if (!result.success) {
+      if (!result.success) {
+        setNotification({
+          type: 'error',
+          message: result.error || 'Failed to save timetable due to a scheduling conflict.',
+        });
+        return;
+      }
+
+      // Refresh saved slots immediately from database
+      const freshDbSlots = api.getTimetable(
+        selectedClassId,
+        selectedSection,
+        undefined,
+        undefined,
+        academicSession
+      );
+      const slotsToDisplay = freshDbSlots.length > 0 ? freshDbSlots : (result.slots || currentSlots);
+      setSavedSlots(slotsToDisplay);
+      setCurrentSlots(slotsToDisplay);
+      setHasUnsavedChanges(false);
+      setHasDraft(false);
+      setDraftInfo(null);
+
+      setNotification({
+        type: 'success',
+        message: `Weekly timetable for ${selectedClass?.name || 'Class'} Section ${selectedSection} successfully saved and confirmed in MongoDB! (${slotsToDisplay.length} assigned periods active)`,
+      });
+    } catch (err: any) {
       setNotification({
         type: 'error',
-        message: result.error || 'Failed to save timetable due to a scheduling conflict.',
+        message: err?.message || 'Unexpected error while persisting timetable to MongoDB.',
       });
-      return;
+    } finally {
+      setIsSaving(false);
     }
-
-    // Refresh saved slots from database
-    const freshDbSlots = api.getTimetable(
-      selectedClassId,
-      selectedSection,
-      undefined,
-      undefined,
-      academicSession
-    );
-    setSavedSlots(freshDbSlots);
-    setCurrentSlots(freshDbSlots);
-    setHasUnsavedChanges(false);
-    setHasDraft(false);
-    setDraftInfo(null);
-
-    setNotification({
-      type: 'success',
-      message: `Weekly timetable for ${selectedClass?.name} Section ${selectedSection} successfully saved and published! All assigned teachers and periods are now active in the database.`,
-    });
   };
 
   // Primary Action 2: SAVE AS DRAFT
@@ -759,15 +797,22 @@ export const TimetableView: React.FC = () => {
           {/* Save Timetable Button (Prominent) */}
           <button
             onClick={handleSaveTimetable}
+            disabled={isSaving}
             className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-xs transition-all ${
-              hasUnsavedChanges
+              isSaving
+                ? 'bg-emerald-700 opacity-80 cursor-wait'
+                : hasUnsavedChanges
                 ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/40 animate-bounceOnce'
                 : 'bg-blue-700 hover:bg-blue-800'
             }`}
             title="Publish and save this timetable to the master school database"
           >
-            <Save className="w-3.5 h-3.5" />
-            <span>Save Timetable</span>
+            {isSaving ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
+            <span>{isSaving ? 'Saving...' : 'Save Timetable'}</span>
           </button>
 
           {/* Export CSV Button */}

@@ -731,8 +731,8 @@ class SchoolApiService {
   public async syncTimetable(): Promise<TimetableSlot[]> {
     try {
       const [ttRes, periodsRes] = await Promise.allSettled([
-        fetch(getApiUrl('/api/timetables')).then((r) => (r.ok ? r.json() : null)),
-        fetch(getApiUrl('/api/timetables/periods')).then((r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/timetables'), { headers: getAuthHeaders() }).then((r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/timetables/periods'), { headers: getAuthHeaders() }).then((r) => (r.ok ? r.json() : null)),
       ]);
       if (ttRes.status === 'fulfilled' && Array.isArray(ttRes.value)) {
         this.cache.timetable = ttRes.value;
@@ -4506,6 +4506,51 @@ class SchoolApiService {
     return true;
   }
 
+  async toggleClassStatusAsync(id: string): Promise<AcademicClass> {
+    const cls = this.cache.classes.find((c) => c.id === id);
+    if (!cls) throw new Error('Class not found');
+    const newStatus = cls.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE';
+    cls.status = newStatus;
+    this.addAudit('CLASS_STATUS_CHANGED', 'AcademicClass', id, `Set status of ${cls.name} to ${newStatus}`);
+    this.persist();
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('pds:class-status-changed', { detail: cls }));
+      window.dispatchEvent(new StorageEvent('storage', { key: 'pds_school_erp' }));
+    }
+
+    try {
+      const res = await fetch(getApiUrl(`/api/classes/${id}`), {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(cls),
+      });
+
+      if (!res.ok) {
+        let errMsg = `Failed to update class status (${res.status})`;
+        try {
+          const errData = await res.json();
+          if (errData.error) errMsg = errData.error;
+        } catch {}
+        console.error('[API] Error updating class status:', errMsg);
+        throw new Error(errMsg);
+      }
+
+      const updated = await res.json();
+      const idx = this.cache.classes.findIndex((c) => c.id === id);
+      if (idx !== -1 && updated && updated.id) {
+        this.cache.classes[idx] = { ...this.cache.classes[idx], ...updated, status: newStatus };
+        this.persist();
+      }
+    } catch (err) {
+      console.error('[API] Failed to update class status on server:', err);
+      throw err;
+    }
+
+    await this.syncClasses();
+    return cls;
+  }
+
   toggleClassStatus(id: string): AcademicClass {
     const cls = this.cache.classes.find((c) => c.id === id);
     if (!cls) throw new Error('Class not found');
@@ -4518,11 +4563,9 @@ class SchoolApiService {
       window.dispatchEvent(new StorageEvent('storage', { key: 'pds_school_erp' }));
     }
 
-    fetch(getApiUrl(`/api/classes/${id}`), {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cls),
-    }).catch(() => {});
+    this.toggleClassStatusAsync(id).catch((err) => {
+      console.error('[API] Background toggleClassStatus error:', err);
+    });
 
     return cls;
   }
@@ -4564,7 +4607,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/classes/${classId}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(cls),
     }).catch(() => {});
 
@@ -4616,7 +4659,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/classes/${classId}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(cls),
     }).catch(() => {});
 
@@ -4663,7 +4706,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/classes/${classId}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(cls),
     }).catch(() => {});
 
@@ -4715,13 +4758,13 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/classes/${classId}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(cls),
     }).catch(() => {});
 
     fetch(getApiUrl(`/api/teachers/${teacher.id}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(teacher),
     }).catch(() => {});
 
@@ -5152,6 +5195,22 @@ class SchoolApiService {
     await Promise.allSettled(promises);
   }
 
+  normalizeSessionName(raw?: string): string {
+    if (!raw) return '';
+    const s = String(raw).trim().replace(/^session-/i, '');
+    const m = s.match(/^(\d{4})-(\d{2})$/);
+    if (m) {
+      const century = m[1].substring(0, 2);
+      return `${m[1]}-${century}${m[2]}`;
+    }
+    return s;
+  }
+
+  isSameAcademicSession(s1?: string, s2?: string): boolean {
+    if (!s1 || !s2) return true;
+    return this.normalizeSessionName(s1).toLowerCase() === this.normalizeSessionName(s2).toLowerCase();
+  }
+
   normalizeDayOfWeek(day: string): string {
     if (!day) return 'Monday';
     const clean = day.trim().toLowerCase();
@@ -5169,7 +5228,7 @@ class SchoolApiService {
 
   getTimetable(classId?: string, section?: string, teacherId?: string, dayOfWeek?: string, session?: string): TimetableSlot[] {
     let slots = [...this.cache.timetable];
-    if (session) slots = slots.filter((t) => !t.academicSession || t.academicSession === session);
+    if (session) slots = slots.filter((t) => !t.academicSession || this.isSameAcademicSession(t.academicSession, session));
     if (classId) slots = slots.filter((t) => t.classId === classId);
     if (section) slots = slots.filter((t) => t.section.toUpperCase() === section.toUpperCase());
     if (teacherId) slots = slots.filter((t) => t.teacherId === teacherId);
@@ -5200,6 +5259,7 @@ class SchoolApiService {
           classId?: string;
           section?: string;
           academicSession?: string;
+          excludeSameClass?: boolean;
         }
       | string,
     dayOfWeekArg?: string,
@@ -5215,6 +5275,9 @@ class SchoolApiService {
     let roomNumber: string | undefined;
     let classId: string | undefined;
     let section: string | undefined;
+    let excludeSameClass = false;
+
+    let academicSession: string | undefined;
 
     if (typeof slotOrTeacherId === 'object' && slotOrTeacherId !== null) {
       ignoreId = slotOrTeacherId.id;
@@ -5224,6 +5287,8 @@ class SchoolApiService {
       roomNumber = slotOrTeacherId.roomNumber;
       classId = slotOrTeacherId.classId;
       section = slotOrTeacherId.section;
+      academicSession = slotOrTeacherId.academicSession;
+      excludeSameClass = !!slotOrTeacherId.excludeSameClass;
     } else {
       teacherId = slotOrTeacherId as string;
       dayOfWeek = this.normalizeDayOfWeek(dayOfWeekArg || 'Monday');
@@ -5234,7 +5299,11 @@ class SchoolApiService {
     }
 
     const normDay = dayOfWeek.toLowerCase();
-    const activeSlots = this.cache.timetable.filter((t) => !ignoreId || t.id !== ignoreId);
+    const activeSlots = this.cache.timetable.filter((t) => {
+      if (ignoreId && t.id === ignoreId) return false;
+      if (academicSession && t.academicSession && !this.isSameAcademicSession(t.academicSession, academicSession)) return false;
+      return true;
+    });
 
     // 1. Teacher Conflict: Teacher cannot teach two classes during the same period and day
     if (teacherId) {
@@ -5242,7 +5311,8 @@ class SchoolApiService {
         (t) =>
           this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === normDay &&
           Number(t.periodNumber) === periodNumber &&
-          t.teacherId === teacherId
+          t.teacherId === teacherId &&
+          (!excludeSameClass || !(t.classId === classId && (t.section || '').toUpperCase() === (section || '').toUpperCase()))
       );
       if (teacherClash) {
         const staffObj = this.cache.staff?.find((s) => s.id === teacherId);
@@ -5264,7 +5334,8 @@ class SchoolApiService {
           this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === normDay &&
           Number(t.periodNumber) === periodNumber &&
           t.roomNumber &&
-          t.roomNumber.trim().toLowerCase() === cleanRoom
+          t.roomNumber.trim().toLowerCase() === cleanRoom &&
+          (!excludeSameClass || !(t.classId === classId && (t.section || '').toUpperCase() === (section || '').toUpperCase()))
       );
       if (roomClash) {
         return {
@@ -5277,13 +5348,13 @@ class SchoolApiService {
     }
 
     // 3. Class Conflict: A class section cannot have two subjects during the same period and day
-    if (classId && section) {
+    if (classId && section && !excludeSameClass) {
       const classClash = activeSlots.find(
         (t) =>
           this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === normDay &&
           Number(t.periodNumber) === periodNumber &&
           t.classId === classId &&
-          t.section.toUpperCase() === section.toUpperCase()
+          (t.section || '').toUpperCase() === section.toUpperCase()
       );
       if (classClash) {
         return {
@@ -5394,23 +5465,24 @@ class SchoolApiService {
     return true;
   }
 
-  saveClassTimetable(
+  async saveClassTimetableAsync(
     classId: string,
     section: string,
     slots: TimetableSlot[],
     session?: string
-  ): { success: boolean; error?: string; conflicts?: string[] } {
+  ): Promise<{ success: boolean; error?: string; conflicts?: string[]; slots?: TimetableSlot[] }> {
     const activeSession = session || this.cache.settings.currentAcademicSession || '2026-2027';
     const targetClass = this.cache.classes.find((c) => c.id === classId);
     const className = targetClass?.name || 'Class';
+    const secNorm = String(section).toUpperCase();
 
     // Slots from all other classes/sections
     const externalSlots = this.cache.timetable.filter(
       (t) =>
         !(
           t.classId === classId &&
-          t.section.toUpperCase() === section.toUpperCase() &&
-          (!t.academicSession || t.academicSession === activeSession)
+          (t.section || '').toUpperCase() === secNorm &&
+          (!t.academicSession || this.isSameAcademicSession(t.academicSession, activeSession))
         )
     );
 
@@ -5436,13 +5508,15 @@ class SchoolApiService {
       if (slot.teacherId) {
         const teacherClash = externalSlots.find(
           (t) =>
+            this.isSameAcademicSession(t.academicSession, activeSession) &&
             this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === day.toLowerCase() &&
             Number(t.periodNumber) === period &&
-            t.teacherId === slot.teacherId
+            t.teacherId === slot.teacherId &&
+            (!slot.id || t.id !== slot.id)
         );
         if (teacherClash) {
           const tName = slot.teacherName || teacherClash.teacherName || 'Teacher';
-          conflicts.push(`Teacher Conflict: ${tName} is already assigned to ${teacherClash.className}-${teacherClash.section} on ${day} Period ${period}.`);
+          conflicts.push(`Teacher Conflict: ${tName} is already assigned to ${teacherClash.className || 'another class'}-${teacherClash.section || 'A'} on ${day} Period ${period}.`);
         }
       }
 
@@ -5451,13 +5525,15 @@ class SchoolApiService {
         const cleanRoom = slot.roomNumber.trim().toLowerCase();
         const roomClash = externalSlots.find(
           (t) =>
+            this.isSameAcademicSession(t.academicSession, activeSession) &&
             this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === day.toLowerCase() &&
             Number(t.periodNumber) === period &&
             t.roomNumber &&
-            t.roomNumber.trim().toLowerCase() === cleanRoom
+            t.roomNumber.trim().toLowerCase() === cleanRoom &&
+            (!slot.id || t.id !== slot.id)
         );
         if (roomClash) {
-          conflicts.push(`Room Conflict: ${slot.roomNumber} is already occupied by ${roomClash.className}-${roomClash.section} on ${day} Period ${period}.`);
+          conflicts.push(`Room Conflict: ${slot.roomNumber} is already occupied by ${roomClash.className || 'another class'}-${roomClash.section || 'A'} on ${day} Period ${period}.`);
         }
       }
     });
@@ -5470,70 +5546,79 @@ class SchoolApiService {
       };
     }
 
-    // Normalize and prepare slots
+    // Normalize and prepare slots for database persistence
     const preparedSlots: TimetableSlot[] = slots.map((s, idx) => {
       const staffMember = this.cache.staff?.find((st) => st.id === s.teacherId);
+      const periodObj = this.cache.timetablePeriods?.find((p) => p.periodNumber === Number(s.periodNumber));
+      const subj = this.cache.subjects?.find((sb) => sb.id === s.subjectId);
       return {
         ...s,
         id: s.id && !s.id.startsWith('temp-') ? s.id : `tt-${Date.now()}-${idx}`,
         classId,
         className,
-        section,
+        section: secNorm,
         academicSession: activeSession,
         dayOfWeek: this.normalizeDayOfWeek(s.dayOfWeek),
         periodNumber: Number(s.periodNumber),
+        startTime: s.startTime || periodObj?.startTime || '08:00 AM',
+        endTime: s.endTime || periodObj?.endTime || '08:45 AM',
+        subjectId: s.subjectId,
+        subjectName: subj?.name || s.subjectName || 'Subject',
+        teacherId: s.teacherId,
         teacherName: s.teacherName || staffMember?.name || 'Assigned Faculty',
+        roomNumber: s.roomNumber?.trim() || 'Room 204',
       };
     });
-
-    // Replace slots in master database
-    this.cache.timetable = [...externalSlots, ...preparedSlots];
-    this.clearTimetableDraft(classId, section, activeSession);
-    this.addAudit(
-      'TIMETABLE_SAVED',
-      'Timetable',
-      `${classId}_${section}`,
-      `Published weekly timetable for ${className}-${section} (${preparedSlots.length} periods)`
-    );
-    this.persist();
-
-    fetch(getApiUrl('/api/timetables/bulk'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ slots: preparedSlots, classId, section, session: activeSession }),
-    }).catch(() => {});
-
-    return { success: true };
-  }
-
-  async saveClassTimetableAsync(
-    classId: string,
-    section: string,
-    slots: TimetableSlot[],
-    session?: string
-  ): Promise<{ success: boolean; error?: string; conflicts?: string[] }> {
-    const result = this.saveClassTimetable(classId, section, slots, session);
-    if (!result.success) return result;
-
-    const activeSession = session || this.cache.settings.currentAcademicSession || '2026-2027';
-    const preparedSlots = this.cache.timetable.filter(
-      (t) => t.classId === classId && (t.section || '').toUpperCase() === section.toUpperCase()
-    );
 
     try {
       const res = await fetch(getApiUrl('/api/timetables/bulk'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slots: preparedSlots, classId, section, session: activeSession }),
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders(),
+        },
+        body: JSON.stringify({
+          slots: preparedSlots,
+          classId,
+          section: secNorm,
+          session: activeSession,
+        }),
       });
-      if (res.ok) {
-        // Also ensure server timetable matches
-        await this.syncTimetable();
-      }
-    } catch (err) {
-      console.warn('[ApiService] Error saving timetable asynchronously to server:', err);
-    }
 
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        const errMsg = errorData.message || errorData.error || `Server returned error (${res.status})`;
+        return { success: false, error: errMsg };
+      }
+
+      // Update in-memory cache with persisted slots
+      this.cache.timetable = [...externalSlots, ...preparedSlots];
+      this.clearTimetableDraft(classId, secNorm, activeSession);
+      this.addAudit(
+        'TIMETABLE_SAVED',
+        'Timetable',
+        `${classId}_${secNorm}`,
+        `Published weekly timetable for ${className}-${secNorm} (${preparedSlots.length} periods)`
+      );
+      this.persist();
+
+      // Immediately sync with server to ensure 100% MongoDB consistency
+      await this.syncTimetable();
+
+      return { success: true, slots: preparedSlots };
+    } catch (err: any) {
+      console.error('[ApiService] Error saving timetable asynchronously to server:', err);
+      return { success: false, error: err?.message || 'Network error while persisting timetable' };
+    }
+  }
+
+  saveClassTimetable(
+    classId: string,
+    section: string,
+    slots: TimetableSlot[],
+    session?: string
+  ): { success: boolean; error?: string; conflicts?: string[] } {
+    this.saveClassTimetableAsync(classId, section, slots, session).catch(() => {});
     return { success: true };
   }
 

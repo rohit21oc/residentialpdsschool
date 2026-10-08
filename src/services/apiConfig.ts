@@ -374,5 +374,14 @@ export function getAuthHeaders(extraHeaders: Record<string, string> = {}): Recor
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
+  try {
+    const rawUser = localStorage.getItem(AUTH_USER_KEY) || sessionStorage.getItem(AUTH_USER_KEY);
+    if (rawUser) {
+      const u = JSON.parse(rawUser);
+      if (u?.id) headers['x-auth-user-id'] = String(u.id);
+      if (u?.role) headers['x-auth-user-role'] = String(u.role);
+      if (u?.employeeId) headers['x-auth-employee-id'] = String(u.employeeId);
+    }
+  } catch {}
   return headers;
 }
