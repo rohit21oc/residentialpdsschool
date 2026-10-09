@@ -430,7 +430,12 @@ export default function App() {
               />
             )}
 
-            {activeModule === 'audit-logs' && <AuditLogsView />}
+            {activeModule === 'audit-logs' && (
+              <AuditLogsView
+                userRole={effectiveUser.role}
+                currentUser={effectiveUser}
+              />
+            )}
 
             {activeModule === 'public-website-management' && (
               <PublicWebsiteManagementView

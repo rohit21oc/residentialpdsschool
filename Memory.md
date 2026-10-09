@@ -1391,6 +1391,50 @@ The Communication Center provides institutional circular management, audience ta
   - Executed `scripts/verify-teacher-assignment-attendance.ts`: 32/32 tests passed (100%).
   - Executed `compile_applet` and `lint_applet`: 0 errors.
 
+---
+
+### Session Record: System Security Audit Log Server-Side Pagination, Authoritative Mapping & Immutability
+
+* **Objective:** Upgrade the System Security Audit Log module for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR with server-side pagination, verified field mapping from MongoDB, interactive filters, search, sorting, and guaranteed historical immutability under role-based access control.
+* **Root Causes & Issues Identified:**
+  1. **Truncation and Overwrite of Historical Logs:**
+     - In `server.ts` (`logAudit` and `POST /api/audit-logs`) and `src/services/api.ts` (`addAudit`), `auditLogs` was artificially sliced down to 500 (`auditLogs = auditLogs.slice(0, 500)`).
+     - `persistentStorage.saveAuditLogsToDisk([newLog])` had passed an array containing solely `[newLog]`, causing `saveJsonData('auditLogs.json', logs)` to overwrite previous historical records.
+  2. **Missing Server-Side Pagination:**
+     - The endpoint `GET /api/audit-logs` loaded all logs at once up to 500, with no `page`, `pageSize`, `totalPages`, or cursor/offset slicing.
+  3. **Mongoose Schema Mappings:**
+     - `AuditLogSchema` lacked fields for `role`, `entity`, and `entityId`, and enforced strict mode, causing MongoDB documents to discard or miss these fields upon save/load.
+     - Fallback hardcoded IP `'192.168.1.15'` was present on frontend audit generation.
+* **Fixes Implemented:**
+  1. **Mongoose Model & Schema Enrichment (`server/models/AuditLog.ts`):**
+     - Updated `AuditLogSchema` with `role`, `userRole`, `entity`, `entityId`, `ipAddress`, `userAgent`, and `metadata`.
+     - Enabled `{ strict: false }` and added composite indexes for `{ timestamp: -1 }`, `{ entity: 1, action: 1 }`, and `{ userId: 1, timestamp: -1 }`.
+  2. **Storage Layer Server-Side Pagination & Immutability (`server/storage/persistentStorage.ts`):**
+     - Added `cleanAuditLog(d)` to normalize database documents into consistent `AuditLog` format.
+     - Implemented `getAuditLogsPaginated(options)` with MongoDB count/skip/limit execution, matching regex search across operator, action, entity, details, and IP address, plus date filtering and sorting.
+     - Updated `saveAuditLogsToDisk` to perform ID-based merging so that historical audit records are never overwritten or truncated.
+  3. **Backend API Endpoints & RBAC (`server.ts`):**
+     - Upgraded `GET /api/audit-logs` to detect pagination parameters (`page`, `pageSize`, `paginated`), returning `{ success: true, data, logs, pagination: { total, page, pageSize, totalPages, hasNextPage, hasPrevPage } }`.
+     - Maintained backward compatibility for unpaginated sync calls (e.g. `GET /api/audit-logs?limit=500`).
+     - Enforced Role-Based Access Control: Blocked `STUDENT` and `PARENT` access with HTTP 403 Forbidden.
+     - In `POST /api/audit-logs`, captured authoritative client IP from `x-forwarded-for`, socket, or connection.
+  4. **Frontend Architecture & UI (`src/services/api.ts` & `src/components/views/AuditLogsView.tsx`):**
+     - Added `api.getPaginatedAuditLogs(options)` with server-side query construction and resilient in-memory fallback.
+     - Built comprehensive audit interface featuring:
+       - Server-side pagination controls (Previous, Next, First, Last, page numbers, configurable page sizes 10, 25, 50, 100).
+       - Live search input matching operator name, action, target entity, details, and IP.
+       - Filter dropdowns for Target Entity, Action Category, and Operator Role.
+       - Quick date range presets (Today, Last 7 Days, Last 30 Days, All Time) and custom date inputs.
+       - Dynamic column sorting (Timestamp, Operator Identity, Action, Target Entity).
+       - CSV Audit Export with school metadata header for regulatory compliance.
+       - Realtime synchronization listening for `pradnya_entity_audit_logs` and `pradnya_realtime_event`.
+* **Verification & Test Results:**
+  - `scripts/verify-audit-logs-suite.ts`: 31/31 tests passed (100% success rate), verifying pagination, disjoint pages, field mappings, search, sorting, append immutability, legacy sync backward compatibility, and RBAC enforcement.
+  - `scripts/test-sync-endpoints.ts`: 26/26 sync endpoints passed with HTTP 200 OK.
+  - `lint_applet` (`tsc --noEmit`): 0 errors.
+  - `compile_applet` (`npm run build`): Build completed successfully.
+
+
 
 
 

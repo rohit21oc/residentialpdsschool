@@ -1174,7 +1174,7 @@ let nextAdmissionCounter = 64010009;
 let nextStaffCounter = 8;
 let nextReceiptCounter = 44;
 
-function logAudit(userName: string, role: string, action: string, entity: string, entityId: string, details: string) {
+function logAudit(userName: string, role: string, action: string, entity: string, entityId: string, details: string, ipAddress?: string) {
   const newLog: AuditLog = {
     id: `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
     timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
@@ -1183,13 +1183,11 @@ function logAudit(userName: string, role: string, action: string, entity: string
     action,
     entity,
     entityId,
-    ipAddress: '127.0.0.1',
+    ipAddress: ipAddress || '127.0.0.1',
     details,
   };
   auditLogs.unshift(newLog);
-  if (auditLogs.length > 500) {
-    auditLogs = auditLogs.slice(0, 500);
-  }
+  // Preserving immutable audit records: historical records are never truncated
   persistentStorage.saveAuditLogsToDisk([newLog]);
   broadcastRealtimeEvent('AUDIT_LOG', 'CREATE', newLog, { description: details });
 }
@@ -16672,24 +16670,79 @@ async function startServer() {
     }
   });
 
-  // Audit Logs
-  app.get('/api/audit-logs', (req: Request, res: Response) => {
-    const { limit, entity, action, search } = req.query;
-    let result = [...auditLogs];
-    if (entity) result = result.filter((l) => l.entity === entity);
-    if (action) result = result.filter((l) => l.action === action);
-    if (search) {
-      const q = String(search).toLowerCase();
-      result = result.filter(
-        (l) =>
-          (l.userName || '').toLowerCase().includes(q) ||
-          (l.action || '').toLowerCase().includes(q) ||
-          (l.entity || '').toLowerCase().includes(q) ||
-          (l.details || '').toLowerCase().includes(q)
-      );
+  // Audit Logs (Server-side pagination, immutable historical ledger, role-based security)
+  app.get('/api/audit-logs', async (req: Request, res: Response) => {
+    try {
+      const { session } = getAuthContext(req);
+      if (session && ['STUDENT', 'PARENT'].includes(session.role)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Access denied: Audit logs are restricted to institutional administrators.',
+        });
+      }
+
+      const {
+        page,
+        pageSize,
+        limit,
+        entity,
+        action,
+        role,
+        search,
+        dateFrom,
+        dateTo,
+        sortBy,
+        sortOrder,
+        paginated,
+      } = req.query;
+
+      // When pagination parameters are explicitly requested
+      const wantsPagination = page !== undefined || pageSize !== undefined || paginated === 'true';
+
+      if (wantsPagination) {
+        const result = await persistentStorage.getAuditLogsPaginated({
+          page: page ? Number(page) : 1,
+          pageSize: pageSize ? Number(pageSize) : (limit ? Number(limit) : 25),
+          search: search ? String(search) : undefined,
+          entity: entity ? String(entity) : undefined,
+          action: action ? String(action) : undefined,
+          role: role ? String(role) : undefined,
+          dateFrom: dateFrom ? String(dateFrom) : undefined,
+          dateTo: dateTo ? String(dateTo) : undefined,
+          sortBy: sortBy ? String(sortBy) : 'timestamp',
+          sortOrder: sortOrder === 'asc' ? 'asc' : 'desc',
+        });
+
+        return res.json({
+          success: true,
+          data: result.data,
+          logs: result.data,
+          pagination: result.pagination,
+        });
+      }
+
+      // Backward-compatible fallback for legacy unpaginated calls (e.g. test-sync-endpoints or syncAuditLogs)
+      let result = [...auditLogs];
+      if (entity && entity !== 'ALL') result = result.filter((l) => l.entity === entity);
+      if (action && action !== 'ALL') result = result.filter((l) => l.action === action);
+      if (role && role !== 'ALL') result = result.filter((l) => (l.role || (l as any).userRole) === role);
+      if (search) {
+        const q = String(search).toLowerCase();
+        result = result.filter(
+          (l) =>
+            (l.userName || '').toLowerCase().includes(q) ||
+            (l.action || '').toLowerCase().includes(q) ||
+            (l.entity || '').toLowerCase().includes(q) ||
+            (l.details || '').toLowerCase().includes(q) ||
+            (l.ipAddress || '').toLowerCase().includes(q)
+        );
+      }
+      const maxLimit = limit ? Math.min(Number(limit), 2000) : 500;
+      res.json(result.slice(0, maxLimit));
+    } catch (err: any) {
+      console.error('[AuditLog] Error querying audit logs:', err);
+      res.status(500).json({ success: false, error: err?.message || 'Failed to retrieve audit logs' });
     }
-    const maxLimit = limit ? Math.min(Number(limit), 1000) : 500;
-    res.json(result.slice(0, maxLimit));
   });
 
   app.post('/api/audit-logs', (req: Request, res: Response) => {
@@ -16697,21 +16750,31 @@ async function startServer() {
     if (!logData || !logData.action || !logData.entity) {
       return res.status(400).json({ success: false, error: 'action and entity are required' });
     }
+
+    // Capture authoritative client IP from proxy headers or connection
+    const rawIp =
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+      req.socket.remoteAddress ||
+      req.ip ||
+      '127.0.0.1';
+    const clientIp = rawIp === '::1' || rawIp === '::ffff:127.0.0.1' ? '127.0.0.1' : rawIp;
+
     const newLog: AuditLog = {
       id: logData.id || `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
       timestamp: logData.timestamp || new Date().toISOString().replace('T', ' ').substring(0, 19),
       userName: logData.userName || logData.performedByName || 'System User',
-      role: logData.role || 'SUPER_ADMIN',
+      role: logData.role || logData.userRole || 'SUPER_ADMIN',
       action: logData.action,
       entity: logData.entity,
       entityId: logData.entityId || 'general',
-      ipAddress: logData.ipAddress || (req.ip || '127.0.0.1'),
+      ipAddress:
+        logData.ipAddress && logData.ipAddress !== '192.168.1.15' && logData.ipAddress !== '127.0.0.1'
+          ? logData.ipAddress
+          : clientIp,
       details: logData.details || '',
     };
     auditLogs.unshift(newLog);
-    if (auditLogs.length > 500) {
-      auditLogs = auditLogs.slice(0, 500);
-    }
+    // Preserving immutable historical audit trail without truncation
     persistentStorage.saveAuditLogsToDisk([newLog]);
     broadcastRealtimeEvent('AUDIT_LOG', 'CREATE', newLog, { description: newLog.details });
     res.status(201).json({ success: true, log: newLog });

@@ -2068,18 +2068,181 @@ class PersistentStorageManager {
 
   // --- Audit Logs ---
 
+  public cleanAuditLog(d: any): AuditLog {
+    const raw = this.cleanDoc<any>(d);
+    return {
+      id: raw.id || (raw._id ? raw._id.toString() : `log-${Date.now()}`),
+      timestamp: raw.timestamp || raw.createdAt || new Date().toISOString().replace('T', ' ').substring(0, 19),
+      userName: raw.userName || raw.performedByName || 'System User',
+      role: (raw.role || raw.userRole || 'SUPER_ADMIN') as any,
+      action: raw.action || 'OPERATION',
+      entity: raw.entity || 'System',
+      entityId: raw.entityId || 'general',
+      ipAddress: raw.ipAddress || '127.0.0.1',
+      details: raw.details || '',
+    };
+  }
+
   public async loadAuditLogs(): Promise<AuditLog[]> {
     if (mongoose.connection.readyState === 1) {
       try {
-        const docs = await AuditLogModel.find().sort({ timestamp: -1 }).limit(500).lean();
+        const docs = await AuditLogModel.find().sort({ timestamp: -1 }).lean();
         if (docs && docs.length > 0) {
-          return docs.map((d) => this.cleanDoc<AuditLog>(d));
+          return docs.map((d) => this.cleanAuditLog(d));
         }
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice querying audit logs from MongoDB:', err?.message);
       }
     }
-    return this.loadJsonData<AuditLog[]>('auditLogs.json', []);
+    const diskLogs = this.loadJsonData<AuditLog[]>('auditLogs.json', []);
+    return diskLogs.map((l) => this.cleanAuditLog(l));
+  }
+
+  public async getAuditLogsPaginated(options: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    entity?: string;
+    action?: string;
+    role?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+  }): Promise<{
+    data: AuditLog[];
+    pagination: {
+      total: number;
+      page: number;
+      pageSize: number;
+      limit: number;
+      totalPages: number;
+      hasNextPage: boolean;
+      hasPrevPage: boolean;
+    };
+  }> {
+    const page = Math.max(1, Number(options.page) || 1);
+    const pageSize = Math.min(100, Math.max(5, Number(options.pageSize) || 25));
+    const skip = (page - 1) * pageSize;
+    const sortBy = options.sortBy || 'timestamp';
+    const sortOrder = options.sortOrder === 'asc' ? 1 : -1;
+
+    if (mongoose.connection.readyState === 1) {
+      try {
+        const filter: any = {};
+        if (options.entity && options.entity !== 'ALL') {
+          filter.entity = options.entity;
+        }
+        if (options.action && options.action !== 'ALL') {
+          filter.action = options.action;
+        }
+        if (options.role && options.role !== 'ALL') {
+          filter.$or = [{ role: options.role }, { userRole: options.role }];
+        }
+        if (options.dateFrom) {
+          filter.timestamp = { ...(filter.timestamp || {}), $gte: options.dateFrom };
+        }
+        if (options.dateTo) {
+          filter.timestamp = { ...(filter.timestamp || {}), $lte: options.dateTo + ' 23:59:59' };
+        }
+        if (options.search && options.search.trim()) {
+          const searchRegex = new RegExp(options.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+          const searchClause = [
+            { userName: searchRegex },
+            { action: searchRegex },
+            { entity: searchRegex },
+            { details: searchRegex },
+            { ipAddress: searchRegex },
+          ];
+          if (filter.$or) {
+            filter.$and = [{ $or: filter.$or }, { $or: searchClause }];
+            delete filter.$or;
+          } else {
+            filter.$or = searchClause;
+          }
+        }
+
+        const total = await AuditLogModel.countDocuments(filter);
+        const docs = await AuditLogModel.find(filter)
+          .sort({ [sortBy]: sortOrder })
+          .skip(skip)
+          .limit(pageSize)
+          .lean();
+
+        const data = (docs || []).map((d) => this.cleanAuditLog(d));
+        const totalPages = Math.ceil(total / pageSize) || 1;
+
+        return {
+          data,
+          pagination: {
+            total,
+            page,
+            pageSize,
+            limit: pageSize,
+            totalPages,
+            hasNextPage: page < totalPages,
+            hasPrevPage: page > 1,
+          },
+        };
+      } catch (err: any) {
+        console.warn('[PersistentStorage] Notice in MongoDB paginated audit logs query:', err?.message);
+      }
+    }
+
+    // Fallback to memory / disk store with identical logic
+    const allLogs = this.loadJsonData<AuditLog[]>('auditLogs.json', []);
+    let filtered = [...allLogs].map((l) => this.cleanAuditLog(l));
+
+    if (options.entity && options.entity !== 'ALL') {
+      filtered = filtered.filter((l) => l.entity === options.entity);
+    }
+    if (options.action && options.action !== 'ALL') {
+      filtered = filtered.filter((l) => l.action === options.action);
+    }
+    if (options.role && options.role !== 'ALL') {
+      filtered = filtered.filter((l) => (l.role || (l as any).userRole) === options.role);
+    }
+    if (options.dateFrom) {
+      filtered = filtered.filter((l) => (l.timestamp || '') >= options.dateFrom!);
+    }
+    if (options.dateTo) {
+      const dateToBoundary = options.dateTo + ' 23:59:59';
+      filtered = filtered.filter((l) => (l.timestamp || '') <= dateToBoundary);
+    }
+    if (options.search && options.search.trim()) {
+      const q = options.search.trim().toLowerCase();
+      filtered = filtered.filter(
+        (l) =>
+          (l.userName || '').toLowerCase().includes(q) ||
+          (l.action || '').toLowerCase().includes(q) ||
+          (l.entity || '').toLowerCase().includes(q) ||
+          (l.details || '').toLowerCase().includes(q) ||
+          (l.ipAddress || '').toLowerCase().includes(q)
+      );
+    }
+
+    filtered.sort((a: any, b: any) => {
+      const valA = String(a[sortBy] || '');
+      const valB = String(b[sortBy] || '');
+      return sortOrder === 1 ? valA.localeCompare(valB) : valB.localeCompare(a[sortBy] || '');
+    });
+
+    const total = filtered.length;
+    const paginated = filtered.slice(skip, skip + pageSize);
+    const totalPages = Math.ceil(total / pageSize) || 1;
+
+    return {
+      data: paginated,
+      pagination: {
+        total,
+        page,
+        pageSize,
+        limit: pageSize,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
+      },
+    };
   }
 
   public async saveAuditLogs(logs: AuditLog[]): Promise<void> {
@@ -2105,8 +2268,21 @@ class PersistentStorageManager {
   }
 
   public saveAuditLogsToDisk(logs: AuditLog[]): void {
-    this.saveJsonData('auditLogs.json', logs);
-    this.saveAuditLogs(logs).catch((err) => {
+    if (!Array.isArray(logs) || logs.length === 0) return;
+    // Guaranteed immutable preservation: merge with existing logs so past logs are never lost
+    const existing = this.loadJsonData<AuditLog[]>('auditLogs.json', []);
+    const mergedMap = new Map<string, AuditLog>();
+    for (const l of existing) {
+      if (l && l.id) mergedMap.set(l.id, this.cleanAuditLog(l));
+    }
+    for (const l of logs) {
+      if (l && l.id) mergedMap.set(l.id, this.cleanAuditLog(l));
+    }
+    const mergedList = Array.from(mergedMap.values()).sort((a, b) =>
+      (b.timestamp || '').localeCompare(a.timestamp || '')
+    );
+    this.saveJsonData('auditLogs.json', mergedList);
+    this.saveAuditLogs(mergedList).catch((err) => {
       console.error('[PersistentStorage] Error saving audit logs to MongoDB:', err);
     });
   }

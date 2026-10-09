@@ -1357,19 +1357,20 @@ class SchoolApiService {
       action,
       entity,
       entityId,
-      ipAddress: '192.168.1.15',
+      ipAddress: '127.0.0.1',
       details,
     };
     this.cache.auditLogs.unshift(log);
-    if (this.cache.auditLogs.length > 500) {
-      this.cache.auditLogs = this.cache.auditLogs.slice(0, 500);
-    }
+    // Preserving immutable audit records: do not truncate historical logs
     this.persist();
 
     // Persist to MongoDB through server API
     fetch(getApiUrl('/api/audit-logs'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
       body: JSON.stringify(log),
     }).catch((err) => {
       console.warn('[AuditLog] Failed to persist audit log to server:', err);
@@ -8248,7 +8249,108 @@ class SchoolApiService {
 
   // Audit Logs
   getAuditLogs(): AuditLog[] {
-    return this.cache.auditLogs;
+    return this.cache.auditLogs || [];
+  }
+
+  async getPaginatedAuditLogs(options?: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    entity?: string;
+    action?: string;
+    role?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+  }): Promise<{
+    data: AuditLog[];
+    pagination: {
+      total: number;
+      page: number;
+      pageSize: number;
+      limit: number;
+      totalPages: number;
+      hasNextPage: boolean;
+      hasPrevPage: boolean;
+    };
+  }> {
+    const page = Math.max(1, options?.page || 1);
+    const pageSize = Math.max(5, Math.min(100, options?.pageSize || 25));
+
+    try {
+      const query = new URLSearchParams();
+      query.set('page', String(page));
+      query.set('pageSize', String(pageSize));
+      if (options?.search) query.set('search', options.search.trim());
+      if (options?.entity && options.entity !== 'ALL') query.set('entity', options.entity);
+      if (options?.action && options.action !== 'ALL') query.set('action', options.action);
+      if (options?.role && options.role !== 'ALL') query.set('role', options.role);
+      if (options?.dateFrom) query.set('dateFrom', options.dateFrom);
+      if (options?.dateTo) query.set('dateTo', options.dateTo);
+      if (options?.sortBy) query.set('sortBy', options.sortBy);
+      if (options?.sortOrder) query.set('sortOrder', options.sortOrder);
+
+      const res = await fetch(getApiUrl(`/api/audit-logs?${query.toString()}`), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json && json.pagination) {
+          return {
+            data: json.data || json.logs || [],
+            pagination: json.pagination,
+          };
+        }
+      }
+    } catch (err) {
+      console.warn('[AuditLogs] Backend paginated query error, falling back to local cache:', err);
+    }
+
+    // Local in-memory fallback
+    const all = this.cache.auditLogs || [];
+    let filtered = [...all];
+    if (options?.entity && options.entity !== 'ALL') filtered = filtered.filter((l) => l.entity === options.entity);
+    if (options?.action && options.action !== 'ALL') filtered = filtered.filter((l) => l.action === options.action);
+    if (options?.role && options.role !== 'ALL') filtered = filtered.filter((l) => (l.role || (l as any).userRole) === options.role);
+    if (options?.dateFrom) filtered = filtered.filter((l) => (l.timestamp || '') >= options.dateFrom!);
+    if (options?.dateTo) filtered = filtered.filter((l) => (l.timestamp || '') <= options.dateTo! + ' 23:59:59');
+    if (options?.search && options.search.trim()) {
+      const q = options.search.trim().toLowerCase();
+      filtered = filtered.filter(
+        (l) =>
+          (l.userName || '').toLowerCase().includes(q) ||
+          (l.action || '').toLowerCase().includes(q) ||
+          (l.entity || '').toLowerCase().includes(q) ||
+          (l.details || '').toLowerCase().includes(q) ||
+          (l.ipAddress || '').toLowerCase().includes(q)
+      );
+    }
+    const sortBy = options?.sortBy || 'timestamp';
+    const sortOrder = options?.sortOrder === 'asc' ? 1 : -1;
+    filtered.sort((a: any, b: any) => {
+      const valA = String(a[sortBy] || '');
+      const valB = String(b[sortBy] || '');
+      return sortOrder === 1 ? valA.localeCompare(valB) : valB.localeCompare(valA);
+    });
+
+    const total = filtered.length;
+    const skip = (page - 1) * pageSize;
+    const paginated = filtered.slice(skip, skip + pageSize);
+    const totalPages = Math.ceil(total / pageSize) || 1;
+
+    return {
+      data: paginated,
+      pagination: {
+        total,
+        page,
+        pageSize,
+        limit: pageSize,
+        totalPages,
+        hasNextPage: page < totalPages,
+        hasPrevPage: page > 1,
+      },
+    };
   }
 
   // Portal & Credentials Management (Integrated Single-School Auth)
