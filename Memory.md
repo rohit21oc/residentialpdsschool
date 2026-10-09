@@ -1434,6 +1434,50 @@ The Communication Center provides institutional circular management, audience ta
   - `lint_applet` (`tsc --noEmit`): 0 errors.
   - `compile_applet` (`npm run build`): Build completed successfully.
 
+---
+
+### Session Record: Report & ID Cards Module Upgrade (Student & Faculty Photos, 1-Per-Row Layout, Exam Selector)
+
+* **Objective:** Upgrade the "Report & ID Cards" module (`DocumentsView.tsx`) for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR according to the user specification:
+  1. Student ID Cards: Replace initial-letter avatars with actual profile photos from MongoDB/storage (`getFileContentUrl`), with graceful fallback avatars only when absent. Add dynamic active class filter and multi-field search. Display only one student per row in a compact vertical list layout. Preserve QR code, preview, download, and print features.
+  2. Staff & Faculty ID Cards: Display actual staff profile photos from database records instead of initial-letter placeholders. Display one staff member per row with search and department/role filters.
+  3. Report Cards: Add dynamic Examination Term selector to select specific exams (Mid-Term, Unit Test, Annual, etc.). Load marks strictly for the selected exam without mixing other exams or fabricating results. Include class/section filters and clear messaging for unpublished/pending results.
+* **Root Causes & Issues Identified:**
+  1. `DocumentsView.tsx` previously used a 3-column grid (`grid-cols-1 sm:grid-cols-2 lg:grid-cols-3`) with hardcoded `{st.name.charAt(0)}` initial-letter placeholders for both students and staff, ignoring existing `photo` and `photoFileKey` values.
+  2. In the Report Cards tab, there was no exam selector; all students were displayed without exam context, and `PrintableReportCardModal` fell back to `exams[0]` with no way for users to choose terms or see which students had published marks.
+  3. Database classes lacked active records for `Class 9` (`c-9`) and `Class 10` (`c-10`), which caused missing class options in filters despite exams and marks referencing them.
+* **Fixes Implemented:**
+  1. **Reusable AvatarPhoto Component (`src/components/views/DocumentsView.tsx`):**
+     - Built `AvatarPhoto` that resolves photos via `getFileContentUrl(photo || photoFileKey)` (supporting direct URLs, relative R2 keys, and `/api/files/content`).
+     - Includes image loading error boundary (`onError`) that gracefully displays high-contrast gradient avatars with student/staff initials and type badges only when no photo is available or load fails.
+  2. **Student ID Cards Tab Upgrade:**
+     - Converted layout to **one student per row** compact horizontal card list.
+     - Added Class Filter dropdown dynamically populated with active classes (`api.getActiveClasses(academicSession)`).
+     - Added Section Filter dropdown and multi-field search (Name, Roll Number, Admission Number, Father/Parent Name).
+     - Added bulk selection checkboxes, "Select All" toggle, and "Generate Bulk ID Cards" button.
+     - Preserved QR generation, laminated ID card modal preview, PDF export, and print functionality.
+  3. **Staff & Faculty ID Cards Tab Upgrade:**
+     - Replaced letter placeholders with `AvatarPhoto` using each staff member's authoritative photo.
+     - Converted layout to **one staff member per row** list with Department (`ACADEMICS`, `ADMINISTRATION`, etc.) and Role Type (Teaching vs Non-Teaching) filters.
+     - Maintained Faculty ID Card preview modal with QR code and print options.
+  4. **Report Cards Tab Upgrade with Exam Selector:**
+     - Added dynamic **Examination Term selector** loading exams via `api.getExams()`.
+     - Added Class Filter and Section Filter to isolate specific classes.
+     - Dynamically calculated marks and evaluations per student strictly for `selectedExamId` using `calculateEvaluation`.
+     - Displayed Result Status pills: "X Subjects Recorded" (green) vs "Marks Unpublished / Pending" (amber).
+     - Showed Total Marks Obtained, Percentage, and Grade for students with recorded marks.
+     - Restricted marksheet generation to students with actual published marks, with clear "No Marks Uploaded" indicator for pending students.
+     - Added "Print Class Marksheets (Bulk)" button to print all available marks for the class in one click.
+  5. **Database Consistency:**
+     - Added `Class 9` (`c-9`) and `Class 10` (`c-10`) to `data/classes.json` and synchronized into MongoDB collection `classes`.
+* **Verification & Test Results:**
+  - `scripts/verify-report-and-id-cards-suite.ts`: 21/21 tests passed (100% success rate), verifying photo URL serving, dynamic active classes filter, staff photos, exam selector, marks isolation, and school branding.
+  - `scripts/verify-audit-logs-suite.ts`: 31/31 tests passed (100%).
+  - `scripts/test-sync-endpoints.ts`: 26/26 sync endpoints passed with HTTP 200 OK.
+  - `lint_applet` (`tsc --noEmit`): 0 errors.
+  - `compile_applet` (`npm run build`): Build succeeded.
+
+
 
 
 

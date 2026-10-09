@@ -55,6 +55,28 @@
     "details": "Collected ₹1,000 (UPI) from ANKUSH KUMAR (Receipt: REC-2026-0044)"
   },
   {
+    "id": "log-1791539133276-tuku09",
+    "timestamp": "2026-10-09 09:45:33",
+    "userName": "Shri Ramakant Saxena",
+    "role": "SUPER_ADMIN",
+    "action": "TEST_AUDIT_VERIFICATION",
+    "entity": "SystemSecurity",
+    "entityId": "audit-test-01",
+    "ipAddress": "127.0.0.1",
+    "details": "Automated test verification of immutable audit ledger persistence"
+  },
+  {
+    "id": "log-1791537216643-vuvnq",
+    "timestamp": "2026-10-09 09:13:36",
+    "userName": "Storage Gateway",
+    "role": "SCHOOL_ADMIN",
+    "action": "R2_OBJECT_DELETED",
+    "entity": "FileStorage",
+    "entityId": "school/study-materials/2026/fb88e43c-54ca-45bd-866f-91db7ad136d2.pdf",
+    "ipAddress": "127.0.0.1",
+    "details": "Deleted object school/study-materials/2026/fb88e43c-54ca-45bd-866f-91db7ad136d2.pdf from Cloudflare R2 & persistent storage"
+  },
+  {
     "id": "log-1791536564689-f9gvybm",
     "timestamp": "2026-10-09 09:02:44",
     "userName": "Shri Ramakant Saxena",

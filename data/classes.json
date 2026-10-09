@@ -362,5 +362,69 @@
     ],
     "status": "ACTIVE",
     "updatedAt": "2026-10-09T07:57:19.757Z"
+  },
+  {
+    "_id": "6ac89e5f1bbf434342311ee1",
+    "id": "c-9",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-09T07:55:52.138Z",
+    "detailedSections": [
+      {
+        "id": "sec-c9-a",
+        "name": "A",
+        "maxCapacity": 40,
+        "roomNumber": "Room 201",
+        "status": "ACTIVE"
+      },
+      {
+        "id": "sec-c9-b",
+        "name": "B",
+        "maxCapacity": 40,
+        "roomNumber": "Room 202",
+        "status": "ACTIVE"
+      }
+    ],
+    "maxCapacity": 40,
+    "name": "Class 9",
+    "numericOrder": 13,
+    "sections": [
+      "A",
+      "B"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-09T07:57:19.757Z"
+  },
+  {
+    "_id": "6ac89e5f1bbf434342311ee2",
+    "id": "c-10",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "createdAt": "2026-10-09T07:55:52.138Z",
+    "detailedSections": [
+      {
+        "id": "sec-c10-a",
+        "name": "A",
+        "maxCapacity": 40,
+        "roomNumber": "Room 203",
+        "status": "ACTIVE"
+      },
+      {
+        "id": "sec-c10-b",
+        "name": "B",
+        "maxCapacity": 40,
+        "roomNumber": "Room 204",
+        "status": "ACTIVE"
+      }
+    ],
+    "maxCapacity": 40,
+    "name": "Class 10",
+    "numericOrder": 14,
+    "sections": [
+      "A",
+      "B"
+    ],
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-09T07:57:19.757Z"
   }
 ]

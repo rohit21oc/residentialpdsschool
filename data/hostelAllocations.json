@@ -15,7 +15,7 @@
     "status": "VACATED",
     "studentId": "stu-test-1-1790663267213",
     "studentName": "Ananya Sharma",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "remarks": "Vacated",
     "vacateDate": "2026-09-30"
   },
@@ -35,7 +35,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "remarks": "Vacated",
     "vacateDate": "2026-09-30"
   },
@@ -55,7 +55,7 @@
     "status": "TRANSFERRED",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-09-29"
   },
   {
@@ -74,7 +74,7 @@
     "status": "ACTIVE",
     "studentId": "st-3",
     "studentName": "Devansh Singhania",
-    "updatedAt": "2026-10-09T09:01:42.481Z"
+    "updatedAt": "2026-10-09T09:43:20.402Z"
   },
   {
     "id": "ha-stu-test-2-1790663267743-1790663337053",
@@ -92,7 +92,7 @@
     "status": "VACATED",
     "studentId": "stu-test-2-1790663267743",
     "studentName": "Pooja Kumari",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "remarks": "Term ended / hostel vacated",
     "vacateDate": "2026-09-29"
   },
@@ -113,7 +113,7 @@
     "status": "TRANSFERRED",
     "remarks": "Direct room allocation",
     "createdAt": "2026-09-29T07:08:22.635Z",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-09-30"
   },
   {
@@ -133,7 +133,7 @@
     "status": "TRANSFERRED",
     "remarks": "Direct room allocation",
     "createdAt": "2026-09-29T07:08:44.561Z",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-09-30"
   },
   {
@@ -153,7 +153,7 @@
     "status": "TRANSFERRED",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-09-29"
   },
   {
@@ -173,7 +173,7 @@
     "status": "VACATED",
     "remarks": "Vacated",
     "createdAt": "2026-09-29T07:11:16.396Z",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-09-30"
   },
   {
@@ -193,7 +193,7 @@
     "status": "VACATED",
     "studentId": "st-7",
     "studentName": "Ishaan Deshmukh",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-09-29"
   },
   {
@@ -213,7 +213,7 @@
     "status": "TRANSFERRED",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-09-30"
   },
   {
@@ -233,7 +233,7 @@
     "status": "TRANSFERRED",
     "remarks": "Direct room allocation",
     "createdAt": "2026-09-30T11:54:41.578Z",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -252,7 +252,7 @@
     "status": "ACTIVE",
     "studentId": "st-1790769784943",
     "studentName": "ANKUSH KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z"
+    "updatedAt": "2026-10-09T09:43:20.402Z"
   },
   {
     "id": "ha-st-1790075658822-1790870397093",
@@ -271,7 +271,7 @@
     "status": "VACATED",
     "remarks": "Term ended / hostel vacated",
     "createdAt": "2026-10-01T15:59:57.098Z",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-01"
   },
   {
@@ -291,7 +291,7 @@
     "status": "VACATED",
     "studentId": "st-1790075658822",
     "studentName": "Rohan Sharma",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-01"
   },
   {
@@ -310,7 +310,7 @@
     "status": "TRANSFERRED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "remarks": "Transferred to current bed",
     "vacateDate": "2026-10-06"
   },
@@ -330,7 +330,7 @@
     "status": "ACTIVE",
     "studentId": "st-1790942622523",
     "studentName": "RAVI RAJ",
-    "updatedAt": "2026-10-09T09:01:42.481Z"
+    "updatedAt": "2026-10-09T09:43:20.402Z"
   },
   {
     "studentId": "st-5",
@@ -345,7 +345,7 @@
     "monthlyRent": 3500,
     "roomId": "hr-101",
     "roomNumber": "101",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -365,7 +365,7 @@
     "status": "VACATED",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -385,7 +385,7 @@
     "status": "ACTIVE",
     "studentId": "st-5",
     "studentName": "Kavya Nair",
-    "updatedAt": "2026-10-09T09:01:42.481Z"
+    "updatedAt": "2026-10-09T09:43:20.402Z"
   },
   {
     "id": "ha-st-1-1791309224316",
@@ -404,7 +404,7 @@
     "status": "VACATED",
     "studentId": "st-1",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -424,7 +424,7 @@
     "status": "VACATED",
     "studentId": "st-1790075658822",
     "studentName": "Rohan Sharma",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -444,7 +444,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -464,7 +464,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -484,7 +484,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -504,7 +504,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -524,7 +524,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -544,7 +544,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -564,7 +564,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -584,7 +584,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -604,7 +604,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -624,7 +624,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -644,7 +644,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -664,7 +664,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -684,7 +684,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -704,7 +704,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-06"
   },
   {
@@ -723,7 +723,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "remarks": "Vacated: bed is unoccupied",
     "vacateDate": "2026-10-07"
   },
@@ -744,7 +744,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -764,7 +764,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -784,7 +784,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -804,7 +804,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -824,7 +824,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -844,7 +844,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -864,7 +864,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -884,7 +884,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -904,7 +904,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -924,7 +924,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -944,7 +944,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -964,7 +964,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -984,7 +984,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1004,7 +1004,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1024,7 +1024,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1044,7 +1044,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1064,7 +1064,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1084,7 +1084,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1104,7 +1104,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1124,7 +1124,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1144,7 +1144,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1164,7 +1164,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1184,7 +1184,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1204,7 +1204,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1224,7 +1224,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1244,7 +1244,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1264,7 +1264,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1284,7 +1284,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1304,7 +1304,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1324,7 +1324,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1344,7 +1344,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1364,7 +1364,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1384,7 +1384,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1404,7 +1404,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1424,7 +1424,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1444,7 +1444,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1464,7 +1464,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1484,7 +1484,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1504,7 +1504,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1524,7 +1524,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1544,7 +1544,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1564,7 +1564,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1584,7 +1584,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1604,7 +1604,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1624,7 +1624,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1644,7 +1644,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1664,7 +1664,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1684,7 +1684,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1704,7 +1704,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1724,7 +1724,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1744,7 +1744,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1764,7 +1764,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1784,7 +1784,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1804,7 +1804,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1824,7 +1824,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1844,7 +1844,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1864,7 +1864,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1884,7 +1884,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1904,7 +1904,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1924,7 +1924,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1944,7 +1944,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1964,7 +1964,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -1984,7 +1984,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-07"
   },
   {
@@ -2004,7 +2004,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2024,7 +2024,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2044,7 +2044,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2064,7 +2064,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2084,7 +2084,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2104,7 +2104,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2124,7 +2124,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2144,7 +2144,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2164,7 +2164,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2184,7 +2184,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2204,7 +2204,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2224,7 +2224,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2244,7 +2244,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2264,7 +2264,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2284,7 +2284,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2304,7 +2304,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2324,7 +2324,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2344,7 +2344,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2364,7 +2364,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2384,7 +2384,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2404,7 +2404,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2424,7 +2424,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2444,7 +2444,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2464,7 +2464,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2484,7 +2484,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2504,7 +2504,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2524,7 +2524,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2544,7 +2544,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2564,7 +2564,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2584,7 +2584,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2604,7 +2604,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2624,7 +2624,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2644,7 +2644,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2664,7 +2664,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2684,7 +2684,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2704,7 +2704,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-08"
   },
   {
@@ -2724,7 +2724,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2744,7 +2744,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2764,7 +2764,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2784,7 +2784,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2804,7 +2804,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2824,7 +2824,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2844,7 +2844,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2864,7 +2864,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2884,7 +2884,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2904,7 +2904,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2924,7 +2924,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2944,7 +2944,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2964,7 +2964,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -2984,7 +2984,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -3004,7 +3004,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -3024,7 +3024,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -3044,7 +3044,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -3064,7 +3064,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -3084,7 +3084,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -3104,7 +3104,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -3124,7 +3124,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -3144,7 +3144,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -3164,7 +3164,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -3184,7 +3184,7 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
@@ -3204,11 +3204,111 @@
     "status": "VACATED",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
-    "updatedAt": "2026-10-09T09:01:42.481Z",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
     "vacateDate": "2026-10-09"
   },
   {
     "id": "ha-st-1789555727192-1791536524828",
+    "admissionNumber": "64010009",
+    "allocationDate": "2026-09-16",
+    "bedNumber": "Bed-2",
+    "createdAt": "2026-10-09T09:02:04.873Z",
+    "floor": 1,
+    "hostelId": "hst-1",
+    "hostelName": "Vivekananda Boys Hostel",
+    "messFee": 2500,
+    "monthlyRent": 3500,
+    "remarks": "Vacated: bed is unoccupied",
+    "roomId": "hr-101",
+    "roomNumber": "101",
+    "status": "VACATED",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
+    "vacateDate": "2026-10-09"
+  },
+  {
+    "id": "ha-st-1789555727192-1791536691576",
+    "admissionNumber": "64010009",
+    "allocationDate": "2026-09-16",
+    "bedNumber": "Bed-2",
+    "createdAt": "2026-10-09T09:04:51.632Z",
+    "floor": 1,
+    "hostelId": "hst-1",
+    "hostelName": "Vivekananda Boys Hostel",
+    "messFee": 2500,
+    "monthlyRent": 3500,
+    "remarks": "Vacated: bed is unoccupied",
+    "roomId": "hr-101",
+    "roomNumber": "101",
+    "status": "VACATED",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
+    "vacateDate": "2026-10-09"
+  },
+  {
+    "id": "ha-st-1789555727192-1791536754296",
+    "admissionNumber": "64010009",
+    "allocationDate": "2026-09-16",
+    "bedNumber": "Bed-2",
+    "createdAt": "2026-10-09T09:05:54.656Z",
+    "floor": 1,
+    "hostelId": "hst-1",
+    "hostelName": "Vivekananda Boys Hostel",
+    "messFee": 2500,
+    "monthlyRent": 3500,
+    "remarks": "Vacated: bed is unoccupied",
+    "roomId": "hr-101",
+    "roomNumber": "101",
+    "status": "VACATED",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
+    "vacateDate": "2026-10-09"
+  },
+  {
+    "id": "ha-st-1789555727192-1791537267053",
+    "admissionNumber": "64010009",
+    "allocationDate": "2026-09-16",
+    "bedNumber": "Bed-2",
+    "createdAt": "2026-10-09T09:14:27.806Z",
+    "floor": 1,
+    "hostelId": "hst-1",
+    "hostelName": "Vivekananda Boys Hostel",
+    "messFee": 2500,
+    "monthlyRent": 3500,
+    "remarks": "Vacated: bed is unoccupied",
+    "roomId": "hr-101",
+    "roomNumber": "101",
+    "status": "VACATED",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
+    "vacateDate": "2026-10-09"
+  },
+  {
+    "id": "ha-st-1789555727192-1791539000350",
+    "admissionNumber": "64010009",
+    "allocationDate": "2026-09-16",
+    "bedNumber": "Bed-2",
+    "createdAt": "2026-10-09T09:43:20.402Z",
+    "floor": 1,
+    "hostelId": "hst-1",
+    "hostelName": "Vivekananda Boys Hostel",
+    "messFee": 2500,
+    "monthlyRent": 3500,
+    "remarks": "Vacated: bed is unoccupied",
+    "roomId": "hr-101",
+    "roomNumber": "101",
+    "status": "VACATED",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "updatedAt": "2026-10-09T09:43:20.402Z",
+    "vacateDate": "2026-10-09"
+  },
+  {
+    "id": "ha-st-1789555727192-1791539017082",
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
     "admissionNumber": "64010009",
