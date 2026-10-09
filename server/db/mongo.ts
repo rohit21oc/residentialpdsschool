@@ -779,7 +779,51 @@ class MongoService {
 
   // Attendance
   public async getAttendance(): Promise<any[] | null> { return this.getCollectionItems('attendance'); }
-  public async saveAllAttendance(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('attendance', list); }
+  public async saveAllAttendance(list: any[]): Promise<boolean> {
+    await this.ensureConnected();
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('attendance');
+      if (!Array.isArray(list) || list.length === 0) {
+        await collection.deleteMany({});
+        return true;
+      }
+      const seen = new Set<string>();
+      const sanitized: any[] = [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const item = list[i];
+        if (!item || typeof item !== 'object') continue;
+        const { _id, ...clean } = item as any;
+        const stuId = String(clean.studentId || '').trim();
+        const d = String(clean.date || '').trim();
+        if (!stuId || !d) continue;
+        const key = `${stuId}_${d}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        sanitized.push(clean);
+      }
+      const ops = sanitized.map((doc) => {
+        const { id, studentId, date, ...rest } = doc;
+        return {
+          updateOne: {
+            filter: { studentId, date },
+            update: {
+              $set: { ...rest, studentId, date },
+              $setOnInsert: { id: id || `att-${Date.now()}-${Math.random().toString(36).substring(2, 9)}` },
+            },
+            upsert: true,
+          },
+        };
+      });
+      if (ops.length > 0) {
+        await collection.bulkWrite(ops, { ordered: false });
+      }
+      return true;
+    } catch (err: any) {
+      console.warn('[MongoDB] Error saving attendance:', err?.message || err);
+      return false;
+    }
+  }
 
   // Staff Attendance
   public async getStaffAttendance(): Promise<any[] | null> { return this.getCollectionItems('staff_attendance'); }

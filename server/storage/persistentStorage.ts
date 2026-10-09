@@ -942,24 +942,63 @@ class PersistentStorageManager {
       records.forEach((r) => map.set(`${r.studentId}-${r.date}`, r));
       this.saveJsonData('attendance.json', Array.from(map.values()));
     } catch {}
+
     if (mongoose.connection.readyState === 1) {
       try {
-        const ops = records.map((r) => {
+        const seenStuDate = new Set<string>();
+        const seenIds = new Set<string>();
+        const sanitized: AttendanceRecord[] = [];
+
+        // Deduplicate records from newest to oldest
+        for (let i = records.length - 1; i >= 0; i--) {
+          const r = records[i];
+          if (!r || typeof r !== 'object') continue;
           const { _id, ...clean } = r as any;
+          const stuId = String(clean.studentId || '').trim();
+          const d = String(clean.date || '').trim();
+          if (!stuId || !d) continue;
+
+          const key = `${stuId}_${d}`;
+          if (seenStuDate.has(key)) continue;
+          seenStuDate.add(key);
+
+          let rId = String(clean.id || '').trim();
+          if (!rId || seenIds.has(rId)) {
+            rId = `att-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+          }
+          seenIds.add(rId);
+
+          sanitized.push({
+            ...clean,
+            id: rId,
+            studentId: stuId,
+            date: d,
+          });
+        }
+
+        const ops = sanitized.map((r) => {
+          const { id, studentId, date, ...rest } = r as any;
           return {
             updateOne: {
-              filter: {
-                $or: [
-                  { studentId: clean.studentId, date: clean.date },
-                  { id: clean.id }
-                ]
+              filter: { studentId, date },
+              update: {
+                $set: {
+                  ...rest,
+                  studentId,
+                  date,
+                },
+                $setOnInsert: {
+                  id,
+                },
               },
-              update: { $set: clean },
               upsert: true,
             },
           };
         });
-        await AttendanceModel.bulkWrite(ops, { ordered: false });
+
+        if (ops.length > 0) {
+          await AttendanceModel.bulkWrite(ops, { ordered: false });
+        }
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice saving attendance to MongoDB:', err?.message);
       }
@@ -976,9 +1015,6 @@ class PersistentStorageManager {
     } catch {
       this.saveJsonData('attendance.json', records);
     }
-    this.saveAttendance(records).catch((err) => {
-      console.error('[PersistentStorage] Error saving attendance to MongoDB:', err);
-    });
   }
 
   public async loadStaffAttendance(): Promise<StaffAttendanceRecord[]> {
@@ -1000,23 +1036,61 @@ class PersistentStorageManager {
     this.saveJsonData('staffAttendance.json', records);
     if (mongoose.connection.readyState === 1) {
       try {
-        const ops = records.map((r) => {
+        const seenStaffDate = new Set<string>();
+        const seenIds = new Set<string>();
+        const sanitized: StaffAttendanceRecord[] = [];
+
+        for (let i = records.length - 1; i >= 0; i--) {
+          const r = records[i];
+          if (!r || typeof r !== 'object') continue;
           const { _id, ...clean } = r as any;
+          const staffId = String(clean.staffId || clean.employeeId || '').trim();
+          const d = String(clean.date || '').trim();
+          if (!staffId || !d) continue;
+
+          const key = `${staffId}_${d}`;
+          if (seenStaffDate.has(key)) continue;
+          seenStaffDate.add(key);
+
+          let rId = String(clean.id || '').trim();
+          if (!rId || seenIds.has(rId)) {
+            rId = `sa-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+          }
+          seenIds.add(rId);
+
+          sanitized.push({
+            ...clean,
+            id: rId,
+            staffId: clean.staffId || staffId,
+            employeeId: clean.employeeId || staffId,
+            date: d,
+          });
+        }
+
+        const ops = sanitized.map((r) => {
+          const { id, staffId, employeeId, date, ...rest } = r as any;
           return {
             updateOne: {
-              filter: {
-                $or: [
-                  { staffId: clean.staffId, date: clean.date },
-                  { employeeId: clean.employeeId, date: clean.date },
-                  { id: clean.id }
-                ]
+              filter: { staffId, date },
+              update: {
+                $set: {
+                  ...rest,
+                  staffId,
+                  employeeId,
+                  date,
+                },
+                $setOnInsert: {
+                  id,
+                },
               },
-              update: { $set: clean },
               upsert: true,
             },
           };
         });
-        await StaffAttendanceModel.bulkWrite(ops, { ordered: false });
+
+        if (ops.length > 0) {
+          await StaffAttendanceModel.bulkWrite(ops, { ordered: false });
+        }
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice saving staff attendance to MongoDB:', err?.message);
       }
@@ -1025,9 +1099,6 @@ class PersistentStorageManager {
 
   public saveStaffAttendanceToDisk(records: StaffAttendanceRecord[]): void {
     this.saveJsonData('staffAttendance.json', records);
-    this.saveStaffAttendance(records).catch((err) => {
-      console.error('[PersistentStorage] Error saving staff attendance to MongoDB:', err);
-    });
   }
 
   // --- Holidays ---

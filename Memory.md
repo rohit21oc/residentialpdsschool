@@ -1357,6 +1357,40 @@ The Communication Center provides institutional circular management, audience ta
   - Verified anonymous read and sync endpoints via `scripts/test-sync-endpoints.ts`: 26/26 passed.
   - Verified compilation via `compile_applet` and type-checking via `lint_applet`: 0 errors.
 
+---
+
+### Session Record: Student & Staff Attendance MongoBulkWriteError (E11000 Duplicate Key on id_1) Resolution
+
+* **Objective:** Resolve MongoDB runtime error when saving student attendance:
+  `[PersistentStorage] Notice saving attendance to MongoDB: E11000 duplicate key error collection: pds_school_erp.attendance index: id_1 dup key: { id: "att-1790177176171-e1eahj" }`
+* **Root Causes Identified:**
+  1. **Non-Deterministic `$or` with `upsert: true` in `bulkWrite`:**
+     - In `server/storage/persistentStorage.ts:saveAttendance`, operations used:
+       `filter: { $or: [{ studentId: clean.studentId, date: clean.date }, { id: clean.id }] }, update: { $set: clean }, upsert: true`.
+     - When matching existing documents in MongoDB, if document A matched `(studentId, date)` while document B already held `id: clean.id`, MongoDB attempted to apply `$set: clean` (including `id`) onto document A. This triggered a collision with the unique constraint on index `id_1` (`E11000 duplicate key error`).
+  2. **Missing Deduplication on Incoming Records:**
+     - When batches of attendance records contained duplicates or overlapping IDs, unordered parallel execution in `bulkWrite` resulted in concurrent insertion attempts for the same `id`.
+  3. **Redundant Resave in `saveAttendanceToDisk`:**
+     - In `server.ts`, recording attendance called `await persistentStorage.saveAttendance(newlyAdded)` followed by `persistentStorage.saveAttendanceToDisk(attendance)`.
+     - `saveAttendanceToDisk` asynchronously called `this.saveAttendance(records)` with ALL historical records in `attendance.json`, triggering a full MongoDB batch rewrite race condition.
+* **Fixes Implemented:**
+  1. **Deterministic Deduplication and `$setOnInsert` for Attendance (`server/storage/persistentStorage.ts`):**
+     - Deduplicated records strictly by unique business key `(studentId, date)` (last record wins) and guaranteed distinct IDs across all operations in the batch.
+     - Changed `bulkWrite` filter to deterministic `{ studentId, date }` with `$set: docWithoutId` and `$setOnInsert: { id }`.
+     - For existing documents, only operational fields (`status`, `remarks`, `markedBy`, etc.) are updated while `id` remains untouched, rendering unique index collisions impossible.
+     - For new insertions, `$setOnInsert` safely inserts the unique ID.
+  2. **Applied Symmetric Safe Upsert Pattern to Staff Attendance:**
+     - Deduplicated staff attendance records by `(staffId, date)` and applied the same `$setOnInsert: { id }` pattern in `saveStaffAttendance`.
+  3. **Streamlined `saveAttendanceToDisk` and `saveStaffAttendanceToDisk`:**
+     - Restricted `saveAttendanceToDisk` and `saveStaffAttendanceToDisk` to local disk synchronization (`saveJsonData`), eliminating redundant duplicate background writes to MongoDB.
+  4. **Updated `server/db/mongo.ts:saveAllAttendance`:**
+     - Mirrored deterministic deduplication and `$setOnInsert: { id }` bulkWrite in the MongoDB service layer.
+* **Verification:**
+  - Tested batch insertion with duplicate raw IDs: Deduplicated and persisted without errors.
+  - Verified idempotent re-saving and updates on existing student attendance records.
+  - Executed `scripts/verify-teacher-assignment-attendance.ts`: 32/32 tests passed (100%).
+  - Executed `compile_applet` and `lint_applet`: 0 errors.
+
 
 
 
