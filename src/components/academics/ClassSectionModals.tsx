@@ -1260,6 +1260,7 @@ export const PeriodConfigModal: React.FC<PeriodConfigModalProps> = ({
   const [workingDays, setWorkingDays] = useState<string[]>(initialDays);
   const [startTime, setStartTime] = useState(schoolTiming.startTime || '08:00 AM');
   const [endTime, setEndTime] = useState(schoolTiming.endTime || '02:00 PM');
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     setPeriods(initialPeriods);
@@ -1305,8 +1306,6 @@ export const PeriodConfigModal: React.FC<PeriodConfigModalProps> = ({
     }));
     setPeriods(filtered);
   };
-
-  const [isSaving, setIsSaving] = useState(false);
 
   const handleSave = async () => {
     setIsSaving(true);

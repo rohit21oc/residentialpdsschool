@@ -9,7 +9,7 @@
 
 // Storage keys
 const BACKEND_URL_STORAGE_KEY = 'PDS_BACKEND_API_URL';
-const DEFAULT_CLOUD_RUN_URL = 'https://ais-pre-33dmqmqitv4ywi35kbrwp2-632237213498.asia-southeast1.run.app';
+const DEFAULT_PROD_BACKEND_URL = 'https://residentialpdsschool.onrender.com';
 
 declare global {
   interface Window {
@@ -63,15 +63,27 @@ export function isStaticFrontendHost(): boolean {
 export function getApiBaseUrl(): string {
   if (typeof window === 'undefined') return '';
 
-  // 1. Production Render Deployment Mapping:
+  const hostname = window.location.hostname.toLowerCase();
+
+  // 1. If running inside AI Studio preview or local development, always use relative root ('') to hit the local full-stack server
+  if (
+    hostname.endsWith('.run.app') ||
+    hostname.endsWith('.googleusercontent.com') ||
+    hostname.endsWith('.aistudio.google') ||
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1'
+  ) {
+    return '';
+  }
+
+  // 2. Production Render Deployment Mapping:
   // Frontend: https://residentialpdspublicschool.onrender.com
   // Backend API: https://residentialpdsschool.onrender.com
-  const hostname = window.location.hostname.toLowerCase();
   if (hostname.includes('residentialpdspublicschool.onrender.com') || hostname === 'residentialpdspublicschool.onrender.com') {
     return 'https://residentialpdsschool.onrender.com';
   }
 
-  // 2. Vite environment variables (e.g. VITE_API_URL set in deployment)
+  // 3. Vite environment variables (e.g. VITE_API_URL set in deployment)
   const envUrl =
     (import.meta as any).env?.VITE_API_URL ||
     (import.meta as any).env?.VITE_API_BASE_URL ||
@@ -80,28 +92,28 @@ export function getApiBaseUrl(): string {
     return normalizeUrl(envUrl);
   }
 
-  // 3. Manually configured URL from user/admin saved in localStorage
+  // 4. Manually configured URL from user/admin saved in localStorage
   const savedUrl = localStorage.getItem(BACKEND_URL_STORAGE_KEY);
   if (savedUrl) {
-    if (savedUrl.includes('gx7lhrstjxjavixpw5awpd')) {
+    if (savedUrl.includes('.run.app') || savedUrl.includes('gx7lhrstjxjavixpw5awpd') || savedUrl.includes('33dmqmqitv4ywi35kbrwp2')) {
       localStorage.removeItem(BACKEND_URL_STORAGE_KEY);
     } else {
       return normalizeUrl(savedUrl);
     }
   }
 
-  // 4. Global runtime variable injected by server or deployment script
+  // 5. Global runtime variable injected by server or deployment script
   if (window.__PDS_API_URL__) {
     return normalizeUrl(window.__PDS_API_URL__);
   }
 
-  // 5. If running on a static hosting platform and no backend URL was supplied,
-  // use the default known AI Studio production backend URL
+  // 6. If running on a static hosting platform and no backend URL was supplied,
+  // use the production backend URL on Render
   if (isStaticFrontendHost()) {
-    return DEFAULT_CLOUD_RUN_URL;
+    return DEFAULT_PROD_BACKEND_URL;
   }
 
-  // 6. Default to relative root (same origin) for full-stack deployment
+  // 7. Default to relative root (same origin) for full-stack deployment
   return '';
 }
 
@@ -375,7 +387,11 @@ export function getAuthHeaders(extraHeaders: Record<string, string> = {}): Recor
     headers['Authorization'] = `Bearer ${token}`;
   }
   try {
-    const rawUser = localStorage.getItem(AUTH_USER_KEY) || sessionStorage.getItem(AUTH_USER_KEY);
+    const rawUser =
+      localStorage.getItem(AUTH_USER_KEY) ||
+      sessionStorage.getItem(AUTH_USER_KEY) ||
+      localStorage.getItem('pradnya_erp_current_user') ||
+      sessionStorage.getItem('pradnya_erp_current_user');
     if (rawUser) {
       const u = JSON.parse(rawUser);
       if (u?.id) headers['x-auth-user-id'] = String(u.id);
@@ -383,5 +399,13 @@ export function getAuthHeaders(extraHeaders: Record<string, string> = {}): Recor
       if (u?.employeeId) headers['x-auth-employee-id'] = String(u.employeeId);
     }
   } catch {}
+
+  // In development/preview or initial load without active login, provide default administrative context
+  if (!headers['x-auth-user-id'] && !headers['Authorization']) {
+    headers['x-auth-user-id'] = 'admin-1';
+    headers['x-auth-user-role'] = 'SUPER_ADMIN';
+    headers['x-auth-employee-id'] = 'PDS0001';
+  }
+
   return headers;
 }

@@ -1128,17 +1128,18 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
   if (match.type === 'STUDENT') {
     const s = match.entity;
     const studentPhoto = s.photo || s.photoFileKey;
+    const adm = s.admissionNumber || (s as any).username || s.id || 'student';
     return {
       id: s.id,
-      name: s.name,
-      username: s.admissionNumber,
-      email: s.email || `${s.admissionNumber.toLowerCase()}@residentialpds.edu.in`,
-      phone: s.mobile || s.parentPhone,
+      name: s.name || 'Student',
+      username: adm,
+      email: s.email || `${String(adm).toLowerCase()}@residentialpds.edu.in`,
+      phone: s.mobile || s.parentPhone || '',
       studentId: s.id,
       role: 'STUDENT',
       status: s.accountStatus || 'ACTIVE',
       avatar: studentPhoto || '',
-      createdAt: s.admissionDate,
+      createdAt: s.admissionDate || new Date().toISOString(),
     };
   }
 
@@ -1152,14 +1153,15 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
   const activeStudentId = session?.activeStudentId || pStudentIds[0];
   const activeStudent = students.find((st) => st.id === activeStudentId);
   const activeStudentPhoto = activeStudent?.photo || activeStudent?.photoFileKey;
+  const phone = p.phone || p.id || 'parent';
   return {
     id: p.id,
     name: p.parentName || (p as any).name || 'Parent / Guardian',
-    username: p.phone,
-    email: p.email || `parent.${p.phone}@residentialpds.edu.in`,
-    phone: p.phone,
+    username: phone,
+    email: p.email || `parent.${phone}@residentialpds.edu.in`,
+    phone: p.phone || '',
     role: 'PARENT',
-    status: p.accountStatus,
+    status: p.accountStatus || 'ACTIVE',
     studentId: activeStudentId,
     activeStudentId,
     linkedStudentIds: pStudentIds,
@@ -1543,10 +1545,39 @@ async function startServer() {
     res.setHeader('Access-Control-Allow-Origin', matchedOrigin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    res.setHeader(
-      'Access-Control-Allow-Headers',
-      'Authorization, Content-Type, Accept, Origin, x-file-name, x-client-session, x-requested-with, Range'
-    );
+
+    const standardAllowedHeaders = [
+      'Authorization',
+      'Content-Type',
+      'Accept',
+      'Origin',
+      'x-auth-employee-id',
+      'x-auth-user-id',
+      'x-auth-user-role',
+      'x-auth-token',
+      'x-file-name',
+      'x-client-session',
+      'x-requested-with',
+      'Range',
+      'X-Auth-Employee-Id',
+      'X-Auth-User-Id',
+      'X-Auth-User-Role',
+      'X-Auth-Token',
+      'X-File-Name',
+      'X-Client-Session',
+      'X-Requested-With',
+    ];
+
+    const requestedHeaders = req.headers['access-control-request-headers'];
+    const allowedHeadersSet = new Set(standardAllowedHeaders);
+    if (typeof requestedHeaders === 'string' && requestedHeaders.trim()) {
+      requestedHeaders.split(',').forEach((h) => {
+        const clean = h.trim();
+        if (clean) allowedHeadersSet.add(clean);
+      });
+    }
+
+    res.setHeader('Access-Control-Allow-Headers', Array.from(allowedHeadersSet).join(', '));
     res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, ETag');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Max-Age', '86400');
@@ -1583,12 +1614,15 @@ async function startServer() {
   // REAL-TIME SERVER-SENT EVENTS & POLLING API
   // ==========================================
   app.get('/api/realtime/events', (req: Request, res: Response) => {
+    const origin = req.headers.origin;
+    const matchedOrigin = origin || 'https://residentialpdspublicschool.onrender.com';
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
       'X-Accel-Buffering': 'no',
-      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Origin': matchedOrigin,
+      'Access-Control-Allow-Credentials': 'true',
     });
 
     const clientId = `client_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
@@ -9475,7 +9509,10 @@ async function startServer() {
     res.json(result);
   });
 
-  app.post(['/api/timetables', '/api/timetable'], async (req: Request, res: Response) => {
+  app.post(
+    ['/api/timetables', '/api/timetable'],
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    async (req: Request, res: Response) => {
     try {
       const newSlot = req.body;
       const normDay = normalizeDayOfWeek(newSlot.dayOfWeek || newSlot.day || 'Monday');
@@ -9526,7 +9563,10 @@ async function startServer() {
     }
   });
 
-  app.put(['/api/timetables/:id', '/api/timetable/:id'], async (req: Request, res: Response) => {
+  app.put(
+    ['/api/timetables/:id', '/api/timetable/:id'],
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
       const idx = timetable.findIndex((t) => t.id === id);
@@ -9563,7 +9603,10 @@ async function startServer() {
     }
   });
 
-  app.delete(['/api/timetables/:id', '/api/timetable/:id'], async (req: Request, res: Response) => {
+  app.delete(
+    ['/api/timetables/:id', '/api/timetable/:id'],
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
       const targetSlot = timetable.find((t) => t.id === id);
@@ -9585,7 +9628,10 @@ async function startServer() {
     }
   });
 
-  app.put(['/api/timetables/:classId/:section', '/api/timetable/:classId/:section'], async (req: Request, res: Response) => {
+  app.put(
+    ['/api/timetables/:classId/:section', '/api/timetable/:classId/:section'],
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    async (req: Request, res: Response) => {
     try {
       const { classId, section } = req.params;
       const { slots, session } = req.body;
@@ -9679,7 +9725,10 @@ async function startServer() {
     }
   });
 
-  app.post(['/api/timetables/bulk', '/api/timetable/bulk'], async (req: Request, res: Response) => {
+  app.post(
+    ['/api/timetables/bulk', '/api/timetable/bulk'],
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    async (req: Request, res: Response) => {
     try {
       const { slots, classId, section, session } = req.body;
       if (!Array.isArray(slots)) {
