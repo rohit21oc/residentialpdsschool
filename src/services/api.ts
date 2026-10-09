@@ -5128,11 +5128,21 @@ class SchoolApiService {
     this.addAudit('TIMETABLE_CONFIG_UPDATED', 'SchoolSettings', 'timetable', 'Updated timetable working days and period timing configuration');
     this.persist();
 
-    // Persist settings changes (workingDays and schoolTiming) via PUT /api/settings and POST /api/timetables/config
-    if (updates.workingDays || updates.schoolTiming) {
+    // Sanitize periods if provided to guarantee unique sequential period numbers
+    const cleanUpdates = { ...updates };
+    if (Array.isArray(cleanUpdates.periods)) {
+      cleanUpdates.periods = cleanUpdates.periods.map((p, idx) => ({
+        ...p,
+        periodNumber: idx + 1,
+        name: p.name || `Period ${idx + 1}`,
+      }));
+    }
+
+    // Persist settings changes (workingDays and schoolTiming) via PUT /api/settings
+    if (cleanUpdates.workingDays || cleanUpdates.schoolTiming) {
       const settingsPayload: Partial<SchoolSettings> = {};
-      if (updates.workingDays) settingsPayload.workingDays = updates.workingDays;
-      if (updates.schoolTiming) settingsPayload.schoolTiming = updates.schoolTiming;
+      if (cleanUpdates.workingDays) settingsPayload.workingDays = cleanUpdates.workingDays;
+      if (cleanUpdates.schoolTiming) settingsPayload.schoolTiming = cleanUpdates.schoolTiming;
       fetch(getApiUrl('/api/settings'), {
         method: 'PUT',
         headers: getAuthHeaders(),
@@ -5142,55 +5152,47 @@ class SchoolApiService {
       });
     }
 
-    // Persist periods changes via POST /api/timetables/periods
-    if (updates.periods) {
-      fetch(getApiUrl('/api/timetables/periods'), {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ periods: updates.periods }),
-      }).catch((err) => {
-        console.warn('[TimetableConfig] Failed to update periods on server:', err);
-      });
-    }
-
-    // Persist unified timetable configuration via POST /api/timetables/config
+    // Persist unified timetable configuration (includes workingDays, periods, schoolTiming)
     fetch(getApiUrl('/api/timetables/config'), {
       method: 'POST',
       headers: getAuthHeaders(),
-      body: JSON.stringify(updates),
+      body: JSON.stringify(cleanUpdates),
     }).catch(() => {});
   }
 
   async updateTimetableConfigAsync(updates: { workingDays?: string[]; periods?: TimetablePeriodConfig[]; schoolTiming?: { startTime: string; endTime: string } }): Promise<void> {
-    this.updateTimetableConfig(updates);
+    const cleanUpdates = { ...updates };
+    if (Array.isArray(cleanUpdates.periods)) {
+      cleanUpdates.periods = cleanUpdates.periods.map((p, idx) => ({
+        ...p,
+        periodNumber: idx + 1,
+        name: p.name || `Period ${idx + 1}`,
+      }));
+    }
+
+    // Update local cache synchronously
+    this.updateTimetableConfig(cleanUpdates);
+
+    // Persist to backend without duplicate concurrent calls
     const promises: Promise<any>[] = [];
-    if (updates.workingDays || updates.schoolTiming) {
+    if (cleanUpdates.workingDays || cleanUpdates.schoolTiming) {
       const settingsPayload: Partial<SchoolSettings> = {};
-      if (updates.workingDays) settingsPayload.workingDays = updates.workingDays;
-      if (updates.schoolTiming) settingsPayload.schoolTiming = updates.schoolTiming;
+      if (cleanUpdates.workingDays) settingsPayload.workingDays = cleanUpdates.workingDays;
+      if (cleanUpdates.schoolTiming) settingsPayload.schoolTiming = cleanUpdates.schoolTiming;
       promises.push(
         fetch(getApiUrl('/api/settings'), {
           method: 'PUT',
           headers: getAuthHeaders(),
           body: JSON.stringify(settingsPayload),
-        })
-      );
-    }
-    if (updates.periods) {
-      promises.push(
-        fetch(getApiUrl('/api/timetables/periods'), {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          body: JSON.stringify({ periods: updates.periods }),
-        })
+        }).catch((err) => console.warn('[TimetableConfig] Settings update notice:', err))
       );
     }
     promises.push(
       fetch(getApiUrl('/api/timetables/config'), {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify(updates),
-      })
+        body: JSON.stringify(cleanUpdates),
+      }).catch((err) => console.warn('[TimetableConfig] Config update notice:', err))
     );
     await Promise.allSettled(promises);
   }

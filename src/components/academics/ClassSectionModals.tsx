@@ -1310,9 +1310,14 @@ export const PeriodConfigModal: React.FC<PeriodConfigModalProps> = ({
   const handleSave = async () => {
     setIsSaving(true);
     try {
+      const cleanPeriods = periods.map((p, idx) => ({
+        ...p,
+        periodNumber: idx + 1,
+        name: p.name || `Period ${idx + 1}`,
+      }));
       await api.updateTimetableConfigAsync({
         workingDays,
-        periods,
+        periods: cleanPeriods,
         schoolTiming: { startTime, endTime },
       });
       onSaved();

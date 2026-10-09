@@ -719,7 +719,63 @@ class MongoService {
 
   // Timetable Periods
   public async getTimetablePeriods(): Promise<any[] | null> { return this.getCollectionItems('timetable_periods'); }
-  public async saveAllTimetablePeriods(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('timetable_periods', list); }
+  public async saveAllTimetablePeriods(list: any[]): Promise<boolean> {
+    await this.ensureConnected();
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('timetable_periods');
+      if (!Array.isArray(list) || list.length === 0) {
+        await collection.deleteMany({});
+        return true;
+      }
+
+      // Deduplicate strictly by periodNumber to prevent E11000 duplicate key errors
+      const sanitized: any[] = [];
+      const seenPeriods = new Set<number>();
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i];
+        if (!item || typeof item !== 'object') continue;
+        const { _id, ...clean } = item as any;
+        let pNum = Number(clean.periodNumber);
+        if (isNaN(pNum) || pNum < 1 || seenPeriods.has(pNum)) {
+          let candidate = 1;
+          while (seenPeriods.has(candidate)) candidate++;
+          pNum = candidate;
+        }
+        seenPeriods.add(pNum);
+        clean.periodNumber = pNum;
+        if (!clean.label && clean.name) clean.label = clean.name;
+        if (!clean.name && clean.label) clean.name = clean.label;
+        sanitized.push(clean);
+      }
+
+      if (sanitized.length === 0) {
+        await collection.deleteMany({});
+        return true;
+      }
+
+      // Remove any periods no longer present
+      const keepPeriodNumbers = sanitized.map((s) => s.periodNumber);
+      await collection.deleteMany({ periodNumber: { $nin: keepPeriodNumbers } });
+
+      // Upsert all periods individually to guarantee idempotence and prevent duplicate key violations
+      const bulkOps = sanitized.map((p) => ({
+        updateOne: {
+          filter: { periodNumber: p.periodNumber },
+          update: { $set: p },
+          upsert: true,
+        },
+      }));
+
+      if (bulkOps.length > 0) {
+        await collection.bulkWrite(bulkOps, { ordered: false });
+      }
+      return true;
+    } catch (err: any) {
+      console.warn('[MongoDB] Error saving timetable_periods:', err?.message || err);
+      return false;
+    }
+  }
 
   // Attendance
   public async getAttendance(): Promise<any[] | null> { return this.getCollectionItems('attendance'); }

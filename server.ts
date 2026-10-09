@@ -9389,7 +9389,25 @@ async function startServer() {
   app.post('/api/timetables/periods', (req: Request, res: Response) => {
     const { periods } = req.body;
     if (Array.isArray(periods)) {
-      timetablePeriods = periods;
+      const seenNums = new Set<number>();
+      timetablePeriods = periods
+        .filter((p) => p && typeof p === 'object')
+        .map((p) => {
+          let num = Number(p.periodNumber);
+          if (isNaN(num) || num < 1 || seenNums.has(num)) {
+            let candidate = 1;
+            while (seenNums.has(candidate)) candidate++;
+            num = candidate;
+          }
+          seenNums.add(num);
+          return {
+            ...p,
+            periodNumber: num,
+            name: p.name || p.label || `Period ${num}`,
+            startTime: p.startTime || '08:00 AM',
+            endTime: p.endTime || '08:45 AM',
+          };
+        });
       persistentStorage.saveTimetablePeriodsToDisk(timetablePeriods);
       broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { periods: timetablePeriods }, { description: 'Updated timetable period settings' });
     }
@@ -9424,7 +9442,25 @@ async function startServer() {
       if (schoolTiming.endTime) schoolSettings.schoolEndTime = schoolTiming.endTime;
     }
     if (Array.isArray(periods)) {
-      timetablePeriods = periods;
+      const seenNums = new Set<number>();
+      timetablePeriods = periods
+        .filter((p) => p && typeof p === 'object')
+        .map((p) => {
+          let num = Number(p.periodNumber);
+          if (isNaN(num) || num < 1 || seenNums.has(num)) {
+            let candidate = 1;
+            while (seenNums.has(candidate)) candidate++;
+            num = candidate;
+          }
+          seenNums.add(num);
+          return {
+            ...p,
+            periodNumber: num,
+            name: p.name || p.label || `Period ${num}`,
+            startTime: p.startTime || '08:00 AM',
+            endTime: p.endTime || '08:45 AM',
+          };
+        });
       persistentStorage.saveTimetablePeriodsToDisk(timetablePeriods);
     }
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);

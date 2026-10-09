@@ -6,7 +6,7 @@
     "wardenName": "Mrs. Shailaja Trivedi",
     "wardenPhone": "9810056799",
     "totalRooms": 3,
-    "updatedAt": "2026-10-09T07:26:04.317Z",
+    "updatedAt": "2026-10-09T07:38:30.133Z",
     "floors": [
       1,
       2,
@@ -21,7 +21,7 @@
     "wardenName": "Col. Jagdish Narain (Retd.)",
     "wardenPhone": "9810056789",
     "totalRooms": 2,
-    "updatedAt": "2026-10-09T07:26:04.317Z",
+    "updatedAt": "2026-10-09T07:38:30.133Z",
     "floors": [
       1,
       2
@@ -43,7 +43,7 @@
     "status": "ACTIVE",
     "totalRooms": 9,
     "type": "BOYS",
-    "updatedAt": "2026-10-09T07:26:04.317Z",
+    "updatedAt": "2026-10-09T07:38:30.133Z",
     "wardenName": "Rohit",
     "wardenPhone": "7645050131"
   },
@@ -63,7 +63,7 @@
     "status": "ACTIVE",
     "totalRooms": 0,
     "type": "BOYS",
-    "updatedAt": "2026-10-09T07:26:04.317Z",
+    "updatedAt": "2026-10-09T07:38:30.133Z",
     "wardenName": "Prity",
     "wardenPhone": "1023456987"
   }

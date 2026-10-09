@@ -877,19 +877,33 @@ class PersistentStorageManager {
 
     if (mongoose.connection.readyState === 1) {
       try {
-        const ops = periods.map((p) => {
+        const seen = new Set<number>();
+        const ops: any[] = [];
+        for (let i = 0; i < periods.length; i++) {
+          const p = periods[i];
+          if (!p || typeof p !== 'object') continue;
           const { _id, ...clean } = p as any;
+          let pNum = Number(clean.periodNumber);
+          if (isNaN(pNum) || pNum < 1 || seen.has(pNum)) {
+            let candidate = 1;
+            while (seen.has(candidate)) candidate++;
+            pNum = candidate;
+          }
+          seen.add(pNum);
+          clean.periodNumber = pNum;
           if (!clean.label && clean.name) clean.label = clean.name;
           if (!clean.name && clean.label) clean.name = clean.label;
-          return {
+          ops.push({
             updateOne: {
               filter: { periodNumber: clean.periodNumber },
               update: { $set: clean },
               upsert: true,
             },
-          };
-        });
-        await TimetablePeriodModel.bulkWrite(ops, { ordered: false });
+          });
+        }
+        if (ops.length > 0) {
+          await TimetablePeriodModel.bulkWrite(ops, { ordered: false });
+        }
       } catch (err: any) {
         console.warn('[PersistentStorage] Notice saving timetable periods to MongoDB via Mongoose:', err?.message);
       }

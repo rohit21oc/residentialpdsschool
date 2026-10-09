@@ -1,13 +1,13 @@
 [
   {
-    "id": "log-1791529648055-mlk6ab",
-    "timestamp": "2026-10-09 07:07:28",
-    "userName": "Shri Ramakant Saxena",
-    "role": "SUPER_ADMIN",
-    "action": "LOGIN_FAILED",
-    "entity": "Admin",
-    "entityId": "admin-1",
+    "id": "log-1791531986027-l7wz2u",
+    "timestamp": "2026-10-09 07:46:26",
+    "userName": "Ms. Meenakshi Nambiar",
+    "role": "HR_STAFF",
+    "action": "USER_LOGIN",
+    "entity": "Staff",
+    "entityId": "t-5",
     "ipAddress": "127.0.0.1",
-    "details": "Failed password attempt for admin"
+    "details": "Staff/Admin logged in via pds0005 (HR_STAFF)"
   }
 ]

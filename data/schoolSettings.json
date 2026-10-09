@@ -1,73 +1,104 @@
 {
-  "_id": "6aa905e55aab9839ef50bbc3",
   "singleSchool": true,
   "additionalAddress": "BRC ROAD, SHEOHAR, WARD NO. 14",
-  "affiliatedBoard": "CBSE",
+  "affiliatedBoard": "BSEB",
   "affiliationCode": "10030206405",
   "affiliationNumber": "10030206405",
-  "contactNumber": "9507595491",
-  "currentAcademicSession": "2026-27",
+  "contactNumber": "95075 95491",
+  "currentAcademicSession": "2026-2027",
   "email": "residentialpdspublicschool@gmail.com",
   "gradingSystem": [
     {
+      "id": "grd-1",
       "grade": "A1",
       "minPercentage": 91,
       "maxPercentage": 100,
-      "description": "Outstanding"
+      "gradePoint": 10,
+      "status": "PASS",
+      "description": "Outstanding",
+      "academicSession": "2026-2027"
     },
     {
+      "id": "grd-2",
       "grade": "A2",
       "minPercentage": 81,
       "maxPercentage": 90,
-      "description": "Excellent"
+      "gradePoint": 9,
+      "status": "PASS",
+      "description": "Excellent",
+      "academicSession": "2026-2027"
     },
     {
+      "id": "grd-3",
       "grade": "B1",
       "minPercentage": 71,
       "maxPercentage": 80,
-      "description": "Very Good"
+      "gradePoint": 8,
+      "status": "PASS",
+      "description": "Very Good",
+      "academicSession": "2026-2027"
     },
     {
+      "id": "grd-4",
       "grade": "B2",
       "minPercentage": 61,
       "maxPercentage": 70,
-      "description": "Good"
+      "gradePoint": 7,
+      "status": "PASS",
+      "description": "Good",
+      "academicSession": "2026-2027"
     },
     {
+      "id": "grd-5",
       "grade": "C1",
       "minPercentage": 51,
       "maxPercentage": 60,
-      "description": "Fair"
+      "gradePoint": 6,
+      "status": "PASS",
+      "description": "Fair",
+      "academicSession": "2026-2027"
     },
     {
+      "id": "grd-6",
       "grade": "C2",
       "minPercentage": 41,
       "maxPercentage": 50,
-      "description": "Average"
+      "gradePoint": 5,
+      "status": "PASS",
+      "description": "Average",
+      "academicSession": "2026-2027"
     },
     {
+      "id": "grd-7",
       "grade": "D",
       "minPercentage": 33,
       "maxPercentage": 40,
-      "description": "Pass"
+      "gradePoint": 4,
+      "status": "PASS",
+      "description": "Pass",
+      "academicSession": "2026-2027"
     },
     {
+      "id": "grd-8",
       "grade": "E/F",
       "minPercentage": 0,
       "maxPercentage": 32,
-      "description": "Essential Repeat"
+      "gradePoint": 0,
+      "status": "FAIL",
+      "description": "Essential Repeat",
+      "academicSession": "2026-2027"
     }
   ],
   "logoFileKey": "school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png",
   "principalName": "Nilam Devi",
   "registrationNumber": "10030206405",
   "schoolAddress": "BRC Near Shahpur Road, Sheohar, Bihar - 843329",
-  "schoolCode": "PDS-SHR-6405",
+  "schoolCode": "6400",
   "schoolLogo": "school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png",
   "schoolName": "RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR",
   "schoolTiming": {
-    "startTime": "07:30 AM",
-    "endTime": "01:30 PM"
+    "startTime": "08:00 AM",
+    "endTime": "02:00 PM"
   },
   "website": "https://residentialpdssheohar.edu.in",
   "workingDays": [
@@ -88,7 +119,18 @@
       "description": "Upcoming academic session (Planned)",
       "isDefault": false,
       "createdAt": "2026-06-01T00:00:00.000Z",
-      "updatedAt": "2026-09-23T04:27:10.555Z"
+      "updatedAt": "2026-10-08T05:51:41.230Z"
+    },
+    {
+      "id": "ses-1790998818407-u4lku9",
+      "name": "2028-2029",
+      "startDate": "2027-04-01",
+      "endDate": "2028-03-31",
+      "status": "INACTIVE",
+      "description": "",
+      "isDefault": false,
+      "createdAt": "2026-10-03T03:40:18.407Z",
+      "updatedAt": "2026-10-03T03:40:41.192Z"
     },
     {
       "id": "ses-1",
@@ -99,7 +141,7 @@
       "description": "Current regular academic session (Active)",
       "isDefault": true,
       "createdAt": "2026-01-01T00:00:00.000Z",
-      "updatedAt": "2026-09-23T04:27:24.413Z"
+      "updatedAt": "2026-10-08T05:52:09.229Z"
     },
     {
       "id": "ses-2",
@@ -110,7 +152,7 @@
       "description": "Preceding academic session (Archived)",
       "isDefault": false,
       "createdAt": "2025-01-01T00:00:00.000Z",
-      "updatedAt": "2026-09-23T04:27:19.653Z"
+      "updatedAt": "2026-09-24T12:39:39.019Z"
     }
   ],
   "classesOffered": "Nursery to 8",
@@ -129,5 +171,30 @@
   "longitude": 85.2891106,
   "plusCode": "G77Q+2J Sheohar, Bihar",
   "principalSignature": "school/school-logo/4f810c82-2cc5-4300-a78d-94597ee47bca.png",
-  "principalSignatureFileKey": "school/school-logo/4f810c82-2cc5-4300-a78d-94597ee47bca.png"
+  "principalSignatureFileKey": "school/school-logo/4f810c82-2cc5-4300-a78d-94597ee47bca.png",
+  "updatedAt": "2026-10-08T05:52:05.511Z",
+  "bankDetails": {
+    "accountHolderName": "RESIDENTIAL PDS PUBLIC SCHOOL",
+    "bankName": "State Bank of India (SBI)",
+    "accountNumber": "38947291054",
+    "ifsc": "SBIN0002124",
+    "branch": "Sheohar Main Branch, Collectorate Road, Sheohar",
+    "upiId": "residentialpdspublicschool@sbi",
+    "upiQrCode": "school/school-logo/75f1504b-8949-47d9-9045-05a836c86406.jpeg",
+    "upiQrCodeFileKey": "school/school-logo/75f1504b-8949-47d9-9045-05a836c86406.jpeg",
+    "instructions": "Please mention Student Admission Number in the payment narration. Send payment receipt or UTR screenshot on WhatsApp 9507595491."
+  },
+  "paymentOptions": {
+    "accountHolderName": "RESIDENTIAL PDS PUBLIC SCHOOL",
+    "bankName": "State Bank of India (SBI)",
+    "accountNumber": "38947291054",
+    "ifsc": "SBIN0002124",
+    "branch": "Sheohar Main Branch, Collectorate Road, Sheohar",
+    "upiId": "residentialpdspublicschool@sbi",
+    "upiQrCode": "school/school-logo/75f1504b-8949-47d9-9045-05a836c86406.jpeg",
+    "upiQrCodeFileKey": "school/school-logo/75f1504b-8949-47d9-9045-05a836c86406.jpeg",
+    "instructions": "Please mention Student Admission Number in the payment narration. Send payment receipt or UTR screenshot on WhatsApp 9507595491."
+  },
+  "schoolStartTime": "08:00 AM",
+  "schoolEndTime": "02:00 PM"
 }

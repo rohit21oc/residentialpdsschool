@@ -1327,20 +1327,35 @@ The Communication Center provides institutional circular management, audience ta
 
 ---
 
-### Session Record: React Hook Order Invariant Resolution in PeriodConfigModal
+### Session Record: Timetable Periods MongoBulkWriteError (E11000 Duplicate Key) Resolution
 
-* **Objective:** Fix runtime React Hook order violation in `PeriodConfigModal` (`Rendered more hooks than during the previous render`, `change in the order of Hooks called by PeriodConfigModal`).
-* **Root Cause Identified:**
-  - In `src/components/academics/ClassSectionModals.tsx`, `PeriodConfigModal` had an early return condition `if (!isOpen) return null;` placed at line 1271, BEFORE the `const [isSaving, setIsSaving] = useState(false);` hook at line 1309.
-  - When rendered with `isOpen: false`, React executed 5 hooks (`useState`, `useState`, `useState`, `useState`, `useEffect`) and exited early.
-  - When subsequent render set `isOpen: true`, React continued past line 1271 and encountered hook #6 (`isSaving useState`), breaking React's Rules of Hooks.
-* **Fix Implemented:**
-  - Moved `const [isSaving, setIsSaving] = useState(false);` up to the top level with all other `useState` declarations before `useEffect` and `if (!isOpen) return null;`.
-  - Audited all modal components across `src/components/` to verify zero other hook-after-return violations.
+* **Objective:** Resolve MongoDB runtime error when saving timetable periods:
+  `[MongoDB] Error saving timetable_periods: MongoBulkWriteError: E11000 duplicate key error collection: pds_school_erp.timetable_periods index: periodNumber_1 dup key: { periodNumber: 1 }`
+* **Root Causes Identified:**
+  1. **Non-Idempotent Parallel API Requests in `api.ts`:**
+     - `updateTimetableConfig` fired `POST /api/timetables/periods` and `POST /api/timetables/config` in parallel via unawaited promises, while `updateTimetableConfigAsync` fired them again via `Promise.allSettled`.
+     - Both endpoints simultaneously invoked `persistentStorage.saveTimetablePeriodsToDisk`, causing two overlapping asynchronous write operations against the `timetable_periods` collection.
+  2. **Generic `saveAllCollectionItems` Race Condition & Missing Deduplication on `periodNumber`:**
+     - `server/db/mongo.ts:saveAllCollectionItems` relied on `deleteMany({})` followed by `insertMany(cleanItems, { ordered: false })`.
+     - When concurrent requests executed, or if incoming data contained duplicate period numbers, multiple documents with `{ periodNumber: 1 }` clashed with the unique index `periodNumber_1` on the `timetable_periods` collection.
+     - `TimetablePeriodModel.bulkWrite(ops)` in `persistentStorage.ts` mapped un-deduplicated arrays directly to upsert operations.
+* **Fixes Implemented:**
+  1. **Dedicated Idempotent `saveAllTimetablePeriods` (`server/db/mongo.ts`):**
+     - Deduplicates the periods list strictly by `periodNumber`, reassigning sequential positive integers if any duplicates or invalid period numbers are encountered.
+     - Prunes obsolete period numbers with `deleteMany({ periodNumber: { $nin: keepPeriodNumbers } })`.
+     - Upserts each period document individually using `bulkWrite` with `{ filter: { periodNumber }, update: { $set: p }, upsert: true }`, ensuring concurrency safety without duplicate key violations.
+  2. **Mongoose BulkWrite Deduplication (`server/storage/persistentStorage.ts`):**
+     - Deduplicated `periods` by `periodNumber` before creating `bulkWrite` operations for `TimetablePeriodModel`.
+  3. **Backend Route Sanitization (`server.ts`):**
+     - Sanitized and validated incoming period objects in `POST /api/timetables/periods` and `POST /api/timetables/config`, enforcing unique, sequential 1-indexed `periodNumber` assignments.
+  4. **Frontend Request Consolidation (`src/services/api.ts` & `ClassSectionModals.tsx`):**
+     - Streamlined `updateTimetableConfig` and `updateTimetableConfigAsync` to consolidate changes into a single `/api/timetables/config` request rather than redundant parallel requests.
+     - Ensured `PeriodConfigModal` normalizes periods to strictly sequential `periodNumber` (1..N) prior to dispatching updates.
 * **Verification:**
-  - Codebase-wide scanner confirmed 0 hook order violations.
-  - `compile_applet` passed.
-  - `lint_applet` passed with 0 errors.
+  - Verified concurrent execution of `POST /api/timetables/periods` and `POST /api/timetables/config` with intentional duplicate period numbers: Handled gracefully and returned HTTP 200 without MongoDB duplicate key errors.
+  - Verified CORS preflight and timetable bulk persistence via `scripts/verify-timetable-cors.ts`: 100% passed.
+  - Verified anonymous read and sync endpoints via `scripts/test-sync-endpoints.ts`: 26/26 passed.
+  - Verified compilation via `compile_applet` and type-checking via `lint_applet`: 0 errors.
 
 
 
