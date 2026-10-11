@@ -90,8 +90,8 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
         category: 'MONTHLY',
         frequency: 'Monthly',
         amount: Number(cfg?.monthlyTuitionFee ?? 0),
-        selected: (cfg?.monthlyTuitionFee || 0) > 0,
-        isDefault: true,
+        selected: false,
+        isDefault: false,
         remarks: 'Specialized curricular instruction',
       },
       {
@@ -110,8 +110,8 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
         category: 'MONTHLY',
         frequency: 'Monthly',
         amount: Number(cfg?.computerFee ?? cfg?.computerSmartClassFee ?? 250),
-        selected: true,
-        isDefault: true,
+        selected: false,
+        isDefault: false,
         remarks: 'ICT lab access and interactive digital classrooms',
       },
       {
@@ -120,8 +120,8 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
         category: 'YEARLY',
         frequency: 'Yearly',
         amount: Number(cfg?.sportsFee ?? 150),
-        selected: true,
-        isDefault: true,
+        selected: false,
+        isDefault: false,
         remarks: 'Physical education equipment, tournaments & athletics',
       },
       {
@@ -160,8 +160,8 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
         category: 'YEARLY',
         frequency: 'Yearly',
         amount: Number(cfg?.medicalFee ?? 100),
-        selected: true,
-        isDefault: true,
+        selected: false,
+        isDefault: false,
         remarks: 'Annual health checkup, first aid & infirmary access',
       },
       {
@@ -249,13 +249,25 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
     'One Time' | 'Monthly' | 'Quarterly' | 'Half-Yearly' | 'Yearly' | 'Event/Exam Based'
   >('Monthly');
 
-  // When class or effectiveConfig changes and not manually customized, reload heads
+  // Track previous class to dynamically reload fee structure when class changes
+  const prevClassKeyRef = React.useRef<string>(`${formData.classId}-${className}`);
+
+  // When class or effectiveConfig changes, reload heads
   useEffect(() => {
+    const currentClassKey = `${formData.classId}-${className}`;
+    if (prevClassKeyRef.current !== currentClassKey) {
+      prevClassKeyRef.current = currentClassKey;
+      setIsCustomized(false);
+      const fresh = buildInitialHeads();
+      setFeeHeads(fresh);
+      return;
+    }
+
     if (!isCustomized && (!formData.feeProfile || formData.feeProfile.className !== className)) {
       const fresh = buildInitialHeads();
       setFeeHeads(fresh);
     }
-  }, [formData.classId, formData.section, formData.category, effectiveConfig]);
+  }, [formData.classId, className, formData.section, formData.category, effectiveConfig]);
 
   // Sync transport and hostel opt-in flags with fee heads
   const [routesList, setRoutesList] = useState<TransportRoute[]>(() => api.getRoutes());

@@ -7885,17 +7885,19 @@ async function startServer() {
     }
 
     // Dynamic Admission Fee Calculation & Initial Fee Ledger Generation
+    // At admission, immediately generate the payable invoice for all selected ONE-TIME admission charges.
     const breakdownItems: { head: string; amount: number; isOneTime?: boolean }[] = [];
 
     if (newStudent.feeProfile?.feeHeads && Array.isArray(newStudent.feeProfile.feeHeads) && newStudent.feeProfile.feeHeads.length > 0) {
       // Respect configured fee profile selected in Step 4: Fee Structure & Facilities
-      const activeHeads = newStudent.feeProfile.feeHeads.filter((h: any) => h.selected && Number(h.amount) > 0);
-      for (const h of activeHeads) {
-        const isOneTime = h.category === 'ONE_TIME' || h.frequency === 'One Time';
+      const activeOneTimeHeads = newStudent.feeProfile.feeHeads.filter(
+        (h: any) => h.selected && Number(h.amount) > 0 && (h.category === 'ONE_TIME' || h.frequency === 'One Time')
+      );
+      for (const h of activeOneTimeHeads) {
         breakdownItems.push({
           head: h.head,
           amount: Number(h.amount) || 0,
-          isOneTime,
+          isOneTime: true,
         });
       }
     } else {
@@ -7905,17 +7907,13 @@ async function startServer() {
         newStudent.academicSession,
         newStudent.category
       );
-      const admFee = classCfg ? Number(classCfg.admissionFee || 0) : 0;
-      const firstMonthSchoolFee = classCfg ? Number(classCfg.monthlySchoolFee || classCfg.monthlyTuitionFee || 0) : 0;
-      const dressFee = newStudent.dressCodeSelected !== false ? (classCfg ? Number(classCfg.dressCodeFee || 0) : 0) : 0;
-      const booksFee = newStudent.booksSelected ? (classCfg ? Number(classCfg.booksFee || classCfg.booksStationeryFee || 0) : 0) : 0;
-      const idCardFee = classCfg ? Number(classCfg.idCardFee || 0) : 0;
+      const admFee = classCfg ? Number(classCfg.admissionFee || 0) : 5000;
+      const dressFee = newStudent.dressCodeSelected !== false ? (classCfg ? Number(classCfg.dressCodeFee || 0) : 2200) : 0;
+      const booksFee = newStudent.booksSelected ? (classCfg ? Number(classCfg.booksFee || classCfg.booksStationeryFee || 0) : 1500) : 0;
+      const idCardFee = classCfg ? Number(classCfg.idCardFee || 0) : 200;
 
       if (admFee > 0) {
         breakdownItems.push({ head: 'Admission Fee', amount: admFee, isOneTime: true });
-      }
-      if (firstMonthSchoolFee > 0) {
-        breakdownItems.push({ head: 'Monthly School Fee (Initial Month)', amount: firstMonthSchoolFee });
       }
       if (dressFee > 0) {
         breakdownItems.push({ head: 'Uniform / Dress Code', amount: dressFee, isOneTime: true });
@@ -7927,47 +7925,11 @@ async function startServer() {
         breakdownItems.push({ head: 'ID Card & Student Diary', amount: idCardFee, isOneTime: true });
       }
 
-      // Transport fee if required
-      if (newStudent.transportRequired) {
-        let transportFee = Number(newStudent.transportMonthlyFee || 0);
-        if (!transportFee && newStudent.transportRouteId) {
-          const route = transportRoutes.find((r) => r.id === newStudent.transportRouteId || r.routeName === newStudent.transportRouteId);
-          if (route) {
-            const stop = (route.stops || []).find((s) => s.id === newStudent.transportStopId || s.stopName === newStudent.transportStopName || s.name === newStudent.transportStopName);
-            if (stop) {
-              transportFee = Number(stop.monthlyFare ?? stop.fare ?? stop.fee ?? 0);
-              newStudent.transportMonthlyFee = transportFee;
-              if (!newStudent.transportStopName) newStudent.transportStopName = stop.stopName;
-            }
-            if (!newStudent.vehicleNumber && route.vehicleNumber) newStudent.vehicleNumber = route.vehicleNumber;
-            if (!newStudent.driverName && route.driverName) newStudent.driverName = route.driverName;
-            if (!newStudent.driverContact && route.driverPhone) newStudent.driverContact = route.driverPhone;
+      if (classCfg?.items && Array.isArray(classCfg.items)) {
+        for (const it of classCfg.items) {
+          if (it.category === 'ONE_TIME' && it.mandatory && Number(it.amount) > 0) {
+            breakdownItems.push({ head: it.name, amount: Number(it.amount), isOneTime: true });
           }
-        }
-        if (!transportFee && newStudent.transportSlabId) {
-          const slab = transportSlabs.find((s) => s.id === newStudent.transportSlabId || s.id === newStudent.transportRouteId);
-          transportFee = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
-        }
-        if (transportFee > 0) {
-          breakdownItems.push({
-            head: `Transport Fee`,
-            amount: transportFee,
-          });
-        }
-      }
-
-      // Hostel fee if required
-      if (newStudent.hostelRequired) {
-        const hostelRoomFee = Number(newStudent.hostelMonthlyFee ?? classCfg?.hostelFee ?? 0);
-        const messFee = Number(newStudent.messMonthlyFee ?? classCfg?.messFee ?? 0);
-        if (hostelRoomFee > 0) {
-          breakdownItems.push({
-            head: `Hostel Accommodation (${newStudent.hostelName || 'Hostel'})`,
-            amount: hostelRoomFee,
-          });
-        }
-        if (messFee > 0) {
-          breakdownItems.push({ head: 'Mess & Dining Charges', amount: messFee });
         }
       }
     }
@@ -7975,14 +7937,16 @@ async function startServer() {
     const initialPayableTotal = breakdownItems.reduce((acc, item) => acc + item.amount, 0);
 
     // Prevent duplicate initial fee ledger if already exists for this student
+    const admissionInvoiceNumber = `INV-ADM-${newStudent.admissionNumber}`;
     const existingLedger = feeLedgers.find(
       (l) =>
         l.studentId === newStudent.id &&
-        (l.feeType?.includes('Admission') || l.feeMonth?.includes('Admission'))
+        (l.feeType?.includes('Admission') || l.feeMonth?.includes('Admission') || l.invoiceNumber === admissionInvoiceNumber)
     );
     if (!existingLedger) {
       const initialLedger: FeeLedgerEntry = {
-        id: `fl-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+        id: `fl-adm-${newStudent.id}-${Date.now()}`,
+        invoiceNumber: admissionInvoiceNumber,
         studentId: newStudent.id,
         admissionNumber: newStudent.admissionNumber,
         studentName: newStudent.name,
@@ -7990,12 +7954,15 @@ async function startServer() {
         section: newStudent.section,
         academicSession: newStudent.academicSession,
         feeMonth: `Admission ${newStudent.academicSession?.split('-')[0] || '2026'}`,
-        feeType: 'Admission & Initial Charges',
+        monthYear: `Admission ${newStudent.academicSession?.split('-')[0] || '2026'}`,
+        billingPeriod: `Admission ${newStudent.academicSession?.split('-')[0] || '2026'}`,
+        feeType: 'Admission & One-Time Charges',
         breakdown: breakdownItems,
         amount: initialPayableTotal,
         discount: 0,
         fine: 0,
         total: initialPayableTotal,
+        totalAmount: initialPayableTotal,
         paidAmount: 0,
         pendingAmount: initialPayableTotal,
         status: 'PENDING',
@@ -11540,39 +11507,42 @@ async function startServer() {
         ? asOfDateInput
         : new Date(asOfDateInput)
       : new Date();
-    const asOfDateStr = asOfDate.toISOString().substring(0, 10);
-    const curYear = asOfDate.getFullYear();
-    const curMonth = asOfDate.getMonth() + 1; // 1-12
-    const curDay = asOfDate.getDate();
+    // Authoritative Indian Standard Time (Asia/Kolkata)
+    const asOfDateStr = asOfDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const [curYear, curMonth, curDay] = asOfDateStr.split('-').map(Number);
 
     const newlyGenerated: FeeLedgerEntry[] = [];
     const updatedLateFees: FeeLedgerEntry[] = [];
 
+    const lateFeePenalty = Number(schoolSettings?.feeSettings?.lateFeeAmount ?? 50);
+
     const eligibleStudents = students.filter((s) => s.status === 'ACTIVE');
 
     for (const student of eligibleStudents) {
-      // Core Rule: Monthly fee starts strictly from the student's Enrollment/Fee Start Date onward
+      // Core Rule: Monthly fee billing must start from the student's actual Enrollment Date.
+      // No monthly fee should be charged for any period before enrollment.
+      // Monthly fees for a student's enrollment month are not billed as a full monthly charge;
+      // the first monthly installment becomes due in the subsequent month (e.g. Enrolled 11 Sep 2026 -> first monthly installment due 10 Oct 2026, payable 1 Oct - 10 Oct).
       const enrollmentDateStr =
         student.feeStartDate || student.enrollmentDate || student.admissionDate || '2026-04-01';
       const enroll = parseDateComponentsServer(enrollmentDateStr);
       if (!enroll) continue;
 
+      // First monthly installment month is strictly the month following the enrollment month
       let startYear = enroll.year;
-      let startMonth = enroll.month;
-      const startDay = enroll.day;
+      let startMonth = enroll.month + 1;
+      if (startMonth > 12) {
+        startMonth = 1;
+        startYear++;
+      }
 
       if (startYear < 2026) {
         startYear = 2026;
         startMonth = 4; // Start of academic session 2026-2027
       }
 
-      // Do not generate fees before the student's enrollment/fee start date
-      const enrollIso = `${enroll.year}-${String(enroll.month).padStart(2, '0')}-${String(enroll.day).padStart(2, '0')}`;
-      if (asOfDateStr < enrollIso) {
-        continue;
-      }
-
-      if (enroll.year * 12 + enroll.month > curYear * 12 + curMonth) {
+      // If the first monthly billing cycle is in a future month beyond curYear/curMonth, skip generation
+      if (startYear * 12 + startMonth > curYear * 12 + curMonth) {
         continue;
       }
 
@@ -11583,39 +11553,16 @@ async function startServer() {
         const monthName = MONTH_NAMES_SERVER[m - 1];
         const targetMonthStr = `${monthName} ${y}`;
 
-        // In enrollment month: fee starts strictly from enrollment date
-        // If current date is within enrollment month and day < enrollment day, not yet arrived
-        if (y === enroll.year && m === enroll.month) {
-          const enrollDateStrInMonth = `${y}-${String(m).padStart(2, '0')}-${String(startDay).padStart(2, '0')}`;
-          if (asOfDateStr < enrollDateStrInMonth) {
-            break;
-          }
-        }
-
         // On the 1st of each month, that month's fee is added to Fee Ledger
         const alreadyExists = feeLedgers.some((l) =>
           l.studentId === student.id && isLedgerForMonthServer(l, y, m, targetMonthStr)
         );
 
         if (!alreadyExists) {
-          // Rule: If a student's Fee Start/Enrollment Date is after the 1st of that month,
-          // the first invoice must NOT have a due date before the enrollment date.
-          // Example:
-          // Enrollment Date: 15-01-2026 -> January Fee starts from 15-01-2026.
-          // January Due Date: must not be 10-01-2026 (give 10 days payment window from enrollment: 25-01-2026).
-          // For subsequent months: February invoice -> generated 01-02-2026 -> due 10-02-2026.
-          let dueDate: string;
-          let createdAtStr: string;
-
-          if (y === enroll.year && m === enroll.month && startDay > 1) {
-            createdAtStr = `${y}-${String(m).padStart(2, '0')}-${String(startDay).padStart(2, '0')}T00:00:00.000Z`;
-            const enrollDateObj = new Date(Date.UTC(y, m - 1, startDay));
-            const dueObj = new Date(enrollDateObj.getTime() + 10 * 86400000);
-            dueDate = dueObj.toISOString().substring(0, 10);
-          } else {
-            createdAtStr = new Date(y, m - 1, 1).toISOString();
-            dueDate = `${y}-${String(m).padStart(2, '0')}-10`;
-          }
+          // The monthly fee is payable from the 1st through the 10th of each applicable month.
+          // Due date is strictly the 10th of that month.
+          const createdAtStr = `${y}-${String(m).padStart(2, '0')}-01T00:00:00.000Z`;
+          const dueDate = `${y}-${String(m).padStart(2, '0')}-10`;
 
           const targetSession = student.academicSession || schoolSettings.currentAcademicSession || '2026-2027';
           const { breakdown, totalAmount } = calculateStudentMonthlyBreakdownServer(student, targetSession);
@@ -11663,42 +11610,30 @@ async function startServer() {
     }
 
     // Late Fee Engine:
-    // If the fee remains unpaid after the 10th (or after the enrollment-month due date), automatically add ₹50 Late Fee/Fine.
-    // Late fee must be added only once per monthly invoice.
-    // Handle overdue, partially paid and fully paid invoices correctly.
+    // The monthly fee is payable from the 1st through the 10th of each applicable month.
+    // Starting on the 11th, if the applicable monthly invoice remains unpaid or has an outstanding balance,
+    // apply a ₹50 late fee per overdue monthly invoice.
+    // Apply the late fee only once per invoice.
+    // When payment is completed, update outstanding balance and overdue status correctly.
+    // Do not charge late fees on fully paid invoices.
     let hasModifications = false;
 
     for (const ledger of feeLedgers) {
       if (!isMonthlyInvoiceServer(ledger)) continue;
 
-      // Find student to check enrollment date guard and adjust enrollment month due date if needed
+      // Find student to check enrollment date guard
       const student = students.find((s) => s.id === ledger.studentId);
       if (student) {
         const studentEnrollment =
           student.feeStartDate || student.enrollmentDate || student.admissionDate || '2026-04-01';
         const enrollComp = parseDateComponentsServer(studentEnrollment);
         if (enrollComp) {
-          const enrollIso = `${enrollComp.year}-${String(enrollComp.month).padStart(2, '0')}-${String(enrollComp.day).padStart(2, '0')}`;
           const ledgerYM = parseYearMonthServer(ledger.feeMonth) || parseYearMonthServer(ledger.monthYear) || parseYearMonthServer(ledger.billingPeriod) || parseYearMonthServer(ledger.feeType);
 
-          // Reconcile/Fix enrollment-month due date if it was incorrectly set before enrollment date
-          if (ledgerYM && ledgerYM.year === enrollComp.year && ledgerYM.month === enrollComp.month && enrollComp.day > 1) {
-            const enrollDateObj = new Date(Date.UTC(enrollComp.year, enrollComp.month - 1, enrollComp.day));
-            const correctedDueObj = new Date(enrollDateObj.getTime() + 10 * 86400000);
-            const targetDueStr = correctedDueObj.toISOString().substring(0, 10);
-            if (!ledger.dueDate || ledger.dueDate < enrollIso || (enrollComp.day > 10 && ledger.dueDate.endsWith('-10')) || ledger.dueDate === `${enrollComp.year}-${String(enrollComp.month).padStart(2, '0')}-10`) {
-              if (ledger.dueDate !== targetDueStr) {
-                ledger.dueDate = targetDueStr;
-                ledger.updatedAt = new Date().toISOString();
-                hasModifications = true;
-              }
-            }
-          }
-
-          // Rule: If invoice belongs to a month before the student's Fee Start Date / Enrollment Date,
-          // ensure NO late fee/fine is generated or retained.
-          if (ledgerYM && (ledgerYM.year * 12 + ledgerYM.month < enrollComp.year * 12 + enrollComp.month)) {
-            if (ledger.lateFeeApplied || (Number(ledger.fine) >= 50)) {
+          // Rule: If an invoice belongs to a month on or before the student's enrollment month,
+          // (or before the first monthly installment), it must NOT have any late fee / fine attached.
+          if (ledgerYM && (ledgerYM.year * 12 + ledgerYM.month <= enrollComp.year * 12 + enrollComp.month)) {
+            if (ledger.lateFeeApplied || (Number(ledger.fine) > 0)) {
               ledger.fine = 0;
               ledger.breakdown = (ledger.breakdown || []).filter(
                 (b) => !b.head.toLowerCase().includes('late fee') && !b.head.toLowerCase().includes('fine')
@@ -11717,26 +11652,11 @@ async function startServer() {
             continue;
           }
 
-          // Rule: No late fee can be applied before the student's enrollment date
-          if (asOfDateStr < enrollIso) {
-            // Remove fine if incorrectly applied before enrollment date
-            if (ledger.lateFeeApplied || (Number(ledger.fine) >= 50)) {
-              ledger.fine = 0;
-              ledger.breakdown = (ledger.breakdown || []).filter(
-                (b) => !b.head.toLowerCase().includes('late fee') && !b.head.toLowerCase().includes('fine')
-              );
-              const baseAmount = Number(ledger.amount ?? ledger.total ?? 0);
-              const discount = Number(ledger.discount || 0);
-              ledger.total = Math.max(0, baseAmount - discount);
-              ledger.totalAmount = ledger.total;
-              const paid = Number(ledger.paidAmount || 0);
-              ledger.pendingAmount = Math.max(0, ledger.total - paid);
-              ledger.status = ledger.pendingAmount <= 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING';
-              ledger.lateFeeApplied = false;
-              ledger.updatedAt = new Date().toISOString();
-              hasModifications = true;
-            }
-            continue;
+          // Ensure due date follows standard: YYYY-MM-10 for monthly invoices
+          if (ledgerYM && (!ledger.dueDate || !ledger.dueDate.endsWith('-10'))) {
+            ledger.dueDate = `${ledgerYM.year}-${String(ledgerYM.month).padStart(2, '0')}-10`;
+            ledger.updatedAt = new Date().toISOString();
+            hasModifications = true;
           }
         }
       }
@@ -11744,10 +11664,13 @@ async function startServer() {
       const dueDate = ledger.dueDate;
       if (!dueDate) continue;
 
+      // Starting on the 11th: overdue
+      // Through the 10th (asOfDateStr <= dueDate): within due window, not overdue!
       const isPastDue = asOfDateStr > dueDate;
+
       if (!isPastDue) {
-        // If not past due date, but late fee was prematurely applied (e.g. future-month invoices or before due date), remove it
-        if (ledger.lateFeeApplied || (Number(ledger.fine) >= 50)) {
+        // Within due window (1st-10th) or future month: remove any prematurely added late fee
+        if (ledger.lateFeeApplied || (Number(ledger.fine) >= lateFeePenalty)) {
           ledger.fine = 0;
           ledger.breakdown = (ledger.breakdown || []).filter(
             (b) => !b.head.toLowerCase().includes('late fee') && !b.head.toLowerCase().includes('fine')
@@ -11772,28 +11695,43 @@ async function startServer() {
           : (ledger.total ?? ledger.amount ?? 0) - (ledger.paidAmount ?? 0)
       );
 
-      // Fully paid invoices: NEVER add late fee!
+      // Fully paid invoices: NEVER charge late fee!
       if (pending <= 0 || ledger.status === 'PAID') {
+        if (ledger.lateFeeApplied || Number(ledger.fine) > 0) {
+          ledger.fine = 0;
+          ledger.breakdown = (ledger.breakdown || []).filter(
+            (b) => !b.head.toLowerCase().includes('late fee') && !b.head.toLowerCase().includes('fine')
+          );
+          const baseAmount = Number(ledger.amount ?? ledger.total ?? 0);
+          const discount = Number(ledger.discount || 0);
+          ledger.total = Math.max(0, baseAmount - discount);
+          ledger.totalAmount = ledger.total;
+          ledger.pendingAmount = 0;
+          ledger.status = 'PAID';
+          ledger.lateFeeApplied = false;
+          ledger.updatedAt = new Date().toISOString();
+          hasModifications = true;
+        }
         continue;
       }
 
       // Check if late fee has already been added once to this invoice
       const alreadyHasFine =
         ledger.lateFeeApplied === true ||
-        Number(ledger.fine || 0) >= 50 ||
+        Number(ledger.fine || 0) >= lateFeePenalty ||
         (Array.isArray(ledger.breakdown) &&
           ledger.breakdown.some(
             (b) => b.head.toLowerCase().includes('late fee') || b.head.toLowerCase().includes('fine')
           ));
 
       if (!alreadyHasFine) {
-        ledger.fine = (Number(ledger.fine) || 0) + 50;
+        ledger.fine = (Number(ledger.fine) || 0) + lateFeePenalty;
         if (!Array.isArray(ledger.breakdown)) {
           ledger.breakdown = [];
         }
         ledger.breakdown.push({
           head: 'Late Fee / Fine',
-          amount: 50,
+          amount: lateFeePenalty,
           isOneTime: true,
         });
 

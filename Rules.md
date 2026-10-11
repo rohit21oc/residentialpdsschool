@@ -53,6 +53,19 @@
    - MongoDB remains the single source of truth; members are loaded dynamically via `/api/public/leadership` and sorted by `displayOrder`.
    - Never remove existing team members, profiles, routes (`/management/:id`, `/leadership/:id`), or admin CRUD functionality.
 
+10. **Fee Structure, Student Admission & Fee Billing Invariants:**
+    - **Default Admission Fee Selection:** Exactly 6 fee heads must be checked by default on new student intake: Admission Fee, School Fee, Exam Fee, Uniform / Dress Code, Books & Stationery, and ID Card Fee.
+    - **Optional Heads:** Tuition, Computer, Sports, Medical, Transport, and Hostel follow policy and student opt-in choices.
+    - **Scholarships / Waivers:** Authorized staff can manually uncheck a fee head or adjust amounts without breaking database links. Default selections must be configurable and never overwrite saved admission records.
+    - **Dynamic Class-Wise Fee Structure:** Loaded dynamically from MongoDB class-wise fee structures (`fee_configurations`). Amounts and session totals must never be hardcoded or fabricated.
+    - **Admission-Time Payable & Action:** At admission, immediately generate a payable invoice containing all selected one-time charges (`ONE_TIME`). Provide a prominent "Pay Admission Fee" action in the admission workflow. Never mark an invoice as paid unless payment is successfully recorded in MongoDB. Support receipt generation (`REC-2026-XXXX`).
+    - **Next-Month Billing Cycle Rule:** Monthly fee billing begins strictly from the student's actual Enrollment Date. No monthly fees are charged prior to enrollment. Monthly fees for a student's enrollment month are not billed as a full monthly charge; the first monthly installment becomes due in the subsequent month (e.g., student enrolled 11 September 2026 -> first monthly installment due 10 October 2026, payable 1 October - 10 October).
+    - **Monthly Payable Window:** 1st through 10th of each applicable month.
+    - **Late Fee / Overdue Penalty:** Starting on the 11th, if the monthly invoice is unpaid or has an outstanding balance, apply a ₹50 late fee per overdue monthly invoice once (`lateFeeApplied: true`).
+    - **Late Fee Immunity:** Never charge late fees on fully paid invoices. Partial payments must calculate remaining balance correctly (`total - paidAmount`).
+    - **Idempotency:** Repeated page visits, scheduled jobs, retries, or payment attempts must not add duplicate penalties or duplicate payment records.
+    - **Timezone:** Standard institutional timezone `Asia/Kolkata` must be used for all billing dates and overdue calculations.
+
 ---
 
 ### 2. API Contract & Backend Rules

@@ -428,6 +428,38 @@ Acts as a unified service coordinating MongoDB read/writes with Mongoose bulk op
         broadcastRealtimeEvent('SMS_LOG', 'CREATE', smsLogDoc)
 ```
 
+#### 7.4 Automated Fee Generation, Overdue Late Fee Engine & Admission Payment Architecture
+
+```
+[Student Admission Intake]
+         |
+         v
+[Step 4: Fee Structure Configuration]
+  - 6 Default Checked Heads: Admission Fee, School Fee, Exam Fee, Uniform / Dress Code, Books & Stationery, ID Card Fee
+  - Optional Heads: Tuition, Computer, Sports, Medical, Transport, Hostel
+  - Class Fee Structure dynamically loaded from MongoDB `fee_configurations`
+         |
+         v
+[Admission Submit: POST /api/students]
+  1. Persists Student record with configured `feeProfile`
+  2. Generates deterministic Admission Invoice for all selected ONE-TIME charges
+  3. "Pay Admission Fee" action presented immediately in admission workflow
+  4. Payment processed via POST /api/fee-ledgers/:id/collect -> updates ledger & creates FeePayment record in MongoDB
+         |
+         v
+[Automated Monthly Fee & Late Fee Engine: runAutomatedMonthlyFeeGeneration]
+  - Timezone: Asia/Kolkata
+  - Next-Month Billing Cycle Rule:
+      * Enrollment Month is NOT charged as a full monthly fee
+      * First monthly installment begins in the subsequent month (e.g., enrolled 11 Sep -> first monthly installment Oct 2026)
+  - Due Window:
+      * Monthly bill payable from 1st through 10th of each applicable month (Due Date: YYYY-MM-10)
+  - Late Fee Rule:
+      * Starting on 11th: if unpaid or pending balance > 0, adds configurable ₹50 late fee once (lateFeeApplied: true)
+      * Fully paid invoices never receive late fee; partial payments correctly calculate remaining balance
+      * Idempotent: repeated runs or page reloads never duplicate penalties
+```
+
 ---
 
 ### 8. Environment Variables Reference

@@ -346,5 +346,36 @@
   4. *Strict 1 A4 Page Fit:*
      - Both preview modal and exported PDF strictly fit onto exactly one A4 portrait page.
 * **APIs Involved:** `GET /api/students/:id`, `GET /api/settings`, `GET /api/files/content`, `GET /api/files/image-proxy`.
-* **Testing Requirements:** Run `scripts/verify-certificates-pdf-flow.ts` (12/12 assertions pass, 100%) and `scripts/verify-student-documents-suite.ts` (7/7 tests pass, 100%).
+---
+
+#### Phase 17: Permanent Dynamic Fee Structure, Student Admission & Overdue Billing Engine Hardening
+* **Objective:** Establish permanent institutional fee rules, dynamic MongoDB class fee structures, admission-time one-time fee billing, and overdue monthly late fee engine for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR.
+* **Status:** ✅ **COMPLETED & OPERATIONAL**
+* **Tasks:**
+  1. *Admission Form Default Fee Selection:*
+     - 6 Required Fee Heads checked by default: Admission Fee, School Fee, Exam Fee, Uniform / Dress Code, Books & Stationery, ID Card Fee.
+     - Optional Heads (Tuition, Computer, Sports, Medical, Transport, Hostel) unchecked by default unless opted in or mandatory.
+     - Staff can manually adjust amounts or uncheck heads for approved scholarships or waivers.
+     - Saved admission data and drafts are never overwritten by defaults.
+  2. *Dynamic Class-Wise Fee Structure:*
+     - Loaded dynamically from MongoDB `fee_configurations` via `ClassFeeConfigModel`.
+     - Changing class immediately reloads the correct fee structure and updates fee totals.
+     - Dynamic calculations for Admission Payable, Monthly Payable, Annual/Exam Dues, and Session Total.
+     - Selected fee profile persisted directly into student record (`feeProfile`).
+  3. *Admission-Time Payment:*
+     - Dedicated one-time admission invoice generated immediately upon student intake.
+     - Clear "Pay Admission Fee" action in admission workflow.
+     - Supports Cash, UPI, Bank Transfer, Cheque, partial payments, and official receipt generation (`REC-2026-XXXX`).
+     - Real-time MongoDB persistence and receipt display; idempotent duplicate prevention.
+  4. *Monthly Fee Due Date & Overdue Late Fee Engine:*
+     - Monthly billing begins from student's actual Enrollment Date; enrollment month is not billed as a full monthly charge.
+     - First monthly installment becomes due in the subsequent month (e.g., student enrolled 11 September -> first monthly installment due 10 October).
+     - Payable window: 1st through 10th of each applicable month.
+     - Starting on 11th: exactly ₹50 late fee applied once per overdue monthly invoice (`lateFeeApplied: true`).
+     - Fully paid invoices receive zero late fee; partial payments correctly calculate remaining balance.
+     - Configurable penalty via `schoolSettings.feeSettings.lateFeeAmount`.
+     - Standard institutional timezone `Asia/Kolkata`.
+* **APIs Involved:** `POST /api/students`, `GET/POST /api/fee-ledgers`, `POST /api/fee-ledgers/:id/collect`, `POST /api/fee-ledgers/generate-monthly`, `GET /api/fee-configurations`.
+* **Testing Requirements:** Run `scripts/verify-admission-fee-billing-permanent.ts` (100% assertions pass).
+
 

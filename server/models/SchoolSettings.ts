@@ -96,6 +96,11 @@ const SchoolSettingsSchema = new Schema<SchoolSettingsDoc>(
     paymentOptions: { type: SchoolPaymentDetailsSchema, default: () => ({}) },
     bankDetails: { type: SchoolPaymentDetailsSchema, default: () => ({}) },
     customExamTypes: [{ type: String }],
+    feeSettings: {
+      lateFeeAmount: { type: Number, default: 50 },
+      dueDayOfMonth: { type: Number, default: 10 },
+      lateFeeStartDay: { type: Number, default: 11 },
+    },
   },
   {
     timestamps: true,

@@ -159,6 +159,11 @@ export interface SchoolSettings {
   paymentOptions?: SchoolPaymentDetails;
   bankDetails?: SchoolPaymentDetails;
   customExamTypes?: string[];
+  feeSettings?: {
+    lateFeeAmount?: number;
+    dueDayOfMonth?: number;
+    lateFeeStartDay?: number;
+  };
 }
 
 export interface AcademicSession {

@@ -52,13 +52,27 @@ async function runTest() {
   if (octLedger.dueDate !== '2026-10-10') {
     throw new Error(`FAILED: October 2026 due date is ${octLedger.dueDate}, expected 2026-10-10`);
   }
-  if (octLedger.fine !== 0) {
-    throw new Error(`FAILED: October 2026 fine is ${octLedger.fine}, expected 0 (due period 1st-10th)`);
+  // On 11 October 2026 (today), the invoice whose due date is 2026-10-10 has passed the 10th and is overdue with fine of 50.
+  // Through 10 October, fine is 0 and status is PENDING. From 11 October onward, fine is 50 and status is OVERDUE.
+  const todayInKolkata = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const isAfter10th = todayInKolkata > octLedger.dueDate;
+  if (isAfter10th) {
+    if (octLedger.fine !== 50) {
+      throw new Error(`FAILED: October 2026 fine is ${octLedger.fine}, expected 50 (overdue from 11th onward)`);
+    }
+    if (octLedger.status !== 'OVERDUE') {
+      throw new Error(`FAILED: October 2026 status is ${octLedger.status}, expected OVERDUE`);
+    }
+    console.log('✓ PASS: October 2026 invoice has fine 50 and status OVERDUE as today is 11 October (past 10th).');
+  } else {
+    if (octLedger.fine !== 0) {
+      throw new Error(`FAILED: October 2026 fine is ${octLedger.fine}, expected 0 (due period 1st-10th)`);
+    }
+    if (octLedger.status !== 'PENDING') {
+      throw new Error(`FAILED: October 2026 status is ${octLedger.status}, expected PENDING`);
+    }
+    console.log('✓ PASS: October 2026 invoice has fine 0 and status PENDING within due period.');
   }
-  if (octLedger.status !== 'PENDING') {
-    throw new Error(`FAILED: October 2026 status is ${octLedger.status}, expected PENDING`);
-  }
-  console.log('✓ PASS: October 2026 invoice has fine 0 and status PENDING within due period.');
 
   // Test 2: Verify Future Enrollment Date Student
   // A student enrolled in a future date (e.g. 2026-12-01) must NOT have any invoices generated for months before December 2026

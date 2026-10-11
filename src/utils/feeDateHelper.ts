@@ -116,10 +116,12 @@ export function parseYearMonth(str?: string | null): { year: number; month: numb
 }
 
 /**
- * Checks if target billing month/date is on or after the student's enrollment date.
+ * Checks if target billing month is on or after the student's first monthly billing cycle.
  * Rules:
- * - Before Enrollment Date -> false (No fee)
- * - From Enrollment Date -> true (applicable monthly fee starts)
+ * - Monthly fee billing starts from the student's actual Enrollment Date.
+ * - No monthly fee should be charged for any period before enrollment.
+ * - Monthly fees for a student's enrollment month are not billed as a full monthly charge;
+ *   the first monthly installment becomes due in the subsequent month (e.g. Enrolled 11 Sep 2026 -> first monthly installment Oct 2026).
  */
 export function isMonthOnOrAfterEnrollmentDate(
   targetMonthOrDate: string,
@@ -135,7 +137,55 @@ export function isMonthOnOrAfterEnrollmentDate(
   const targetCode = targetYM.year * 12 + targetYM.month;
   const enrollCode = enrollYM.year * 12 + enrollYM.month;
 
-  return targetCode >= enrollCode;
+  // First monthly installment begins in the month following the enrollment month
+  return targetCode >= enrollCode + 1;
+}
+
+/**
+ * Returns the first monthly billing cycle { year, month, display } for an enrolled student.
+ * E.g., enrolled on 11-09-2026 -> returns October 2026 (year: 2026, month: 10).
+ */
+export function getFirstMonthlyBillingCycle(
+  enrollmentDateStr?: string | null
+): { year: number; month: number; display: string } {
+  const ym = parseYearMonth(enrollmentDateStr) || { year: new Date().getFullYear(), month: 4 };
+  let y = ym.year;
+  let m = ym.month + 1;
+  if (m > 12) {
+    m = 1;
+    y += 1;
+  }
+  return {
+    year: y,
+    month: m,
+    display: getMonthYearDisplay(y, m),
+  };
+}
+
+/**
+ * Monthly fee due date is strictly the 10th of the applicable month: YYYY-MM-10
+ */
+export function getMonthlyInvoiceDueDate(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, '0')}-10`;
+}
+
+/**
+ * Checks if a monthly fee invoice is overdue as of a given date (in Asia/Kolkata timezone).
+ * Due window: 1st through 10th (not overdue). Starting on the 11th: overdue.
+ */
+export function isMonthlyInvoiceOverdue(
+  dueDate: string,
+  asOfDateInput?: Date | string
+): boolean {
+  const asOf = asOfDateInput
+    ? asOfDateInput instanceof Date
+      ? asOfDateInput
+      : new Date(asOfDateInput)
+    : new Date();
+
+  // Evaluate date in Asia/Kolkata timezone
+  const kolkataDateStr = asOf.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  return kolkataDateStr > dueDate;
 }
 
 /**
@@ -167,8 +217,8 @@ export function formatDateDisplay(dateStr?: string | null): string {
 }
 
 /**
- * Generates an array of selectable billing months starting from the student's Enrollment Date
- * up through current date + next academic cycle.
+ * Generates an array of selectable billing months starting from the student's first monthly billing installment
+ * (the month following the enrollment date) up through current date + next academic cycle.
  */
 export function getApplicableBillingMonths(
   enrollmentDateStr?: string | null,
@@ -179,7 +229,8 @@ export function getApplicableBillingMonths(
 
   const enrollYM = parseYearMonth(enrollmentDateStr) || { year: currentYM.year, month: 4 };
 
-  const startCode = enrollYM.year * 12 + enrollYM.month;
+  // Billing begins from the month after enrollment month
+  const startCode = enrollYM.year * 12 + enrollYM.month + 1;
   const standardEndCode = currentYM.year * 12 + currentYM.month + futureMonthsCount;
   const endCode = Math.max(standardEndCode, startCode + 3);
 

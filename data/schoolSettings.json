@@ -195,6 +195,11 @@
     "upiQrCodeFileKey": "school/school-logo/75f1504b-8949-47d9-9045-05a836c86406.jpeg",
     "instructions": "Please mention Student Admission Number in the payment narration. Send payment receipt or UTR screenshot on WhatsApp 9507595491."
   },
+  "feeSettings": {
+    "lateFeeAmount": 50,
+    "dueDayOfMonth": 10,
+    "lateFeeStartDay": 11
+  },
   "schoolStartTime": "08:00 AM",
   "schoolEndTime": "02:00 PM"
 }

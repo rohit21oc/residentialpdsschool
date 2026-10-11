@@ -95,16 +95,24 @@ The system provides exactly three distinct login experiences:
 * **Purpose:** Complete lifecycle management of students from admission enquiry to alumni status.
 * **Target Users:** `SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `TEACHER`, `ACCOUNTANT`, `PARENT`.
 * **Core Workflows:**
-  1. *New Student Admission:* Multi-step admission wizard capturing comprehensive biodata:
-     - Admission No (auto-generated e.g., `PDS-2026-0001` or custom), Registration No, Roll No.
-     - Full Name, Gender, Date of Birth (strict DD-MM-YYYY validation with leap year check), Blood Group, Category (General/OBC/SC/ST), Religion, Mother Tongue.
-     - Academic Enrollment: Class, Section, Academic Session, Admission Date, Enrollment Status (`ACTIVE`, `INACTIVE`, `PROMOTED`, `PASSED_OUT`, `TRANSFERRED`, `SUSPENDED`).
-     - Family Information: Father's Name, Father's Mobile, Father's Email, Father's Occupation; Mother's Name, Mother's Mobile, Mother's Occupation; Guardian details.
-     - Contact & Address: Permanent Address, Current Address, City, District, State, Pincode.
-     - Medical & Special Needs: Allergies, chronic conditions, emergency contact numbers.
-     - Facility Opt-Ins: Hostel requirement (Yes/No), Bus Transport requirement (Yes/No, Route & Slab).
-     - Document & Photo Attachment: Profile photo uploaded directly to Cloudflare R2 with immediate preview; previous school transfer certificate (TC), birth certificate, and mark sheets.
-  2. *Admission Confirmation & Success Page:* Dedicated confirmation screen displaying student summary, auto-generated registration details, and instant printable admission slip.
+  1. *New Student Admission Wizard:* Multi-step admission wizard:
+     - Step 1: Personal Details & Photo (Cloudflare R2 direct presigned upload).
+     - Step 2: Parent/Guardian Details (Father, Mother, Guardian, Emergency contacts, Address).
+     - Step 3: Academic Information (Class selection, Section, Academic Session, Previous Schooling, Enrollment Date).
+     - Step 4: Fee Structure & Facilities Configuration:
+       - Configured fee heads checked by default: Admission Fee, School Fee, Exam Fee, Uniform / Dress Code, Books & Stationery, and ID Card Fee.
+       - Optional fee heads (Tuition, Computer, Sports, Medical, Transport, Hostel) follow policy and opt-in choices.
+       - Authorized staff can manually uncheck fee heads or adjust amounts for scholarships/waivers.
+       - Dynamic class-wise fee structure loaded from MongoDB `fee_configurations`.
+       - Automatic calculation of Admission Payable, Monthly Payable, Annual/Exam dues, and Total Session fee without hardcoded figures.
+     - Step 5: Document Uploads (Birth Certificate, TC, Previous Marksheet, Aadhaar).
+     - Step 6: Portal Access & Confirmation.
+  2. *Admission Confirmation & Instant One-Time Invoice Generation:*
+     - Generates the student record and immediately creates a dedicated payable invoice for all selected one-time admission charges.
+     - Clear "Pay Admission Fee" action in the admission workflow allows immediate fee collection at admission time.
+     - Supports all payment methods (Cash, UPI, Bank Transfer, Cheque) and partial payments.
+     - Automatically generates official printable receipt upon successful payment.
+     - Never marks invoices as paid without a recorded payment transaction; prevents duplicates on refresh/retry.
   3. *Student Directory & Filtering:* Searchable by student name, admission number, roll number, class, section, status, and gender.
   4. *Student Profile View:* Detailed 360-degree view displaying personal details, academic history, attendance percentage, fee payment status, linked parent accounts, and issued documents.
   5. *Student Edit & Status Updates:* Inline or modal editing of student data with audit logging. Ability to promote students or transfer them out.
@@ -227,16 +235,23 @@ The system provides exactly three distinct login experiences:
   2. *Transport Slabs Manager:*
      - Distance-based slab configuration (e.g., 0-3 km: ₹500, 3-6 km: ₹800, 6-10 km: ₹1200, 10+ km: ₹1500).
      - Automatically applied to students enrolled in school bus transit.
-  3. *Monthly Ledger Generation:*
-     - Bulk generation: Generates monthly dues for an entire class or the entire school for a selected billing cycle (e.g., September 2026).
-     - Individual student generation: On-demand generation of billing for a single student.
-     - Dynamic calculation: Tuition + Applicable Transport Slab + Hostel Room Charge + Late Fine - Concession/Scholarship.
-  4. *Payment Collection:*
+  3. *Automated & Monthly Ledger Generation:*
+     - Billing Cycle Anchor: Monthly fee billing begins strictly from the student's actual Enrollment Date. No monthly fees are charged prior to enrollment date.
+     - Enrollment Month Rule: Monthly fees for a student's enrollment month are not billed as a full monthly charge; the first monthly installment becomes due in the subsequent month (e.g., student enrolled 11 September 2026 -> first monthly installment due 10 October 2026, payable 1 October - 10 October).
+     - Payable Window: Monthly fee is payable from the 1st through the 10th of each applicable month.
+     - Overdue Late Fee Rule: Starting on the 11th, if the applicable monthly invoice remains unpaid or has an outstanding balance, a ₹50 late fee is applied per overdue monthly invoice.
+     - Single Penalty Application: Late fee is applied only once per invoice; repeated page visits, scheduled background jobs, retries, or payment attempts must never add duplicate penalties (`lateFeeApplied: true`).
+     - Paid Invoice Immunity: Fully paid invoices never receive a late fee. Partial payments calculate the remaining balance correctly (`pendingAmount = total - paidAmount`).
+     - Configurable Penalty: The ₹50 late fee penalty is configurable in fee settings (`schoolSettings.feeSettings.lateFeeAmount`) by authorized administrators.
+     - Timezone Standard: All billing dates, overdue calculations, and scheduled jobs run against `Asia/Kolkata` timezone.
+  4. *Payment Collection & Admission-Time Payment:*
+     - Admission-Time Payment: At admission, an initial payable invoice for all selected one-time charges is immediately generated and ready for collection.
      - Search student by Admission No, Name, or Mobile.
-     - View outstanding balance, past payments, and itemized ledger entries.
+     - Clear visibility of invoice month, due date, outstanding amount, late fee, and total payable across fee ledger and payment screens.
      - Payment modes: Cash, Online/UPI, Bank Transfer, Cheque, Demand Draft.
      - Supports Partial Payment, Excess/Advance Payment, Fine Waiver, and Discount.
      - Instant generation of Printable Receipt (`PrintableReceiptModal`) with institutional header, student details, itemized breakdown, and authorized signature stamp.
+     - Never marks an invoice as paid unless payment is successfully recorded in MongoDB Atlas; idempotent payment execution prevents duplicates.
   5. *Invoicing & Custom Bills:*
      - `AddBillModal`: Add ad-hoc fee charges (e.g., Annual Sports Kit, Field Trip, Lost ID Card replacement).
      - `GenerateInvoiceModal` & `InvoiceDetailModal`: Official tax/fee invoice generation with invoice number, GSTIN (if applicable), and due dates.

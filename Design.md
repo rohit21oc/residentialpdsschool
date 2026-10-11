@@ -337,3 +337,31 @@ All transactional emails dispatched via Brevo adhere to the school's official vi
 5. **Institutional Footer:**
    - Official contact details, school address, automated notification disclaimer ("Do not reply to this email"), and copyright notice.
 
+---
+
+### 12. Fee Structure, Student Admission & Fee Billing UI System
+
+1. **Step 4 Fee Structure Selector (Admission Wizard):**
+   - High-contrast checkbox table displaying fee heads, categories (`ONE_TIME`, `MONTHLY`, `YEARLY`, `EXAMINATION`, `FACILITY`), frequencies, amounts, and descriptions.
+   - Six required default heads highlighted in checked state: Admission Fee, School Fee, Exam Fee, Uniform / Dress Code, Books & Stationery, ID Card Fee.
+   - Live dynamic summary cards:
+     - Blue Card: Payable at Admission (One-Time Initial Charges).
+     - Emerald Card: Monthly Regular Payable.
+     - Purple Card: Annual / Exam Dues.
+     - Slate 900 Card: Total Applicable Annual Fee.
+   - Reset Defaults action restoring class configuration; inline numeric amount adjustments for scholarships.
+
+2. **Admission-Time Payment Station (`AdmissionSuccessPage.tsx`):**
+   - Immediate bill status widget with live outstanding balance calculation.
+   - High-contrast primary action: "Pay Admission Fee" button (`bg-emerald-600 hover:bg-emerald-700`).
+   - Opens payment drawer/modal with payment method selectors (Cash, UPI, Bank Transfer, Cheque).
+   - Generates official receipt with green confirmation card, receipt number, and instant printable receipt modal.
+
+3. **Fee Ledger & Overdue Indicators (`MonthlyFeeLedgerPanel`, `StudentFeeProfile`):**
+   - Invoice Month and Due Date clearly labeled (e.g. Due: `10 Oct 2026`).
+   - Overdue Status Pill: `bg-rose-50 text-rose-700 border-rose-200` with ₹50 late fee chip when past the 10th.
+   - Due Status Pill: `bg-amber-50 text-amber-700 border-amber-200` for active bills within 1st-10th window.
+   - Fully Paid Status Pill: `bg-emerald-50 text-emerald-700 border-emerald-200` with zero fine.
+   - Balance breakdown showing Base Fee, Late Fee, Concessions, Amount Paid, and Net Outstanding.
+
+

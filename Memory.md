@@ -1477,6 +1477,24 @@ The Communication Center provides institutional circular management, audience ta
   - `lint_applet` (`tsc --noEmit`): 0 errors.
   - `compile_applet` (`npm run build`): Build succeeded.
 
+---
+
+### Session Record: Permanent Fee Structure, Student Admission, and Fee Billing Architecture Upgrade
+
+* **Objective:** Implement permanent, binding institutional requirements for Fee Structure, Student Admission, and Fee Billing modules of **RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR**:
+  1. **Admission Form Default Fee Selection:** Configure the 6 required fee heads to be checked by default: Admission Fee, School Fee, Exam Fee, Uniform / Dress Code, Books & Stationery, and ID Card Fee. Keep optional heads unchecked unless configured. Support manual unchecking or amount adjusting for approved scholarships/waivers. Preserve saved drafts without overwriting.
+  2. **Dynamic Class-Wise Fee Structure:** Load fee heads, categories, frequencies, amounts, and billing rules dynamically from the MongoDB class-wise fee structure (`fee_configurations` collection). When class changes, automatically load the corresponding fee structure. Calculate admission payable, monthly payable, annual/exam dues, and total session fees from database amounts without hardcoded figures or demo data. Persist selected fee plan with student admission record.
+  3. **Admission-Time Payment:** Immediately generate the payable invoice for all selected one-time admission charges at admission time. Provide a prominent "Pay Admission Fee" action in the admission workflow. Support existing payment methods (Cash, UPI, Bank Transfer, Cheque), partial payments, outstanding balances, and official receipt generation. Update MongoDB records and display receipts. Prevent duplicate invoices and duplicate payment records. Never mark invoice paid without recorded payment.
+  4. **Monthly Fee Due Date and Overdue Charge:** Monthly fee billing begins strictly from the student's actual Enrollment Date. No monthly fee is charged for any period before enrollment. Monthly fees for a student's enrollment month are not billed as a full monthly charge; the first monthly installment becomes due in the subsequent month (e.g., student enrolled 11 September 2026 -> first monthly installment due 10 October 2026, payable 1 October - 10 October). Starting on the 11th, apply exactly ₹50 late fee per overdue monthly invoice once. Repeated visits/runs must never duplicate penalties. Paid invoices receive zero late fee, and partial payments calculate remaining balance correctly. Late fee amount is configurable in school settings (`feeSettings.lateFeeAmount`). Billing dates and overdue calculations use Asia/Kolkata timezone.
+  5. **Database, Backend, and Security:** MongoDB Atlas remains single source of truth; backend enforces all billing, due date, late fee, and payment rules idempotently.
+* **Core Institutional Invariants Established:**
+  - Default Fee Heads: `['Admission Fee', 'School Fee', 'Exam Fee', 'Uniform / Dress Code', 'Books & Stationery', 'ID Card Fee']` checked by default on new intake.
+  - One-Time Admission Invoice: Generated at admission containing solely selected one-time items (`ONE_TIME`), total matching `feeProfile.totalOneTimeFee`.
+  - Next-Month Billing Cycle Rule: First monthly billing cycle is month following enrollment month. Due window: 1st through 10th of the month.
+  - Late Fee Rule: ₹50 applied from 11th onward only on unpaid or partially paid monthly invoices; idempotent flag `lateFeeApplied: true`.
+  - Timezone: `Asia/Kolkata` used across all date parsing and billing engine schedules.
+
+
 
 
 
