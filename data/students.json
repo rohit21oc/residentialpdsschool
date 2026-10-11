@@ -1,61 +1,5 @@
 [
   {
-    "firstName": "Priya",
-    "lastName": "Sharma",
-    "gender": "FEMALE",
-    "dob": "2013-08-20",
-    "className": "Class 6",
-    "classId": "c-6",
-    "section": "A",
-    "admissionDate": "2026-10-11",
-    "fatherName": "Rajesh Sharma",
-    "fatherMobile": "9876543210",
-    "photo": "school/students/photos/2026/10/29531611-0a94-4f60-ad8c-381eeed603d4.jpg",
-    "photoFileKey": "school/students/photos/2026/10/29531611-0a94-4f60-ad8c-381eeed603d4.jpg",
-    "feeProfile": {
-      "className": "Class 6",
-      "section": "A",
-      "academicSession": "2026-2027",
-      "feeHeads": [
-        {
-          "head": "Admission Fee",
-          "category": "ONE_TIME",
-          "frequency": "One Time",
-          "amount": 5000,
-          "selected": true
-        },
-        {
-          "head": "School Fee",
-          "category": "MONTHLY",
-          "frequency": "Monthly",
-          "amount": 1500,
-          "selected": true
-        }
-      ],
-      "totalOneTimeFee": 5000,
-      "totalMonthlyFee": 1500,
-      "totalYearlyFee": 0,
-      "totalApplicableFee": 23000,
-      "monthlyPayableAmount": 1500
-    },
-    "hostelRequired": false,
-    "hostelMonthlyFee": 0,
-    "messMonthlyFee": 0,
-    "id": "st-1791717643327",
-    "name": "Priya Sharma",
-    "admissionNumber": "100000005",
-    "registrationNumber": "PDS2026100042",
-    "rollNumber": "3",
-    "enrollmentDate": "2026-10-11",
-    "feeStartDate": "2026-10-11",
-    "portalEntryDate": "2026-10-11",
-    "academicSession": "2026-2027",
-    "status": "ACTIVE",
-    "parentName": "Rajesh Sharma",
-    "parentPhone": "9876543210",
-    "documents": []
-  },
-  {
     "id": "st-enroll-test-1790761175675",
     "__v": 0,
     "academicHistory": [],
@@ -99,11 +43,9 @@
     "state": "Bihar",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:49:07.990Z",
     "hostelStatus": "VACATED",
-    "hostelBedNumber": null,
-    "hostelRoomId": null,
-    "remarks": "Tested by VICE_PRINCIPAL at 1791531982256"
+    "remarks": "Tested by VICE_PRINCIPAL at 1791719753595"
   },
   {
     "id": "st-sync-1791205503669",
@@ -139,7 +81,7 @@
     "rollNumber": "4",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "dob": "2009-12-12",
     "firstName": "Rohan",
     "lastName": "Sharma"
@@ -185,7 +127,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2021-04-10",
     "feeStartDate": "2021-04-10",
     "portalEntryDate": "2021-04-10"
@@ -228,7 +170,7 @@
     "rollNumber": "1",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-test-payfull-1791288212097",
@@ -267,7 +209,7 @@
     "rollNumber": "7",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-1790677942423",
@@ -309,7 +251,7 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "feeProfile": null,
     "hostelAllocationDate": null,
     "hostelBedNumber": null,
@@ -573,7 +515,7 @@
     "transportStopId": "stp-1790769113757-jjpd",
     "transportStopName": "KANUANI",
     "vehicleNumber": "HR-55AW-1819",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "failedLoginAttempts": 0,
     "passwordHash": "$2b$10$NwS6n2wb7m1iM.dc2vl4gOzjVxosRDN3ex.DwThP63ws6DaYlKaPm"
   },
@@ -615,7 +557,7 @@
     "rollNumber": "1",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-1790677944353",
@@ -655,7 +597,7 @@
     "rollNumber": "2",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-test-payfull-1791287356718",
@@ -694,7 +636,7 @@
     "rollNumber": "6",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-1789555727192",
@@ -784,7 +726,7 @@
     "failedLoginAttempts": 0,
     "lockoutUntil": null,
     "lastLoginAt": "2026-09-22T10:59:33.148Z",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2026-06-01",
     "feeStartDate": "2026-06-01",
     "portalEntryDate": "2026-09-16",
@@ -857,7 +799,7 @@
     "transportRequired": true,
     "transportRouteId": "tr-2",
     "transportStopName": "Collectorate Gate",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2022-04-01",
     "feeStartDate": "2022-04-01",
     "portalEntryDate": "2022-04-01"
@@ -903,7 +845,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-sync-1791205649712",
@@ -939,7 +881,7 @@
     "rollNumber": "88",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-6",
@@ -971,7 +913,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "academicHistory": [
       {
         "session": "2026-2027",
@@ -1269,7 +1211,7 @@
     "transportStopId": "stp-1790770397484-917p",
     "transportStopName": "shoehar- kahtarwa",
     "vehicleNumber": "DL-1PA-8841",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "failedLoginAttempts": 0,
     "passwordHash": "$2b$10$965OVDmfYWShyCSZRBa9v.wgCdhdSWotSUPMs60vi9wS0s7S2Ut6e"
   },
@@ -1310,7 +1252,7 @@
     "rollNumber": "4",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-audit-test-1789894770498",
@@ -1374,7 +1316,7 @@
     "status": "ACTIVE",
     "transportRequired": true,
     "transportStopName": "Bus Stand Sheohar",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2026-09-20",
     "feeStartDate": "2026-09-20",
     "portalEntryDate": "2026-09-20"
@@ -1411,7 +1353,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-enroll-test-1791198993618",
@@ -1456,7 +1398,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-1",
@@ -1642,7 +1584,7 @@
     "failedLoginAttempts": 0,
     "lockoutUntil": null,
     "lastLoginAt": "2026-09-25T12:11:17.032Z",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2020-04-05",
     "feeStartDate": "2020-04-05",
     "portalEntryDate": "2020-04-05",
@@ -1711,7 +1653,7 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2026-04-01",
     "feeStartDate": "2026-04-01",
     "portalEntryDate": "2026-10-01",
@@ -1749,7 +1691,7 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2026-04-01",
     "feeStartDate": "2026-04-01",
     "portalEntryDate": "2026-10-01",
@@ -1789,7 +1731,7 @@
     "rollNumber": "88",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-2",
@@ -1830,7 +1772,7 @@
     "transportRequired": true,
     "transportRouteId": "tr-1",
     "transportStopName": "",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2020-04-06",
     "feeStartDate": "2020-04-06",
     "portalEntryDate": "2020-04-06",
@@ -1901,7 +1843,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2021-04-12",
     "feeStartDate": "2021-04-12",
     "portalEntryDate": "2021-04-12",
@@ -1965,7 +1907,7 @@
     "section": "A",
     "status": "ACTIVE",
     "transportRequired": false,
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2026-04-01",
     "feeStartDate": "2026-04-01",
     "portalEntryDate": "2026-10-01"
@@ -2008,7 +1950,7 @@
     "rollNumber": "1",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-7",
@@ -2040,7 +1982,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2024-04-05",
     "feeStartDate": "2024-04-05",
     "portalEntryDate": "2024-04-05",
@@ -2104,7 +2046,7 @@
     "rollNumber": "4",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "academicHistory": [
       {
         "session": "2026-2027",
@@ -2185,7 +2127,7 @@
     "rollNumber": "2",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-test-payfull-1791287052395",
@@ -2224,7 +2166,7 @@
     "rollNumber": "2",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-8",
@@ -2266,7 +2208,7 @@
     "transportRequired": true,
     "transportRouteId": "tr-1",
     "transportStopName": "Shahpur Road Crossing",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "enrollmentDate": "2023-04-10",
     "feeStartDate": "2023-04-10",
     "portalEntryDate": "2023-04-10"
@@ -2303,7 +2245,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-enroll-test-1791199008290",
@@ -2348,7 +2290,7 @@
     "section": "A",
     "state": "Bihar",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "name": "Rohan Sharma",
@@ -2369,7 +2311,7 @@
     "photo": "school/students/photos/2026/10/232ec7bc-772f-4060-a221-45d17c15b3a8.jpg",
     "photoFileKey": "school/students/photos/2026/10/232ec7bc-772f-4060-a221-45d17c15b3a8.jpg",
     "documents": [],
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "remarks": "Tested by VICE_PRINCIPAL at 1791212677560",
     "academicHistory": [
       {
@@ -2476,7 +2418,7 @@
     "rollNumber": "3",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   },
   {
     "id": "st-1790424195459",
@@ -2721,7 +2663,7 @@
     "transportRequired": false,
     "transportRouteId": "",
     "transportStopName": "",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "failedLoginAttempts": 0,
     "passwordHash": "$2b$10$fA3fvtyQvZmSuiS7DJgwRONPzFUEyCUZpat9uLHKiH/V8MMEMO0pK",
     "enrollmentDate": "2026-09-26",
@@ -2988,7 +2930,7 @@
     "transportStopId": "",
     "transportStopName": "",
     "vehicleNumber": "HR-55AW-1819",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "failedLoginAttempts": 0,
     "passwordHash": "$2b$10$RtTOwTIZZaO6Yev8l9hljeSHhmDRWChghm15/sI54CEO9GfztRC2K"
   },
@@ -3247,7 +3189,7 @@
     "transportStopId": "",
     "transportStopName": "",
     "vehicleNumber": "DL-1PA-8841",
-    "updatedAt": "2026-10-11T11:17:29.033Z",
+    "updatedAt": "2026-10-11T11:55:45.257Z",
     "failedLoginAttempts": 0,
     "passwordHash": "$2b$10$cr4WtHklfB/4QE76gbFxGu80s92vV3luZluqlB.vZN7y5Pi9OTnou"
   },
@@ -3314,6 +3256,71 @@
     "rollNumber": "2",
     "section": "A",
     "status": "ACTIVE",
-    "updatedAt": "2026-10-11T11:17:29.033Z"
+    "updatedAt": "2026-10-11T11:55:45.257Z"
+  },
+  {
+    "id": "st-1791717643327",
+    "academicSession": "2026-2027",
+    "admissionDate": "2026-10-11",
+    "admissionNumber": "100000005",
+    "classId": "c-6",
+    "className": "Class 6",
+    "dob": "2013-08-20",
+    "documents": [],
+    "enrollmentDate": "2026-10-11",
+    "fatherMobile": "9876543210",
+    "fatherName": "Rajesh Sharma",
+    "feeProfile": {
+      "className": "Class 6",
+      "section": "A",
+      "academicSession": "2026-2027",
+      "feeHeads": [
+        {
+          "head": "Admission Fee",
+          "category": "ONE_TIME",
+          "frequency": "One Time",
+          "amount": 5000,
+          "selected": true
+        },
+        {
+          "head": "School Fee",
+          "category": "MONTHLY",
+          "frequency": "Monthly",
+          "amount": 1500,
+          "selected": true
+        }
+      ],
+      "totalOneTimeFee": 5000,
+      "totalMonthlyFee": 1500,
+      "totalYearlyFee": 0,
+      "totalApplicableFee": 23000,
+      "monthlyPayableAmount": 1500
+    },
+    "feeStartDate": "2026-10-11",
+    "firstName": "Priya",
+    "gender": "FEMALE",
+    "hostelAllocationDate": null,
+    "hostelBedNumber": null,
+    "hostelFloor": null,
+    "hostelId": null,
+    "hostelMonthlyFee": 0,
+    "hostelName": null,
+    "hostelRequired": false,
+    "hostelRoomId": null,
+    "hostelStatus": null,
+    "hostelWarden": null,
+    "lastName": "Sharma",
+    "messMonthlyFee": 0,
+    "name": "Priya Sharma",
+    "parentName": "Rajesh Sharma",
+    "parentPhone": "9876543210",
+    "photo": "school/students/photos/2026/10/29531611-0a94-4f60-ad8c-381eeed603d4.jpg",
+    "photoFileKey": "school/students/photos/2026/10/29531611-0a94-4f60-ad8c-381eeed603d4.jpg",
+    "portalEntryDate": "2026-10-11",
+    "registrationNumber": "PDS2026100042",
+    "rollNumber": "3",
+    "section": "A",
+    "status": "ACTIVE",
+    "updatedAt": "2026-10-11T11:55:45.257Z"
   }
 ]

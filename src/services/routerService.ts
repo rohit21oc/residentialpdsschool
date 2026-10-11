@@ -169,6 +169,10 @@ export function pathToModuleInfo(pathname: string): { module: string; subTab?: s
       return { module: 'public-website-management' };
     case 'settings':
       return { module: 'settings' };
+    case 'permissions':
+    case 'rbac':
+    case 'roles':
+      return { module: 'permissions' };
     case 'api-docs':
     case 'docs':
       return { module: 'api-docs' };
@@ -227,6 +231,9 @@ export function moduleToPath(moduleId: string, subTab?: string): string {
       return '/public-website-management';
     case 'settings':
       return '/settings';
+    case 'permissions':
+    case 'rbac':
+      return '/permissions';
     case 'api-docs':
       return '/api-docs';
     case 'profile':

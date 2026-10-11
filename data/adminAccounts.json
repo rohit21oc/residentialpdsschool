@@ -11,7 +11,7 @@
     "linkedStudentIds": [],
     "loginEnabled": true,
     "name": "Shri Ramakant Saxena",
-    "passwordHash": "$2b$10$P4pZn981dRa0LyTas520feqlQ.Vb6c/C4hbTnp.UvW0bKu6X0bP0G",
+    "passwordHash": "$2b$10$f4G8X8oHm1HMUeljUZu4Ju8bawkuiQfu5iLpsBx2f2xmZ/JdB0V/S",
     "phone": "9507595491",
     "role": "SUPER_ADMIN",
     "status": "ACTIVE",
@@ -42,14 +42,13 @@
     "linkedStudentIds": [],
     "loginEnabled": true,
     "name": "School Administrator",
-    "passwordHash": "$2b$10$ZV2gml0NKPDK8K1.oYB1ueNEzpmvBqfBSiY6vyDhQMQWcEkrZ0eE.",
+    "passwordHash": "$2b$10$f4G8X8oHm1HMUeljUZu4Ju8bawkuiQfu5iLpsBx2f2xmZ/JdB0V/S",
     "phone": "8271676713",
     "role": "SCHOOL_ADMIN",
     "status": "ACTIVE",
     "updatedAt": "2026-10-07T12:08:37.569Z",
     "userType": "ADMIN",
     "username": "schooladmin",
-    "photo": "school/teachers/photos/2026/09/7a23771f-4fb3-4c47-affc-a3a31f044aa2.png",
-    "lockoutUntil": null
+    "photo": "school/teachers/photos/2026/09/7a23771f-4fb3-4c47-affc-a3a31f044aa2.png"
   }
 ]

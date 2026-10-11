@@ -1,4 +1,12 @@
-import { User, UserRole } from '../types';
+import {
+  User,
+  UserRole,
+  PermissionKey,
+  PermissionModuleGroup,
+  hasPermission,
+  hasAnyPermission,
+  hasAllPermissions,
+} from '../types';
 import { api } from './api';
 import { getApiUrl, getAuthToken, getAuthHeaders } from './apiConfig';
 
@@ -687,6 +695,166 @@ class AuthService {
         return { success: false, error: data.error || 'Failed to delete user' };
       }
       return { success: true, message: data.message };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Server connection error' };
+    }
+  }
+
+  public hasPermission(permission: PermissionKey | string): boolean {
+    const user = this.getCurrentUser();
+    return hasPermission(user, permission);
+  }
+
+  public hasAnyPermission(permissions: (PermissionKey | string)[]): boolean {
+    const user = this.getCurrentUser();
+    return hasAnyPermission(user, permissions);
+  }
+
+  public hasAllPermissions(permissions: (PermissionKey | string)[]): boolean {
+    const user = this.getCurrentUser();
+    return hasAllPermissions(user, permissions);
+  }
+
+  public async getRbacPermissions(): Promise<{
+    success: boolean;
+    modules: PermissionModuleGroup[];
+    allPermissions: PermissionKey[];
+    error?: string;
+  }> {
+    const token = this.getToken();
+    try {
+      const res = await fetch(getApiUrl('/api/rbac/permissions'), {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      return data;
+    } catch (err: any) {
+      return { success: false, modules: [], allPermissions: [], error: err.message };
+    }
+  }
+
+  public async getRbacRoles(): Promise<{
+    success: boolean;
+    roles: Array<{
+      role: UserRole;
+      label: string;
+      rank: number;
+      permissions: string[];
+      isDefault: boolean;
+    }>;
+    error?: string;
+  }> {
+    const token = this.getToken();
+    try {
+      const res = await fetch(getApiUrl('/api/rbac/roles'), {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      return data;
+    } catch (err: any) {
+      return { success: false, roles: [], error: err.message };
+    }
+  }
+
+  public async getRbacUsers(params: UserQueryParams = {}): Promise<{
+    success: boolean;
+    users: any[];
+    total: number;
+    error?: string;
+  }> {
+    const token = this.getToken();
+    const query = new URLSearchParams();
+    if (params.search) query.set('search', params.search);
+    if (params.role) query.set('role', params.role);
+    if (params.status) query.set('status', params.status);
+    if (params.page) query.set('page', String(params.page));
+    if (params.limit) query.set('limit', String(params.limit));
+
+    try {
+      const res = await fetch(getApiUrl(`/api/rbac/users?${query.toString()}`), {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const data = await res.json();
+      return data;
+    } catch (err: any) {
+      return { success: false, users: [], total: 0, error: err.message };
+    }
+  }
+
+  public async updateUserRole(
+    userId: string,
+    role: UserRole
+  ): Promise<{ success: boolean; user?: User; error?: string }> {
+    const token = this.getToken();
+    try {
+      const res = await fetch(getApiUrl(`/api/rbac/users/${encodeURIComponent(userId)}/role`), {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ role }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to update user role' };
+      }
+      return { success: true, user: data.user };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Server connection error' };
+    }
+  }
+
+  public async updateUserPermissions(
+    userId: string,
+    permissions: string[],
+    deniedPermissions: string[] = []
+  ): Promise<{ success: boolean; user?: User; error?: string }> {
+    const token = this.getToken();
+    try {
+      const res = await fetch(getApiUrl(`/api/rbac/users/${encodeURIComponent(userId)}/permissions`), {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ permissions, deniedPermissions }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to update user permissions' };
+      }
+      return { success: true, user: data.user };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Server connection error' };
+    }
+  }
+
+  public async updateRolePermissions(
+    role: UserRole,
+    permissions: string[]
+  ): Promise<{ success: boolean; permissions?: string[]; error?: string }> {
+    const token = this.getToken();
+    try {
+      const res = await fetch(getApiUrl(`/api/rbac/roles/${encodeURIComponent(role)}/permissions`), {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ permissions }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to update role permissions' };
+      }
+      return { success: true, permissions: data.permissions };
     } catch (err: any) {
       return { success: false, error: err.message || 'Server connection error' };
     }

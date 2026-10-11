@@ -23,7 +23,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { User, UserRole } from '../types';
+import { User, UserRole, PermissionKey, hasPermission } from '../types';
 import { fileUploadService } from '../services/fileUploadService';
 
 export interface NavItem {
@@ -31,6 +31,7 @@ export interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   roles: UserRole[];
+  permission?: PermissionKey;
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -58,18 +59,21 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Students',
     icon: GraduationCap,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'PARENT', 'ACCOUNTANT'],
+    permission: 'students.view',
   },
   {
     id: 'teachers',
     label: 'Teachers & Staff',
     icon: Users,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'HR_STAFF', 'ACCOUNTANT'],
+    permission: 'staff.view',
   },
   {
     id: 'academics',
     label: 'Academic',
     icon: BookOpen,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER'],
+    permission: 'academics.view',
   },
   {
     id: 'timetable',
@@ -85,6 +89,7 @@ export const NAV_ITEMS: NavItem[] = [
       'STUDENT',
       'PARENT',
     ],
+    permission: 'timetable.view',
   },
   {
     id: 'attendance',
@@ -101,12 +106,14 @@ export const NAV_ITEMS: NavItem[] = [
       'STUDENT',
       'HR_STAFF',
     ],
+    permission: 'attendance.view',
   },
   {
     id: 'fees',
     label: 'Fees & Accounts',
     icon: CreditCard,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACCOUNTANT', 'PARENT', 'STUDENT'],
+    permission: 'fees.view',
   },
   {
     id: 'exams',
@@ -122,6 +129,7 @@ export const NAV_ITEMS: NavItem[] = [
       'PARENT',
       'STUDENT',
     ],
+    permission: 'exams.view',
   },
   {
     id: 'documents',
@@ -137,6 +145,7 @@ export const NAV_ITEMS: NavItem[] = [
       'PARENT',
       'STUDENT',
     ],
+    permission: 'documents.view',
   },
   {
     id: 'hostel',
@@ -148,6 +157,7 @@ export const NAV_ITEMS: NavItem[] = [
       'PRINCIPAL',
       'HOSTEL_WARDEN',
     ],
+    permission: 'hostel.view',
   },
   {
     id: 'transport',
@@ -159,6 +169,7 @@ export const NAV_ITEMS: NavItem[] = [
       'PRINCIPAL',
       'TRANSPORT_MANAGER',
     ],
+    permission: 'transport.view',
   },
   {
     id: 'communication',
@@ -174,30 +185,42 @@ export const NAV_ITEMS: NavItem[] = [
       'PARENT',
       'STUDENT',
     ],
+    permission: 'communication.view',
   },
   {
     id: 'reports',
     label: 'Reports',
     icon: BarChart3,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'HR_STAFF'],
+    permission: 'reports.view',
   },
   {
     id: 'public-website-management',
     label: 'Public Website Management',
     icon: Globe,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'],
+    permission: 'website.manage',
   },
   {
     id: 'settings',
     label: 'School Settings',
     icon: Settings,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'],
+    permission: 'settings.view',
+  },
+  {
+    id: 'permissions',
+    label: 'Roles & Permissions',
+    icon: ShieldCheck,
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'],
+    permission: 'users.view',
   },
   {
     id: 'audit-logs',
     label: 'Audit Logs',
     icon: History,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'],
+    permission: 'audit_logs.view',
   },
 ];
 
@@ -224,7 +247,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isMobileOpen = false,
   onCloseMobile,
 }) => {
-  const allowedItems = NAV_ITEMS.filter((item) => item.roles.includes(userRole));
+  const allowedItems = NAV_ITEMS.filter((item) => {
+    if (userRole === 'SUPER_ADMIN') return true;
+    if (!item.roles.includes(userRole)) return false;
+    if (item.permission && !hasPermission(user, item.permission)) return false;
+    return true;
+  });
 
   const roleFormatted = user.role.replace(/_/g, ' ');
 

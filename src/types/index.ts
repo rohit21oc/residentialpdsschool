@@ -19,6 +19,8 @@ export interface User {
   email: string;
   phone: string;
   role: UserRole;
+  permissions?: string[];
+  deniedPermissions?: string[];
   employeeId?: string;
   studentId?: string;
   linkedStudentIds?: string[]; // For Parent role: array of children student IDs
@@ -1497,4 +1499,5 @@ export interface PublicMediaItem {
 }
 
 export * from './realtime.ts';
+export * from '../utils/rbac.ts';
 

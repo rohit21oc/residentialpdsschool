@@ -20,7 +20,7 @@
         "status": "AVAILABLE"
       }
     ],
-    "updatedAt": "2026-10-11T10:58:52.561Z",
+    "updatedAt": "2026-10-11T11:26:00.287Z",
     "capacity": 2,
     "occupiedBeds": 1,
     "monthlyFee": 3500,
@@ -44,7 +44,7 @@
         "status": "AVAILABLE"
       }
     ],
-    "updatedAt": "2026-10-11T10:58:52.561Z",
+    "updatedAt": "2026-10-11T11:26:00.287Z",
     "capacity": 2,
     "occupiedBeds": 0,
     "status": "AVAILABLE"
@@ -69,7 +69,7 @@
         "status": "AVAILABLE"
       }
     ],
-    "updatedAt": "2026-10-11T10:58:52.561Z",
+    "updatedAt": "2026-10-11T11:26:00.287Z",
     "capacity": 2,
     "occupiedBeds": 1,
     "monthlyFee": 3500,
@@ -108,7 +108,7 @@
     "roomNumber": "999",
     "roomType": "Standard Non-AC",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-11T10:58:52.561Z"
+    "updatedAt": "2026-10-11T11:26:00.287Z"
   },
   {
     "id": "hr-1790665682722-nv3vy",
@@ -146,7 +146,7 @@
     "roomNumber": "102",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-11T10:58:52.561Z"
+    "updatedAt": "2026-10-11T11:26:00.287Z"
   },
   {
     "id": "hr-1790870078476-hi5slk",
@@ -188,7 +188,7 @@
     "roomNumber": "101",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-11T10:58:52.561Z"
+    "updatedAt": "2026-10-11T11:26:00.287Z"
   },
   {
     "id": "hr-1790870087927-e6xpw",
@@ -226,7 +226,7 @@
     "roomNumber": "102",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-11T10:58:52.561Z"
+    "updatedAt": "2026-10-11T11:26:00.287Z"
   },
   {
     "id": "hr-1790870097485-are2ql",
@@ -264,7 +264,7 @@
     "roomNumber": "103",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-11T10:58:52.561Z"
+    "updatedAt": "2026-10-11T11:26:00.287Z"
   },
   {
     "id": "hr-1790870104755-nnb7n4",
@@ -302,7 +302,7 @@
     "roomNumber": "201",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-11T10:58:52.561Z"
+    "updatedAt": "2026-10-11T11:26:00.287Z"
   },
   {
     "id": "hr-1790870109992-ay5kw",
@@ -340,7 +340,7 @@
     "roomNumber": "202",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-11T10:58:52.561Z"
+    "updatedAt": "2026-10-11T11:26:00.287Z"
   },
   {
     "id": "hr-1790870114911-wbv1h",
@@ -378,7 +378,7 @@
     "roomNumber": "203",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-11T10:58:52.561Z"
+    "updatedAt": "2026-10-11T11:26:00.287Z"
   },
   {
     "id": "hr-1790870121698-ncyrj",
@@ -416,7 +416,7 @@
     "roomNumber": "301",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-11T10:58:52.561Z"
+    "updatedAt": "2026-10-11T11:26:00.287Z"
   },
   {
     "id": "hr-1790870127125-nbq0y",
@@ -454,7 +454,7 @@
     "roomNumber": "302",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-11T10:58:52.561Z"
+    "updatedAt": "2026-10-11T11:26:00.287Z"
   },
   {
     "id": "hr-1790870132281-8u5xtp",
@@ -492,6 +492,6 @@
     "roomNumber": "303",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-11T10:58:52.561Z"
+    "updatedAt": "2026-10-11T11:26:00.287Z"
   }
 ]

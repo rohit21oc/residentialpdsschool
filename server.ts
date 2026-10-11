@@ -94,8 +94,42 @@ import {
   AuditLogModel,
   NoticeModel,
   SmsLogModel,
+  RolePermissionModel,
 } from './server/models/index.ts';
 import { smsService } from './server/services/smsService.ts';
+import {
+  PermissionKey,
+  ALL_PERMISSION_KEYS,
+  PERMISSION_MODULE_GROUPS,
+  PERMISSIONS_BY_KEY,
+  DEFAULT_ROLE_PERMISSIONS,
+  ROLE_HIERARCHY,
+  ROLE_LABELS,
+  getEffectivePermissions,
+  hasPermission,
+  hasAnyPermission,
+  hasAllPermissions,
+  canAssignRole,
+  canManageUserAccount,
+} from './src/utils/rbac.ts';
+
+// Central in-memory state for customized role permissions
+let customizedRolePermissions: Record<string, PermissionKey[]> = {};
+
+async function loadRolePermissionsFromDb() {
+  if (!mongoService.isConnected()) return;
+  try {
+    const docs = await RolePermissionModel.find({}).lean();
+    docs.forEach((doc: any) => {
+      if (doc.role && Array.isArray(doc.permissions)) {
+        customizedRolePermissions[doc.role] = doc.permissions;
+      }
+    });
+    console.log(`[RBAC] Loaded ${docs.length} customized role permission template(s) from MongoDB Atlas.`);
+  } catch (err: any) {
+    console.warn('[RBAC] Could not load customized role permissions from MongoDB:', err?.message);
+  }
+}
 
 // Central in-memory state for school holidays (authoritative MongoDB persistence)
 let holidays: Holiday[] = [];
@@ -1092,6 +1126,12 @@ export function findAuthEntityById(id: string, role?: UserRole | string, employe
 export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): User {
   if (match.type === 'ADMIN') {
     const a = match.entity;
+    const effectivePermissions = getEffectivePermissions(
+      a.role,
+      (a as any).permissions || [],
+      (a as any).deniedPermissions || [],
+      customizedRolePermissions as any
+    );
     return {
       id: a.id,
       name: a.name,
@@ -1100,6 +1140,8 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
       phone: a.phone,
       role: a.role,
       status: a.status,
+      permissions: effectivePermissions,
+      deniedPermissions: (a as any).deniedPermissions || [],
       address: a.address || '',
       avatar: a.avatar || a.photo || a.photoFileKey || '',
       createdAt: a.createdAt,
@@ -1111,6 +1153,12 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
     const resolvedAvatar = s.photo
       ? (s.photo.startsWith('http') || s.photo.startsWith('/') ? s.photo : `/api/files/content?key=${encodeURIComponent(s.photo)}`)
       : (s.photoFileKey ? (s.photoFileKey.startsWith('http') || s.photoFileKey.startsWith('/') ? s.photoFileKey : `/api/files/content?key=${encodeURIComponent(s.photoFileKey)}`) : '');
+    const effectivePermissions = getEffectivePermissions(
+      match.role,
+      (s as any).permissions || [],
+      (s as any).deniedPermissions || [],
+      customizedRolePermissions as any
+    );
     return {
       id: s.id,
       name: s.name,
@@ -1120,6 +1168,8 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
       employeeId: s.employeeId,
       role: match.role,
       status: (s.accountStatus === 'LEFT_SCHOOL' ? 'INACTIVE' : (s.accountStatus || 'ACTIVE')) as 'ACTIVE' | 'INACTIVE' | 'SUSPENDED',
+      permissions: effectivePermissions,
+      deniedPermissions: (s as any).deniedPermissions || [],
       avatar: resolvedAvatar,
       createdAt: s.joiningDate,
     };
@@ -1129,6 +1179,12 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
     const s = match.entity;
     const studentPhoto = s.photo || s.photoFileKey;
     const adm = s.admissionNumber || (s as any).username || s.id || 'student';
+    const effectivePermissions = getEffectivePermissions(
+      'STUDENT',
+      (s as any).permissions || [],
+      (s as any).deniedPermissions || [],
+      customizedRolePermissions as any
+    );
     return {
       id: s.id,
       name: s.name || 'Student',
@@ -1138,6 +1194,8 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
       studentId: s.id,
       role: 'STUDENT',
       status: s.accountStatus || 'ACTIVE',
+      permissions: effectivePermissions,
+      deniedPermissions: (s as any).deniedPermissions || [],
       avatar: studentPhoto || '',
       createdAt: s.admissionDate || new Date().toISOString(),
     };
@@ -1154,6 +1212,12 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
   const activeStudent = students.find((st) => st.id === activeStudentId);
   const activeStudentPhoto = activeStudent?.photo || activeStudent?.photoFileKey;
   const phone = p.phone || p.id || 'parent';
+  const effectivePermissions = getEffectivePermissions(
+    'PARENT',
+    (p as any).permissions || [],
+    (p as any).deniedPermissions || [],
+    customizedRolePermissions as any
+  );
   return {
     id: p.id,
     name: p.parentName || (p as any).name || 'Parent / Guardian',
@@ -1165,6 +1229,8 @@ export function buildSafeUser(match: AuthEntityMatch, session?: ServerSession): 
     studentId: activeStudentId,
     activeStudentId,
     linkedStudentIds: pStudentIds,
+    permissions: effectivePermissions,
+    deniedPermissions: (p as any).deniedPermissions || [],
     avatar: activeStudentPhoto || '',
     createdAt: new Date().toISOString(),
   };
@@ -1872,6 +1938,41 @@ async function startServer() {
           (role === 'ADMIN' && (normalizedAllowed.includes('SCHOOL_ADMIN') || normalizedAllowed.includes('SUPER_ADMIN'))));
       if (!isAllowed) {
         return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges for this operation' });
+      }
+      next();
+    };
+  }
+
+  function requirePermission(requiredPermission: PermissionKey | string | (PermissionKey | string)[]) {
+    return (req: Request, res: Response, next: any) => {
+      if (!(req as any).currentUser) {
+        const { user, session, match } = getAuthContext(req);
+        if (!user || !session || !match) {
+          return res.status(401).json({ success: false, error: 'Unauthorized: Session expired or invalid token' });
+        }
+        (req as any).currentUser = user;
+        (req as any).currentSession = session;
+        (req as any).authMatch = match;
+      }
+      const user = (req as any).currentUser as User;
+      if (!user) {
+        return res.status(401).json({ success: false, error: 'Unauthorized: No active session' });
+      }
+
+      if (user.role === 'SUPER_ADMIN') {
+        return next();
+      }
+
+      const perms = Array.isArray(requiredPermission) ? requiredPermission : [requiredPermission];
+      const isGranted = perms.some((p) => hasPermission(user, p));
+
+      if (!isGranted) {
+        return res.status(403).json({
+          success: false,
+          error: `Forbidden: Missing required permission [${perms.join(' or ')}]`,
+          requiredPermissions: perms,
+          userRole: user.role,
+        });
       }
       next();
     };
@@ -5558,8 +5659,349 @@ async function startServer() {
     res.json({ success: true, message: `Password successfully updated for ${resolved.identifier}` });
   });
 
+  // =========================================================================
+  // --- ROLE-BASED ACCESS CONTROL (RBAC) & PERMISSION MANAGEMENT ENDPOINTS ---
+  // =========================================================================
+
+  // 1. Get all registered permission definitions and module groupings
+  app.get('/api/rbac/permissions', (req: Request, res: Response) => {
+    res.json({
+      success: true,
+      modules: PERMISSION_MODULE_GROUPS,
+      allPermissions: ALL_PERMISSION_KEYS,
+      definitions: PERMISSIONS_BY_KEY,
+    });
+  });
+
+  // 2. Get all 12 roles with default & customized permissions
+  app.get('/api/rbac/roles', (req: Request, res: Response) => {
+    const rolesList = (Object.keys(ROLE_HIERARCHY) as UserRole[]).map((r) => ({
+      role: r,
+      label: ROLE_LABELS[r] || r,
+      rank: ROLE_HIERARCHY[r] || 0,
+      permissions: customizedRolePermissions[r] || DEFAULT_ROLE_PERMISSIONS[r] || [],
+      defaultPermissions: DEFAULT_ROLE_PERMISSIONS[r] || [],
+      isCustomized: !!customizedRolePermissions[r],
+    }));
+    res.json({ success: true, roles: rolesList });
+  });
+
+  // 3. Update default permissions for a role (Requires permissions.manage or SUPER_ADMIN)
+  app.put('/api/rbac/roles/:role/permissions', requirePermission('permissions.manage'), async (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const targetRole = req.params.role as UserRole;
+    const { permissions: newPermissions } = req.body;
+
+    if (!ROLE_HIERARCHY[targetRole]) {
+      return res.status(400).json({ success: false, error: `Invalid role: ${targetRole}` });
+    }
+
+    if (!Array.isArray(newPermissions)) {
+      return res.status(400).json({ success: false, error: 'permissions must be an array of string permission keys' });
+    }
+
+    // Role hierarchy check: Actor cannot configure permissions for a role equal to or higher than their own rank unless SUPER_ADMIN
+    if (currentUser.role !== 'SUPER_ADMIN') {
+      const actorRank = ROLE_HIERARCHY[currentUser.role] || 0;
+      const targetRank = ROLE_HIERARCHY[targetRole] || 0;
+      if (targetRank >= actorRank) {
+        return res.status(403).json({
+          success: false,
+          error: `Forbidden: You cannot modify permissions for role ${targetRole} as its rank is equal to or higher than yours.`,
+        });
+      }
+    }
+
+    customizedRolePermissions[targetRole] = newPermissions;
+
+    // Persist to MongoDB Atlas if connected
+    if (mongoService.isConnected()) {
+      try {
+        await RolePermissionModel.findOneAndUpdate(
+          { role: targetRole },
+          { role: targetRole, permissions: newPermissions },
+          { upsert: true, new: true }
+        );
+      } catch (err: any) {
+        console.warn('[RBAC] Error saving RolePermission to MongoDB:', err?.message);
+      }
+    }
+
+    // Invalidate sessions for all users with this role so changes take effect immediately
+    for (const [token, session] of activeSessions.entries()) {
+      if (session.role === targetRole) {
+        session.user = undefined;
+      }
+    }
+
+    logAudit(
+      currentUser.name,
+      currentUser.role,
+      'ROLE_PERMISSIONS_UPDATED',
+      'RolePermission',
+      targetRole,
+      `Updated default permissions for role ${targetRole} (${newPermissions.length} permissions assigned)`
+    );
+
+    res.json({ success: true, role: targetRole, permissions: newPermissions });
+  });
+
+  // 4. Get users list with RBAC details
+  app.get('/api/rbac/users', requirePermission(['users.view', 'roles.manage', 'permissions.manage']), (req: Request, res: Response) => {
+    const { search, role, status, page = '1', limit = '100' } = req.query;
+
+    const allUsersList: any[] = [];
+
+    // Admins
+    adminAccounts.forEach((a) => {
+      const effPerms = getEffectivePermissions(
+        a.role,
+        (a as any).permissions || [],
+        (a as any).deniedPermissions || [],
+        customizedRolePermissions as any
+      );
+      allUsersList.push({
+        id: a.id,
+        name: a.name,
+        username: a.username,
+        email: a.email,
+        phone: a.phone,
+        role: a.role,
+        status: a.status || 'ACTIVE',
+        type: 'ADMIN',
+        permissions: effPerms,
+        customPermissions: (a as any).permissions || [],
+        deniedPermissions: (a as any).deniedPermissions || [],
+      });
+    });
+
+    // Staff
+    staff.forEach((s) => {
+      const staffRole = (s.systemRole || s.role || 'TEACHER') as UserRole;
+      const effPerms = getEffectivePermissions(
+        staffRole,
+        (s as any).permissions || [],
+        (s as any).deniedPermissions || [],
+        customizedRolePermissions as any
+      );
+      allUsersList.push({
+        id: s.id,
+        name: s.name,
+        username: s.employeeId,
+        employeeId: s.employeeId,
+        email: s.email,
+        phone: s.phone,
+        role: staffRole,
+        status: s.loginEnabled !== false && (s.status === 'ACTIVE' || (s.status as any) === 'Active') ? 'ACTIVE' : 'INACTIVE',
+        type: 'STAFF',
+        permissions: effPerms,
+        customPermissions: (s as any).permissions || [],
+        deniedPermissions: (s as any).deniedPermissions || [],
+        avatar: s.photo || s.photoFileKey || '',
+      });
+    });
+
+    let filtered = allUsersList;
+    if (role && role !== 'ALL') {
+      filtered = filtered.filter((u) => u.role === role);
+    }
+    if (status && status !== 'ALL') {
+      filtered = filtered.filter((u) => u.status === status);
+    }
+    if (search) {
+      const q = String(search).toLowerCase().trim();
+      filtered = filtered.filter(
+        (u) =>
+          u.name?.toLowerCase().includes(q) ||
+          u.username?.toLowerCase().includes(q) ||
+          u.email?.toLowerCase().includes(q) ||
+          u.phone?.toLowerCase().includes(q) ||
+          u.employeeId?.toLowerCase().includes(q)
+      );
+    }
+
+    const pageNum = Math.max(1, parseInt(page as string, 10) || 1);
+    const limitNum = Math.max(1, parseInt(limit as string, 10) || 100);
+    const startIndex = (pageNum - 1) * limitNum;
+    const paginated = filtered.slice(startIndex, startIndex + limitNum);
+
+    res.json({
+      success: true,
+      users: paginated,
+      total: filtered.length,
+      page: pageNum,
+      limit: limitNum,
+      totalPages: Math.ceil(filtered.length / limitNum) || 1,
+    });
+  });
+
+  // 5. Update user role (Requires roles.manage or SUPER_ADMIN)
+  app.put('/api/rbac/users/:id/role', requirePermission('roles.manage'), async (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const { id } = req.params;
+    const { role: newRole } = req.body as { role: UserRole };
+
+    if (!newRole || !ROLE_HIERARCHY[newRole]) {
+      return res.status(400).json({ success: false, error: `Invalid role: ${newRole}` });
+    }
+
+    const match = findAuthEntityById(id);
+    if (!match) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+
+    // 1. Self modification safeguard: users cannot change their own role!
+    if (currentUser.id === id || (currentUser.username && currentUser.username.toLowerCase() === id.toLowerCase())) {
+      return res.status(403).json({ success: false, error: 'Self-modification forbidden: You cannot change or elevate your own role.' });
+    }
+
+    // 2. Role delegation safeguards:
+    const delegationCheck = canAssignRole(currentUser.role, newRole);
+    if (!delegationCheck.allowed && currentUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: delegationCheck.reason });
+    }
+
+    const manageCheck = canManageUserAccount(currentUser.role, match.role);
+    if (!manageCheck.allowed && currentUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: manageCheck.reason });
+    }
+
+    // 3. Super Admin protection: Cannot demote the last active Super Admin!
+    if (match.role === 'SUPER_ADMIN' && newRole !== 'SUPER_ADMIN') {
+      const activeSuperAdmins = adminAccounts.filter((a) => a.role === 'SUPER_ADMIN' && a.status === 'ACTIVE');
+      if (activeSuperAdmins.length <= 1) {
+        return res.status(403).json({
+          success: false,
+          error: 'Protection violation: Cannot demote the last active Super Administrator. At least one Super Admin must remain active.',
+        });
+      }
+    }
+
+    const previousRole = match.role;
+
+    // Apply role update to in-memory entity
+    if (match.type === 'ADMIN') {
+      match.entity.role = newRole as any;
+      persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+    } else if (match.type === 'STAFF') {
+      match.entity.systemRole = newRole;
+      match.entity.role = newRole;
+      persistentStorage.saveStaffToDisk(staff);
+    }
+
+    const entityUsername = (match.entity as any).username;
+
+    // Update in MongoDB UserModel if connected
+    if (mongoService.isConnected()) {
+      try {
+        const queryOr: any[] = [{ id }, { id: match.entity.id }];
+        if (entityUsername) queryOr.push({ username: entityUsername });
+        await UserModel.updateOne(
+          { $or: queryOr },
+          { $set: { role: newRole } }
+        );
+      } catch (err: any) {
+        console.warn('[RBAC] Error updating role in MongoDB:', err?.message);
+      }
+    }
+
+    // Invalidate user sessions so updated role takes effect immediately
+    revokeUserSessions(id);
+    if (entityUsername) revokeUserSessions(entityUsername);
+
+    logAudit(
+      currentUser.name,
+      currentUser.role,
+      'USER_ROLE_CHANGED',
+      'User',
+      id,
+      `Changed role for ${match.entity.name || id} from ${previousRole} to ${newRole}`
+    );
+
+    const updatedUser = buildSafeUser(match);
+    res.json({ success: true, user: updatedUser, previousRole, newRole });
+  });
+
+  // 6. Update user granular custom permissions (Requires permissions.manage or SUPER_ADMIN)
+  app.put('/api/rbac/users/:id/permissions', requirePermission('permissions.manage'), async (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const { id } = req.params;
+    const { permissions: customPermissions = [], deniedPermissions = [] } = req.body;
+
+    const match = findAuthEntityById(id);
+    if (!match) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+
+    // 1. Self modification safeguard: users cannot modify their own permissions!
+    if (currentUser.id === id || (currentUser.username && currentUser.username.toLowerCase() === id.toLowerCase())) {
+      return res.status(403).json({ success: false, error: 'Self-modification forbidden: You cannot grant or modify your own permissions.' });
+    }
+
+    // 2. Cannot modify a user with equal or higher rank unless SUPER_ADMIN
+    const manageCheck = canManageUserAccount(currentUser.role, match.role);
+    if (!manageCheck.allowed && currentUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: manageCheck.reason });
+    }
+
+    // 3. Actor cannot grant any permission they do not personally possess (unless SUPER_ADMIN)
+    if (currentUser.role !== 'SUPER_ADMIN') {
+      const actorPerms = currentUser.permissions || DEFAULT_ROLE_PERMISSIONS[currentUser.role] || [];
+      for (const p of customPermissions) {
+        if (!actorPerms.includes(p)) {
+          return res.status(403).json({
+            success: false,
+            error: `Delegation violation: You cannot grant permission "${p}" because you do not possess this permission yourself.`,
+          });
+        }
+      }
+    }
+
+    // Apply to in-memory entity
+    (match.entity as any).permissions = customPermissions;
+    (match.entity as any).deniedPermissions = deniedPermissions;
+
+    if (match.type === 'ADMIN') {
+      persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+    } else if (match.type === 'STAFF') {
+      persistentStorage.saveStaffToDisk(staff);
+    }
+
+    const entityUsername = (match.entity as any).username;
+
+    // Persist to MongoDB UserModel if connected
+    if (mongoService.isConnected()) {
+      try {
+        const queryOr: any[] = [{ id }, { id: match.entity.id }];
+        if (entityUsername) queryOr.push({ username: entityUsername });
+        await UserModel.updateOne(
+          { $or: queryOr },
+          { $set: { permissions: customPermissions, deniedPermissions } }
+        );
+      } catch (err: any) {
+        console.warn('[RBAC] Error updating permissions in MongoDB:', err?.message);
+      }
+    }
+
+    // Invalidate user sessions immediately
+    revokeUserSessions(id);
+    if (entityUsername) revokeUserSessions(entityUsername);
+
+    logAudit(
+      currentUser.name,
+      currentUser.role,
+      'USER_PERMISSIONS_UPDATED',
+      'User',
+      id,
+      `Updated permissions for ${match.entity.name || id}: ${customPermissions.length} custom granted, ${deniedPermissions.length} revoked`
+    );
+
+    const updatedUser = buildSafeUser(match);
+    res.json({ success: true, user: updatedUser });
+  });
+
   // Unified Users Directory (useful for user account administration)
-  app.get('/api/users', (req: Request, res: Response) => {
+  app.get('/api/users', requirePermission('users.view'), (req: Request, res: Response) => {
     const allUsers: Array<{
       id: string;
       name: string;
@@ -5569,9 +6011,16 @@ async function startServer() {
       role: UserRole;
       status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
       type: string;
+      permissions: string[];
     }> = [];
 
     adminAccounts.forEach((a) => {
+      const effPerms = getEffectivePermissions(
+        a.role,
+        (a as any).permissions || [],
+        (a as any).deniedPermissions || [],
+        customizedRolePermissions as any
+      );
       allUsers.push({
         id: a.id,
         name: a.name,
@@ -5581,26 +6030,35 @@ async function startServer() {
         role: a.role,
         status: a.status || 'ACTIVE',
         type: 'ADMIN',
+        permissions: effPerms,
       });
     });
 
     staff.forEach((s) => {
+      const staffRole = (s.systemRole || s.role || 'TEACHER') as UserRole;
+      const effPerms = getEffectivePermissions(
+        staffRole,
+        (s as any).permissions || [],
+        (s as any).deniedPermissions || [],
+        customizedRolePermissions as any
+      );
       allUsers.push({
         id: s.id,
         name: s.name,
         username: s.employeeId,
         email: s.email,
         phone: s.phone,
-        role: (s.systemRole || s.role || 'TEACHER') as UserRole,
+        role: staffRole,
         status: s.loginEnabled !== false && (s.status === 'ACTIVE' || (s.status as any) === 'Active') ? 'ACTIVE' : 'INACTIVE',
         type: 'STAFF',
+        permissions: effPerms,
       });
     });
 
     res.json({ success: true, users: allUsers });
   });
 
-  app.get('/api/users/:id', (req: Request, res: Response) => {
+  app.get('/api/users/:id', requirePermission('users.view'), (req: Request, res: Response) => {
     const { id } = req.params;
     const match = findAuthEntityById(id);
     if (!match) {
@@ -5610,15 +6068,29 @@ async function startServer() {
     res.json({ success: true, user: safeUser });
   });
 
-  app.put(['/api/users/:id/status', '/api/users/:id'], (req: Request, res: Response) => {
+  app.put(['/api/users/:id/status', '/api/users/:id'], requirePermission('users.manage'), (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
     const { id } = req.params;
     const { status } = req.body;
+
     const target = adminAccounts.find((a) => a.id === id || a.username.toLowerCase() === id.toLowerCase());
     if (target) {
+      // Super admin deactivation check
+      if (target.role === 'SUPER_ADMIN' && status && status !== 'ACTIVE') {
+        const activeSuperAdmins = adminAccounts.filter((a) => a.role === 'SUPER_ADMIN' && a.status === 'ACTIVE');
+        if (activeSuperAdmins.length <= 1) {
+          return res.status(403).json({
+            success: false,
+            error: 'Protection violation: Cannot deactivate the last active Super Administrator.',
+          });
+        }
+      }
       if (status) target.status = status;
       persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+      logAudit(currentUser.name, currentUser.role, 'USER_STATUS_CHANGED', 'AdminAccount', target.id, `Status set to ${status}`);
       return res.json({ success: true, user: target });
     }
+
     const targetStaff = staff.find((s) => s.id === id || s.employeeId?.toLowerCase() === id.toLowerCase());
     if (targetStaff) {
       if (status) {
@@ -5627,19 +6099,35 @@ async function startServer() {
         targetStaff.loginEnabled = status === 'ACTIVE';
       }
       persistentStorage.saveStaffToDisk(staff);
+      logAudit(currentUser.name, currentUser.role, 'USER_STATUS_CHANGED', 'Staff', targetStaff.id, `Status set to ${status}`);
       return res.json({ success: true, user: targetStaff });
     }
+
     const targetStudent = students.find((s) => s.id === id || s.admissionNumber === id);
     if (targetStudent) {
       if (status) targetStudent.accountStatus = status;
       persistentStorage.saveStudentsToDisk(students);
+      logAudit(currentUser.name, currentUser.role, 'USER_STATUS_CHANGED', 'Student', targetStudent.id, `Status set to ${status}`);
       return res.json({ success: true, user: targetStudent });
     }
     res.status(404).json({ success: false, error: 'User not found' });
   });
 
-  app.delete('/api/users/:id', (req: Request, res: Response) => {
+  app.delete('/api/users/:id', requirePermission('users.manage'), (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
     const { id } = req.params;
+
+    const targetAdmin = adminAccounts.find((a) => a.id === id || a.username.toLowerCase() === id.toLowerCase());
+    if (targetAdmin && targetAdmin.role === 'SUPER_ADMIN') {
+      const activeSuperAdmins = adminAccounts.filter((a) => a.role === 'SUPER_ADMIN' && a.status === 'ACTIVE');
+      if (activeSuperAdmins.length <= 1) {
+        return res.status(403).json({
+          success: false,
+          error: 'Protection violation: Cannot delete the last active Super Administrator.',
+        });
+      }
+    }
+
     const adminIdx = adminAccounts.findIndex((a) => a.id === id || a.username.toLowerCase() === id.toLowerCase());
     if (adminIdx !== -1) {
       if (adminAccounts[adminIdx].username === 'admin') {
@@ -5647,8 +6135,18 @@ async function startServer() {
       }
       const [deleted] = adminAccounts.splice(adminIdx, 1);
       persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+      logAudit(currentUser.name, currentUser.role, 'USER_DELETED', 'AdminAccount', id, `Deleted administrator ${deleted.username}`);
       return res.json({ success: true, message: 'Admin deleted', user: deleted });
     }
+
+    const staffIdx = staff.findIndex((s) => s.id === id || s.employeeId?.toLowerCase() === id.toLowerCase());
+    if (staffIdx !== -1) {
+      const [deleted] = staff.splice(staffIdx, 1);
+      persistentStorage.saveStaffToDisk(staff);
+      logAudit(currentUser.name, currentUser.role, 'USER_DELETED', 'Staff', id, `Deleted staff account ${deleted.name} (${deleted.employeeId})`);
+      return res.json({ success: true, message: 'Staff deleted', user: deleted });
+    }
+
     res.json({ success: true, message: 'User processed' });
   });
 
@@ -5996,8 +6494,8 @@ async function startServer() {
     res.json(schoolSettings);
   };
 
-  app.put(['/api/settings', '/api/school-settings'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
-  app.patch(['/api/settings', '/api/school-settings'], requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL']), handleUpdateSettings);
+  app.put(['/api/settings', '/api/school-settings'], requirePermission('settings.manage'), handleUpdateSettings);
+  app.patch(['/api/settings', '/api/school-settings'], requirePermission('settings.manage'), handleUpdateSettings);
 
   app.get(['/api/settings/exam-types', '/api/exam-types'], (req: Request, res: Response) => {
     res.json({ success: true, customExamTypes: schoolSettings.customExamTypes || [] });
@@ -10779,8 +11277,8 @@ async function startServer() {
     res.json({ success: true, message: `Holiday ${holiday.name} deleted successfully.` });
   });
 
-  // Staff Payroll Management
-  app.get('/api/staff-payroll', (req: Request, res: Response) => {
+  // Staff Payroll Management (Confidential - Requires explicit payroll permissions)
+  app.get('/api/staff-payroll', requirePermission('payroll.view'), (req: Request, res: Response) => {
     const { staffId, month, year } = req.query;
     let result = [...staffPayroll];
     if (staffId) result = result.filter((p) => p.staffId === staffId);
@@ -10789,7 +11287,7 @@ async function startServer() {
     res.json(result);
   });
 
-  app.post('/api/staff-payroll', (req: Request, res: Response) => {
+  app.post('/api/staff-payroll', requirePermission('payroll.manage'), (req: Request, res: Response) => {
     const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
     const payData = req.body;
     if (!payData.staffId || !payData.month) {
@@ -12314,7 +12812,7 @@ async function startServer() {
   const inFlightFeePayments = new Map<string, Promise<any>>();
 
   // Collect Payment towards a Fee Ledger Bill (Atomic & Idempotent)
-  app.post('/api/fee-ledgers/:id/collect', async (req: Request, res: Response) => {
+  app.post('/api/fee-ledgers/:id/collect', requirePermission('fees.collect'), async (req: Request, res: Response) => {
     const { session } = getAuthContext(req);
     if (session?.role === 'PARENT' || session?.role === 'STUDENT') {
       return res.status(403).json({ error: 'Forbidden: Parents and students cannot record fee collections directly.' });
@@ -12531,8 +13029,116 @@ async function startServer() {
     }
   });
 
+  // Process Fee Refund (Requires fees.refund - Sensitive action with immutable audit log)
+  app.post('/api/fee-ledgers/:id/refund', requirePermission('fees.refund'), async (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const { id } = req.params;
+    const { refundAmount, reason } = req.body;
+
+    const ledger = feeLedgers.find((l) => l.id === id || l.invoiceNumber === id);
+    if (!ledger) {
+      return res.status(404).json({ success: false, error: 'Fee ledger bill not found' });
+    }
+
+    const amt = Number(refundAmount);
+    if (isNaN(amt) || amt <= 0) {
+      return res.status(400).json({ success: false, error: 'A valid positive refundAmount is required' });
+    }
+
+    const currentPaid = Number(ledger.paidAmount) || 0;
+    if (amt > currentPaid) {
+      return res.status(400).json({
+        success: false,
+        error: `Refund amount (₹${amt}) cannot exceed total recorded paid amount (₹${currentPaid})`,
+      });
+    }
+
+    const beforePaid = currentPaid;
+    const beforePending = Number(ledger.pendingAmount) || 0;
+
+    ledger.paidAmount = beforePaid - amt;
+    ledger.pendingAmount = beforePending + amt;
+    ledger.status = ledger.pendingAmount <= 0 ? 'PAID' : (ledger.paidAmount > 0 ? 'PARTIAL' : 'PENDING');
+    ledger.remarks = `${ledger.remarks || ''} | Refunded ₹${amt} on ${new Date().toISOString().substring(0, 10)}: ${reason || 'Administrative refund'}`;
+    ledger.updatedAt = new Date().toISOString();
+
+    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+    if (mongoService.isConnected()) {
+      await mongoService.updateFeeLedger(ledger.id, ledger).catch(() => {});
+    }
+
+    logAudit(
+      currentUser.name,
+      currentUser.role,
+      'FEE_REFUND_PROCESSED',
+      'FeeLedger',
+      ledger.id,
+      `Refunded ₹${amt} for student ${ledger.studentName} (${ledger.invoiceNumber || ledger.feeMonth}). Paid before: ₹${beforePaid}, After: ₹${ledger.paidAmount}. Reason: ${reason || 'Administrative refund'}`
+    );
+
+    broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', ledger, {
+      studentId: ledger.studentId,
+      description: `Processed fee refund of ₹${amt} for ${ledger.studentName}`,
+    });
+
+    res.json({ success: true, message: `Refund of ₹${amt} processed successfully`, ledger });
+  });
+
+  // Grant Fee Waiver / Concession (Requires fees.waive - Sensitive action with immutable audit log)
+  app.post('/api/fee-ledgers/:id/waive', requirePermission('fees.waive'), async (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const { id } = req.params;
+    const { waiverAmount, reason } = req.body;
+
+    const ledger = feeLedgers.find((l) => l.id === id || l.invoiceNumber === id);
+    if (!ledger) {
+      return res.status(404).json({ success: false, error: 'Fee ledger bill not found' });
+    }
+
+    const amt = Number(waiverAmount);
+    if (isNaN(amt) || amt <= 0) {
+      return res.status(400).json({ success: false, error: 'A valid positive waiverAmount is required' });
+    }
+
+    const currentPending = Number(ledger.pendingAmount) || 0;
+    if (amt > currentPending) {
+      return res.status(400).json({
+        success: false,
+        error: `Waiver amount (₹${amt}) cannot exceed remaining balance (₹${currentPending})`,
+      });
+    }
+
+    const beforePending = currentPending;
+    ledger.discount = (Number(ledger.discount) || 0) + amt;
+    ledger.pendingAmount = Math.max(0, beforePending - amt);
+    ledger.status = ledger.pendingAmount <= 0 ? 'PAID' : ((Number(ledger.paidAmount) || 0) > 0 ? 'PARTIAL' : 'PENDING');
+    ledger.remarks = `${ledger.remarks || ''} | Fee waiver of ₹${amt} applied: ${reason || 'Authorized concession'}`;
+    ledger.updatedAt = new Date().toISOString();
+
+    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+    if (mongoService.isConnected()) {
+      await mongoService.updateFeeLedger(ledger.id, ledger).catch(() => {});
+    }
+
+    logAudit(
+      currentUser.name,
+      currentUser.role,
+      'FEE_WAIVER_GRANTED',
+      'FeeLedger',
+      ledger.id,
+      `Granted waiver of ₹${amt} for student ${ledger.studentName}. Remaining balance before: ₹${beforePending}, After: ₹${ledger.pendingAmount}. Reason: ${reason || 'Authorized concession'}`
+    );
+
+    broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', ledger, {
+      studentId: ledger.studentId,
+      description: `Granted fee waiver of ₹${amt} for ${ledger.studentName}`,
+    });
+
+    res.json({ success: true, message: `Fee waiver of ₹${amt} granted successfully`, ledger });
+  });
+
   // Add New Custom Bill / Invoice for a Student (Exam, Uniform, Books, ID Card, etc.)
-  app.post('/api/fee-ledgers/bill', (req: Request, res: Response) => {
+  app.post('/api/fee-ledgers/bill', requirePermission('fees.structure.manage'), (req: Request, res: Response) => {
     const { session } = getAuthContext(req);
     if (session?.role === 'PARENT' || session?.role === 'STUDENT') {
       return res.status(403).json({ error: 'Forbidden: Parents and students cannot create fee bills.' });
@@ -16823,7 +17429,7 @@ async function startServer() {
   });
 
   // Audit Logs (Server-side pagination, immutable historical ledger, role-based security)
-  app.get('/api/audit-logs', async (req: Request, res: Response) => {
+  app.get('/api/audit-logs', requirePermission('audit_logs.view'), async (req: Request, res: Response) => {
     try {
       const { session } = getAuthContext(req);
       if (session && ['STUDENT', 'PARENT'].includes(session.role)) {
@@ -18352,6 +18958,7 @@ async function startServer() {
 
   const server = httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`[School ERP Server] Online at http://0.0.0.0:${PORT}`);
+    loadRolePermissionsFromDb().catch(() => {});
   });
 
   server.on('error', (err: any) => {

@@ -15,6 +15,8 @@ export interface UserDoc extends Document {
   fatherName?: string;
   fatherOrMotherName?: string;
   role: UserRole;
+  permissions?: string[];
+  deniedPermissions?: string[];
   passwordHash: string;
   employeeId?: string;
   studentId?: string;
@@ -106,6 +108,8 @@ const UserSchema = new Schema(
       ],
       index: true,
     },
+    permissions: [{ type: String }],
+    deniedPermissions: [{ type: String }],
     passwordHash: { type: String, required: true },
     employeeId: { type: String, index: true },
     studentId: { type: String, index: true },

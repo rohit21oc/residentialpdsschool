@@ -24,6 +24,7 @@ import { FileUploadComponent } from '../common/FileUploadComponent';
 import { fileUploadService, UploadResult } from '../../services/fileUploadService';
 import { BackendStatusModal } from '../common/BackendStatusModal';
 import { getBackendBaseUrl } from '../../services/apiConfig';
+import { navigate } from '../../services/routerService';
 
 interface SettingsViewProps {
   settings: SchoolSettings;
@@ -235,6 +236,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/permissions')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold shadow-2xs transition-colors"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
+            <span>User Roles & Permissions (RBAC)</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowBackendModal(true)}

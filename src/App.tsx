@@ -38,6 +38,7 @@ import {
 } from './services/routerService';
 import { SchoolSettings, User } from './types';
 import { applySchoolFavicon } from './utils/favicon';
+import { UserRolePermissionsView } from './components/views/UserRolePermissionsView';
 
 const VALID_MODULES = new Set([
   'dashboard',
@@ -57,6 +58,8 @@ const VALID_MODULES = new Set([
   'audit-logs',
   'public-website-management',
   'settings',
+  'permissions',
+  'rbac',
   'api-docs',
   'profile',
   'admission',
@@ -450,6 +453,10 @@ export default function App() {
                 settings={settings}
                 onUpdateSettings={handleUpdateSettings}
               />
+            )}
+
+            {(activeModule === 'permissions' || activeModule === 'rbac') && (
+              <UserRolePermissionsView currentUser={effectiveUser} />
             )}
 
             {activeModule === 'api-docs' && <ApiDocsView />}

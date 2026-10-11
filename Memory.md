@@ -51,6 +51,16 @@
 ### 3. Completed Features (Production Operational)
 
 * ✅ **Unified Multi-Role Authentication:** Login via Username, Email, Phone, Employee ID, or Student Admission Number. Password hashing with bcrypt (10 rounds). 15-minute brute-force lockout after 5 failed attempts.
+* ✅ **Complete Role-Based Access Control (RBAC) Architecture:**
+  - 12 authoritative roles: `SUPER_ADMIN` (rank 100), `SCHOOL_ADMIN` (90), `PRINCIPAL` (80), `VICE_PRINCIPAL` (75), `ACADEMIC_COORDINATOR` (70), `ACCOUNTANT` (60), `HR_STAFF` (50), `HOSTEL_WARDEN` (40), `TRANSPORT_MANAGER` (40), `TEACHER` (30), `STUDENT` (10), `PARENT` (10).
+  - 52 granular permission keys across 15 operational modules (`students.*`, `attendance.*`, `exams.*`, `results.*`, `fees.*`, `staff.*`, `hr.*`, `payroll.*`, `academics.*`, `timetable.*`, `hostel.*`, `transport.*`, `communication.*`, `documents.*`, `reports.*`, `website.*`, `users.*`, `roles.*`, `permissions.*`, `settings.*`, `audit_logs.*`).
+  - Central permission registry (`src/utils/rbac.ts`) with positive overrides (`customPermissions`), negative overrides (`deniedPermissions`), and `getEffectivePermissions()`.
+  - Backend enforcement middleware (`requirePermission`, `requireRole`, `requireDataScope`) protecting all API routes with HTTP 403 Forbidden on unauthorized access.
+  - Privilege escalation defense: actors cannot assign roles of equal or higher rank, cannot self-modify roles or permissions, and cannot grant permissions they do not personally hold.
+  - Row-level data scoping: Teachers scoped to assigned classes and subjects; Students restricted strictly to own records; Parents scoped to verified linked children with seamless sibling switching.
+  - Administrative UI (`src/components/views/UserRolePermissionsView.tsx`): User account directory with search/filters, visual role hierarchy badges, role assignment modal, and comprehensive permission matrix with grant/deny overrides and default comparisons.
+  - Audit logging: All role modifications, permission updates, and unauthorized access attempts are immutably logged with actor details, timestamps, and target entities.
+  - Verification test suite: `scripts/verify-rbac-complete-suite.ts` (35/35 checks passing) and `scripts/test-all-10-roles.ts` (40/40 checks passing).
 * ✅ **Password Recovery via Gmail SMTP:** Request reset link on `/login?forgot=true`, receive email via port 587 STARTTLS, redeem token on `/reset-password?token=...`, update password securely.
 * ✅ **Parent Multi-Student Switcher:** One-click switching between siblings without session re-authentication.
 * ✅ **Student Admission Wizard:** Multi-step intake form with validation, sequential admission number generation, photo upload, and instant parent credential creation.
