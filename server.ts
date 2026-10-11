@@ -11762,11 +11762,198 @@ async function startServer() {
     return { newlyGenerated, updatedLateFees };
   }
 
-  // Initialize Automated Monthly Fee Generation Engine on startup
+  // Authoritative Audit & Reconcile Engine for Fee Invoices & Institutional Billing Invariants
+  function auditAndReconcileFeeLedgers(asOfDateInput?: Date | string): {
+    removedCount: number;
+    correctedCount: number;
+    addedAdmissionCount: number;
+    totalAudited: number;
+  } {
+    const asOfDate = asOfDateInput
+      ? asOfDateInput instanceof Date
+        ? asOfDateInput
+        : new Date(asOfDateInput)
+      : new Date();
+    const asOfDateStr = asOfDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+    let removedCount = 0;
+    let correctedCount = 0;
+    let addedAdmissionCount = 0;
+
+    // 1. Audit invalid monthly invoices:
+    // Core Rule: Monthly fee billing begins strictly from the student's actual Enrollment Date.
+    // No monthly fee is charged for any period before enrollment.
+    // Monthly fees for a student's enrollment month are not billed as a full monthly charge;
+    // the first monthly installment becomes due in the subsequent month (e.g. Enrolled 11 Sep 2026 -> first monthly installment due 10 Oct 2026).
+    // Any monthly invoice for a month on or before the student's enrollment month is invalid.
+    // If unpaid (paidAmount === 0), safely remove it without deleting valid payment history.
+    // If partially or fully paid, retain it to keep payment history intact.
+    const validLedgers: FeeLedgerEntry[] = [];
+    const seenStudentMonth = new Set<string>();
+
+    for (const ledger of feeLedgers) {
+      const student = students.find((s) => s.id === ledger.studentId);
+      const isAdmissionBill =
+        ledger.feeType?.toLowerCase().includes('admission') ||
+        ledger.feeMonth?.toLowerCase().includes('admission') ||
+        ledger.invoiceNumber?.startsWith('INV-ADM-');
+
+      if (!isAdmissionBill && isMonthlyInvoiceServer(ledger)) {
+        if (student) {
+          const studentEnrollment =
+            student.feeStartDate || student.enrollmentDate || student.admissionDate || '2026-04-01';
+          const enrollComp = parseDateComponentsServer(studentEnrollment);
+          const ledgerYM =
+            parseYearMonthServer(ledger.feeMonth) ||
+            parseYearMonthServer(ledger.monthYear) ||
+            parseYearMonthServer(ledger.billingPeriod) ||
+            parseYearMonthServer(ledger.feeType);
+
+          if (enrollComp && ledgerYM) {
+            // Check if this month is on or before enrollment month:
+            if (ledgerYM.year * 12 + ledgerYM.month <= enrollComp.year * 12 + enrollComp.month) {
+              const paid = Number(ledger.paidAmount || 0);
+              if (paid <= 0) {
+                // Invalid monthly bill on or before enrollment month with 0 payments: safely remove!
+                removedCount++;
+                continue;
+              }
+            }
+          }
+        }
+
+        // Deduplicate duplicate monthly invoices for same student and same month
+        const key = `${ledger.studentId}_${ledger.feeMonth || ledger.monthYear || ledger.billingPeriod}`;
+        if (seenStudentMonth.has(key)) {
+          const paid = Number(ledger.paidAmount || 0);
+          if (paid <= 0) {
+            // Duplicate unpaid monthly invoice: safely remove
+            removedCount++;
+            continue;
+          }
+        }
+        seenStudentMonth.add(key);
+      }
+
+      validLedgers.push(ledger);
+    }
+
+    // 2. Ensure every active student with configured one-time admission dues has their official admission invoice
+    for (const student of students.filter((s) => s.status === 'ACTIVE')) {
+      const oneTimeTotal = Number(student.feeProfile?.totalOneTimeFee ?? 0);
+      if (oneTimeTotal > 0) {
+        const admissionInvoiceNumber = `INV-ADM-${student.admissionNumber}`;
+        const hasAdmissionInvoice = validLedgers.some(
+          (l) =>
+            l.studentId === student.id &&
+            (l.invoiceNumber === admissionInvoiceNumber ||
+              l.feeType?.toLowerCase().includes('admission') ||
+              l.feeMonth?.toLowerCase().includes('admission'))
+        );
+
+        if (!hasAdmissionInvoice) {
+          const breakdownItems: { head: string; amount: number; isOneTime?: boolean }[] = [];
+          if (student.feeProfile?.feeHeads && Array.isArray(student.feeProfile.feeHeads)) {
+            const oneTimeHeads = student.feeProfile.feeHeads.filter(
+              (h) => h.selected && Number(h.amount) > 0 && (h.category === 'ONE_TIME' || h.frequency === 'One Time')
+            );
+            for (const h of oneTimeHeads) {
+              breakdownItems.push({
+                head: h.head,
+                amount: Number(h.amount) || 0,
+                isOneTime: true,
+              });
+            }
+          }
+
+          const targetSession = student.academicSession || schoolSettings.currentAcademicSession || '2026-2027';
+          const admTotal = breakdownItems.reduce((acc, h) => acc + h.amount, 0) || oneTimeTotal;
+
+          const admissionLedger: FeeLedgerEntry = {
+            id: `fl-adm-${student.id}-${Date.now()}`,
+            invoiceNumber: admissionInvoiceNumber,
+            studentId: student.id,
+            admissionNumber: student.admissionNumber || '',
+            studentName: student.name,
+            className: student.className,
+            section: student.section,
+            academicSession: targetSession,
+            feeMonth: `Admission ${targetSession.split('-')[0] || '2026'}`,
+            monthYear: `Admission ${targetSession.split('-')[0] || '2026'}`,
+            billingPeriod: `Admission ${targetSession.split('-')[0] || '2026'}`,
+            feeType: 'Admission & One-Time Charges',
+            breakdown: breakdownItems.length > 0 ? breakdownItems : [{ head: 'Admission & One-Time Charges', amount: admTotal, isOneTime: true }],
+            amount: admTotal,
+            discount: 0,
+            fine: 0,
+            total: admTotal,
+            totalAmount: admTotal,
+            paidAmount: 0,
+            pendingAmount: admTotal,
+            status: 'PENDING',
+            dueDate: new Date(Date.now() + 15 * 86400000).toISOString().substring(0, 10),
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          validLedgers.unshift(admissionLedger);
+          addedAdmissionCount++;
+        }
+      }
+    }
+
+    // 3. Reconcile totals, balance, and overdue status on all valid ledgers
+    for (const ledger of validLedgers) {
+      const base = Number(ledger.amount ?? ledger.total ?? 0);
+      const discount = Number(ledger.discount || 0);
+      const fine = Number(ledger.fine || 0);
+      const calculatedTotal = Math.max(0, base - discount + fine);
+      const paid = Number(ledger.paidAmount || 0);
+      const pending = Math.max(0, calculatedTotal - paid);
+
+      if (ledger.total !== calculatedTotal || ledger.pendingAmount !== pending) {
+        ledger.total = calculatedTotal;
+        ledger.totalAmount = calculatedTotal;
+        ledger.pendingAmount = pending;
+        correctedCount++;
+      }
+
+      if (pending <= 0) {
+        if (ledger.status !== 'PAID') {
+          ledger.status = 'PAID';
+          correctedCount++;
+        }
+      } else if (paid > 0) {
+        if (ledger.status !== 'PARTIAL') {
+          ledger.status = 'PARTIAL';
+          correctedCount++;
+        }
+      } else {
+        const isPastDue = ledger.dueDate && ledger.dueDate < asOfDateStr;
+        const expectedStatus = isPastDue ? 'OVERDUE' : 'PENDING';
+        if (ledger.status !== expectedStatus) {
+          ledger.status = expectedStatus;
+          correctedCount++;
+        }
+      }
+    }
+
+    feeLedgers = validLedgers;
+    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+
+    return {
+      removedCount,
+      correctedCount,
+      addedAdmissionCount,
+      totalAudited: feeLedgers.length,
+    };
+  }
+
+  // Initialize Automated Monthly Fee Generation Engine & Audit on startup
   try {
     const initEngineRes = runAutomatedMonthlyFeeGeneration();
+    const auditRes = auditAndReconcileFeeLedgers();
     console.log(
-      `[School ERP Server] Automated Fee Engine: Initialized. Generated ${initEngineRes.newlyGenerated.length} monthly invoices, updated ${initEngineRes.updatedLateFees.length} overdue invoices with ₹50 late fee.`
+      `[School ERP Server] Automated Fee Engine: Initialized. Generated ${initEngineRes.newlyGenerated.length} monthly invoices, updated ${initEngineRes.updatedLateFees.length} overdue invoices with ₹50 late fee. Audit: removed ${auditRes.removedCount} invalid invoices, added ${auditRes.addedAdmissionCount} admission invoices, corrected ${auditRes.correctedCount}.`
     );
   } catch (engineErr) {
     console.error('[School ERP Server] Automated Fee Engine startup warning:', engineErr);
@@ -11776,6 +11963,7 @@ async function startServer() {
   setInterval(() => {
     try {
       runAutomatedMonthlyFeeGeneration();
+      auditAndReconcileFeeLedgers();
     } catch (e) {
       console.error('[School ERP Server] Periodic Automated Fee Engine error:', e);
     }
@@ -11783,9 +11971,10 @@ async function startServer() {
 
   // --- Fee Ledgers (Dynamic Student Bills & History) ---
   app.get('/api/fee-ledgers', (req: Request, res: Response) => {
-    // Run automated monthly fee & late fee generation engine first to guarantee up-to-date ledgers
+    // Run automated monthly fee & late fee generation engine and audit first to guarantee up-to-date ledgers
     try {
       runAutomatedMonthlyFeeGeneration();
+      auditAndReconcileFeeLedgers();
     } catch (err) {
       console.error('[FeeLedger] Engine error:', err);
     }
@@ -11972,6 +12161,31 @@ async function startServer() {
       updatedLateFeesCount: result.updatedLateFees.length,
       newlyGenerated: result.newlyGenerated,
       updatedLateFees: result.updatedLateFees,
+    });
+  });
+
+  // Authoritative Audit & Reconcile Fee Ledgers Endpoint
+  app.post('/api/fee-ledgers/audit-reconcile', async (req: Request, res: Response) => {
+    const { asOfDate, reload } = req.body || {};
+    if (reload) {
+      try {
+        students = await persistentStorage.loadStudents();
+        feeLedgers = await persistentStorage.loadFeeLedgers();
+      } catch (e) {
+        console.error('[FeeAudit] Reload error:', e);
+      }
+    }
+    const engineRes = runAutomatedMonthlyFeeGeneration(asOfDate);
+    const auditRes = auditAndReconcileFeeLedgers(asOfDate);
+    res.json({
+      success: true,
+      asOfDate: asOfDate || new Date().toISOString().substring(0, 10),
+      audit: auditRes,
+      engine: {
+        generatedCount: engineRes.newlyGenerated.length,
+        updatedLateFeesCount: engineRes.updatedLateFees.length,
+      },
+      totalActiveLedgers: feeLedgers.length,
     });
   });
 

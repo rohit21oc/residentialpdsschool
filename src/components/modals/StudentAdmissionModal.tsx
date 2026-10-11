@@ -300,30 +300,79 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
 
   // Student Photo Upload State & Handlers
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const [photoPreview, setPhotoPreview] = useState<string>(() => formData.photo ? fileUploadService.getFileUrl(formData.photo) : '');
+  const [photoPreviewError, setPhotoPreviewError] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoProgress, setPhotoProgress] = useState(0);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [isPhotoDragOver, setIsPhotoDragOver] = useState(false);
 
+  // Clean up blob URL on unmount to prevent leaks
+  useEffect(() => {
+    return () => {
+      if (photoPreview && photoPreview.startsWith('blob:')) {
+        URL.revokeObjectURL(photoPreview);
+      }
+    };
+  }, [photoPreview]);
+
   const handlePhotoFile = async (file: File) => {
     setPhotoError(null);
+    setPhotoPreviewError(false);
 
-    // Fast client-side validation
-    const validation = fileUploadService.validateFile(file, 'students/photos');
-    if (!validation.valid) {
-      setPhotoError(validation.error || 'Please select a valid image file (PNG, JPG, or WEBP).');
+    if (!file) return;
+
+    // 1. Strict Format Validation (PNG, JPG, JPEG, WEBP)
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg', 'image/pjpeg', 'image/x-png'];
+    const isMimeValid = allowedMimes.includes(file.type.toLowerCase()) || file.type.startsWith('image/');
+    const isExtValid = !!file.name.match(/\.(jpe?g|png|webp)$/i);
+
+    if (!isMimeValid && !isExtValid) {
+      setPhotoError('Unsupported format. Please select a valid PNG, JPG, or WEBP photo.');
+      if (photoInputRef.current) photoInputRef.current.value = '';
       return;
     }
 
-    // Immediate local visual preview
-    const localPreview = URL.createObjectURL(file);
-    setFormData((prev) => ({
-      ...prev,
-      photo: localPreview,
-    }));
+    // 2. Strict File Size Validation (Max 10 MB)
+    if (file.size > 10 * 1024 * 1024) {
+      setPhotoError('Photo file size exceeds the 10 MB limit. Please select a smaller photo.');
+      if (photoInputRef.current) photoInputRef.current.value = '';
+      return;
+    }
 
+    // 3. Immediate Visual Preview before network upload
+    try {
+      const localPreviewUrl = URL.createObjectURL(file);
+      setPhotoPreview(localPreviewUrl);
+      setFormData((prev) => ({
+        ...prev,
+        photo: localPreviewUrl,
+      }));
+    } catch (createErr) {
+      console.warn('URL.createObjectURL failed, relying on FileReader:', createErr);
+    }
+
+    // Also read as Data URL for ultra-resilient base64 storage and mobile compatibility
+    try {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const dataUrl = e.target?.result as string;
+        if (dataUrl) {
+          setPhotoPreview(dataUrl);
+          setFormData((prev) => ({
+            ...prev,
+            photo: prev.photoFileKey ? prev.photo : dataUrl,
+          }));
+        }
+      };
+      reader.readAsDataURL(file);
+    } catch (readErr) {
+      console.warn('FileReader preview error:', readErr);
+    }
+
+    // 4. Background Stream Upload to Cloudflare R2 / Server Gateway
     setPhotoUploading(true);
-    setPhotoProgress(20);
+    setPhotoProgress(15);
 
     try {
       const result = await fileUploadService.uploadDirectToR2({
@@ -342,24 +391,8 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
       setPhotoProgress(100);
       setPhotoUploading(false);
     } catch (err: any) {
-      console.warn('Direct upload notice, falling back to base64 preservation:', err);
-      // Fallback: convert to base64 data URL so student photo is retained reliably
-      try {
-        const reader = new FileReader();
-        reader.onload = (re) => {
-          const dataUrl = re.target?.result as string;
-          if (dataUrl) {
-            setFormData((prev) => ({
-              ...prev,
-              photo: dataUrl,
-              photoFileKey: `photo-${Date.now()}`,
-            }));
-          }
-        };
-        reader.readAsDataURL(file);
-      } catch (readErr) {
-        setPhotoError('Unable to process photo file. Please try another PNG or JPG.');
-      }
+      console.warn('[StudentAdmissionModal] Direct upload notice, preserving visual preview & local data:', err);
+      // Even if remote upload encountered a transient issue, keep base64 preview so photo is preserved
       setPhotoUploading(false);
     }
   };
@@ -369,6 +402,11 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
     if (formData.photoFileKey && !formData.photoFileKey.startsWith('photo-')) {
       fileUploadService.deleteFile(formData.photoFileKey).catch(console.warn);
     }
+    if (photoPreview && photoPreview.startsWith('blob:')) {
+      URL.revokeObjectURL(photoPreview);
+    }
+    setPhotoPreview('');
+    setPhotoPreviewError(false);
     setFormData((prev) => ({
       ...prev,
       photo: '',
@@ -1006,23 +1044,52 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                             handlePhotoFile(e.dataTransfer.files[0]);
                           }
                         }}
-                        className={`w-36 h-44 rounded-xl border-2 border-dashed transition-all cursor-pointer overflow-hidden flex flex-col items-center justify-center relative group shadow-xs select-none ${
+                        className={`w-36 h-44 sm:w-40 sm:h-48 rounded-xl border-2 border-dashed transition-all cursor-pointer overflow-hidden flex flex-col items-center justify-center relative group shadow-xs select-none touch-manipulation ${
                           isPhotoDragOver
                             ? 'border-blue-600 bg-blue-50 scale-102 ring-4 ring-blue-100'
-                            : formData.photo
-                            ? 'border-emerald-400 bg-slate-900'
+                            : (photoPreview || formData.photo) && !photoPreviewError
+                            ? 'border-emerald-500 bg-slate-900 ring-2 ring-emerald-100'
                             : 'border-slate-300 hover:border-blue-500 bg-slate-50 hover:bg-blue-50/40'
                         }`}
                         title="Click to select PNG or JPG photo"
                       >
-                        {formData.photo ? (
+                        {(photoPreview || formData.photo) && !photoPreviewError ? (
                           <>
                             <img
-                              src={fileUploadService.getFileUrl(formData.photo)}
+                              src={photoPreview || fileUploadService.getFileUrl(formData.photo)}
                               alt="Student Preview"
                               className="w-full h-full object-cover"
                               referrerPolicy="no-referrer"
+                              onError={() => {
+                                console.warn('[StudentPhoto] Error rendering photo preview');
+                                if (photoPreview && (formData.photo && photoPreview !== formData.photo)) {
+                                  // Fallback to local preview if remote URL failed
+                                  setFormData((prev) => ({ ...prev, photo: photoPreview }));
+                                } else {
+                                  setPhotoPreviewError(true);
+                                }
+                              }}
                             />
+
+                            {/* Seamless Bottom Upload Progress Overlay (does not obscure the photo!) */}
+                            {photoUploading && (
+                              <div className="absolute inset-x-0 bottom-0 bg-slate-950/85 backdrop-blur-xs px-2.5 py-1.5 text-white flex flex-col items-center">
+                                <div className="flex items-center justify-between w-full text-[10px] text-white font-semibold mb-1">
+                                  <span className="flex items-center gap-1.5">
+                                    <Loader2 className="w-3 h-3 animate-spin text-blue-400" />
+                                    <span>Syncing R2 Storage</span>
+                                  </span>
+                                  <span className="font-mono text-blue-200">{photoProgress}%</span>
+                                </div>
+                                <div className="w-full h-1 bg-slate-700 rounded-full overflow-hidden">
+                                  <div
+                                    className="h-full bg-blue-500 rounded-full transition-all duration-150"
+                                    style={{ width: `${photoProgress}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )}
+
                             {/* Hover overlay for changing */}
                             {!photoUploading && (
                               <div className="absolute inset-0 bg-slate-950/65 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center text-white transition-opacity gap-1.5 p-2 text-center">
@@ -1032,6 +1099,12 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                               </div>
                             )}
                           </>
+                        ) : photoPreviewError ? (
+                          <div className="text-center p-3 text-red-500 flex flex-col items-center justify-center">
+                            <AlertCircle className="w-8 h-8 text-red-400 mb-1" />
+                            <span className="text-xs font-bold text-red-700">Preview Error</span>
+                            <span className="text-[10px] text-slate-500 mt-0.5">Click to choose another photo</span>
+                          </div>
                         ) : (
                           <div className="text-center p-3 text-slate-400 group-hover:text-blue-600 transition-colors">
                             <div className="w-11 h-11 rounded-full bg-blue-50 group-hover:bg-blue-100 text-blue-600 flex items-center justify-center mx-auto mb-2 transition-transform group-hover:scale-110">
@@ -1041,26 +1114,11 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                               Upload Photo
                             </span>
                             <span className="text-[10px] text-slate-500 block mt-0.5 font-medium">
-                              PNG / JPG
+                              PNG / JPG / WEBP
                             </span>
                             <span className="inline-block mt-2 px-2 py-0.5 rounded-full text-[9px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
                               Click to Select
                             </span>
-                          </div>
-                        )}
-
-                        {/* Uploading Spinner / Progress Overlay */}
-                        {photoUploading && (
-                          <div className="absolute inset-0 bg-slate-900/80 backdrop-blur-xs flex flex-col items-center justify-center p-3 text-white">
-                            <Loader2 className="w-7 h-7 animate-spin text-blue-400 mb-2" />
-                            <span className="text-xs font-bold">Uploading...</span>
-                            <span className="text-[10px] font-mono text-blue-200 mt-0.5">{photoProgress}%</span>
-                            <div className="w-24 h-1.5 bg-slate-700 rounded-full overflow-hidden mt-2">
-                              <div
-                                className="h-full bg-blue-500 rounded-full transition-all duration-150"
-                                style={{ width: `${photoProgress}%` }}
-                              />
-                            </div>
                           </div>
                         )}
                       </div>
@@ -1073,18 +1131,18 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                             id="btn-select-admission-photo"
                             disabled={photoUploading}
                             onClick={() => photoInputRef.current?.click()}
-                            className="px-3 py-1.5 text-xs font-bold rounded-lg bg-blue-600 text-white hover:bg-blue-700 shadow-xs hover:shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                            className="px-3 py-1.5 text-xs font-bold rounded-lg bg-blue-600 text-white hover:bg-blue-700 shadow-xs hover:shadow-md transition-all flex items-center gap-1.5 disabled:opacity-50 cursor-pointer min-h-[34px]"
                           >
                             <Upload className="w-3.5 h-3.5" />
-                            <span>{formData.photo ? 'Change Photo' : 'Select Photo (PNG/JPG)'}</span>
+                            <span>{(photoPreview || formData.photo) ? 'Change Photo' : 'Select Photo (PNG/JPG)'}</span>
                           </button>
 
-                          {formData.photo && !photoUploading && (
+                          {(photoPreview || formData.photo) && !photoUploading && (
                             <button
                               type="button"
                               id="btn-remove-admission-photo"
                               onClick={handleRemovePhoto}
-                              className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 border border-slate-200 hover:border-red-200 transition-colors cursor-pointer"
+                              className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 border border-slate-200 hover:border-red-200 transition-colors cursor-pointer min-h-[34px] min-w-[34px] flex items-center justify-center"
                               title="Remove Photo"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -1092,10 +1150,10 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                           )}
                         </div>
 
-                        {formData.photo && !photoUploading && (
+                        {(photoPreview || formData.photo) && !photoUploading && !photoPreviewError && (
                           <div className="flex items-center gap-1 text-[11px] text-emerald-600 font-semibold">
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Photo Selected</span>
+                            <span>Photo Ready for Submission</span>
                           </div>
                         )}
 
@@ -1105,7 +1163,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                             <button
                               type="button"
                               onClick={() => photoInputRef.current?.click()}
-                              className="text-[10px] font-bold text-red-800 underline hover:text-red-900"
+                              className="text-[10px] font-bold text-red-800 underline hover:text-red-900 cursor-pointer"
                             >
                               Try Again
                             </button>

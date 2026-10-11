@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   ArrowLeft,
   Building2,
@@ -49,7 +49,18 @@ import {
   HelpCircle,
   Compass,
 } from 'lucide-react';
-import { AttachedDocument, CertificateType, Exam, ExamMark, SchoolSettings, Student, StudentStatus, TransportRoute } from '../../types';
+import {
+  AttachedDocument,
+  CertificateType,
+  Exam,
+  ExamMark,
+  FeeLedgerEntry,
+  FeePayment,
+  SchoolSettings,
+  Student,
+  StudentStatus,
+  TransportRoute,
+} from '../../types';
 import { api } from '../../services/api';
 import { calculateGradeFromMarks } from '../../utils/grading';
 import { FileUploadComponent } from '../common/FileUploadComponent';
@@ -59,6 +70,7 @@ import { PrintableAdmissionLetterModal } from '../modals/PrintableAdmissionLette
 import { PrintableAdmitCardModal } from '../modals/PrintableAdmitCardModal';
 import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
+import { useRealtimeListener } from '../../hooks/useRealtime';
 
 interface StudentProfileViewProps {
   student: Student;
@@ -174,7 +186,37 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
   // Associated Data
   const attendanceSummary = api.getStudentAttendanceSummary(student.id);
-  const feePayments = api.getFeePayments(student.id);
+  const [feePaymentsList, setFeePaymentsList] = useState<FeePayment[]>(() => api.getFeePayments(student.id));
+  const [studentLedgers, setStudentLedgers] = useState<FeeLedgerEntry[]>(() => api.getFeeLedgersSync(student.id));
+  const [isLoadingFees, setIsLoadingFees] = useState(false);
+
+  const refreshFees = useCallback(async () => {
+    try {
+      setIsLoadingFees(true);
+      const [ledgers, payments] = await Promise.all([
+        api.getFeeLedgers({ studentId: student.id }),
+        api.fetchFeePayments({ studentId: student.id }),
+      ]);
+      if (Array.isArray(ledgers)) {
+        setStudentLedgers(ledgers);
+      }
+      if (Array.isArray(payments)) {
+        setFeePaymentsList(payments.filter((p) => p.studentId === student.id));
+      }
+    } catch (err) {
+      console.warn('[StudentProfile] Error loading fee ledgers & payments:', err);
+    } finally {
+      setIsLoadingFees(false);
+    }
+  }, [student.id]);
+
+  useEffect(() => {
+    refreshFees();
+  }, [refreshFees]);
+
+  useRealtimeListener(['FEE_LEDGER', 'FEE_PAYMENT', 'STUDENT'], () => {
+    refreshFees();
+  });
 
   // Modals for Exam Actions
   const [selectedExamForAdmitCard, setSelectedExamForAdmitCard] = useState<Exam | null>(null);
@@ -273,18 +315,36 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     };
   }, [student.id]);
 
-  // Fee calculation metrics
+  // Fee calculation metrics: strictly derived from actual invoices in the fee ledger and recorded payments
   const feeMetrics = useMemo(() => {
-    const paid = feePayments.reduce((acc, curr) => acc + curr.amount, 0);
-    // Standard academic session fee estimate based on class
-    const totalAssessed = 36000;
-    const pending = Math.max(0, totalAssessed - paid);
+    const paid = feePaymentsList.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+
+    if (studentLedgers.length > 0) {
+      const totalBilled = studentLedgers.reduce((acc, l) => acc + Number(l.total ?? l.amount ?? 0), 0);
+      const totalPaidOnLedgers = studentLedgers.reduce((acc, l) => acc + Number(l.paidAmount ?? 0), 0);
+      const effectivePaid = Math.max(paid, totalPaidOnLedgers);
+      const pending = studentLedgers.reduce((acc, l) => {
+        const bTotal = Number(l.total ?? l.amount ?? 0);
+        const bPaid = Number(l.paidAmount ?? 0);
+        return acc + Number(l.pendingAmount ?? Math.max(0, bTotal - bPaid));
+      }, 0);
+
+      return {
+        total: totalBilled,
+        paid: effectivePaid,
+        pending: Math.max(0, pending),
+      };
+    }
+
+    // Fallback if no invoices generated yet in fee ledger: use saved class-wise fee structure one-time admission dues
+    const oneTimePayable = Number(student.feeProfile?.totalOneTimeFee ?? 0);
+    const pending = Math.max(0, oneTimePayable - paid);
     return {
-      total: totalAssessed,
+      total: oneTimePayable,
       paid,
       pending,
     };
-  }, [feePayments]);
+  }, [feePaymentsList, studentLedgers, student.feeProfile]);
 
   const calculateAge = (dobString: string): string => {
     if (!dobString) return 'N/A';
@@ -1478,65 +1538,158 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               );
             })()}
 
-            <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
-              <div>
-                <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                  Tuition, Transport & Institutional Fee Ledger
-                </h4>
-                <p className="text-xs text-slate-500 mt-0.5">Official receipts generated with GST compliance</p>
+            {/* SECTION 1: INVOICES & BILLING LEDGER */}
+            <div className="space-y-3">
+              <div className="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-blue-600" />
+                    <span>Tuition, Transport & Institutional Fee Invoices</span>
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-0.5">Authoritative billing ledger generated from saved fee structure & schedules</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-slate-600">
+                    Total Invoiced: <strong className="text-slate-900 font-bold font-mono">₹{feeMetrics.total.toLocaleString('en-IN')}</strong>
+                  </span>
+                  <span className="text-xs text-slate-600">
+                    Paid: <strong className="text-emerald-700 font-bold font-mono">₹{feeMetrics.paid.toLocaleString('en-IN')}</strong>
+                  </span>
+                  <span className="text-xs font-bold text-slate-900">
+                    Balance Dues: <strong className={feeMetrics.pending > 0 ? 'text-amber-700 font-mono' : 'text-emerald-700 font-mono'}>₹{feeMetrics.pending.toLocaleString('en-IN')}</strong>
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-900">
-                  Balance Dues: <strong className={feeMetrics.pending > 0 ? 'text-amber-700' : 'text-emerald-700'}>₹{feeMetrics.pending.toLocaleString('en-IN')}</strong>
-                </span>
-              </div>
+
+              {studentLedgers.length > 0 ? (
+                <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white shadow-2xs">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-4">Invoice No</th>
+                        <th className="py-2.5 px-4">Particulars / Period</th>
+                        <th className="py-2.5 px-4">Due Date</th>
+                        <th className="py-2.5 px-4 text-right">Base Amount</th>
+                        <th className="py-2.5 px-4 text-right">Late Fee</th>
+                        <th className="py-2.5 px-4 text-right">Total Invoiced</th>
+                        <th className="py-2.5 px-4 text-right">Paid</th>
+                        <th className="py-2.5 px-4 text-right">Outstanding</th>
+                        <th className="py-2.5 px-4 text-center">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {studentLedgers.map((l) => {
+                        const baseAmt = Number(l.amount ?? l.total ?? 0);
+                        const fineAmt = Number(l.fine || 0);
+                        const totalAmt = Number(l.total ?? l.totalAmount ?? baseAmt + fineAmt);
+                        const paidAmt = Number(l.paidAmount || 0);
+                        const pendingAmt = Number(l.pendingAmount ?? Math.max(0, totalAmt - paidAmt));
+                        const isOverdue = l.status === 'OVERDUE' || (pendingAmt > 0 && l.dueDate && l.dueDate < new Date().toISOString().substring(0, 10));
+
+                        return (
+                          <tr key={l.id} className="hover:bg-slate-50/50">
+                            <td className="py-3 px-4 font-mono font-bold text-blue-700">{l.invoiceNumber || l.id}</td>
+                            <td className="py-3 px-4 font-medium text-slate-900">
+                              {l.feeType || l.feeMonth || l.monthYear || 'Fee Charge'}
+                            </td>
+                            <td className="py-3 px-4 text-slate-600">{l.dueDate || '—'}</td>
+                            <td className="py-3 px-4 text-right font-mono text-slate-700">₹{baseAmt.toLocaleString('en-IN')}</td>
+                            <td className="py-3 px-4 text-right font-mono text-amber-700">
+                              {fineAmt > 0 ? `₹${fineAmt.toLocaleString('en-IN')}` : '—'}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">₹{totalAmt.toLocaleString('en-IN')}</td>
+                            <td className="py-3 px-4 text-right font-mono font-bold text-emerald-700">₹{paidAmt.toLocaleString('en-IN')}</td>
+                            <td className="py-3 px-4 text-right font-mono font-black text-amber-800">₹{pendingAmt.toLocaleString('en-IN')}</td>
+                            <td className="py-3 px-4 text-center">
+                              {l.status === 'PAID' || pendingAmt <= 0 ? (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                  PAID
+                                </span>
+                              ) : isOverdue ? (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-800 border border-red-200">
+                                  OVERDUE
+                                </span>
+                              ) : paidAmt > 0 ? (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800">
+                                  PARTIAL
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
+                                  PENDING
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="p-6 text-center text-slate-400 bg-slate-50 rounded-xl border border-slate-200 text-xs">
+                  No fee invoices generated yet for this student. One-time admission dues will appear here upon invoice generation.
+                </div>
+              )}
             </div>
 
-            {feePayments.length > 0 ? (
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
-                    <tr>
-                      <th className="py-2.5 px-4">Receipt No</th>
-                      <th className="py-2.5 px-4">Payment Date</th>
-                      <th className="py-2.5 px-4">Particulars</th>
-                      <th className="py-2.5 px-4">Amount</th>
-                      <th className="py-2.5 px-4">Payment Mode</th>
-                      <th className="py-2.5 px-4">Status</th>
-                      <th className="py-2.5 px-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {feePayments.map((p) => (
-                      <tr key={p.id} className="hover:bg-slate-50/50">
-                        <td className="py-3 px-4 font-mono font-bold text-blue-700">{p.receiptNumber}</td>
-                        <td className="py-3 px-4 text-slate-600">{p.paymentDate}</td>
-                        <td className="py-3 px-4 font-medium text-slate-900">Quarter 1 Tuition & Lab Fee</td>
-                        <td className="py-3 px-4 font-black text-slate-900">₹{(Number(p.amount) || 0).toLocaleString('en-IN')}</td>
-                        <td className="py-3 px-4 font-medium text-slate-700">{p.paymentMethod}</td>
-                        <td className="py-3 px-4">
-                          <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                            PAID & RECONCILED
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            onClick={() => window.print()}
-                            className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
-                          >
-                            Print Receipt
-                          </button>
-                        </td>
+            {/* SECTION 2: PAYMENT RECEIPTS HISTORY */}
+            <div className="space-y-3 pt-3">
+              <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span>Official Payment Receipts & Reconciliation</span>
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-0.5">Verified financial transactions and audit-compliant counter payments</p>
+                </div>
+              </div>
+
+              {feePaymentsList.length > 0 ? (
+                <div className="overflow-x-auto border border-slate-200 rounded-xl bg-white shadow-2xs">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="py-2.5 px-4">Receipt No</th>
+                        <th className="py-2.5 px-4">Payment Date</th>
+                        <th className="py-2.5 px-4">Particulars</th>
+                        <th className="py-2.5 px-4">Amount</th>
+                        <th className="py-2.5 px-4">Payment Mode</th>
+                        <th className="py-2.5 px-4">Status</th>
+                        <th className="py-2.5 px-4 text-right">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="p-6 text-center text-slate-400 bg-slate-50 rounded-xl border border-slate-200 text-xs">
-                No fee payment records found for this student.
-              </div>
-            )}
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {feePaymentsList.map((p) => (
+                        <tr key={p.id} className="hover:bg-slate-50/50">
+                          <td className="py-3 px-4 font-mono font-bold text-blue-700">{p.receiptNumber}</td>
+                          <td className="py-3 px-4 text-slate-600">{p.paymentDate}</td>
+                          <td className="py-3 px-4 font-medium text-slate-900">{p.feeType || 'Institutional Fee Payment'}</td>
+                          <td className="py-3 px-4 font-black text-slate-900">₹{(Number(p.amount) || 0).toLocaleString('en-IN')}</td>
+                          <td className="py-3 px-4 font-medium text-slate-700">{p.paymentMethod}</td>
+                          <td className="py-3 px-4">
+                            <span className="px-2.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                              PAID & RECONCILED
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              onClick={() => window.print()}
+                              className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                            >
+                              Print Receipt
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="p-6 text-center text-slate-400 bg-slate-50 rounded-xl border border-slate-200 text-xs">
+                  No payment transaction records found for this student.
+                </div>
+              )}
+            </div>
           </div>
         )}
 

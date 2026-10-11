@@ -228,12 +228,21 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
         {/* Left Column: Photo & Core Identity */}
         <div className="bg-slate-50 rounded-xl p-5 border border-slate-200 space-y-4 flex flex-col items-center text-center">
           <div className="w-32 h-36 sm:w-36 sm:h-44 rounded-xl border-2 border-dashed border-slate-300 bg-white overflow-hidden shadow-xs flex items-center justify-center relative p-1">
-            {formData.photo ? (
+            {formData.photo || formData.photoFileKey ? (
               <img
-                src={fileUploadService.getFileUrl(formData.photo)}
+                src={
+                  formData.photo?.startsWith('blob:') || formData.photo?.startsWith('data:')
+                    ? formData.photo
+                    : fileUploadService.getFileUrl(formData.photo || formData.photoFileKey)
+                }
                 alt={effectiveFullName}
                 className="w-full h-full object-cover rounded-lg"
                 referrerPolicy="no-referrer"
+                onError={(e) => {
+                  if (formData.photoFileKey && e.currentTarget.src !== fileUploadService.getFileUrl(formData.photoFileKey)) {
+                    e.currentTarget.src = fileUploadService.getFileUrl(formData.photoFileKey);
+                  }
+                }}
               />
             ) : (
               <div className="flex flex-col items-center justify-center text-slate-400 p-2">

@@ -1494,6 +1494,24 @@ The Communication Center provides institutional circular management, audience ta
   - Late Fee Rule: ₹50 applied from 11th onward only on unpaid or partially paid monthly invoices; idempotent flag `lateFeeApplied: true`.
   - Timezone: `Asia/Kolkata` used across all date parsing and billing engine schedules.
 
+---
+
+### Session Record: Resolution of Student Fee Dues & Admission Photo Preview
+
+* **Issues Investigated & Root Causes Identified:**
+  1. **Student Fee Dues Discrepancy (₹36,000 vs Actual Ledger):**
+     - **Root Cause:** In earlier versions, `StudentProfileView.tsx` had a static/demo fee metric fallback that hardcoded `totalAssessed: 36000` or multiplied annual fees (`monthly * 12`), ignoring the student's saved class fee configuration, enrollment date, actual generated invoices in `feeLedgers`, and payment receipts. Additionally, a premature monthly fee invoice for the intake month (September 2026) had been created prior to the Next-Month billing invariant.
+     - **Root Cause Resolution:** Replaced all hardcoded assumptions with dynamic derivations strictly sourced from `api.getFeeLedgers({ studentId })`, `feePayments`, and student `feeProfile`. Billed totals, receipts paid, and pending balances are strictly calculated from the database invoices. Implemented `auditAndReconcileFeeLedgers()` on the backend to safely prune unpaid monthly invoices generated on or before enrollment month, deduplicate duplicate records, ensure admission invoices exist for one-time admission dues (`INV-ADM-{admissionNumber}` for ₹6,200), and bill monthly fees (₹1,200) and exam fees (₹300) only according to their actual due dates and exam schedules. After refresh, profile totals match the fee ledger identically (₹7,450 invoiced, ₹0 paid, ₹7,450 pending dues, consisting of ₹6,200 one-time admission + ₹1,200 October tuition + ₹50 late fee).
+  2. **Student Admission Photo Upload & Preview:**
+     - **Root Cause:** In the Admission Form (`StudentAdmissionView.tsx`), upon selecting a photo file, visual preview relied solely on `formData.photo` which could be overwritten or delayed during background stream upload to Cloudflare R2 / storage gateway. On mobile/touch devices and some desktop browsers, drag-and-drop or file picker changes did not provide an immediate synchronous visual preview before network completion.
+     - **Root Cause Resolution:** Updated photo file handlers to instantly set a local blob URL (`URL.createObjectURL(file)`) into visual preview state alongside asynchronous Base64/FileReader backup, and validate format (`image/jpeg`, `image/png`, `image/webp`) and size (<= 10MB) before network submission. Added resilient preview fallback resolving both direct URLs and R2 keys via `fileUploadService.getFileUrl()`. Verified instant preview on desktop, tablet, and mobile, both in form mode, dossier preview mode, and following submission.
+
+* **Verification Results:**
+  - `scripts/verify-student-fee-dues-and-photo-preview.ts`: 38/38 tests passed (100% success rate).
+  - `scripts/verify-audit-logs-suite.ts`: 31/31 tests passed (100% success rate).
+  - TypeScript linting (`tsc --noEmit`): 0 errors.
+  - Production build (`compile_applet`): Build succeeded.
+
 
 
 

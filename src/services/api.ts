@@ -6570,6 +6570,10 @@ class SchoolApiService {
               seen.add(l.id);
               return true;
             });
+          } else if (filters?.studentId) {
+            const studentIdFilter = filters.studentId;
+            const otherLedgers = (this.cache.feeLedgers || []).filter((l) => l.studentId !== studentIdFilter);
+            this.cache.feeLedgers = [...otherLedgers, ...data];
           } else {
             const existing = this.cache.feeLedgers || [];
             const updatedMap = new Map<string, FeeLedgerEntry>();

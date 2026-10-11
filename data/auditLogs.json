@@ -55,6 +55,105 @@
     "details": "Collected ₹1,000 (UPI) from ANKUSH KUMAR (Receipt: REC-2026-0044)"
   },
   {
+    "id": "log-1791717644332-ctgsv",
+    "timestamp": "2026-10-11 11:20:44",
+    "userName": "Administrator",
+    "role": "SCHOOL_ADMIN",
+    "action": "STUDENT_ADMISSION",
+    "entity": "Student",
+    "entityId": "st-1791717643327",
+    "ipAddress": "127.0.0.1",
+    "details": "Admitted Priya Sharma (Adm: 100000005)"
+  },
+  {
+    "id": "log-1791717642385-ji3it",
+    "timestamp": "2026-10-11 11:20:42",
+    "userName": "Storage Gateway",
+    "role": "SCHOOL_ADMIN",
+    "action": "R2_PRESIGN_UPLOAD",
+    "entity": "FileStorage",
+    "entityId": "school/students/photos/2026/10/29531611-0a94-4f60-ad8c-381eeed603d4.jpg",
+    "ipAddress": "127.0.0.1",
+    "details": "Generated Cloudflare R2 presigned PUT URL for archana_passport.jpg (43.9 KB)"
+  },
+  {
+    "id": "log-1791717449155-muw8hh",
+    "timestamp": "2026-10-11 11:17:29",
+    "userName": "Administrator",
+    "role": "SCHOOL_ADMIN",
+    "action": "STUDENT_ADMISSION",
+    "entity": "Student",
+    "entityId": "st-1791717449029",
+    "ipAddress": "127.0.0.1",
+    "details": "Admitted Priya Sharma (Adm: 100000004)"
+  },
+  {
+    "id": "log-1791717446040-a9bhx",
+    "timestamp": "2026-10-11 11:17:26",
+    "userName": "Storage Gateway",
+    "role": "SCHOOL_ADMIN",
+    "action": "R2_PRESIGN_UPLOAD",
+    "entity": "FileStorage",
+    "entityId": "school/students/photos/2026/10/08d6197f-4152-4c84-9ead-cf6b35f63f2b.jpg",
+    "ipAddress": "127.0.0.1",
+    "details": "Generated Cloudflare R2 presigned PUT URL for archana_passport.jpg (43.9 KB)"
+  },
+  {
+    "id": "log-1791717375642-ry3ui",
+    "timestamp": "2026-10-11 11:16:15",
+    "userName": "Shri Ramakant Saxena",
+    "role": "SUPER_ADMIN",
+    "action": "TEST_AUDIT_VERIFICATION",
+    "entity": "SystemSecurity",
+    "entityId": "audit-test-01",
+    "ipAddress": "127.0.0.1",
+    "details": "Automated test verification of immutable audit ledger persistence"
+  },
+  {
+    "id": "log-1791716291474-mpfybj",
+    "timestamp": "2026-10-11 10:58:11",
+    "userName": "Storage Gateway",
+    "role": "SCHOOL_ADMIN",
+    "action": "R2_PRESIGN_UPLOAD",
+    "entity": "FileStorage",
+    "entityId": "school/students/photos/2026/10/b7fd5ca1-bb70-4d36-a7c2-9fe488130c73.jpg",
+    "ipAddress": "127.0.0.1",
+    "details": "Generated Cloudflare R2 presigned PUT URL for test.jpg (1.0 KB)"
+  },
+  {
+    "id": "log-1791715989357-fi90tq",
+    "timestamp": "2026-10-11 10:53:09",
+    "userName": "Vikram Sethi (Accounts)",
+    "role": "ACCOUNTANT",
+    "action": "FEE_PAYMENT_COLLECTED",
+    "entity": "FeePayment",
+    "entityId": "REC-2026-0044",
+    "ipAddress": "127.0.0.1",
+    "details": "Collected ₹1400 from Rohan Mehra (REC-2026-0044)"
+  },
+  {
+    "id": "log-1791715981996-ih5kk",
+    "timestamp": "2026-10-11 10:53:01",
+    "userName": "Accountant",
+    "role": "ACCOUNTANT",
+    "action": "FEE_BILL_CREATED",
+    "entity": "FeeLedgerEntry",
+    "entityId": "fl-1791715981986-y6l71g",
+    "ipAddress": "127.0.0.1",
+    "details": "Generated monthly invoice (February 2027) of ₹1400 for Rohan Mehra (INV-981985-870)"
+  },
+  {
+    "id": "log-1791715947721-fynpg",
+    "timestamp": "2026-10-11 10:52:27",
+    "userName": "Accountant",
+    "role": "ACCOUNTANT",
+    "action": "FEE_BILL_CREATED",
+    "entity": "FeeLedgerEntry",
+    "entityId": "fl-1791715947710-0gyi1r",
+    "ipAddress": "127.0.0.1",
+    "details": "Generated monthly invoice (November 2026) of ₹1400 for Rohan Mehra (INV-947710-773)"
+  },
+  {
     "id": "log-1791539133276-tuku09",
     "timestamp": "2026-10-09 09:45:33",
     "userName": "Shri Ramakant Saxena",
