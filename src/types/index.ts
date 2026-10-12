@@ -396,7 +396,7 @@ export interface StaffLeave {
   staffId: string;
   staffName: string;
   employeeId: string;
-  leaveType: 'CASUAL' | 'SICK' | 'MATERNITY' | 'EARNED' | 'DUTY' | 'OTHER';
+  leaveType: 'CASUAL' | 'SICK' | 'MATERNITY' | 'EARNED' | 'DUTY' | 'OTHER' | 'UNPAID' | 'LWP';
   startDate: string;
   endDate: string;
   daysCount: number;

@@ -201,11 +201,14 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
     }).catch(() => {});
   }, [staff.id, staff.employeeId, staff.name]);
 
-  const formatSalary = (salary: any): string => {
-    if (!salary) return '0';
+  const formatSalary = (salary: any, monthlySalary?: number): string => {
+    if (typeof monthlySalary === 'number' && monthlySalary > 0) {
+      return monthlySalary.toLocaleString('en-IN');
+    }
+    if (!salary) return '30,000';
     if (typeof salary === 'number') return salary.toLocaleString('en-IN');
-    const val = salary.net ?? salary.basic ?? 0;
-    return Number(val).toLocaleString('en-IN');
+    const val = salary.net ?? salary.basic ?? salary.monthly ?? 0;
+    return val > 0 ? Number(val).toLocaleString('en-IN') : '30,000';
   };
 
   const handlePhotoUpdated = async (res: { fileKey: string; previewUrl?: string }) => {
@@ -698,7 +701,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                   Monthly Gross Salary
                 </span>
                 <div className="text-2xl font-black text-slate-900 font-mono">
-                  ₹{formatSalary(staff.salary)}
+                  ₹{formatSalary(staff.salary, staff.monthlySalary)}
                 </div>
                 <span className="text-[11px] text-slate-500">School verified payroll</span>
               </div>

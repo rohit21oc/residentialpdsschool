@@ -157,18 +157,32 @@ export function calculateStaffSalaryForMonth(params: {
 
   const staffLeaves = leaves.filter((l) => {
     const isStaffMatch = String(l.staffId) === staffId || String(l.employeeId || '').toUpperCase() === empId;
-    return isStaffMatch && l.status === 'APPROVED';
+    return isStaffMatch;
   });
 
-  // Approved leave dates set (these are approved paid leaves -> NOT deducted)
-  const approvedLeaveDates = new Set<string>();
+  // Approved paid leave dates set (these are approved paid leaves -> NOT deducted)
+  const approvedPaidLeaveDates = new Set<string>();
+  // Explicit unpaid leaves set (UNPAID, LWP, or rejected/unapproved -> full daily deduction)
+  const explicitUnpaidLeaveDates = new Set<string>();
+
   staffLeaves.forEach((l) => {
+    const isExplicitlyUnpaid =
+      l.leaveType === 'UNPAID' ||
+      l.leaveType === 'LWP' ||
+      (l as any).isPaid === false ||
+      l.status === 'REJECTED';
+    const isApprovedPaid = l.status === 'APPROVED' && !isExplicitlyUnpaid;
+
     const start = l.startDate.split('T')[0];
     const end = l.endDate.split('T')[0];
     for (let d = 1; d <= daysInMonth; d++) {
       const curDate = `${payrollMonth}-${String(d).padStart(2, '0')}`;
       if (curDate >= start && curDate <= end) {
-        approvedLeaveDates.add(curDate);
+        if (isExplicitlyUnpaid) {
+          explicitUnpaidLeaveDates.add(curDate);
+        } else if (isApprovedPaid) {
+          approvedPaidLeaveDates.add(curDate);
+        }
       }
     }
   });
@@ -225,7 +239,13 @@ export function calculateStaffSalaryForMonth(params: {
       continue;
     }
 
-    if (approvedLeaveDates.has(curDate)) {
+    // Explicit unpaid leave takes priority for deduction
+    if (explicitUnpaidLeaveDates.has(curDate)) {
+      unpaidLeaveDays++;
+      continue;
+    }
+
+    if (approvedPaidLeaveDates.has(curDate)) {
       approvedPaidLeaveDays++;
       continue;
     }
@@ -236,16 +256,20 @@ export function calculateStaffSalaryForMonth(params: {
         presentDays++;
       } else if (recordedStatus === 'LATE') {
         lateDays++;
-        presentDays++; // Counts as attendance but incurs late penalty
+        presentDays++; // Counts as attendance but incurs 25% daily deduction penalty
       } else if (recordedStatus === 'HALF_DAY') {
         // Half day = 0.5 unpaid absence day
         unpaidLeaveDays += 0.5;
         presentDays += 0.5;
-      } else if (recordedStatus === 'ABSENT') {
+      } else if (
+        recordedStatus === 'ABSENT' ||
+        recordedStatus === 'UNPAID_LEAVE' ||
+        recordedStatus === 'LWP'
+      ) {
         unpaidLeaveDays++;
       } else if (recordedStatus === 'ON_LEAVE' || recordedStatus === 'LEAVE') {
-        // Check if approved
-        if (approvedLeaveDates.has(curDate)) {
+        // Check if approved paid
+        if (approvedPaidLeaveDates.has(curDate)) {
           approvedPaidLeaveDays++;
         } else {
           unpaidLeaveDays++;

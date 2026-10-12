@@ -8,7 +8,7 @@ const StaffLeaveSchema = new Schema(
     employeeId: { type: String, required: true, uppercase: true, trim: true, index: true },
     leaveType: {
       type: String,
-      enum: ['CASUAL', 'SICK', 'MATERNITY', 'EARNED', 'DUTY', 'OTHER'],
+      enum: ['CASUAL', 'SICK', 'MATERNITY', 'EARNED', 'DUTY', 'OTHER', 'UNPAID', 'LWP'],
       required: true,
       default: 'CASUAL',
     },

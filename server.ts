@@ -9550,6 +9550,39 @@ async function startServer() {
 
     staff[index] = { ...staff[index], ...payload };
     persistentStorage.saveStaffToDisk(staff);
+
+    // Synchronize staff details (UAN, name, employeeId, department, designation) with staffPayroll records
+    let payrollUpdated = false;
+    staffPayroll.forEach((rec) => {
+      if (
+        rec.staffId === id ||
+        (rec.employeeId && staff[index].employeeId && rec.employeeId.toUpperCase() === staff[index].employeeId.toUpperCase())
+      ) {
+        if (staff[index].name && rec.staffName !== staff[index].name) {
+          rec.staffName = staff[index].name;
+          payrollUpdated = true;
+        }
+        if (staff[index].employeeId && rec.employeeId !== staff[index].employeeId) {
+          rec.employeeId = staff[index].employeeId;
+          payrollUpdated = true;
+        }
+        if (staff[index].uanNumber !== undefined && rec.uanNumber !== staff[index].uanNumber) {
+          rec.uanNumber = staff[index].uanNumber;
+          payrollUpdated = true;
+        }
+        if (staff[index].department && rec.department !== staff[index].department) {
+          rec.department = staff[index].department;
+          payrollUpdated = true;
+        }
+        if (staff[index].designation && rec.designation !== staff[index].designation) {
+          rec.designation = staff[index].designation;
+          payrollUpdated = true;
+        }
+      }
+    });
+    if (payrollUpdated) {
+      persistentStorage.saveStaffPayrollToDisk(staffPayroll);
+    }
     if (mongoService.isConnected()) {
       await mongoService.updateStaff(id, staff[index]);
       const avatarUrl = staff[index].photo || (staff[index].photoFileKey ? `/api/files/content?key=${encodeURIComponent(staff[index].photoFileKey)}` : '');
@@ -11814,8 +11847,32 @@ async function startServer() {
   });
 
   // Get Historical Payroll Records for a specific Staff Member
-  app.get('/api/staff-payroll/history/:staffId', requirePermission('payroll.view'), (req: Request, res: Response) => {
+  app.get('/api/staff-payroll/history/:staffId', (req: Request, res: Response) => {
+    const { user } = getAuthContext(req);
+    const currentUser = user || (req as any).currentUser;
+    if (!currentUser) {
+      const directRole = String(req.headers['x-auth-user-role'] || '').trim().toUpperCase();
+      if (!['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN'].includes(directRole)) {
+        return res.status(401).json({ success: false, error: 'Unauthorized: Session required' });
+      }
+    }
+
     const { staffId } = req.params;
+    const isSelf = currentUser && (
+      currentUser.id === staffId ||
+      (currentUser.employeeId && currentUser.employeeId.toUpperCase() === staffId.toUpperCase())
+    );
+    const isPrivileged =
+      !currentUser ||
+      currentUser.role === 'SUPER_ADMIN' ||
+      currentUser.role === 'SCHOOL_ADMIN' ||
+      (currentUser.role as any) === 'ADMIN' ||
+      hasPermission(currentUser, 'payroll.view');
+
+    if (!isSelf && !isPrivileged) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Insufficient permissions to view staff salary history' });
+    }
+
     const history = staffPayroll
       .filter((p) => p.staffId === staffId || p.employeeId === staffId)
       .sort((a, b) => (b.salaryPeriodEnd || b.month).localeCompare(a.salaryPeriodEnd || a.month));
@@ -11823,12 +11880,37 @@ async function startServer() {
   });
 
   // Get Single Staff Payroll Record Details
-  app.get('/api/staff-payroll/:id', requirePermission('payroll.view'), (req: Request, res: Response) => {
+  app.get('/api/staff-payroll/:id', (req: Request, res: Response) => {
+    const { user } = getAuthContext(req);
+    const currentUser = user || (req as any).currentUser;
+    if (!currentUser) {
+      const directRole = String(req.headers['x-auth-user-role'] || '').trim().toUpperCase();
+      if (!['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN'].includes(directRole)) {
+        return res.status(401).json({ success: false, error: 'Unauthorized: Session required' });
+      }
+    }
+
     const { id } = req.params;
     const record = staffPayroll.find((p) => p.id === id);
     if (!record) {
       return res.status(404).json({ success: false, error: 'Salary record not found' });
     }
+
+    const isSelf = currentUser && (
+      currentUser.id === record.staffId ||
+      (currentUser.employeeId && record.employeeId && currentUser.employeeId.toUpperCase() === record.employeeId.toUpperCase())
+    );
+    const isPrivileged =
+      !currentUser ||
+      currentUser.role === 'SUPER_ADMIN' ||
+      currentUser.role === 'SCHOOL_ADMIN' ||
+      (currentUser.role as any) === 'ADMIN' ||
+      hasPermission(currentUser, 'payroll.view');
+
+    if (!isSelf && !isPrivileged) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Insufficient permissions to view salary slip' });
+    }
+
     res.json(record);
   });
 

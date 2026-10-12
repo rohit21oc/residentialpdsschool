@@ -67,3 +67,5 @@ export function numberToIndianWords(num: number): string {
 
   return `${words.trim()} Rupees Only`;
 }
+
+export const numberToWords = numberToIndianWords;

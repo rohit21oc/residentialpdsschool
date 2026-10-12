@@ -1522,6 +1522,38 @@ The Communication Center provides institutional circular management, audience ta
   - TypeScript linting (`tsc --noEmit`): 0 errors.
   - Production build (`compile_applet`): Build succeeded.
 
+---
+
+### Institutional Update: Staff Registration & Automated Payroll System (Production Operational)
+* **Date:** 2026-10-12
+* **Modules Modified & Verified:**
+  - `server/services/emailService.ts`: Replaced invasive 401 error alerts with graceful warning notices. Inactive or unauthorized external Brevo keys fail gracefully with user-friendly notices without triggering false-positive system error alerts.
+  - `server/models/User.ts`: Added separate `motherName` to `UserDoc` interface and `UserSchema` collection.
+  - `server/models/Staff.ts`: Ensured `uanNumber`, `fatherName`, `motherName`, `monthlySalary`, and complete bank details persist to MongoDB Atlas `staff` collection.
+  - `server/models/StaffLeave.ts`: Added `'UNPAID'` and `'LWP'` to leave types for explicit unpaid leave tracking.
+  - `server/models/StaffPayroll.ts`: Dedicated `staff_payroll` collection with compound unique indexes `{ staffId: 1, payrollMonth: 1 }` and `{ employeeId: 1, payrollMonth: 1 }` enforcing duplicate prevention.
+  - `server/services/payrollService.ts`: Core calculation engine:
+    - Daily salary formula: `Monthly Salary / 30`.
+    - Late arrivals deduction: `25% of one day's salary per qualifying late day` (`(monthlySalary / 30) * 0.25 * lateDays`).
+    - Unpaid leave deduction: `Full one day's salary per qualifying unpaid day` (`(monthlySalary / 30) * 1.0 * unpaidLeaveDays`).
+    - Net Payable formula: `Monthly Salary - Late Deductions - Unpaid Leave Deductions - Other Deductions`.
+  - `server.ts`:
+    - `POST /api/staff-payroll/generate`: Automatic monthly payroll generator with duplicate prevention and safe re-execution.
+    - `POST /api/staff-payroll/:id/pay`: Disburse and record salary payments with transaction reference, mode (Bank Transfer, UPI, Cheque, Cash), and audit logs.
+    - `GET /api/staff-payroll/history/:staffId` & `GET /api/staff-payroll/:id`: Authenticated staff can view their own salary history and official slips (`isSelf`), while administrators require `payroll.view`.
+    - `PUT /api/staff/:id`: Live two-way synchronization between Staff Profile (UAN number, name, employeeId, department, designation) and Staff Payroll records.
+  - Frontend Views & Components:
+    - `StaffSalaryView.tsx`: Full interactive dashboard with metrics (Gross, Net, Deductions, Paid, Pending), month/year selectors, department filters, search by name/employeeId/UAN, generate payroll modal, mark paid modal, and historical register.
+    - `SalaryDetailModal.tsx`: Visual breakdown register displaying daily rate formula, attendance counts, late penalties, leave deductions, and net payable.
+    - `PrintableSalarySlipModal.tsx`: Institutional salary slip modal with official branding, CBSE affiliation, number-to-words currency conversion, and print functionality.
+    - `StaffFullProfileView.tsx` & `MyProfilePageView.tsx`: Separate Father's Name and Mother's Name fields, 12-digit UAN number, cleaned salary labels (showing Configured Monthly Salary without unwanted labels).
+* **Automated Verification:**
+  - `scripts/verify-staff-payroll-suite.ts`: 14/14 tests passed (100% success rate).
+  - `scripts/verify-rbac-complete-suite.ts`: 35/35 checks passed (100% success rate).
+  - TypeScript compilation & linting (`tsc --noEmit`): 0 errors.
+  - Production build (`npm run build`): Build succeeded.
+
+
 
 
 

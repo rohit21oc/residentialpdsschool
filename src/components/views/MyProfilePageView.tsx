@@ -542,13 +542,16 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
   };
 
   // Helper formatting for salary
-  const formatSalary = (sal: any): string => {
+  const formatSalary = (sal: any, monthlySalary?: number): string => {
+    if (typeof monthlySalary === 'number' && monthlySalary > 0) {
+      return `₹${monthlySalary.toLocaleString('en-IN')}`;
+    }
     if (!sal) return 'Not provided';
     if (typeof sal === 'number') {
       return sal > 0 ? `₹${sal.toLocaleString('en-IN')}` : 'Not provided';
     }
     if (typeof sal === 'object') {
-      const total = (sal.basic || 0) + (sal.allowances || 0);
+      const total = sal.monthly || (sal.basic || 0) + (sal.allowances || 0) || sal.net;
       return total > 0 ? `₹${total.toLocaleString('en-IN')}` : 'Not provided';
     }
     return 'Not provided';
@@ -1125,7 +1128,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   Monthly Gross Salary
                 </span>
                 <div className="text-xl sm:text-2xl font-black text-slate-900 font-mono">
-                  {formatSalary(profileData?.salary)}
+                  {formatSalary(profileData?.salary, profileData?.monthlySalary)}
                 </div>
                 <span className="text-[11px] text-slate-500">Official institutional grade</span>
               </div>

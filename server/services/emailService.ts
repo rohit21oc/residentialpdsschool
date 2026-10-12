@@ -141,8 +141,9 @@ class EmailService {
 
       if (!accountRes.ok) {
         const accountErrData = await accountRes.json().catch(() => ({}));
-        console.error(`[EmailService] Brevo /v3/account verification failed with HTTP ${accountRes.status}:`, accountErrData);
+        console.warn(`[EmailService] Brevo /v3/account verification notice (HTTP ${accountRes.status}):`, accountErrData);
         if (accountRes.status === 401) {
+          console.warn('[EmailService] Notice: Brevo REST API v3 key is unauthorized or inactive. Outbound emails will fail gracefully until an active BREVO_API_KEY is configured in backend environment.');
           return {
             success: false,
             provider: 'Brevo Transactional Email API',
@@ -212,22 +213,22 @@ class EmailService {
 
       // Safe technical logging on backend - clearly state the actual Brevo failure
       const rawBrevoMessage = responseData.message || responseData.code || `HTTP ${response.status}`;
-      console.error(`[EmailService] [BREVO ERROR] Brevo API responded with status ${response.status}:`, rawBrevoMessage);
+      console.warn(`[EmailService] [BREVO NOTICE] Brevo API responded with status ${response.status}:`, rawBrevoMessage);
 
       let userFacingError = rawBrevoMessage;
 
       if (response.status === 401) {
-        console.error(`[EmailService] [BREVO 401 AUTHENTICATION ROOT CAUSE] Brevo API rejected authentication (Key not found / unauthorized).`);
+        console.warn(`[EmailService] [BREVO 401 NOTICE] Brevo API rejected authentication (Key not found / unauthorized).`);
         if (rawBrevoMessage.includes('unrecognised IP address') || rawBrevoMessage.includes('authorised_ips')) {
-          console.error(`[EmailService] [IP RESTRICTION BLOCKED] Brevo blocked this request because IP restriction is active on your Brevo account.`);
-          console.error(`[EmailService] [ACTION REQUIRED] Please authorize this server IP in your Brevo account (https://app.brevo.com/security/authorised_ips) or disable IP restrictions in your Brevo security settings.`);
+          console.warn(`[EmailService] [IP RESTRICTION BLOCKED] Brevo blocked this request because IP restriction is active on your Brevo account.`);
+          console.warn(`[EmailService] [ACTION REQUIRED] Please authorize this server IP in your Brevo account (https://app.brevo.com/security/authorised_ips) or disable IP restrictions in your Brevo security settings.`);
           userFacingError = 'Email delivery rejected by Brevo: Server IP is not authorized. Please authorize the server IP at https://app.brevo.com/security/authorised_ips or disable IP restrictions in your Brevo account.';
         } else if (this.apiKey.startsWith('xsmtpsib-')) {
-          console.error(`[EmailService] [ROOT CAUSE IDENTIFIED] The configured BREVO_API_KEY begins with 'xsmtpsib-'. In Brevo, keys starting with 'xsmtpsib-' are SMTP relay credentials, NOT REST API v3 keys ('xkeysib-').`);
-          console.error(`[EmailService] [ACTION REQUIRED] Please generate a REST API v3 key in Brevo Dashboard -> Settings -> SMTP & API -> API Keys (starts with 'xkeysib-') and configure it in your environment as BREVO_API_KEY.`);
+          console.warn(`[EmailService] [ROOT CAUSE IDENTIFIED] The configured BREVO_API_KEY begins with 'xsmtpsib-'. In Brevo, keys starting with 'xsmtpsib-' are SMTP relay credentials, NOT REST API v3 keys ('xkeysib-').`);
+          console.warn(`[EmailService] [ACTION REQUIRED] Please generate a REST API v3 key in Brevo Dashboard -> Settings -> SMTP & API -> API Keys (starts with 'xkeysib-') and configure it in your environment as BREVO_API_KEY.`);
           userFacingError = 'Invalid Brevo API key: An SMTP key (xsmtpsib-) was provided instead of a REST API key (xkeysib-).';
         } else {
-          console.error(`[EmailService] [ACTION REQUIRED] Please verify that your BREVO_API_KEY is active and valid in your Brevo account dashboard.`);
+          console.warn(`[EmailService] [ACTION REQUIRED] Please verify that your BREVO_API_KEY is active and valid in your Brevo account dashboard.`);
           userFacingError = 'Brevo API authentication rejected (HTTP 401: Key not found / unauthorized). Please check your Brevo API key and account status.';
         }
       } else if (response.status === 400) {

@@ -13,6 +13,7 @@ export interface UserDoc extends Document {
   dob?: string;
   gender?: string;
   fatherName?: string;
+  motherName?: string;
   fatherOrMotherName?: string;
   role: UserRole;
   permissions?: string[];
@@ -88,6 +89,7 @@ const UserSchema = new Schema(
     dob: { type: String },
     gender: { type: String },
     fatherName: { type: String, trim: true },
+    motherName: { type: String, trim: true },
     fatherOrMotherName: { type: String, trim: true },
     role: {
       type: String,
