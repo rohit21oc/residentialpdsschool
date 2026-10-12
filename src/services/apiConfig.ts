@@ -385,6 +385,7 @@ export function getAuthHeaders(extraHeaders: Record<string, string> = {}): Recor
   };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
+    headers['x-auth-token'] = token;
   }
   try {
     const rawUser =
@@ -409,3 +410,39 @@ export function getAuthHeaders(extraHeaders: Record<string, string> = {}): Recor
 
   return headers;
 }
+
+/**
+ * Shared Authenticated API Client / Request Interceptor
+ * Guarantees that:
+ * 1. Base URL is automatically resolved (local, preview, or remote Render production API)
+ * 2. Complete authentication credentials (JWT Bearer token and fallback identity headers) are attached
+ * 3. Consistent request execution and header normalization across all ERP modules
+ */
+export async function apiFetch(endpointOrUrl: string, init: RequestInit = {}): Promise<Response> {
+  const url = getApiUrl(endpointOrUrl);
+  const authHeaders = getAuthHeaders();
+
+  const mergedHeaders: Record<string, string> = {
+    ...authHeaders,
+  };
+
+  if (init.headers) {
+    if (init.headers instanceof Headers) {
+      init.headers.forEach((value, key) => {
+        mergedHeaders[key] = value;
+      });
+    } else if (Array.isArray(init.headers)) {
+      init.headers.forEach(([key, value]) => {
+        mergedHeaders[key] = value;
+      });
+    } else {
+      Object.assign(mergedHeaders, init.headers);
+    }
+  }
+
+  return fetch(url, {
+    ...init,
+    headers: mergedHeaders,
+  });
+}
+

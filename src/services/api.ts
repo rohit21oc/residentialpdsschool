@@ -103,7 +103,7 @@ import {
   SmsTriggerType,
   SmsStatus,
 } from '../types';
-import { getApiUrl, getAuthHeaders, getAuthToken, getFileContentUrl, getStoredUser } from './apiConfig';
+import { getApiUrl, getAuthHeaders, getAuthToken, getFileContentUrl, getStoredUser, apiFetch } from './apiConfig';
 
 class SchoolApiService {
   private cache: {
@@ -6558,7 +6558,7 @@ class SchoolApiService {
         query = `?${params.toString()}`;
       }
 
-      const res = await fetch(getApiUrl(`/api/fee-ledgers${query}`));
+      const res = await apiFetch(`/api/fee-ledgers${query}`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -6620,9 +6620,8 @@ class SchoolApiService {
     classId?: string;
   }): Promise<{ success: boolean; generatedCount: number; message: string; ledgers: FeeLedgerEntry[] }> {
     try {
-      const res = await fetch(getApiUrl('/api/fee-ledgers/generate-monthly'), {
+      const res = await apiFetch('/api/fee-ledgers/generate-monthly', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...payload,
           feeMonth: payload.monthYear,
@@ -6751,9 +6750,8 @@ class SchoolApiService {
       idempotencyKey?: string;
     }
   ): Promise<{ success: boolean; ledger: FeeLedgerEntry; payment: FeePayment; receipt: FeePayment }> {
-    const res = await fetch(getApiUrl(`/api/fee-ledgers/${encodeURIComponent(ledgerId)}/collect`), {
+    const res = await apiFetch(`/api/fee-ledgers/${encodeURIComponent(ledgerId)}/collect`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
 
@@ -6767,6 +6765,25 @@ class SchoolApiService {
     if (!paymentObj) {
       throw new Error('Server processed payment but did not return a valid receipt object.');
     }
+
+    // Immediately synchronize local cache with server's updated ledger and payment
+    if (data.ledger) {
+      const lIdx = (this.cache.feeLedgers || []).findIndex((l) => l.id === data.ledger.id);
+      if (lIdx !== -1) {
+        this.cache.feeLedgers[lIdx] = data.ledger;
+      } else {
+        this.cache.feeLedgers = [data.ledger, ...(this.cache.feeLedgers || [])];
+      }
+    }
+    if (paymentObj) {
+      const pIdx = (this.cache.feePayments || []).findIndex((p) => p.id === paymentObj.id || p.receiptNumber === paymentObj.receiptNumber);
+      if (pIdx !== -1) {
+        this.cache.feePayments[pIdx] = paymentObj;
+      } else {
+        this.cache.feePayments = [paymentObj, ...(this.cache.feePayments || [])];
+      }
+    }
+    this.persist();
 
     // Refresh background caches asynchronously without blocking or throwing into the caller
     this.getFeeLedgers().catch(() => {});

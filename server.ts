@@ -7656,7 +7656,7 @@ async function startServer() {
           affiliationCode: schoolSettings.affiliationCode || '10030206405',
           academicSession: requestedSession,
           generatedAt: new Date().toISOString(),
-          generatedBy: user ? `${user.name} (${user.role})` : 'Administrator',
+          generatedBy: currentUser ? `${currentUser.name} (${currentUser.role})` : 'Administrator',
           appliedFilters: {
             academicSession: requestedSession,
             dateFrom: dateFrom || 'All Dates',
