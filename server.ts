@@ -2084,8 +2084,11 @@ async function startServer() {
         isCredentialValid = true;
       } else {
         const dobValidation = parseAndValidateDob(enteredCred);
-        if (dobValidation.valid && student.dob === dobValidation.isoDate) {
-          isCredentialValid = true;
+        if (dobValidation.valid) {
+          const normStuDob = normalizeDobToIso(student.dob);
+          if (normStuDob === dobValidation.isoDate || student.dob === dobValidation.isoDate) {
+            isCredentialValid = true;
+          }
         }
       }
 
@@ -3772,12 +3775,10 @@ async function startServer() {
         match = findAuthEntityByEmail(cleanInput) || findAuthEntityByIdentifier(cleanInput);
       }
 
-      // Requirement 5: Do not expose whether an account/email exists (generic response returned for unauthenticated requester)
       if (!match) {
-        console.log(`[Server] Password reset requested for unregistered identifier/email (concealing account presence for security)`);
-        return res.json({
-          success: true,
-          message: 'If an account exists with this email or username, a password reset link has been sent.',
+        return res.status(404).json({
+          success: false,
+          error: 'No registered account found with these details.',
         });
       }
 
@@ -4703,11 +4704,19 @@ async function startServer() {
     }
 
     // Strict RBAC: Only SUPER_ADMIN can reset other administrators or Principal
-    if (resolved.type === 'ADMIN' && currentUser.role !== 'SUPER_ADMIN') {
+    if ((resolved.role === 'SUPER_ADMIN' || resolved.type === 'ADMIN') && currentUser.role !== 'SUPER_ADMIN') {
       return res.status(403).json({ success: false, error: 'Access denied: Only Super Administrator can reset administrator account credentials.' });
     }
     if (resolved.role === 'PRINCIPAL' && currentUser.role !== 'SUPER_ADMIN') {
       return res.status(403).json({ success: false, error: 'Access denied: Only Super Administrator can reset Principal credentials.' });
+    }
+    const currentRank = ROLE_HIERARCHY[currentUser.role] || 0;
+    const targetRank = ROLE_HIERARCHY[resolved.role] || 0;
+    if (currentUser.role !== 'SUPER_ADMIN' && targetRank >= currentRank) {
+      return res.status(403).json({
+        success: false,
+        error: `Access denied: You cannot reset credentials for an account with equal or higher rank (${resolved.role}).`,
+      });
     }
 
     const { type, entity, identifier } = resolved;
@@ -4843,7 +4852,7 @@ async function startServer() {
   });
 
   // --- UNIFIED SEND LOGIN DETAILS / CREDENTIALS EMAIL ---
-  app.post('/api/admin/send-login-details', async (req: Request, res: Response) => {
+  app.post('/api/admin/send-login-details', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { targetType, targetId, temporaryPassword, customNote } = req.body;
     if (!targetId) {
       return res.status(400).json({ success: false, error: 'Target ID is required' });
@@ -4892,7 +4901,7 @@ async function startServer() {
   });
 
   // --- UNIFIED SEND RESET / SETUP LINK EMAIL ---
-  app.post('/api/admin/send-reset-link', async (req: Request, res: Response) => {
+  app.post('/api/admin/send-reset-link', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const { targetType, targetId } = req.body;
     if (!targetId) {
       return res.status(400).json({ success: false, error: 'Target ID is required' });
@@ -4963,18 +4972,40 @@ async function startServer() {
   // --- TEACHER & STAFF PORTAL ACCESS MANAGEMENT ---
 
   // Update Staff Login & Account Status
-  app.patch('/api/teachers/:id/portal-status', (req: Request, res: Response) => {
+  app.patch('/api/teachers/:id/portal-status', requirePermission(['users.manage', 'roles.manage']), (req: Request, res: Response) => {
     const { id } = req.params;
     const { loginEnabled, accountStatus, systemRole } = req.body;
+    const currentUser = (req as any).currentUser as User;
 
     const staffMember = staff.find((s) => s.id === id || s.employeeId === id);
     if (!staffMember) {
       return res.status(404).json({ success: false, error: 'Staff member not found' });
     }
 
+    // Prevent self-modification
+    if (
+      currentUser.id === staffMember.id ||
+      (currentUser.employeeId && staffMember.employeeId && currentUser.employeeId.toUpperCase() === staffMember.employeeId.toUpperCase())
+    ) {
+      return res.status(403).json({ success: false, error: 'Self-modification forbidden: You cannot change or elevate your own role or access status.' });
+    }
+
+    if (systemRole) {
+      const assignCheck = canAssignRole(currentUser.role, systemRole);
+      if (!assignCheck.allowed && currentUser.role !== 'SUPER_ADMIN') {
+        return res.status(403).json({ success: false, error: assignCheck.reason });
+      }
+      const manageCheck = canManageUserAccount(currentUser.role, (staffMember.systemRole || staffMember.role || 'TEACHER') as UserRole);
+      if (!manageCheck.allowed && currentUser.role !== 'SUPER_ADMIN') {
+        return res.status(403).json({ success: false, error: manageCheck.reason });
+      }
+      staffMember.systemRole = systemRole;
+      staffMember.role = systemRole;
+      staffMember.portalRole = systemRole;
+    }
+
     if (loginEnabled !== undefined) staffMember.loginEnabled = !!loginEnabled;
     if (accountStatus) staffMember.accountStatus = accountStatus;
-    if (systemRole) staffMember.systemRole = systemRole;
 
     if (loginEnabled === false || accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {
       for (const [token, session] of activeSessions.entries()) {
@@ -5021,8 +5052,20 @@ async function startServer() {
       return res.status(404).json({ success: false, error: 'Staff member not found' });
     }
 
-    if (staffMember.systemRole === 'PRINCIPAL' && currentUser.role !== 'SUPER_ADMIN') {
+    const targetStaffRole = (staffMember.systemRole || staffMember.role || 'TEACHER') as UserRole;
+    if (targetStaffRole === 'SUPER_ADMIN' && currentUser.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: 'Access denied: Only Super Administrator can reset Super Administrator credentials.' });
+    }
+    if (targetStaffRole === 'PRINCIPAL' && currentUser.role !== 'SUPER_ADMIN') {
       return res.status(403).json({ success: false, error: 'Access denied: Only Super Administrator can reset Principal credentials.' });
+    }
+    const currentRank = ROLE_HIERARCHY[currentUser.role] || 0;
+    const targetRank = ROLE_HIERARCHY[targetStaffRole] || 0;
+    if (currentUser.role !== 'SUPER_ADMIN' && targetRank >= currentRank) {
+      return res.status(403).json({
+        success: false,
+        error: `Access denied: You cannot reset credentials for an account with equal or higher rank (${targetStaffRole}).`,
+      });
     }
 
     const cleanPass = String(newPassword).trim();
@@ -5153,6 +5196,11 @@ async function startServer() {
 
   // Resend Staff Login Credentials via Email (handles both /api/teachers/:id/resend-credentials AND /api/admin/staff/:id/resend-credentials)
   const handleStaffResendCredentials = async (req: Request, res: Response) => {
+    const { user: currentUser } = getAuthContext(req);
+    if (!currentUser || !['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF'].includes(currentUser.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges to resend staff credentials.' });
+    }
+
     const { id } = req.params;
     const cleanId = String(id).trim();
     const staffMember = staff.find(
@@ -5271,6 +5319,11 @@ async function startServer() {
 
   // Update Student Portal Access Status (handles /api/students/:id/portal-status and /api/admin/students/:id/portal-status)
   const handleStudentPortalStatus = async (req: Request, res: Response) => {
+    const { user: currentUser } = getAuthContext(req);
+    if (!currentUser || !['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(currentUser.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges to update student portal access.' });
+    }
+
     const { id } = req.params;
     const { loginEnabled, accountStatus } = req.body;
 
@@ -5516,6 +5569,11 @@ async function startServer() {
 
   // Update Parent Portal Access Status (handles /api/parents/:phone/portal-status and /api/admin/parents/:phone/portal-status)
   const handleParentPortalStatus = async (req: Request, res: Response) => {
+    const { user: currentUser } = getAuthContext(req);
+    if (!currentUser || !['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(currentUser.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Insufficient privileges to update parent portal access.' });
+    }
+
     const { phone } = req.params;
     const { loginEnabled, accountStatus } = req.body;
     syncParentAccounts();
@@ -5591,11 +5649,19 @@ async function startServer() {
     }
 
     // Strict RBAC: Only Super Admin can reset another admin or Principal
-    if (resolved.type === 'ADMIN' && currentUser.role !== 'SUPER_ADMIN') {
+    if ((resolved.role === 'SUPER_ADMIN' || resolved.type === 'ADMIN') && currentUser.role !== 'SUPER_ADMIN') {
       return res.status(403).json({ success: false, error: 'Access denied: Only Super Administrator can reset administrator account credentials.' });
     }
     if (resolved.role === 'PRINCIPAL' && currentUser.role !== 'SUPER_ADMIN') {
       return res.status(403).json({ success: false, error: 'Access denied: Only Super Administrator can reset Principal credentials.' });
+    }
+    const currentRank = ROLE_HIERARCHY[currentUser.role] || 0;
+    const targetRank = ROLE_HIERARCHY[resolved.role] || 0;
+    if (currentUser.role !== 'SUPER_ADMIN' && targetRank >= currentRank) {
+      return res.status(403).json({
+        success: false,
+        error: `Access denied: You cannot reset credentials for an account with equal or higher rank (${resolved.role}).`,
+      });
     }
 
     const cleanPass = String(newPassword).trim();
@@ -6153,14 +6219,14 @@ async function startServer() {
   // --- SCHOOL ADMIN ACCOUNTS SYSTEM (SUPER_ADMIN / SCHOOL_ADMIN) ---
 
   // List Admin Accounts
-  app.get('/api/admin/accounts', (req: Request, res: Response) => {
+  app.get('/api/admin/accounts', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN']), (req: Request, res: Response) => {
     const safeAccounts = adminAccounts.map(({ passwordHash, ...safe }) => safe);
     res.json({ success: true, accounts: safeAccounts });
   });
 
   // Create Admin Account
-  app.post('/api/admin/accounts', (req: Request, res: Response) => {
-    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+  app.post('/api/admin/accounts', requireRole(['SUPER_ADMIN']), (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
     const { name, username, email, phone, role, password, status = 'ACTIVE' } = req.body;
 
     if (!name || !username || !email || !role || !password) {
@@ -6201,8 +6267,8 @@ async function startServer() {
   });
 
   // Update Admin Account Status
-  app.patch('/api/admin/accounts/:id/status', (req: Request, res: Response) => {
-    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+  app.patch('/api/admin/accounts/:id/status', requireRole(['SUPER_ADMIN']), (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
     const { id } = req.params;
     const { status } = req.body;
 
@@ -6329,14 +6395,10 @@ async function startServer() {
   app.post('/api/admin/admins/:id/reset-password', handleAdminResetPassword);
 
   // Update Admin Account (Super Admin can manage other admin accounts)
-  app.put('/api/admin/accounts/:id', (req: Request, res: Response) => {
-    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+  app.put('/api/admin/accounts/:id', requireRole(['SUPER_ADMIN']), (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
     const { id } = req.params;
     const updates = req.body || {};
-
-    if (currentUser.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ success: false, error: 'Only Super Admin can manage administrator accounts' });
-    }
 
     const target = adminAccounts.find((a) => a.id === id || a.username.toLowerCase() === id.toLowerCase());
     if (!target) return res.status(404).json({ success: false, error: 'Admin account not found' });
@@ -6360,9 +6422,8 @@ async function startServer() {
   });
 
   // Delete Admin Account
-  app.delete(['/api/admin/accounts/:id', '/api/admin/admins/:id'], (req: Request, res: Response) => {
-    const { user: authUser } = getAuthContext(req);
-    const currentUser = (req as any).currentUser as User || authUser || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+  app.delete(['/api/admin/accounts/:id', '/api/admin/admins/:id'], requireRole(['SUPER_ADMIN']), (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
     const { id } = req.params;
 
     if (currentUser.id === id) {
@@ -6933,15 +6994,10 @@ async function startServer() {
   });
 
   // Comprehensive Institutional Analytics & Official Reports Endpoint
-  app.get(['/api/analytics/official-reports', '/api/analytics/official-reports/', '/api/reports/analytics', '/api/reports', '/api/reports/institutional'], async (req: Request, res: Response) => {
+  app.get(['/api/analytics/official-reports', '/api/analytics/official-reports/', '/api/reports/analytics', '/api/reports', '/api/reports/institutional'], requirePermission('reports.view'), async (req: Request, res: Response) => {
     try {
-      const { user } = getAuthContext(req);
-      const isPrivileged = !user || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(user.role);
-      const isStaffOrAdmin = !user || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'TEACHER'].includes(user.role);
-
-      if (user && !isStaffOrAdmin) {
-        return res.status(403).json({ success: false, error: 'Access denied: Institutional reports are restricted to authorized leadership and staff.' });
-      }
+      const currentUser = (req as any).currentUser as User;
+      const isPrivileged = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(currentUser.role);
 
       const currentSessionDefault = schoolSettings.currentAcademicSession || '2026-2027';
       const requestedSession = (req.query.academicSession as string) || currentSessionDefault;
@@ -8988,7 +9044,7 @@ async function startServer() {
   app.delete('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentDelete);
 
   // Batch sync from client persistent cache
-  app.post('/api/students/sync-batch', (req: Request, res: Response) => {
+  app.post('/api/students/sync-batch', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN']), (req: Request, res: Response) => {
     const { students: clientStudents } = req.body;
     if (Array.isArray(clientStudents)) {
       clientStudents.forEach((clientStu: any) => {
@@ -9018,7 +9074,7 @@ async function startServer() {
   });
 
   // Parents query endpoint
-  app.get('/api/parents', (req: Request, res: Response) => {
+  app.get('/api/parents', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']), (req: Request, res: Response) => {
     syncParentAccounts();
     res.json(Array.from(parentAccounts.values()));
   });
@@ -9323,10 +9379,11 @@ async function startServer() {
 
     // RBAC: School Admin MUST NOT modify, delete, deactivate or alter permissions of Root SUPER_ADMIN account
     const isRootSuperAdmin =
-      currentStaff.employeeId === 'PDS0001' ||
       currentStaff.systemRole === 'SUPER_ADMIN' ||
       currentStaff.portalRole === 'SUPER_ADMIN' ||
-      currentStaff.email?.toLowerCase() === 'superadmin@pdsschool.edu.in';
+      currentStaff.role === 'SUPER_ADMIN' ||
+      currentStaff.email?.toLowerCase() === 'superadmin@pdsschool.edu.in' ||
+      currentStaff.email?.toLowerCase() === 'webwraptechnology@gmail.com';
 
     if (isRootSuperAdmin && requesterRole === 'SCHOOL_ADMIN') {
       res.status(403).json({
@@ -9396,10 +9453,11 @@ async function startServer() {
 
     // RBAC: Root Super Admin cannot be deleted; School Admin cannot delete any Super Admin
     const isRootSuperAdmin =
-      target.employeeId === 'PDS0001' ||
       target.systemRole === 'SUPER_ADMIN' ||
       target.portalRole === 'SUPER_ADMIN' ||
-      target.email?.toLowerCase() === 'superadmin@pdsschool.edu.in';
+      target.role === 'SUPER_ADMIN' ||
+      target.email?.toLowerCase() === 'superadmin@pdsschool.edu.in' ||
+      target.email?.toLowerCase() === 'webwraptechnology@gmail.com';
 
     if (isRootSuperAdmin) {
       res.status(403).json({
@@ -11358,11 +11416,11 @@ async function startServer() {
   });
 
   // Fees Management
-  app.get(['/api/fees/structures', '/api/fee-structures'], (req: Request, res: Response) => {
+  app.get(['/api/fees/structures', '/api/fee-structures'], requirePermission(['fees.view', 'fees.structure']), (req: Request, res: Response) => {
     res.json(feeStructures);
   });
 
-  app.post(['/api/fees/structures', '/api/fee-structures'], (req: Request, res: Response) => {
+  app.post(['/api/fees/structures', '/api/fee-structures'], requirePermission('fees.structure'), (req: Request, res: Response) => {
     const newFee = {
       ...req.body,
       id: req.body.id || `fs-${Date.now()}`,
@@ -11373,7 +11431,7 @@ async function startServer() {
     res.status(201).json(newFee);
   });
 
-  app.put(['/api/fees/structures/:id', '/api/fee-structures/:id'], (req: Request, res: Response) => {
+  app.put(['/api/fees/structures/:id', '/api/fee-structures/:id'], requirePermission('fees.structure'), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = feeStructures.findIndex((f) => f.id === id);
     if (idx !== -1) {
@@ -11385,7 +11443,7 @@ async function startServer() {
     res.status(404).json({ error: 'Fee structure not found' });
   });
 
-  app.delete(['/api/fees/structures/:id', '/api/fee-structures/:id'], (req: Request, res: Response) => {
+  app.delete(['/api/fees/structures/:id', '/api/fee-structures/:id'], requirePermission('fees.structure'), (req: Request, res: Response) => {
     const { id } = req.params;
     feeStructures = feeStructures.filter((f) => f.id !== id);
     persistentStorage.saveFeeStructuresToDisk(feeStructures);
