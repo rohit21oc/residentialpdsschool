@@ -187,6 +187,16 @@
   body.id-card-modal-active #bulk-cards-print-stage * {
     visibility: visible !important;
   }
+  body.id-card-modal-active .id-card-modal-root {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
   body.id-card-modal-active #printable-card-zoom-wrapper {
     transform: none !important;
   }

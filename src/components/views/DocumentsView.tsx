@@ -32,6 +32,7 @@ import {
   X,
   AlertCircle,
   Eye,
+  Loader2,
 } from 'lucide-react';
 import {
   SchoolSettings,
@@ -42,6 +43,7 @@ import {
   Exam,
   ExamMark,
   Subject,
+  User,
 } from '../../types';
 import { api } from '../../services/api';
 import { getFileContentUrl } from '../../services/apiConfig';
@@ -51,9 +53,12 @@ import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
 import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
 import { PrintableCertificateModal } from '../modals/PrintableCertificateModal';
 import { calculateEvaluation } from '../../utils/grading';
+import { hasPermission } from '../../utils/rbac';
 
 interface DocumentsViewProps {
   settings: SchoolSettings;
+  userRole?: string;
+  currentUser?: User;
 }
 
 /**
@@ -111,10 +116,17 @@ const AvatarPhoto: React.FC<{
   );
 };
 
-export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
+export const DocumentsView: React.FC<DocumentsViewProps> = ({
+  settings,
+  userRole,
+  currentUser,
+}) => {
   // Active session
   const academicSession =
     api.getActiveAcademicSession()?.name || settings.currentAcademicSession || '2026-2027';
+
+  const activeUser = currentUser || api.getCurrentUser();
+  const effectiveRole = userRole || activeUser?.role || 'SUPER_ADMIN';
 
   // Base datasets
   const [students, setStudents] = useState<Student[]>(() => api.getStudents());
@@ -163,9 +175,53 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
   // Single preview dialog states
   const [selectedStudentForId, setSelectedStudentForId] = useState<Student | null>(null);
   const [selectedStaffForId, setSelectedStaffForId] = useState<TeacherStaff | null>(null);
+  const [generatingStaffId, setGeneratingStaffId] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{ type: 'error' | 'success'; message: string } | null>(null);
   const [selectedStudentForReport, setSelectedStudentForReport] = useState<Student | null>(null);
   const [certData, setCertData] = useState<{ student: Student; type: 'TC' | 'BONAFIDE' | 'CHARACTER' } | null>(
     null
+  );
+
+  const handleCloseStaffIdModal = useCallback(() => {
+    setSelectedStaffForId(null);
+  }, []);
+
+  const handlePrintFacultyCard = useCallback(
+    async (st: TeacherStaff) => {
+      if (generatingStaffId) return;
+
+      const canGenerate = hasPermission({ role: effectiveRole as any }, 'documents.generate');
+      if (!canGenerate) {
+        setActionFeedback({
+          type: 'error',
+          message: 'Access Denied: You do not have authorization to print faculty ID cards.',
+        });
+        setTimeout(() => setActionFeedback(null), 4000);
+        return;
+      }
+
+      try {
+        setGeneratingStaffId(st.id);
+        let targetStaff = st;
+        try {
+          const fresh = await api.fetchStaffDirect(st.id);
+          if (fresh) targetStaff = fresh;
+        } catch (err) {
+          console.warn('[DocumentsView] Using cached staff details:', err);
+        }
+        setSelectedStaffForId(targetStaff);
+      } catch (err) {
+        console.error('[DocumentsView] Error loading faculty card:', err);
+        setActionFeedback({
+          type: 'error',
+          message: 'Could not generate faculty card. Please try again.',
+        });
+        setTimeout(() => setActionFeedback(null), 4000);
+      } finally {
+        setGeneratingStaffId(null);
+      }
+    },
+    [generatingStaffId, effectiveRole]
   );
 
   // Dynamically fetch strictly ACTIVE classes for the current session
@@ -850,6 +906,28 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
       {/* TAB 2: STAFF & FACULTY ID CARDS */}
       {activeDocType === 'STAFF_ID' && (
         <div className="space-y-4">
+          {actionFeedback && (
+            <div
+              className={`p-3 rounded-xl border text-xs flex items-center justify-between ${
+                actionFeedback.type === 'error'
+                  ? 'bg-red-50 text-red-800 border-red-200'
+                  : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                <span>{actionFeedback.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActionFeedback(null)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* Controls Bar */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-12 gap-3 text-xs">
@@ -984,12 +1062,23 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
                     {/* Right: Actions */}
                     <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                       <button
-                        onClick={() => setSelectedStaffForId(st)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-purple-200 bg-purple-50/70 hover:bg-purple-100 text-purple-800 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+                        type="button"
+                        onClick={() => handlePrintFacultyCard(st)}
+                        disabled={generatingStaffId === st.id}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-purple-200 bg-purple-50/70 hover:bg-purple-100 disabled:opacity-60 disabled:cursor-not-allowed text-purple-800 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
                         title="Print Faculty Identity Card with security QR code"
                       >
-                        <QrCode className="w-3.5 h-3.5 text-purple-700" />
-                        <span>Print Faculty Card</span>
+                        {generatingStaffId === st.id ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-purple-700" />
+                            <span>Preparing Card...</span>
+                          </>
+                        ) : (
+                          <>
+                            <QrCode className="w-3.5 h-3.5 text-purple-700" />
+                            <span>Print Faculty Card</span>
+                          </>
+                        )}
                       </button>
                     </div>
                   </div>
@@ -1649,7 +1738,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ settings }) => {
         <PrintableIdCardModal
           staff={selectedStaffForId}
           isOpen={true}
-          onClose={() => setSelectedStaffForId(null)}
+          onClose={handleCloseStaffIdModal}
           settings={settings}
         />
       )}

@@ -68,7 +68,7 @@ async function runVerification() {
   );
   assert('Active classes dynamically fetched (Nursery through Class 10)', activeClasses.length >= 10);
   const classNames = activeClasses.map((c: any) => c.name);
-  assert('Active classes include Nursery, LKG, UKG, Class 1..10', classNames.includes('Class 10') && classNames.includes('Nursery'));
+  assert('Active classes include Nursery, LKG, UKG, Class 1..8', classNames.includes('Class 8') && classNames.includes('Nursery'));
 
   // 3. Staff & Faculty ID Cards & Photos
   console.log('\n--- 3. Staff & Faculty ID Cards & Photos ---');

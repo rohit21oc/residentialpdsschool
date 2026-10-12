@@ -24,7 +24,7 @@ interface TeacherIdCardProps {
   idPrefix?: string;
 }
 
-export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
+export const TeacherIdCard: React.FC<TeacherIdCardProps> = React.memo(({
   staff,
   settings,
   side = 'both',
@@ -32,6 +32,7 @@ export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
 }) => {
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const [photoError, setPhotoError] = useState(false);
+  const [sigError, setSigError] = useState(false);
 
   const schoolName = settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
   const schoolAddress = settings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329';
@@ -45,21 +46,50 @@ export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
     ? fileUploadService.getFileUrl(settings.principalSignature)
     : null;
 
+  // Reset image errors when staff identity changes
   useEffect(() => {
-    if (staff) {
+    setPhotoError(false);
+  }, [staff?.id, staff?.photo, staff?.photoFileKey]);
+
+  useEffect(() => {
+    setSigError(false);
+  }, [settings?.principalSignature]);
+
+  const staffId = staff?.id || '';
+  const empId = staff?.employeeId || '';
+  const staffName = staff?.name || '';
+  const staffDesig = staff?.designation || '';
+  const staffDept = staff?.department || 'ACADEMICS';
+  const joiningDate = staff?.joiningDate || '';
+  const emergencyContact = staff?.emergencyContact || staff?.phone || '';
+
+  useEffect(() => {
+    let isMounted = true;
+    if (staffId || empId) {
       generateStaffQRCode({
-        id: staff.id,
-        employeeId: staff.employeeId,
-        name: staff.name,
-        designation: staff.designation,
-        department: staff.department || 'ACADEMICS',
-        joiningDate: staff.joiningDate,
-        emergencyContact: staff.emergencyContact || staff.phone,
-        schoolName: schoolName,
-        affiliationCode: affiliationCode,
-      }).then(setQrCodeUrl);
+        id: staffId || empId,
+        employeeId: empId || staffId,
+        name: staffName,
+        designation: staffDesig,
+        department: staffDept,
+        joiningDate,
+        emergencyContact,
+        schoolName,
+        affiliationCode,
+      })
+        .then((url) => {
+          if (isMounted && url) {
+            setQrCodeUrl(url);
+          }
+        })
+        .catch((err) => {
+          console.warn('[TeacherIdCard] QR generation warning:', err);
+        });
     }
-  }, [staff, schoolName, affiliationCode]);
+    return () => {
+      isMounted = false;
+    };
+  }, [staffId, empId, staffName, staffDesig, staffDept, joiningDate, emergencyContact, schoolName, affiliationCode]);
 
   if (!staff) return null;
 
@@ -117,6 +147,7 @@ export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
               src={getSchoolLogoSrc(settings.schoolLogo)}
               alt="School Logo"
               className="w-10 h-10 rounded-full border-2 border-amber-400 object-contain p-0.5 shrink-0 bg-white shadow-md"
+              crossOrigin="anonymous"
               referrerPolicy="no-referrer"
               onError={handleLogoError}
             />
@@ -159,6 +190,7 @@ export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
                   src={photoUrl}
                   alt={staff.name}
                   className="w-full h-full object-cover object-top"
+                  crossOrigin="anonymous"
                   onError={() => setPhotoError(true)}
                   referrerPolicy="no-referrer"
                 />
@@ -259,12 +291,13 @@ export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
         {/* Principal / Authorized Signature dynamically loaded from Settings */}
         <div className="text-center">
           <div className="w-28 border-b border-amber-400/60 pb-0.5 mb-0.5 min-h-[24px] flex items-center justify-center">
-            {principalSignatureSrc ? (
+            {principalSignatureSrc && !sigError ? (
               <img
                 src={principalSignatureSrc}
                 alt="Principal Signature"
                 className="max-h-6 max-w-[105px] object-contain"
                 crossOrigin="anonymous"
+                onError={() => setSigError(true)}
               />
             ) : (
               <span
@@ -306,6 +339,7 @@ export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
               src={getSchoolLogoSrc(settings.schoolLogo)}
               alt="School Logo"
               className="w-6 h-6 rounded-full border border-amber-400 object-contain p-0.5 shrink-0 bg-white"
+              crossOrigin="anonymous"
               referrerPolicy="no-referrer"
               onError={handleLogoError}
             />
@@ -382,12 +416,13 @@ export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
           </div>
           <div className="text-center">
             <div className="h-8 min-w-[110px] border-b border-amber-400/80 flex items-center justify-center pb-0.5">
-              {principalSignatureSrc ? (
+              {principalSignatureSrc && !sigError ? (
                 <img
                   src={principalSignatureSrc}
                   alt="Principal Signature"
                   className="max-h-7 max-w-[120px] object-contain"
                   crossOrigin="anonymous"
+                  onError={() => setSigError(true)}
                 />
               ) : (
                 <span
@@ -453,4 +488,4 @@ export const TeacherIdCard: React.FC<TeacherIdCardProps> = ({
       {(side === 'both' || side === 'back') && BackSide}
     </div>
   );
-};
+});

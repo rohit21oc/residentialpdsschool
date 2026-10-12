@@ -415,7 +415,13 @@ export default function App() {
               <ExamsView userRole={effectiveUser.role} settings={settings} />
             )}
 
-            {activeModule === 'documents' && <DocumentsView settings={settings} />}
+            {activeModule === 'documents' && (
+              <DocumentsView
+                settings={settings}
+                userRole={effectiveUser.role}
+                currentUser={effectiveUser}
+              />
+            )}
 
             {activeModule === 'hostel' && <HostelView />}
 

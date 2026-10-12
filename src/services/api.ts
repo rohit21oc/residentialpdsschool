@@ -3290,6 +3290,26 @@ class SchoolApiService {
     return this.getStudentById(id) || null;
   }
 
+  async fetchStaffDirect(id: string): Promise<TeacherStaff | null> {
+    try {
+      const res = await apiFetch(`/api/teachers/${encodeURIComponent(id)}`);
+      if (res.ok) {
+        const serverStaff: TeacherStaff = await res.json();
+        const idx = this.cache.staff.findIndex((s) => s.id === serverStaff.id || s.employeeId === serverStaff.employeeId);
+        if (idx !== -1) {
+          this.cache.staff[idx] = { ...this.cache.staff[idx], ...serverStaff };
+        } else {
+          this.cache.staff.push(serverStaff);
+        }
+        this.persist();
+        return serverStaff;
+      }
+    } catch (err) {
+      console.warn('[API] fetchStaffDirect error:', err);
+    }
+    return this.getStaffById(id) || null;
+  }
+
   async fetchLinkedChildren(): Promise<Student[]> {
     try {
       const res = await fetch(getApiUrl('/api/students'), {

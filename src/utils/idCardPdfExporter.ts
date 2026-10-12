@@ -13,13 +13,14 @@ export async function exportIdCardToPdf(
       return false;
     }
 
-    // Capture with high DPI
+    // Capture with crisp HD resolution without choking main browser thread
     const canvas = await html2canvas(element, {
-      scale: 3,
+      scale: 2,
       useCORS: true,
       allowTaint: true,
       backgroundColor: null,
       logging: false,
+      imageTimeout: 3000,
       onclone: (clonedDoc) => {
         const zoomWrapper = clonedDoc.getElementById('printable-card-zoom-wrapper');
         if (zoomWrapper) {
@@ -91,6 +92,7 @@ export async function exportMultipleCardsToPdf(
         allowTaint: true,
         backgroundColor: null,
         logging: false,
+        imageTimeout: 5000,
         onclone: (clonedDoc) => {
           const clonedElement = clonedDoc.getElementById(id);
           if (clonedElement) {

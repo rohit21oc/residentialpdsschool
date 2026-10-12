@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Download,
   Printer,
@@ -32,7 +33,7 @@ interface PrintableIdCardModalProps {
 
 export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   student: initialStudent,
-  students = [],
+  students: passedStudents,
   staff,
   isOpen,
   onClose,
@@ -43,11 +44,13 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isBulkViewAll, setIsBulkViewAll] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
   const [pdfProgress, setPdfProgress] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number>(1);
   const [activeSettings, setActiveSettings] = useState<SchoolSettings>(() => initialSettings || api.getSettings());
   const [freshStudentsMap, setFreshStudentsMap] = useState<Map<string, Student>>(new Map());
+  const [freshStaff, setFreshStaff] = useState<TeacherStaff | null>(staff || null);
   const [isLoadingFresh, setIsLoadingFresh] = useState(false);
 
   // Sync settings when initialSettings changes
@@ -57,46 +60,73 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
     }
   }, [initialSettings]);
 
-  // Dynamically fetch currently selected student's latest data from MongoDB via Student API
+  // Sync fresh staff details dynamically from MongoDB
   useEffect(() => {
     let isMounted = true;
-    if (isOpen) {
-      setIsLoadingFresh(true);
-      const targetStudents = students && students.length > 0 ? students : initialStudent ? [initialStudent] : [];
-      const fetchPromises = targetStudents.slice(0, 10).map((st) => api.fetchStudentDirect(st.id));
-
-      Promise.all(fetchPromises)
-        .then((freshResults) => {
-          if (!isMounted) return;
-          const map = new Map<string, Student>();
-          freshResults.forEach((fresh) => {
-            if (fresh) {
-              map.set(fresh.id, fresh);
-              map.set(fresh.admissionNumber, fresh);
-            }
-          });
-          setFreshStudentsMap(map);
-        })
-        .catch((err) => {
-          console.warn('[IdCardModal] Error syncing student data from MongoDB:', err);
-        })
-        .finally(() => {
-          if (isMounted) setIsLoadingFresh(false);
-        });
-
-      api
-        .syncSettings()
-        .then((freshSettings) => {
-          if (isMounted && freshSettings) {
-            setActiveSettings(freshSettings);
-          }
-        })
-        .catch(() => {});
-    }
+    if (!isOpen || !staff?.id) return;
+    setFreshStaff(staff);
+    api.fetchStaffDirect(staff.id)
+      .then((res) => {
+        if (isMounted && res) {
+          setFreshStaff(res);
+        }
+      })
+      .catch((err) => {
+        console.warn('[IdCardModal] Using current staff record:', err);
+      });
     return () => {
       isMounted = false;
     };
-  }, [isOpen, initialStudent?.id, students]);
+  }, [isOpen, staff?.id]);
+
+  // Determine if student mode is active
+  const isStudent = !staff && (Boolean(initialStudent) || (Array.isArray(passedStudents) && passedStudents.length > 0));
+
+  // Memoized raw list of students
+  const rawList = useMemo(() => {
+    if (!isStudent) return [];
+    if (passedStudents && passedStudents.length > 0) return passedStudents;
+    if (initialStudent) return [initialStudent];
+    return [];
+  }, [isStudent, passedStudents, initialStudent]);
+
+  // Stable key for student list to prevent unnecessary effect triggers
+  const studentIdsKey = useMemo(() => {
+    return rawList.map((s) => s.id).join(',');
+  }, [rawList]);
+
+  // Dynamically fetch currently selected student's latest data from MongoDB ONLY if student card is active
+  useEffect(() => {
+    let isMounted = true;
+    if (!isOpen || !isStudent || rawList.length === 0) return;
+
+    setIsLoadingFresh(true);
+    const targetStudents = rawList.slice(0, 10);
+    const fetchPromises = targetStudents.map((st) => api.fetchStudentDirect(st.id).catch(() => null));
+
+    Promise.all(fetchPromises)
+      .then((freshResults) => {
+        if (!isMounted) return;
+        const map = new Map<string, Student>();
+        freshResults.forEach((fresh) => {
+          if (fresh) {
+            map.set(fresh.id, fresh);
+            map.set(fresh.admissionNumber, fresh);
+          }
+        });
+        setFreshStudentsMap(map);
+      })
+      .catch((err) => {
+        console.warn('[IdCardModal] Error syncing student data from MongoDB:', err);
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingFresh(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, isStudent, studentIdsKey]);
 
   // Prevent background scroll and manage print isolation
   useEffect(() => {
@@ -110,6 +140,20 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
       };
     }
   }, [isOpen]);
+
+  // Keyboard accessibility: Escape to close modal
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
 
   // Adjust default zoom on mobile / narrow screens
   useEffect(() => {
@@ -125,21 +169,29 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
     }
   }, [isOpen, activeSide]);
 
-  if (!isOpen) return null;
+  const studentList = useMemo(() => {
+    return rawList.map((s) => freshStudentsMap.get(s.id) || freshStudentsMap.get(s.admissionNumber) || s);
+  }, [rawList, freshStudentsMap]);
 
-  // Determine active student or list with dynamic MongoDB fresh data
-  const rawList = students.length > 0 ? students : initialStudent ? [initialStudent] : [];
-  const studentList = rawList.map((s) => freshStudentsMap.get(s.id) || freshStudentsMap.get(s.admissionNumber) || s);
-  const isBulk = studentList.length > 1;
-  const currentStudent = studentList[currentIndex] || studentList[0];
-  const isStudent = !!currentStudent || studentList.length > 0;
-  const currentTarget = currentStudent || staff;
+  const isBulk = isStudent && studentList.length > 1;
+  const currentStudent = isStudent ? (studentList[currentIndex] || studentList[0]) : null;
+  const effectiveStaff = freshStaff || staff;
+  const currentTarget = isStudent ? currentStudent : effectiveStaff;
 
-  if (!currentTarget && studentList.length === 0) return null;
-
-  const handlePrint = () => {
-    window.print();
-  };
+  const handlePrint = useCallback(() => {
+    if (isPrinting) return;
+    setIsPrinting(true);
+    const timer = setTimeout(() => {
+      try {
+        window.print();
+      } catch (err) {
+        console.warn('[IdCardModal] Print error:', err);
+      } finally {
+        setIsPrinting(false);
+      }
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [isPrinting]);
 
   const handleZoomIn = () => {
     setZoom((prev) => Math.min(1.5, +(prev + 0.1).toFixed(2)));
@@ -167,23 +219,32 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   };
 
   const handleDownloadSinglePdf = async () => {
-    if (!currentTarget) return;
+    if (!currentTarget || isGeneratingPdf) return;
     setIsGeneratingPdf(true);
     setFeedback('Generating High-Definition PDF...');
 
-    const adm = isStudent ? (currentStudent?.admissionNumber || 'ADM') : (staff?.employeeId || 'EMP');
-    const name = currentTarget.name.replace(/\s+/g, '_');
-    const filename = isStudent ? `StudentID_${adm}_${name}.pdf` : `Staff_ID_${adm}_${name}.pdf`;
+    try {
+      const adm = isStudent ? (currentStudent?.admissionNumber || 'ADM') : (effectiveStaff?.employeeId || 'EMP');
+      const name = (currentTarget.name || 'Member').replace(/\s+/g, '_');
+      const filename = isStudent ? `StudentID_${adm}_${name}.pdf` : `Staff_ID_${adm}_${name}.pdf`;
 
-    const success = await exportIdCardToPdf('printable-id-card-view', filename);
-    setIsGeneratingPdf(false);
+      const exportPromise = exportIdCardToPdf('printable-id-card-view', filename);
+      const timeoutPromise = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 12000));
+      const success = await Promise.race([exportPromise, timeoutPromise]);
 
-    if (success) {
-      setFeedback('PDF downloaded successfully!');
-      setTimeout(() => setFeedback(null), 3000);
-    } else {
+      if (success) {
+        setFeedback('PDF downloaded successfully!');
+        setTimeout(() => setFeedback(null), 3000);
+      } else {
+        setFeedback('Error creating PDF. Please use the Print option.');
+        setTimeout(() => setFeedback(null), 4000);
+      }
+    } catch (err) {
+      console.error('[IdCardModal] Error generating PDF:', err);
       setFeedback('Error creating PDF. Please use the Print option.');
       setTimeout(() => setFeedback(null), 4000);
+    } finally {
+      setIsGeneratingPdf(false);
     }
   };
 
@@ -218,7 +279,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
     }
   };
 
-  return (
+  const modalContent = (
     <div className="id-card-modal-root fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-md p-0 sm:p-3 md:p-6 overflow-hidden print:p-0 print:bg-white print:static print:overflow-visible">
       {/* Container Dialog - Strictly bounded height to ensure top toolbar never gets pushed off-screen */}
       <div className="bg-slate-900 text-white w-full h-[100dvh] sm:h-[94vh] sm:max-h-[94vh] max-w-6xl rounded-none sm:rounded-2xl shadow-2xl border-0 sm:border border-slate-800 flex flex-col overflow-hidden print:border-none print:shadow-none print:max-w-none print:w-full print:h-auto print:m-0 print:bg-white print:text-black">
@@ -644,9 +705,9 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                   id="printable-id-card-view"
                   className="p-3 sm:p-5 bg-slate-900/40 rounded-3xl border border-slate-800/80 shadow-2xl flex items-center justify-center shrink-0 print:bg-white print:p-0 print:border-none print:shadow-none"
                 >
-                  {staff && !currentStudent ? (
+                  {effectiveStaff && !currentStudent ? (
                     <TeacherIdCard
-                      staff={staff}
+                      staff={effectiveStaff}
                       settings={activeSettings}
                       side={activeSide}
                       idPrefix="active-card"
@@ -654,7 +715,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                   ) : (
                     <StudentIdCard
                       student={currentStudent}
-                      staff={staff}
+                      staff={effectiveStaff}
                       settings={activeSettings}
                       side={activeSide}
                       idPrefix="active-card"
@@ -685,4 +746,6 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

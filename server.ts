@@ -9264,6 +9264,27 @@ async function startServer() {
     res.json(staff);
   });
 
+  // Single Staff Member Lookup by ID or Employee ID
+  app.get(['/api/teachers/:id', '/api/staff/:id'], async (req: Request, res: Response) => {
+    const id = req.params.id;
+    if (mongoService.isConnected()) {
+      try {
+        const dbStaff = await mongoService.getStaff();
+        if (Array.isArray(dbStaff) && dbStaff.length > 0) {
+          staff = dbStaff;
+        }
+      } catch (e) {
+        console.warn('[Server] Error fetching staff from MongoDB:', e);
+      }
+    }
+    const found = staff.find((s) => s.id === id || s.employeeId === id);
+    if (found) {
+      res.json(found);
+    } else {
+      res.status(404).json({ error: 'Staff member not found' });
+    }
+  });
+
   const ALLOWED_STAFF_PORTAL_ROLES = [
     'SUPER_ADMIN',
     'SCHOOL_ADMIN',

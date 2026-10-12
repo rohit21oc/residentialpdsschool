@@ -55,6 +55,61 @@
     "details": "Collected ₹1,000 (UPI) from ANKUSH KUMAR (Receipt: REC-2026-0044)"
   },
   {
+    "id": "log-1791795166442-aromv",
+    "timestamp": "2026-10-12 08:52:46",
+    "userName": "Vikram Sethi (Accounts)",
+    "role": "ACCOUNTANT",
+    "action": "FEE_PAYMENT_COLLECTED",
+    "entity": "FeePayment",
+    "entityId": "REC-2026-0044",
+    "ipAddress": "127.0.0.1",
+    "details": "Collected ₹11950 from Aarav Kumar (Enrollment Test) (REC-2026-0044)"
+  },
+  {
+    "id": "log-1791795054888-0mktkg",
+    "timestamp": "2026-10-12 08:50:54",
+    "userName": "Rohit Kumar",
+    "role": "SUPER_ADMIN",
+    "action": "ATTENDANCE_SAVED",
+    "entity": "Attendance",
+    "entityId": "c-8-A-2026-10-12",
+    "ipAddress": "127.0.0.1",
+    "details": "Recorded attendance for 13 students"
+  },
+  {
+    "id": "log-1791795047875-iteirf",
+    "timestamp": "2026-10-12 08:50:47",
+    "userName": "Rohit Kumar",
+    "role": "SUPER_ADMIN",
+    "action": "ATTENDANCE_SAVED",
+    "entity": "Attendance",
+    "entityId": "c-8-A-2026-10-12",
+    "ipAddress": "127.0.0.1",
+    "details": "Recorded attendance for 13 students"
+  },
+  {
+    "id": "log-1791795030799-y2y2yd",
+    "timestamp": "2026-10-12 08:50:30",
+    "userName": "Rohit Kumar",
+    "role": "SUPER_ADMIN",
+    "action": "ATTENDANCE_SAVED",
+    "entity": "Attendance",
+    "entityId": "c-nur-A-2026-10-12",
+    "ipAddress": "127.0.0.1",
+    "details": "Recorded attendance for 2 students"
+  },
+  {
+    "id": "log-1791795019232-0bb7ke",
+    "timestamp": "2026-10-12 08:50:19",
+    "userName": "Rohit Kumar",
+    "role": "SUPER_ADMIN",
+    "action": "USER_LOGIN",
+    "entity": "Staff",
+    "entityId": "t-1790251665650",
+    "ipAddress": "127.0.0.1",
+    "details": "Staff/Admin logged in via 7645050131 (SUPER_ADMIN)"
+  },
+  {
     "id": "log-1791791634562-wi16qt",
     "timestamp": "2026-10-12 07:53:54",
     "userName": "Shri Ramakant Saxena",
