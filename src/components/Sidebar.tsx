@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Banknote,
   BarChart3,
   BookOpen,
   Building2,
@@ -67,6 +68,13 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Users,
     roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'HR_STAFF', 'ACCOUNTANT'],
     permission: 'staff.view',
+  },
+  {
+    id: 'salary',
+    label: 'Staff Salary',
+    icon: Banknote,
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACCOUNTANT', 'HR_STAFF'],
+    permission: 'payroll.view',
   },
   {
     id: 'academics',

@@ -42,7 +42,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { AttachedDocument, SchoolSettings, User, StaffAttendanceRecord, StaffLeave, Holiday } from '../../types';
+import { AttachedDocument, SchoolSettings, User, StaffAttendanceRecord, StaffLeave, Holiday, StaffPayrollRecord } from '../../types';
 import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -50,6 +50,8 @@ import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { getFileContentUrl } from '../../services/apiConfig';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
+import { SalaryDetailModal } from '../modals/SalaryDetailModal';
+import { PrintableSalarySlipModal } from '../modals/PrintableSalarySlipModal';
 
 interface MyProfilePageViewProps {
   user: User;
@@ -109,6 +111,11 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
   const [isUploadingLeaveDoc, setIsUploadingLeaveDoc] = useState(false);
   const [isSubmittingLeave, setIsSubmittingLeave] = useState(false);
 
+  // Payroll History & Salary Modals
+  const [myPayrollHistory, setMyPayrollHistory] = useState<StaffPayrollRecord[]>([]);
+  const [selectedDetailRecord, setSelectedDetailRecord] = useState<StaffPayrollRecord | null>(null);
+  const [selectedPrintRecord, setSelectedPrintRecord] = useState<StaffPayrollRecord | null>(null);
+
   // Role permissions
   const isAdminRole = user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN';
   const isPrivilegedRole = isAdminRole || user.role === 'ACCOUNTANT' || user.role === 'PRINCIPAL';
@@ -125,6 +132,8 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
     bloodGroup: '',
     dob: '',
     gender: '',
+    fatherName: '',
+    motherName: '',
     fatherOrMotherName: '',
     address: '',
     permanentAddress: '',
@@ -168,7 +177,9 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
       bloodGroup: prof?.bloodGroup || '',
       dob: prof?.dob || '',
       gender: prof?.gender || 'MALE',
-      fatherOrMotherName: prof?.fatherOrMotherName || prof?.fatherName || '',
+      fatherName: prof?.fatherName || prof?.fatherOrMotherName || '',
+      motherName: prof?.motherName || '',
+      fatherOrMotherName: prof?.fatherName || prof?.fatherOrMotherName || '',
       address: prof?.permanentAddress || prof?.address || (usr as any).address || '',
       permanentAddress: prof?.permanentAddress || prof?.address || '',
       currentAddress: prof?.currentAddress || prof?.permanentAddress || prof?.address || '',
@@ -215,6 +226,21 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
       } else {
         syncFormFromProfile(null, user);
       }
+
+      const targetId = user.employeeId || user.id;
+      const localPayroll = api.getStaffPayroll(targetId);
+      setMyPayrollHistory(localPayroll);
+      api.fetchStaffPayrollAsync({ search: targetId }).then((payRes) => {
+        if (payRes && payRes.records) {
+          const matched = payRes.records.filter(
+            (r) =>
+              r.staffId === user.id ||
+              r.staffId === targetId ||
+              (user.employeeId && r.employeeId && r.employeeId.toUpperCase() === user.employeeId.toUpperCase())
+          );
+          if (matched.length > 0) setMyPayrollHistory(matched);
+        }
+      }).catch(() => {});
     } catch (e) {
       console.warn('[MyProfile] Could not fetch profile from server:', e);
       syncFormFromProfile(null, user);
@@ -394,7 +420,9 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
         payload.bloodGroup = formData.bloodGroup;
         payload.dob = formData.dob;
         payload.gender = formData.gender;
-        payload.fatherOrMotherName = formData.fatherOrMotherName.trim();
+        payload.fatherName = formData.fatherName.trim();
+        payload.motherName = formData.motherName.trim();
+        payload.fatherOrMotherName = formData.fatherName.trim() || formData.motherName.trim();
         payload.address = formData.permanentAddress.trim() || formData.address.trim();
         payload.permanentAddress = formData.permanentAddress.trim();
         payload.currentAddress = formData.sameAsPermanentAddress ? formData.permanentAddress.trim() : formData.currentAddress.trim();
@@ -1378,8 +1406,12 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                 <strong className="text-slate-900">{profileData?.name || user.name || 'Not provided'}</strong>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
-                <span className="text-slate-500">Father's / Mother's Name</span>
-                <span className="font-semibold text-slate-800">{profileData?.fatherOrMotherName || profileData?.fatherName || 'Not provided'}</span>
+                <span className="text-slate-500">Father's Name</span>
+                <span className="font-semibold text-slate-800">{profileData?.fatherName || profileData?.fatherOrMotherName || 'Not provided'}</span>
+              </div>
+              <div className="flex justify-between py-2 border-b border-slate-50">
+                <span className="text-slate-500">Mother's Name</span>
+                <span className="font-semibold text-slate-800">{profileData?.motherName || 'Not provided'}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
                 <span className="text-slate-500">Date of Birth</span>
@@ -1990,34 +2022,169 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
               </p>
             </div>
 
-            {/* Salary Breakdown Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="text-[10px] font-bold text-slate-500 uppercase">Monthly Gross Compensation</span>
-                <div className="text-2xl font-black text-slate-900 font-mono mt-1">
-                  {formatSalary(profileData?.salary)}
-                </div>
-                <span className="text-[10px] text-slate-500">Gross payable monthly</span>
-              </div>
+            {/* Top Cards: Configured Monthly Salary and UAN Number only */}
+            {(() => {
+              const configuredSalary =
+                typeof profileData?.monthlySalary === 'number' && profileData.monthlySalary > 0
+                  ? profileData.monthlySalary
+                  : typeof profileData?.salary === 'number' && profileData.salary > 0
+                  ? profileData.salary
+                  : typeof profileData?.salary === 'object' && (profileData.salary.net || profileData.salary.basic || profileData.salary.monthly)
+                  ? Number(profileData.salary.net || profileData.salary.basic || profileData.salary.monthly)
+                  : 30000;
+              const latestSlip = myPayrollHistory[0] || null;
 
-              <div className="p-4 rounded-xl bg-blue-50 border border-blue-200">
-                <span className="text-[10px] font-bold text-blue-700 uppercase">Basic Component</span>
-                <div className="text-2xl font-black text-blue-950 font-mono mt-1">
-                  {typeof profileData?.salary === 'object' && profileData.salary.basic
-                    ? `₹${profileData.salary.basic.toLocaleString('en-IN')}`
-                    : (typeof profileData?.salary === 'number' ? `₹${profileData.salary.toLocaleString('en-IN')}` : 'Not provided')}
-                </div>
-                <span className="text-[10px] text-blue-600">Base salary scale</span>
-              </div>
+              return (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase">
+                        Configured Monthly Salary
+                      </span>
+                      <div className="text-2xl font-black text-slate-900 font-mono mt-1">
+                        ₹{configuredSalary.toLocaleString('en-IN')}
+                      </div>
+                      <span className="text-[10px] text-slate-500">
+                        Full institutional monthly compensation
+                      </span>
+                    </div>
 
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
-                <span className="text-[10px] font-bold text-emerald-700 uppercase">EPF / PF / UAN Account Number</span>
-                <div className="text-base font-bold text-emerald-950 font-mono mt-1">
-                  {profileData?.uanNumber || 'Not provided'}
-                </div>
-                <span className="text-[10px] text-emerald-600">Employee Provident Fund</span>
-              </div>
-            </div>
+                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <span className="text-[10px] font-bold text-emerald-700 uppercase">
+                        UAN Number
+                      </span>
+                      <div className="text-base font-bold text-emerald-950 font-mono mt-1">
+                        {profileData?.uanNumber || 'Not provided'}
+                      </div>
+                      <span className="text-[10px] text-emerald-600">Universal Account Number</span>
+                    </div>
+                  </div>
+
+                  {/* Current Month's Payroll Status */}
+                  <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-50 to-blue-50/40 border border-slate-200 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                      <div>
+                        <span className="text-[10px] font-bold text-blue-700 uppercase tracking-wider block">
+                          Current Month's Payroll Status
+                        </span>
+                        <h4 className="text-base font-bold text-slate-900">
+                          {latestSlip ? latestSlip.month : 'Current Month (October 2026)'}
+                        </h4>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {latestSlip ? (
+                          <span
+                            className={`px-3 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 ${
+                              latestSlip.paymentStatus === 'PAID'
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                : 'bg-amber-100 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {latestSlip.paymentStatus === 'PAID' ? (
+                              <>
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                <span>PAID</span>
+                              </>
+                            ) : (
+                              <>
+                                <Clock className="w-3.5 h-3.5 text-amber-600" />
+                                <span>PENDING</span>
+                              </>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-700">
+                            AWAITING AUTOMATED GENERATION
+                          </span>
+                        )}
+
+                        {latestSlip && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPrintRecord(latestSlip)}
+                            className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-2xs cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Salary Slip</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {latestSlip ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
+                        <div className="p-3 bg-white rounded-xl border border-slate-200">
+                          <span className="text-[10px] text-slate-400 block font-semibold">Salary Period</span>
+                          <strong className="text-slate-800 block mt-0.5 font-mono text-[11px]">
+                            {latestSlip.salaryPeriodStart} to {latestSlip.salaryPeriodEnd}
+                          </strong>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200">
+                          <span className="text-[10px] text-slate-400 block font-semibold">Gross / Eligible</span>
+                          <strong className="text-slate-900 block mt-0.5 font-mono text-sm">
+                            ₹{(latestSlip.monthlySalary || configuredSalary).toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200">
+                          <span className="text-[10px] text-rose-500 block font-semibold">Late Deductions</span>
+                          <strong className="text-rose-700 block mt-0.5 font-mono text-sm">
+                            -₹{(latestSlip.lateDeduction || 0).toLocaleString('en-IN')}
+                          </strong>
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            ({latestSlip.lateDays || 0} late)
+                          </span>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200">
+                          <span className="text-[10px] text-rose-500 block font-semibold">Unpaid Leave</span>
+                          <strong className="text-rose-700 block mt-0.5 font-mono text-sm">
+                            -₹{(latestSlip.unpaidLeaveDeduction || 0).toLocaleString('en-IN')}
+                          </strong>
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            ({latestSlip.unpaidLeaveDays || 0} days)
+                          </span>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200">
+                          <span className="text-[10px] text-slate-400 block font-semibold">Other Deductions</span>
+                          <strong className="text-slate-700 block mt-0.5 font-mono text-sm">
+                            -₹{(latestSlip.otherDeductions || 0).toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                        <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
+                          <span className="text-[10px] text-emerald-700 block font-bold uppercase">Net Payable</span>
+                          <strong className="text-emerald-950 block mt-0.5 font-mono text-base font-black">
+                            ₹{(latestSlip.netSalary || 0).toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200 col-span-2 sm:col-span-4">
+                          <span className="text-[10px] text-slate-400 block font-semibold">Disbursement Details</span>
+                          <div className="text-[11px] text-slate-700 mt-0.5 space-x-2">
+                            <span>Mode: <strong>{latestSlip.paymentMethod || 'BANK_TRANSFER'}</strong></span>
+                            <span>•</span>
+                            <span>Ref: <strong className="font-mono">{latestSlip.transactionReference || latestSlip.salarySlipNumber}</strong></span>
+                            <span>•</span>
+                            <span>Date: <strong>{latestSlip.paymentDate || 'Pending'}</strong></span>
+                          </div>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200 col-span-2 flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDetailRecord(latestSlip)}
+                            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View Breakdown</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">
+                        Monthly payroll for active employees is automatically generated on the 1st of each month at 12:00 AM IST based on attendance records and configured deductions.
+                      </p>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
 
             {/* Direct Deposit & Banking Details (Protected/Masked) */}
             <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-3">
@@ -2549,13 +2716,24 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                         </select>
                       </div>
 
-                      <div className="sm:col-span-2">
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Father's / Mother's Name</label>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Father's Name</label>
                         <input
                           type="text"
-                          value={formData.fatherOrMotherName}
-                          onChange={(e) => setFormData({ ...formData, fatherOrMotherName: e.target.value })}
-                          placeholder="Parent name"
+                          value={formData.fatherName}
+                          onChange={(e) => setFormData({ ...formData, fatherName: e.target.value })}
+                          placeholder="Father's full name"
+                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Mother's Name</label>
+                        <input
+                          type="text"
+                          value={formData.motherName}
+                          onChange={(e) => setFormData({ ...formData, motherName: e.target.value })}
+                          placeholder="Mother's full name"
                           className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 outline-hidden"
                         />
                       </div>

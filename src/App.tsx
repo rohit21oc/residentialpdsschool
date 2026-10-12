@@ -5,6 +5,7 @@ import { Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/views/DashboardView';
 import { StudentsView } from './components/views/StudentsView';
 import { TeachersView } from './components/views/TeachersView';
+import { StaffSalaryView } from './components/views/StaffSalaryView';
 import { AcademicsView } from './components/views/AcademicsView';
 import { TimetableView } from './components/views/TimetableView';
 import { AttendanceView } from './components/views/AttendanceView';
@@ -389,6 +390,14 @@ export default function App() {
 
             {activeModule === 'teachers' && (
               <TeachersView userRole={effectiveUser.role} settings={settings} />
+            )}
+
+            {(activeModule === 'salary' || activeModule === 'payroll' || activeModule === 'staff-salary') && (
+              <StaffSalaryView
+                userRole={effectiveUser.role}
+                currentUser={effectiveUser}
+                settings={settings}
+              />
             )}
 
             {(activeModule === 'academics' || activeModule === 'academic') && (

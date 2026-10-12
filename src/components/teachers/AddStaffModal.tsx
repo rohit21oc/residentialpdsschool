@@ -118,7 +118,8 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
   const [photo, setPhoto] = useState('');
   const [photoFileKey, setPhotoFileKey] = useState('');
   const [isPhotoUploading, setIsPhotoUploading] = useState(false);
-  const [fatherOrMotherName, setFatherOrMotherName] = useState('');
+  const [fatherName, setFatherName] = useState('');
+  const [motherName, setMotherName] = useState('');
   const [dob, setDob] = useState('1990-01-01');
   const [gender, setGender] = useState<'MALE' | 'FEMALE' | 'OTHER'>('MALE');
   const [bloodGroup, setBloodGroup] = useState('B+');
@@ -359,8 +360,9 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
         email: cleanEmail,
         alternatePhone: alternateMobile.trim() || undefined,
         address: residentialAddress.trim() || 'Sheohar, Bihar, India',
-        fatherOrMotherName: fatherOrMotherName.trim() || undefined,
-        fatherName: fatherOrMotherName.trim() || undefined,
+        fatherName: fatherName.trim() || undefined,
+        motherName: motherName.trim() || undefined,
+        fatherOrMotherName: fatherName.trim() || motherName.trim() || undefined,
         bloodGroup: bloodGroup,
         emergencyContact: emergencyContact.trim() || undefined,
         city: city.trim(),
@@ -741,14 +743,26 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
                 />
               </div>
 
-              {/* Father's / Mother's Name */}
+              {/* Father's Name */}
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Father's / Mother's Name</label>
+                <label className="block font-semibold text-slate-700 mb-1">Father's Name</label>
                 <input
                   type="text"
-                  value={fatherOrMotherName}
-                  onChange={(e) => setFatherOrMotherName(e.target.value)}
-                  placeholder="e.g. Ram Narayan Sharma"
+                  value={fatherName}
+                  onChange={(e) => setFatherName(e.target.value)}
+                  placeholder="e.g. Shri Ram Narayan Sharma"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 focus:outline-hidden"
+                />
+              </div>
+
+              {/* Mother's Name */}
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Mother's Name</label>
+                <input
+                  type="text"
+                  value={motherName}
+                  onChange={(e) => setMotherName(e.target.value)}
+                  placeholder="e.g. Smt. Shanti Devi"
                   className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 focus:outline-hidden"
                 />
               </div>
@@ -1307,9 +1321,9 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
                   />
                 </div>
 
-                {/* UAN / EPF Number */}
+                {/* UAN Number */}
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">UAN / EPF Number</label>
+                  <label className="block font-semibold text-slate-700 mb-1">UAN Number</label>
                   <input
                     type="text"
                     maxLength={12}
@@ -1318,6 +1332,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
                     placeholder="e.g. 100912345678"
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 focus:outline-hidden font-mono"
                   />
+                  <span className="text-[10px] text-slate-400 mt-0.5 block">12-digit Universal Account Number</span>
                 </div>
               </div>
             )}

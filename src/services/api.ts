@@ -4308,9 +4308,105 @@ class SchoolApiService {
   // Staff Payroll
   getStaffPayroll(staffId?: string, year?: number): StaffPayrollRecord[] {
     let records = this.cache.staffPayroll || [];
-    if (staffId) records = records.filter((p) => p.staffId === staffId);
+    if (staffId) records = records.filter((p) => p.staffId === staffId || p.employeeId === staffId);
     if (year) records = records.filter((p) => p.year === year);
-    return [...records].sort((a, b) => (b.paymentDate || '').localeCompare(a.paymentDate || ''));
+    return [...records].sort((a, b) => {
+      const dateA = a.salaryPeriodEnd || `${a.year}-${a.month}`;
+      const dateB = b.salaryPeriodEnd || `${b.year}-${b.month}`;
+      return dateB.localeCompare(dateA);
+    });
+  }
+
+  async fetchStaffPayrollAsync(params?: {
+    month?: string;
+    year?: number;
+    search?: string;
+    department?: string;
+    designation?: string;
+    paymentStatus?: string;
+    summary?: boolean;
+  }): Promise<{ records: StaffPayrollRecord[]; summary?: any }> {
+    try {
+      const query = new URLSearchParams();
+      if (params?.month) query.set('month', params.month);
+      if (params?.year) query.set('year', String(params.year));
+      if (params?.search) query.set('search', params.search);
+      if (params?.department) query.set('department', params.department);
+      if (params?.designation) query.set('designation', params.designation);
+      if (params?.paymentStatus) query.set('paymentStatus', params.paymentStatus);
+      if (params?.summary !== false) query.set('summary', 'true');
+
+      const res = await fetch(getApiUrl(`/api/staff-payroll?${query.toString()}`), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.records && Array.isArray(data.records)) {
+          // Update local cache
+          const incomingIds = new Set(data.records.map((r: any) => r.id));
+          const kept = (this.cache.staffPayroll || []).filter((r) => !incomingIds.has(r.id));
+          this.cache.staffPayroll = [...data.records, ...kept];
+          this.persist();
+          return { records: data.records, summary: data.summary };
+        } else if (Array.isArray(data)) {
+          this.cache.staffPayroll = data;
+          this.persist();
+          return { records: data };
+        }
+      }
+    } catch (err) {
+      console.error('[StaffPayroll] Error fetching staff payroll:', err);
+    }
+    const fallback = this.getStaffPayroll();
+    return { records: fallback };
+  }
+
+  async generateStaffPayrollAsync(month?: string, year?: number, force = false): Promise<{ success: boolean; generatedCount: number; message: string }> {
+    try {
+      const res = await fetch(getApiUrl('/api/staff-payroll/generate'), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ month, year, force }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        // Re-sync payroll records
+        await this.syncWithServer();
+        return { success: true, generatedCount: data.generatedCount || 0, message: data.message || 'Payroll generated successfully' };
+      }
+      return { success: false, generatedCount: 0, message: data.error || 'Failed to generate payroll' };
+    } catch (err: any) {
+      console.error('[StaffPayroll] Error generating payroll:', err);
+      return { success: false, generatedCount: 0, message: err?.message || 'Network error' };
+    }
+  }
+
+  async markSalaryAsPaidAsync(
+    id: string,
+    paymentDetails: { paymentMethod: string; paymentDate?: string; transactionReference?: string; remarks?: string }
+  ): Promise<{ success: boolean; record?: StaffPayrollRecord; error?: string }> {
+    try {
+      const res = await fetch(getApiUrl(`/api/staff-payroll/${encodeURIComponent(id)}/pay`), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(paymentDetails),
+      });
+      const data = await res.json();
+      if (res.ok && data.record) {
+        const idx = (this.cache.staffPayroll || []).findIndex((p) => p.id === id);
+        if (idx !== -1) {
+          this.cache.staffPayroll[idx] = data.record;
+        } else {
+          this.cache.staffPayroll = [data.record, ...(this.cache.staffPayroll || [])];
+        }
+        this.persist();
+        return { success: true, record: data.record };
+      }
+      return { success: false, error: data.error || 'Failed to mark salary as paid' };
+    } catch (err: any) {
+      console.error('[StaffPayroll] Error marking salary as paid:', err);
+      return { success: false, error: err?.message || 'Network error' };
+    }
   }
 
   recordStaffSalaryPayment(payment: Omit<StaffPayrollRecord, 'id' | 'salarySlipNumber'>): StaffPayrollRecord {

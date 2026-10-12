@@ -9,6 +9,7 @@ const StaffSchema = new Schema(
     phone: { type: String, required: true, trim: true, index: true },
     alternatePhone: { type: String, trim: true },
     fatherName: { type: String, trim: true },
+    motherName: { type: String, trim: true },
     fatherOrMotherName: { type: String, trim: true },
     role: { type: String, required: true, index: true },
     systemRole: {
@@ -82,6 +83,7 @@ const StaffSchema = new Schema(
     experienceYears: { type: Number, default: 0 },
     joiningDate: { type: String, required: true },
     salary: { type: Schema.Types.Mixed },
+    monthlySalary: { type: Number },
     status: { type: String, enum: ['ACTIVE', 'INACTIVE', 'ON_LEAVE', 'Active', 'Inactive'], default: 'ACTIVE', index: true },
     photo: { type: String },
     photoFileKey: { type: String },

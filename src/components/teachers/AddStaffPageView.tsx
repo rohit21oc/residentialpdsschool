@@ -138,7 +138,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [photo, setPhoto] = useState('');
   const [photoFileKey, setPhotoFileKey] = useState('');
   const [isPhotoUploading, setIsPhotoUploading] = useState(false);
-  const [fatherOrMotherName, setFatherOrMotherName] = useState('');
+  const [fatherName, setFatherName] = useState('');
+  const [motherName, setMotherName] = useState('');
   const [dob, setDob] = useState('1990-01-01');
   const [gender, setGender] = useState<'MALE' | 'FEMALE' | 'OTHER'>('MALE');
   const [bloodGroup, setBloodGroup] = useState('B+');
@@ -443,8 +444,9 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         photo: photo || undefined,
         photoFileKey: photoFileKey || undefined,
         documents: documents.length > 0 ? documents : undefined,
-        fatherOrMotherName: fatherOrMotherName.trim() || undefined,
-        fatherName: fatherOrMotherName.trim() || undefined,
+        fatherName: fatherName.trim() || undefined,
+        motherName: motherName.trim() || undefined,
+        fatherOrMotherName: fatherName.trim() || motherName.trim() || undefined,
         dob,
         gender,
         bloodGroup,
@@ -936,13 +938,26 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Father / Mother Name
+                Father's Name
               </label>
               <input
                 type="text"
-                placeholder="Parent or Guardian"
-                value={fatherOrMotherName}
-                onChange={(e) => setFatherOrMotherName(e.target.value)}
+                placeholder="e.g. Shri Ram Narayan Sharma"
+                value={fatherName}
+                onChange={(e) => setFatherName(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Mother's Name
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Smt. Shanti Devi"
+                value={motherName}
+                onChange={(e) => setMotherName(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-blue-600 focus:outline-hidden"
               />
             </div>
@@ -1863,6 +1878,22 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
                 onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono uppercase disabled:bg-slate-100"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                UAN Number
+              </label>
+              <input
+                type="text"
+                disabled={!isPayrollAuthorized}
+                maxLength={12}
+                placeholder="e.g. 100912345678"
+                value={uanNumber}
+                onChange={(e) => setUanNumber(e.target.value.trim())}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono disabled:bg-slate-100"
+              />
+              <span className="text-[10px] text-slate-400 mt-0.5 block">12-digit Universal Account Number</span>
             </div>
           </div>
         </div>

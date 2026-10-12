@@ -57,6 +57,9 @@ import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { fileUploadService } from '../../services/fileUploadService';
 import { StaffPhotoUploader } from './form/StaffPhotoUploader';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
+import { SalaryDetailModal } from '../modals/SalaryDetailModal';
+import { PrintableSalarySlipModal } from '../modals/PrintableSalarySlipModal';
+import { MarkSalaryPaidModal } from '../modals/MarkSalaryPaidModal';
 
 interface StaffFullProfileViewProps {
   staff: TeacherStaff;
@@ -167,6 +170,9 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
   );
   const [isDisburseSalaryOpen, setIsDisburseSalaryOpen] = useState(false);
   const [disburseMonth, setDisburseMonth] = useState('March 2026');
+  const [selectedDetailRecord, setSelectedDetailRecord] = useState<StaffPayrollRecord | null>(null);
+  const [selectedPrintRecord, setSelectedPrintRecord] = useState<StaffPayrollRecord | null>(null);
+  const [selectedPayRecord, setSelectedPayRecord] = useState<StaffPayrollRecord | null>(null);
 
   // Document Upload State (Super Admin only)
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
@@ -181,7 +187,19 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
     setLeaves(api.getStaffLeaves(staff.id));
     setPayrollHistory(api.getStaffPayroll(staff.id));
     setPasswordResetMsg(null);
-  }, [staff.id]);
+    api.fetchStaffPayrollAsync({ search: staff.employeeId || staff.name }).then((res) => {
+      if (res && res.records) {
+        const matching = res.records.filter(
+          (p) =>
+            p.staffId === staff.id ||
+            (staff.employeeId && p.employeeId && p.employeeId.toUpperCase() === staff.employeeId.toUpperCase())
+        );
+        if (matching.length > 0) {
+          setPayrollHistory(matching);
+        }
+      }
+    }).catch(() => {});
+  }, [staff.id, staff.employeeId, staff.name]);
 
   const formatSalary = (salary: any): string => {
     if (!salary) return '0';
@@ -819,8 +837,12 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                 <strong className="text-slate-900">{staff.name}</strong>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
-                <span className="text-slate-500">Father's / Mother's Name</span>
-                <span className="font-semibold text-slate-800">{staff.fatherOrMotherName || staff.fatherName || 'Not specified'}</span>
+                <span className="text-slate-500">Father's Name</span>
+                <span className="font-semibold text-slate-800">{staff.fatherName || staff.fatherOrMotherName || 'Not specified'}</span>
+              </div>
+              <div className="flex justify-between py-2 border-b border-slate-50">
+                <span className="text-slate-500">Mother's Name</span>
+                <span className="font-semibold text-slate-800">{staff.motherName || 'Not specified'}</span>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
                 <span className="text-slate-500">Date of Birth</span>
@@ -1381,32 +1403,179 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
               )}
             </div>
 
-            {/* Salary Breakdown Card */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-                <span className="text-[10px] font-bold text-slate-500 uppercase">Monthly Gross Compensation</span>
-                <div className="text-2xl font-black text-slate-900 font-mono mt-1">
-                  ₹{formatSalary(staff.salary)}
-                </div>
-                <span className="text-[10px] text-slate-500">Gross payable monthly</span>
-              </div>
+            {/* Top Cards: Configured Salary and UAN Number only */}
+            {(() => {
+              const configuredSalary =
+                typeof staff.monthlySalary === 'number' && staff.monthlySalary > 0
+                  ? staff.monthlySalary
+                  : typeof staff.salary === 'number' && staff.salary > 0
+                  ? staff.salary
+                  : typeof staff.salary === 'object' && (staff.salary.net || staff.salary.basic || staff.salary.monthly)
+                  ? Number(staff.salary.net || staff.salary.basic || staff.salary.monthly)
+                  : 30000;
+              const latestSlip = payrollHistory[0] || null;
 
-              <div className="p-4 rounded-xl bg-blue-50 border border-blue-200">
-                <span className="text-[10px] font-bold text-blue-700 uppercase">Basic Component</span>
-                <div className="text-2xl font-black text-blue-950 font-mono mt-1">
-                  ₹{typeof staff.salary === 'object' ? (staff.salary.basic || 0).toLocaleString('en-IN') : formatSalary(staff.salary)}
-                </div>
-                <span className="text-[10px] text-blue-600">Base salary scale</span>
-              </div>
+              return (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase">
+                        Configured Monthly Salary
+                      </span>
+                      <div className="text-2xl font-black text-slate-900 font-mono mt-1">
+                        ₹{configuredSalary.toLocaleString('en-IN')}
+                      </div>
+                      <span className="text-[10px] text-slate-500">
+                        Full institutional monthly compensation
+                      </span>
+                    </div>
 
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
-                <span className="text-[10px] font-bold text-emerald-700 uppercase">EPF / PF Account Number</span>
-                <div className="text-base font-bold text-emerald-950 font-mono mt-1">
-                  {staff.uanNumber || 'PDS/EPF/2026/041'}
-                </div>
-                <span className="text-[10px] text-emerald-600">Employee Provident Fund</span>
-              </div>
-            </div>
+                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <span className="text-[10px] font-bold text-emerald-700 uppercase">
+                        UAN Number
+                      </span>
+                      <div className="text-base font-bold text-emerald-950 font-mono mt-1">
+                        {staff.uanNumber || 'Not configured'}
+                      </div>
+                      <span className="text-[10px] text-emerald-600">Universal Account Number</span>
+                    </div>
+                  </div>
+
+                  {/* Current Month's Payroll Status */}
+                  <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-50 to-blue-50/40 border border-slate-200 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                      <div>
+                        <span className="text-[10px] font-bold text-blue-700 uppercase tracking-wider block">
+                          Current Month's Payroll Status
+                        </span>
+                        <h4 className="text-base font-bold text-slate-900">
+                          {latestSlip ? latestSlip.month : 'Current Month (October 2026)'}
+                        </h4>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {latestSlip ? (
+                          <span
+                            className={`px-3 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1.5 ${
+                              latestSlip.paymentStatus === 'PAID'
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                : 'bg-amber-100 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {latestSlip.paymentStatus === 'PAID' ? (
+                              <>
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                                <span>PAID</span>
+                              </>
+                            ) : (
+                              <>
+                                <Clock className="w-3.5 h-3.5 text-amber-600" />
+                                <span>PENDING</span>
+                              </>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-200 text-slate-700">
+                            AWAITING AUTOMATED GENERATION
+                          </span>
+                        )}
+
+                        {latestSlip && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPrintRecord(latestSlip)}
+                            className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-2xs"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Salary Slip</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {latestSlip ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
+                        <div className="p-3 bg-white rounded-xl border border-slate-200">
+                          <span className="text-[10px] text-slate-400 block font-semibold">Salary Period</span>
+                          <strong className="text-slate-800 block mt-0.5 font-mono text-[11px]">
+                            {latestSlip.salaryPeriodStart} to {latestSlip.salaryPeriodEnd}
+                          </strong>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200">
+                          <span className="text-[10px] text-slate-400 block font-semibold">Gross / Eligible</span>
+                          <strong className="text-slate-900 block mt-0.5 font-mono text-sm">
+                            ₹{(latestSlip.monthlySalary || configuredSalary).toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200">
+                          <span className="text-[10px] text-rose-500 block font-semibold">Late Deductions</span>
+                          <strong className="text-rose-700 block mt-0.5 font-mono text-sm">
+                            -₹{(latestSlip.lateDeduction || 0).toLocaleString('en-IN')}
+                          </strong>
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            ({latestSlip.lateDays || 0} late days)
+                          </span>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200">
+                          <span className="text-[10px] text-rose-500 block font-semibold">Unpaid Leave</span>
+                          <strong className="text-rose-700 block mt-0.5 font-mono text-sm">
+                            -₹{(latestSlip.unpaidLeaveDeduction || 0).toLocaleString('en-IN')}
+                          </strong>
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            ({latestSlip.unpaidLeaveDays || 0} days)
+                          </span>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200">
+                          <span className="text-[10px] text-slate-400 block font-semibold">Other Deductions</span>
+                          <strong className="text-slate-700 block mt-0.5 font-mono text-sm">
+                            -₹{(latestSlip.otherDeductions || 0).toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                        <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
+                          <span className="text-[10px] text-emerald-700 block font-bold uppercase">Net Payable</span>
+                          <strong className="text-emerald-950 block mt-0.5 font-mono text-base font-black">
+                            ₹{(latestSlip.netSalary || 0).toLocaleString('en-IN')}
+                          </strong>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200 col-span-2 sm:col-span-3">
+                          <span className="text-[10px] text-slate-400 block font-semibold">Disbursement Details</span>
+                          <div className="text-[11px] text-slate-700 mt-0.5 space-x-2">
+                            <span>Mode: <strong>{latestSlip.paymentMethod || 'BANK_TRANSFER'}</strong></span>
+                            <span>•</span>
+                            <span>Ref: <strong className="font-mono">{latestSlip.transactionReference || latestSlip.salarySlipNumber}</strong></span>
+                            <span>•</span>
+                            <span>Date: <strong>{latestSlip.paymentDate || 'Pending'}</strong></span>
+                          </div>
+                        </div>
+                        <div className="p-3 bg-white rounded-xl border border-slate-200 col-span-2 sm:col-span-3 flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDetailRecord(latestSlip)}
+                            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View Breakdown</span>
+                          </button>
+                          {isSuperAdmin && latestSlip.paymentStatus !== 'PAID' && (
+                            <button
+                              type="button"
+                              onClick={() => setSelectedPayRecord(latestSlip)}
+                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs"
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                              <span>Mark as Paid</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-500">
+                        Monthly payroll for active employees is automatically generated on the 1st of each month at 12:00 AM IST based on attendance records and configured deductions.
+                      </p>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
 
             {/* Banking & Statutory Details */}
             <div className="border border-slate-200 rounded-xl p-5 bg-white space-y-3">
@@ -1433,23 +1602,28 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
 
             {/* Salary Disbursement History */}
             <div className="space-y-3 pt-2">
-              <h4 className="font-bold text-slate-900">Salary Payment Slips</h4>
+              <div className="flex items-center justify-between">
+                <h4 className="font-bold text-slate-900">Historical Payroll Records & Slips</h4>
+                <span className="text-xs text-slate-400 font-medium">{payrollHistory.length} recorded</span>
+              </div>
               <div className="overflow-x-auto border border-slate-200 rounded-xl">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                     <tr>
                       <th className="py-2.5 px-3">Month</th>
-                      <th className="py-2.5 px-3">Net Disbursed</th>
-                      <th className="py-2.5 px-3">Method</th>
-                      <th className="py-2.5 px-3">Transaction Ref</th>
-                      <th className="py-2.5 px-3">Disbursed Date</th>
+                      <th className="py-2.5 px-3">Gross Salary</th>
+                      <th className="py-2.5 px-3 text-rose-700">Late Ded.</th>
+                      <th className="py-2.5 px-3 text-rose-700">Leave Ded.</th>
+                      <th className="py-2.5 px-3 font-bold text-emerald-800">Net Payable</th>
                       <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3">Payment Date</th>
+                      <th className="py-2.5 px-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {payrollHistory.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="text-center py-6 text-slate-400">
+                        <td colSpan={8} className="text-center py-6 text-slate-400">
                           No previous salary slips generated for this academic session.
                         </td>
                       </tr>
@@ -1457,14 +1631,59 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
                       payrollHistory.map((pay) => (
                         <tr key={pay.id} className="hover:bg-slate-50">
                           <td className="py-2 px-3 font-bold text-slate-900">{pay.month}</td>
-                          <td className="py-2 px-3 font-mono font-bold text-emerald-700">₹{(pay.netSalary || 0).toLocaleString('en-IN')}</td>
-                          <td className="py-2 px-3">{pay.paymentMethod}</td>
-                          <td className="py-2 px-3 font-mono text-[11px] text-slate-600">{pay.transactionReference}</td>
-                          <td className="py-2 px-3">{pay.paymentDate}</td>
+                          <td className="py-2 px-3 font-mono">₹{(pay.monthlySalary || pay.grossSalary || 0).toLocaleString('en-IN')}</td>
+                          <td className="py-2 px-3 font-mono text-rose-600">
+                            {pay.lateDeduction ? `-₹${pay.lateDeduction.toLocaleString('en-IN')}` : '₹0'}
+                          </td>
+                          <td className="py-2 px-3 font-mono text-rose-600">
+                            {pay.unpaidLeaveDeduction ? `-₹${pay.unpaidLeaveDeduction.toLocaleString('en-IN')}` : '₹0'}
+                          </td>
+                          <td className="py-2 px-3 font-mono font-bold text-emerald-700">
+                            ₹{(pay.netSalary || 0).toLocaleString('en-IN')}
+                          </td>
                           <td className="py-2 px-3">
-                            <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                pay.paymentStatus === 'PAID'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
                               {pay.paymentStatus}
                             </span>
+                          </td>
+                          <td className="py-2 px-3 font-mono text-[11px] text-slate-600">
+                            {pay.paymentDate || 'Pending'}
+                          </td>
+                          <td className="py-2 px-3 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                title="View Breakdown"
+                                onClick={() => setSelectedDetailRecord(pay)}
+                                className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Print Salary Slip"
+                                onClick={() => setSelectedPrintRecord(pay)}
+                                className="p-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                              </button>
+                              {isSuperAdmin && pay.paymentStatus !== 'PAID' && (
+                                <button
+                                  type="button"
+                                  title="Mark as Paid"
+                                  onClick={() => setSelectedPayRecord(pay)}
+                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold"
+                                >
+                                  Pay
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -2040,6 +2259,47 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
         onClose={() => setSelectedPreviewDoc(null)}
         document={selectedPreviewDoc}
       />
+
+      {/* Salary Breakdown Modal */}
+      {selectedDetailRecord && (
+        <SalaryDetailModal
+          isOpen={!!selectedDetailRecord}
+          onClose={() => setSelectedDetailRecord(null)}
+          record={selectedDetailRecord}
+          canManage={isSuperAdmin}
+          onMarkPaidClick={(rec) => {
+            setSelectedDetailRecord(null);
+            setSelectedPayRecord(rec);
+          }}
+          onPrintClick={(rec) => {
+            setSelectedDetailRecord(null);
+            setSelectedPrintRecord(rec);
+          }}
+        />
+      )}
+
+      {/* Printable Salary Slip Modal */}
+      {selectedPrintRecord && (
+        <PrintableSalarySlipModal
+          isOpen={!!selectedPrintRecord}
+          onClose={() => setSelectedPrintRecord(null)}
+          record={selectedPrintRecord}
+          staff={staff}
+          settings={settings}
+        />
+      )}
+
+      {/* Mark Salary Paid Modal */}
+      {selectedPayRecord && (
+        <MarkSalaryPaidModal
+          isOpen={!!selectedPayRecord}
+          onClose={() => setSelectedPayRecord(null)}
+          record={selectedPayRecord}
+          onSuccess={(updated) => {
+            setPayrollHistory((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+          }}
+        />
+      )}
     </div>
   );
 };

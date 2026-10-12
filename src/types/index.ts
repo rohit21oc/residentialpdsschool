@@ -415,8 +415,26 @@ export interface StaffPayrollRecord {
   staffId: string;
   staffName: string;
   employeeId: string;
-  month: string; // e.g. "August 2026", "2026-08"
+  uanNumber?: string;
+  department?: string;
+  designation?: string;
+  month: string; // e.g. "September 2026"
+  payrollMonth?: string; // e.g. "2026-09"
   year: number;
+  salaryPeriodStart?: string;
+  salaryPeriodEnd?: string;
+  monthlySalary?: number;
+  dailySalary?: number;
+  workingDaysInMonth?: number;
+  presentDays?: number;
+  lateDays?: number;
+  unpaidLeaveDays?: number;
+  approvedPaidLeaveDays?: number;
+  holidayDays?: number;
+  weeklyOffDays?: number;
+  lateDeduction?: number;
+  unpaidLeaveDeduction?: number;
+  otherDeductions?: number;
   basicSalary: number;
   allowances: {
     hra?: number;
@@ -434,13 +452,22 @@ export interface StaffPayrollRecord {
   };
   totalAllowances: number;
   totalDeductions: number;
+  grossSalary?: number;
   netSalary: number;
-  paymentStatus: 'PAID' | 'PENDING' | 'PROCESSING';
+  paymentStatus: 'PAID' | 'PENDING' | 'GENERATED' | 'FAILED' | 'PROCESSING';
   paymentDate?: string;
   paymentMethod?: 'BANK_TRANSFER' | 'CHEQUE' | 'UPI' | 'CASH';
   transactionReference?: string;
   salarySlipNumber?: string;
+  paidBy?: string;
+  paidByName?: string;
   remarks?: string;
+  auditLog?: Array<{
+    action?: string;
+    performedBy?: string;
+    timestamp?: string;
+    details?: string;
+  }>;
 }
 
 export interface TeacherStaff {

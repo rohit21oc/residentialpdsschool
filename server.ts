@@ -95,7 +95,18 @@ import {
   NoticeModel,
   SmsLogModel,
   RolePermissionModel,
+  StaffPayrollModel,
 } from './server/models/index.ts';
+import {
+  calculateStaffSalaryForMonth,
+  getNowInAsiaKolkata,
+  getMonthPeriodMeta,
+  calculateDailySalary,
+  calculateLateDeduction,
+  calculateUnpaidLeaveDeduction,
+  getConfiguredMonthlySalary,
+  MONTH_NAMES,
+} from './server/services/payrollService.ts';
 import { smsService } from './server/services/smsService.ts';
 import {
   PermissionKey,
@@ -1576,6 +1587,13 @@ async function startServer() {
     console.log(
       `[School ERP Server] Persistent storage ready. Loaded ${students.length} students, ${staff.length} staff, ${classes.length} classes, ${subjects.length} subjects, ${timetable.length} timetable slots. Next admission counter: ${nextAdmissionCounter}`
     );
+
+    // Automatically recover missed payrolls and generate salary for completed months on server startup
+    try {
+      await runAutomatedMonthlySalaryGeneration();
+    } catch (schedErr) {
+      console.error('[School ERP Server] Startup Automated Salary Engine warning:', schedErr);
+    }
   } catch (err) {
     console.error('[School ERP Server] Persistent storage initialization warning:', err);
   }
@@ -3294,6 +3312,7 @@ async function startServer() {
               dob: updates.dob !== undefined ? String(updates.dob).trim() : currentStaff.dob,
               gender: updates.gender ? (String(updates.gender).trim().toUpperCase() as 'MALE' | 'FEMALE' | 'OTHER') : currentStaff.gender,
               fatherName: updates.fatherName !== undefined ? String(updates.fatherName).trim() : (updates.fatherOrMotherName !== undefined ? String(updates.fatherOrMotherName).trim() : currentStaff.fatherName),
+              motherName: updates.motherName !== undefined ? String(updates.motherName).trim() : currentStaff.motherName,
               fatherOrMotherName: updates.fatherOrMotherName !== undefined ? String(updates.fatherOrMotherName).trim() : currentStaff.fatherOrMotherName,
               qualification: updates.qualification !== undefined ? String(updates.qualification).trim() : currentStaff.qualification,
               customQualification: updates.customQualification !== undefined ? String(updates.customQualification).trim() : currentStaff.customQualification,
@@ -3355,6 +3374,8 @@ async function startServer() {
               sameAsPermanentAddress: updates.sameAsPermanentAddress !== undefined ? !!updates.sameAsPermanentAddress : currentStaff.sameAsPermanentAddress,
               emergencyContact: updates.emergencyContact !== undefined ? String(updates.emergencyContact).trim() : currentStaff.emergencyContact,
               bloodGroup: updates.bloodGroup !== undefined ? String(updates.bloodGroup).trim() : currentStaff.bloodGroup,
+              fatherName: updates.fatherName !== undefined ? String(updates.fatherName).trim() : currentStaff.fatherName,
+              motherName: updates.motherName !== undefined ? String(updates.motherName).trim() : currentStaff.motherName,
               qualification: updates.qualification !== undefined ? String(updates.qualification).trim() : currentStaff.qualification,
               customQualification: updates.customQualification !== undefined ? String(updates.customQualification).trim() : currentStaff.customQualification,
               documents: Array.isArray(updates.documents) ? updates.documents : (currentStaff.documents || []),
@@ -11446,16 +11467,372 @@ async function startServer() {
     res.json({ success: true, message: `Holiday ${holiday.name} deleted successfully.` });
   });
 
+  // ========================================================
+  // AUTOMATED MONTHLY SALARY GENERATION ENGINE & SCHEDULER
+  // ========================================================
+
+  /**
+   * Generates payroll records for all eligible active staff members for completed months.
+   * Example: January salary is generated automatically after month ends starting from 1 February at 12:00 AM IST.
+   * Attendance deductions:
+   *   - Daily Salary = Monthly Salary / 30
+   *   - Late Deduction = (Monthly Salary / 30) * 0.25 * Qualifying Late Days
+   *   - Unpaid Leave Deduction = (Monthly Salary / 30) * Qualifying Unpaid Days
+   *   - Net Payable = Eligible Monthly Salary - Late Deductions - Unpaid Leave Deductions - Other Deductions
+   * Idempotent: Deduplication enforced by compound unique index { staffId: 1, payrollMonth: 1 }.
+   */
+  async function runAutomatedMonthlySalaryGeneration(options?: {
+    targetYear?: number;
+    targetMonthIndex?: number;
+    force?: boolean;
+  }): Promise<{ newlyGenerated: StaffPayrollRecord[]; updated: number; skipped: number }> {
+    const newlyGenerated: StaffPayrollRecord[] = [];
+    let updated = 0;
+    let skipped = 0;
+
+    try {
+      const ist = getNowInAsiaKolkata();
+      const curYear = ist.year;
+      const curMonth = ist.month; // 1-12
+
+      const monthsToProcess: Array<{ year: number; monthIndex: number }> = [];
+
+      if (options?.targetYear && options?.targetMonthIndex) {
+        monthsToProcess.push({ year: options.targetYear, monthIndex: options.targetMonthIndex });
+      } else {
+        // Automatically process all completed past months in current session (from April 2026 onwards)
+        let y = 2026;
+        let m = 4;
+        while (y * 12 + m < curYear * 12 + curMonth) {
+          monthsToProcess.push({ year: y, monthIndex: m });
+          m++;
+          if (m > 12) {
+            m = 1;
+            y++;
+          }
+        }
+      }
+
+      if (monthsToProcess.length === 0) {
+        return { newlyGenerated: [], updated: 0, skipped: 0 };
+      }
+
+      for (const target of monthsToProcess) {
+        const { monthName, payrollMonth, endDate } = getMonthPeriodMeta(target.year, target.monthIndex);
+
+        for (const st of staff) {
+          const stStatus = (st.status || st.accountStatus || 'ACTIVE').toUpperCase();
+          if (stStatus === 'INACTIVE' || stStatus === 'TERMINATED' || stStatus === 'LEFT_SCHOOL') {
+            const joining = st.joiningDate ? String(st.joiningDate).split('T')[0] : '';
+            if (!joining || joining > endDate) {
+              skipped++;
+              continue;
+            }
+          }
+
+          // Check if payroll record already exists for this staff member and month
+          const existingIdx = staffPayroll.findIndex(
+            (p) =>
+              (p.staffId === st.id || (p.employeeId && st.employeeId && p.employeeId.toUpperCase() === st.employeeId.toUpperCase())) &&
+              (p.payrollMonth === payrollMonth || p.month === monthName)
+          );
+
+          if (existingIdx !== -1) {
+            const existingRecord = staffPayroll[existingIdx];
+            // If already marked as PAID, never overwrite paid salaries!
+            if (existingRecord.paymentStatus === 'PAID') {
+              skipped++;
+              continue;
+            }
+            if (!options?.force) {
+              skipped++;
+              continue;
+            }
+          }
+
+          // Calculate salary and deductions strictly based on database attendance and rules
+          const record = calculateStaffSalaryForMonth({
+            staff: st,
+            year: target.year,
+            monthIndex: target.monthIndex,
+            attendanceRecords: staffAttendance,
+            leaves: staffLeaves,
+            holidays,
+          });
+
+          if (!record) {
+            skipped++;
+            continue;
+          }
+
+          if (existingIdx !== -1) {
+            const existingRecord = staffPayroll[existingIdx];
+            staffPayroll[existingIdx] = {
+              ...record,
+              id: existingRecord.id,
+              paymentStatus: existingRecord.paymentStatus || 'PENDING',
+              paymentDate: existingRecord.paymentDate,
+              paymentMethod: existingRecord.paymentMethod,
+              transactionReference: existingRecord.transactionReference,
+              remarks: existingRecord.remarks || record.remarks,
+            };
+            updated++;
+          } else {
+            staffPayroll.unshift(record);
+            newlyGenerated.push(record);
+          }
+        }
+      }
+
+      if (newlyGenerated.length > 0 || updated > 0) {
+        persistentStorage.saveStaffPayrollToDisk(staffPayroll);
+        if (newlyGenerated.length > 0) {
+          logAudit(
+            'SYSTEM_SCHEDULER',
+            'SUPER_ADMIN',
+            'AUTO_PAYROLL_GENERATED',
+            'StaffPayroll',
+            `batch-${Date.now()}`,
+            `Automatically generated ${newlyGenerated.length} monthly staff payroll records with attendance-based deductions`
+          );
+          newlyGenerated.forEach((rec) => {
+            broadcastRealtimeEvent('STAFF_PAYROLL', 'CREATE', rec, {
+              description: `Generated ${rec.month} payroll for ${rec.staffName}`,
+            });
+          });
+        }
+      }
+    } catch (err: any) {
+      console.error('[Payroll Engine] Error in automated monthly salary generation:', err?.message || err);
+    }
+
+    return { newlyGenerated, updated, skipped };
+  }
+
   // Staff Payroll Management (Confidential - Requires explicit payroll permissions)
-  app.get('/api/staff-payroll', requirePermission('payroll.view'), (req: Request, res: Response) => {
-    const { staffId, month, year } = req.query;
+  app.get('/api/staff-payroll', requirePermission('payroll.view'), async (req: Request, res: Response) => {
+    // Run automated monthly salary generation to guarantee up-to-date payroll records
+    try {
+      await runAutomatedMonthlySalaryGeneration();
+    } catch (e) {
+      console.warn('[StaffPayroll GET] Auto-check error:', e);
+    }
+
+    const { staffId, employeeId, month, year, department, designation, paymentStatus, search, summary } = req.query;
     let result = [...staffPayroll];
-    if (staffId) result = result.filter((p) => p.staffId === staffId);
-    if (month) result = result.filter((p) => p.month === month);
-    if (year) result = result.filter((p) => p.year === Number(year));
+
+    if (staffId) {
+      result = result.filter((p) => p.staffId === staffId);
+    }
+    if (employeeId) {
+      const empUpper = String(employeeId).trim().toUpperCase();
+      result = result.filter((p) => (p.employeeId || '').toUpperCase() === empUpper);
+    }
+    if (month) {
+      const mStr = String(month).trim().toLowerCase();
+      result = result.filter((p) => {
+        const pm = (p.payrollMonth || '').toLowerCase();
+        const m = (p.month || '').toLowerCase();
+        return pm === mStr || m === mStr || pm.includes(mStr) || m.includes(mStr);
+      });
+    }
+    if (year) {
+      result = result.filter((p) => p.year === Number(year));
+    }
+    if (department && department !== 'ALL') {
+      const deptUpper = String(department).trim().toUpperCase();
+      result = result.filter((p) => (p.department || '').toUpperCase() === deptUpper);
+    }
+    if (designation && designation !== 'ALL') {
+      const desigStr = String(designation).trim().toLowerCase();
+      result = result.filter((p) => (p.designation || '').toLowerCase().includes(desigStr));
+    }
+    if (paymentStatus && paymentStatus !== 'ALL') {
+      const statusUpper = String(paymentStatus).trim().toUpperCase();
+      result = result.filter((p) => (p.paymentStatus || 'PENDING').toUpperCase() === statusUpper);
+    }
+    if (search) {
+      const q = String(search).trim().toLowerCase();
+      result = result.filter((p) =>
+        (p.staffName || '').toLowerCase().includes(q) ||
+        (p.employeeId || '').toLowerCase().includes(q) ||
+        (p.uanNumber || '').toLowerCase().includes(q) ||
+        (p.designation || '').toLowerCase().includes(q)
+      );
+    }
+
+    // Sort descending by month/year and name
+    result.sort((a, b) => {
+      const dateA = a.salaryPeriodEnd || `${a.year}-${a.month}`;
+      const dateB = b.salaryPeriodEnd || `${b.year}-${b.month}`;
+      return dateB.localeCompare(dateA);
+    });
+
+    if (summary === 'true' || req.headers['x-include-summary'] === 'true') {
+      const totalMonthlyPayroll = result.reduce((sum, r) => sum + (r.monthlySalary || r.basicSalary || 0), 0);
+      const totalNetPayable = result.reduce((sum, r) => sum + (r.netSalary || 0), 0);
+      const paidRecords = result.filter((r) => r.paymentStatus === 'PAID');
+      const pendingRecords = result.filter((r) => r.paymentStatus !== 'PAID');
+      const totalPaid = paidRecords.reduce((sum, r) => sum + (r.netSalary || 0), 0);
+      const totalPending = pendingRecords.reduce((sum, r) => sum + (r.netSalary || 0), 0);
+      const totalLateDeductions = result.reduce((sum, r) => sum + (r.lateDeduction || 0), 0);
+      const totalLeaveDeductions = result.reduce((sum, r) => sum + (r.unpaidLeaveDeduction || 0), 0);
+      const totalDeductions = result.reduce((sum, r) => sum + (r.totalDeductions || 0), 0);
+
+      return res.json({
+        success: true,
+        summary: {
+          totalMonthlyPayroll: Math.round(totalMonthlyPayroll * 100) / 100,
+          totalNetPayable: Math.round(totalNetPayable * 100) / 100,
+          totalPaid: Math.round(totalPaid * 100) / 100,
+          paidCount: paidRecords.length,
+          totalPending: Math.round(totalPending * 100) / 100,
+          pendingCount: pendingRecords.length,
+          totalLateDeductions: Math.round(totalLateDeductions * 100) / 100,
+          totalLeaveDeductions: Math.round(totalLeaveDeductions * 100) / 100,
+          totalDeductions: Math.round(totalDeductions * 100) / 100,
+          totalRecords: result.length,
+        },
+        records: result,
+      });
+    }
+
     res.json(result);
   });
 
+  // Manual / On-Demand Payroll Generation Endpoint
+  app.post('/api/staff-payroll/generate', requirePermission('payroll.manage'), async (req: Request, res: Response) => {
+    try {
+      const { month, year, force } = req.body;
+      let targetYear = year ? Number(year) : undefined;
+      let targetMonthIndex: number | undefined;
+
+      if (month) {
+        const mStr = String(month).trim();
+        // Check if YYYY-MM
+        const ymMatch = mStr.match(/^(\d{4})-(\d{1,2})$/);
+        if (ymMatch) {
+          targetYear = Number(ymMatch[1]);
+          targetMonthIndex = Number(ymMatch[2]);
+        } else {
+          // Check if Month Name
+          const monthIdx = MONTH_NAMES.findIndex((mn) => mStr.toLowerCase().includes(mn.toLowerCase()));
+          if (monthIdx !== -1) {
+            targetMonthIndex = monthIdx + 1;
+          }
+        }
+      }
+
+      if (!targetYear || !targetMonthIndex) {
+        const ist = getNowInAsiaKolkata();
+        targetYear = ist.year;
+        targetMonthIndex = ist.month > 1 ? ist.month - 1 : 12;
+        if (ist.month === 1) targetYear -= 1;
+      }
+
+      const outcome = await runAutomatedMonthlySalaryGeneration({
+        targetYear,
+        targetMonthIndex,
+        force: Boolean(force),
+      });
+
+      const { monthName } = getMonthPeriodMeta(targetYear, targetMonthIndex);
+      res.json({
+        success: true,
+        month: monthName,
+        year: targetYear,
+        generatedCount: outcome.newlyGenerated.length,
+        updatedCount: outcome.updated,
+        skippedCount: outcome.skipped,
+        message: `Successfully generated payroll for ${monthName}. ${outcome.newlyGenerated.length} new records created, ${outcome.updated} updated.`,
+      });
+    } catch (err: any) {
+      console.error('[StaffPayroll Generate] Error:', err);
+      res.status(500).json({ success: false, error: err?.message || 'Failed to generate payroll' });
+    }
+  });
+
+  // Mark Salary as Paid Endpoint
+  app.post('/api/staff-payroll/:id/pay', requirePermission('payroll.manage'), async (req: Request, res: Response) => {
+    try {
+      const { id } = req.params;
+      const { user } = getAuthContext(req);
+      const currentUser = user || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+
+      const existingIdx = staffPayroll.findIndex((p) => p.id === id);
+      if (existingIdx === -1) {
+        return res.status(404).json({ success: false, error: 'Salary record not found' });
+      }
+
+      const record = staffPayroll[existingIdx];
+      const paymentDate = req.body.paymentDate || new Date().toISOString().split('T')[0];
+      const paymentMethod = req.body.paymentMethod || 'BANK_TRANSFER';
+      const transactionReference =
+        req.body.transactionReference || `TXN-PDS-${Date.now().toString().slice(-6)}`;
+      const remarks = req.body.remarks !== undefined ? req.body.remarks : record.remarks;
+
+      const auditEntry = {
+        action: 'SALARY_PAID',
+        performedBy: currentUser.name,
+        timestamp: new Date().toISOString(),
+        details: `Disbursed ₹${record.netSalary.toLocaleString('en-IN')} via ${paymentMethod} (Ref: ${transactionReference})`,
+      };
+
+      const updatedRecord: StaffPayrollRecord = {
+        ...record,
+        paymentStatus: 'PAID',
+        paymentDate,
+        paymentMethod,
+        transactionReference,
+        paidBy: currentUser.id,
+        paidByName: currentUser.name,
+        remarks,
+        auditLog: [...(record.auditLog || []), auditEntry],
+      };
+
+      staffPayroll[existingIdx] = updatedRecord;
+      persistentStorage.saveStaffPayrollToDisk(staffPayroll);
+
+      logAudit(
+        currentUser.name,
+        currentUser.role as UserRole,
+        'STAFF_SALARY_PAID',
+        'StaffPayroll',
+        record.id,
+        `Recorded successful salary payment of ₹${record.netSalary} for ${record.staffName} (${record.month}) via ${paymentMethod}`
+      );
+
+      broadcastRealtimeEvent('STAFF_PAYROLL', 'UPDATE', updatedRecord, {
+        description: `Disbursed ₹${record.netSalary} salary to ${record.staffName}`,
+      });
+
+      res.json({ success: true, record: updatedRecord, message: 'Salary marked as paid successfully' });
+    } catch (err: any) {
+      console.error('[StaffPayroll Pay] Error:', err);
+      res.status(500).json({ success: false, error: err?.message || 'Failed to record payment' });
+    }
+  });
+
+  // Get Historical Payroll Records for a specific Staff Member
+  app.get('/api/staff-payroll/history/:staffId', requirePermission('payroll.view'), (req: Request, res: Response) => {
+    const { staffId } = req.params;
+    const history = staffPayroll
+      .filter((p) => p.staffId === staffId || p.employeeId === staffId)
+      .sort((a, b) => (b.salaryPeriodEnd || b.month).localeCompare(a.salaryPeriodEnd || a.month));
+    res.json(history);
+  });
+
+  // Get Single Staff Payroll Record Details
+  app.get('/api/staff-payroll/:id', requirePermission('payroll.view'), (req: Request, res: Response) => {
+    const { id } = req.params;
+    const record = staffPayroll.find((p) => p.id === id);
+    if (!record) {
+      return res.status(404).json({ success: false, error: 'Salary record not found' });
+    }
+    res.json(record);
+  });
+
+  // Backward-compatible Manual Record POST
   app.post('/api/staff-payroll', requirePermission('payroll.manage'), (req: Request, res: Response) => {
     const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
     const payData = req.body;
@@ -11488,16 +11865,22 @@ async function startServer() {
       staffId: payData.staffId,
       staffName: st ? st.name : (payData.staffName || 'Staff Member'),
       employeeId: st ? st.employeeId : (payData.employeeId || 'PDS0000'),
+      uanNumber: st?.uanNumber || payData.uanNumber,
+      department: st?.department || payData.department,
+      designation: st?.designation || payData.designation,
       month: payData.month,
+      payrollMonth: payData.payrollMonth || `${payData.year || new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`,
       year: Number(payData.year) || new Date().getFullYear(),
+      monthlySalary: Number(payData.monthlySalary || basicSalary),
+      dailySalary: calculateDailySalary(Number(payData.monthlySalary || basicSalary)),
       basicSalary,
       allowances,
       deductions,
       totalAllowances,
       totalDeductions,
       netSalary,
-      paymentStatus: payData.paymentStatus || 'PAID',
-      paymentDate: payData.paymentDate || new Date().toISOString().split('T')[0],
+      paymentStatus: payData.paymentStatus || 'PENDING',
+      paymentDate: payData.paymentDate,
       paymentMethod: payData.paymentMethod || 'BANK_TRANSFER',
       transactionReference: payData.transactionReference || `TXN-PDS-${Date.now().toString().slice(-6)}`,
       salarySlipNumber: payData.salarySlipNumber || `SLIP-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`,
@@ -11521,7 +11904,7 @@ async function startServer() {
       `Recorded ${newRecord.paymentStatus} salary ₹${newRecord.netSalary} for ${newRecord.staffName} (${newRecord.month})`
     );
     broadcastRealtimeEvent('STAFF_PAYROLL', 'CREATE', newRecord, {
-      description: `Disbursed ₹${newRecord.netSalary} salary to ${newRecord.staffName}`,
+      description: `Recorded salary record for ${newRecord.staffName}`,
     });
     res.status(201).json({ success: true, record: newRecord });
   });
@@ -12631,6 +13014,7 @@ async function startServer() {
     try {
       runAutomatedMonthlyFeeGeneration();
       auditAndReconcileFeeLedgers();
+      runAutomatedMonthlySalaryGeneration();
     } catch (e) {
       console.error('[School ERP Server] Periodic Automated Fee Engine error:', e);
     }

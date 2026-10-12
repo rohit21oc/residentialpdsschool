@@ -1,0 +1,336 @@
+import { StaffPayrollRecord, TeacherStaff, StaffAttendanceRecord, StaffLeave, Holiday } from '../../src/types/index.ts';
+import { StaffPayrollModel } from '../models/StaffPayroll.ts';
+
+export const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/**
+ * Returns current timestamp components in Asia/Kolkata timezone
+ */
+export function getNowInAsiaKolkata(): {
+  now: Date;
+  year: number;
+  month: number; // 1-12
+  day: number;
+  hour: number;
+  minute: number;
+  isoDate: string;
+} {
+  const istString = new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' });
+  const istDate = new Date(istString);
+  const year = istDate.getFullYear();
+  const month = istDate.getMonth() + 1; // 1-12
+  const day = istDate.getDate();
+  const hour = istDate.getHours();
+  const minute = istDate.getMinutes();
+  const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return { now: istDate, year, month, day, hour, minute, isoDate };
+}
+
+/**
+ * Daily Salary formula: Monthly Salary / 30
+ */
+export function calculateDailySalary(monthlySalary: number): number {
+  if (!monthlySalary || monthlySalary <= 0) return 0;
+  return Math.round((monthlySalary / 30) * 100) / 100;
+}
+
+/**
+ * Late deduction: 25% of one day's salary per qualifying late day
+ * Formula: (Monthly Salary / 30) * 0.25 * Qualifying Late Days
+ */
+export function calculateLateDeduction(monthlySalary: number, qualifyingLateDays: number): number {
+  if (!monthlySalary || qualifyingLateDays <= 0) return 0;
+  const deduction = (monthlySalary / 30) * 0.25 * qualifyingLateDays;
+  return Math.round(deduction * 100) / 100;
+}
+
+/**
+ * Unpaid leave deduction: 1 day's salary per qualifying unpaid day
+ * Formula: (Monthly Salary / 30) * Qualifying Unpaid Days
+ */
+export function calculateUnpaidLeaveDeduction(monthlySalary: number, qualifyingUnpaidDays: number): number {
+  if (!monthlySalary || qualifyingUnpaidDays <= 0) return 0;
+  const deduction = (monthlySalary / 30) * qualifyingUnpaidDays;
+  return Math.round(deduction * 100) / 100;
+}
+
+/**
+ * Days in month for specified year and 1-based month
+ */
+export function getDaysInMonth(year: number, monthIndex: number): number {
+  return new Date(year, monthIndex, 0).getDate();
+}
+
+/**
+ * Formats standard month metadata
+ */
+export function getMonthPeriodMeta(year: number, monthIndex: number): {
+  monthName: string;
+  payrollMonth: string;
+  startDate: string;
+  endDate: string;
+  daysInMonth: number;
+} {
+  const monthName = `${MONTH_NAMES[monthIndex - 1]} ${year}`;
+  const payrollMonth = `${year}-${String(monthIndex).padStart(2, '0')}`;
+  const daysInMonth = getDaysInMonth(year, monthIndex);
+  const startDate = `${payrollMonth}-01`;
+  const endDate = `${payrollMonth}-${String(daysInMonth).padStart(2, '0')}`;
+  return { monthName, payrollMonth, startDate, endDate, daysInMonth };
+}
+
+/**
+ * Extracts configured monthly salary from staff profile
+ */
+export function getConfiguredMonthlySalary(staff: TeacherStaff | any): number {
+  if (typeof staff.monthlySalary === 'number' && staff.monthlySalary > 0) {
+    return Math.round(staff.monthlySalary * 100) / 100;
+  }
+  if (typeof staff.salary === 'number' && staff.salary > 0) {
+    return Math.round(staff.salary * 100) / 100;
+  }
+  if (staff.salary && typeof staff.salary === 'object') {
+    const candidate = staff.salary.net || staff.salary.basic || staff.salary.monthly;
+    if (typeof candidate === 'number' && candidate > 0) {
+      return Math.round(candidate * 100) / 100;
+    }
+  }
+  return 30000; // Standard institutional baseline if unconfigured
+}
+
+/**
+ * Core Salary & Deduction Calculator for a staff member for a specific month
+ */
+export function calculateStaffSalaryForMonth(params: {
+  staff: TeacherStaff | any;
+  year: number;
+  monthIndex: number; // 1-12
+  attendanceRecords: StaffAttendanceRecord[];
+  leaves: StaffLeave[];
+  holidays: Holiday[];
+  otherDeductions?: number;
+}): StaffPayrollRecord | null {
+  const { staff, year, monthIndex, attendanceRecords, leaves, holidays, otherDeductions = 0 } = params;
+
+  // 1. Eligibility Check: Joining Date & Employment Status
+  const { monthName, payrollMonth, startDate, endDate, daysInMonth } = getMonthPeriodMeta(year, monthIndex);
+
+  const joiningDate = staff.joiningDate ? String(staff.joiningDate).trim().split('T')[0] : '';
+  if (joiningDate && joiningDate > endDate) {
+    // Employee has not joined yet in this month
+    return null;
+  }
+
+  const staffStatus = (staff.status || staff.accountStatus || 'ACTIVE').toUpperCase();
+  if (staffStatus === 'INACTIVE' || staffStatus === 'LEFT_SCHOOL' || staffStatus === 'TERMINATED') {
+    // If inactive and joined after end date or no attendance at all, skip
+    if (!joiningDate || joiningDate > startDate) {
+      return null;
+    }
+  }
+
+  // 2. Base Salary & Daily Salary
+  const monthlySalary = getConfiguredMonthlySalary(staff);
+  const dailySalary = calculateDailySalary(monthlySalary);
+
+  // 3. Filter Attendance & Leaves for this staff member in this month
+  const staffId = String(staff.id);
+  const empId = String(staff.employeeId || '').toUpperCase();
+
+  const monthAttendance = attendanceRecords.filter((a) => {
+    const isStaffMatch = String(a.staffId) === staffId || String(a.employeeId || '').toUpperCase() === empId;
+    return isStaffMatch && a.date >= startDate && a.date <= endDate;
+  });
+
+  const staffLeaves = leaves.filter((l) => {
+    const isStaffMatch = String(l.staffId) === staffId || String(l.employeeId || '').toUpperCase() === empId;
+    return isStaffMatch && l.status === 'APPROVED';
+  });
+
+  // Approved leave dates set (these are approved paid leaves -> NOT deducted)
+  const approvedLeaveDates = new Set<string>();
+  staffLeaves.forEach((l) => {
+    const start = l.startDate.split('T')[0];
+    const end = l.endDate.split('T')[0];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const curDate = `${payrollMonth}-${String(d).padStart(2, '0')}`;
+      if (curDate >= start && curDate <= end) {
+        approvedLeaveDates.add(curDate);
+      }
+    }
+  });
+
+  // Official holidays set
+  const holidayDates = new Set<string>();
+  holidays.forEach((h) => {
+    const hDate = (h.date || '').split('T')[0];
+    const hEnd = (h.endDate || h.date || '').split('T')[0];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const curDate = `${payrollMonth}-${String(d).padStart(2, '0')}`;
+      if (curDate >= hDate && curDate <= hEnd) {
+        holidayDates.add(curDate);
+      }
+    }
+  });
+
+  // 4. Analyze Attendance by Distinct Dates
+  // Avoid duplicate deductions for the same date
+  const processedDates = new Map<string, string>(); // date -> status
+  monthAttendance.forEach((att) => {
+    const d = att.date.split('T')[0];
+    // If not already recorded or status is higher priority
+    if (!processedDates.has(d)) {
+      processedDates.set(d, att.status);
+    }
+  });
+
+  let presentDays = 0;
+  let lateDays = 0;
+  let unpaidLeaveDays = 0;
+  let approvedPaidLeaveDays = 0;
+  let holidayDays = 0;
+  let weeklyOffDays = 0;
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const curDate = `${payrollMonth}-${String(day).padStart(2, '0')}`;
+    const dateObj = new Date(year, monthIndex - 1, day);
+    const dayOfWeek = dateObj.getDay(); // 0 = Sunday
+
+    // If before joining date in the same month
+    if (joiningDate && curDate < joiningDate) {
+      // Days prior to joining are not working days for this employee
+      continue;
+    }
+
+    if (dayOfWeek === 0) {
+      weeklyOffDays++;
+      continue;
+    }
+
+    if (holidayDates.has(curDate)) {
+      holidayDays++;
+      continue;
+    }
+
+    if (approvedLeaveDates.has(curDate)) {
+      approvedPaidLeaveDays++;
+      continue;
+    }
+
+    const recordedStatus = processedDates.get(curDate);
+    if (recordedStatus) {
+      if (recordedStatus === 'PRESENT') {
+        presentDays++;
+      } else if (recordedStatus === 'LATE') {
+        lateDays++;
+        presentDays++; // Counts as attendance but incurs late penalty
+      } else if (recordedStatus === 'HALF_DAY') {
+        // Half day = 0.5 unpaid absence day
+        unpaidLeaveDays += 0.5;
+        presentDays += 0.5;
+      } else if (recordedStatus === 'ABSENT') {
+        unpaidLeaveDays++;
+      } else if (recordedStatus === 'ON_LEAVE' || recordedStatus === 'LEAVE') {
+        // Check if approved
+        if (approvedLeaveDates.has(curDate)) {
+          approvedPaidLeaveDays++;
+        } else {
+          unpaidLeaveDays++;
+        }
+      } else if (recordedStatus === 'HOLIDAY') {
+        holidayDays++;
+      } else if (recordedStatus === 'WEEK_OFF') {
+        weeklyOffDays++;
+      } else {
+        presentDays++;
+      }
+    } else {
+      // If attendance was not marked for this date:
+      // School policy: do not penalize if attendance records were simply not marked that day
+    }
+  }
+
+  // 5. Compute Deductions according to strict school rules
+  // A. Late deduction = (Monthly Salary / 30) * 0.25 * lateDays
+  const lateDeduction = calculateLateDeduction(monthlySalary, lateDays);
+
+  // B. Unpaid leave deduction = (Monthly Salary / 30) * unpaidLeaveDays
+  const unpaidLeaveDeduction = calculateUnpaidLeaveDeduction(monthlySalary, unpaidLeaveDays);
+
+  // C. Total deductions & Net Payable
+  const totalDeductions = Math.round((lateDeduction + unpaidLeaveDeduction + (otherDeductions || 0)) * 100) / 100;
+  const netSalary = Math.max(0, Math.round((monthlySalary - totalDeductions) * 100) / 100);
+
+  // 6. Basic and Allowances distribution
+  const basicSalary = Math.round(monthlySalary * 0.6);
+  const hra = Math.round(monthlySalary * 0.2);
+  const da = Math.round(monthlySalary * 0.1);
+  const ta = Math.round(monthlySalary * 0.1);
+  const totalAllowances = Math.round((hra + da + ta) * 100) / 100;
+
+  const id = `pay-${staff.id}-${payrollMonth}`;
+  const slipNumber = `SLIP-${year}-${String(monthIndex).padStart(2, '0')}-${staff.employeeId || 'STAFF'}`;
+
+  const payrollRecord: StaffPayrollRecord = {
+    id,
+    staffId: staff.id,
+    staffName: staff.name,
+    employeeId: staff.employeeId || empId,
+    uanNumber: staff.uanNumber || undefined,
+    department: staff.department || 'ACADEMICS',
+    designation: staff.designation || 'Faculty',
+    month: monthName,
+    payrollMonth,
+    year,
+    salaryPeriodStart: startDate,
+    salaryPeriodEnd: endDate,
+    monthlySalary,
+    dailySalary,
+    workingDaysInMonth: 30,
+    presentDays: Math.round(presentDays * 10) / 10,
+    lateDays,
+    unpaidLeaveDays: Math.round(unpaidLeaveDays * 10) / 10,
+    approvedPaidLeaveDays,
+    holidayDays,
+    weeklyOffDays,
+    lateDeduction,
+    unpaidLeaveDeduction,
+    otherDeductions: otherDeductions || 0,
+    basicSalary,
+    allowances: { hra, da, ta },
+    deductions: {
+      leaveDeduction: unpaidLeaveDeduction,
+      other: lateDeduction + (otherDeductions || 0),
+    },
+    totalAllowances,
+    totalDeductions,
+    grossSalary: monthlySalary,
+    netSalary,
+    paymentStatus: 'PENDING',
+    salarySlipNumber: slipNumber,
+    remarks: `Generated monthly payroll for ${monthName}`,
+    auditLog: [
+      {
+        action: 'PAYROLL_GENERATED',
+        performedBy: 'SYSTEM_SCHEDULER',
+        timestamp: new Date().toISOString(),
+        details: `Calculated monthly salary ₹${monthlySalary} with ₹${lateDeduction} late deduction and ₹${unpaidLeaveDeduction} leave deduction`,
+      },
+    ],
+  };
+
+  return payrollRecord;
+}

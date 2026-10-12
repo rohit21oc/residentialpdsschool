@@ -135,6 +135,10 @@ export function pathToModuleInfo(pathname: string): { module: string; subTab?: s
     case 'teachers':
     case 'faculty':
       return { module: 'teachers' };
+    case 'salary':
+    case 'payroll':
+    case 'staff-salary':
+      return { module: 'salary' };
     case 'academics':
     case 'academic':
       return { module: 'academics' };
@@ -199,6 +203,9 @@ export function moduleToPath(moduleId: string, subTab?: string): string {
       return '/students';
     case 'teachers':
       return '/staff';
+    case 'salary':
+    case 'payroll':
+      return '/salary';
     case 'academics':
     case 'academic':
       return '/academics';
