@@ -13,7 +13,7 @@
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
     "failedLoginAttempts": 1,
-    "updatedAt": "2026-10-13T11:20:03.551Z",
+    "updatedAt": "2026-10-13T12:37:29.261Z",
     "lastLoginAt": "2026-09-24T14:28:51.229Z",
     "portalRole": "TEACHER",
     "passwordHash": "$2b$10$SZexe9PRc/Fi2QRJYWPy3O2Q6yQkqi45ueLhPfPbX2oYiSc/iz9nG",
@@ -79,7 +79,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "ACADEMIC_COORDINATOR",
-    "updatedAt": "2026-10-13T11:20:04.260Z",
+    "updatedAt": "2026-10-13T12:37:29.462Z",
     "portalRole": "ACADEMIC_COORDINATOR",
     "assignedSubjects": [
       "English"
@@ -112,7 +112,7 @@
     "loginEnabled": true,
     "systemRole": "HOSTEL_WARDEN",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-13T11:20:04.968Z",
+    "updatedAt": "2026-10-13T12:37:29.656Z",
     "passwordHash": "$2b$10$6AseLCoQioxMRNcE5luOnuvedJ4K.ls/.VChJGzdo02Gmo586EXnO",
     "portalRole": "HOSTEL_WARDEN",
     "documents": []
@@ -159,7 +159,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "VICE_PRINCIPAL",
-    "updatedAt": "2026-10-13T11:20:05.673Z",
+    "updatedAt": "2026-10-13T12:37:29.850Z",
     "portalRole": "VICE_PRINCIPAL",
     "assignedSubjects": [
       "Mathematics"
@@ -211,7 +211,7 @@
     "role": "TEACHER",
     "photo": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
     "photoFileKey": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
-    "updatedAt": "2026-10-13T11:20:06.381Z",
+    "updatedAt": "2026-10-13T12:37:30.045Z",
     "passwordHash": "$2b$10$oKdrjZGbVfSCf/b.OVBU7OVfVlrI3f50ZskFeVZnRSELUXsr7uDMy",
     "passwordResetExpires": null,
     "passwordResetToken": null,
@@ -246,7 +246,7 @@
     "loginEnabled": true,
     "systemRole": "TRANSPORT_MANAGER",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-13T11:20:07.088Z",
+    "updatedAt": "2026-10-13T12:37:30.238Z",
     "passwordHash": "$2b$10$tA19LeigG5yAbKxo.OJvCu7UHjlf7qKsMa0PjRdO/eIynmS81n.16",
     "portalRole": "TRANSPORT_MANAGER",
     "documents": []
@@ -336,7 +336,7 @@
     "classesQualifiedToTeach": "",
     "dutyTiming": "08:00 AM - 04:00 PM",
     "residentialDuty": false,
-    "updatedAt": "2026-10-13T11:20:07.793Z",
+    "updatedAt": "2026-10-13T12:37:30.430Z",
     "passwordResetEmail": "rohit21oc@gmail.com"
   },
   {
@@ -389,7 +389,7 @@
     "lockoutUntil": null,
     "passwordResetToken": null,
     "passwordResetExpires": null,
-    "updatedAt": "2026-10-13T11:20:08.498Z",
+    "updatedAt": "2026-10-13T12:37:30.624Z",
     "portalRole": "SUPER_ADMIN",
     "alternatePhone": "",
     "assignedPrimarySubject": "",
@@ -502,7 +502,7 @@
     "payrollHistory": [],
     "passwordHash": "$2b$10$I661ELw8ZFtKniDDjvO9Wu10vRvEJ25vlj1jtuSelNj.b8VZwtvNK",
     "role": "PRINCIPAL",
-    "updatedAt": "2026-10-13T11:20:09.202Z",
+    "updatedAt": "2026-10-13T12:37:30.816Z",
     "portalRole": "PRINCIPAL",
     "failedLoginAttempts": 0,
     "lockoutUntil": null
@@ -521,7 +521,7 @@
     "employeeId": "PDS0011",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-13T11:20:09.906Z",
+    "updatedAt": "2026-10-13T12:37:31.011Z",
     "failedLoginAttempts": 0,
     "lastLoginAt": "2026-09-24T14:28:50.718Z",
     "portalRole": "TEACHER",
@@ -627,7 +627,7 @@
     "loginEnabled": true,
     "systemRole": "HR_STAFF",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-13T11:20:10.610Z",
+    "updatedAt": "2026-10-13T12:37:31.205Z",
     "passwordHash": "$2b$10$4B6e71mfzGph6Kgexekn9OQRrouBoiSJtaG.I3zKW5PQ5CtE3bF4e",
     "portalRole": "HR_STAFF",
     "documents": []
@@ -672,7 +672,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "ACCOUNTANT",
-    "updatedAt": "2026-10-13T11:20:11.313Z",
+    "updatedAt": "2026-10-13T12:37:31.397Z",
     "portalRole": "ACCOUNTANT",
     "assignedSubjects": [],
     "academicDepartment": "Other",
@@ -731,7 +731,7 @@
     "loginEnabled": true,
     "systemRole": "TEACHER",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-13T11:20:12.016Z",
+    "updatedAt": "2026-10-13T12:37:31.588Z",
     "photo": "school/staff/photos/2026/09/fd5e29db-adaf-4f05-8318-83961d96fa06.jpeg",
     "photoFileKey": "school/staff/photos/2026/09/fd5e29db-adaf-4f05-8318-83961d96fa06.jpeg",
     "portalRole": "TEACHER",
@@ -850,7 +850,7 @@
     "subjectExpertise": [],
     "systemRole": "ACCOUNTANT",
     "totalExperience": "3 Years",
-    "updatedAt": "2026-10-13T11:20:12.724Z"
+    "updatedAt": "2026-10-13T12:37:31.794Z"
   },
   {
     "_id": "6accdb5f4597c170172da426",
@@ -885,7 +885,7 @@
     "status": "ACTIVE",
     "systemRole": "TEACHER",
     "uanNumber": "100987654321",
-    "updatedAt": "2026-10-13T11:20:13.427Z"
+    "updatedAt": "2026-10-13T12:37:31.996Z"
   },
   {
     "_id": "6accdb7a4597c170172da42e",
@@ -932,7 +932,7 @@
     "subjects": [],
     "systemRole": "TEACHER",
     "uanNumber": "100987654321",
-    "updatedAt": "2026-10-13T11:20:14.130Z",
+    "updatedAt": "2026-10-13T12:37:32.186Z",
     "photo": null,
     "photoFileKey": null
   },
@@ -981,7 +981,7 @@
     "subjects": [],
     "systemRole": "TEACHER",
     "uanNumber": "100987659999",
-    "updatedAt": "2026-10-13T11:20:14.833Z",
+    "updatedAt": "2026-10-13T12:37:32.383Z",
     "photo": null,
     "photoFileKey": null,
     "deniedPermissions": [],

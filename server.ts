@@ -11325,7 +11325,7 @@ async function startServer() {
   });
 
   // Dedicated Teacher Assigned Classes API Alias
-  app.get('/api/teacher/assigned-classes', (req: Request, res: Response) => {
+  app.get(['/api/teacher/assigned-classes', '/api/teacher/classes'], (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     if (!session) {
       return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
@@ -11343,6 +11343,38 @@ async function startServer() {
       teacherName: currentTeacher.name,
       assignedClasses: assigned,
     });
+  });
+
+  // Dedicated Teacher Assigned Exams endpoint
+  app.get('/api/teacher/assigned-exams', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
+
+    const ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'];
+    if (ADMIN_ROLES.includes(session.role)) {
+      return res.json({ success: true, exams });
+    }
+
+    if (session.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.status(404).json({ error: 'Teacher record not found.' });
+      }
+      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+      const assignedClassIds = new Set(assigned.map((a) => a.classId));
+      const assignedClassNames = new Set(assigned.map((a) => a.className.toLowerCase()));
+
+      const matchedExams = exams.filter((ex) => {
+        if (!ex.classIds || ex.classIds.length === 0 || ex.classIds.includes('ALL')) return true;
+        return ex.classIds.some((cid: string) => assignedClassIds.has(cid) || assignedClassNames.has(cid.toLowerCase()));
+      });
+
+      return res.json({ success: true, exams: matchedExams });
+    }
+
+    res.status(403).json({ error: 'Forbidden: Role not authorized.' });
   });
 
   // Attendance (Student & Staff)
@@ -11421,20 +11453,43 @@ async function startServer() {
         return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
       }
 
-      if (classId && section) {
-        const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, classId as string, section as string);
-        if (!isPermitted) {
-          return res.status(403).json({ error: 'Forbidden: You cannot access attendance records for an unassigned class/section.' });
+      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+      if (classId) {
+        const targetCls = classes.find(
+          (c) => c.id === classId || c.name.toLowerCase() === (classId as string).toLowerCase()
+        );
+        const canonId = targetCls ? targetCls.id : (classId as string);
+        const canonName = targetCls ? targetCls.name.toLowerCase() : (classId as string).toLowerCase();
+        const isClassAssigned = assigned.some(
+          (a) => a.classId === canonId || a.className.toLowerCase() === canonName
+        );
+        if (!isClassAssigned) {
+          return res.status(403).json({ error: 'Forbidden: You cannot access attendance records for an unassigned class.' });
+        }
+        if (section) {
+          const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, classId as string, section as string);
+          if (!isPermitted) {
+            return res.status(403).json({ error: 'Forbidden: You cannot access attendance records for an unassigned class/section.' });
+          }
         }
       } else {
         // Filter down to ONLY the teacher's assigned classes and sections
-        const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
         result = result.filter((a) =>
           assigned.some((asgn) => {
             const classMatch = asgn.classId === a.classId || asgn.className.toLowerCase() === (a.classId || '').toLowerCase();
             return classMatch && asgn.sections.some((s) => s.toUpperCase() === (a.section || 'A').toUpperCase());
           })
         );
+      }
+
+      if (studentId) {
+        const targetStu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+        if (targetStu) {
+          const isStuPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, targetStu.classId, targetStu.section || 'A');
+          if (!isStuPermitted) {
+            return res.status(403).json({ error: 'Forbidden: You cannot access attendance records for an unassigned student.' });
+          }
+        }
       }
     }
 
@@ -11477,6 +11532,15 @@ async function startServer() {
     }
 
     const stu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+    if (session?.role === 'TEACHER') {
+      const curTeacher = findStaffForUser(user, session);
+      if (curTeacher && stu) {
+        const isPermitted = isClassAndSectionAssignedToTeacher(curTeacher, stu.classId, stu.section || 'A');
+        if (!isPermitted) {
+          return res.status(403).json({ error: 'Forbidden: You can only view attendance calendars of students in your assigned classes and sections.' });
+        }
+      }
+    }
     const targetId = stu ? stu.id : studentId;
 
     const records = attendance.filter((a) => a.studentId === targetId || (stu && a.studentId === stu.id));
@@ -11584,26 +11648,72 @@ async function startServer() {
     const canonicalClassId = matchedCls ? matchedCls.id : classId;
     const canonicalSection = (section || 'A').trim().toUpperCase();
 
-    // Remove existing records for this class, section, date from memory and MongoDB
+    // Verify all submitted students belong to this class and section
+    if (Array.isArray(records)) {
+      for (const r of records) {
+        const targetStu = students.find((s) => s.id === r.studentId);
+        if (targetStu) {
+          const sClassId = targetStu.classId || '';
+          const sClassName = (targetStu.className || '').toLowerCase();
+          const sSec = (targetStu.section || 'A').toUpperCase();
+          const matchesClass = sClassId === canonicalClassId || (matchedCls && (sClassId === matchedCls.id || sClassName === matchedCls.name.toLowerCase()));
+          const matchesSec = sSec === canonicalSection;
+          if (!matchesClass || !matchesSec) {
+            return res.status(400).json({
+              success: false,
+              error: `Student ${targetStu.name} (${targetStu.admissionNumber}) is enrolled in ${targetStu.className} Section ${targetStu.section}, not in ${canonicalClassId} Section ${canonicalSection}.`,
+            });
+          }
+        }
+      }
+    }
+
+    // Inspect existing records for this class, section, date to determine if this is an authorized correction
+    const existingForDay = attendance.filter(
+      (a) =>
+        a.date === date &&
+        (a.classId === canonicalClassId || (matchedCls && a.classId === matchedCls.name)) &&
+        (a.section || 'A').toUpperCase() === canonicalSection
+    );
+    const isCorrection = existingForDay.length > 0;
+    const correctionChanges: string[] = [];
+    if (isCorrection && Array.isArray(records)) {
+      for (const r of records) {
+        const prev = existingForDay.find((ex) => ex.studentId === r.studentId);
+        if (prev && prev.status !== r.status) {
+          correctionChanges.push(`${r.studentName || r.studentId}: ${prev.status} -> ${r.status}`);
+        }
+      }
+    }
+
+    // Strict duplicate prevention: remove existing records for these students on this date from memory and MongoDB
+    const submittedStudentIds = (records || []).map((r: any) => r.studentId).filter(Boolean);
     attendance = attendance.filter(
       (a) =>
         !(
           a.date === date &&
-          (a.classId === canonicalClassId || (matchedCls && a.classId === matchedCls.name)) &&
-          (a.section || 'A').toUpperCase() === canonicalSection
+          ((a.classId === canonicalClassId || (matchedCls && a.classId === matchedCls.name)) &&
+            (a.section || 'A').toUpperCase() === canonicalSection ||
+            submittedStudentIds.includes(a.studentId))
         )
     );
+
     try {
       await AttendanceModel.deleteMany({
         date,
         $or: [
-          { classId: canonicalClassId },
-          ...(matchedCls ? [{ classId: matchedCls.name }] : []),
+          {
+            $or: [
+              { classId: canonicalClassId },
+              ...(matchedCls ? [{ classId: matchedCls.name }] : []),
+            ],
+            section: { $regex: new RegExp(`^${canonicalSection}$`, 'i') },
+          },
+          ...(submittedStudentIds.length > 0 ? [{ studentId: { $in: submittedStudentIds } }] : []),
         ],
-        section: { $regex: new RegExp(`^${canonicalSection}$`, 'i') },
       });
     } catch (e: any) {
-      console.warn('[Attendance] Delete existing notice:', e?.message);
+      console.warn('[Attendance] Delete existing records notice:', e?.message);
     }
 
     const newlyAdded = (records || []).map((r: any) => {
@@ -11628,14 +11738,26 @@ async function startServer() {
     await persistentStorage.saveAttendance(newlyAdded);
     persistentStorage.saveAttendanceToDisk(attendance);
 
-    logAudit(
-      user?.name || 'Teacher',
-      session.role as UserRole,
-      'ATTENDANCE_SAVED',
-      'Attendance',
-      `${classId}-${section}-${date}`,
-      `Recorded attendance for ${newlyAdded.length} students`
-    );
+    if (isCorrection) {
+      logAudit(
+        user?.name || (session as any).name || 'Teacher',
+        session.role as UserRole,
+        'ATTENDANCE_CORRECTED',
+        'Attendance',
+        `${canonicalClassId}-${canonicalSection}-${date}`,
+        `Corrected attendance for ${newlyAdded.length} students on ${date} (${correctionChanges.length > 0 ? correctionChanges.slice(0, 3).join(', ') : 'Updated marks/remarks'})`
+      );
+    } else {
+      logAudit(
+        user?.name || (session as any).name || 'Teacher',
+        session.role as UserRole,
+        'ATTENDANCE_SAVED',
+        'Attendance',
+        `${canonicalClassId}-${canonicalSection}-${date}`,
+        `Recorded initial attendance for ${newlyAdded.length} students`
+      );
+    }
+
     broadcastRealtimeEvent('ATTENDANCE', 'CREATE', newlyAdded, {
       classId,
       section,
@@ -11646,7 +11768,7 @@ async function startServer() {
       section,
       description: `Recorded attendance for ${newlyAdded.length} students on ${date}`,
     });
-    res.json({ success: true, count: newlyAdded.length, records: newlyAdded });
+    res.json({ success: true, count: newlyAdded.length, records: newlyAdded, isCorrection });
   });
 
   // Staff Attendance (Restricted to Admins / Principal for management, Teachers view own only)
@@ -15338,6 +15460,44 @@ async function startServer() {
         return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
       }
       result = result.filter((m) => m.studentId === targetId || session.linkedStudentIds!.includes(m.studentId));
+    } else if (session?.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
+      }
+      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+
+      if (classId) {
+        const targetCls = classes.find(
+          (c) => c.id === classId || c.name.toLowerCase() === (classId as string).toLowerCase()
+        );
+        const canonId = targetCls ? targetCls.id : (classId as string);
+        const canonName = targetCls ? targetCls.name.toLowerCase() : (classId as string).toLowerCase();
+        const isClassAssigned = assigned.some(
+          (a) => a.classId === canonId || a.className.toLowerCase() === canonName
+        );
+        if (!isClassAssigned) {
+          return res.status(403).json({ error: 'Forbidden: You cannot access marks for an unassigned class.' });
+        }
+      } else {
+        // Restrict to teacher assigned classes
+        result = result.filter((m) =>
+          assigned.some((asgn) => {
+            const classMatch = asgn.classId === m.classId || asgn.className.toLowerCase() === (m.classId || '').toLowerCase();
+            return classMatch && asgn.sections.some((s) => s.toUpperCase() === (m.section || 'A').toUpperCase());
+          })
+        );
+      }
+
+      if (studentId) {
+        const targetStu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
+        if (targetStu) {
+          const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, targetStu.classId, targetStu.section || 'A');
+          if (!isPermitted) {
+            return res.status(403).json({ error: 'Forbidden: You cannot access marks for an unassigned student.' });
+          }
+        }
+      }
     } else if (studentId) {
       result = result.filter((m) => m.studentId === studentId);
     }
@@ -15358,7 +15518,7 @@ async function startServer() {
     const classId = req.body.classId;
     const section = req.body.section;
     const subjectId = req.body.subjectId;
-    const submissionStatus = req.body.submissionStatus || req.body.status || 'SUBMITTED';
+    const submissionStatus: 'DRAFT' | 'SUBMITTED' = req.body.submissionStatus === 'DRAFT' || req.body.status === 'DRAFT' ? 'DRAFT' : 'SUBMITTED';
 
     const marksList = Array.isArray(rawList) ? rawList : [];
 
@@ -15368,6 +15528,7 @@ async function startServer() {
       if (!currentTeacher) {
         return res.status(403).json({ error: 'Forbidden: Teacher profile record not found.' });
       }
+
       const targetClass = classId || (marksList[0] && marksList[0].classId);
       const targetSec = section || (marksList[0] && marksList[0].section) || 'A';
       if (targetClass) {
@@ -15375,6 +15536,34 @@ async function startServer() {
         if (!isPermitted) {
           return res.status(403).json({
             error: 'Forbidden: You are only authorized to enter marks for your assigned classes and sections.',
+          });
+        }
+      }
+
+      // Check each mark item
+      for (const item of marksList) {
+        const itemClass = item.classId || classId;
+        const itemSec = item.section || section || 'A';
+        if (itemClass) {
+          const isItemPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, itemClass, itemSec);
+          if (!isItemPermitted) {
+            return res.status(403).json({
+              error: `Forbidden: Unauthorized marks entry for unassigned class ${itemClass} section ${itemSec}.`,
+            });
+          }
+        }
+      }
+    }
+
+    // Strict Marks Bounds Validation
+    for (const item of marksList) {
+      const maxMarks = Math.max(1, Number(item.maxMarks || 100));
+      const marksObtained = Number(item.marksObtained);
+      if (!item.isAbsent) {
+        if (isNaN(marksObtained) || marksObtained < 0 || marksObtained > maxMarks) {
+          return res.status(400).json({
+            success: false,
+            error: `Validation error: Marks obtained (${item.marksObtained}) for student ${item.studentName || item.studentId} must be between 0 and maximum marks (${maxMarks}).`,
           });
         }
       }
@@ -15475,7 +15664,7 @@ async function startServer() {
         remark: isAbsent ? 'Absent' : (isFail ? 'Essential Repeat' : (item.remark || calculatedRemark)),
         status: isFail ? 'FAIL' : 'PASS',
         submissionStatus: item.submissionStatus || submissionStatus,
-        reviewStatus: item.reviewStatus || (submissionStatus === 'DRAFT' ? 'DRAFT' : 'SUBMITTED'),
+        reviewStatus: item.reviewStatus || submissionStatus,
       };
 
       const existingIndex = examMarks.findIndex(
@@ -15496,10 +15685,18 @@ async function startServer() {
     });
 
     persistentStorage.saveExamMarksToDisk(examMarks);
-    logAudit('Subject Teacher', 'TEACHER', 'MARKS_SUBMITTED', 'ExamMark', 'batch', `Recorded marks for ${marksList.length} students`);
-    broadcastRealtimeEvent('EXAM', 'UPDATE', { count: marksList.length, examId, subjectId }, { description: `Submitted marks for ${marksList.length} students` });
-    broadcastRealtimeEvent('EXAM_MARK', 'UPDATE', { count: marksList.length, examId, subjectId }, { description: `Submitted marks for ${marksList.length} students` });
-    res.json({ success: true, count: marksList.length });
+    const isDraft = submissionStatus === 'DRAFT';
+    logAudit(
+      user?.name || (session as any).name || 'Subject Teacher',
+      session.role as UserRole,
+      isDraft ? 'MARKS_DRAFT_SAVED' : 'MARKS_SUBMITTED',
+      'ExamMark',
+      examId || 'batch',
+      `${isDraft ? 'Saved draft marks' : 'Submitted final marks'} for ${marksList.length} students`
+    );
+    broadcastRealtimeEvent('EXAM', 'UPDATE', { count: marksList.length, examId, subjectId, submissionStatus }, { description: `${isDraft ? 'Draft' : 'Submitted'} marks for ${marksList.length} students` });
+    broadcastRealtimeEvent('EXAM_MARK', 'UPDATE', { count: marksList.length, examId, subjectId, submissionStatus }, { description: `${isDraft ? 'Draft' : 'Submitted'} marks for ${marksList.length} students` });
+    res.json({ success: true, count: marksList.length, submissionStatus });
   };
 
   app.post('/api/marks', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), handlePostMarksList);

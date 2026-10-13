@@ -55,6 +55,116 @@
     "details": "Collected ₹1,000 (UPI) from ANKUSH KUMAR (Receipt: REC-2026-0044)"
   },
   {
+    "id": "log-1791896252230-3ws6j",
+    "timestamp": "2026-10-13 12:57:32",
+    "userName": "Mrs. Sunita Verma",
+    "role": "TEACHER",
+    "action": "USER_LOGIN",
+    "entity": "Staff",
+    "entityId": "t-2",
+    "ipAddress": "127.0.0.1",
+    "details": "Staff/Admin logged in via pds0002 (TEACHER)"
+  },
+  {
+    "id": "log-1791896244299-0og73o",
+    "timestamp": "2026-10-13 12:57:24",
+    "userName": "Mrs. Sunita Verma",
+    "role": "TEACHER",
+    "action": "USER_LOGIN",
+    "entity": "Staff",
+    "entityId": "t-2",
+    "ipAddress": "127.0.0.1",
+    "details": "Staff/Admin logged in via pds0002 (TEACHER)"
+  },
+  {
+    "id": "log-1791896225191-7r6vj8",
+    "timestamp": "2026-10-13 12:57:05",
+    "userName": "Shri Ramakant Saxena",
+    "role": "SUPER_ADMIN",
+    "action": "USER_LOGIN",
+    "entity": "Admin",
+    "entityId": "admin-1",
+    "ipAddress": "127.0.0.1",
+    "details": "Staff/Admin logged in via admin (SUPER_ADMIN)"
+  },
+  {
+    "id": "log-1791896221774-wakcvf",
+    "timestamp": "2026-10-13 12:57:01",
+    "userName": "Mrs. Sunita Verma",
+    "role": "TEACHER",
+    "action": "USER_LOGIN",
+    "entity": "Staff",
+    "entityId": "t-2",
+    "ipAddress": "127.0.0.1",
+    "details": "Staff/Admin logged in via pds0002 (TEACHER)"
+  },
+  {
+    "id": "log-1791895635094-x2tvac",
+    "timestamp": "2026-10-13 12:47:15",
+    "userName": "Shri Ramakant Saxena",
+    "role": "SUPER_ADMIN",
+    "action": "USER_LOGIN",
+    "entity": "Admin",
+    "entityId": "admin-1",
+    "ipAddress": "127.0.0.1",
+    "details": "Staff/Admin logged in via admin (SUPER_ADMIN)"
+  },
+  {
+    "id": "log-1791895631657-3jduki",
+    "timestamp": "2026-10-13 12:47:11",
+    "userName": "Mrs. Sunita Verma",
+    "role": "TEACHER",
+    "action": "USER_LOGIN",
+    "entity": "Staff",
+    "entityId": "t-2",
+    "ipAddress": "127.0.0.1",
+    "details": "Staff/Admin logged in via pds0002 (TEACHER)"
+  },
+  {
+    "id": "log-1791895621316-0yriq",
+    "timestamp": "2026-10-13 12:47:01",
+    "userName": "HR Officer",
+    "role": "HR_STAFF",
+    "action": "STAFF_UPDATE",
+    "entity": "TeacherStaff",
+    "entityId": "t-1789975305012",
+    "ipAddress": "127.0.0.1",
+    "details": "Updated staff profile for Anil Kumar Mishra"
+  },
+  {
+    "id": "log-1791895616686-ugbqrj",
+    "timestamp": "2026-10-13 12:46:56",
+    "userName": "Anil Kumar Mishra",
+    "role": "TEACHER",
+    "action": "ATTENDANCE_SAVED",
+    "entity": "Attendance",
+    "entityId": "c-1-A-2026-10-14",
+    "ipAddress": "127.0.0.1",
+    "details": "Recorded attendance for 5 students"
+  },
+  {
+    "id": "log-1791895616948-cw4dj",
+    "timestamp": "2026-10-13 12:46:56",
+    "userName": "Anil Kumar Mishra",
+    "role": "TEACHER",
+    "action": "ATTENDANCE_SAVED",
+    "entity": "Attendance",
+    "entityId": "c-1-A-2026-10-14",
+    "ipAddress": "127.0.0.1",
+    "details": "Recorded attendance for 5 students"
+  },
+  {
+    "id": "log-1791895612430-kyy0wa",
+    "timestamp": "2026-10-13 12:46:52",
+    "userName": "HR Officer",
+    "role": "HR_STAFF",
+    "action": "STAFF_UPDATE",
+    "entity": "TeacherStaff",
+    "entityId": "t-1789975305012",
+    "ipAddress": "127.0.0.1",
+    "details": "Updated staff profile for Anil Kumar Mishra"
+  },
+  {
     "id": "log-1791893119708-b1isi9",
     "timestamp": "2026-10-13 12:05:19",
     "userName": "Mrs. Sunita Verma",

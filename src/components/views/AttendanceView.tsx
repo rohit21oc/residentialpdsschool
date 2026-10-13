@@ -983,6 +983,21 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
             </div>
           )}
 
+          {/* Attendance Correction Mode Banner */}
+          {!currentHoliday && Object.values(studentStatusMap).some((e) => e.status !== 'NOT_MARKED' && e.status !== 'HOLIDAY') && (
+            <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 text-amber-900 flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  <strong>Existing Attendance Record Loaded:</strong> Attendance for <strong>{selectedDate}</strong> has already been saved. Any modifications will be recorded as authorized corrections in the institutional audit log.
+                </span>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-200/80 text-amber-900 border border-amber-300 uppercase shrink-0">
+                Correction Mode
+              </span>
+            </div>
+          )}
+
           {/* Calculated Statistics Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <div className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-2xs">

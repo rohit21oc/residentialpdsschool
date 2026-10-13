@@ -168,18 +168,56 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
     return null;
   }, [isStudent, isParent, currentUser, parentActiveStudentId, allStudents]);
 
-  // Deduplicated examinations from MongoDB - unique database ID
+  const isTeacher = userRole === 'TEACHER';
+  const [assignedClassesData, setAssignedClassesData] = useState<{
+    allAccess: boolean;
+    classes: { classId: string; className: string; sections: string[] }[];
+    defaultClassId?: string;
+    defaultSection?: string;
+  }>({
+    allAccess: !isTeacher,
+    classes: [],
+  });
+
+  // Load teacher assigned classes dynamically
+  useEffect(() => {
+    if (isTeacher) {
+      api.getAssignedClassesForAttendance().then((res) => {
+        setAssignedClassesData(res);
+        if (res.classes.length > 0) {
+          const targetCId = res.defaultClassId || res.classes[0].classId;
+          const matched = res.classes.find((c) => c.classId === targetCId) || res.classes[0];
+          setSelectedClassId(matched.classId);
+          setSelectedSection(res.defaultSection || matched.sections[0] || 'A');
+        }
+      });
+    }
+  }, [isTeacher]);
+
+  const teacherAvailableClasses = useMemo(() => {
+    if (!isTeacher || assignedClassesData.allAccess) {
+      return activeClasses;
+    }
+    const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId));
+    const assignedNames = new Set(assignedClassesData.classes.map((c) => c.className.toLowerCase()));
+    return activeClasses.filter(
+      (c) => assignedIds.has(c.id) || assignedNames.has(c.name.toLowerCase())
+    );
+  }, [activeClasses, isTeacher, assignedClassesData]);
+
+  // Deduplicated examinations from MongoDB - unique database ID (scoped for teachers)
   const uniqueExams = useMemo(() => {
+    const baseList = isTeacher ? api.getTeacherAssignedExams() : rawExams;
     const seen = new Set<string>();
     const list: Exam[] = [];
-    for (const ex of rawExams) {
+    for (const ex of baseList) {
       if (ex && ex.id && !seen.has(ex.id)) {
         seen.add(ex.id);
         list.push(ex);
       }
     }
     return list;
-  }, [rawExams]);
+  }, [rawExams, isTeacher]);
 
   // Synchronize selected exam when exams change
   useEffect(() => {
@@ -197,31 +235,39 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
   );
 
   const selectedClass = useMemo(
-    () => activeClasses.find((c) => c.id === selectedClassId),
-    [activeClasses, selectedClassId]
+    () => teacherAvailableClasses.find((c) => c.id === selectedClassId) || activeClasses.find((c) => c.id === selectedClassId),
+    [teacherAvailableClasses, activeClasses, selectedClassId]
   );
 
   const availableSections = useMemo(() => {
+    if (isTeacher && !assignedClassesData.allAccess) {
+      const matched = assignedClassesData.classes.find(
+        (c) => c.classId === selectedClassId || c.className.toLowerCase() === selectedClass?.name.toLowerCase()
+      );
+      if (matched && matched.sections.length > 0) {
+        return matched.sections;
+      }
+    }
     if (selectedClass && Array.isArray(selectedClass.sections) && selectedClass.sections.length > 0) {
       return selectedClass.sections;
     }
     return ['A', 'B'];
-  }, [selectedClass]);
+  }, [selectedClass, isTeacher, assignedClassesData, selectedClassId]);
 
   useEffect(() => {
     if (selectedSection !== 'ALL' && !availableSections.includes(selectedSection)) {
-      setSelectedSection('ALL');
+      setSelectedSection(availableSections[0] || 'ALL');
     }
   }, [availableSections, selectedSection]);
 
   // Synchronize selected class if not valid
   useEffect(() => {
-    if (activeClasses.length > 0) {
-      if (!selectedClassId || !activeClasses.some((c) => c.id === selectedClassId)) {
-        setSelectedClassId(activeClasses[0].id);
+    if (teacherAvailableClasses.length > 0) {
+      if (!selectedClassId || !teacherAvailableClasses.some((c) => c.id === selectedClassId)) {
+        setSelectedClassId(teacherAvailableClasses[0].id);
       }
     }
-  }, [activeClasses, selectedClassId]);
+  }, [teacherAvailableClasses, selectedClassId]);
 
   // Available subjects for the currently selected class - strictly database-driven, deduplicated
   const [classAssignedSubjects, setClassAssignedSubjects] = useState<Subject[]>([]);
@@ -384,24 +430,128 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
     setMarksList(updated);
   };
 
-  // Commit marks to server and MongoDB
-  const handleSaveMarks = () => {
-    if (!selectedExamId) {
-      setFeedbackMessage({ type: 'error', text: 'Please select an examination first.' });
+  const [isSavingMarks, setIsSavingMarks] = useState(false);
+  const [marksFilter, setMarksFilter] = useState<'ALL' | 'MISSING' | 'ABSENT' | 'ENTERED'>('ALL');
+
+  // Subject-wise performance summary and absentee/missing counts
+  const subjectMarksStats = useMemo(() => {
+    const relevantMarks = enrolledStudents.map((st) => {
+      const found = marksList.find(
+        (m) =>
+          m.studentId === st.id &&
+          m.subjectId === selectedSubjectId &&
+          m.examId === selectedExamId
+      );
+      return { student: st, mark: found };
+    });
+
+    const totalStudents = enrolledStudents.length;
+    const entered = relevantMarks.filter((r) => r.mark !== undefined);
+    const absent = relevantMarks.filter((r) => r.mark?.isAbsent === true);
+    const missing = relevantMarks.filter((r) => r.mark === undefined);
+
+    const nonAbsentMarks = relevantMarks
+      .filter((r) => r.mark && !r.mark.isAbsent)
+      .map((r) => Number(r.mark!.marksObtained));
+
+    const totalScore = nonAbsentMarks.reduce((acc, curr) => acc + curr, 0);
+    const avgScore = nonAbsentMarks.length > 0 ? (totalScore / nonAbsentMarks.length).toFixed(1) : '0';
+    const highestScore = nonAbsentMarks.length > 0 ? Math.max(...nonAbsentMarks) : 0;
+    const lowestScore = nonAbsentMarks.length > 0 ? Math.min(...nonAbsentMarks) : 0;
+
+    const passCount = nonAbsentMarks.filter((m) => m >= currentPassMarks).length;
+    const passPercentage = nonAbsentMarks.length > 0 ? ((passCount / nonAbsentMarks.length) * 100).toFixed(0) : '0';
+
+    const gradeCounts: Record<string, number> = {
+      A1: 0, A2: 0, B1: 0, B2: 0, C1: 0, C2: 0, D: 0, 'E/F': 0,
+    };
+    relevantMarks.forEach((r) => {
+      if (r.mark) {
+        const g = r.mark.grade || (r.mark.isAbsent ? 'E/F' : 'E/F');
+        gradeCounts[g] = (gradeCounts[g] || 0) + 1;
+      }
+    });
+
+    return {
+      totalStudents,
+      enteredCount: entered.length,
+      absentCount: absent.length,
+      missingCount: missing.length,
+      avgScore,
+      highestScore,
+      lowestScore,
+      passPercentage,
+      gradeCounts,
+    };
+  }, [enrolledStudents, marksList, selectedSubjectId, selectedExamId, currentPassMarks]);
+
+  // Displayed students filtered by user selected view (ALL, MISSING, ABSENT, ENTERED)
+  const displayedStudents = useMemo(() => {
+    return enrolledStudents.filter((st) => {
+      const markEntry = marksList.find(
+        (m) =>
+          m.studentId === st.id &&
+          m.subjectId === selectedSubjectId &&
+          m.examId === selectedExamId
+      );
+      if (marksFilter === 'MISSING') {
+        return markEntry === undefined;
+      }
+      if (marksFilter === 'ABSENT') {
+        return markEntry?.isAbsent === true;
+      }
+      if (marksFilter === 'ENTERED') {
+        return markEntry !== undefined;
+      }
+      return true;
+    });
+  }, [enrolledStudents, marksList, selectedSubjectId, selectedExamId, marksFilter]);
+
+  // Commit marks to server and MongoDB (supports Draft and Submitted)
+  const handleSaveMarksWithStatus = async (status: 'DRAFT' | 'SUBMITTED' = 'SUBMITTED') => {
+    if (!selectedExamId || !selectedSubjectId) {
+      setFeedbackMessage({ type: 'error', text: 'Please select an examination and subject first.' });
       return;
     }
 
+    setIsSavingMarks(true);
+    setFeedbackMessage(null);
+
     try {
-      api.saveExamMarks(marksList);
-      setFeedbackMessage({
-        type: 'success',
-        text: `Marks successfully committed to MongoDB database for ${activeSubject?.name || 'Subject'}!`,
+      const relevantMarks = marksList.filter(
+        (m) =>
+          m.examId === selectedExamId &&
+          m.subjectId === selectedSubjectId
+      );
+
+      const res = await api.saveExamMarksAsync({
+        examId: selectedExamId,
+        classId: selectedClassId,
+        section: selectedSection === 'ALL' ? 'A' : selectedSection,
+        subjectId: selectedSubjectId,
+        marksList: relevantMarks.length > 0 ? relevantMarks : marksList,
+        submissionStatus: status,
       });
-      setTimeout(() => setFeedbackMessage(null), 5000);
+
+      if (res.success) {
+        setFeedbackMessage({
+          type: 'success',
+          text: status === 'DRAFT'
+            ? `Marks saved as DRAFT successfully for ${activeSubject?.name || 'Subject'}! You can continue making adjustments anytime.`
+            : `Marks successfully SUBMITTED for ${activeSubject?.name || 'Subject'} (${res.count} students). Status marked as SUBMITTED.`,
+        });
+        setTimeout(() => setFeedbackMessage(null), 5000);
+      } else {
+        setFeedbackMessage({ type: 'error', text: res.error || 'Failed to save marks' });
+      }
     } catch (err: any) {
       setFeedbackMessage({ type: 'error', text: err.message || 'Failed to save marks.' });
+    } finally {
+      setIsSavingMarks(false);
     }
   };
+
+  const handleSaveMarks = () => handleSaveMarksWithStatus('SUBMITTED');
 
   // Exam publishing toggle
   const handleToggleExamPublish = async (exam: Exam) => {
@@ -1437,13 +1587,15 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             </div>
 
             <div>
-              <label className="block font-bold text-slate-600 mb-1">Class (Active Only)</label>
+              <label className="block font-bold text-slate-600 mb-1">
+                Class {isTeacher && <span className="text-emerald-700 text-[11px] font-semibold">(Assigned)</span>}
+              </label>
               <select
                 value={selectedClassId}
                 onChange={(e) => setSelectedClassId(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-900 bg-white focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
               >
-                {activeClasses.map((c) => (
+                {teacherAvailableClasses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
@@ -1458,11 +1610,12 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                 onChange={(e) => setSelectedSection(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold text-slate-900 bg-white focus:ring-1 focus:ring-blue-600 focus:outline-hidden"
               >
-                <option value="ALL">All Sections (A, B, C)</option>
-                <option value="A">Section A</option>
-                <option value="B">Section B</option>
-                <option value="C">Section C</option>
-                <option value="D">Section D</option>
+                {!isTeacher && <option value="ALL">All Sections (A, B, C)</option>}
+                {availableSections.map((sec) => (
+                  <option key={sec} value={sec}>
+                    Section {sec}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -1486,30 +1639,161 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             </div>
           </div>
 
+          {/* Subject Performance & Roster Metrics Dashboard */}
+          <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <div className="flex items-center gap-2">
+                <Award className="w-4 h-4 text-blue-700" />
+                <span className="font-bold text-slate-900 text-xs sm:text-sm">
+                  Subject-Wise Performance: {activeSubject?.name || 'Subject'}
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
+                  Max: {currentMaxMarks} • Pass: {currentPassMarks}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                <span>Class: <strong>{selectedClass?.name || 'Selected'}</strong></span>
+                <span>•</span>
+                <span>Section: <strong>{selectedSection}</strong></span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="text-[10px] font-bold text-slate-500 uppercase block">Total Enrolled</span>
+                <span className="text-base font-black text-slate-900 font-mono">{subjectMarksStats.totalStudents}</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200">
+                <span className="text-[10px] font-bold text-blue-700 uppercase block">Class Average</span>
+                <span className="text-base font-black text-blue-900 font-mono">{subjectMarksStats.avgScore} <span className="text-[10px] font-normal text-blue-700">/ {currentMaxMarks}</span></span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                <span className="text-[10px] font-bold text-emerald-700 uppercase block">Highest Score</span>
+                <span className="text-base font-black text-emerald-900 font-mono">{subjectMarksStats.highestScore}</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200">
+                <span className="text-[10px] font-bold text-indigo-700 uppercase block">Pass Rate (&gt;=33%)</span>
+                <span className="text-base font-black text-indigo-900 font-mono">{subjectMarksStats.passPercentage}%</span>
+              </div>
+              <div className={`p-2.5 rounded-xl border ${subjectMarksStats.missingCount > 0 ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                <span className="text-[10px] font-bold uppercase block">Missing Marks</span>
+                <span className="text-base font-black font-mono">{subjectMarksStats.missingCount}</span>
+              </div>
+              <div className={`p-2.5 rounded-xl border ${subjectMarksStats.absentCount > 0 ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-slate-50 border-slate-200 text-slate-700'}`}>
+                <span className="text-[10px] font-bold uppercase block">Absent Students</span>
+                <span className="text-base font-black font-mono">{subjectMarksStats.absentCount}</span>
+              </div>
+            </div>
+
+            {/* CBSE Grade Distribution Strip */}
+            <div className="pt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="font-bold text-slate-500 mr-1 text-[10px] uppercase">CBSE Grade Scale:</span>
+              {(['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'D', 'E/F'] as const).map((grd) => (
+                <span
+                  key={grd}
+                  className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-bold border ${
+                    grd === 'E/F'
+                      ? 'bg-rose-50 text-rose-800 border-rose-200'
+                      : grd.startsWith('A')
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-blue-50 text-blue-800 border-blue-200'
+                  }`}
+                >
+                  {grd}: {subjectMarksStats.gradeCounts[grd] || 0}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* Quick Filter Pill Buttons */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-semibold gap-1 shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setMarksFilter('ALL')}
+                className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                  marksFilter === 'ALL' ? 'bg-slate-900 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All Students ({subjectMarksStats.totalStudents})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMarksFilter('MISSING')}
+                className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                  marksFilter === 'MISSING'
+                    ? 'bg-amber-600 text-white shadow-2xs'
+                    : subjectMarksStats.missingCount > 0
+                    ? 'text-amber-700 bg-amber-50 hover:bg-amber-100'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Missing Marks ({subjectMarksStats.missingCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMarksFilter('ABSENT')}
+                className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                  marksFilter === 'ABSENT'
+                    ? 'bg-rose-600 text-white shadow-2xs'
+                    : subjectMarksStats.absentCount > 0
+                    ? 'text-rose-700 bg-rose-50 hover:bg-rose-100'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Absent Students ({subjectMarksStats.absentCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMarksFilter('ENTERED')}
+                className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
+                  marksFilter === 'ENTERED' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Entered ({subjectMarksStats.enteredCount})
+              </button>
+            </div>
+
+            {/* Save as Draft & Submit Marks Actions */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isSavingMarks || displayedStudents.length === 0}
+                onClick={() => handleSaveMarksWithStatus('DRAFT')}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 font-bold text-xs flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+                title="Save progress as draft without finalizing"
+              >
+                <Save className="w-3.5 h-3.5 text-slate-500" />
+                <span>Save Draft</span>
+              </button>
+              <button
+                type="button"
+                disabled={isSavingMarks || displayedStudents.length === 0}
+                onClick={() => handleSaveMarksWithStatus('SUBMITTED')}
+                className="px-4 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+                title="Submit marks officially for administrative review"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Submit Marks</span>
+              </button>
+            </div>
+          </div>
+
           {/* Marks Entry Sheet */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50">
-              <div className="text-xs">
-                <span className="font-bold text-slate-900 text-sm">
-                  Grading Register: {activeSubject?.name || 'Subject'}
+            <div className="p-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/70 text-xs">
+              <div>
+                <span className="font-bold text-slate-900">
+                  Roster: {activeSubject?.name || 'Subject'}
                 </span>
-                <span className="text-slate-600 ml-2">
-                  (Max Marks: <strong>{currentMaxMarks}</strong> • Passing Threshold: <strong>{currentPassMarks} marks / 33%</strong>)
+                <span className="text-slate-500 ml-2">
+                  Showing {displayedStudents.length} of {enrolledStudents.length} students
                 </span>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Official CBSE 9-Point Scale: A1 (91-100), A2 (81-90), B1 (71-80), B2 (61-70), C1 (51-60), C2 (41-50), D (33-40), E/F (0-32 FAIL).
-                </p>
               </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleSaveMarks}
-                  className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-700/20 transition-all cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Commit Evaluation to DB</span>
-                </button>
+              <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" /> Qualified</span>
+                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-rose-500" /> Failed / Absent</span>
+                <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-500" /> Missing</span>
               </div>
             </div>
 
@@ -1521,21 +1805,23 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                     <th className="p-3">Student Name</th>
                     <th className="p-3">Admission No</th>
                     <th className="p-3 w-20 text-center">Absent?</th>
-                    <th className="p-3 w-36">Marks (Out of {currentMaxMarks})</th>
+                    <th className="p-3 w-40">Marks (Out of {currentMaxMarks})</th>
                     <th className="p-3 text-center">CBSE Grade</th>
-                    <th className="p-3 text-center">Result Status</th>
+                    <th className="p-3 text-center">Status</th>
                     <th className="p-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {enrolledStudents.length === 0 ? (
+                  {displayedStudents.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="p-10 text-center text-slate-500">
-                        No enrolled students found in {activeClasses.find((c) => c.id === selectedClassId)?.name || 'this class'}.
+                        {marksFilter !== 'ALL'
+                          ? `No students matching filter "${marksFilter}".`
+                          : `No enrolled students found in ${selectedClass?.name || 'this class'}.`}
                       </td>
                     </tr>
                   ) : (
-                    enrolledStudents.map((st) => {
+                    displayedStudents.map((st) => {
                       const markEntry = marksList.find(
                         (m) =>
                           m.studentId === st.id &&
@@ -1565,36 +1851,45 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                               type="checkbox"
                               checked={isAbsent}
                               onChange={(e) => handleUpdateMark(st, 0, e.target.checked)}
-                              className="w-4 h-4 rounded text-red-600 focus:ring-red-500"
+                              className="w-4 h-4 rounded text-red-600 focus:ring-red-500 cursor-pointer"
                               title="Mark Student as Absent"
                             />
                           </td>
 
                           {/* Marks Input */}
                           <td className="p-3">
-                            <input
-                              type="number"
-                              min={0}
-                              max={currentMaxMarks}
-                              disabled={isAbsent}
-                              placeholder="0"
-                              value={isAbsent ? '0' : hasMark ? marksObtained : ''}
-                              onChange={(e) => {
-                                const val = Number(e.target.value);
-                                if (val < 0) {
-                                  alert('Obtained marks cannot be negative.');
-                                  return;
-                                }
-                                if (val > currentMaxMarks) {
-                                  alert(`Obtained marks cannot exceed maximum marks (${currentMaxMarks}).`);
-                                  return;
-                                }
-                                handleUpdateMark(st, val, false);
-                              }}
-                              className={`w-24 px-2.5 py-1.5 border rounded-lg font-bold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden ${
-                                isAbsent ? 'bg-slate-100 text-slate-400 border-slate-200' : 'bg-white border-slate-300'
-                              }`}
-                            />
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                min={0}
+                                max={currentMaxMarks}
+                                disabled={isAbsent}
+                                placeholder="0"
+                                value={isAbsent ? '0' : hasMark ? marksObtained : ''}
+                                onChange={(e) => {
+                                  const val = Number(e.target.value);
+                                  if (val < 0) {
+                                    alert('Obtained marks cannot be negative.');
+                                    return;
+                                  }
+                                  if (val > currentMaxMarks) {
+                                    alert(`Obtained marks cannot exceed maximum marks (${currentMaxMarks}).`);
+                                    return;
+                                  }
+                                  handleUpdateMark(st, val, false);
+                                }}
+                                className={`w-24 px-2.5 py-1.5 border rounded-lg font-bold text-slate-900 focus:ring-1 focus:ring-blue-600 focus:outline-hidden ${
+                                  isAbsent
+                                    ? 'bg-slate-100 text-slate-400 border-slate-200'
+                                    : !hasMark
+                                    ? 'bg-amber-50/50 border-amber-300'
+                                    : 'bg-white border-slate-300'
+                                }`}
+                              />
+                              {!hasMark && !isAbsent && (
+                                <span className="text-[10px] font-bold text-amber-600 uppercase">Missing</span>
+                              )}
+                            </div>
                           </td>
 
                           {/* Grade Badge */}
@@ -1617,17 +1912,26 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                                 ABSENT
                               </span>
                             ) : hasMark ? (
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                  isPass
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-red-100 text-red-800'
-                                }`}
-                              >
-                                {isPass ? 'QUALIFIED' : 'FAILED'}
-                              </span>
+                              <div className="inline-flex flex-col items-center">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                    isPass
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-red-100 text-red-800'
+                                  }`}
+                                >
+                                  {isPass ? 'QUALIFIED' : 'FAILED'}
+                                </span>
+                                {markEntry?.submissionStatus && (
+                                  <span className="text-[9px] font-semibold text-slate-400 mt-0.5">
+                                    {markEntry.submissionStatus}
+                                  </span>
+                                )}
+                              </div>
                             ) : (
-                              <span className="text-[10px] text-slate-400 font-semibold">NOT ENTERED</span>
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                MISSING MARK
+                              </span>
                             )}
                           </td>
 

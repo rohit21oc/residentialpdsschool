@@ -7837,11 +7837,117 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/marks'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ marksList: updated }),
     }).catch(() => {});
 
     return updated;
+  }
+
+  async saveExamMarksAsync(payload: {
+    examId?: string;
+    classId?: string;
+    section?: string;
+    subjectId?: string;
+    marksList: any[];
+    submissionStatus?: 'DRAFT' | 'SUBMITTED';
+  }): Promise<{ success: boolean; count: number; submissionStatus?: string; error?: string }> {
+    try {
+      const res = await fetch(getApiUrl('/api/marks'), {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to save marks');
+      }
+
+      // Update local cache
+      (payload.marksList || []).forEach((item) => {
+        const existingIdx = this.cache.examMarks.findIndex(
+          (m) => m.examId === (item.examId || payload.examId) &&
+                 m.studentId === item.studentId &&
+                 m.subjectId === (item.subjectId || payload.subjectId)
+        );
+        const record = {
+          ...item,
+          submissionStatus: payload.submissionStatus || 'SUBMITTED',
+        };
+        if (existingIdx >= 0) {
+          this.cache.examMarks[existingIdx] = { ...this.cache.examMarks[existingIdx], ...record };
+        } else {
+          this.cache.examMarks.push(record);
+        }
+      });
+      this.persist();
+
+      return {
+        success: true,
+        count: data.count || payload.marksList.length,
+        submissionStatus: payload.submissionStatus || 'SUBMITTED',
+      };
+    } catch (err: any) {
+      console.error('[API] saveExamMarksAsync error:', err);
+      return {
+        success: false,
+        count: 0,
+        error: err.message || 'Network error saving marks',
+      };
+    }
+  }
+
+  async fetchTeacherAssignedExams(): Promise<Exam[]> {
+    try {
+      const res = await fetch(getApiUrl('/api/teacher/assigned-exams'), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.exams)) {
+          return data.exams;
+        }
+      }
+    } catch (e) {
+      console.warn('[API] fetchTeacherAssignedExams error:', e);
+    }
+    return this.getExams();
+  }
+
+  getTeacherAssignedExams(teacherEmployeeId?: string): Exam[] {
+    const allExams = this.getExams();
+    const storedUser = authService.getStoredUser();
+    if (!storedUser || storedUser.role !== 'TEACHER') {
+      return allExams;
+    }
+
+    const staffList = this.getStaff();
+    const curStaff = staffList.find(
+      (s) => s.id === storedUser.id || (storedUser.employeeId && s.employeeId === storedUser.employeeId)
+    );
+    if (!curStaff) return allExams;
+
+    const assignedClassNames = new Set<string>();
+    if (curStaff.classTeacherOf) {
+      assignedClassNames.add(curStaff.classTeacherOf.split(/[-:]/)[0].trim().toLowerCase());
+    }
+    if (Array.isArray(curStaff.assignedClasses)) {
+      curStaff.assignedClasses.forEach((ac) => {
+        assignedClassNames.add(ac.split(/[-:]/)[0].trim().toLowerCase());
+      });
+    }
+
+    const matched = allExams.filter((ex) => {
+      if (!ex.classIds || ex.classIds.length === 0 || ex.classIds.includes('ALL')) return true;
+      return ex.classIds.some((cid) => {
+        const cls = this.cache.classes.find((c) => c.id === cid || c.name.toLowerCase() === cid.toLowerCase());
+        const name = (cls ? cls.name : cid).toLowerCase();
+        return assignedClassNames.has(name) || assignedClassNames.has(cid.toLowerCase());
+      });
+    });
+
+    return matched.length > 0 ? matched : allExams;
   }
 
   approveExamResults(examId: string): Exam {
