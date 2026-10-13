@@ -24,7 +24,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AcademicClass, TeacherStaff, TimetableSlot, User, UserRole } from '../../types';
+import type { AcademicClass, TeacherStaff, TimetableSlot, User as UserType, UserRole } from '../../types';
 import { api } from '../../services/api';
 import { downloadTimetablePDF } from '../../utils/timetablePdf';
 import { PeriodConfigModal } from '../academics/ClassSectionModals';
@@ -40,7 +40,7 @@ const DEFAULT_DAYS = [
 ] as const;
 
 export interface TimetableViewProps {
-  currentUser?: User;
+  currentUser?: UserType;
   userRole?: UserRole;
 }
 
@@ -735,13 +735,34 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     });
   };
 
+  const activeTeacherId = useMemo(() => {
+    if (isTeacherUser) {
+      return currentStaff?.id || currentStaff?.employeeId || currentUser?.id || selectedTeacherId;
+    }
+    return selectedTeacherId;
+  }, [isTeacherUser, currentStaff, currentUser, selectedTeacherId]);
+
+  const activeTeacher = useMemo(() => {
+    if (isTeacherUser && currentStaff) return currentStaff;
+    return staff.find((s) => s.id === activeTeacherId) || currentStaff || staff[0];
+  }, [isTeacherUser, currentStaff, staff, activeTeacherId]);
+
   // Teacher Schedule Slots for Teacher View Mode
   const teacherTimetableSlots = useMemo(() => {
-    if (viewPerspective !== 'TEACHER' || !selectedTeacherId) return [];
-    return api.getTimetable(undefined, undefined, selectedTeacherId, undefined, academicSession);
-  }, [viewPerspective, selectedTeacherId, academicSession, savedSlots]);
+    if (viewPerspective !== 'TEACHER') return [];
+    const targetId = activeTeacherId;
+    if (!targetId) return [];
 
-  const activeTeacher = staff.find((s) => s.id === selectedTeacherId) || staff[0];
+    const allSlots = api.getTimetable(undefined, undefined, undefined, undefined, academicSession);
+    const matchedStaff = activeTeacher;
+
+    return allSlots.filter((s) => {
+      if (s.teacherId === targetId) return true;
+      if (matchedStaff && (s.teacherId === matchedStaff.id || s.teacherId === matchedStaff.employeeId)) return true;
+      if (matchedStaff && s.teacherName && matchedStaff.name && s.teacherName.toLowerCase().trim() === matchedStaff.name.toLowerCase().trim()) return true;
+      return false;
+    });
+  }, [viewPerspective, activeTeacherId, activeTeacher, academicSession, savedSlots, currentSlots]);
 
   const todayDayName = useMemo(() => {
     const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -1005,28 +1026,35 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
         {/* Left: Session, Class, Section OR Teacher Selector */}
         <div className="flex flex-wrap items-center gap-4">
           {/* View Perspective Toggle */}
-          <div className="flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200">
-            <button
-              onClick={() => setViewPerspective('CLASS')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
-                viewPerspective === 'CLASS'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Class Timetable
-            </button>
-            <button
-              onClick={() => setViewPerspective('TEACHER')}
-              className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
-                viewPerspective === 'TEACHER'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Teacher Schedule
-            </button>
-          </div>
+          {!isTeacherUser ? (
+            <div className="flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200">
+              <button
+                onClick={() => setViewPerspective('CLASS')}
+                className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+                  viewPerspective === 'CLASS'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Class Timetable
+              </button>
+              <button
+                onClick={() => setViewPerspective('TEACHER')}
+                className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+                  viewPerspective === 'TEACHER'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Teacher Schedule
+              </button>
+            </div>
+          ) : (
+            <div className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 font-bold text-blue-900 flex items-center gap-1.5 text-xs">
+              <Calendar className="w-3.5 h-3.5 text-blue-600" />
+              <span>My Teaching Timetable</span>
+            </div>
+          )}
 
           {/* Academic Session Filter */}
           <div className="flex items-center gap-2">
@@ -1091,18 +1119,24 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-2">
                 <span className="font-bold text-slate-700">Teacher:</span>
-                <select
-                  value={selectedTeacherId}
-                  disabled={isTeacherUser}
-                  onChange={(e) => setSelectedTeacherId(e.target.value)}
-                  className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-bold text-slate-800 disabled:bg-slate-100 disabled:text-slate-600"
-                >
-                  {staff.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.name} ({st.designation} - {st.department})
-                    </option>
-                  ))}
-                </select>
+                {isTeacherUser ? (
+                  <div className="px-3 py-1.5 bg-blue-50 border border-blue-200 rounded-xl font-bold text-blue-900 flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5 text-blue-600" />
+                    <span>{activeTeacher?.name || currentUser?.name} ({activeTeacher?.designation || 'Faculty'})</span>
+                  </div>
+                ) : (
+                  <select
+                    value={selectedTeacherId}
+                    onChange={(e) => setSelectedTeacherId(e.target.value)}
+                    className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-bold text-slate-800"
+                  >
+                    {staff.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name} ({st.designation} - {st.department})
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               {/* View Switcher: Today's Schedule vs Weekly Timetable */}
@@ -1473,6 +1507,7 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
           </table>
         </div>
       </div>
+    )}
 
       {/* Schedule Slot Modal (Add / Edit) */}
       {isSlotModalOpen && (

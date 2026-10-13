@@ -286,10 +286,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         const isActive = activeModule === item.id || (item.id === 'academics' && activeModule === 'academic');
         const displayLabel = (() => {
           if (userRole === 'TEACHER') {
+            if (item.id === 'dashboard') return 'Teacher Dashboard';
             if (item.id === 'students') return 'My Students';
             if (item.id === 'timetable') return 'My Timetable';
             if (item.id === 'attendance') return 'Student Attendance';
             if (item.id === 'exams') return 'Marks & Exams';
+            if (item.id === 'academics') return 'Academic Structure';
+            if (item.id === 'documents') return 'Student Documents';
+            if (item.id === 'communication') return 'Notices & Circulars';
           }
           return item.label;
         })();

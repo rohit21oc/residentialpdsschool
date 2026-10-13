@@ -27,9 +27,22 @@ import {
   HelpCircle,
   Send,
 } from 'lucide-react';
-import { SchoolSettings, User, TimetableSlot, Exam, Notice, StaffLeave } from '../../types';
+import {
+  SchoolSettings,
+  User,
+  TimetableSlot,
+  Exam,
+  Notice,
+  StaffLeave,
+  TeacherDashboardSummary,
+  TeacherAssignedClassDetail,
+  TeacherTodayTimetableSlot,
+  TeacherActionableTask,
+} from '../../types';
 import { api } from '../../services/api';
+import { getApiUrl, getAuthHeaders } from '../../services/apiConfig';
 import { fileUploadService } from '../../services/fileUploadService';
+import { useRealtimeListener } from '../../hooks/useRealtime';
 
 interface TeacherDashboardViewProps {
   user: User;
@@ -44,11 +57,16 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
 }) => {
   const [loading, setLoading] = useState<boolean>(true);
   const [syncing, setSyncing] = useState<boolean>(false);
-  const [teacherSummary, setTeacherSummary] = useState<any>(null);
+  const [teacherSummary, setTeacherSummary] = useState<TeacherDashboardSummary | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lastSyncTime, setLastSyncTime] = useState<string>(
     new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   );
+
+  // Auto-synchronize when timetable, attendance, exams, notices or staff records change
+  useRealtimeListener(['TIMETABLE', 'ATTENDANCE', 'EXAM', 'NOTICE', 'STAFF'], () => {
+    fetchDashboardData(true);
+  });
 
   const fetchDashboardData = async (isManual = false) => {
     if (isManual) setSyncing(true);
@@ -56,12 +74,12 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
 
     try {
       // 1. Fetch live teacher dashboard summary from MongoDB
-      const res = await fetch('/api/teacher/dashboard-summary', {
-        headers: {
+      const res = await fetch(getApiUrl('/api/teacher/dashboard-summary'), {
+        headers: getAuthHeaders({
           'x-auth-user-id': user.id,
           'x-auth-user-role': user.role,
           'x-auth-employee-id': user.employeeId || '',
-        },
+        }),
       });
 
       if (res.ok) {
@@ -201,13 +219,17 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
     designation: 'Teacher / Faculty',
     department: 'ACADEMICS',
     classTeacherOf: '',
+    assignedSubjects: [] as string[],
   };
 
   const assignedClasses = teacherSummary?.assignedClasses || [];
+  const assignedSubjects = teacherSummary?.assignedSubjects || (teacher as any).assignedSubjects || [];
   const todayTimetable = teacherSummary?.todayTimetable || [];
+  const actionableTasks = teacherSummary?.tasks || [];
   const quickStats = teacherSummary?.quickStats || {
     totalAssignedStudents: 0,
     assignedClassesCount: assignedClasses.length,
+    assignedSubjectsCount: assignedSubjects.length,
     scheduledPeriodsToday: todayTimetable.length,
     completedPeriodsToday: 0,
     pendingAttendanceCount: 0,
@@ -277,6 +299,24 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
                 <span>•</span>
                 <span>RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR</span>
               </p>
+
+              {/* Assigned Subjects Badges */}
+              {assignedSubjects.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 mt-2.5">
+                  <span className="text-[11px] text-blue-200 font-semibold flex items-center gap-1">
+                    <BookOpen className="w-3.5 h-3.5 text-blue-300" />
+                    <span>Assigned Subjects:</span>
+                  </span>
+                  {assignedSubjects.map((sub: string, i: number) => (
+                    <span
+                      key={i}
+                      className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-white/15 text-white border border-white/20 backdrop-blur-xs shadow-2xs"
+                    >
+                      {sub}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -359,7 +399,7 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
         {/* Card 1: Assigned Classes & Students */}
         <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-500 mb-2">
-            <span className="text-xs font-semibold text-slate-600">Assigned Classes</span>
+            <span className="text-xs font-semibold text-slate-600">Classes & Subjects</span>
             <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
               <Layers className="w-4 h-4" />
             </div>
@@ -368,7 +408,7 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
             <div className="text-2xl font-bold text-slate-900">
               {quickStats.assignedClassesCount}
               <span className="text-xs text-slate-500 font-normal ml-2">
-                ({quickStats.totalAssignedStudents} students)
+                Classes • {assignedSubjects.length} Subjects
               </span>
             </div>
             <div className="flex flex-wrap gap-1 mt-2">
@@ -455,6 +495,55 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* ACTIONABLE TASKS & DEADLINES SECTION */}
+      {actionableTasks.length > 0 && (
+        <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 sm:p-5 shadow-xs">
+          <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-amber-200/80">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-700" />
+              <h2 className="text-xs font-bold text-amber-950 uppercase tracking-wider">
+                Action Items & Tasks ({actionableTasks.length})
+              </h2>
+            </div>
+            <span className="text-[11px] text-amber-800 font-medium hidden sm:inline">Requires your immediate action</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {actionableTasks.map((task: any) => (
+              <div
+                key={task.id}
+                className="p-3.5 rounded-xl bg-white border border-amber-200/80 shadow-2xs flex flex-col justify-between gap-2.5 hover:border-amber-300 transition-colors"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <span className="font-bold text-xs text-slate-900 truncate">{task.title}</span>
+                    <span
+                      className={`px-1.5 py-0.2 rounded text-[10px] font-bold shrink-0 ${
+                        task.urgency === 'HIGH'
+                          ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                          : 'bg-amber-100 text-amber-800 border border-amber-200'
+                      }`}
+                    >
+                      {task.urgency}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 line-clamp-2">{task.description}</p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onNavigate(task.module)}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 hover:text-blue-900 cursor-pointer pt-1"
+                >
+                  <span>Resolve Task</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 4. MAIN WORKSPACE: TWO COLUMNS */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
@@ -626,6 +715,18 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
                             <p className="text-[11px] text-slate-500 mt-0.5">
                               Enrolled: <strong>{ac.studentCount} active students</strong>
                             </p>
+                            {Array.isArray(ac.subjects) && ac.subjects.length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1.5">
+                                {ac.subjects.map((sub: string, sIdx: number) => (
+                                  <span
+                                    key={sIdx}
+                                    className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-blue-50 text-blue-800 border border-blue-200/80"
+                                  >
+                                    {sub}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
 
                           <span

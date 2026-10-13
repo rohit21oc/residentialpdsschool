@@ -10243,12 +10243,54 @@ async function startServer() {
       }
     }
     let result = [...timetable];
+    const { user: authUser, session: authSession } = getAuthContext(req);
+    const ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'];
+    const isAdmin = authSession && ADMIN_ROLES.includes(authSession.role);
+
+    // If requester is a TEACHER (and not an administrator), enforce scope to their own assignments only
+    if (authSession && authSession.role === 'TEACHER' && !isAdmin) {
+      const currentTeacher = findStaffForUser(authUser, authSession);
+      if (currentTeacher) {
+        const allowedIds = new Set<string>([currentTeacher.id, currentTeacher.employeeId || '']);
+        const teacherNameClean = (currentTeacher.name || '').toLowerCase().trim();
+        const assignedClasses = getTeacherAssignedClassesAndSections(currentTeacher);
+        const assignedClassIds = new Set(assignedClasses.map((ac) => ac.classId));
+        const assignedClassNames = new Set(assignedClasses.map((ac) => ac.className.toLowerCase()));
+
+        result = result.filter((t) => {
+          if (allowedIds.has(t.teacherId)) return true;
+          if (t.teacherName && t.teacherName.toLowerCase().trim() === teacherNameClean) return true;
+          if (assignedClassIds.has(t.classId) || (t.className && assignedClassNames.has(t.className.toLowerCase()))) {
+            const acMatch = assignedClasses.find(
+              (ac) => ac.classId === t.classId || (t.className && ac.className.toLowerCase() === t.className.toLowerCase())
+            );
+            if (acMatch && (!t.section || acMatch.sections.some((sec) => sec.toUpperCase() === (t.section || 'A').toUpperCase()))) {
+              return true;
+            }
+          }
+          return false;
+        });
+      }
+    }
+
     if (classId) result = result.filter((t) => t.classId === classId);
     if (section) {
       const s = String(section).toUpperCase();
       result = result.filter((t) => (t.section || '').toUpperCase() === s);
     }
-    if (teacherId) result = result.filter((t) => t.teacherId === teacherId);
+    if (teacherId) {
+      const targetTeacher = staff.find((s) => s.id === teacherId || s.employeeId === teacherId);
+      const validTeacherIds = new Set<string>([String(teacherId)]);
+      if (targetTeacher) {
+        if (targetTeacher.id) validTeacherIds.add(targetTeacher.id);
+        if (targetTeacher.employeeId) validTeacherIds.add(targetTeacher.employeeId);
+      }
+      result = result.filter(
+        (t) =>
+          validTeacherIds.has(t.teacherId) ||
+          (targetTeacher && t.teacherName && targetTeacher.name && t.teacherName.toLowerCase().trim() === targetTeacher.name.toLowerCase().trim())
+      );
+    }
     if (academicSession) {
       result = result.filter((t) => !t.academicSession || isSameAcademicSession(t.academicSession, String(academicSession)));
     }
@@ -10825,6 +10867,7 @@ async function startServer() {
         success: true,
         allAccess: false,
         classes: assigned,
+        assignedClasses: assigned,
         defaultClassId,
         defaultSection,
         teacherId: currentTeacher.id,
@@ -10843,25 +10886,64 @@ async function startServer() {
       return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
     }
 
-    const currentTeacher = findStaffForUser(user, session);
-    if (!currentTeacher) {
-      return res.status(404).json({ error: 'Teacher profile record not found.' });
-    }
-
-    // Refresh collections from MongoDB where possible
+    // Refresh all relevant collections from MongoDB where connected
     if (mongoService.isConnected()) {
       try {
-        const [dbStudents, dbExams, dbMarks, dbTimetable] = await Promise.all([
+        const [
+          dbStaff,
+          dbClasses,
+          dbSubjects,
+          dbStudents,
+          dbExams,
+          dbMarks,
+          dbTimetable,
+          dbAttendance,
+          dbNotices,
+        ] = await Promise.all([
+          mongoService.getStaff().catch(() => []),
+          mongoService.getClasses().catch(() => []),
+          mongoService.getSubjects().catch(() => []),
           mongoService.getStudents().catch(() => []),
-          mongoService.getAllExams().catch(() => []),
-          mongoService.getAllExamMarks().catch(() => []),
-          mongoService.getAllTimetable().catch(() => []),
+          mongoService.getExams().catch(() => []),
+          mongoService.getExamMarks().catch(() => []),
+          mongoService.getTimetable().catch(() => []),
+          mongoService.getAttendance().catch(() => []),
+          mongoService.getNotices().catch(() => []),
         ]);
+        if (Array.isArray(dbStaff) && dbStaff.length > 0) staff = dbStaff;
+        if (Array.isArray(dbClasses) && dbClasses.length > 0) classes = dbClasses;
+        if (Array.isArray(dbSubjects) && dbSubjects.length > 0) subjects = dbSubjects;
         if (Array.isArray(dbStudents) && dbStudents.length > 0) students = dbStudents;
         if (Array.isArray(dbExams) && dbExams.length > 0) exams = dbExams;
         if (Array.isArray(dbMarks) && dbMarks.length > 0) examMarks = dbMarks;
         if (Array.isArray(dbTimetable) && dbTimetable.length > 0) timetable = dbTimetable;
-      } catch (e) {}
+        if (Array.isArray(dbAttendance) && dbAttendance.length > 0) attendance = dbAttendance;
+        if (Array.isArray(dbNotices) && dbNotices.length > 0) notices = dbNotices;
+      } catch (e) {
+        console.warn('[TeacherDashboard] MongoDB live refresh warning:', e);
+      }
+    }
+
+    const ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'];
+    const isAdmin = session && ADMIN_ROLES.includes(session.role);
+
+    // Resolve teacher record:
+    // Teachers are strictly scoped to their own account; administrators can inspect requested teacherId
+    let currentTeacher: TeacherStaff | undefined;
+    if (session.role === 'TEACHER' && !isAdmin) {
+      currentTeacher = findStaffForUser(user, session);
+    } else {
+      const requestedTeacherId = (req.query.teacherId as string) || '';
+      if (requestedTeacherId) {
+        currentTeacher = staff.find((s) => s.id === requestedTeacherId || s.employeeId === requestedTeacherId);
+      }
+      if (!currentTeacher) {
+        currentTeacher = findStaffForUser(user, session) || staff.find((s) => s.role === 'TEACHER' || s.designation?.toLowerCase().includes('teacher')) || staff[0];
+      }
+    }
+
+    if (!currentTeacher) {
+      return res.status(404).json({ error: 'Teacher profile record not found.' });
     }
 
     const todayStr = new Date().toISOString().substring(0, 10);
@@ -10869,7 +10951,22 @@ async function startServer() {
     const now = new Date();
     const todayDayName = dayNames[now.getDay()] || 'Monday';
 
-    // 1. Teacher Assigned Classes & Sections
+    // 1. Teacher Assigned Subjects (from profile, subject expertise, teaching profile, and master timetable)
+    const teacherSubjects = Array.from(
+      new Set([
+        ...(currentTeacher.assignedSubjects || []),
+        ...(currentTeacher.teachingProfile?.subjectExpertise || []),
+        ...(currentTeacher.teachingProfile?.additionalSubjects || []),
+        ...(currentTeacher.subjectExpertise || []),
+        ...(currentTeacher.teachingProfile?.assignedPrimarySubject ? [currentTeacher.teachingProfile.assignedPrimarySubject] : []),
+        ...timetable
+          .filter((s) => s.teacherId === currentTeacher!.id || s.teacherId === currentTeacher!.employeeId)
+          .map((s) => s.subjectName)
+          .filter(Boolean),
+      ])
+    ).filter((s): s is string => typeof s === 'string' && s.trim().length > 0);
+
+    // 2. Teacher Assigned Classes & Sections
     const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
     const assignedDetails: any[] = [];
     let totalStudentsCount = 0;
@@ -10887,12 +10984,25 @@ async function startServer() {
 
         const dayAtt = attendance.filter(
           (a) =>
-            (a.classId === ac.classId || (a.className && a.className.toLowerCase() === ac.className.toLowerCase())) &&
+            (a.classId === ac.classId || ((a as any).className && (a as any).className.toLowerCase() === ac.className.toLowerCase())) &&
             (a.section || 'A').toUpperCase() === sec.toUpperCase() &&
             a.date === todayStr
         );
         const isMarked = dayAtt.length > 0;
         if (!isMarked) pendingAttendanceCount++;
+
+        // Subjects taught by this teacher for this class & section
+        const classTeacherSubs = timetable
+          .filter(
+            (s) =>
+              (s.teacherId === currentTeacher!.id || s.teacherId === currentTeacher!.employeeId) &&
+              (s.classId === ac.classId || s.className?.toLowerCase() === ac.className.toLowerCase()) &&
+              (s.section || 'A').toUpperCase() === sec.toUpperCase()
+          )
+          .map((s) => s.subjectName)
+          .filter(Boolean);
+
+        const resolvedClassSubjects = Array.from(new Set([...classTeacherSubs, ...teacherSubjects])).slice(0, 3);
 
         assignedDetails.push({
           classId: ac.classId,
@@ -10900,6 +11010,7 @@ async function startServer() {
           section: sec,
           isClassTeacher: !!(currentTeacher.classTeacherOf && currentTeacher.classTeacherOf.includes(ac.className)),
           studentCount: enrolled.length,
+          subjects: resolvedClassSubjects,
           attendance: {
             isMarked,
             present: dayAtt.filter((a) => a.status === 'PRESENT').length,
@@ -10911,11 +11022,11 @@ async function startServer() {
       }
     }
 
-    // 2. Today's Timetable
+    // 3. Today's Timetable
     const teacherSlots = timetable
       .filter(
         (s) =>
-          (s.teacherId === currentTeacher.id || s.teacherId === currentTeacher.employeeId) &&
+          (s.teacherId === currentTeacher!.id || s.teacherId === currentTeacher!.employeeId) &&
           s.day?.toLowerCase() === todayDayName.toLowerCase()
       )
       .sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
@@ -10955,7 +11066,7 @@ async function startServer() {
       };
     });
 
-    // 3. Upcoming Examinations relevant to assigned classes
+    // 4. Upcoming Examinations relevant to assigned classes
     const assignedClassIds = assigned.map((a) => a.classId);
     const assignedClassNames = assigned.map((a) => a.className.toLowerCase());
     const upcomingExams = exams
@@ -10979,7 +11090,7 @@ async function startServer() {
         resultsStatus: ex.resultsStatus,
       }));
 
-    // 4. Pending Marks Tasks
+    // 5. Pending Marks Tasks
     const pendingMarksTasks: any[] = [];
     for (const ex of exams) {
       if (ex.resultsStatus === 'PUBLISHED') continue;
@@ -11027,7 +11138,30 @@ async function startServer() {
       }
     }
 
-    // 5. Recent School Notices (Targeting staff, teachers, or all)
+    // 6. Actionable Tasks (Pending attendance & marks entry)
+    const actionableTasks: any[] = [];
+    if (pendingAttendanceCount > 0) {
+      actionableTasks.push({
+        id: 'task-attendance-today',
+        type: 'ATTENDANCE',
+        title: 'Take Daily Classroom Attendance',
+        description: `Student attendance is pending for ${pendingAttendanceCount} class section(s) today.`,
+        urgency: 'HIGH',
+        module: 'attendance',
+      });
+    }
+    for (const pm of pendingMarksTasks.slice(0, 5)) {
+      actionableTasks.push({
+        id: `task-marks-${pm.examId}-${pm.classId}-${pm.section}-${pm.subjectId}`,
+        type: 'MARKS_ENTRY',
+        title: `Enter Marks: ${pm.examTitle}`,
+        description: `${pm.className}-${pm.section} (${pm.subjectName}) — ${pm.missingCount} student(s) pending.`,
+        urgency: pm.status === 'PENDING' ? 'MEDIUM' : 'LOW',
+        module: 'exams',
+      });
+    }
+
+    // 7. Recent School Notices (Targeting staff, teachers, or all)
     const recentNotices = notices
       .filter((n) => {
         if (n.status !== 'PUBLISHED') return false;
@@ -11036,15 +11170,15 @@ async function startServer() {
       })
       .slice(0, 5);
 
-    // 6. Leave Summary
+    // 8. Leave Summary
     const teacherLeaves = staffLeaves.filter(
-      (l) => l.staffId === currentTeacher.id || l.employeeId === currentTeacher.employeeId
+      (l) => l.staffId === currentTeacher!.id || l.employeeId === currentTeacher!.employeeId
     );
     const approvedLeaves = teacherLeaves.filter((l) => l.status === 'APPROVED');
     const totalApprovedDays = approvedLeaves.reduce((acc, l) => acc + (Number(l.daysCount) || 1), 0);
     const pendingRequests = teacherLeaves.filter((l) => l.status === 'PENDING').length;
     const casualLeavesTaken = approvedLeaves.filter((l) => l.leaveType === 'CASUAL').reduce((acc, l) => acc + (Number(l.daysCount) || 1), 0);
-    const sickLeavesTaken = approvedLeaves.filter((l) => l.leaveType === 'MEDICAL' || l.leaveType === 'SICK').reduce((acc, l) => acc + (Number(l.daysCount) || 1), 0);
+    const sickLeavesTaken = approvedLeaves.filter((l) => l.leaveType === 'SICK').reduce((acc, l) => acc + (Number(l.daysCount) || 1), 0);
     const remainingBalance = Math.max(0, 24 - totalApprovedDays);
 
     const summaryData = {
@@ -11058,14 +11192,17 @@ async function startServer() {
         avatar: currentTeacher.photo || user?.avatar || '',
         email: currentTeacher.email || user?.email || '',
         phone: currentTeacher.phone || user?.phone || '',
+        assignedSubjects: teacherSubjects,
       },
       todayDate: todayStr,
       todayDay: todayDayName,
       academicSession: schoolSettings.currentAcademicSession || '2026-2027',
       assignedClasses: assignedDetails,
+      assignedSubjects: teacherSubjects,
       todayTimetable,
       upcomingExams,
       pendingMarksTasks: pendingMarksTasks.slice(0, 6),
+      tasks: actionableTasks,
       recentNotices,
       leaveSummary: {
         totalApprovedDays,
@@ -11078,6 +11215,7 @@ async function startServer() {
       quickStats: {
         totalAssignedStudents: totalStudentsCount,
         assignedClassesCount: assigned.length,
+        assignedSubjectsCount: teacherSubjects.length,
         scheduledPeriodsToday: todayTimetable.length,
         completedPeriodsToday: completedPeriodsCount,
         pendingAttendanceCount,
@@ -11087,6 +11225,124 @@ async function startServer() {
     };
 
     res.json(summaryData);
+  });
+
+  // Dedicated Teacher Timetable API: Daily & Weekly Slots for the Authenticated Teacher
+  app.get('/api/teacher/timetable', async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
+
+    const ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'];
+    const isAdmin = session && ADMIN_ROLES.includes(session.role);
+
+    let currentTeacher: TeacherStaff | undefined;
+    if (session.role === 'TEACHER' && !isAdmin) {
+      currentTeacher = findStaffForUser(user, session);
+    } else {
+      const requestedTeacherId = (req.query.teacherId as string) || '';
+      if (requestedTeacherId) {
+        currentTeacher = staff.find((s) => s.id === requestedTeacherId || s.employeeId === requestedTeacherId);
+      }
+      if (!currentTeacher) {
+        currentTeacher = findStaffForUser(user, session) || staff.find((s) => s.role === 'TEACHER') || staff[0];
+      }
+    }
+
+    if (!currentTeacher) {
+      return res.status(404).json({ error: 'Teacher record not found.' });
+    }
+
+    // Refresh timetable from MongoDB if connected
+    if (mongoService.isConnected()) {
+      try {
+        const dbTimetable = await mongoService.getTimetable();
+        if (Array.isArray(dbTimetable) && dbTimetable.length > 0) {
+          timetable = dbTimetable;
+        }
+      } catch (e) {}
+    }
+
+    const todayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const now = new Date();
+    const todayDayName = todayNames[now.getDay()] || 'Monday';
+
+    const parseTimeToMinutes = (timeStr?: string): number => {
+      if (!timeStr) return 0;
+      const match = timeStr.match(/(\d+):(\d+)\s*(AM|PM)?/i);
+      if (!match) return 0;
+      let h = parseInt(match[1], 10);
+      const m = parseInt(match[2], 10);
+      const ampm = match[3]?.toUpperCase();
+      if (ampm === 'PM' && h < 12) h += 12;
+      if (ampm === 'AM' && h === 12) h = 0;
+      return h * 60 + m;
+    };
+
+    const currentTotalMin = now.getHours() * 60 + now.getMinutes();
+
+    // All weekly slots for this teacher
+    const weeklySlots = timetable
+      .filter((s) => s.teacherId === currentTeacher!.id || s.teacherId === currentTeacher!.employeeId)
+      .sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber));
+
+    // Today's slots for this teacher
+    const todaySlots = weeklySlots
+      .filter((s) => s.day?.toLowerCase() === todayDayName.toLowerCase())
+      .map((s) => {
+        const startMin = parseTimeToMinutes(s.startTime);
+        const endMin = parseTimeToMinutes(s.endTime) || (startMin + 45);
+
+        let status: 'COMPLETED' | 'ACTIVE' | 'UPCOMING' = 'UPCOMING';
+        if (currentTotalMin > endMin) {
+          status = 'COMPLETED';
+        } else if (currentTotalMin >= startMin && currentTotalMin <= endMin) {
+          status = 'ACTIVE';
+        }
+        return {
+          ...s,
+          status,
+        };
+      });
+
+    res.json({
+      success: true,
+      teacher: {
+        id: currentTeacher.id,
+        name: currentTeacher.name,
+        employeeId: currentTeacher.employeeId,
+        designation: currentTeacher.designation,
+        department: currentTeacher.department,
+      },
+      todayDay: todayDayName,
+      todaySlots,
+      weeklySlots,
+      workingDays: schoolSettings.workingDays || ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+      periods: timetablePeriods || [],
+      academicSession: schoolSettings.currentAcademicSession || '2026-2027',
+    });
+  });
+
+  // Dedicated Teacher Assigned Classes API Alias
+  app.get('/api/teacher/assigned-classes', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
+
+    const currentTeacher = findStaffForUser(user, session);
+    if (!currentTeacher) {
+      return res.status(404).json({ error: 'Teacher record not found.' });
+    }
+
+    const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+    res.json({
+      success: true,
+      teacherId: currentTeacher.id,
+      teacherName: currentTeacher.name,
+      assignedClasses: assigned,
+    });
   });
 
   // Attendance (Student & Staff)
@@ -11926,7 +12182,7 @@ async function startServer() {
       return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
     }
 
-    const hasGlobalPayrollPerm = checkPermission(session, 'payroll.view');
+    const hasGlobalPayrollPerm = user ? hasPermission(user, 'payroll.view') : false;
     const currentTeacher = findStaffForUser(user, session);
 
     if (!hasGlobalPayrollPerm) {

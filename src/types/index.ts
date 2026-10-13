@@ -665,6 +665,98 @@ export interface TimetableSlot {
   academicSession?: string;
 }
 
+export interface TeacherAssignedClassAttendance {
+  isMarked: boolean;
+  present: number;
+  absent: number;
+  late: number;
+  leave: number;
+}
+
+export interface TeacherAssignedClassDetail {
+  classId: string;
+  className: string;
+  section: string;
+  isClassTeacher: boolean;
+  studentCount: number;
+  subjects?: string[];
+  attendance: TeacherAssignedClassAttendance;
+}
+
+export interface TeacherTodayTimetableSlot extends TimetableSlot {
+  status: 'COMPLETED' | 'ACTIVE' | 'UPCOMING';
+}
+
+export interface TeacherQuickStats {
+  totalAssignedStudents: number;
+  assignedClassesCount: number;
+  assignedSubjectsCount?: number;
+  scheduledPeriodsToday: number;
+  completedPeriodsToday: number;
+  pendingAttendanceCount: number;
+  pendingMarksCount: number;
+  leaveBalance: number;
+}
+
+export interface TeacherLeaveSummary {
+  totalApprovedDays: number;
+  pendingRequests: number;
+  casualLeavesTaken: number;
+  sickLeavesTaken: number;
+  remainingBalance: number;
+  totalAnnualQuota?: number;
+}
+
+export interface TeacherPendingMarksTask {
+  examId: string;
+  examTitle: string;
+  classId: string;
+  className: string;
+  section: string;
+  subjectId: string;
+  subjectName: string;
+  totalStudents: number;
+  enteredCount: number;
+  missingCount: number;
+  status: 'PENDING' | 'IN_PROGRESS';
+}
+
+export interface TeacherActionableTask {
+  id: string;
+  type: 'ATTENDANCE' | 'MARKS_ENTRY' | 'EXAM' | 'CIRCULAR' | string;
+  title: string;
+  description: string;
+  urgency: 'HIGH' | 'MEDIUM' | 'LOW';
+  module: string;
+}
+
+export interface TeacherDashboardSummary {
+  teacher: {
+    id: string;
+    name: string;
+    employeeId: string;
+    designation: string;
+    department: string;
+    classTeacherOf?: string;
+    avatar?: string;
+    email?: string;
+    phone?: string;
+    assignedSubjects?: string[];
+  };
+  todayDate: string;
+  todayDay: string;
+  academicSession: string;
+  assignedClasses: TeacherAssignedClassDetail[];
+  assignedSubjects: string[];
+  todayTimetable: TeacherTodayTimetableSlot[];
+  upcomingExams: any[];
+  pendingMarksTasks: TeacherPendingMarksTask[];
+  tasks?: TeacherActionableTask[];
+  recentNotices: Notice[];
+  leaveSummary: TeacherLeaveSummary;
+  quickStats: TeacherQuickStats;
+}
+
 export interface Holiday {
   id: string;
   name: string;

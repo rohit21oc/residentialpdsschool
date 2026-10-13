@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ArrowLeft, LayoutDashboard } from 'lucide-react';
+import { ArrowLeft, LayoutDashboard, ShieldAlert } from 'lucide-react';
 import { Navbar } from './components/Navbar';
-import { Sidebar } from './components/Sidebar';
+import { Sidebar, NAV_ITEMS } from './components/Sidebar';
 import { DashboardView } from './components/views/DashboardView';
 import { StudentsView } from './components/views/StudentsView';
 import { TeachersView } from './components/views/TeachersView';
@@ -37,7 +37,7 @@ import {
   subscribeToRouteChanges,
   ParsedRoute,
 } from './services/routerService';
-import { SchoolSettings, User } from './types';
+import { SchoolSettings, User, hasPermission } from './types';
 import { applySchoolFavicon } from './utils/favicon';
 import { UserRolePermissionsView } from './components/views/UserRolePermissionsView';
 
@@ -336,6 +336,28 @@ export default function App() {
 
   const activeModule = currentRoute.module;
 
+  // Enforce role-based module authorization to prevent unauthorized direct URL access
+  const isModuleAuthorized = useMemo(() => {
+    if (!effectiveUser) return false;
+    if (effectiveUser.role === 'SUPER_ADMIN') return true;
+
+    // Direct nav item checks
+    const navItem = NAV_ITEMS.find(
+      (n) => n.id === activeModule || (n.id === 'academics' && activeModule === 'academic')
+    );
+    if (!navItem) {
+      if (activeModule === 'dashboard' || activeModule === 'profile' || activeModule === 'api-docs') return true;
+      if (activeModule === 'admission' || activeModule === 'student-admission') {
+        return hasPermission(effectiveUser, 'students.admit') || hasPermission(effectiveUser, 'students.create');
+      }
+      return true;
+    }
+
+    if (!navItem.roles.includes(effectiveUser.role)) return false;
+    if (navItem.permission && !hasPermission(effectiveUser, navItem.permission)) return false;
+    return true;
+  }, [effectiveUser, activeModule]);
+
   return (
     <div className="h-screen max-h-screen flex flex-col bg-slate-100/70 text-slate-800 font-sans antialiased overflow-hidden w-full">
       <Navbar
@@ -371,7 +393,27 @@ export default function App() {
         {/* Dynamic Content Panel */}
         <main className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden p-3 sm:p-4 md:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto w-full min-w-0">
-            {activeModule === 'dashboard' && (
+            {/* Access Restricted card for unauthorized modules */}
+            {!isModuleAuthorized && VALID_MODULES.has(activeModule) && (
+              <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-xs text-center max-w-lg mx-auto my-12">
+                <div className="w-16 h-16 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-4 font-bold text-2xl">
+                  <ShieldAlert className="w-8 h-8 text-rose-600" />
+                </div>
+                <h3 className="text-lg font-bold text-slate-900 mb-2">Access Restricted</h3>
+                <p className="text-sm text-slate-500 mb-6">
+                  Your role (<strong className="capitalize">{effectiveUser.role.toLowerCase().replace(/_/g, ' ')}</strong>) is not authorized to access this module.
+                </p>
+                <button
+                  onClick={() => handleNavigate('dashboard')}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-colors shadow-xs"
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>Return to Dashboard</span>
+                </button>
+              </div>
+            )}
+
+            {isModuleAuthorized && activeModule === 'dashboard' && (
               <DashboardView
                 user={effectiveUser}
                 settings={settings}

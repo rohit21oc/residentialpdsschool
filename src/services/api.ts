@@ -5350,7 +5350,21 @@ class SchoolApiService {
     if (session) slots = slots.filter((t) => !t.academicSession || this.isSameAcademicSession(t.academicSession, session));
     if (classId) slots = slots.filter((t) => t.classId === classId);
     if (section) slots = slots.filter((t) => t.section.toUpperCase() === section.toUpperCase());
-    if (teacherId) slots = slots.filter((t) => t.teacherId === teacherId);
+    if (teacherId) {
+      const cleanTargetId = String(teacherId).trim().toLowerCase();
+      const staffMember = this.cache.staff?.find(
+        (st) =>
+          st.id?.toLowerCase() === cleanTargetId ||
+          (st.employeeId && st.employeeId.toLowerCase() === cleanTargetId)
+      );
+      slots = slots.filter(
+        (t) =>
+          t.teacherId === teacherId ||
+          (t.teacherId && t.teacherId.toLowerCase() === cleanTargetId) ||
+          (staffMember && (t.teacherId === staffMember.id || (staffMember.employeeId && t.teacherId === staffMember.employeeId))) ||
+          (staffMember && t.teacherName && staffMember.name && t.teacherName.toLowerCase().trim() === staffMember.name.toLowerCase().trim())
+      );
+    }
     if (dayOfWeek) {
       const targetDay = this.normalizeDayOfWeek(dayOfWeek).toLowerCase();
       slots = slots.filter((t) => this.normalizeDayOfWeek(t.dayOfWeek).toLowerCase() === targetDay);
