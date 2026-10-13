@@ -25,9 +25,12 @@ import {
   CheckCircle2,
   Loader2,
   FileText,
+  Calendar,
 } from 'lucide-react';
 import { AcademicClass, CertificateType, SchoolSettings, Student, StudentStatus, UserRole } from '../../types';
 import { api } from '../../services/api';
+import { authService } from '../../services/authService';
+import { hasPermission } from '../../utils/rbac';
 import { StudentAdmissionView } from './StudentAdmissionView';
 import { StudentAdmissionModal } from '../modals/StudentAdmissionModal';
 import { StudentEditModal } from '../modals/StudentEditModal';
@@ -53,8 +56,35 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   subTab,
   onTabChange,
 }) => {
+  const currentUser = authService.getCurrentUser() || authService.getStoredUser();
+  const isTeacher = userRole === 'TEACHER';
+  const canAdmitStudents = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'].includes(userRole);
+  const canEditStudents = hasPermission(currentUser, 'students.edit') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole);
+  const canDeleteStudents = hasPermission(currentUser, 'students.delete') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole);
+  const canViewReportCard = hasPermission(currentUser, 'reports.view') || hasPermission(currentUser, 'documents.view');
+
   const [students, setStudents] = useState<Student[]>(() => api.getStudents());
   const classes = api.getClasses();
+
+  // Teacher assigned classes state
+  const [assignedClassesData, setAssignedClassesData] = useState<{
+    allAccess: boolean;
+    classes: { classId: string; className: string; sections: string[] }[];
+  }>({
+    allAccess: !isTeacher,
+    classes: [],
+  });
+
+  React.useEffect(() => {
+    if (isTeacher) {
+      api.getAssignedClassesForAttendance().then((res) => {
+        setAssignedClassesData(res);
+      });
+      api.syncStudents().then((res) => {
+        setStudents([...res]);
+      });
+    }
+  }, [isTeacher]);
 
   // Real-time synchronization listener for Students & Academic Sessions
   useRealtimeListener(['STUDENT', 'SESSION'], () => {
@@ -62,12 +92,60 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setStudents([...updated]);
   });
 
+  // Scoped students list strictly authorized for current teacher
+  const teacherScopedStudents = useMemo(() => {
+    if (!isTeacher || assignedClassesData.allAccess) {
+      return students;
+    }
+    const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId));
+    const assignedNames = new Set(assignedClassesData.classes.map((c) => c.className.toLowerCase()));
+    return students.filter((s) => {
+      const matchClass = (s.classId && assignedIds.has(s.classId)) || (s.className && assignedNames.has(s.className.toLowerCase()));
+      if (!matchClass) return false;
+      const matchedCls = assignedClassesData.classes.find(
+        (ac) => ac.classId === s.classId || (s.className && ac.className.toLowerCase() === s.className.toLowerCase())
+      );
+      if (matchedCls) {
+        return matchedCls.sections.some((sec) => sec.toUpperCase() === (s.section || 'A').toUpperCase());
+      }
+      return true;
+    });
+  }, [students, isTeacher, assignedClassesData]);
+
+  // Available classes for dropdown
+  const availableClasses = useMemo(() => {
+    if (!isTeacher || assignedClassesData.allAccess) {
+      return classes;
+    }
+    const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId));
+    const assignedNames = new Set(assignedClassesData.classes.map((c) => c.className.toLowerCase()));
+    return classes.filter(
+      (c) => assignedIds.has(c.id) || assignedNames.has(c.name.toLowerCase())
+    );
+  }, [classes, isTeacher, assignedClassesData]);
+
   // Search & Filters
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedClass, setSelectedClass] = useState('ALL');
   const [selectedSection, setSelectedSection] = useState('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [selectedYear, setSelectedYear] = useState('ALL');
+
+  // Available sections for chosen class
+  const availableSections = useMemo(() => {
+    if (isTeacher && !assignedClassesData.allAccess) {
+      if (selectedClass !== 'ALL') {
+        const matched = assignedClassesData.classes.find(
+          (c) => c.className.toLowerCase() === selectedClass.toLowerCase() || c.classId === selectedClass
+        );
+        if (matched) return matched.sections;
+      }
+      const allSecs = new Set<string>();
+      assignedClassesData.classes.forEach((c) => c.sections.forEach((s) => allSecs.add(s)));
+      return Array.from(allSecs);
+    }
+    return ['A', 'B', 'C'];
+  }, [isTeacher, assignedClassesData, selectedClass]);
 
   // Bulk Selection for ID Cards and other operations
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
@@ -107,7 +185,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const availableYears = useMemo(() => {
     const years = new Set<string>();
     years.add(settings.currentAcademicSession || '2026-2027');
-    students.forEach((s) => {
+    teacherScopedStudents.forEach((s) => {
       if (s.academicSession) years.add(s.academicSession);
       if (s.admissionDate) {
         const year = s.admissionDate.substring(0, 4);
@@ -115,28 +193,28 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       }
     });
     return Array.from(years).sort().reverse();
-  }, [students, settings.currentAcademicSession]);
+  }, [teacherScopedStudents, settings.currentAcademicSession]);
 
   // Statistics calculation for the dashboard metrics
   const stats = useMemo(() => {
-    const total = students.length;
-    const active = students.filter((s) => s.status === 'ACTIVE').length;
-    const inactive = students.filter(
+    const total = teacherScopedStudents.length;
+    const active = teacherScopedStudents.filter((s) => s.status === 'ACTIVE').length;
+    const inactive = teacherScopedStudents.filter(
       (s) => s.status === 'INACTIVE' || s.status === 'SUSPENDED' || s.status === 'WITHDRAWN' || s.status === 'TRANSFERRED'
     ).length;
-    const newlyAdmitted = students.filter(
+    const newlyAdmitted = teacherScopedStudents.filter(
       (s) => s.academicSession === settings.currentAcademicSession || (s.admissionDate && s.admissionDate.startsWith('2026'))
     ).length;
 
     // Class-wise count
     const classCountMap: Record<string, number> = {};
-    classes.forEach((c) => {
-      classCountMap[c.name] = students.filter((s) => s.classId === c.id || s.className === c.name).length;
+    availableClasses.forEach((c) => {
+      classCountMap[c.name] = teacherScopedStudents.filter((s) => s.classId === c.id || s.className === c.name).length;
     });
 
     // Section-wise count
     const sectionCountMap: Record<string, number> = { A: 0, B: 0, C: 0 };
-    students.forEach((s) => {
+    teacherScopedStudents.forEach((s) => {
       const sec = s.section || 'A';
       sectionCountMap[sec] = (sectionCountMap[sec] || 0) + 1;
     });
@@ -149,11 +227,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       classCountMap,
       sectionCountMap,
     };
-  }, [students, classes, settings.currentAcademicSession]);
+  }, [teacherScopedStudents, availableClasses, settings.currentAcademicSession]);
 
   // Filter students
   const filteredStudents = useMemo(() => {
-    return students.filter((s) => {
+    return teacherScopedStudents.filter((s) => {
       const term = searchTerm.toLowerCase().trim();
       const matchesSearch =
         !term ||
@@ -166,8 +244,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         (s.fatherMobile && s.fatherMobile.includes(term)) ||
         (s.mobile && s.mobile.includes(term));
 
-      const matchesClass = selectedClass === 'ALL' || s.className === selectedClass;
-      const matchesSection = selectedSection === 'ALL' || s.section === selectedSection;
+      const matchesClass =
+        selectedClass === 'ALL' ||
+        s.className?.toLowerCase() === selectedClass.toLowerCase() ||
+        s.classId?.toLowerCase() === selectedClass.toLowerCase();
+      const matchesSection = selectedSection === 'ALL' || (s.section || 'A').toUpperCase() === selectedSection.toUpperCase();
       const matchesStatus = selectedStatus === 'ALL' || s.status === selectedStatus;
       const matchesYear =
         selectedYear === 'ALL' ||
@@ -176,7 +257,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       return matchesSearch && matchesClass && matchesSection && matchesStatus && matchesYear;
     });
-  }, [students, searchTerm, selectedClass, selectedSection, selectedStatus, selectedYear]);
+  }, [teacherScopedStudents, searchTerm, selectedClass, selectedSection, selectedStatus, selectedYear]);
 
   const handleResetFilters = () => {
     setSearchTerm('');

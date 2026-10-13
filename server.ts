@@ -8038,19 +8038,41 @@ async function startServer() {
       result = result.filter((s) => linked.includes(s.id) || linked.includes(s.admissionNumber));
     } else if (session?.role === 'TEACHER') {
       const currentTeacher = findStaffForUser(user, session);
-      if (currentTeacher) {
-        const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
-        result = result.filter((s) => {
-          const sClassId = s.classId || '';
-          const sClassName = (s.className || '').toLowerCase();
-          const sSec = (s.section || 'A').toUpperCase();
-          return assigned.some(
-            (a) =>
-              (a.classId === sClassId || a.className.toLowerCase() === sClassName) &&
-              a.sections.some((sec) => sec.toUpperCase() === sSec)
-          );
-        });
+      if (!currentTeacher) {
+        return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
       }
+      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+
+      if (classId && classId !== 'ALL') {
+        const targetCls = classes.find(
+          (c) => c.id === classId || c.name.toLowerCase() === (classId as string).toLowerCase()
+        );
+        const canonId = targetCls ? targetCls.id : (classId as string);
+        const canonName = targetCls ? targetCls.name.toLowerCase() : (classId as string).toLowerCase();
+        const isClassAssigned = assigned.some(
+          (a) => a.classId === canonId || a.className.toLowerCase() === canonName
+        );
+        if (!isClassAssigned) {
+          return res.status(403).json({ error: 'Forbidden: You cannot access student records for an unassigned class.' });
+        }
+        if (section && section !== 'ALL') {
+          const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, classId as string, section as string);
+          if (!isPermitted) {
+            return res.status(403).json({ error: 'Forbidden: You cannot access student records for an unassigned class/section.' });
+          }
+        }
+      }
+
+      result = result.filter((s) => {
+        const sClassId = s.classId || '';
+        const sClassName = (s.className || '').toLowerCase();
+        const sSec = (s.section || 'A').toUpperCase();
+        return assigned.some(
+          (a) =>
+            (a.classId === sClassId || a.className.toLowerCase() === sClassName) &&
+            a.sections.some((sec) => sec.toUpperCase() === sSec)
+        );
+      });
     }
 
     if (classId && classId !== 'ALL') {
@@ -11676,6 +11698,18 @@ async function startServer() {
         (a.section || 'A').toUpperCase() === canonicalSection
     );
     const isCorrection = existingForDay.length > 0;
+
+    // Strict correction authorization check: only authorized roles/permissions can modify existing records
+    if (isCorrection) {
+      const canCorrect = hasPermission(user, 'attendance.edit') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'].includes(session.role);
+      if (!canCorrect) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: You do not have authorization to make attendance corrections.',
+        });
+      }
+    }
+
     const correctionChanges: string[] = [];
     if (isCorrection && Array.isArray(records)) {
       for (const r of records) {
@@ -15478,6 +15512,12 @@ async function startServer() {
         );
         if (!isClassAssigned) {
           return res.status(403).json({ error: 'Forbidden: You cannot access marks for an unassigned class.' });
+        }
+        if (req.query.section) {
+          const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, classId as string, req.query.section as string);
+          if (!isPermitted) {
+            return res.status(403).json({ error: 'Forbidden: You cannot access marks for an unassigned class/section.' });
+          }
         }
       } else {
         // Restrict to teacher assigned classes

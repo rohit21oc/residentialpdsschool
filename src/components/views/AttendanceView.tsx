@@ -29,8 +29,8 @@ import {
   Square,
   Search,
   Loader2,
-  RefreshCw,
   X,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   AcademicClass,
@@ -49,6 +49,7 @@ import { getFileContentUrl } from '../../services/apiConfig';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
+import { hasPermission } from '../../utils/rbac';
 
 interface AttendanceViewProps {
   currentUser?: User;
@@ -73,6 +74,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   const isTeacher = activeUser.role === 'TEACHER';
   const isAdmin = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(activeUser.role);
   const canManageStaffAttendance = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'].includes(activeUser.role);
+  const canEditAttendance = hasPermission(activeUser, 'attendance.edit') || isAdmin;
 
   const [activeTab, setActiveTab] = useState<AttendanceTab>('DAILY');
 
@@ -222,6 +224,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   const [isSavingAttendance, setIsSavingAttendance] = useState(false);
   const [alertMessage, setAlertMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
 
+  const isExistingAttendanceLoaded = useMemo(() => {
+    return !currentHoliday && Object.values(studentStatusMap).some((e) => e.status !== 'NOT_MARKED' && e.status !== 'HOLIDAY');
+  }, [currentHoliday, studentStatusMap]);
+
   // Sync attendance records from server whenever class, section, or date changes
   useEffect(() => {
     if (!selectedClassId || !selectedSection || !selectedDate) return;
@@ -330,6 +336,14 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       setAlertMessage({
         type: 'error',
         text: `Cannot save regular attendance: ${selectedDate} is marked as an official school holiday: "${currentHoliday.name}".`,
+      });
+      return;
+    }
+
+    if (isExistingAttendanceLoaded && !canEditAttendance) {
+      setAlertMessage({
+        type: 'error',
+        text: 'Forbidden: You do not have authorization to make attendance corrections.',
       });
       return;
     }
@@ -951,6 +965,16 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
 
               <button
                 type="button"
+                onClick={() => handleBulkStatus('LATE')}
+                disabled={Boolean(currentHoliday) || isLoadingAttendance}
+                className="px-3 py-1.5 rounded-xl border border-amber-300 bg-amber-100/70 text-amber-900 font-bold hover:bg-amber-200/70 transition-colors cursor-pointer disabled:opacity-50"
+                title="Mark all students as Late"
+              >
+                All Late
+              </button>
+
+              <button
+                type="button"
                 onClick={() => handleBulkStatus('NOT_MARKED')}
                 disabled={Boolean(currentHoliday) || isLoadingAttendance}
                 className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-bold hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
@@ -961,8 +985,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
               <button
                 type="button"
                 onClick={handleSaveAttendance}
-                disabled={isSavingAttendance || isLoadingAttendance || Boolean(currentHoliday)}
+                disabled={isSavingAttendance || isLoadingAttendance || Boolean(currentHoliday) || (isExistingAttendanceLoaded && !canEditAttendance)}
                 className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                title={isExistingAttendanceLoaded && !canEditAttendance ? 'Attendance correction is not permitted for your role' : 'Save attendance to database'}
               >
                 {isSavingAttendance ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 <span>Save Attendance</span>
@@ -984,16 +1009,28 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
           )}
 
           {/* Attendance Correction Mode Banner */}
-          {!currentHoliday && Object.values(studentStatusMap).some((e) => e.status !== 'NOT_MARKED' && e.status !== 'HOLIDAY') && (
-            <div className="p-3.5 rounded-xl bg-amber-50/90 border border-amber-200 text-amber-900 flex items-center justify-between gap-3 text-xs">
+          {isExistingAttendanceLoaded && (
+            <div className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs ${
+              canEditAttendance ? 'bg-amber-50/90 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-900'
+            }`}>
               <div className="flex items-center gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
+                <ShieldCheck className={`w-4 h-4 shrink-0 ${canEditAttendance ? 'text-amber-700' : 'text-rose-700'}`} />
                 <span>
-                  <strong>Existing Attendance Record Loaded:</strong> Attendance for <strong>{selectedDate}</strong> has already been saved. Any modifications will be recorded as authorized corrections in the institutional audit log.
+                  {canEditAttendance ? (
+                    <>
+                      <strong>Existing Attendance Record Loaded:</strong> Attendance for <strong>{selectedDate}</strong> has already been saved. Any modifications will be recorded as authorized corrections in the institutional audit log.
+                    </>
+                  ) : (
+                    <>
+                      <strong>Read-Only Saved Attendance:</strong> Attendance for <strong>{selectedDate}</strong> is recorded. You do not have authorization to make attendance corrections.
+                    </>
+                  )}
                 </span>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-200/80 text-amber-900 border border-amber-300 uppercase shrink-0">
-                Correction Mode
+              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase shrink-0 ${
+                canEditAttendance ? 'bg-amber-200/80 text-amber-900 border-amber-300' : 'bg-rose-200 text-rose-900 border-rose-300'
+              }`}>
+                {canEditAttendance ? 'Correction Mode' : 'Correction Restricted'}
               </span>
             </div>
           )}

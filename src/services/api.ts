@@ -391,21 +391,21 @@ class SchoolApiService {
         // 1. Settings
         fetch(getApiUrl('/api/settings')).then(async (r) => (r.ok ? r.json() : null)),
         // 2. Students
-        fetch(getApiUrl('/api/students?limit=2000')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/students?limit=2000'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 3. Teachers / Staff
-        fetch(getApiUrl('/api/teachers')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/teachers'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 4. Classes
-        fetch(getApiUrl('/api/classes')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/classes'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 5. Subjects
-        fetch(getApiUrl('/api/subjects')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/subjects'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 6. Timetable
-        fetch(getApiUrl('/api/timetables')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/timetables'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 7. Timetable periods
-        fetch(getApiUrl('/api/timetables/periods')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/timetables/periods'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 8. Attendance
-        fetch(getApiUrl('/api/attendance')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/attendance'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 9. Staff attendance
-        fetch(getApiUrl('/api/staff-attendance')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/staff-attendance'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 10. Fee structures
         fetch(getApiUrl('/api/fees/structures')).then(async (r) => (r.ok ? r.json() : null)),
         // 11. Fee payments
@@ -665,7 +665,7 @@ class SchoolApiService {
    */
   public async syncStudents(): Promise<Student[]> {
     try {
-      const res = await fetch(getApiUrl('/api/students?limit=2000'));
+      const res = await fetch(getApiUrl('/api/students?limit=2000'), { headers: getAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         const serverStudents: Student[] = Array.isArray(data) ? data : (data.data || []);
@@ -682,7 +682,7 @@ class SchoolApiService {
 
   public async syncStaff(): Promise<TeacherStaff[]> {
     try {
-      const res = await fetch(getApiUrl('/api/teachers'));
+      const res = await fetch(getApiUrl('/api/teachers'), { headers: getAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -698,7 +698,7 @@ class SchoolApiService {
 
   public async syncClasses(): Promise<AcademicClass[]> {
     try {
-      const res = await fetch(getApiUrl('/api/classes'));
+      const res = await fetch(getApiUrl('/api/classes'), { headers: getAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -714,7 +714,7 @@ class SchoolApiService {
 
   public async syncSubjects(): Promise<Subject[]> {
     try {
-      const res = await fetch(getApiUrl('/api/subjects'));
+      const res = await fetch(getApiUrl('/api/subjects'), { headers: getAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -749,7 +749,7 @@ class SchoolApiService {
 
   public async syncAttendance(): Promise<AttendanceRecord[]> {
     try {
-      const res = await fetch(getApiUrl('/api/attendance'));
+      const res = await fetch(getApiUrl('/api/attendance'), { headers: getAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {

@@ -71,6 +71,7 @@ import { PrintableAdmitCardModal } from '../modals/PrintableAdmitCardModal';
 import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { useRealtimeListener } from '../../hooks/useRealtime';
+import { hasPermission } from '../../utils/rbac';
 
 interface StudentProfileViewProps {
   student: Student;
@@ -149,6 +150,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   const currentUser = api.getCurrentUser();
   const canManageHostel = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN'].includes(currentUser?.role || '');
   const canManageTransport = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TRANSPORT_MANAGER', 'ADMIN', 'ACCOUNTANT'].includes(currentUser?.role || '');
+  const canViewReportCard = hasPermission(currentUser, 'reports.view') || hasPermission(currentUser, 'documents.view');
 
   const [transportRoutesList, setTransportRoutesList] = useState<TransportRoute[]>(() => api.getRoutes());
 
@@ -778,13 +780,15 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               <span>ID Card</span>
             </button>
 
-            <button
-              onClick={() => onOpenReportCard(student)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
-            >
-              <FileCheck className="w-3.5 h-3.5 text-indigo-600" />
-              <span>Report Card</span>
-            </button>
+            {canViewReportCard && (
+              <button
+                onClick={() => onOpenReportCard(student)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+              >
+                <FileCheck className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Report Card</span>
+              </button>
+            )}
 
             <button
               onClick={() => onOpenCertificate(student, 'BONAFIDE')}

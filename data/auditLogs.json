@@ -55,6 +55,72 @@
     "details": "Collected ₹1,000 (UPI) from ANKUSH KUMAR (Receipt: REC-2026-0044)"
   },
   {
+    "id": "log-1791897340847-p6vgcq",
+    "timestamp": "2026-10-13 13:15:40",
+    "userName": "Shri Ramakant Saxena",
+    "role": "SUPER_ADMIN",
+    "action": "USER_LOGIN",
+    "entity": "Admin",
+    "entityId": "admin-1",
+    "ipAddress": "127.0.0.1",
+    "details": "Staff/Admin logged in via admin (SUPER_ADMIN)"
+  },
+  {
+    "id": "log-1791897337052-9zqo1",
+    "timestamp": "2026-10-13 13:15:37",
+    "userName": "Mrs. Sunita Verma",
+    "role": "TEACHER",
+    "action": "USER_LOGIN",
+    "entity": "Staff",
+    "entityId": "t-2",
+    "ipAddress": "127.0.0.1",
+    "details": "Staff/Admin logged in via pds0002 (TEACHER)"
+  },
+  {
+    "id": "log-1791897322945-fzzu1a",
+    "timestamp": "2026-10-13 13:15:22",
+    "userName": "HR Officer",
+    "role": "HR_STAFF",
+    "action": "STAFF_UPDATE",
+    "entity": "TeacherStaff",
+    "entityId": "t-1789975305012",
+    "ipAddress": "127.0.0.1",
+    "details": "Updated staff profile for Anil Kumar Mishra"
+  },
+  {
+    "id": "log-1791897318468-qg40rc",
+    "timestamp": "2026-10-13 13:15:18",
+    "userName": "Anil Kumar Mishra",
+    "role": "TEACHER",
+    "action": "ATTENDANCE_CORRECTED",
+    "entity": "Attendance",
+    "entityId": "c-1-A-2026-10-14",
+    "ipAddress": "127.0.0.1",
+    "details": "Corrected attendance for 5 students on 2026-10-14 (Rohan Mehra: PRESENT -> ABSENT)"
+  },
+  {
+    "id": "log-1791897318705-swikw",
+    "timestamp": "2026-10-13 13:15:18",
+    "userName": "Anil Kumar Mishra",
+    "role": "TEACHER",
+    "action": "ATTENDANCE_CORRECTED",
+    "entity": "Attendance",
+    "entityId": "c-1-A-2026-10-14",
+    "ipAddress": "127.0.0.1",
+    "details": "Corrected attendance for 5 students on 2026-10-14 (Rohan Mehra: ABSENT -> PRESENT)"
+  },
+  {
+    "id": "log-1791897313755-yiu2ji",
+    "timestamp": "2026-10-13 13:15:13",
+    "userName": "HR Officer",
+    "role": "HR_STAFF",
+    "action": "STAFF_UPDATE",
+    "entity": "TeacherStaff",
+    "entityId": "t-1789975305012",
+    "ipAddress": "127.0.0.1",
+    "details": "Updated staff profile for Anil Kumar Mishra"
+  },
+  {
     "id": "log-1791896252230-3ws6j",
     "timestamp": "2026-10-13 12:57:32",
     "userName": "Mrs. Sunita Verma",
