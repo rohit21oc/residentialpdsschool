@@ -46,6 +46,7 @@ import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
+import { TeacherDashboardView } from '../teachers/TeacherDashboardView';
 
 interface DashboardViewProps {
   user: User;
@@ -407,6 +408,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         (!h.section || h.section === resolvedStudent.section)
     );
   }, [resolvedStudent, homeworkList]);
+
+  // =========================================================================
+  // RENDER: TEACHER PORTAL SPECIFIC VIEW
+  // =========================================================================
+  if (isTeacher) {
+    return (
+      <TeacherDashboardView
+        user={user}
+        settings={settings}
+        onNavigate={onNavigate}
+      />
+    );
+  }
 
   // =========================================================================
   // RENDER: STUDENT & PARENT SPECIFIC VIEW

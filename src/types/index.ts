@@ -950,6 +950,9 @@ export interface ExamMark {
   remark?: string;
   remarks?: string;
   status?: 'PASS' | 'FAIL' | 'ABSENT' | 'N/A';
+  submissionStatus?: 'DRAFT' | 'SUBMITTED' | 'APPROVED';
+  enteredBy?: string;
+  enteredAt?: string;
   academicSession?: string;
 }
 

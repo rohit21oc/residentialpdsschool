@@ -24,7 +24,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AcademicClass, TeacherStaff, TimetableSlot } from '../../types';
+import { AcademicClass, TeacherStaff, TimetableSlot, User, UserRole } from '../../types';
 import { api } from '../../services/api';
 import { downloadTimetablePDF } from '../../utils/timetablePdf';
 import { PeriodConfigModal } from '../academics/ClassSectionModals';
@@ -39,12 +39,27 @@ const DEFAULT_DAYS = [
   'Saturday',
 ] as const;
 
-export const TimetableView: React.FC = () => {
+export interface TimetableViewProps {
+  currentUser?: User;
+  userRole?: UserRole;
+}
+
+export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userRole }) => {
   const schoolSettings = api.getSettings();
   const [timetableConfig, setTimetableConfig] = useState(() => api.getTimetableConfig());
   const classes = api.getClasses();
   const staff = api.getStaff();
   const subjects = api.getSubjects();
+
+  const isTeacherUser = userRole === 'TEACHER' || currentUser?.role === 'TEACHER';
+  const currentStaff = useMemo(() => {
+    return staff.find(
+      (s) =>
+        s.id === currentUser?.id ||
+        (currentUser?.employeeId && s.employeeId?.toUpperCase() === currentUser.employeeId.toUpperCase()) ||
+        (s.email && currentUser?.email && s.email.toLowerCase() === currentUser.email.toLowerCase())
+    );
+  }, [staff, currentUser]);
 
   // Working days and periods
   const workingDays = useMemo(() => {
@@ -83,8 +98,23 @@ export const TimetableView: React.FC = () => {
   );
 
   // View Mode: Class Timetable vs Teacher View
-  const [viewPerspective, setViewPerspective] = useState<'CLASS' | 'TEACHER'>('CLASS');
-  const [selectedTeacherId, setSelectedTeacherId] = useState<string>(staff[0]?.id || '');
+  const [viewPerspective, setViewPerspective] = useState<'CLASS' | 'TEACHER'>(() => {
+    return isTeacherUser ? 'TEACHER' : 'CLASS';
+  });
+  const [selectedTeacherId, setSelectedTeacherId] = useState<string>(() => {
+    if (isTeacherUser) {
+      const match = staff.find(
+        (s) =>
+          s.id === currentUser?.id ||
+          (currentUser?.employeeId && s.employeeId?.toUpperCase() === currentUser.employeeId.toUpperCase())
+      );
+      return match ? match.id : staff[0]?.id || '';
+    }
+    return staff[0]?.id || '';
+  });
+
+  // Schedule Display Sub-tab for Teacher perspective: TODAY vs WEEKLY
+  const [scheduleDisplayMode, setScheduleDisplayMode] = useState<'TODAY' | 'WEEKLY'>('TODAY');
 
   // Master Database Slots & Editable Working Copy
   const [savedSlots, setSavedSlots] = useState<TimetableSlot[]>([]);
@@ -713,6 +743,49 @@ export const TimetableView: React.FC = () => {
 
   const activeTeacher = staff.find((s) => s.id === selectedTeacherId) || staff[0];
 
+  const todayDayName = useMemo(() => {
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    return days[new Date().getDay()] || 'Monday';
+  }, []);
+
+  const todayTeacherSlots = useMemo(() => {
+    const now = new Date();
+    const currentHours = now.getHours();
+    const currentMinutes = now.getMinutes();
+    const currentTotalMin = currentHours * 60 + currentMinutes;
+
+    const parseTimeToMinutes = (timeStr?: string): number => {
+      if (!timeStr) return 0;
+      const match = timeStr.match(/(\d+):(\d+)\s*(AM|PM)?/i);
+      if (!match) return 0;
+      let h = parseInt(match[1], 10);
+      const m = parseInt(match[2], 10);
+      const ampm = match[3]?.toUpperCase();
+      if (ampm === 'PM' && h < 12) h += 12;
+      if (ampm === 'AM' && h === 12) h = 0;
+      return h * 60 + m;
+    };
+
+    return teacherTimetableSlots
+      .filter((s) => api.normalizeDayOfWeek(s.dayOfWeek).toLowerCase() === todayDayName.toLowerCase())
+      .sort((a, b) => Number(a.periodNumber) - Number(b.periodNumber))
+      .map((s) => {
+        const startMin = parseTimeToMinutes(s.startTime);
+        const endMin = parseTimeToMinutes(s.endTime) || (startMin + 45);
+
+        let status: 'COMPLETED' | 'ACTIVE' | 'UPCOMING' = 'UPCOMING';
+        if (currentTotalMin > endMin) {
+          status = 'COMPLETED';
+        } else if (currentTotalMin >= startMin && currentTotalMin <= endMin) {
+          status = 'ACTIVE';
+        }
+        return {
+          ...s,
+          status,
+        };
+      });
+  }, [teacherTimetableSlots, todayDayName]);
+
   return (
     <div className="space-y-5">
       {/* Print-Only CSS Styles */}
@@ -746,19 +819,19 @@ export const TimetableView: React.FC = () => {
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl font-black text-slate-900 tracking-tight">
-              Weekly Master Timetable
+              {isTeacherUser ? 'My Teaching Timetable' : 'Weekly Master Timetable'}
             </h1>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
               <span>Conflict Guard Active</span>
             </span>
-            {hasUnsavedChanges && (
+            {!isTeacherUser && hasUnsavedChanges && (
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1.5 animate-pulse">
                 <span className="w-2 h-2 rounded-full bg-amber-600" />
                 <span>Unsaved Changes</span>
               </span>
             )}
-            {hasDraft && !hasUnsavedChanges && (
+            {!isTeacherUser && hasDraft && !hasUnsavedChanges && (
               <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200 flex items-center gap-1">
                 <FileEdit className="w-3 h-3 text-blue-600" />
                 <span>Draft Stored</span>
@@ -772,48 +845,63 @@ export const TimetableView: React.FC = () => {
 
         {/* Action Toolbar */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Discard Changes Button (only when unsaved changes exist) */}
-          {hasUnsavedChanges && (
-            <button
-              onClick={handleDiscardChanges}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-bold shadow-2xs transition-colors"
-              title="Revert all unsaved modifications back to database"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Discard Changes</span>
-            </button>
+          {/* Admin modification controls */}
+          {!isTeacherUser && (
+            <>
+              {/* Discard Changes Button (only when unsaved changes exist) */}
+              {hasUnsavedChanges && (
+                <button
+                  onClick={handleDiscardChanges}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-bold shadow-2xs transition-colors"
+                  title="Revert all unsaved modifications back to database"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Discard Changes</span>
+                </button>
+              )}
+
+              {/* Save as Draft Button */}
+              <button
+                onClick={handleSaveDraft}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-2xs transition-colors"
+                title="Save your current changes as a draft to finish later"
+              >
+                <FileEdit className="w-3.5 h-3.5 text-slate-500" />
+                <span>Save as Draft</span>
+              </button>
+
+              {/* Save Timetable Button (Prominent) */}
+              <button
+                onClick={handleSaveTimetable}
+                disabled={isSaving}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-xs transition-all ${
+                  isSaving
+                    ? 'bg-emerald-700 opacity-80 cursor-wait'
+                    : hasUnsavedChanges
+                    ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/40 animate-bounceOnce'
+                    : 'bg-blue-700 hover:bg-blue-800'
+                }`}
+                title="Publish and save this timetable to the master school database"
+              >
+                {isSaving ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                <span>{isSaving ? 'Saving...' : 'Save Timetable'}</span>
+              </button>
+
+              {/* Period Timings Button */}
+              <button
+                onClick={() => setIsPeriodConfigOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-2xs transition-colors"
+                title="Configure working days, period timings and recesses"
+              >
+                <Settings2 className="w-3.5 h-3.5 text-slate-500" />
+                <span>Period Timings</span>
+              </button>
+            </>
           )}
-
-          {/* Save as Draft Button */}
-          <button
-            onClick={handleSaveDraft}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-2xs transition-colors"
-            title="Save your current changes as a draft to finish later"
-          >
-            <FileEdit className="w-3.5 h-3.5 text-slate-500" />
-            <span>Save as Draft</span>
-          </button>
-
-          {/* Save Timetable Button (Prominent) */}
-          <button
-            onClick={handleSaveTimetable}
-            disabled={isSaving}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-xs transition-all ${
-              isSaving
-                ? 'bg-emerald-700 opacity-80 cursor-wait'
-                : hasUnsavedChanges
-                ? 'bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400/40 animate-bounceOnce'
-                : 'bg-blue-700 hover:bg-blue-800'
-            }`}
-            title="Publish and save this timetable to the master school database"
-          >
-            {isSaving ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Save className="w-3.5 h-3.5" />
-            )}
-            <span>{isSaving ? 'Saving...' : 'Save Timetable'}</span>
-          </button>
 
           {/* Export CSV Button */}
           <button
@@ -823,16 +911,6 @@ export const TimetableView: React.FC = () => {
           >
             <Download className="w-3.5 h-3.5 text-slate-500" />
             <span>Export CSV</span>
-          </button>
-
-          {/* Period Timings Button */}
-          <button
-            onClick={() => setIsPeriodConfigOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold shadow-2xs transition-colors"
-            title="Configure working days, period timings and recesses"
-          >
-            <Settings2 className="w-3.5 h-3.5 text-slate-500" />
-            <span>Period Timings</span>
           </button>
 
           {/* Print Button */}
@@ -1010,25 +1088,54 @@ export const TimetableView: React.FC = () => {
             </>
           ) : (
             /* Teacher Filter for Teacher Perspective */
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-slate-700">Teacher:</span>
-              <select
-                value={selectedTeacherId}
-                onChange={(e) => setSelectedTeacherId(e.target.value)}
-                className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-bold text-slate-800"
-              >
-                {staff.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.name} ({st.designation} - {st.department})
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-slate-700">Teacher:</span>
+                <select
+                  value={selectedTeacherId}
+                  disabled={isTeacherUser}
+                  onChange={(e) => setSelectedTeacherId(e.target.value)}
+                  className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-bold text-slate-800 disabled:bg-slate-100 disabled:text-slate-600"
+                >
+                  {staff.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.name} ({st.designation} - {st.department})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* View Switcher: Today's Schedule vs Weekly Timetable */}
+              <div className="flex items-center rounded-xl bg-slate-100 p-0.5 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setScheduleDisplayMode('TODAY')}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition-all text-xs cursor-pointer ${
+                    scheduleDisplayMode === 'TODAY'
+                      ? 'bg-blue-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Today's Schedule ({todayTeacherSlots.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScheduleDisplayMode('WEEKLY')}
+                  className={`px-3 py-1.5 rounded-lg font-bold transition-all text-xs cursor-pointer ${
+                    scheduleDisplayMode === 'WEEKLY'
+                      ? 'bg-blue-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Weekly Timetable
+                </button>
+              </div>
             </div>
           )}
         </div>
 
         {/* Right: Quick Schedule Slot Trigger */}
-        {viewPerspective === 'CLASS' && (
+        {!isTeacherUser && viewPerspective === 'CLASS' && (
           <button
             onClick={() => handleOpenAddSlot()}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold shadow-2xs transition-colors"
@@ -1039,8 +1146,105 @@ export const TimetableView: React.FC = () => {
         )}
       </div>
 
-      {/* Timetable Interactive Grid Container */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+      {/* If Teacher Perspective and TODAY is selected, show Today's Schedule */}
+      {viewPerspective === 'TEACHER' && scheduleDisplayMode === 'TODAY' ? (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
+            <div>
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Clock className="w-5 h-5 text-blue-700" />
+                <span>Today's Assigned Schedule — {todayDayName}</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Dynamic periods, classrooms, and live teaching status for {activeTeacher?.name} ({activeTeacher?.designation || 'Faculty'})
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              <span className="px-2.5 py-1 rounded-full bg-blue-50 text-blue-800 font-semibold border border-blue-200">
+                {todayTeacherSlots.length} Periods Scheduled Today
+              </span>
+            </div>
+          </div>
+
+          {todayTeacherSlots.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {todayTeacherSlots.map((slot, idx) => {
+                const isActive = slot.status === 'ACTIVE';
+                const isCompleted = slot.status === 'COMPLETED';
+
+                return (
+                  <div
+                    key={slot.id || idx}
+                    className={`p-4 rounded-xl border transition-all flex flex-col justify-between ${
+                      isActive
+                        ? 'bg-blue-50/70 border-blue-500 shadow-xs ring-2 ring-blue-500/10'
+                        : isCompleted
+                        ? 'bg-slate-50/70 border-slate-200 text-slate-500 opacity-80'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <span
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs ${
+                            isActive
+                              ? 'bg-blue-700 text-white'
+                              : isCompleted
+                              ? 'bg-slate-200 text-slate-600'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          P{slot.periodNumber}
+                        </span>
+
+                        {isActive && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-700 text-white animate-pulse">
+                            ● Ongoing Period
+                          </span>
+                        )}
+                        {isCompleted && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-200 text-slate-600">
+                            Completed
+                          </span>
+                        )}
+                        {!isActive && !isCompleted && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            Upcoming
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="font-bold text-sm text-slate-900 leading-snug">
+                        {slot.subjectName}
+                      </h3>
+                      <p className="text-xs font-semibold text-slate-700 mt-1">
+                        {slot.className} - Section {slot.section}
+                      </p>
+                    </div>
+
+                    <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 font-mono">
+                      <span>{slot.roomNumber || 'Room 204'}</span>
+                      <span className="font-bold text-slate-800">
+                        {slot.startTime} - {slot.endTime}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="text-center py-12 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+              <Clock className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+              <p className="text-sm font-semibold text-slate-700">No periods scheduled for {todayDayName}</p>
+              <p className="text-xs text-slate-400 mt-1">
+                You have no assigned teaching periods on this day. Switch to "Weekly Timetable" to review your complete week.
+              </p>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Timetable Interactive Grid Container */
+        <div id="printable-weekly-timetable" className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
         {/* Info header ribbon */}
         <div className="px-5 py-3 bg-slate-50/70 border-b border-slate-200/80 flex flex-wrap items-center justify-between text-xs text-slate-600 gap-2">
           <div className="font-semibold">

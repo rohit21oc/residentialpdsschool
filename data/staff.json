@@ -1,38 +1,6 @@
 [
   {
-    "name": "Dr. Vikramaditya Roy",
-    "fatherName": "Late Someshwar Roy",
-    "motherName": "Suniti Roy",
-    "dob": "1988-06-15",
-    "gender": "MALE",
-    "bloodGroup": "O+",
-    "phone": "9876501234",
-    "email": "vikram.1791810472865@pdsschool.edu.in",
-    "designation": "Senior TGT Science Teacher",
-    "department": "SCIENCE",
-    "qualification": "M.Sc. Physics, B.Ed.",
-    "experienceYears": 7,
-    "joiningDate": "2026-04-01",
-    "monthlySalary": 36000,
-    "uanNumber": "100987659999",
-    "panNumber": "ABCDE1234F",
-    "bankAccountNo": "9876543210987",
-    "bankName": "State Bank of India",
-    "bankBranch": "Sheohar Main Branch",
-    "ifscCode": "SBIN0001234",
-    "portalRole": "TEACHER",
-    "systemRole": "TEACHER",
-    "role": "TEACHER",
-    "status": "ACTIVE",
-    "id": "t-1791810473005",
-    "employeeId": "PDS0018",
-    "passwordHash": "$2b$10$w8bcuu.qaHgW7ieBNClGjueNwmT97xMJK5zUNipXPpSi3oGmRn24m",
-    "accountStatus": "ACTIVE",
-    "loginEnabled": true,
-    "permissions": [],
-    "deniedPermissions": []
-  },
-  {
+    "_id": "6ac4e7eddbc564a5bf2b506b",
     "name": "Anil Kumar Mishra",
     "email": "anil.mishra.test@gmail.com",
     "phone": "9876543210",
@@ -45,7 +13,7 @@
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
     "failedLoginAttempts": 1,
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:03.551Z",
     "lastLoginAt": "2026-09-24T14:28:51.229Z",
     "portalRole": "TEACHER",
     "passwordHash": "$2b$10$SZexe9PRc/Fi2QRJYWPy3O2Q6yQkqi45ueLhPfPbX2oYiSc/iz9nG",
@@ -72,6 +40,8 @@
     "permissions": []
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b5074",
+    "__v": 0,
     "accountStatus": "ACTIVE",
     "additionalSubjects": [],
     "address": "Faculty Residence, Sheohar, Bihar",
@@ -109,13 +79,14 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "ACADEMIC_COORDINATOR",
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:04.260Z",
     "portalRole": "ACADEMIC_COORDINATOR",
     "assignedSubjects": [
       "English"
     ]
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b5070",
     "id": "t-6",
     "employeeId": "PDS0006",
     "name": "Col. Jagdish Narain (Retd.)",
@@ -141,12 +112,14 @@
     "loginEnabled": true,
     "systemRole": "HOSTEL_WARDEN",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:04.968Z",
     "passwordHash": "$2b$10$6AseLCoQioxMRNcE5luOnuvedJ4K.ls/.VChJGzdo02Gmo586EXnO",
     "portalRole": "HOSTEL_WARDEN",
     "documents": []
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b5075",
+    "__v": 0,
     "accountStatus": "ACTIVE",
     "additionalSubjects": [],
     "address": "Campus Administrative Quarters, Sheohar, Bihar",
@@ -186,13 +159,14 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "VICE_PRINCIPAL",
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:05.673Z",
     "portalRole": "VICE_PRINCIPAL",
     "assignedSubjects": [
       "Mathematics"
     ]
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b506d",
     "id": "t-2",
     "employeeId": "PDS0002",
     "name": "Mrs. Sunita Verma",
@@ -237,7 +211,7 @@
     "role": "TEACHER",
     "photo": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
     "photoFileKey": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:06.381Z",
     "passwordHash": "$2b$10$oKdrjZGbVfSCf/b.OVBU7OVfVlrI3f50ZskFeVZnRSELUXsr7uDMy",
     "passwordResetExpires": null,
     "passwordResetToken": null,
@@ -246,6 +220,7 @@
     "initialPassword": "admin123"
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b5071",
     "id": "t-7",
     "employeeId": "PDS0007",
     "name": "Mr. Harpreet Singh",
@@ -271,12 +246,13 @@
     "loginEnabled": true,
     "systemRole": "TRANSPORT_MANAGER",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:07.088Z",
     "passwordHash": "$2b$10$tA19LeigG5yAbKxo.OJvCu7UHjlf7qKsMa0PjRdO/eIynmS81n.16",
     "portalRole": "TRANSPORT_MANAGER",
     "documents": []
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b5072",
     "id": "t-1790251665650",
     "academicDepartment": "Administration",
     "accountStatus": "ACTIVE",
@@ -360,10 +336,11 @@
     "classesQualifiedToTeach": "",
     "dutyTiming": "08:00 AM - 04:00 PM",
     "residentialDuty": false,
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:07.793Z",
     "passwordResetEmail": "rohit21oc@gmail.com"
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b506c",
     "id": "t-1",
     "employeeId": "PDS0001",
     "name": "Ram Vinay Yadav",
@@ -412,7 +389,7 @@
     "lockoutUntil": null,
     "passwordResetToken": null,
     "passwordResetExpires": null,
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:08.498Z",
     "portalRole": "SUPER_ADMIN",
     "alternatePhone": "",
     "assignedPrimarySubject": "",
@@ -450,6 +427,7 @@
     "residentialDuty": false
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b5069",
     "id": "t-1790083831473",
     "employeeId": "PDS0013",
     "name": "Nandini Raut",
@@ -524,12 +502,13 @@
     "payrollHistory": [],
     "passwordHash": "$2b$10$I661ELw8ZFtKniDDjvO9Wu10vRvEJ25vlj1jtuSelNj.b8VZwtvNK",
     "role": "PRINCIPAL",
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:09.202Z",
     "portalRole": "PRINCIPAL",
     "failedLoginAttempts": 0,
     "lockoutUntil": null
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b506a",
     "name": "Sunita Verma",
     "email": "sunita.verma.school@gmail.com",
     "phone": "9811223344",
@@ -542,7 +521,7 @@
     "employeeId": "PDS0011",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:09.906Z",
     "failedLoginAttempts": 0,
     "lastLoginAt": "2026-09-24T14:28:50.718Z",
     "portalRole": "TEACHER",
@@ -622,6 +601,7 @@
     "passwordResetEmail": "sunita.verma.school@gmail.com"
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b506f",
     "id": "t-5",
     "employeeId": "PDS0005",
     "name": "Ms. Meenakshi Nambiar",
@@ -647,12 +627,14 @@
     "loginEnabled": true,
     "systemRole": "HR_STAFF",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:10.610Z",
     "passwordHash": "$2b$10$4B6e71mfzGph6Kgexekn9OQRrouBoiSJtaG.I3zKW5PQ5CtE3bF4e",
     "portalRole": "HR_STAFF",
     "documents": []
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b5073",
+    "__v": 0,
     "accountStatus": "ACTIVE",
     "additionalSubjects": [],
     "address": "C-21, Prashant Vihar, Outer Ring Road, Delhi",
@@ -690,7 +672,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "ACCOUNTANT",
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:11.313Z",
     "portalRole": "ACCOUNTANT",
     "assignedSubjects": [],
     "academicDepartment": "Other",
@@ -720,6 +702,7 @@
     "totalExperience": "16 Years"
   },
   {
+    "_id": "6ac4e7eddbc564a5bf2b506e",
     "id": "t-3",
     "employeeId": "PDS0003",
     "name": "Mr. Arvind Kulshrestha",
@@ -748,7 +731,7 @@
     "loginEnabled": true,
     "systemRole": "TEACHER",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:12.016Z",
     "photo": "school/staff/photos/2026/09/fd5e29db-adaf-4f05-8318-83961d96fa06.jpeg",
     "photoFileKey": "school/staff/photos/2026/09/fd5e29db-adaf-4f05-8318-83961d96fa06.jpeg",
     "portalRole": "TEACHER",
@@ -788,6 +771,7 @@
     "totalExperience": "9 Years"
   },
   {
+    "_id": "6acccba44597c170172d9ece",
     "id": "t-1791806377751",
     "academicDepartment": "Accounts & Finance",
     "accountStatus": "ACTIVE",
@@ -846,8 +830,8 @@
     "permanentPincode": "843329",
     "permanentState": "Bihar",
     "phone": "7645050131",
-    "photo": "school/staff/documents/2026/aa52fc02-6f9d-4bc5-b574-56066d7fa411.pdf",
-    "photoFileKey": "school/staff/documents/2026/aa52fc02-6f9d-4bc5-b574-56066d7fa411.pdf",
+    "photo": "school/staff/photos/2026/10/f3be2854-5c3c-490e-90c7-ff88731074ad.png",
+    "photoFileKey": "school/staff/photos/2026/10/f3be2854-5c3c-490e-90c7-ff88731074ad.png",
     "pincode": "843329",
     "portalRole": "ACCOUNTANT",
     "qualification": "BEd",
@@ -866,9 +850,10 @@
     "subjectExpertise": [],
     "systemRole": "ACCOUNTANT",
     "totalExperience": "3 Years",
-    "updatedAt": "2026-10-12T13:07:05.599Z"
+    "updatedAt": "2026-10-13T11:20:12.724Z"
   },
   {
+    "_id": "6accdb5f4597c170172da426",
     "id": "t-1791810398304",
     "accountStatus": "ACTIVE",
     "bankAccountNo": "9876543210987",
@@ -900,10 +885,12 @@
     "status": "ACTIVE",
     "systemRole": "TEACHER",
     "uanNumber": "100987654321",
-    "updatedAt": "2026-10-12T13:07:05.599Z"
+    "updatedAt": "2026-10-13T11:20:13.427Z"
   },
   {
+    "_id": "6accdb7a4597c170172da42e",
     "id": "t-1791810425598",
+    "__v": 0,
     "accountStatus": "ACTIVE",
     "additionalSubjects": [],
     "alsoPerformsTeaching": false,
@@ -945,8 +932,59 @@
     "subjects": [],
     "systemRole": "TEACHER",
     "uanNumber": "100987654321",
-    "updatedAt": "2026-10-12T13:07:05.599Z",
+    "updatedAt": "2026-10-13T11:20:14.130Z",
     "photo": null,
     "photoFileKey": null
+  },
+  {
+    "_id": "6accdba94597c170172da448",
+    "id": "t-1791810473005",
+    "__v": 0,
+    "accountStatus": "ACTIVE",
+    "additionalSubjects": [],
+    "alsoPerformsTeaching": false,
+    "assignedClasses": [],
+    "assignedRoutes": [],
+    "assignedVehicles": [],
+    "attachedDocuments": [],
+    "bankAccountNo": "9876543210987",
+    "bankBranch": "Sheohar Main Branch",
+    "bankName": "State Bank of India",
+    "bloodGroup": "O+",
+    "certificationsList": [],
+    "createdAt": "2026-10-12T13:07:53.014Z",
+    "department": "SCIENCE",
+    "designation": "Senior TGT Science Teacher",
+    "dob": "1988-06-15",
+    "documents": [],
+    "email": "vikram.1791810472865@pdsschool.edu.in",
+    "employeeId": "PDS0018",
+    "experienceYears": 7,
+    "failedLoginAttempts": 0,
+    "fatherName": "Late Someshwar Roy",
+    "gender": "MALE",
+    "houseClubResponsibilities": [],
+    "ifscCode": "SBIN0001234",
+    "joiningDate": "2026-04-01",
+    "loginEnabled": true,
+    "monthlySalary": 36000,
+    "motherName": "Suniti Roy",
+    "name": "Dr. Vikramaditya Roy",
+    "panNumber": "ABCDE1234F",
+    "passwordHash": "$2b$10$w8bcuu.qaHgW7ieBNClGjueNwmT97xMJK5zUNipXPpSi3oGmRn24m",
+    "phone": "9876501234",
+    "portalRole": "TEACHER",
+    "qualification": "M.Sc. Physics, B.Ed.",
+    "role": "TEACHER",
+    "sameAsPermanentAddress": false,
+    "status": "ACTIVE",
+    "subjects": [],
+    "systemRole": "TEACHER",
+    "uanNumber": "100987659999",
+    "updatedAt": "2026-10-13T11:20:14.833Z",
+    "photo": null,
+    "photoFileKey": null,
+    "deniedPermissions": [],
+    "permissions": []
   }
 ]

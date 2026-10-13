@@ -407,9 +407,19 @@ export default function App() {
               <AcademicsView userRole={effectiveUser.role} />
             )}
 
-            {activeModule === 'timetable' && <TimetableView />}
+            {activeModule === 'timetable' && (
+              <TimetableView
+                currentUser={effectiveUser}
+                userRole={effectiveUser.role}
+              />
+            )}
 
-            {activeModule === 'attendance' && <AttendanceView />}
+            {activeModule === 'attendance' && (
+              <AttendanceView
+                currentUser={effectiveUser}
+                settings={settings}
+              />
+            )}
 
             {activeModule === 'fees' && (
               <FeesView

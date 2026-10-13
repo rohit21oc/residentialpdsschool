@@ -284,12 +284,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {allowedItems.map((item) => {
         const Icon = item.icon;
         const isActive = activeModule === item.id || (item.id === 'academics' && activeModule === 'academic');
+        const displayLabel = (() => {
+          if (userRole === 'TEACHER') {
+            if (item.id === 'students') return 'My Students';
+            if (item.id === 'timetable') return 'My Timetable';
+            if (item.id === 'attendance') return 'Student Attendance';
+            if (item.id === 'exams') return 'Marks & Exams';
+          }
+          return item.label;
+        })();
+
         return (
           <button
             key={item.id}
             id={`sidebar-link-${item.id}`}
             onClick={() => handleModuleClick(item.id)}
-            title={collapsed ? item.label : undefined}
+            title={collapsed ? displayLabel : undefined}
             className={`w-full flex items-center ${
               collapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2'
             } rounded-xl text-xs font-semibold transition-all group relative ${
@@ -303,12 +313,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 isActive ? 'text-white' : 'text-slate-400 group-hover:text-blue-400'
               }`}
             />
-            {!collapsed && <span className="truncate">{item.label}</span>}
+            {!collapsed && <span className="truncate">{displayLabel}</span>}
 
             {/* Hover Tooltip when collapsed */}
             {collapsed && (
               <span className="absolute left-full ml-2.5 px-2.5 py-1.5 rounded-lg bg-slate-950 text-white text-xs font-medium whitespace-nowrap shadow-xl border border-slate-800 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity z-50">
-                {item.label}
+                {displayLabel}
               </span>
             )}
           </button>
