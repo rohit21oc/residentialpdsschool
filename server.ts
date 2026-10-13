@@ -96,6 +96,8 @@ import {
   SmsLogModel,
   RolePermissionModel,
   StaffPayrollModel,
+  ExamModel,
+  ExamMarkModel,
 } from './server/models/index.ts';
 import {
   calculateStaffSalaryForMonth,
@@ -15551,7 +15553,7 @@ async function startServer() {
   app.get('/api/marks', handleGetMarksList);
   app.get('/api/exam-marks', handleGetMarksList);
 
-  const handlePostMarksList = (req: Request, res: Response) => {
+  const handlePostMarksList = async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const rawList = req.body.marksList || req.body.marks || [];
     const examId = req.body.examId;
@@ -15725,6 +15727,52 @@ async function startServer() {
     });
 
     persistentStorage.saveExamMarksToDisk(examMarks);
+    if (mongoose.connection.readyState === 1) {
+      try {
+        await persistentStorage.saveExamMarks(examMarks);
+        const bulkOps = marksList.map((m: any) => {
+          const eId = m.examId || examId;
+          const sId = m.subjectId || subjectId;
+          const cId = m.classId || classId;
+          const stu = students.find((s) => s.id === m.studentId);
+          return {
+            updateOne: {
+              filter: { examId: eId, studentId: m.studentId, subjectId: sId },
+              update: {
+                $set: {
+                  id: m.id || `em-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+                  examId: eId,
+                  studentId: m.studentId,
+                  studentName: stu ? stu.name : (m.studentName || 'Student'),
+                  admissionNumber: stu ? stu.admissionNumber : (m.admissionNumber || ''),
+                  rollNumber: stu ? stu.rollNumber : (m.rollNumber || ''),
+                  classId: cId,
+                  section: m.section || section || 'A',
+                  subjectId: sId,
+                  subjectName: m.subjectName || 'Subject',
+                  marksObtained: Number(m.marksObtained) || 0,
+                  maxMarks: Number(m.maxMarks) || 100,
+                  passMarks: Number(m.passMarks) || 33,
+                  isAbsent: !!m.isAbsent,
+                  grade: m.grade || 'A',
+                  gradePoint: m.gradePoint !== undefined ? Number(m.gradePoint) : 8,
+                  remark: m.remark || '',
+                  remarks: m.remarks || m.remark || '',
+                  status: m.status || (m.isAbsent ? 'ABSENT' : 'PASS'),
+                  academicSession: schoolSettings.currentAcademicSession || '2026-2027',
+                },
+              },
+              upsert: true,
+            },
+          };
+        });
+        if (bulkOps.length > 0) {
+          await ExamMarkModel.bulkWrite(bulkOps, { ordered: false });
+        }
+      } catch (e: any) {
+        console.warn('[ExamMarkModel] MongoDB direct write notice:', e?.message);
+      }
+    }
     const isDraft = submissionStatus === 'DRAFT';
     logAudit(
       user?.name || (session as any).name || 'Subject Teacher',

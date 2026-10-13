@@ -1569,6 +1569,31 @@ The Communication Center provides institutional circular management, audience ta
   - `npm run build`: Production bundle and SSR/Node server build succeeded cleanly.
   - Express dev server on port 3000: Operational and healthy (`/api/health` 200 OK).
 
+---
+
+### Session Record: Teacher Portal End-to-End Verification & Marks Persistence Hardening
+* **Date:** 2026-10-13
+* **Issues Investigated & Resolved:**
+  1. **Exam Marks MongoDB Direct Persistence:**
+     - In `server.ts` (`handlePostMarksList`), added `ExamMarkModel` and `ExamModel` imports, made `handlePostMarksList` `async`, and added direct MongoDB bulkWrite upserts alongside `persistentStorage.saveExamMarks` so that submitted teacher marks persist authoritatively to MongoDB Atlas `exam_marks` collection immediately upon submission.
+  2. **Teacher Portal End-to-End Test Suite (`scripts/verify-teacher-portal-suite.ts`):**
+     - Auth: Teacher login (`PDS0010` - Anil Kumar Mishra), role `TEACHER`, assigned classes (`Class 2 [A, B]`).
+     - Attendance: Verified marking of `PRESENT`, `ABSENT`, `LATE`, and `LEAVE`.
+     - Duplicate prevention: Exactly 1 record per student per date; corrections update records in place without duplication.
+     - Cross-class access denial: Blocked marking and viewing unassigned classes with HTTP 403 Forbidden.
+     - Holiday protection: Prevented attendance marking on official school holidays with HTTP 400 Bad Request.
+     - MongoDB persistence: Direct queries against `AttendanceModel` and `ExamMarkModel` verify persistence.
+     - Exams & Marks: Bounds validation (`marksObtained > maxMarks` rejected with HTTP 400), draft marks (`DRAFT`), final submission (`SUBMITTED`), absent marks handling (`isAbsent: true`), auto-grading calculation.
+     - Result publishing restriction: Teachers attempting to publish (`/api/exams/:id/publish-results`) or approve (`/approve`) results blocked with HTTP 403 Forbidden.
+     - My Students: Scoped to teacher's assigned classes with photo URL, admission number, attendance history, and marks.
+     - Audit logs: All actions (`ATTENDANCE_MARKED`, `ATTENDANCE_CORRECTED`, `MARKS_DRAFT_SAVED`, `MARKS_SUBMITTED`) logged in MongoDB `audit_logs` collection.
+* **Verification Results:**
+  - `scripts/verify-teacher-portal-suite.ts`: 47/47 tests passed (100% pass rate).
+  - `scripts/verify-rbac-complete-suite.ts`: 35/35 checks passed (100% pass rate).
+  - `npm run lint` (`tsc --noEmit`): 0 errors.
+  - `npm run build`: Production client and server build succeeded.
+  - Runtime health (`/api/health`): HTTP 200 OK.
+
 
 
 
