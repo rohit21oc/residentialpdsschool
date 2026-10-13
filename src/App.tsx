@@ -208,6 +208,30 @@ export default function App() {
     return currentUser;
   }, [currentUser, currentRoute.module, isProfileModalOpen]);
 
+  const activeModule = currentRoute.module;
+
+  // Enforce role-based module authorization to prevent unauthorized direct URL access
+  const isModuleAuthorized = useMemo(() => {
+    if (!effectiveUser) return false;
+    if (effectiveUser.role === 'SUPER_ADMIN') return true;
+
+    // Direct nav item checks
+    const navItem = NAV_ITEMS.find(
+      (n) => n.id === activeModule || (n.id === 'academics' && activeModule === 'academic')
+    );
+    if (!navItem) {
+      if (activeModule === 'dashboard' || activeModule === 'profile' || activeModule === 'api-docs') return true;
+      if (activeModule === 'admission' || activeModule === 'student-admission') {
+        return hasPermission(effectiveUser, 'students.admit') || hasPermission(effectiveUser, 'students.create');
+      }
+      return true;
+    }
+
+    if (!navItem.roles.includes(effectiveUser.role)) return false;
+    if (navItem.permission && !hasPermission(effectiveUser, navItem.permission)) return false;
+    return true;
+  }, [effectiveUser, activeModule]);
+
   const handleUpdateSettings = (newSettings: SchoolSettings) => {
     setSettings(newSettings);
   };
@@ -333,30 +357,6 @@ export default function App() {
   if (!effectiveUser) {
     return null;
   }
-
-  const activeModule = currentRoute.module;
-
-  // Enforce role-based module authorization to prevent unauthorized direct URL access
-  const isModuleAuthorized = useMemo(() => {
-    if (!effectiveUser) return false;
-    if (effectiveUser.role === 'SUPER_ADMIN') return true;
-
-    // Direct nav item checks
-    const navItem = NAV_ITEMS.find(
-      (n) => n.id === activeModule || (n.id === 'academics' && activeModule === 'academic')
-    );
-    if (!navItem) {
-      if (activeModule === 'dashboard' || activeModule === 'profile' || activeModule === 'api-docs') return true;
-      if (activeModule === 'admission' || activeModule === 'student-admission') {
-        return hasPermission(effectiveUser, 'students.admit') || hasPermission(effectiveUser, 'students.create');
-      }
-      return true;
-    }
-
-    if (!navItem.roles.includes(effectiveUser.role)) return false;
-    if (navItem.permission && !hasPermission(effectiveUser, navItem.permission)) return false;
-    return true;
-  }, [effectiveUser, activeModule]);
 
   return (
     <div className="h-screen max-h-screen flex flex-col bg-slate-100/70 text-slate-800 font-sans antialiased overflow-hidden w-full">

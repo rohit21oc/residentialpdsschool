@@ -1553,6 +1553,22 @@ The Communication Center provides institutional circular management, audience ta
   - TypeScript compilation & linting (`tsc --noEmit`): 0 errors.
   - Production build (`npm run build`): Build succeeded.
 
+---
+
+### Session Record: Resolution of React Rules of Hooks Violation & TypeScript Diagnostics
+* **Date:** 2026-10-13
+* **Issues Investigated & Resolved:**
+  1. **React Rules of Hooks Order Violation in `src/App.tsx`:**
+     - **Root Cause:** In `src/App.tsx`, the `isModuleAuthorized` `useMemo` hook was defined after multiple conditional early-return statements (for password reset, public results check, public notices, login view, public landing page, and unauthenticated portal access). When users transitioned from the public/login views to the protected portal, React detected that an additional hook (`useMemo`) was called that had not run during earlier renders, triggering: `Error: Rendered more hooks than during the previous render. at App (src/App.tsx:386:30)`.
+     - **Fix:** Moved `activeModule` and `isModuleAuthorized` `useMemo` definition to the top of `App` immediately following `effectiveUser`, ensuring all hooks execute unconditionally on every render in identical order regardless of route. Removed the redundant duplicate declaration after the early returns.
+  2. **TypeScript Compilation Diagnostics:**
+     - In `src/services/api.ts`: Replaced undeclared `authService.getStoredUser()` reference with the imported `getStoredUser()` helper from `./apiConfig`.
+     - In `src/components/views/AttendanceView.tsx`: Explicitly typed elements in `Object.values(studentStatusMap).some((e: any) => ...)` to resolve unknown property access; extended `handleBulkStatus` parameter union to include `'LATE'` status alongside `'PRESENT'`, `'ABSENT'`, `'LEAVE'`, and `'NOT_MARKED'`.
+* **Verification:**
+  - `tsc --noEmit`: 0 errors.
+  - `npm run build`: Production bundle and SSR/Node server build succeeded cleanly.
+  - Express dev server on port 3000: Operational and healthy (`/api/health` 200 OK).
+
 
 
 

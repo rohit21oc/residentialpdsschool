@@ -7917,7 +7917,7 @@ class SchoolApiService {
 
   getTeacherAssignedExams(teacherEmployeeId?: string): Exam[] {
     const allExams = this.getExams();
-    const storedUser = authService.getStoredUser();
+    const storedUser = getStoredUser();
     if (!storedUser || storedUser.role !== 'TEACHER') {
       return allExams;
     }

@@ -225,7 +225,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   const [alertMessage, setAlertMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
 
   const isExistingAttendanceLoaded = useMemo(() => {
-    return !currentHoliday && Object.values(studentStatusMap).some((e) => e.status !== 'NOT_MARKED' && e.status !== 'HOLIDAY');
+    return !currentHoliday && Object.values(studentStatusMap).some((e: any) => e?.status !== 'NOT_MARKED' && e?.status !== 'HOLIDAY');
   }, [currentHoliday, studentStatusMap]);
 
   // Sync attendance records from server whenever class, section, or date changes
@@ -279,7 +279,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   }, [selectedClassId, selectedSection, selectedDate, enrolledStudents.length, refreshTrigger]);
 
   // Bulk Actions
-  const handleBulkStatus = (targetStatus: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'NOT_MARKED') => {
+  const handleBulkStatus = (targetStatus: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'NOT_MARKED') => {
     if (currentHoliday) {
       setAlertMessage({
         type: 'warning',
