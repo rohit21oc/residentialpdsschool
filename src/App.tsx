@@ -424,8 +424,9 @@ export default function App() {
             {(activeModule === 'students' || activeModule === 'admission' || activeModule === 'student-admission') && (
               <StudentsView
                 userRole={effectiveUser.role}
+                currentUser={effectiveUser}
                 settings={settings}
-                subTab={activeModule === 'admission' || activeModule === 'student-admission' ? 'admission' : currentRoute.subTab}
+                subTab={effectiveUser.role === 'TEACHER' ? undefined : (activeModule === 'admission' || activeModule === 'student-admission' ? 'admission' : currentRoute.subTab)}
                 onTabChange={(tab) => {
                   const targetPath = moduleToPath('students', tab);
                   navigate(targetPath);

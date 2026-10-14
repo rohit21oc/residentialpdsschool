@@ -45,6 +45,7 @@ import { navigate } from '../../services/routerService';
 
 interface StudentsViewProps {
   userRole: UserRole;
+  currentUser?: any;
   settings: SchoolSettings;
   subTab?: string;
   onTabChange?: (subTab?: string) => void;
@@ -52,21 +53,22 @@ interface StudentsViewProps {
 
 export const StudentsView: React.FC<StudentsViewProps> = ({
   userRole,
+  currentUser: propUser,
   settings,
   subTab,
   onTabChange,
 }) => {
-  const currentUser = authService.getCurrentUser() || authService.getStoredUser();
+  const currentUser = propUser || authService.getCurrentUser() || authService.getStoredUser();
   const isTeacher = userRole === 'TEACHER';
-  const canAdmitStudents = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'].includes(userRole);
-  const canEditStudents = hasPermission(currentUser, 'students.edit') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole);
-  const canDeleteStudents = hasPermission(currentUser, 'students.delete') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole);
+  const canAdmitStudents = !isTeacher && ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'].includes(userRole);
+  const canEditStudents = !isTeacher && (hasPermission(currentUser, 'students.edit') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole));
+  const canDeleteStudents = !isTeacher && (hasPermission(currentUser, 'students.delete') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole));
   const canViewReportCard = hasPermission(currentUser, 'reports.view') || hasPermission(currentUser, 'documents.view');
 
   const [students, setStudents] = useState<Student[]>(() => api.getStudents());
   const classes = api.getClasses();
 
-  // Teacher assigned classes state
+  // Teacher assigned classes & subjects state
   const [assignedClassesData, setAssignedClassesData] = useState<{
     allAccess: boolean;
     classes: { classId: string; className: string; sections: string[] }[];
@@ -74,11 +76,25 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     allAccess: !isTeacher,
     classes: [],
   });
+  const [assignedSubjects, setAssignedSubjects] = useState<{ id: string; name: string }[]>([]);
+  const [detailedAssignments, setDetailedAssignments] = useState<{
+    classId: string;
+    className: string;
+    section: string;
+    isClassTeacher: boolean;
+    subjects: { id: string; name: string }[];
+  }[]>([]);
+  const [selectedSubject, setSelectedSubject] = useState<string>('ALL');
 
   React.useEffect(() => {
     if (isTeacher) {
-      api.getAssignedClassesForAttendance().then((res) => {
-        setAssignedClassesData(res);
+      api.getTeacherAuthorizedAssignments().then((res) => {
+        setAssignedClassesData({
+          allAccess: res.allAccess,
+          classes: res.classes,
+        });
+        setAssignedSubjects(res.subjects);
+        setDetailedAssignments(res.detailedAssignments);
       });
       api.syncStudents().then((res) => {
         setStudents([...res]);
@@ -97,13 +113,15 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     if (!isTeacher || assignedClassesData.allAccess) {
       return students;
     }
-    const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId));
+    const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId.toLowerCase()));
     const assignedNames = new Set(assignedClassesData.classes.map((c) => c.className.toLowerCase()));
     return students.filter((s) => {
-      const matchClass = (s.classId && assignedIds.has(s.classId)) || (s.className && assignedNames.has(s.className.toLowerCase()));
+      const sCId = (s.classId || '').toLowerCase();
+      const sCName = (s.className || '').toLowerCase();
+      const matchClass = (sCId && assignedIds.has(sCId)) || (sCName && assignedNames.has(sCName)) || (sCId && assignedNames.has(sCId));
       if (!matchClass) return false;
       const matchedCls = assignedClassesData.classes.find(
-        (ac) => ac.classId === s.classId || (s.className && ac.className.toLowerCase() === s.className.toLowerCase())
+        (ac) => ac.classId.toLowerCase() === sCId || ac.className.toLowerCase() === sCName || ac.className.toLowerCase() === sCId
       );
       if (matchedCls) {
         return matchedCls.sections.some((sec) => sec.toUpperCase() === (s.section || 'A').toUpperCase());
@@ -117,12 +135,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     if (!isTeacher || assignedClassesData.allAccess) {
       return classes;
     }
-    const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId));
+    const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId.toLowerCase()));
     const assignedNames = new Set(assignedClassesData.classes.map((c) => c.className.toLowerCase()));
     return classes.filter(
-      (c) => assignedIds.has(c.id) || assignedNames.has(c.name.toLowerCase())
+      (c) => assignedIds.has(c.id.toLowerCase()) || assignedNames.has(c.name.toLowerCase())
     );
   }, [classes, isTeacher, assignedClassesData]);
+
+  // Available subjects for dropdown
+  const availableSubjects = useMemo(() => {
+    if (isTeacher && !assignedClassesData.allAccess) {
+      return assignedSubjects;
+    }
+    return api.getSubjects().filter((s) => (s.status || 'ACTIVE') === 'ACTIVE').map((s) => ({ id: s.id, name: s.name }));
+  }, [isTeacher, assignedClassesData, assignedSubjects]);
 
   // Search & Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -136,7 +162,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     if (isTeacher && !assignedClassesData.allAccess) {
       if (selectedClass !== 'ALL') {
         const matched = assignedClassesData.classes.find(
-          (c) => c.className.toLowerCase() === selectedClass.toLowerCase() || c.classId === selectedClass
+          (c) => c.className.toLowerCase() === selectedClass.toLowerCase() || c.classId.toLowerCase() === selectedClass.toLowerCase()
         );
         if (matched) return matched.sections;
       }
@@ -144,24 +170,34 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       assignedClassesData.classes.forEach((c) => c.sections.forEach((s) => allSecs.add(s)));
       return Array.from(allSecs);
     }
+    if (selectedClass !== 'ALL') {
+      const cls = classes.find((c) => c.name.toLowerCase() === selectedClass.toLowerCase() || c.id.toLowerCase() === selectedClass.toLowerCase());
+      if (cls && Array.isArray(cls.sections) && cls.sections.length > 0) {
+        return cls.sections;
+      }
+    }
     return ['A', 'B', 'C'];
-  }, [isTeacher, assignedClassesData, selectedClass]);
+  }, [classes, isTeacher, assignedClassesData, selectedClass]);
 
   // Bulk Selection for ID Cards and other operations
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [isBulkIdModalOpen, setIsBulkIdModalOpen] = useState(false);
 
   // Admission Full-Page View state
-  const [isAdmissionOpen, setIsAdmissionOpen] = useState(() => subTab === 'admission');
+  const [isAdmissionOpen, setIsAdmissionOpen] = useState(() => !isTeacher && subTab === 'admission');
 
   React.useEffect(() => {
+    if (isTeacher) {
+      setIsAdmissionOpen(false);
+      return;
+    }
     if (subTab === 'admission') {
       setIsAdmissionOpen(true);
     } else if (subTab === undefined && isAdmissionOpen) {
       // If user navigated away from admission subTab
       setIsAdmissionOpen(false);
     }
-  }, [subTab]);
+  }, [subTab, isTeacher]);
   const [studentToEdit, setStudentToEdit] = useState<Student | null>(null);
   const [selectedStudentForProfile, setSelectedStudentForProfile] = useState<Student | null>(null);
   const [selectedStudentForReport, setSelectedStudentForReport] = useState<Student | null>(null);
@@ -255,14 +291,32 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         s.academicSession === selectedYear ||
         (s.admissionDate && s.admissionDate.startsWith(selectedYear.split('-')[0]));
 
-      return matchesSearch && matchesClass && matchesSection && matchesStatus && matchesYear;
+      let matchesSubject = true;
+      if (selectedSubject !== 'ALL') {
+        const targetSub = selectedSubject.trim().toLowerCase();
+        if (isTeacher && detailedAssignments.length > 0) {
+          const sCId = (s.classId || '').toLowerCase();
+          const sCName = (s.className || '').toLowerCase();
+          const sSec = (s.section || 'A').trim().toUpperCase();
+          matchesSubject = detailedAssignments.some((a) => {
+            const classMatch = a.classId.toLowerCase() === sCId || a.className.toLowerCase() === sCName || a.className.toLowerCase() === sCId;
+            const secMatch = a.section.toUpperCase() === sSec;
+            if (!classMatch || !secMatch) return false;
+            if (a.isClassTeacher) return true;
+            return a.subjects.some((sub) => sub.id.toLowerCase() === targetSub || sub.name.toLowerCase() === targetSub);
+          });
+        }
+      }
+
+      return matchesSearch && matchesClass && matchesSection && matchesStatus && matchesYear && matchesSubject;
     });
-  }, [teacherScopedStudents, searchTerm, selectedClass, selectedSection, selectedStatus, selectedYear]);
+  }, [teacherScopedStudents, searchTerm, selectedClass, selectedSection, selectedStatus, selectedYear, selectedSubject, isTeacher, detailedAssignments]);
 
   const handleResetFilters = () => {
     setSearchTerm('');
     setSelectedClass('ALL');
     setSelectedSection('ALL');
+    setSelectedSubject('ALL');
     setSelectedStatus('ALL');
     setSelectedYear('ALL');
   };
@@ -282,15 +336,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   };
 
   const selectedStudentsList = useMemo(() => {
-    return students.filter((s) => selectedStudentIds.includes(s.id));
-  }, [students, selectedStudentIds]);
+    return teacherScopedStudents.filter((s) => selectedStudentIds.includes(s.id));
+  }, [teacherScopedStudents, selectedStudentIds]);
 
   const handleStudentAdmitted = (newStudent: Student) => {
+    if (isTeacher || !canAdmitStudents) return;
     setStudents(api.getStudents());
     setSelectedStudentForProfile(newStudent);
   };
 
   const handleStudentUpdated = (updated: Student) => {
+    if (isTeacher || !canEditStudents) return;
     setStudents(api.getStudents());
     if (selectedStudentForProfile?.id === updated.id) {
       setSelectedStudentForProfile(updated);
@@ -303,13 +359,14 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   };
 
   const handleQuickStatusChange = (studentId: string, newStatus: StudentStatus) => {
+    if (isTeacher || !canEditStudents) return;
     const updated = api.changeStudentStatus(studentId, newStatus);
     handleStudentUpdated(updated);
     setActiveStatusMenuId(null);
   };
 
   const handleDeleteConfirm = async () => {
-    if (!studentToDelete) return;
+    if (!studentToDelete || isTeacher || !canDeleteStudents) return;
     setIsDeleting(true);
     setDeleteError(null);
     try {
@@ -388,10 +445,10 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
   };
 
-  const isFiltered = searchTerm !== '' || selectedClass !== 'ALL' || selectedSection !== 'ALL' || selectedStatus !== 'ALL' || selectedYear !== 'ALL';
+  const isFiltered = searchTerm !== '' || selectedClass !== 'ALL' || selectedSection !== 'ALL' || selectedSubject !== 'ALL' || selectedStatus !== 'ALL' || selectedYear !== 'ALL';
 
   // Dedicated Full-Page Student Admission & Enrollment Screen
-  if (isAdmissionOpen) {
+  if (isAdmissionOpen && canAdmitStudents && !isTeacher) {
     return (
       <StudentAdmissionView
         settings={settings}
@@ -426,15 +483,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           settings={settings}
           onBack={() => setSelectedStudentForProfile(null)}
           onUpdate={handleStudentUpdated}
-          onEdit={(st) => setStudentToEdit(st)}
-          onOpenReportCard={(st) => setSelectedStudentForReport(st)}
+          onEdit={(st) => !isTeacher && canEditStudents && setStudentToEdit(st)}
+          onOpenReportCard={(st) => canViewReportCard && setSelectedStudentForReport(st)}
           onOpenIdCard={(st) => setSelectedStudentForId(st)}
-          onOpenCertificate={(st, type) => setCertificateData({ student: st, type })}
+          onOpenCertificate={(st, type) => !isTeacher && setCertificateData({ student: st, type })}
           onSelectStudent={(st) => setSelectedStudentForProfile(st)}
+          userRole={userRole}
+          currentUser={currentUser}
         />
 
         {/* Modals triggerable from profile view */}
-        {studentToEdit && (
+        {studentToEdit && !isTeacher && (
           <StudentEditModal
             isOpen={true}
             student={studentToEdit}
@@ -444,7 +503,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           />
         )}
 
-        {selectedStudentForReport && (
+        {selectedStudentForReport && canViewReportCard && (
           <PrintableReportCardModal
             student={selectedStudentForReport}
             isOpen={true}
@@ -463,7 +522,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           />
         )}
 
-        {certificateData && (
+        {certificateData && !isTeacher && (
           <PrintableCertificateModal
             student={certificateData.student}
             certType={certificateData.type}
@@ -487,11 +546,18 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-slate-900">Student Management</h2>
+                <h2 className="text-lg font-bold text-slate-900">
+                  {isTeacher ? 'My Students' : 'Student Management'}
+                </h2>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
-                  {students.length} Total Enrolled
+                  {filteredStudents.length} {isTeacher ? 'Assigned' : 'Total Enrolled'}
                 </span>
               </div>
+              <p className="text-xs text-slate-500 font-medium">
+                {isTeacher
+                  ? 'Assigned Classes & Sections Roster • View-Only Academic Profile & Performance'
+                  : 'Comprehensive student directory, academic enrollment, official documents & records'}
+              </p>
             </div>
           </div>
         </div>
@@ -505,7 +571,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
             <Download className="w-3.5 h-3.5 text-slate-500" />
             <span>Export CSV</span>
           </button>
-          {userRole !== 'STUDENT' && userRole !== 'PARENT' && (
+          {canAdmitStudents && !isTeacher && (
             <button
               id="btn-admit-student"
               onClick={() => setIsAdmissionOpen(true)}
@@ -545,9 +611,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         {/* Total Students */}
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between">
           <div>
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Total Students</span>
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+              {isTeacher ? 'Assigned Students' : 'Total Students'}
+            </span>
             <span className="text-2xl font-bold text-slate-900 mt-0.5 block">{stats.total}</span>
-            <span className="text-[10px] text-slate-500">Across {classes.length} Academic Classes</span>
+            <span className="text-[10px] text-slate-500">
+              Across {availableClasses.length} {isTeacher ? 'Assigned Classes' : 'Academic Classes'}
+            </span>
           </div>
           <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center">
             <Users className="w-5 h-5" />
@@ -611,7 +681,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
           {/* Search box */}
           <div className="relative sm:col-span-2 lg:col-span-1">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -631,8 +701,8 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               onChange={(e) => setSelectedClass(e.target.value)}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-medium"
             >
-              <option value="ALL">All Classes</option>
-              {classes.map((c) => (
+              <option value="ALL">All Authorized Classes</option>
+              {availableClasses.map((c) => (
                 <option key={c.id} value={c.name}>
                   {c.name}
                 </option>
@@ -647,10 +717,28 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               onChange={(e) => setSelectedSection(e.target.value)}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-medium"
             >
-              <option value="ALL">All Sections</option>
-              <option value="A">Section A</option>
-              <option value="B">Section B</option>
-              <option value="C">Section C</option>
+              <option value="ALL">All Authorized Sections</option>
+              {availableSections.map((sec) => (
+                <option key={sec} value={sec}>
+                  Section {sec}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Subject Filter */}
+          <div>
+            <select
+              value={selectedSubject}
+              onChange={(e) => setSelectedSubject(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-600 focus:outline-hidden font-medium"
+            >
+              <option value="ALL">All Authorized Subjects</option>
+              {availableSubjects.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.name}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -831,39 +919,51 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
                     {/* Status with inline quick status switcher */}
                     <td className="py-3.5 px-3 relative">
-                      <button
-                        type="button"
-                        onClick={() => setActiveStatusMenuId(activeStatusMenuId === s.id ? null : s.id)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer ${getStatusBadge(
-                          s.status
-                        )}`}
-                        title="Click to toggle status"
-                      >
-                        <span>{s.status}</span>
-                        <ChevronDown className="w-3 h-3 opacity-60" />
-                      </button>
+                      {isTeacher ? (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${getStatusBadge(
+                            s.status
+                          )}`}
+                        >
+                          <span>{s.status}</span>
+                        </span>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setActiveStatusMenuId(activeStatusMenuId === s.id ? null : s.id)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer ${getStatusBadge(
+                              s.status
+                            )}`}
+                            title="Click to toggle status"
+                          >
+                            <span>{s.status}</span>
+                            <ChevronDown className="w-3 h-3 opacity-60" />
+                          </button>
 
-                      {/* Dropdown status switcher menu */}
-                      {activeStatusMenuId === s.id && (
-                        <div className="absolute z-20 mt-1 w-44 bg-white rounded-lg shadow-xl border border-slate-200 p-1 text-left text-xs">
-                          <span className="text-[10px] font-bold text-slate-400 px-2 py-1 block uppercase">
-                            Change Student Status
-                          </span>
-                          {(['ACTIVE', 'INACTIVE', 'SUSPENDED', 'TRANSFERRED', 'WITHDRAWN'] as StudentStatus[]).map(
-                            (st) => (
-                              <button
-                                key={st}
-                                onClick={() => handleQuickStatusChange(s.id, st)}
-                                className={`w-full text-left px-2.5 py-1.5 rounded flex items-center justify-between text-xs font-medium hover:bg-slate-100 ${
-                                  s.status === st ? 'font-bold text-blue-700 bg-blue-50' : 'text-slate-700'
-                                }`}
-                              >
-                                <span>{st}</span>
-                                {s.status === st && <Check className="w-3.5 h-3.5 text-blue-600" />}
-                              </button>
-                            )
+                          {/* Dropdown status switcher menu */}
+                          {activeStatusMenuId === s.id && (
+                            <div className="absolute z-20 mt-1 w-44 bg-white rounded-lg shadow-xl border border-slate-200 p-1 text-left text-xs">
+                              <span className="text-[10px] font-bold text-slate-400 px-2 py-1 block uppercase">
+                                Change Student Status
+                              </span>
+                              {(['ACTIVE', 'INACTIVE', 'SUSPENDED', 'TRANSFERRED', 'WITHDRAWN'] as StudentStatus[]).map(
+                                (st) => (
+                                  <button
+                                    key={st}
+                                    onClick={() => handleQuickStatusChange(s.id, st)}
+                                    className={`w-full text-left px-2.5 py-1.5 rounded flex items-center justify-between text-xs font-medium hover:bg-slate-100 ${
+                                      s.status === st ? 'font-bold text-blue-700 bg-blue-50' : 'text-slate-700'
+                                    }`}
+                                  >
+                                    <span>{st}</span>
+                                    {s.status === st && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                                  </button>
+                                )
+                              )}
+                            </div>
                           )}
-                        </div>
+                        </>
                       )}
                     </td>
 
@@ -879,16 +979,18 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           <Eye className="w-4 h-4" />
                         </button>
 
-                        {/* Edit Student */}
-                        <button
-                          onClick={() => setStudentToEdit(s)}
-                          className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-md transition-colors"
-                          title="Edit Student Information"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
+                        {/* Edit Student (Admin only) */}
+                        {canEditStudents && !isTeacher && (
+                          <button
+                            onClick={() => setStudentToEdit(s)}
+                            className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-md transition-colors"
+                            title="Edit Student Information"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                        )}
 
-                        {/* ID Card */}
+                        {/* ID Card (Authorized students) */}
                         <button
                           onClick={() => setSelectedStudentForId(s)}
                           className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors"
@@ -897,71 +999,77 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                           <QrCode className="w-4 h-4" />
                         </button>
 
-                        {/* Admission Letter */}
-                        <button
-                          onClick={() => setSelectedStudentForLetter(s)}
-                          className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
-                          title="Print Official Admission Letter & Fee Schedule"
-                        >
-                          <FileText className="w-4 h-4" />
-                        </button>
-
-                        {/* Certificate Dropdown */}
-                        <div className="relative inline-block">
+                        {/* Admission Letter (Admin only) */}
+                        {!isTeacher && (
                           <button
-                            onClick={() => setActiveCertMenuId(activeCertMenuId === s.id ? null : s.id)}
+                            onClick={() => setSelectedStudentForLetter(s)}
                             className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
-                            title="Issue Official Certificate"
+                            title="Print Official Admission Letter & Fee Schedule"
                           >
-                            <Award className="w-4 h-4" />
+                            <FileText className="w-4 h-4" />
                           </button>
-                          {activeCertMenuId === s.id && (
-                            <div className="absolute right-0 z-20 mt-1 w-48 bg-white rounded-lg shadow-xl border border-slate-200 p-1 text-left text-xs">
-                              <span className="text-[10px] font-bold text-slate-400 px-2 py-1 block uppercase">
-                                Issue Certificate
-                              </span>
-                              <button
-                                onClick={() => {
-                                  setCertificateData({ student: s, type: 'BONAFIDE' });
-                                  setActiveCertMenuId(null);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700"
-                              >
-                                Bonafide Study Cert
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setCertificateData({ student: s, type: 'CHARACTER' });
-                                  setActiveCertMenuId(null);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700"
-                              >
-                                Character Certificate
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setCertificateData({ student: s, type: 'TC' });
-                                  setActiveCertMenuId(null);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700 text-rose-700"
-                              >
-                                Transfer Certificate (TC)
-                              </button>
-                            </div>
-                          )}
-                        </div>
+                        )}
 
-                        {/* Report Card */}
-                        <button
-                          onClick={() => setSelectedStudentForReport(s)}
-                          className="p-1.5 text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-md transition-colors"
-                          title="Generate Exam Report Card"
-                        >
-                          <FileCheck className="w-4 h-4" />
-                        </button>
+                        {/* Certificate Dropdown (Admin only) */}
+                        {!isTeacher && (
+                          <div className="relative inline-block">
+                            <button
+                              onClick={() => setActiveCertMenuId(activeCertMenuId === s.id ? null : s.id)}
+                              className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
+                              title="Issue Official Certificate"
+                            >
+                              <Award className="w-4 h-4" />
+                            </button>
+                            {activeCertMenuId === s.id && (
+                              <div className="absolute right-0 z-20 mt-1 w-48 bg-white rounded-lg shadow-xl border border-slate-200 p-1 text-left text-xs">
+                                <span className="text-[10px] font-bold text-slate-400 px-2 py-1 block uppercase">
+                                  Issue Certificate
+                                </span>
+                                <button
+                                  onClick={() => {
+                                    setCertificateData({ student: s, type: 'BONAFIDE' });
+                                    setActiveCertMenuId(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700"
+                                >
+                                  Bonafide Study Cert
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setCertificateData({ student: s, type: 'CHARACTER' });
+                                    setActiveCertMenuId(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700"
+                                >
+                                  Character Certificate
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setCertificateData({ student: s, type: 'TC' });
+                                    setActiveCertMenuId(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700 text-rose-700"
+                                >
+                                  Transfer Certificate (TC)
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
 
-                        {/* Delete Student */}
-                        {userRole !== 'STUDENT' && userRole !== 'PARENT' && (
+                        {/* Report Card (Only if permitted) */}
+                        {canViewReportCard && (
+                          <button
+                            onClick={() => setSelectedStudentForReport(s)}
+                            className="p-1.5 text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-md transition-colors"
+                            title="Generate Exam Report Card"
+                          >
+                            <FileCheck className="w-4 h-4" />
+                          </button>
+                        )}
+
+                        {/* Delete Student (Admin only) */}
+                        {canDeleteStudents && !isTeacher && (
                           <button
                             onClick={() => setStudentToDelete(s)}
                             className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors"
@@ -976,7 +1084,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
                 ))
               ) : (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center">
                       <Users className="w-10 h-10 text-slate-300 mb-2" />
                       <p className="font-semibold text-slate-700 text-sm">No students found matching your criteria</p>
@@ -1070,15 +1178,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       {/* Modals */}
       {/* 1. Admission Modal */}
-      <StudentAdmissionModal
-        isOpen={isAdmissionOpen}
-        onClose={() => setIsAdmissionOpen(false)}
-        onStudentAdmitted={handleStudentAdmitted}
-        classes={classes}
-      />
+      {!isTeacher && canAdmitStudents && (
+        <StudentAdmissionModal
+          isOpen={isAdmissionOpen}
+          onClose={() => setIsAdmissionOpen(false)}
+          onStudentAdmitted={handleStudentAdmitted}
+          classes={classes}
+        />
+      )}
 
       {/* 2. Edit Student Modal */}
-      {studentToEdit && (
+      {studentToEdit && !isTeacher && canEditStudents && (
         <StudentEditModal
           isOpen={true}
           student={studentToEdit}
@@ -1089,7 +1199,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {/* 3. Report Card Modal */}
-      {selectedStudentForReport && (
+      {selectedStudentForReport && canViewReportCard && (
         <PrintableReportCardModal
           student={selectedStudentForReport}
           isOpen={true}
@@ -1113,7 +1223,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {/* 5. Institutional Certificate Modal */}
-      {certificateData && (
+      {certificateData && !isTeacher && (
         <PrintableCertificateModal
           student={certificateData.student}
           certType={certificateData.type}
@@ -1124,7 +1234,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       )}
 
       {/* 6. Official Admission Letter Modal */}
-      {selectedStudentForLetter && (
+      {selectedStudentForLetter && !isTeacher && (
         <PrintableAdmissionLetterModal
           student={selectedStudentForLetter}
           isOpen={true}

@@ -83,6 +83,8 @@ interface StudentProfileViewProps {
   onOpenIdCard: (student: Student) => void;
   onOpenCertificate: (student: Student, certType: CertificateType) => void;
   onSelectStudent?: (student: Student) => void;
+  userRole?: string;
+  currentUser?: any;
 }
 
 export type ProfileTabType =
@@ -108,6 +110,8 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   onOpenIdCard,
   onOpenCertificate,
   onSelectStudent,
+  userRole,
+  currentUser: propUser,
 }) => {
   const [activeTab, setActiveTab] = useState<ProfileTabType>('OVERVIEW');
   const [isUpdatingPhoto, setIsUpdatingPhoto] = useState(false);
@@ -146,11 +150,20 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   const [isResettingStudentPass, setIsResettingStudentPass] = useState(false);
   const [isResettingParentPass, setIsResettingParentPass] = useState(false);
 
-  // Current user & hostel authorization
-  const currentUser = api.getCurrentUser();
-  const canManageHostel = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN'].includes(currentUser?.role || '');
-  const canManageTransport = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TRANSPORT_MANAGER', 'ADMIN', 'ACCOUNTANT'].includes(currentUser?.role || '');
+  // Current user & authorization
+  const currentUser = propUser || api.getCurrentUser();
+  const effectiveUserRole = userRole || currentUser?.role || '';
+  const isTeacher = effectiveUserRole === 'TEACHER';
+  const canEditStudents = !isTeacher && (hasPermission(currentUser, 'students.edit') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(effectiveUserRole));
+  const canManageHostel = !isTeacher && ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN'].includes(effectiveUserRole);
+  const canManageTransport = !isTeacher && ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TRANSPORT_MANAGER', 'ADMIN', 'ACCOUNTANT'].includes(effectiveUserRole);
   const canViewReportCard = hasPermission(currentUser, 'reports.view') || hasPermission(currentUser, 'documents.view');
+
+  useEffect(() => {
+    if (isTeacher && !['OVERVIEW', 'PERSONAL', 'ACADEMIC', 'PARENT', 'ATTENDANCE', 'EXAMS'].includes(activeTab)) {
+      setActiveTab('OVERVIEW');
+    }
+  }, [isTeacher, activeTab]);
 
   const [transportRoutesList, setTransportRoutesList] = useState<TransportRoute[]>(() => api.getRoutes());
 
@@ -378,6 +391,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handlePhotoUpdated = async (res: { fileKey: string; previewUrl?: string }) => {
+    if (isTeacher) return;
     const updated = await api.updateStudentAsync(student.id, {
       photo: res.fileKey,
       photoFileKey: res.fileKey,
@@ -393,6 +407,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleRemovePhoto = async () => {
+    if (isTeacher) return;
     if (student.photoFileKey) {
       await fileUploadService.deleteFile(student.photoFileKey);
     }
@@ -405,6 +420,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleDocumentUploaded = async (res: any) => {
+    if (isTeacher) return;
     const newDoc: AttachedDocument = {
       id: `doc-${Date.now()}`,
       title: res.originalFileName.split('.')[0] || 'Uploaded Document',
@@ -428,6 +444,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleDeleteDocument = async (docId: string, fileKey: string) => {
+    if (isTeacher) return;
     if (window.confirm('Are you sure you want to delete this document?')) {
       await fileUploadService.deleteFile(fileKey);
       const docs = (student.documents || []).filter((d) => d.id !== docId);
@@ -437,7 +454,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleVerifyDocument = (status: 'VERIFIED' | 'REJECTED') => {
-    if (!selectedDocForVerification) return;
+    if (isTeacher || !selectedDocForVerification) return;
     const updated = api.verifyStudentDocument(
       student.id,
       selectedDocForVerification.id,
@@ -454,6 +471,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
   const handlePromoteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isTeacher) return;
     const updated = api.promoteStudent(
       student.id,
       promoteTargetClassId || undefined,
@@ -472,6 +490,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
   const handleStatusSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isTeacher) return;
     const updated = api.changeStudentStatus(student.id, statusNewValue, statusReason, statusEffectiveDate);
     onUpdate(updated);
     setIsStatusModalOpen(false);
@@ -481,6 +500,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleToggleStudentPortal = async () => {
+    if (isTeacher) return;
     const nextState = student.loginEnabled === false;
     const updated = await api.updateStudentPortalStatus(student.id, { loginEnabled: nextState });
     if (updated) onUpdate(updated);
@@ -493,7 +513,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
   const handleResetStudentPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studentNewPassword.trim()) return;
+    if (isTeacher || !studentNewPassword.trim()) return;
     setIsResettingStudentPass(true);
     try {
       const res = await api.resetStudentPassword(student.id, studentNewPassword.trim());
@@ -508,6 +528,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleToggleParentPortal = async () => {
+    if (isTeacher) return;
     const parentPhone = student.fatherMobile || student.parentPhone;
     if (!parentPhone) {
       alert('Student does not have a registered parent phone number.');
@@ -523,6 +544,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
   const handleResetParentPassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isTeacher) return;
     const parentPhone = student.fatherMobile || student.parentPhone;
     if (!parentPhone || !parentNewPassword.trim()) return;
     setIsResettingParentPass(true);
@@ -567,24 +589,28 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
             </span>
           )}
 
-          <button
-            onClick={() => onEdit(student)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
-            title="Edit student information"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-            <span>Edit Profile</span>
-          </button>
+          {!isTeacher && canEditStudents && (
+            <button
+              onClick={() => onEdit(student)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              title="Edit student information"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Edit Profile</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => setIsAdmissionLetterOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
-            title="A4 Printable Admission Confirmation Letter & Fee Schedule"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Admission Letter</span>
-            <span className="sm:hidden">Letter</span>
-          </button>
+          {!isTeacher && (
+            <button
+              onClick={() => setIsAdmissionLetterOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              title="A4 Printable Admission Confirmation Letter & Fee Schedule"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Admission Letter</span>
+              <span className="sm:hidden">Letter</span>
+            </button>
+          )}
 
           <button
             onClick={() => setIsPrintModalOpen(true)}
@@ -653,14 +679,16 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => setIsUpdatingPhoto(!isUpdatingPhoto)}
-                className="absolute -bottom-2 -right-2 p-2 bg-blue-600 hover:bg-blue-700 rounded-full text-white shadow-md transition-transform hover:scale-110 cursor-pointer"
-                title="Update Photo"
-              >
-                <Camera className="w-4 h-4" />
-              </button>
+              {!isTeacher && (
+                <button
+                  type="button"
+                  onClick={() => setIsUpdatingPhoto(!isUpdatingPhoto)}
+                  className="absolute -bottom-2 -right-2 p-2 bg-blue-600 hover:bg-blue-700 rounded-full text-white shadow-md transition-transform hover:scale-110 cursor-pointer"
+                  title="Update Photo"
+                >
+                  <Camera className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             {/* Student Vital Details */}
@@ -732,7 +760,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
           </div>
 
           {/* Direct Photo Upload Drawer if Active */}
-          {isUpdatingPhoto && (
+          {isUpdatingPhoto && !isTeacher && (
             <div className="mt-6 p-5 bg-slate-900 rounded-xl text-white space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-200">
@@ -790,48 +818,54 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               </button>
             )}
 
-            <button
-              onClick={() => onOpenCertificate(student, 'BONAFIDE')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
-            >
-              <Award className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Bonafide</span>
-            </button>
+            {!isTeacher && (
+              <>
+                <button
+                  onClick={() => onOpenCertificate(student, 'BONAFIDE')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+                >
+                  <Award className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Bonafide</span>
+                </button>
 
-            <button
-              onClick={() => onOpenCertificate(student, 'CHARACTER')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
-            >
-              <Award className="w-3.5 h-3.5 text-amber-600" />
-              <span>Character</span>
-            </button>
+                <button
+                  onClick={() => onOpenCertificate(student, 'CHARACTER')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+                >
+                  <Award className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Character</span>
+                </button>
 
-            <button
-              onClick={() => onOpenCertificate(student, 'TC')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
-            >
-              <FileText className="w-3.5 h-3.5 text-rose-600" />
-              <span>Transfer Cert (TC)</span>
-            </button>
+                <button
+                  onClick={() => onOpenCertificate(student, 'TC')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-semibold transition-colors cursor-pointer shadow-2xs"
+                >
+                  <FileText className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Transfer Cert (TC)</span>
+                </button>
+              </>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setIsStatusModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
-            >
-              <ShieldAlert className="w-3.5 h-3.5 text-slate-700" />
-              <span>Change Status</span>
-            </button>
+          {!isTeacher && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setIsStatusModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <ShieldAlert className="w-3.5 h-3.5 text-slate-700" />
+                <span>Change Status</span>
+              </button>
 
-            <button
-              onClick={() => setIsPromoteModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
-            >
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>Promote Student</span>
-            </button>
-          </div>
+              <button
+                onClick={() => setIsPromoteModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              >
+                <TrendingUp className="w-3.5 h-3.5" />
+                <span>Promote Student</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* 3. PROFILE SUMMARY CARDS (8 Key Metrics) */}
@@ -914,21 +948,31 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
           </div>
         </div>
 
-        {/* 4. TAB NAVIGATION (11 Dedicated Tabs) */}
+        {/* 4. TAB NAVIGATION */}
         <div className="px-4 lg:px-6 bg-slate-900 text-white flex overflow-x-auto scrollbar-none text-xs font-bold tracking-wide">
-          {[
-            { id: 'OVERVIEW', label: 'Overview' },
-            { id: 'PERSONAL', label: 'Personal' },
-            { id: 'ACADEMIC', label: 'Academics' },
-            { id: 'PARENT', label: 'Parent / Guardian' },
-            { id: 'ATTENDANCE', label: 'Attendance' },
-            { id: 'FEES', label: 'Fees' },
-            { id: 'EXAMS', label: 'Exams' },
-            { id: 'DOCUMENTS', label: `Documents (${student.documents?.length || 0})` },
-            { id: 'TRANSPORT_HOSTEL', label: 'Transport / Hostel' },
-            { id: 'PORTAL', label: 'Portal Access' },
-            { id: 'ACTIVITY', label: `Activity (${student.activityHistory?.length || 0})` },
-          ].map((tab) => (
+          {(isTeacher
+            ? [
+                { id: 'OVERVIEW', label: 'Overview' },
+                { id: 'PERSONAL', label: 'Personal' },
+                { id: 'ACADEMIC', label: 'Academics' },
+                { id: 'PARENT', label: 'Parent / Guardian' },
+                { id: 'ATTENDANCE', label: 'Attendance' },
+                { id: 'EXAMS', label: 'Academic Performance' },
+              ]
+            : [
+                { id: 'OVERVIEW', label: 'Overview' },
+                { id: 'PERSONAL', label: 'Personal' },
+                { id: 'ACADEMIC', label: 'Academics' },
+                { id: 'PARENT', label: 'Parent / Guardian' },
+                { id: 'ATTENDANCE', label: 'Attendance' },
+                { id: 'FEES', label: 'Fees' },
+                { id: 'EXAMS', label: 'Exams' },
+                { id: 'DOCUMENTS', label: `Documents (${student.documents?.length || 0})` },
+                { id: 'TRANSPORT_HOSTEL', label: 'Transport / Hostel' },
+                { id: 'PORTAL', label: 'Portal Access' },
+                { id: 'ACTIVITY', label: `Activity (${student.activityHistory?.length || 0})` },
+              ]
+          ).map((tab) => (
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id as ProfileTabType)}
@@ -1460,7 +1504,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         )}
 
         {/* TAB 6: FEES */}
-        {activeTab === 'FEES' && (
+        {!isTeacher && activeTab === 'FEES' && (
           <div className="space-y-6">
             {/* Applicable Fee Profile Blueprint */}
             {(() => {
@@ -1917,7 +1961,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         )}
 
         {/* TAB 8: DOCUMENTS (Verification Workflow) */}
-        {activeTab === 'DOCUMENTS' && (
+        {!isTeacher && activeTab === 'DOCUMENTS' && (
           <div className="space-y-6">
             <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
               <div>
@@ -2012,7 +2056,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         )}
 
         {/* TAB 9: TRANSPORT & HOSTEL */}
-        {activeTab === 'TRANSPORT_HOSTEL' && (
+        {!isTeacher && activeTab === 'TRANSPORT_HOSTEL' && (
           <div className="space-y-6">
             <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
               <h4 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
@@ -2284,7 +2328,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         )}
 
         {/* TAB 10: PORTAL ACCESS & CREDENTIALS */}
-        {activeTab === 'PORTAL' && (
+        {!isTeacher && activeTab === 'PORTAL' && (
           <div className="space-y-6">
             <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
               <div>
@@ -2441,7 +2485,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         )}
 
         {/* TAB 11: ACTIVITY / HISTORY */}
-        {activeTab === 'ACTIVITY' && (
+        {!isTeacher && activeTab === 'ACTIVITY' && (
           <div className="space-y-6">
             <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
               <div>

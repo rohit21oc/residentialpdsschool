@@ -5981,6 +5981,66 @@ class SchoolApiService {
     };
   }
 
+  async getTeacherAuthorizedAssignments(): Promise<{
+    allAccess: boolean;
+    classes: { classId: string; className: string; sections: string[] }[];
+    subjects: { id: string; name: string }[];
+    detailedAssignments: {
+      classId: string;
+      className: string;
+      section: string;
+      isClassTeacher: boolean;
+      subjects: { id: string; name: string }[];
+    }[];
+  }> {
+    try {
+      const res = await fetch(getApiUrl('/api/teacher/authorized-assignments'), {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          allAccess: !!data.allAccess,
+          classes: data.classes || [],
+          subjects: data.subjects || [],
+          detailedAssignments: data.detailedAssignments || [],
+        };
+      }
+    } catch (e) {
+      console.warn('[API] getTeacherAuthorizedAssignments error:', e);
+    }
+    const active = this.getActiveClasses();
+    const allSubs = this.getSubjects().filter((s) => (s.status || 'ACTIVE') === 'ACTIVE');
+    return {
+      allAccess: true,
+      classes: active.map((c) => ({
+        classId: c.id,
+        className: c.name,
+        sections:
+          c.detailedSections && c.detailedSections.length > 0
+            ? c.detailedSections.filter((ds) => (ds.status || 'ACTIVE') === 'ACTIVE').map((ds) => ds.name)
+            : c.sections || ['A'],
+      })),
+      subjects: allSubs.map((s) => ({ id: s.id, name: s.name })),
+      detailedAssignments: [],
+    };
+  }
+
+  async fetchStudentIdCard(studentId: string): Promise<{
+    success: boolean;
+    student: Student;
+    schoolSettings: any;
+  }> {
+    const res = await fetch(getApiUrl(`/api/students/${studentId}/id-card`), {
+      headers: getAuthHeaders(),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'Failed to fetch student ID card' }));
+      throw new Error(err.error || `HTTP ${res.status}: Failed to fetch student ID card`);
+    }
+    return res.json();
+  }
+
   async fetchAttendance(params: { classId?: string; section?: string; date?: string; studentId?: string }): Promise<AttendanceRecord[]> {
     const query = new URLSearchParams();
     if (params.classId) query.set('classId', params.classId);

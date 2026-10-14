@@ -11423,10 +11423,18 @@ async function startServer() {
     const sClassName = (student.className || '').toLowerCase();
     const sSec = (student.section || 'A').trim().toUpperCase();
 
+    const matchedClass = classes.find(
+      (c) => c.id.toLowerCase() === sClassId || c.name.toLowerCase() === sClassName || c.name.toLowerCase() === sClassId
+    );
+    const resolvedClassId = matchedClass ? matchedClass.id.toLowerCase() : sClassId;
+    const resolvedClassName = matchedClass ? matchedClass.name.toLowerCase() : sClassName;
+
     return detailed.some((a) => {
       const matchClass =
         a.classId.toLowerCase() === sClassId ||
+        a.classId.toLowerCase() === resolvedClassId ||
         a.className.toLowerCase() === sClassName ||
+        a.className.toLowerCase() === resolvedClassName ||
         a.className.toLowerCase() === sClassId;
       const matchSec = a.section.toUpperCase() === sSec;
       return matchClass && matchSec;

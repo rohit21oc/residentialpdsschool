@@ -127,6 +127,28 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
   const activeUser = currentUser || api.getCurrentUser();
   const effectiveRole = userRole || activeUser?.role || 'SUPER_ADMIN';
+  const isTeacher = effectiveRole === 'TEACHER';
+
+  // Teacher assigned classes state
+  const [assignedClassesData, setAssignedClassesData] = useState<{
+    allAccess: boolean;
+    classes: { classId: string; className: string; sections: string[] }[];
+  }>({
+    allAccess: !isTeacher,
+    classes: [],
+  });
+
+  useEffect(() => {
+    if (isTeacher) {
+      setActiveDocType('STUDENT_ID');
+      api.getTeacherAuthorizedAssignments().then((res) => {
+        setAssignedClassesData({
+          allAccess: res.allAccess,
+          classes: res.classes,
+        });
+      });
+    }
+  }, [isTeacher]);
 
   // Base datasets
   const [students, setStudents] = useState<Student[]>(() => api.getStudents());
@@ -190,6 +212,15 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
     async (st: TeacherStaff) => {
       if (generatingStaffId) return;
 
+      if (isTeacher) {
+        setActionFeedback({
+          type: 'error',
+          message: 'Access Denied: Teachers are authorized for Student ID Cards only.',
+        });
+        setTimeout(() => setActionFeedback(null), 4000);
+        return;
+      }
+
       const canGenerate = hasPermission({ role: effectiveRole as any }, 'documents.generate');
       if (!canGenerate) {
         setActionFeedback({
@@ -221,7 +252,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
         setGeneratingStaffId(null);
       }
     },
-    [generatingStaffId, effectiveRole]
+    [generatingStaffId, effectiveRole, isTeacher]
   );
 
   // Dynamically fetch strictly ACTIVE classes for the current session
@@ -316,27 +347,79 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
     });
   }, [exams, academicSession, selectedClassId]);
 
+  // Scoped available classes for dropdown
+  const availableClasses = useMemo(() => {
+    if (!isTeacher || assignedClassesData.allAccess) {
+      return activeClasses;
+    }
+    const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId.toLowerCase()));
+    const assignedNames = new Set(assignedClassesData.classes.map((c) => c.className.toLowerCase()));
+    return activeClasses.filter(
+      (c) => assignedIds.has(c.id.toLowerCase()) || assignedNames.has(c.name.toLowerCase())
+    );
+  }, [activeClasses, isTeacher, assignedClassesData]);
+
   // Available sections for the selected class
   const availableSections = useMemo(() => {
-    if (selectedClassId === 'ALL') return [];
-    const cls = activeClasses.find((c) => c.id === selectedClassId);
+    if (selectedClassId === 'ALL') {
+      if (isTeacher && !assignedClassesData.allAccess) {
+        const allSecs = new Set<string>();
+        assignedClassesData.classes.forEach((c) => c.sections.forEach((s) => allSecs.add(s)));
+        return Array.from(allSecs).sort();
+      }
+      return [];
+    }
+    if (isTeacher && !assignedClassesData.allAccess) {
+      const matched = assignedClassesData.classes.find(
+        (c) => c.classId.toLowerCase() === selectedClassId.toLowerCase() || c.className.toLowerCase() === selectedClassId.toLowerCase()
+      );
+      if (matched && matched.sections.length > 0) {
+        return matched.sections;
+      }
+    }
+    const cls = activeClasses.find((c) => c.id === selectedClassId || c.name.toLowerCase() === selectedClassId.toLowerCase());
     if (!cls) return [];
     if (Array.isArray(cls.sections) && cls.sections.length > 0) {
       return cls.sections;
     }
     return ['A'];
-  }, [selectedClassId, activeClasses]);
+  }, [selectedClassId, activeClasses, isTeacher, assignedClassesData]);
+
+  // Scoped students list strictly authorized for current teacher
+  const teacherScopedStudents = useMemo(() => {
+    if (!isTeacher || assignedClassesData.allAccess) {
+      return students;
+    }
+    const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId.toLowerCase()));
+    const assignedNames = new Set(assignedClassesData.classes.map((c) => c.className.toLowerCase()));
+    return students.filter((s) => {
+      const sCId = (s.classId || '').toLowerCase();
+      const sCName = (s.className || '').toLowerCase();
+      const matchClass = (sCId && assignedIds.has(sCId)) || (sCName && assignedNames.has(sCName)) || (sCId && assignedNames.has(sCId));
+      if (!matchClass) return false;
+      const matchedCls = assignedClassesData.classes.find(
+        (ac) => ac.classId.toLowerCase() === sCId || ac.className.toLowerCase() === sCName || ac.className.toLowerCase() === sCId
+      );
+      if (matchedCls) {
+        return matchedCls.sections.some((sec) => sec.toUpperCase() === (s.section || 'A').toUpperCase());
+      }
+      return true;
+    });
+  }, [students, isTeacher, assignedClassesData]);
 
   // Filtered Students list
   const filteredStudents = useMemo(() => {
-    return students.filter((s) => {
+    return teacherScopedStudents.filter((s) => {
       // Class filter
-      if (selectedClassId !== 'ALL' && s.classId !== selectedClassId) {
-        return false;
+      if (selectedClassId !== 'ALL') {
+        const matchesCls =
+          s.classId === selectedClassId ||
+          (s.className && s.className.toLowerCase() === selectedClassId.toLowerCase());
+        if (!matchesCls) return false;
       }
       // Section filter
-      if (selectedSection !== 'ALL' && s.section !== selectedSection) {
-        return false;
+      if (selectedSection !== 'ALL') {
+        if ((s.section || 'A').toUpperCase() !== selectedSection.toUpperCase()) return false;
       }
       // Search
       if (searchTerm.trim()) {
@@ -351,7 +434,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       }
       return true;
     });
-  }, [students, selectedClassId, selectedSection, searchTerm]);
+  }, [teacherScopedStudents, selectedClassId, selectedSection, searchTerm]);
 
   // Filtered Staff list
   const filteredStaff = useMemo(() => {
@@ -425,8 +508,8 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
   // Selected students array for bulk printing
   const selectedStudentsForBulk = useMemo(() => {
-    return students.filter((s) => selectedStudentIds.includes(s.id));
-  }, [students, selectedStudentIds]);
+    return teacherScopedStudents.filter((s) => selectedStudentIds.includes(s.id));
+  }, [teacherScopedStudents, selectedStudentIds]);
 
   // Student marks statistics for selected exam
   const studentExamStats = useMemo(() => {
@@ -575,13 +658,15 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
             </div>
             <div>
               <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                <span>Official Documents & ID Cards</span>
+                <span>{isTeacher ? 'Student Documents — Student ID Cards' : 'Official Documents & ID Cards'}</span>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
                   {academicSession}
                 </span>
               </h1>
               <p className="text-xs text-slate-500 font-medium">
-                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • CBSE Affiliation No: 10030206405
+                {isTeacher
+                  ? 'Authorized Student ID Card generation, preview, printing & downloads for assigned classes'
+                  : 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • CBSE Affiliation No: 10030206405'}
               </p>
             </div>
           </div>
@@ -614,72 +699,76 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
           <QrCode className="w-4 h-4" />
           <span>Student ID Cards (with QR)</span>
           <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-blue-100 text-blue-800 font-mono">
-            {students.length}
+            {isTeacher ? teacherScopedStudents.length : students.length}
           </span>
         </button>
 
-        <button
-          onClick={() => {
-            setActiveDocType('STAFF_ID');
-            setSearchTerm('');
-          }}
-          className={`py-3.5 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
-            activeDocType === 'STAFF_ID'
-              ? 'border-purple-700 text-purple-900 font-bold'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          <UserCheck className="w-4 h-4" />
-          <span>Staff & Faculty ID Cards</span>
-          <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-purple-100 text-purple-800 font-mono">
-            {staff.length}
-          </span>
-        </button>
+        {!isTeacher && (
+          <>
+            <button
+              onClick={() => {
+                setActiveDocType('STAFF_ID');
+                setSearchTerm('');
+              }}
+              className={`py-3.5 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
+                activeDocType === 'STAFF_ID'
+                  ? 'border-purple-700 text-purple-900 font-bold'
+                  : 'border-transparent hover:text-slate-900'
+              }`}
+            >
+              <UserCheck className="w-4 h-4" />
+              <span>Staff & Faculty ID Cards</span>
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-purple-100 text-purple-800 font-mono">
+                {staff.length}
+              </span>
+            </button>
 
-        <button
-          onClick={() => {
-            setActiveDocType('REPORT_CARDS');
-            setSearchTerm('');
-          }}
-          className={`py-3.5 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
-            activeDocType === 'REPORT_CARDS'
-              ? 'border-emerald-700 text-emerald-900 font-bold'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          <GraduationCap className="w-4 h-4" />
-          <span>CBSE Report Cards & Marksheets</span>
-        </button>
+            <button
+              onClick={() => {
+                setActiveDocType('REPORT_CARDS');
+                setSearchTerm('');
+              }}
+              className={`py-3.5 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
+                activeDocType === 'REPORT_CARDS'
+                  ? 'border-emerald-700 text-emerald-900 font-bold'
+                  : 'border-transparent hover:text-slate-900'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" />
+              <span>CBSE Report Cards & Marksheets</span>
+            </button>
 
-        <button
-          onClick={() => {
-            setActiveDocType('TC_BONAFIDE');
-            setSearchTerm('');
-          }}
-          className={`py-3.5 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
-            activeDocType === 'TC_BONAFIDE'
-              ? 'border-amber-700 text-amber-900 font-bold'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          <Award className="w-4 h-4" />
-          <span>TC & Bonafide Certificates</span>
-        </button>
+            <button
+              onClick={() => {
+                setActiveDocType('TC_BONAFIDE');
+                setSearchTerm('');
+              }}
+              className={`py-3.5 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
+                activeDocType === 'TC_BONAFIDE'
+                  ? 'border-amber-700 text-amber-900 font-bold'
+                  : 'border-transparent hover:text-slate-900'
+              }`}
+            >
+              <Award className="w-4 h-4" />
+              <span>TC & Bonafide Certificates</span>
+            </button>
 
-        <button
-          onClick={() => {
-            setActiveDocType('R2_REPOSITORY');
-            setSearchTerm('');
-          }}
-          className={`py-3.5 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
-            activeDocType === 'R2_REPOSITORY'
-              ? 'border-indigo-700 text-indigo-900 font-bold'
-              : 'border-transparent hover:text-slate-900'
-          }`}
-        >
-          <Cloud className="w-4 h-4 text-blue-600" />
-          <span>Institutional Digital Vault (R2)</span>
-        </button>
+            <button
+              onClick={() => {
+                setActiveDocType('R2_REPOSITORY');
+                setSearchTerm('');
+              }}
+              className={`py-3.5 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
+                activeDocType === 'R2_REPOSITORY'
+                  ? 'border-indigo-700 text-indigo-900 font-bold'
+                  : 'border-transparent hover:text-slate-900'
+              }`}
+            >
+              <Cloud className="w-4 h-4 text-blue-600" />
+              <span>Institutional Digital Vault (R2)</span>
+            </button>
+          </>
+        )}
       </div>
 
       {/* TAB 1: STUDENT ID CARDS */}
@@ -720,9 +809,13 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                   }}
                   className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-600"
                 >
-                  <option value="ALL">All Active Classes ({students.length} Students)</option>
-                  {activeClasses.map((cls) => {
-                    const countInClass = students.filter((s) => s.classId === cls.id).length;
+                  <option value="ALL">
+                    {isTeacher ? 'All Authorized Classes' : 'All Active Classes'} ({teacherScopedStudents.length} Students)
+                  </option>
+                  {availableClasses.map((cls) => {
+                    const countInClass = teacherScopedStudents.filter(
+                      (s) => s.classId === cls.id || (s.className && s.className.toLowerCase() === cls.name.toLowerCase())
+                    ).length;
                     return (
                       <option key={cls.id} value={cls.id}>
                         {cls.name} ({countInClass} Students)
@@ -741,10 +834,10 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                     setSelectedSection(e.target.value);
                     setSelectedStudentIds([]);
                   }}
-                  disabled={selectedClassId === 'ALL'}
+                  disabled={!isTeacher && selectedClassId === 'ALL'}
                   className="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-semibold focus:outline-hidden focus:ring-2 focus:ring-blue-600 disabled:opacity-50"
                 >
-                  <option value="ALL">All Sections</option>
+                  <option value="ALL">All {isTeacher ? 'Authorized ' : ''}Sections</option>
                   {availableSections.map((sec) => (
                     <option key={sec} value={sec}>
                       Section {sec}
@@ -904,7 +997,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       )}
 
       {/* TAB 2: STAFF & FACULTY ID CARDS */}
-      {activeDocType === 'STAFF_ID' && (
+      {!isTeacher && activeDocType === 'STAFF_ID' && (
         <div className="space-y-4">
           {actionFeedback && (
             <div
@@ -1090,7 +1183,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       )}
 
       {/* TAB 3: REPORT CARDS */}
-      {activeDocType === 'REPORT_CARDS' && (
+      {!isTeacher && activeDocType === 'REPORT_CARDS' && (
         <div className="space-y-4">
           {/* Controls Bar with Exam Selector */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
@@ -1360,7 +1453,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       )}
 
       {/* TAB 4: TC & BONAFIDE CERTIFICATES */}
-      {activeDocType === 'TC_BONAFIDE' && (
+      {!isTeacher && activeDocType === 'TC_BONAFIDE' && (
         <div className="space-y-4">
           <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex items-center gap-3 text-xs">
             <Search className="w-4 h-4 text-slate-400" />
@@ -1420,7 +1513,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       )}
 
       {/* TAB 5: CLOUDFLARE R2 REPOSITORY */}
-      {activeDocType === 'R2_REPOSITORY' && (
+      {!isTeacher && activeDocType === 'R2_REPOSITORY' && (
         <div className="space-y-4">
           <div className="p-4 bg-orange-50/70 border border-orange-200 rounded-xl flex items-start gap-3">
             <div className="p-2 rounded-lg bg-orange-100 text-orange-700 mt-0.5">
