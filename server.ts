@@ -6740,7 +6740,10 @@ async function startServer() {
     res.json(schoolSettings.academicSessions);
   });
 
-  app.post('/api/academic-sessions', (req: Request, res: Response) => {
+  app.post(
+    '/api/academic-sessions',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    (req: Request, res: Response) => {
     const { user } = getAuthContext(req);
     const { name, startDate, endDate, status, description } = req.body;
     if (!name || !startDate || !endDate) {
@@ -6770,7 +6773,10 @@ async function startServer() {
     res.json(newSession);
   });
 
-  app.put('/api/academic-sessions/:id', (req: Request, res: Response) => {
+  app.put(
+    '/api/academic-sessions/:id',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    (req: Request, res: Response) => {
     const { user } = getAuthContext(req);
     const { id } = req.params;
     if (!schoolSettings.academicSessions) {
@@ -6804,7 +6810,10 @@ async function startServer() {
     res.json(ses);
   });
 
-  app.post('/api/academic-sessions/:id/activate', (req: Request, res: Response) => {
+  app.post(
+    '/api/academic-sessions/:id/activate',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    (req: Request, res: Response) => {
     const { user } = getAuthContext(req);
     const { id } = req.params;
     if (!schoolSettings.academicSessions) {
@@ -6823,7 +6832,10 @@ async function startServer() {
     res.json({ success: true, activeSession: ses });
   });
 
-  app.delete('/api/academic-sessions/:id', (req: Request, res: Response) => {
+  app.delete(
+    '/api/academic-sessions/:id',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    (req: Request, res: Response) => {
     const { user } = getAuthContext(req);
     const { id } = req.params;
     if (!schoolSettings.academicSessions) {
@@ -8018,7 +8030,7 @@ async function startServer() {
   // Students CRUD with pagination
   app.get('/api/students', async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
-    const { classId, section, search, status, academicSession, page = '1', limit = '50' } = req.query;
+    const { classId, section, subjectId, search, status, academicSession, page = '1', limit = '50' } = req.query;
 
     // MongoDB is single source of truth
     if (mongoService.isConnected()) {
@@ -8044,6 +8056,7 @@ async function startServer() {
         return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
       }
       const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+      const detailed = getTeacherTeachingAssignmentsDetailed(currentTeacher);
 
       if (classId && classId !== 'ALL') {
         const targetCls = classes.find(
@@ -8052,7 +8065,7 @@ async function startServer() {
         const canonId = targetCls ? targetCls.id : (classId as string);
         const canonName = targetCls ? targetCls.name.toLowerCase() : (classId as string).toLowerCase();
         const isClassAssigned = assigned.some(
-          (a) => a.classId === canonId || a.className.toLowerCase() === canonName
+          (a) => a.classId.toLowerCase() === canonId.toLowerCase() || a.className.toLowerCase() === canonName
         );
         if (!isClassAssigned) {
           return res.status(403).json({ error: 'Forbidden: You cannot access student records for an unassigned class.' });
@@ -8065,15 +8078,22 @@ async function startServer() {
         }
       }
 
-      result = result.filter((s) => {
-        const sClassId = s.classId || '';
-        const sClassName = (s.className || '').toLowerCase();
-        const sSec = (s.section || 'A').toUpperCase();
-        return assigned.some(
-          (a) =>
-            (a.classId === sClassId || a.className.toLowerCase() === sClassName) &&
-            a.sections.some((sec) => sec.toUpperCase() === sSec)
+      if (subjectId && subjectId !== 'ALL') {
+        const subStr = (subjectId as string).trim().toLowerCase();
+        const teachesSubInAnyAssigned = detailed.some(
+          (a) => a.isClassTeacher || a.subjects.some((s) => s.id.toLowerCase() === subStr || s.name.toLowerCase() === subStr)
         );
+        if (!teachesSubInAnyAssigned) {
+          return res.status(403).json({ error: 'Forbidden: You cannot access student records for a subject you are not assigned to teach.' });
+        }
+      }
+
+      result = result.filter((s) => {
+        if (!isTeacherAuthorizedForStudent(currentTeacher, s)) return false;
+        if (subjectId && subjectId !== 'ALL') {
+          return isTeacherAuthorizedForSubject(currentTeacher, s.classId || s.className, s.section || 'A', subjectId as string);
+        }
+        return true;
       });
     }
 
@@ -8166,11 +8186,8 @@ async function startServer() {
     }
     if (session?.role === 'TEACHER') {
       const currentTeacher = findStaffForUser(user, session);
-      if (currentTeacher) {
-        const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, student.classId, student.section || 'A');
-        if (!isPermitted) {
-          return res.status(403).json({ error: 'Forbidden: You are only authorized to view student records in your assigned classes and sections.' });
-        }
+      if (!currentTeacher || !isTeacherAuthorizedForStudent(currentTeacher, student)) {
+        return res.status(403).json({ error: 'Forbidden: You are only authorized to view student records in your assigned classes and sections.' });
       }
     }
 
@@ -9367,7 +9384,10 @@ async function startServer() {
     'VICE_PRINCIPAL',
   ];
 
-  app.post(['/api/teachers', '/api/staff'], async (req: Request, res: Response) => {
+  app.post(
+    ['/api/teachers', '/api/staff'],
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF']),
+    async (req: Request, res: Response) => {
     try {
       // 1. Automatically generate the sequential Employee ID if not provided or empty
       let employeeId = req.body.employeeId ? String(req.body.employeeId).trim() : '';
@@ -9545,7 +9565,10 @@ async function startServer() {
     }
   });
 
-  app.put(['/api/teachers/:id', '/api/staff/:id'], async (req: Request, res: Response) => {
+  app.put(
+    ['/api/teachers/:id', '/api/staff/:id'],
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF']),
+    async (req: Request, res: Response) => {
     const { id } = req.params;
     const index = staff.findIndex((s) => s.id === id);
     if (index === -1) {
@@ -9653,7 +9676,10 @@ async function startServer() {
     res.json(staff[index]);
   });
 
-  app.delete(['/api/teachers/:id', '/api/staff/:id'], async (req: Request, res: Response) => {
+  app.delete(
+    ['/api/teachers/:id', '/api/staff/:id'],
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF']),
+    async (req: Request, res: Response) => {
     const { id } = req.params;
     const target = staff.find((s) => s.id === id);
     if (!target) {
@@ -10051,7 +10077,10 @@ async function startServer() {
     res.json(filtered);
   });
 
-  app.post('/api/subjects', (req: Request, res: Response) => {
+  app.post(
+    '/api/subjects',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    (req: Request, res: Response) => {
     const newSub = {
       ...req.body,
       id: req.body.id || `s-${Date.now()}`,
@@ -10062,7 +10091,10 @@ async function startServer() {
     res.status(201).json(newSub);
   });
 
-  app.put('/api/subjects/:id', (req: Request, res: Response) => {
+  app.put(
+    '/api/subjects/:id',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = subjects.findIndex((s) => s.id === id);
     if (idx !== -1) {
@@ -10074,7 +10106,10 @@ async function startServer() {
     res.status(404).json({ error: 'Subject not found' });
   });
 
-  app.delete('/api/subjects/:id', (req: Request, res: Response) => {
+  app.delete(
+    '/api/subjects/:id',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    (req: Request, res: Response) => {
     const { id } = req.params;
     const targetSubject = subjects.find((s) => s.id === id);
     subjects = subjects.filter((s) => s.id !== id);
@@ -10087,7 +10122,10 @@ async function startServer() {
   });
 
   // Dedicated Subject Class Removal Endpoints
-  app.post('/api/subjects/:id/remove-class', (req: Request, res: Response) => {
+  app.post(
+    '/api/subjects/:id/remove-class',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    (req: Request, res: Response) => {
     const { id } = req.params;
     const { classId } = req.body;
     const sub = subjects.find((s) => s.id === id);
@@ -10102,7 +10140,10 @@ async function startServer() {
     res.json({ success: true, subject: sub });
   });
 
-  app.delete('/api/subjects/:id/classes/:classId', (req: Request, res: Response) => {
+  app.delete(
+    '/api/subjects/:id/classes/:classId',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    (req: Request, res: Response) => {
     const { id, classId } = req.params;
     const sub = subjects.find((s) => s.id === id);
     if (!sub) return res.status(404).json({ success: false, error: 'Subject not found' });
@@ -10677,18 +10718,33 @@ async function startServer() {
     });
   }
 
-  function getTeacherAssignedClassesAndSections(teacher: TeacherStaff): { classId: string; className: string; sections: string[] }[] {
-    const map = new Map<string, { classId: string; className: string; sections: Set<string> }>();
+  interface TeacherTeachingAssignment {
+    classId: string;
+    className: string;
+    section: string;
+    isClassTeacher: boolean;
+    subjects: { id: string; name: string }[];
+  }
 
-    const addClassSection = (cId: string, cName: string, sec: string) => {
+  function getTeacherTeachingAssignmentsDetailed(teacher: TeacherStaff): TeacherTeachingAssignment[] {
+    const assignmentsMap = new Map<string, {
+      classId: string;
+      className: string;
+      section: string;
+      isClassTeacher: boolean;
+      subjectsMap: Map<string, string>;
+    }>();
+
+    const getKey = (cId: string, sec: string) => `${(cId || '').toLowerCase()}__${(sec || 'A').trim().toUpperCase()}`;
+
+    const ensureEntry = (cId: string, cName: string, sec: string, isClassTeacher: boolean) => {
       const targetCls = classes.find(
         (c) =>
           c.id.toLowerCase() === (cId || '').toLowerCase() ||
           c.name.toLowerCase() === (cName || '').toLowerCase() ||
           c.name.toLowerCase() === (cId || '').toLowerCase()
       );
-      if (!targetCls) return;
-      if ((targetCls.status || 'ACTIVE') === 'INACTIVE') return;
+      if (!targetCls || (targetCls.status || 'ACTIVE') === 'INACTIVE') return null;
 
       const canonicalId = targetCls.id;
       const canonicalName = targetCls.name;
@@ -10699,17 +10755,26 @@ async function startServer() {
           (ds) => ds.name.trim().toUpperCase() === cleanSec
         );
         if (foundDs && (foundDs.status || 'ACTIVE') === 'INACTIVE') {
-          return;
+          return null;
         }
       }
 
-      if (!map.has(canonicalId)) {
-        map.set(canonicalId, { classId: canonicalId, className: canonicalName, sections: new Set() });
+      const key = getKey(canonicalId, cleanSec);
+      if (!assignmentsMap.has(key)) {
+        assignmentsMap.set(key, {
+          classId: canonicalId,
+          className: canonicalName,
+          section: cleanSec,
+          isClassTeacher,
+          subjectsMap: new Map(),
+        });
+      } else if (isClassTeacher) {
+        assignmentsMap.get(key)!.isClassTeacher = true;
       }
-      map.get(canonicalId)!.sections.add(cleanSec);
+      return assignmentsMap.get(key)!;
     };
 
-    // Priority 1: Designated Class Teacher Assignment (classTeacherOf)
+    // 1. Designated Class Teacher Assignment (classTeacherOf e.g. "Class 10-A")
     if (teacher.classTeacherOf && typeof teacher.classTeacherOf === 'string') {
       const parts = teacher.classTeacherOf.trim().split(/[-:]/);
       if (parts.length >= 2) {
@@ -10721,7 +10786,7 @@ async function startServer() {
             c.id.toLowerCase() === classPart.toLowerCase()
         );
         if (matched) {
-          addClassSection(matched.id, matched.name, secPart);
+          ensureEntry(matched.id, matched.name, secPart, true);
         }
       } else {
         const matched = classes.find(
@@ -10730,12 +10795,27 @@ async function startServer() {
             c.id.toLowerCase() === teacher.classTeacherOf!.trim().toLowerCase()
         );
         if (matched) {
-          (matched.sections || ['A']).forEach((s) => addClassSection(matched.id, matched.name, s));
+          (matched.sections || ['A']).forEach((s) => ensureEntry(matched.id, matched.name, s, true));
         }
       }
     }
 
-    // Priority 2: Structured teachingProfile
+    // 2. Class / section level classTeacherId
+    for (const c of classes) {
+      if ((c.status || 'ACTIVE') === 'INACTIVE') continue;
+      if (c.classTeacherId === teacher.id || c.classTeacherId === teacher.employeeId) {
+        (c.sections || ['A']).forEach((sec) => ensureEntry(c.id, c.name, sec, true));
+      }
+      if (Array.isArray(c.detailedSections)) {
+        for (const ds of c.detailedSections) {
+          if ((ds.classTeacherId === teacher.id || ds.classTeacherId === teacher.employeeId) && (ds.status || 'ACTIVE') !== 'INACTIVE') {
+            ensureEntry(c.id, c.name, ds.name, true);
+          }
+        }
+      }
+    }
+
+    // 3. Structured teachingProfile
     if (teacher.teachingProfile) {
       const tp = teacher.teachingProfile;
       const targetCId = tp.assignedClassId || tp.assignedClassName;
@@ -10746,16 +10826,25 @@ async function startServer() {
             c.name.toLowerCase() === targetCId.toLowerCase()
         );
         if (matched) {
-          if (tp.assignedSection) {
-            addClassSection(matched.id, matched.name, tp.assignedSection);
-          } else {
-            (matched.sections || ['A']).forEach((s) => addClassSection(matched.id, matched.name, s));
+          const isCT = !!tp.isClassTeacher;
+          const sec = tp.assignedSection || 'A';
+          const entry = ensureEntry(matched.id, matched.name, sec, isCT);
+          if (entry && (tp.assignedPrimarySubject || teacher.primarySubject)) {
+            const prim = (tp.assignedPrimarySubject || teacher.primarySubject)!.trim();
+            const subMatch = subjects.find(
+              (s) => s.id === prim || s.name.toLowerCase() === prim.toLowerCase()
+            );
+            if (subMatch) {
+              entry.subjectsMap.set(subMatch.id, subMatch.name);
+            } else if (prim) {
+              entry.subjectsMap.set(prim, prim);
+            }
           }
         }
       }
     }
 
-    // Priority 3: teacher.assignedClasses (e.g. ["Class 10-A", "Class 9-B", "c-10-A", "Class 10:A"])
+    // 4. Assigned classes array
     if (Array.isArray(teacher.assignedClasses)) {
       for (const ac of teacher.assignedClasses) {
         if (!ac || typeof ac !== 'string') continue;
@@ -10763,56 +10852,83 @@ async function startServer() {
         if (parts.length >= 2) {
           const classPart = parts[0].trim();
           const secPart = parts[1].trim();
-          const matchedClass = classes.find(
+          const matched = classes.find(
             (c) =>
               c.name.toLowerCase() === classPart.toLowerCase() ||
               c.id.toLowerCase() === classPart.toLowerCase()
           );
-          if (matchedClass) {
-            addClassSection(matchedClass.id, matchedClass.name, secPart);
+          if (matched) {
+            const entry = ensureEntry(matched.id, matched.name, secPart, false);
+            const prim = teacher.primarySubject || teacher.teachingProfile?.assignedPrimarySubject;
+            if (entry && prim) {
+              const subMatch = subjects.find(
+                (s) => s.id === prim || s.name.toLowerCase() === prim.toLowerCase()
+              );
+              if (subMatch) entry.subjectsMap.set(subMatch.id, subMatch.name);
+            }
           }
         } else {
-          const matchedClass = classes.find(
+          const matched = classes.find(
             (c) =>
               c.name.toLowerCase() === ac.trim().toLowerCase() ||
               c.id.toLowerCase() === ac.trim().toLowerCase()
           );
-          if (matchedClass) {
-            (matchedClass.sections || ['A']).forEach((sec) => addClassSection(matchedClass.id, matchedClass.name, sec));
+          if (matched) {
+            (matched.sections || ['A']).forEach((sec) => ensureEntry(matched.id, matched.name, sec, false));
           }
         }
       }
     }
 
-    // Priority 4: classTeacherId on Class & detailedSections
-    for (const c of classes) {
-      if ((c.status || 'ACTIVE') === 'INACTIVE') continue;
-      if (c.classTeacherId === teacher.id || c.classTeacherId === teacher.employeeId) {
-        (c.sections || ['A']).forEach((sec) => addClassSection(c.id, c.name, sec));
-      }
-      if (Array.isArray(c.detailedSections)) {
-        for (const ds of c.detailedSections) {
-          if ((ds.classTeacherId === teacher.id || ds.classTeacherId === teacher.employeeId) && (ds.status || 'ACTIVE') !== 'INACTIVE') {
-            addClassSection(c.id, c.name, ds.name);
-          }
-        }
-      }
-    }
-
-    // Priority 5: timetable slots for this teacher
+    // 5. Timetable slots (Actual teaching assignments scheduled for this teacher)
     for (const slot of timetable) {
       if (slot.teacherId === teacher.id || slot.teacherId === teacher.employeeId) {
         const c = classes.find((cls) => cls.id === slot.classId || cls.name === slot.className);
-        if (c && (c.status || 'ACTIVE') !== 'INACTIVE') {
-          const cId = c.id;
-          const cName = c.name;
-          if (cId && slot.section) {
-            addClassSection(cId, cName, slot.section);
+        if (c && (c.status || 'ACTIVE') !== 'INACTIVE' && slot.section) {
+          const entry = ensureEntry(c.id, c.name, slot.section, false);
+          if (entry) {
+            const subId = slot.subjectId || slot.subjectName;
+            const subName = slot.subjectName || slot.subjectId;
+            if (subId && subName) {
+              entry.subjectsMap.set(subId, subName);
+            }
           }
         }
       }
     }
 
+    // For Class Teachers: ensure all class subjects are accessible for monitoring
+    for (const item of assignmentsMap.values()) {
+      if (item.isClassTeacher) {
+        const clsSubs = subjects.filter(
+          (s) => (s.status || 'ACTIVE') === 'ACTIVE' && Array.isArray(s.classIds) && s.classIds.includes(item.classId)
+        );
+        for (const cs of clsSubs) {
+          if (!item.subjectsMap.has(cs.id)) {
+            item.subjectsMap.set(cs.id, cs.name);
+          }
+        }
+      }
+    }
+
+    return Array.from(assignmentsMap.values()).map((v) => ({
+      classId: v.classId,
+      className: v.className,
+      section: v.section,
+      isClassTeacher: v.isClassTeacher,
+      subjects: Array.from(v.subjectsMap.entries()).map(([id, name]) => ({ id, name })),
+    }));
+  }
+
+  function getTeacherAssignedClassesAndSections(teacher: TeacherStaff): { classId: string; className: string; sections: string[] }[] {
+    const detailed = getTeacherTeachingAssignmentsDetailed(teacher);
+    const map = new Map<string, { classId: string; className: string; sections: Set<string> }>();
+    for (const d of detailed) {
+      if (!map.has(d.classId)) {
+        map.set(d.classId, { classId: d.classId, className: d.className, sections: new Set() });
+      }
+      map.get(d.classId)!.sections.add(d.section);
+    }
     return Array.from(map.values()).map((v) => ({
       classId: v.classId,
       className: v.className,
@@ -10821,19 +10937,54 @@ async function startServer() {
   }
 
   function isClassAndSectionAssignedToTeacher(teacher: TeacherStaff, classId: string, section: string): boolean {
-    const assigned = getTeacherAssignedClassesAndSections(teacher);
+    const detailed = getTeacherTeachingAssignmentsDetailed(teacher);
     const matchedClass = classes.find(
       (c) => c.id === classId || c.name.toLowerCase() === (classId || '').toLowerCase()
     );
-    const targetClassId = matchedClass ? matchedClass.id : classId;
+    const targetClassId = (matchedClass ? matchedClass.id : classId || '').toLowerCase();
     const targetClassName = matchedClass ? matchedClass.name.toLowerCase() : '';
     const targetSec = (section || 'A').trim().toUpperCase();
 
-    return assigned.some(
+    return detailed.some(
       (a) =>
-        (a.classId === targetClassId || a.className.toLowerCase() === targetClassName) &&
-        a.sections.some((s) => s.toUpperCase() === targetSec)
+        (a.classId.toLowerCase() === targetClassId || a.className.toLowerCase() === targetClassName) &&
+        a.section.toUpperCase() === targetSec
     );
+  }
+
+  function isTeacherAuthorizedForSubject(teacher: TeacherStaff, classId: string, section: string, subjectIdOrName: string): boolean {
+    const detailed = getTeacherTeachingAssignmentsDetailed(teacher);
+    const matchedClass = classes.find(
+      (c) => c.id === classId || c.name.toLowerCase() === (classId || '').toLowerCase()
+    );
+    const targetClassId = (matchedClass ? matchedClass.id : classId || '').toLowerCase();
+    const targetClassName = matchedClass ? matchedClass.name.toLowerCase() : '';
+    const targetSec = (section || 'A').trim().toUpperCase();
+    const targetSub = (subjectIdOrName || '').trim().toLowerCase();
+
+    return detailed.some((a) => {
+      const matchClass = a.classId.toLowerCase() === targetClassId || a.className.toLowerCase() === targetClassName;
+      const matchSec = a.section.toUpperCase() === targetSec;
+      if (!matchClass || !matchSec) return false;
+      if (a.isClassTeacher) return true;
+      return a.subjects.some((s) => s.id.toLowerCase() === targetSub || s.name.toLowerCase() === targetSub);
+    });
+  }
+
+  function isTeacherAuthorizedForStudent(teacher: TeacherStaff, student: Student): boolean {
+    const detailed = getTeacherTeachingAssignmentsDetailed(teacher);
+    const sClassId = (student.classId || '').toLowerCase();
+    const sClassName = (student.className || '').toLowerCase();
+    const sSec = (student.section || 'A').trim().toUpperCase();
+
+    return detailed.some((a) => {
+      const matchClass =
+        a.classId.toLowerCase() === sClassId ||
+        a.className.toLowerCase() === sClassName ||
+        a.className.toLowerCase() === sClassId;
+      const matchSec = a.section.toUpperCase() === sSec;
+      return matchClass && matchSec;
+    });
   }
 
   function isDateSchoolHoliday(dateStr: string): Holiday | undefined {
@@ -10887,11 +11038,22 @@ async function startServer() {
         defaultSection = assigned[0].sections[0] || 'A';
       }
 
+      const detailed = getTeacherTeachingAssignmentsDetailed(currentTeacher);
+      const authorizedSubjectsMap = new Map<string, string>();
+      for (const d of detailed) {
+        for (const s of d.subjects) {
+          authorizedSubjectsMap.set(s.id, s.name);
+        }
+      }
+      const authorizedSubjects = Array.from(authorizedSubjectsMap.entries()).map(([id, name]) => ({ id, name }));
+
       return res.json({
         success: true,
         allAccess: false,
         classes: assigned,
         assignedClasses: assigned,
+        detailedAssignments: detailed,
+        authorizedSubjects,
         defaultClassId,
         defaultSection,
         teacherId: currentTeacher.id,
@@ -10901,6 +11063,127 @@ async function startServer() {
     }
 
     res.status(403).json({ error: 'Forbidden: Role not authorized to mark attendance.' });
+  });
+
+  // Dedicated Teacher Authorized Assignments Endpoint
+  app.get('/api/teacher/authorized-assignments', (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
+
+    const ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'ACADEMIC_COORDINATOR'];
+    if (ADMIN_ROLES.includes(session.role)) {
+      const activeClasses = classes
+        .filter((c) => (c.status || 'ACTIVE') === 'ACTIVE')
+        .map((c) => ({
+          classId: c.id,
+          className: c.name,
+          sections:
+            c.detailedSections && c.detailedSections.length > 0
+              ? c.detailedSections.filter((ds) => (ds.status || 'ACTIVE') === 'ACTIVE').map((ds) => ds.name)
+              : c.sections || ['A'],
+        }));
+      const allSubs = subjects
+        .filter((s) => (s.status || 'ACTIVE') === 'ACTIVE')
+        .map((s) => ({ id: s.id, name: s.name }));
+
+      return res.json({
+        success: true,
+        allAccess: true,
+        classes: activeClasses,
+        subjects: allSubs,
+        detailedAssignments: [],
+      });
+    }
+
+    if (session.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.status(404).json({ error: 'Teacher profile record not found.' });
+      }
+      const detailed = getTeacherTeachingAssignmentsDetailed(currentTeacher);
+      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+      const authorizedSubjectsMap = new Map<string, string>();
+      for (const d of detailed) {
+        for (const s of d.subjects) {
+          authorizedSubjectsMap.set(s.id, s.name);
+        }
+      }
+      const authorizedSubjects = Array.from(authorizedSubjectsMap.entries()).map(([id, name]) => ({ id, name }));
+
+      return res.json({
+        success: true,
+        allAccess: false,
+        teacherId: currentTeacher.id,
+        employeeId: currentTeacher.employeeId,
+        teacherName: currentTeacher.name,
+        classTeacherOf: currentTeacher.classTeacherOf || '',
+        classes: assigned,
+        subjects: authorizedSubjects,
+        detailedAssignments: detailed,
+      });
+    }
+
+    res.status(403).json({ error: 'Forbidden: Role not authorized.' });
+  });
+
+  // Dedicated Student ID Card Endpoint with Strict Role & Assignment Verification
+  app.get('/api/students/:id/id-card', async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    const { id } = req.params;
+    let student = students.find((s) => s.id === id || s.admissionNumber === id);
+
+    if (mongoService.isConnected()) {
+      try {
+        const dbStudent = await StudentModel.findOne({
+          $or: [{ id }, { admissionNumber: id }],
+        }).lean();
+        if (dbStudent) {
+          student = dbStudent as any;
+        }
+      } catch (err) {}
+    }
+
+    if (!student) {
+      return res.status(404).json({ error: 'Student record not found.' });
+    }
+
+    // Role-based authorization
+    if (session?.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher || !isTeacherAuthorizedForStudent(currentTeacher, student)) {
+        return res.status(403).json({
+          error: 'Forbidden: You are only authorized to generate and view ID cards for students in your assigned classes and sections.',
+        });
+      }
+    } else if (session?.role === 'STUDENT' && session.studentId !== student.id && session.studentId !== student.admissionNumber) {
+      return res.status(403).json({ error: 'Forbidden: You can only view your own student ID card.' });
+    } else if (session?.role === 'PARENT') {
+      const linked = session.linkedStudentIds || [];
+      const isLinked = linked.includes(student.id) || (!!student.admissionNumber && linked.includes(student.admissionNumber));
+      if (!isLinked) {
+        return res.status(403).json({ error: 'Forbidden: You can only view ID cards of your linked children.' });
+      }
+    }
+
+    res.json({
+      success: true,
+      student,
+      schoolSettings: {
+        schoolName: schoolSettings.schoolName,
+        schoolLogo: schoolSettings.schoolLogo,
+        logoFileKey: schoolSettings.logoFileKey,
+        affiliationNumber: schoolSettings.affiliationNumber,
+        principalSignature: schoolSettings.principalSignature,
+        signatureFileKey: schoolSettings.signatureFileKey,
+        currentAcademicSession: schoolSettings.currentAcademicSession,
+        address: schoolSettings.address,
+        phone: schoolSettings.phone,
+        email: schoolSettings.email,
+        website: schoolSettings.website,
+      },
+    });
   });
 
   // Teacher Dashboard Summary API (Real MongoDB-backed aggregated metrics)
