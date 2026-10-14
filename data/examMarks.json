@@ -14,7 +14,7 @@
     "maxMarks": 100,
     "marksObtained": 95,
     "grade": "A1",
-    "updatedAt": "2026-10-13T14:00:10.347Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ab3e188e8ffa815616c3d54",
@@ -31,7 +31,7 @@
     "maxMarks": 100,
     "marksObtained": 96,
     "grade": "A1",
-    "updatedAt": "2026-10-13T14:00:10.347Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ab3e188e8ffa815616c3d4f",
@@ -48,7 +48,7 @@
     "maxMarks": 100,
     "marksObtained": 92,
     "grade": "A1",
-    "updatedAt": "2026-10-13T14:00:10.347Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ab3e188e8ffa815616c3d51",
@@ -65,7 +65,7 @@
     "maxMarks": 100,
     "marksObtained": 90,
     "grade": "A2",
-    "updatedAt": "2026-10-13T14:00:10.347Z",
+    "updatedAt": "2026-10-14T10:02:34.226Z",
     "academicSession": "2026-2027",
     "gradePoint": 9,
     "isAbsent": false,
@@ -87,7 +87,7 @@
     "maxMarks": 100,
     "marksObtained": 85,
     "grade": "A2",
-    "updatedAt": "2026-10-13T14:00:10.347Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ab3e188e8ffa815616c3d4e",
@@ -104,7 +104,7 @@
     "maxMarks": 100,
     "marksObtained": 88,
     "grade": "A2",
-    "updatedAt": "2026-10-13T14:00:10.347Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ab3e188e8ffa815616c3d52",
@@ -121,7 +121,7 @@
     "maxMarks": 100,
     "marksObtained": 98,
     "grade": "A1",
-    "updatedAt": "2026-10-13T14:00:10.347Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ab3e188e8ffa815616c3d4d",
@@ -138,11 +138,11 @@
     "maxMarks": 100,
     "marksObtained": 94,
     "grade": "A1",
-    "updatedAt": "2026-10-13T14:00:10.347Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ace39584597c170172dcd0c",
-    "id": "em-1791899993020-u5f8rj",
+    "id": "em-1791972154330-z70a2",
     "__v": 0,
     "classId": "c-2",
     "createdAt": "2026-10-13T13:59:52.714Z",
@@ -160,7 +160,7 @@
     "studentId": "st-sync-1791205503669",
     "studentName": "Rohan Sharma",
     "subjectId": "s-hin-gram",
-    "updatedAt": "2026-10-13T13:59:53.020Z",
+    "updatedAt": "2026-10-14T10:02:34.330Z",
     "academicSession": "2026-2027",
     "admissionNumber": "ADM-3669",
     "remarks": "Excellent",
@@ -170,7 +170,7 @@
   },
   {
     "_id": "6ace39584597c170172dcd0e",
-    "id": "em-1791899993020-5gvevi",
+    "id": "em-1791972154330-a875ct",
     "__v": 0,
     "classId": "c-2",
     "createdAt": "2026-10-13T13:59:52.714Z",
@@ -188,7 +188,7 @@
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
     "subjectId": "s-hin-gram",
-    "updatedAt": "2026-10-13T13:59:53.020Z",
+    "updatedAt": "2026-10-14T10:02:34.330Z",
     "academicSession": "2026-2027",
     "admissionNumber": "64010009",
     "remarks": "Absent verified",
@@ -216,7 +216,7 @@
     "studentId": "st-sync-1791205503669",
     "studentName": "Rohan Sharma",
     "subjectId": "s-hin-gram",
-    "updatedAt": "2026-10-13T13:59:52.948Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ace39584597c170172dcd10",
@@ -238,7 +238,7 @@
     "studentId": "st-1789555727192",
     "studentName": "ROHIT KUMAR",
     "subjectId": "s-hin-gram",
-    "updatedAt": "2026-10-13T13:59:52.948Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ace396a4597c170172dcd1a",
@@ -263,7 +263,7 @@
     "studentName": "Rohan Sharma",
     "subjectId": "s-5",
     "subjectName": "Hindi",
-    "updatedAt": "2026-10-13T14:00:10.347Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ace396a4597c170172dcd1b",
@@ -288,7 +288,7 @@
     "studentName": "Rohan Mehra",
     "subjectId": "s-5",
     "subjectName": "Hindi",
-    "updatedAt": "2026-10-13T14:00:10.347Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ace396a4597c170172dcd1c",
@@ -313,7 +313,7 @@
     "studentName": "Rohan Sharma",
     "subjectId": "s-5",
     "subjectName": "Hindi",
-    "updatedAt": "2026-10-13T14:00:10.347Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   },
   {
     "_id": "6ace396a4597c170172dcd1d",
@@ -338,6 +338,110 @@
     "studentName": "UDAY KUMAR",
     "subjectId": "s-5",
     "subjectName": "Hindi",
-    "updatedAt": "2026-10-13T14:00:10.347Z"
+    "updatedAt": "2026-10-14T10:02:34.226Z"
+  },
+  {
+    "_id": "6ace39904597c170172dcd28",
+    "id": "em-1791899993020-u5f8rj",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "admissionNumber": "ADM-3669",
+    "classId": "c-2",
+    "createdAt": "2026-10-13T14:00:48.012Z",
+    "examId": "ex-1",
+    "grade": "A1",
+    "gradePoint": 10,
+    "isAbsent": false,
+    "marksObtained": 92,
+    "maxMarks": 100,
+    "passMarks": 33,
+    "remark": "Excellent",
+    "remarks": "Excellent",
+    "rollNumber": "4",
+    "section": "A",
+    "status": "PASS",
+    "studentId": "st-sync-1791205503669",
+    "studentName": "Rohan Sharma",
+    "subjectId": "s-hin-gram",
+    "subjectName": "Subject",
+    "updatedAt": "2026-10-14T10:02:34.226Z"
+  },
+  {
+    "_id": "6ace39904597c170172dcd29",
+    "id": "em-1791899993020-5gvevi",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "admissionNumber": "64010009",
+    "classId": "c-2",
+    "createdAt": "2026-10-13T14:00:48.012Z",
+    "examId": "ex-1",
+    "grade": "E/F",
+    "gradePoint": 0,
+    "isAbsent": true,
+    "marksObtained": 0,
+    "maxMarks": 100,
+    "passMarks": 33,
+    "remark": "Absent",
+    "remarks": "Absent verified",
+    "rollNumber": "1",
+    "section": "A",
+    "status": "FAIL",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "subjectId": "s-hin-gram",
+    "subjectName": "Subject",
+    "updatedAt": "2026-10-14T10:02:34.226Z"
+  },
+  {
+    "_id": "6acf533a4597c170172df399",
+    "id": "em-1791900048095-c7mwt",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "admissionNumber": "ADM-3669",
+    "classId": "c-2",
+    "createdAt": "2026-10-14T10:02:34.224Z",
+    "examId": "ex-1",
+    "grade": "A1",
+    "gradePoint": 10,
+    "isAbsent": false,
+    "marksObtained": 92,
+    "maxMarks": 100,
+    "passMarks": 33,
+    "remark": "Excellent",
+    "remarks": "Excellent",
+    "rollNumber": "4",
+    "section": "A",
+    "status": "PASS",
+    "studentId": "st-sync-1791205503669",
+    "studentName": "Rohan Sharma",
+    "subjectId": "s-hin-gram",
+    "subjectName": "Subject",
+    "updatedAt": "2026-10-14T10:02:34.226Z"
+  },
+  {
+    "_id": "6acf533a4597c170172df39b",
+    "id": "em-1791900048095-awmj2t",
+    "__v": 0,
+    "academicSession": "2026-2027",
+    "admissionNumber": "64010009",
+    "classId": "c-2",
+    "createdAt": "2026-10-14T10:02:34.224Z",
+    "examId": "ex-1",
+    "grade": "E/F",
+    "gradePoint": 0,
+    "isAbsent": true,
+    "marksObtained": 0,
+    "maxMarks": 100,
+    "passMarks": 33,
+    "remark": "Absent",
+    "remarks": "Absent verified",
+    "rollNumber": "1",
+    "section": "A",
+    "status": "FAIL",
+    "studentId": "st-1789555727192",
+    "studentName": "ROHIT KUMAR",
+    "subjectId": "s-hin-gram",
+    "subjectName": "Subject",
+    "updatedAt": "2026-10-14T10:02:34.226Z"
   }
 ]

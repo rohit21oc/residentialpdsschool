@@ -27,6 +27,7 @@ import {
   AcademicSession,
   Subject,
   TeacherStaff,
+  User,
   UserRole,
 } from '../../types';
 import { api } from '../../services/api';
@@ -44,10 +45,12 @@ import { useRealtimeListener } from '../../hooks/useRealtime';
 
 interface AcademicsViewProps {
   userRole?: UserRole;
+  currentUser?: User;
 }
 
-export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_ADMIN' }) => {
-  const canDeleteClass = [
+export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_ADMIN', currentUser }) => {
+  const isTeacher = userRole === 'TEACHER';
+  const canManageAcademics = [
     'SUPER_ADMIN',
     'SCHOOL_ADMIN',
     'ADMIN',
@@ -55,6 +58,8 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
     'VICE_PRINCIPAL',
     'ACADEMIC_COORDINATOR',
   ].includes(userRole as any);
+
+  const canDeleteClass = canManageAcademics;
 
   // Session State
   const schoolSettings = api.getSettings();
@@ -94,9 +99,155 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
   const [staff, setStaff] = useState<TeacherStaff[]>(() => api.getStaff());
   const [students, setStudents] = useState(() => api.getStudents());
 
+  // Resolved teacher staff profile and strict assignment scoping
+  const currentTeacher = useMemo(() => {
+    if (!isTeacher) return null;
+    return staff.find(
+      (s) =>
+        s.id === currentUser?.id ||
+        (s.employeeId && currentUser?.employeeId && s.employeeId.toUpperCase() === currentUser.employeeId.toUpperCase()) ||
+        (s.email && currentUser?.email && s.email.toLowerCase() === currentUser.email.toLowerCase())
+    );
+  }, [isTeacher, staff, currentUser]);
+
+  const teacherAssignments = useMemo(() => {
+    if (!isTeacher || !currentTeacher) return null;
+
+    const assignedMap = new Map<string, { classId: string; className: string; sections: Set<string>; isClassTeacher: boolean }>();
+
+    // 1. Class Teacher Designation (e.g. "Class 2-B" or "Class 2")
+    if (currentTeacher.classTeacherOf) {
+      const parts = currentTeacher.classTeacherOf.trim().split(/[-:]/);
+      const cPart = parts[0].trim().toLowerCase();
+      const sPart = parts[1]?.trim().toUpperCase();
+      const matched = classes.find((c) => c.name.toLowerCase() === cPart || c.id.toLowerCase() === cPart);
+      if (matched) {
+        if (!assignedMap.has(matched.id)) {
+          assignedMap.set(matched.id, { classId: matched.id, className: matched.name, sections: new Set(), isClassTeacher: true });
+        } else {
+          assignedMap.get(matched.id)!.isClassTeacher = true;
+        }
+        if (sPart) {
+          assignedMap.get(matched.id)!.sections.add(sPart);
+        } else {
+          (matched.sections || ['A']).forEach((sec) => assignedMap.get(matched.id)!.sections.add(sec));
+        }
+      }
+    }
+
+    // 2. Class / section level classTeacherId
+    classes.forEach((c) => {
+      if (c.classTeacherId === currentTeacher.id || c.classTeacherId === currentTeacher.employeeId) {
+        if (!assignedMap.has(c.id)) {
+          assignedMap.set(c.id, { classId: c.id, className: c.name, sections: new Set(), isClassTeacher: true });
+        } else {
+          assignedMap.get(c.id)!.isClassTeacher = true;
+        }
+        (c.sections || ['A']).forEach((sec) => assignedMap.get(c.id)!.sections.add(sec));
+      }
+      if (Array.isArray(c.detailedSections)) {
+        c.detailedSections.forEach((ds) => {
+          if (ds.classTeacherId === currentTeacher.id || ds.classTeacherId === currentTeacher.employeeId) {
+            if (!assignedMap.has(c.id)) {
+              assignedMap.set(c.id, { classId: c.id, className: c.name, sections: new Set(), isClassTeacher: true });
+            } else {
+              assignedMap.get(c.id)!.isClassTeacher = true;
+            }
+            assignedMap.get(c.id)!.sections.add(ds.name.toUpperCase());
+          }
+        });
+      }
+    });
+
+    // 3. Structured teachingProfile
+    if (currentTeacher.teachingProfile) {
+      const tp = currentTeacher.teachingProfile;
+      const targetCId = tp.assignedClassId || tp.assignedClassName;
+      if (targetCId) {
+        const matched = classes.find((c) => c.id.toLowerCase() === targetCId.toLowerCase() || c.name.toLowerCase() === targetCId.toLowerCase());
+        if (matched) {
+          const sec = (tp.assignedSection || 'A').toUpperCase();
+          if (!assignedMap.has(matched.id)) {
+            assignedMap.set(matched.id, { classId: matched.id, className: matched.name, sections: new Set(), isClassTeacher: !!tp.isClassTeacher });
+          } else if (tp.isClassTeacher) {
+            assignedMap.get(matched.id)!.isClassTeacher = true;
+          }
+          assignedMap.get(matched.id)!.sections.add(sec);
+        }
+      }
+    }
+
+    // 4. Assigned classes array
+    if (Array.isArray(currentTeacher.assignedClasses)) {
+      currentTeacher.assignedClasses.forEach((ac) => {
+        if (!ac || typeof ac !== 'string') return;
+        const parts = ac.trim().split(/[-:]/);
+        const cPart = parts[0].trim().toLowerCase();
+        const sPart = parts[1]?.trim().toUpperCase();
+        const matched = classes.find((c) => c.name.toLowerCase() === cPart || c.id.toLowerCase() === cPart);
+        if (matched) {
+          if (!assignedMap.has(matched.id)) {
+            assignedMap.set(matched.id, { classId: matched.id, className: matched.name, sections: new Set(), isClassTeacher: false });
+          }
+          if (sPart) {
+            assignedMap.get(matched.id)!.sections.add(sPart);
+          } else {
+            (matched.sections || ['A']).forEach((sec) => assignedMap.get(matched.id)!.sections.add(sec));
+          }
+        }
+      });
+    }
+
+    return Array.from(assignedMap.values()).map((v) => ({
+      ...v,
+      sections: Array.from(v.sections),
+    }));
+  }, [isTeacher, currentTeacher, classes]);
+
+  const visibleClasses = useMemo(() => {
+    if (!isTeacher || !teacherAssignments) return classes;
+    const assignedIds = new Set(teacherAssignments.map((a) => a.classId.toLowerCase()));
+    return classes
+      .filter((c) => assignedIds.has(c.id.toLowerCase()))
+      .map((c) => {
+        const match = teacherAssignments.find((a) => a.classId.toLowerCase() === c.id.toLowerCase());
+        const allowedSecs = new Set((match?.sections || []).map((s) => s.toUpperCase()));
+        return {
+          ...c,
+          sections: (c.sections || []).filter((s) => allowedSecs.has(s.toUpperCase())),
+          detailedSections: Array.isArray(c.detailedSections)
+            ? c.detailedSections.filter((ds) => allowedSecs.has(ds.name.toUpperCase()))
+            : [],
+        };
+      });
+  }, [classes, isTeacher, teacherAssignments]);
+
+  const visibleSubjects = useMemo(() => {
+    if (!isTeacher || !currentTeacher || !teacherAssignments) return subjects;
+
+    const isClassTeacherForAny = teacherAssignments.some((a) => a.isClassTeacher);
+    const primarySub = (currentTeacher.assignedPrimarySubject || (currentTeacher as any).primarySubject || currentTeacher.teachingProfile?.assignedPrimarySubject || '').trim().toLowerCase();
+
+    return subjects.filter((s) => {
+      const sName = (s.name || '').toLowerCase();
+      const sId = (s.id || '').toLowerCase();
+      // Actual primary subject assignment
+      if (primarySub && (sName === primarySub || sId === primarySub)) return true;
+
+      // Class Teachers can monitor subjects of their class
+      if (isClassTeacherForAny) {
+        const classTeacherClassIds = new Set(teacherAssignments.filter((a) => a.isClassTeacher).map((a) => a.classId));
+        if (Array.isArray(s.classIds) && s.classIds.some((cid) => classTeacherClassIds.has(cid))) {
+          return true;
+        }
+      }
+      return false;
+    });
+  }, [subjects, isTeacher, currentTeacher, teacherAssignments]);
+
   // Class Selection in Classes Tab
-  const [selectedClassId, setSelectedClassId] = useState<string>(() => classes[0]?.id || '');
-  const selectedClass = classes.find((c) => c.id === selectedClassId) || classes[0];
+  const [selectedClassId, setSelectedClassId] = useState<string>(() => visibleClasses[0]?.id || '');
+  const selectedClass = visibleClasses.find((c) => c.id === selectedClassId) || visibleClasses[0];
 
   // Subject Filtering & Search
   const [subjectSearch, setSubjectSearch] = useState('');
@@ -131,6 +282,12 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
     setStaff(api.getStaff());
     setStudents(api.getStudents());
     setSessions(api.getAcademicSessions());
+    api.syncClasses().then((serverClasses) => {
+      if (Array.isArray(serverClasses)) setClasses(serverClasses);
+    }).catch(() => {});
+    api.syncSubjects().then((serverSubjects) => {
+      if (Array.isArray(serverSubjects)) setSubjects(serverSubjects);
+    }).catch(() => {});
   };
 
   // Initial mount data load
@@ -140,10 +297,12 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
 
   // Ensure default class selection when classes are loaded
   useEffect(() => {
-    if (!selectedClassId && classes.length > 0) {
-      setSelectedClassId(classes[0].id);
+    if (!selectedClassId && visibleClasses.length > 0) {
+      setSelectedClassId(visibleClasses[0].id);
+    } else if (selectedClassId && !visibleClasses.some((c) => c.id === selectedClassId) && visibleClasses.length > 0) {
+      setSelectedClassId(visibleClasses[0].id);
     }
-  }, [classes, selectedClassId]);
+  }, [visibleClasses, selectedClassId]);
 
   // Real-time synchronization for Academics, Classes, Subjects, Sessions
   useRealtimeListener(['CLASS', 'SUBJECT', 'TEACHER', 'STUDENT', 'SESSION', 'SETTINGS'], () => {
@@ -154,21 +313,25 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
   // Class CRUD Handlers
   // ----------------------------------------------------
   const handleOpenAddClass = () => {
+    if (!canManageAcademics) return;
     setEditingClass(null);
     setIsClassModalOpen(true);
   };
 
   const handleOpenEditClass = (cls: AcademicClass) => {
+    if (!canManageAcademics) return;
     setEditingClass(cls);
     setIsClassModalOpen(true);
   };
 
   const handleInitiateDeleteClass = (cls: AcademicClass) => {
+    if (!canManageAcademics) return;
     setClassToDelete(cls);
     setIsDeleteClassModalOpen(true);
   };
 
   const handleClassDeleted = () => {
+    if (!canManageAcademics) return;
     const deletedId = classToDelete?.id;
     refreshData();
     const updated = api.getAllClasses();
@@ -191,6 +354,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
   };
 
   const handleToggleClassStatus = async (cls: AcademicClass) => {
+    if (!canManageAcademics) return;
     try {
       await api.toggleClassStatusAsync(cls.id);
       const synced = await api.syncClasses();
@@ -208,22 +372,25 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
   // Section CRUD Handlers
   // ----------------------------------------------------
   const handleOpenAddSection = () => {
-    if (!selectedClass) return;
+    if (!canManageAcademics || !selectedClass) return;
     setEditingSection(null);
     setIsSectionModalOpen(true);
   };
 
   const handleOpenEditSection = (sec: AcademicSection) => {
+    if (!canManageAcademics) return;
     setEditingSection(sec);
     setIsSectionModalOpen(true);
   };
 
   const handleInitiateDeleteSection = (sec: AcademicSection) => {
+    if (!canManageAcademics) return;
     setSectionToDelete(sec);
     setIsDeleteSectionModalOpen(true);
   };
 
   const handleSectionDeleted = () => {
+    if (!canManageAcademics) return;
     refreshData();
     setSectionToDelete(null);
   };
@@ -232,21 +399,25 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
   // Subject CRUD Handlers
   // ----------------------------------------------------
   const handleOpenAddSubject = () => {
+    if (!canManageAcademics) return;
     setEditingSubject(null);
     setIsSubjectModalOpen(true);
   };
 
   const handleOpenEditSubject = (sub: Subject) => {
+    if (!canManageAcademics) return;
     setEditingSubject(sub);
     setIsSubjectModalOpen(true);
   };
 
   const handleInitiateDeleteSubject = (sub: Subject) => {
+    if (!canManageAcademics) return;
     setSubjectToDelete(sub);
     setIsDeleteSubjectModalOpen(true);
   };
 
   const handleSubjectDeleted = () => {
+    if (!canManageAcademics) return;
     refreshData();
     setSubjectToDelete(null);
   };
@@ -260,7 +431,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
   // Filtered Subjects List
   const filteredSubjects = useMemo(() => {
     const q = (subjectSearch || '').trim().toLowerCase();
-    return (subjects || []).filter((s) => {
+    return (visibleSubjects || []).filter((s) => {
       if (!s) return false;
       const sName = (s.name || '').toLowerCase();
       const sCode = (s.code || '').toLowerCase();
@@ -268,7 +439,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
       const matchType = subjectTypeFilter === 'ALL' || s.type === subjectTypeFilter;
       return matchSearch && matchType;
     });
-  }, [subjects, subjectSearch, subjectTypeFilter]);
+  }, [visibleSubjects, subjectSearch, subjectTypeFilter]);
 
   return (
     <div className="space-y-5 animate-fadeIn">
@@ -285,6 +456,11 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                 <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
                   Single-School Architecture
                 </span>
+                {isTeacher && (
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                    Teacher View (Read-Only)
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 Dynamic management for Classes 1–12, Sections, Subject syllabi, Weekly Timetables, and CBSE grading.
@@ -379,18 +555,27 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                 </span>
                 <span className="text-[11px] text-slate-400">Classes 1 through 12</span>
               </div>
-              <button
-                type="button"
-                onClick={handleOpenAddClass}
-                className="px-2.5 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Class</span>
-              </button>
+              {canManageAcademics && (
+                <button
+                  type="button"
+                  onClick={handleOpenAddClass}
+                  className="px-2.5 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-xs transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Class</span>
+                </button>
+              )}
             </div>
 
             <div className="space-y-1.5 max-h-[640px] overflow-y-auto pr-1">
-              {classes.map((cls) => {
+              {visibleClasses.length === 0 ? (
+                <div className="p-4 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                  {isTeacher
+                    ? 'No assigned classes found. Please contact the administrator.'
+                    : 'No classes found.'}
+                </div>
+              ) : (
+                visibleClasses.map((cls) => {
                 const count = students.filter((s) => s.classId === cls.id).length;
                 const isSelected = selectedClass?.id === cls.id;
                 const totalCap = (cls.detailedSections || []).reduce(
@@ -455,7 +640,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                     </div>
                   </div>
                 );
-              })}
+              }))}
             </div>
           </div>
 
@@ -489,33 +674,35 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                   </div>
 
                   {/* Class Level Actions */}
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleClassStatus(selectedClass)}
-                      className="px-2.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-colors"
-                    >
-                      {selectedClass.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditClass(selectedClass)}
-                      className="px-2.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                      <span>Edit Class</span>
-                    </button>
-                    {canDeleteClass && (
+                  {canManageAcademics && (
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => handleInitiateDeleteClass(selectedClass)}
-                        className="px-2.5 py-1.5 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
+                        onClick={() => handleToggleClassStatus(selectedClass)}
+                        className="px-2.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-colors"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete Class</span>
+                        {selectedClass.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
                       </button>
-                    )}
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditClass(selectedClass)}
+                        className="px-2.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        <span>Edit Class</span>
+                      </button>
+                      {canDeleteClass && (
+                        <button
+                          type="button"
+                          onClick={() => handleInitiateDeleteClass(selectedClass)}
+                          className="px-2.5 py-1.5 border border-red-200 text-red-600 hover:bg-red-50 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete Class</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Overall Class Capacity Bar */}
@@ -554,14 +741,16 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                         Class teachers manage daily section attendance, diary logs, and report cards.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleOpenAddSection}
-                      className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Create Section</span>
-                    </button>
+                    {canManageAcademics && (
+                      <button
+                        type="button"
+                        onClick={handleOpenAddSection}
+                        className="px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Create Section</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -588,24 +777,26 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                               )}
                             </div>
 
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditSection(sec)}
-                                className="p-1 text-slate-400 hover:text-slate-700 rounded hover:bg-slate-200 transition-colors"
-                                title="Edit Section"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleInitiateDeleteSection(sec)}
-                                className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors"
-                                title="Delete Section"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
+                            {canManageAcademics && (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditSection(sec)}
+                                  className="p-1 text-slate-400 hover:text-slate-700 rounded hover:bg-slate-200 transition-colors"
+                                  title="Edit Section"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleInitiateDeleteSection(sec)}
+                                  className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors"
+                                  title="Delete Section"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
                           </div>
 
                           <div className="space-y-1">
@@ -637,13 +828,15 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                                   {teacher ? teacher.name : sec.classTeacherName || 'Unassigned'}
                                 </span>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditSection(sec)}
-                                className="text-[10px] text-blue-700 font-bold hover:underline"
-                              >
-                                {teacher ? 'Change' : 'Assign'}
-                              </button>
+                              {canManageAcademics && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditSection(sec)}
+                                  className="text-[10px] text-blue-700 font-bold hover:underline"
+                                >
+                                  {teacher ? 'Change' : 'Assign'}
+                                </button>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -726,16 +919,18 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={handleOpenAddSubject}
-                className="px-3.5 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Create Subject</span>
-              </button>
-            </div>
+            {canManageAcademics && (
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleOpenAddSubject}
+                  className="px-3.5 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Create Subject</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Filters Bar */}
@@ -780,7 +975,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                   <th className="p-3">Credits</th>
                   <th className="p-3">Assigned Classes</th>
                   <th className="p-3">Status</th>
-                  <th className="p-3 text-right">Actions</th>
+                  {canManageAcademics && <th className="p-3 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
@@ -836,26 +1031,28 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                           {sub.status || 'ACTIVE'}
                         </span>
                       </td>
-                      <td className="p-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditSubject(sub)}
-                            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
-                            title="Edit Subject"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleInitiateDeleteSubject(sub)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                            title="Delete Subject"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
+                      {canManageAcademics && (
+                        <td className="p-3 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditSubject(sub)}
+                              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                              title="Edit Subject"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleInitiateDeleteSubject(sub)}
+                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                              title="Delete Subject"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -883,14 +1080,16 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsGradingModalOpen(true)}
-              className="px-3.5 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
-            >
-              <Settings2 className="w-4 h-4" />
-              <span>Configure Grading Criteria</span>
-            </button>
+            {canManageAcademics && (
+              <button
+                type="button"
+                onClick={() => setIsGradingModalOpen(true)}
+                className="px-3.5 py-2 bg-blue-700 hover:bg-blue-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors"
+              >
+                <Settings2 className="w-4 h-4" />
+                <span>Configure Grading Criteria</span>
+              </button>
+            )}
           </div>
 
           <div className="border border-slate-200 rounded-xl overflow-hidden">
@@ -944,6 +1143,7 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
             setSessions(api.getAcademicSessions());
             refreshData();
           }}
+          canManage={canManageAcademics}
         />
       )}
 

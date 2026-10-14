@@ -1594,6 +1594,48 @@ The Communication Center provides institutional circular management, audience ta
   - `npm run build`: Production client and server build succeeded.
   - Runtime health (`/api/health`): HTTP 200 OK.
 
+---
+
+## TEACHER PORTAL — ACADEMIC STRUCTURE READ-ONLY & ASSIGNMENT ENFORCEMENT
+
+### 1. Requirements Implemented
+1. **Academic Structure — Read-Only for TEACHER Role:**
+   - Removed and guarded all modification actions for teachers: Add Class, Edit Class, Delete Class, Activate/Deactivate Class, Create Section, Edit Section, Delete Section, Change/Assign Class Teacher, Create Subject, Edit Subject, Delete Subject, Remove Class from Subject, Create/Edit/Activate/Delete Academic Session, and Configure Grading Criteria.
+   - UI elements for modification are completely hidden when `userRole === 'TEACHER'` (`canManageAcademics === false`).
+   - Handler functions in `AcademicsView.tsx` (`handleOpenAddClass`, `handleOpenEditClass`, `handleToggleClassStatus`, `handleInitiateDeleteClass`, `handleOpenAddSection`, `handleOpenEditSection`, `handleInitiateDeleteSection`, `handleOpenAddSubject`, `handleOpenEditSubject`, `handleInitiateDeleteSubject`, etc.) explicitly check `if (!canManageAcademics) return;` preventing programmatic or simulated invocations.
+   - Passed `canManage={canManageAcademics}` to `<AcademicSessionsManager />` to render sessions in strictly read-only mode for teachers.
+
+2. **Backend API Enforcement (Anti-Tampering & Security Hardening):**
+   - Direct API calls and URL parameter tampering to create, update, or delete classes, sections, subjects, academic sessions, and settings are blocked with `HTTP 403 Forbidden` (`requireRole` excluding `TEACHER` and requiring administrative roles `SUPER_ADMIN`, `SCHOOL_ADMIN`, `ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`).
+   - `GET /api/classes` automatically filters classes and sections based on authenticated teacher assignments.
+   - `GET /api/classes/:id` validates teacher assignments; unauthorized cross-class access attempts return `HTTP 403 Forbidden`. If authorized, sections and detailedSections are restricted to the teacher's assigned section(s).
+   - Added `GET /api/classes/:classId/sections` and `GET /api/classes/:classId/sections/:sectionId` with teacher assignment scoping, returning `HTTP 403 Forbidden` for unassigned classes/sections.
+   - `GET /api/classes/:classId/subjects` verifies teacher class assignment, returning `HTTP 403 Forbidden` for unassigned classes and returning only authorized subjects for assigned classes.
+   - `GET /api/subjects` filters subjects to only those the teacher is authorized to teach across their assignments.
+   - Added `GET /api/subjects/:id` validating teacher subject assignments and returning `HTTP 403 Forbidden` for unassigned subjects.
+   - Subject Expertise alone does NOT grant access; only actual teaching assignments (`assignedPrimarySubject`, `classTeacherOf`, `assignedClasses`, and active timetable allocations) grant access.
+
+3. **Preservation of Administrative Capabilities:**
+   - Administrative roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`) retain full unconstrained CRUD permissions across all classes, sections, subjects, grading, and sessions.
+   - Reused existing MongoDB models (`ClassModel`, `SubjectModel`, `StaffModel`, `StudentModel`, `AttendanceModel`, `ExamMarkModel`, `AuditLogModel`) without static/mock duplicates or hardcoded mock assignments.
+
+### 2. Changed Files
+- `src/components/views/AcademicsView.tsx`: Guarded handlers with `canManageAcademics`, hid modification buttons for Class, Section, Subject, Grading, and passed `canManage` to `AcademicSessionsManager`. Fixed closing parenthesis syntax on class list map.
+- `server.ts`: Added scoped GET endpoints for sections (`/api/classes/:classId/sections`, `/api/classes/:classId/sections/:sectionId`) and single subject (`/api/subjects/:id`) with teacher assignment validation; safely cast optional `primarySubject` and `schoolSettings` properties.
+- `scripts/verify-academic-structure-permissions.ts`: Dedicated test suite verifying 31 assertions across read-only UI guards, backend 403 blocking, assignment scoping, and admin role retention.
+
+### 3. Verification & Test Results
+- `scripts/verify-academic-structure-permissions.ts`: **31 / 31 tests passed (100%)**
+  - Teacher modification blocking: HTTP 403 on POST/PUT/DELETE for classes, sections, subjects, sessions, and settings.
+  - Teacher assignment scoping: Only assigned classes and sections returned in `GET /api/classes`.
+  - Anti-tampering URL protection: Direct `GET /api/classes/:id` and `GET /api/classes/:id/sections` on unassigned classes return HTTP 403 Forbidden.
+  - Cross-subject protection: `GET /api/classes/:id/subjects` on unassigned classes returns HTTP 403 Forbidden; `GET /api/subjects/:id` on unassigned subjects returns HTTP 403 Forbidden.
+  - Admin access: Unconstrained access to all classes, subjects, and sessions confirmed.
+- `scripts/verify-teacher-portal-suite.ts`: **47 / 47 tests passed (100%)**
+- `npm run lint` (`tsc --noEmit`): **0 errors**
+- `npm run build`: **Succeeded** (Vite + esbuild production build completed with 0 errors)
+
+
 
 
 

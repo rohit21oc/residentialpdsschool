@@ -446,7 +446,7 @@ export default function App() {
             )}
 
             {(activeModule === 'academics' || activeModule === 'academic') && (
-              <AcademicsView userRole={effectiveUser.role} />
+              <AcademicsView userRole={effectiveUser.role} currentUser={effectiveUser} />
             )}
 
             {activeModule === 'timetable' && (

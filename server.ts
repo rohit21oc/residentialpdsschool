@@ -9740,6 +9740,35 @@ async function startServer() {
       filtered = filtered.filter((c) => (c.status || 'ACTIVE') === status);
     }
     filtered.sort((a, b) => (a.numericOrder ?? 0) - (b.numericOrder ?? 0));
+
+    // Academic Structure Read-Only Scoping for TEACHER role
+    const { user, session } = getAuthContext(req);
+    if (session?.role === 'TEACHER' || user?.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.json([]);
+      }
+      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+      const assignedClassIds = new Set(assigned.map((a) => a.classId.toLowerCase()));
+      const assignedClassNames = new Set(assigned.map((a) => a.className.toLowerCase()));
+
+      filtered = filtered
+        .filter((c) => assignedClassIds.has(c.id.toLowerCase()) || assignedClassNames.has(c.name.toLowerCase()))
+        .map((c) => {
+          const matchAssignment = assigned.find(
+            (a) => a.classId.toLowerCase() === c.id.toLowerCase() || a.className.toLowerCase() === c.name.toLowerCase()
+          );
+          const allowedSecs = new Set((matchAssignment?.sections || []).map((s) => s.toUpperCase()));
+          return {
+            ...c,
+            sections: (c.sections || []).filter((s) => allowedSecs.has(s.toUpperCase())),
+            detailedSections: Array.isArray(c.detailedSections)
+              ? c.detailedSections.filter((ds) => allowedSecs.has(ds.name.toUpperCase()))
+              : [],
+          };
+        });
+    }
+
     res.json(filtered);
   });
 
@@ -9783,10 +9812,35 @@ async function startServer() {
           target = classes.find((c) => c.id === id || String((c as any)._id) === id || c.name === id);
         }
       }
-      if (target) {
-        return res.json(target);
+      if (!target) {
+        return res.status(404).json({ success: false, error: 'Class not found' });
       }
-      return res.status(404).json({ success: false, error: 'Class not found' });
+
+      // Academic Structure Read-Only Scoping & Authorization for TEACHER role
+      const { user, session } = getAuthContext(req);
+      if (session?.role === 'TEACHER' || user?.role === 'TEACHER') {
+        const currentTeacher = findStaffForUser(user, session);
+        if (!currentTeacher) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Teacher profile not found.' });
+        }
+        const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+        const matchAssignment = assigned.find(
+          (a) => a.classId.toLowerCase() === target!.id.toLowerCase() || a.className.toLowerCase() === target!.name.toLowerCase()
+        );
+        if (!matchAssignment) {
+          return res.status(403).json({ success: false, error: 'Forbidden: You are not authorized to view this class.' });
+        }
+        const allowedSecs = new Set((matchAssignment.sections || []).map((s) => s.toUpperCase()));
+        return res.json({
+          ...target,
+          sections: (target.sections || []).filter((s) => allowedSecs.has(s.toUpperCase())),
+          detailedSections: Array.isArray(target.detailedSections)
+            ? target.detailedSections.filter((ds) => allowedSecs.has(ds.name.toUpperCase()))
+            : [],
+        });
+      }
+
+      return res.json(target);
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Failed to fetch class' });
     }
@@ -10024,6 +10078,212 @@ async function startServer() {
     }
   );
 
+  // Explicit Class Section Management Endpoints (Administrative Only)
+  app.post(
+    ['/api/classes/:classId/sections', '/api/classes/:id/sections'],
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    async (req: Request, res: Response) => {
+      try {
+        const classId = req.params.classId || req.params.id;
+        const targetClass = classes.find((c) => c.id === classId || c.name === classId);
+        if (!targetClass) {
+          return res.status(404).json({ success: false, error: 'Class not found' });
+        }
+        const newSec = {
+          id: req.body.id || `sec-${Date.now()}`,
+          name: (req.body.name || 'A').trim().toUpperCase(),
+          maxCapacity: req.body.maxCapacity || targetClass.maxCapacity || 40,
+          roomNumber: req.body.roomNumber,
+          classTeacherId: req.body.classTeacherId,
+          classTeacherName: req.body.classTeacherName,
+          status: req.body.status || 'ACTIVE',
+        };
+        if (!targetClass.detailedSections) {
+          targetClass.detailedSections = (targetClass.sections || ['A']).map((s) => ({
+            id: `sec-${s.toLowerCase()}`,
+            name: s,
+            maxCapacity: targetClass.maxCapacity || 40,
+            status: 'ACTIVE',
+          }));
+        }
+        targetClass.detailedSections.push(newSec);
+        if (!targetClass.sections.includes(newSec.name)) {
+          targetClass.sections.push(newSec.name);
+        }
+        await persistentStorage.saveClasses(classes);
+        if (mongoService.isConnected()) {
+          await mongoService.saveAllClasses(classes);
+        }
+        persistentStorage.saveClassesToDisk(classes);
+        broadcastRealtimeEvent('CLASS', 'UPDATE', targetClass, {
+          classId: targetClass.id,
+          description: `Added section ${newSec.name} to class ${targetClass.name}`,
+        });
+        res.status(201).json(targetClass);
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err?.message || 'Failed to create section' });
+      }
+    }
+  );
+
+  app.put(
+    ['/api/classes/:classId/sections/:sectionId', '/api/classes/:id/sections/:sectionId'],
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    async (req: Request, res: Response) => {
+      try {
+        const classId = req.params.classId || req.params.id;
+        const { sectionId } = req.params;
+        const targetClass = classes.find((c) => c.id === classId || c.name === classId);
+        if (!targetClass) {
+          return res.status(404).json({ success: false, error: 'Class not found' });
+        }
+        if (Array.isArray(targetClass.detailedSections)) {
+          const secIdx = targetClass.detailedSections.findIndex(
+            (s) => s.id === sectionId || s.name.toUpperCase() === sectionId.toUpperCase()
+          );
+          if (secIdx !== -1) {
+            targetClass.detailedSections[secIdx] = {
+              ...targetClass.detailedSections[secIdx],
+              ...req.body,
+            };
+            await persistentStorage.saveClasses(classes);
+            if (mongoService.isConnected()) {
+              await mongoService.saveAllClasses(classes);
+            }
+            persistentStorage.saveClassesToDisk(classes);
+            broadcastRealtimeEvent('CLASS', 'UPDATE', targetClass, {
+              classId: targetClass.id,
+              description: `Updated section in class ${targetClass.name}`,
+            });
+            return res.json(targetClass);
+          }
+        }
+        res.status(404).json({ success: false, error: 'Section not found' });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err?.message || 'Failed to update section' });
+      }
+    }
+  );
+
+  app.delete(
+    ['/api/classes/:classId/sections/:sectionId', '/api/classes/:id/sections/:sectionId'],
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
+    async (req: Request, res: Response) => {
+      try {
+        const classId = req.params.classId || req.params.id;
+        const { sectionId } = req.params;
+        const targetClass = classes.find((c) => c.id === classId || c.name === classId);
+        if (!targetClass) {
+          return res.status(404).json({ success: false, error: 'Class not found' });
+        }
+        if (Array.isArray(targetClass.detailedSections)) {
+          targetClass.detailedSections = targetClass.detailedSections.filter(
+            (s) => s.id !== sectionId && s.name.toUpperCase() !== sectionId.toUpperCase()
+          );
+          targetClass.sections = targetClass.sections.filter(
+            (s) => s.toUpperCase() !== sectionId.toUpperCase()
+          );
+          await persistentStorage.saveClasses(classes);
+          if (mongoService.isConnected()) {
+            await mongoService.saveAllClasses(classes);
+          }
+          persistentStorage.saveClassesToDisk(classes);
+          broadcastRealtimeEvent('CLASS', 'UPDATE', targetClass, {
+            classId: targetClass.id,
+            description: `Deleted section from class ${targetClass.name}`,
+          });
+          return res.json({ success: true, message: 'Section removed' });
+        }
+        res.status(404).json({ success: false, error: 'Section not found' });
+      } catch (err: any) {
+        res.status(500).json({ success: false, error: err?.message || 'Failed to delete section' });
+      }
+    }
+  );
+
+  app.get(['/api/classes/:classId/sections', '/api/classes/:id/sections'], async (req: Request, res: Response) => {
+    try {
+      const classId = req.params.classId || req.params.id;
+      let target = classes.find((c) => c.id === classId || String((c as any)._id) === classId || c.name === classId);
+      if (!target && mongoService.isConnected()) {
+        const dbClasses = await mongoService.getClasses();
+        if (Array.isArray(dbClasses)) {
+          classes = dbClasses;
+          target = classes.find((c) => c.id === classId || String((c as any)._id) === classId || c.name === classId);
+        }
+      }
+      if (!target) {
+        return res.status(404).json({ success: false, error: 'Class not found' });
+      }
+
+      const { user, session } = getAuthContext(req);
+      if (session?.role === 'TEACHER' || user?.role === 'TEACHER') {
+        const currentTeacher = findStaffForUser(user, session);
+        if (!currentTeacher) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Teacher profile not found.' });
+        }
+        const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+        const matchAssignment = assigned.find(
+          (a) => a.classId.toLowerCase() === target!.id.toLowerCase() || a.className.toLowerCase() === target!.name.toLowerCase()
+        );
+        if (!matchAssignment) {
+          return res.status(403).json({ success: false, error: 'Forbidden: You are not authorized to view sections for this class.' });
+        }
+        const allowedSecs = new Set((matchAssignment.sections || []).map((s) => s.toUpperCase()));
+        const detailed = (target.detailedSections || []).filter((ds) => allowedSecs.has(ds.name.toUpperCase()));
+        return res.json(detailed);
+      }
+
+      return res.json(target.detailedSections || []);
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to fetch sections' });
+    }
+  });
+
+  app.get(['/api/classes/:classId/sections/:sectionId', '/api/classes/:id/sections/:sectionId'], async (req: Request, res: Response) => {
+    try {
+      const classId = req.params.classId || req.params.id;
+      const { sectionId } = req.params;
+      let target = classes.find((c) => c.id === classId || String((c as any)._id) === classId || c.name === classId);
+      if (!target && mongoService.isConnected()) {
+        const dbClasses = await mongoService.getClasses();
+        if (Array.isArray(dbClasses)) {
+          classes = dbClasses;
+          target = classes.find((c) => c.id === classId || String((c as any)._id) === classId || c.name === classId);
+        }
+      }
+      if (!target) {
+        return res.status(404).json({ success: false, error: 'Class not found' });
+      }
+
+      const sec = (target.detailedSections || []).find(
+        (s) => s.id === sectionId || s.name.toUpperCase() === sectionId.toUpperCase()
+      );
+      if (!sec) {
+        return res.status(404).json({ success: false, error: 'Section not found' });
+      }
+
+      const { user, session } = getAuthContext(req);
+      if (session?.role === 'TEACHER' || user?.role === 'TEACHER') {
+        const currentTeacher = findStaffForUser(user, session);
+        if (!currentTeacher) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Teacher profile not found.' });
+        }
+        const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+        const matchAssignment = assigned.find(
+          (a) => a.classId.toLowerCase() === target!.id.toLowerCase() || a.className.toLowerCase() === target!.name.toLowerCase()
+        );
+        if (!matchAssignment || !(matchAssignment.sections || []).map((s) => s.toUpperCase()).includes(sec.name.toUpperCase())) {
+          return res.status(403).json({ success: false, error: 'Forbidden: You are not authorized to view this section.' });
+        }
+      }
+
+      return res.json(sec);
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to fetch section' });
+    }
+  });
+
   app.get(['/api/classes/:classId/subjects', '/api/classes/:id/subjects'], async (req: Request, res: Response) => {
     const classId = req.params.classId || req.params.id;
     if (mongoService.isConnected()) {
@@ -10034,6 +10294,46 @@ async function startServer() {
         }
       } catch (e) {}
     }
+
+    // Academic Structure Read-Only Scoping & Authorization for TEACHER role
+    const { user, session } = getAuthContext(req);
+    if (session?.role === 'TEACHER' || user?.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.status(403).json({ success: false, error: 'Forbidden: Teacher profile not found.' });
+      }
+      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+      const isAssigned = assigned.some(
+        (a) => a.classId.toLowerCase() === classId.toLowerCase() || a.className.toLowerCase() === classId.toLowerCase()
+      );
+      if (!isAssigned) {
+        return res.status(403).json({ success: false, error: 'Forbidden: You are not authorized to view subjects for this class.' });
+      }
+      const detailed = getTeacherTeachingAssignmentsDetailed(currentTeacher);
+      const matchAssignments = detailed.filter(
+        (d) => d.classId.toLowerCase() === classId.toLowerCase() || d.className.toLowerCase() === classId.toLowerCase()
+      );
+      const allowedSubjectIds = new Set(matchAssignments.flatMap((d) => d.subjects.map((s) => s.id.toLowerCase())));
+      const allowedSubjectNames = new Set(matchAssignments.flatMap((d) => d.subjects.map((s) => s.name.toLowerCase())));
+
+      const matched = subjects.filter(
+        (s) =>
+          (s.status || 'ACTIVE') === 'ACTIVE' &&
+          Array.isArray(s.classIds) &&
+          s.classIds.includes(classId) &&
+          (allowedSubjectIds.has(s.id.toLowerCase()) || allowedSubjectNames.has(s.name.toLowerCase()))
+      );
+      const unique: any[] = [];
+      const seen = new Set<string>();
+      for (const s of matched) {
+        if (!seen.has(s.id)) {
+          seen.add(s.id);
+          unique.push(s);
+        }
+      }
+      return res.json(unique);
+    }
+
     const matched = subjects.filter(
       (s) =>
         (s.status || 'ACTIVE') === 'ACTIVE' &&
@@ -10061,7 +10361,7 @@ async function startServer() {
         }
       } catch (e) {}
     }
-    const { classId, status, session } = req.query;
+    const { classId, status, session: sessionQuery } = req.query;
     let filtered = [...subjects];
     if (status) {
       filtered = filtered.filter((s) => (s.status || 'ACTIVE') === status);
@@ -10071,10 +10371,65 @@ async function startServer() {
         (s) => Array.isArray(s.classIds) && s.classIds.includes(classId as string)
       );
     }
-    if (session) {
-      filtered = filtered.filter((s) => !s.academicSession || s.academicSession === session);
+    if (sessionQuery) {
+      filtered = filtered.filter((s) => !s.academicSession || s.academicSession === sessionQuery);
     }
+
+    // Academic Structure Read-Only Scoping for TEACHER role
+    const { user, session } = getAuthContext(req);
+    if (session?.role === 'TEACHER' || user?.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user, session);
+      if (!currentTeacher) {
+        return res.json([]);
+      }
+      const detailed = getTeacherTeachingAssignmentsDetailed(currentTeacher);
+      const allowedSubjectIds = new Set(detailed.flatMap((d) => d.subjects.map((s) => s.id.toLowerCase())));
+      const allowedSubjectNames = new Set(detailed.flatMap((d) => d.subjects.map((s) => s.name.toLowerCase())));
+
+      filtered = filtered.filter(
+        (s) => allowedSubjectIds.has(s.id.toLowerCase()) || allowedSubjectNames.has(s.name.toLowerCase())
+      );
+    }
+
     res.json(filtered);
+  });
+
+  app.get('/api/subjects/:id', async (req: Request, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (mongoService.isConnected()) {
+        try {
+          const dbSubjects = await mongoService.getSubjects();
+          if (Array.isArray(dbSubjects) && dbSubjects.length > 0) {
+            subjects = dbSubjects;
+          }
+        } catch (e) {}
+      }
+      const target = subjects.find((s) => s.id === id || (s as any)._id?.toString() === id || s.code === id);
+      if (!target) {
+        return res.status(404).json({ success: false, error: 'Subject not found' });
+      }
+
+      // Academic Structure Read-Only Scoping & Authorization for TEACHER role
+      const { user, session } = getAuthContext(req);
+      if (session?.role === 'TEACHER' || user?.role === 'TEACHER') {
+        const currentTeacher = findStaffForUser(user, session);
+        if (!currentTeacher) {
+          return res.status(403).json({ success: false, error: 'Forbidden: Teacher profile not found.' });
+        }
+        const detailed = getTeacherTeachingAssignmentsDetailed(currentTeacher);
+        const allowedSubjectIds = new Set(detailed.flatMap((d) => d.subjects.map((s) => s.id.toLowerCase())));
+        const allowedSubjectNames = new Set(detailed.flatMap((d) => d.subjects.map((s) => s.name.toLowerCase())));
+
+        if (!allowedSubjectIds.has(target.id.toLowerCase()) && !allowedSubjectNames.has(target.name.toLowerCase())) {
+          return res.status(403).json({ success: false, error: 'Forbidden: You are not authorized to view this subject.' });
+        }
+      }
+
+      return res.json(target);
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Failed to fetch subject' });
+    }
   });
 
   app.post(
@@ -10829,8 +11184,9 @@ async function startServer() {
           const isCT = !!tp.isClassTeacher;
           const sec = tp.assignedSection || 'A';
           const entry = ensureEntry(matched.id, matched.name, sec, isCT);
-          if (entry && (tp.assignedPrimarySubject || teacher.primarySubject)) {
-            const prim = (tp.assignedPrimarySubject || teacher.primarySubject)!.trim();
+          const primSub = tp.assignedPrimarySubject || (teacher as any).primarySubject;
+          if (entry && primSub) {
+            const prim = primSub.trim();
             const subMatch = subjects.find(
               (s) => s.id === prim || s.name.toLowerCase() === prim.toLowerCase()
             );
@@ -10859,7 +11215,7 @@ async function startServer() {
           );
           if (matched) {
             const entry = ensureEntry(matched.id, matched.name, secPart, false);
-            const prim = teacher.primarySubject || teacher.teachingProfile?.assignedPrimarySubject;
+            const prim = (teacher as any).primarySubject || teacher.teachingProfile?.assignedPrimarySubject;
             if (entry && prim) {
               const subMatch = subjects.find(
                 (s) => s.id === prim || s.name.toLowerCase() === prim.toLowerCase()
@@ -11176,10 +11532,10 @@ async function startServer() {
         logoFileKey: schoolSettings.logoFileKey,
         affiliationNumber: schoolSettings.affiliationNumber,
         principalSignature: schoolSettings.principalSignature,
-        signatureFileKey: schoolSettings.signatureFileKey,
+        signatureFileKey: (schoolSettings as any).signatureFileKey,
         currentAcademicSession: schoolSettings.currentAcademicSession,
-        address: schoolSettings.address,
-        phone: schoolSettings.phone,
+        address: (schoolSettings as any).address,
+        phone: (schoolSettings as any).phone,
         email: schoolSettings.email,
         website: schoolSettings.website,
       },
