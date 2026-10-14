@@ -3273,6 +3273,9 @@ class SchoolApiService {
       const res = await fetch(getApiUrl(`/api/students/${encodeURIComponent(id)}`), {
         headers: getAuthHeaders(),
       });
+      if (res.status === 403) {
+        throw new Error('Forbidden: Unauthorized student access');
+      }
       if (res.ok) {
         const serverStudent: Student = await res.json();
         const idx = this.cache.students.findIndex((s) => s.id === serverStudent.id);
@@ -3284,7 +3287,10 @@ class SchoolApiService {
         this.persist();
         return serverStudent;
       }
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.message?.includes('Forbidden')) {
+        throw err;
+      }
       console.warn('[API] fetchStudentDirect error:', err);
     }
     return this.getStudentById(id) || null;

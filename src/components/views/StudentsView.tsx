@@ -26,6 +26,8 @@ import {
   Loader2,
   FileText,
   Calendar,
+  ArrowLeft,
+  ShieldAlert,
 } from 'lucide-react';
 import { AcademicClass, CertificateType, SchoolSettings, Student, StudentStatus, UserRole } from '../../types';
 import { api } from '../../services/api';
@@ -85,6 +87,11 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     subjects: { id: string; name: string }[];
   }[]>([]);
   const [selectedSubject, setSelectedSubject] = useState<string>('ALL');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedClass, setSelectedClass] = useState('ALL');
+  const [selectedSection, setSelectedSection] = useState('ALL');
+  const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
+  const [selectedYear, setSelectedYear] = useState('ALL');
 
   React.useEffect(() => {
     if (isTeacher) {
@@ -132,12 +139,13 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   // Available classes for dropdown
   const availableClasses = useMemo(() => {
+    const active = classes.filter((c) => (c.status || 'ACTIVE') === 'ACTIVE');
     if (!isTeacher || assignedClassesData.allAccess) {
-      return classes;
+      return active;
     }
     const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId.toLowerCase()));
     const assignedNames = new Set(assignedClassesData.classes.map((c) => c.className.toLowerCase()));
-    return classes.filter(
+    return active.filter(
       (c) => assignedIds.has(c.id.toLowerCase()) || assignedNames.has(c.name.toLowerCase())
     );
   }, [classes, isTeacher, assignedClassesData]);
@@ -145,17 +153,22 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   // Available subjects for dropdown
   const availableSubjects = useMemo(() => {
     if (isTeacher && !assignedClassesData.allAccess) {
+      if (selectedClass !== 'ALL') {
+        const targetCls = selectedClass.toLowerCase();
+        const subsForCls = new Map<string, string>();
+        detailedAssignments.forEach((a) => {
+          if (a.className.toLowerCase() === targetCls || a.classId.toLowerCase() === targetCls) {
+            a.subjects.forEach((s) => subsForCls.set(s.id, s.name));
+          }
+        });
+        if (subsForCls.size > 0) {
+          return Array.from(subsForCls.entries()).map(([id, name]) => ({ id, name }));
+        }
+      }
       return assignedSubjects;
     }
     return api.getSubjects().filter((s) => (s.status || 'ACTIVE') === 'ACTIVE').map((s) => ({ id: s.id, name: s.name }));
-  }, [isTeacher, assignedClassesData, assignedSubjects]);
-
-  // Search & Filters
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedClass, setSelectedClass] = useState('ALL');
-  const [selectedSection, setSelectedSection] = useState('ALL');
-  const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
-  const [selectedYear, setSelectedYear] = useState('ALL');
+  }, [isTeacher, assignedClassesData, assignedSubjects, selectedClass, detailedAssignments]);
 
   // Available sections for chosen class
   const availableSections = useMemo(() => {
@@ -178,6 +191,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     }
     return ['A', 'B', 'C'];
   }, [classes, isTeacher, assignedClassesData, selectedClass]);
+
+  // Auto-reset section if it is no longer valid for the selected class
+  React.useEffect(() => {
+    if (selectedSection !== 'ALL' && !availableSections.includes(selectedSection)) {
+      setSelectedSection('ALL');
+    }
+  }, [selectedClass, availableSections, selectedSection]);
+
+  // Auto-reset subject if it is no longer valid for the selected class
+  React.useEffect(() => {
+    if (selectedSubject !== 'ALL' && !availableSubjects.some((s) => s.id === selectedSubject || s.name === selectedSubject)) {
+      setSelectedSubject('ALL');
+    }
+  }, [selectedClass, availableSubjects, selectedSubject]);
 
   // Bulk Selection for ID Cards and other operations
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
@@ -476,6 +503,44 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
   // Full-page Student Profile View when a student is selected
   if (selectedStudentForProfile) {
+    const isAuthorizedForProfile = (() => {
+      if (!isTeacher || assignedClassesData.allAccess) return true;
+      const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId.toLowerCase()));
+      const assignedNames = new Set(assignedClassesData.classes.map((c) => c.className.toLowerCase()));
+      const sCId = (selectedStudentForProfile.classId || '').toLowerCase();
+      const sCName = (selectedStudentForProfile.className || '').toLowerCase();
+      const matchClass = (sCId && assignedIds.has(sCId)) || (sCName && assignedNames.has(sCName)) || (sCId && assignedNames.has(sCId));
+      if (!matchClass) return false;
+      const matchedCls = assignedClassesData.classes.find(
+        (ac) => ac.classId.toLowerCase() === sCId || ac.className.toLowerCase() === sCName || ac.className.toLowerCase() === sCId
+      );
+      if (matchedCls) {
+        return matchedCls.sections.some((sec) => sec.toUpperCase() === (selectedStudentForProfile.section || 'A').toUpperCase());
+      }
+      return true;
+    })();
+
+    if (!isAuthorizedForProfile) {
+      return (
+        <div className="bg-white rounded-2xl p-8 border border-slate-200 shadow-xs text-center max-w-lg mx-auto my-12 space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-7 h-7 text-rose-600" />
+          </div>
+          <h3 className="text-base font-bold text-slate-900">Access Restricted</h3>
+          <p className="text-xs text-slate-500">
+            You are only authorized to view records of students enrolled in your assigned classes and sections.
+          </p>
+          <button
+            onClick={() => setSelectedStudentForProfile(null)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Return to My Students Roster</span>
+          </button>
+        </div>
+      );
+    }
+
     return (
       <div className="space-y-5">
         <StudentProfileView
@@ -487,7 +552,33 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
           onOpenReportCard={(st) => canViewReportCard && setSelectedStudentForReport(st)}
           onOpenIdCard={(st) => setSelectedStudentForId(st)}
           onOpenCertificate={(st, type) => !isTeacher && setCertificateData({ student: st, type })}
-          onSelectStudent={(st) => setSelectedStudentForProfile(st)}
+          onSelectStudent={(st) => {
+            if (isTeacher && !assignedClassesData.allAccess) {
+              const assignedIds = new Set(assignedClassesData.classes.map((c) => c.classId.toLowerCase()));
+              const assignedNames = new Set(assignedClassesData.classes.map((c) => c.className.toLowerCase()));
+              const sCId = (st.classId || '').toLowerCase();
+              const sCName = (st.className || '').toLowerCase();
+              const matchClass = (sCId && assignedIds.has(sCId)) || (sCName && assignedNames.has(sCName)) || (sCId && assignedNames.has(sCId));
+              let isAuth = matchClass;
+              if (matchClass) {
+                const matchedCls = assignedClassesData.classes.find(
+                  (ac) => ac.classId.toLowerCase() === sCId || ac.className.toLowerCase() === sCName || ac.className.toLowerCase() === sCId
+                );
+                if (matchedCls) {
+                  isAuth = matchedCls.sections.some((sec) => sec.toUpperCase() === (st.section || 'A').toUpperCase());
+                }
+              }
+              if (!isAuth) {
+                setToastMessage({
+                  type: 'error',
+                  text: `Access Denied: You are not assigned to teach ${st.name}'s class/section.`,
+                });
+                setTimeout(() => setToastMessage(null), 4000);
+                return;
+              }
+            }
+            setSelectedStudentForProfile(st);
+          }}
           userRole={userRole}
           currentUser={currentUser}
         />

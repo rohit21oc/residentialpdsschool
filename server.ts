@@ -8171,7 +8171,7 @@ async function startServer() {
       if (subjectId && subjectId !== 'ALL') {
         const subStr = (subjectId as string).trim().toLowerCase();
         const teachesSubInAnyAssigned = detailed.some(
-          (a) => a.isClassTeacher || a.subjects.some((s) => s.id.toLowerCase() === subStr || s.name.toLowerCase() === subStr)
+          (a) => a.subjects.some((s) => s.id.toLowerCase() === subStr || s.name.toLowerCase() === subStr)
         );
         if (!teachesSubInAnyAssigned) {
           return res.status(403).json({ error: 'Forbidden: You cannot access student records for a subject you are not assigned to teach.' });
@@ -11412,7 +11412,6 @@ async function startServer() {
       const matchClass = a.classId.toLowerCase() === targetClassId || a.className.toLowerCase() === targetClassName;
       const matchSec = a.section.toUpperCase() === targetSec;
       if (!matchClass || !matchSec) return false;
-      if (a.isClassTeacher) return true;
       return a.subjects.some((s) => s.id.toLowerCase() === targetSub || s.name.toLowerCase() === targetSub);
     });
   }

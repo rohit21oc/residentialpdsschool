@@ -421,7 +421,7 @@ export default function App() {
               />
             )}
 
-            {(activeModule === 'students' || activeModule === 'admission' || activeModule === 'student-admission') && (
+            {isModuleAuthorized && (activeModule === 'students' || activeModule === 'admission' || activeModule === 'student-admission') && (
               <StudentsView
                 userRole={effectiveUser.role}
                 currentUser={effectiveUser}
@@ -434,11 +434,11 @@ export default function App() {
               />
             )}
 
-            {activeModule === 'teachers' && (
+            {isModuleAuthorized && activeModule === 'teachers' && (
               <TeachersView userRole={effectiveUser.role} settings={settings} />
             )}
 
-            {(activeModule === 'salary' || activeModule === 'payroll' || activeModule === 'staff-salary') && (
+            {isModuleAuthorized && (activeModule === 'salary' || activeModule === 'payroll' || activeModule === 'staff-salary') && (
               <StaffSalaryView
                 userRole={effectiveUser.role}
                 currentUser={effectiveUser}
@@ -446,25 +446,25 @@ export default function App() {
               />
             )}
 
-            {(activeModule === 'academics' || activeModule === 'academic') && (
+            {isModuleAuthorized && (activeModule === 'academics' || activeModule === 'academic') && (
               <AcademicsView userRole={effectiveUser.role} currentUser={effectiveUser} />
             )}
 
-            {activeModule === 'timetable' && (
+            {isModuleAuthorized && activeModule === 'timetable' && (
               <TimetableView
                 currentUser={effectiveUser}
                 userRole={effectiveUser.role}
               />
             )}
 
-            {activeModule === 'attendance' && (
+            {isModuleAuthorized && activeModule === 'attendance' && (
               <AttendanceView
                 currentUser={effectiveUser}
                 settings={settings}
               />
             )}
 
-            {activeModule === 'fees' && (
+            {isModuleAuthorized && activeModule === 'fees' && (
               <FeesView
                 userRole={effectiveUser.role}
                 settings={settings}
@@ -476,11 +476,11 @@ export default function App() {
               />
             )}
 
-            {activeModule === 'exams' && (
+            {isModuleAuthorized && activeModule === 'exams' && (
               <ExamsView userRole={effectiveUser.role} settings={settings} />
             )}
 
-            {activeModule === 'documents' && (
+            {isModuleAuthorized && activeModule === 'documents' && (
               <DocumentsView
                 settings={settings}
                 userRole={effectiveUser.role}
@@ -488,15 +488,15 @@ export default function App() {
               />
             )}
 
-            {activeModule === 'hostel' && <HostelView />}
+            {isModuleAuthorized && activeModule === 'hostel' && <HostelView />}
 
-            {activeModule === 'transport' && <TransportView />}
+            {isModuleAuthorized && activeModule === 'transport' && <TransportView />}
 
-            {activeModule === 'communication' && (
+            {isModuleAuthorized && activeModule === 'communication' && (
               <CommunicationView userRole={effectiveUser.role} />
             )}
 
-            {activeModule === 'reports' && (
+            {isModuleAuthorized && activeModule === 'reports' && (
               <ReportsView
                 userRole={effectiveUser.role}
                 currentUser={effectiveUser}
@@ -504,14 +504,14 @@ export default function App() {
               />
             )}
 
-            {activeModule === 'audit-logs' && (
+            {isModuleAuthorized && activeModule === 'audit-logs' && (
               <AuditLogsView
                 userRole={effectiveUser.role}
                 currentUser={effectiveUser}
               />
             )}
 
-            {activeModule === 'public-website-management' && (
+            {isModuleAuthorized && activeModule === 'public-website-management' && (
               <PublicWebsiteManagementView
                 userRole={effectiveUser.role}
                 settings={settings}
@@ -519,14 +519,14 @@ export default function App() {
               />
             )}
 
-            {activeModule === 'settings' && (
+            {isModuleAuthorized && activeModule === 'settings' && (
               <SettingsView
                 settings={settings}
                 onUpdateSettings={handleUpdateSettings}
               />
             )}
 
-            {(activeModule === 'permissions' || activeModule === 'rbac') && (
+            {isModuleAuthorized && (activeModule === 'permissions' || activeModule === 'rbac') && (
               <UserRolePermissionsView currentUser={effectiveUser} />
             )}
 

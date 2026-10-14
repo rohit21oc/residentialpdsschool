@@ -129,6 +129,11 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   const effectiveRole = userRole || activeUser?.role || 'SUPER_ADMIN';
   const isTeacher = effectiveRole === 'TEACHER';
 
+  // Active navigation tab
+  const [activeDocType, setActiveDocType] = useState<
+    'STUDENT_ID' | 'STAFF_ID' | 'REPORT_CARDS' | 'TC_BONAFIDE' | 'R2_REPOSITORY'
+  >('STUDENT_ID');
+
   // Teacher assigned classes state
   const [assignedClassesData, setAssignedClassesData] = useState<{
     allAccess: boolean;
@@ -140,7 +145,9 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
   useEffect(() => {
     if (isTeacher) {
-      setActiveDocType('STUDENT_ID');
+      if (activeDocType !== 'STUDENT_ID') {
+        setActiveDocType('STUDENT_ID');
+      }
       api.getTeacherAuthorizedAssignments().then((res) => {
         setAssignedClassesData({
           allAccess: res.allAccess,
@@ -148,7 +155,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
         });
       });
     }
-  }, [isTeacher]);
+  }, [isTeacher, activeDocType]);
 
   // Base datasets
   const [students, setStudents] = useState<Student[]>(() => api.getStudents());
@@ -156,11 +163,6 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   const [studyMaterials, setStudyMaterials] = useState<StudyMaterial[]>(() => api.getStudyMaterials());
   const [exams, setExams] = useState<Exam[]>(() => api.getExams());
   const [examMarks, setExamMarks] = useState<ExamMark[]>([]);
-
-  // Active navigation tab
-  const [activeDocType, setActiveDocType] = useState<
-    'STUDENT_ID' | 'STAFF_ID' | 'REPORT_CARDS' | 'TC_BONAFIDE' | 'R2_REPOSITORY'
-  >('STUDENT_ID');
 
   // Common filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -384,6 +386,13 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
     }
     return ['A'];
   }, [selectedClassId, activeClasses, isTeacher, assignedClassesData]);
+
+  // Auto-reset section if it is no longer valid for the selected class
+  useEffect(() => {
+    if (selectedSection !== 'ALL' && availableSections.length > 0 && !availableSections.includes(selectedSection)) {
+      setSelectedSection('ALL');
+    }
+  }, [selectedClassId, availableSections, selectedSection]);
 
   // Scoped students list strictly authorized for current teacher
   const teacherScopedStudents = useMemo(() => {
