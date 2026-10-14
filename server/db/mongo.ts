@@ -165,35 +165,23 @@ class MongoService {
         }, 30000);
       }
 
-      // Ensure single-school database indexes
-      try {
-        const collection = this.db.collection('students');
-        await collection.createIndex({ id: 1 }, { unique: true, sparse: true });
-        await collection.createIndex({ admissionNumber: 1 }, { unique: true, sparse: true });
-        await collection.createIndex({ classId: 1, section: 1, rollNumber: 1 });
-
-        // Ensure user directory & auth indexes
-        const usersCollection = this.db.collection('users');
-        await usersCollection.createIndex({ username: 1 }, { unique: true });
-        await usersCollection.createIndex({ email: 1 });
-        await usersCollection.createIndex({ role: 1 });
-        // Ensure file metadata indexes
-        const filesCollection = this.db.collection('file_metadata');
-        await filesCollection.createIndex({ fileKey: 1 }, { unique: true });
-        await filesCollection.createIndex({ folder: 1 });
-        await filesCollection.createIndex({ 'associatedEntity.id': 1 });
-
-        // Ensure study materials indexes
-        const studyMaterialsCollection = this.db.collection('study_materials');
-        await studyMaterialsCollection.createIndex({ id: 1 }, { unique: true });
-        await studyMaterialsCollection.createIndex({ fileKey: 1 });
-
-        // Ensure binary cache indexes
-        const binariesCollection = this.db.collection('file_binaries');
-        await binariesCollection.createIndex({ fileKey: 1 }, { unique: true });
-      } catch (idxErr: any) {
+      // Ensure single-school database indexes in the background without blocking connection
+      Promise.all([
+        this.db.collection('students').createIndex({ id: 1 }, { unique: true, sparse: true }),
+        this.db.collection('students').createIndex({ admissionNumber: 1 }, { unique: true, sparse: true }),
+        this.db.collection('students').createIndex({ classId: 1, section: 1, rollNumber: 1 }),
+        this.db.collection('users').createIndex({ username: 1 }, { unique: true }),
+        this.db.collection('users').createIndex({ email: 1 }),
+        this.db.collection('users').createIndex({ role: 1 }),
+        this.db.collection('file_metadata').createIndex({ fileKey: 1 }, { unique: true }),
+        this.db.collection('file_metadata').createIndex({ folder: 1 }),
+        this.db.collection('file_metadata').createIndex({ 'associatedEntity.id': 1 }),
+        this.db.collection('study_materials').createIndex({ id: 1 }, { unique: true }),
+        this.db.collection('study_materials').createIndex({ fileKey: 1 }),
+        this.db.collection('file_binaries').createIndex({ fileKey: 1 }, { unique: true }),
+      ]).catch((idxErr: any) => {
         console.warn('[MongoDB] Non-critical index setup note:', idxErr?.message);
-      }
+      });
 
       console.log(`[MongoDB] Connected successfully to single-school database: ${parsedDbName}`);
     } catch (err: any) {

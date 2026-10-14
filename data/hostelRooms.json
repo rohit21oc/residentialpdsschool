@@ -43,7 +43,7 @@
     "roomNumber": "101",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-13T13:37:11.568Z"
+    "updatedAt": "2026-10-14T10:30:37.898Z"
   },
   {
     "id": "hr-1790870087927-e6xpw",
@@ -81,7 +81,7 @@
     "roomNumber": "102",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-13T13:37:11.568Z"
+    "updatedAt": "2026-10-14T10:30:37.898Z"
   },
   {
     "id": "hr-1790870097485-are2ql",
@@ -119,7 +119,7 @@
     "roomNumber": "103",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-13T13:37:11.568Z"
+    "updatedAt": "2026-10-14T10:30:37.898Z"
   },
   {
     "id": "hr-1790870104755-nnb7n4",
@@ -157,7 +157,7 @@
     "roomNumber": "201",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-13T13:37:11.568Z"
+    "updatedAt": "2026-10-14T10:30:37.898Z"
   },
   {
     "id": "hr-1790870109992-ay5kw",
@@ -195,7 +195,7 @@
     "roomNumber": "202",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-13T13:37:11.568Z"
+    "updatedAt": "2026-10-14T10:30:37.898Z"
   },
   {
     "id": "hr-1790870114911-wbv1h",
@@ -233,7 +233,7 @@
     "roomNumber": "203",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-13T13:37:11.568Z"
+    "updatedAt": "2026-10-14T10:30:37.898Z"
   },
   {
     "id": "hr-1790870121698-ncyrj",
@@ -271,7 +271,7 @@
     "roomNumber": "301",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-13T13:37:11.568Z"
+    "updatedAt": "2026-10-14T10:30:37.898Z"
   },
   {
     "id": "hr-1790870127125-nbq0y",
@@ -309,7 +309,7 @@
     "roomNumber": "302",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-13T13:37:11.568Z"
+    "updatedAt": "2026-10-14T10:30:37.898Z"
   },
   {
     "id": "hr-1790870132281-8u5xtp",
@@ -347,6 +347,6 @@
     "roomNumber": "303",
     "roomType": "Standard 2-Bed Sharing",
     "status": "AVAILABLE",
-    "updatedAt": "2026-10-13T13:37:11.568Z"
+    "updatedAt": "2026-10-14T10:30:37.898Z"
   }
 ]

@@ -1274,91 +1274,109 @@ function logAudit(userName: string, role: string, action: string, entity: string
 export async function reconcileStaffWithUserModel(): Promise<void> {
   if (!mongoService.isConnected()) return;
   try {
-    for (const s of staff) {
-      const cleanEmpId = String(s.employeeId || '').trim().toUpperCase();
-      if (!cleanEmpId) continue;
-      s.employeeId = cleanEmpId;
-      if (s.email) s.email = String(s.email).trim().toLowerCase();
-      if (s.phone) s.phone = normalizePhone(s.phone);
+    const existingUsers = await UserModel.find({
+      $or: [
+        { userType: 'STAFF' },
+        { role: { $in: ['TEACHER', 'ADMIN', 'ACCOUNTANT', 'LIBRARIAN', 'STAFF'] } },
+      ],
+    }).lean();
 
-      const existingUser = await UserModel.findOne({
-        $or: [
-          { employeeId: cleanEmpId },
-          { id: s.id },
-          { id: `user-staff-${s.id}` },
-          { username: cleanEmpId.toLowerCase() },
-        ],
-      }).lean();
+    const userByEmpId = new Map<string, any>();
+    const userById = new Map<string, any>();
+    const userByUsername = new Map<string, any>();
 
-      let authoritativeHash = s.passwordHash;
-      if (existingUser && existingUser.passwordHash && (existingUser.passwordHash.startsWith('$2b$') || existingUser.passwordHash.startsWith('$2a$'))) {
-        authoritativeHash = existingUser.passwordHash;
-        s.passwordHash = authoritativeHash;
-      } else if (!authoritativeHash || (!authoritativeHash.startsWith('$2b$') && !authoritativeHash.startsWith('$2a$'))) {
-        const rawInitial = (s as any).initialPassword;
-        if (rawInitial && typeof rawInitial === 'string') {
-          authoritativeHash = bcrypt.hashSync(rawInitial.trim(), 10);
-        } else {
-          authoritativeHash = bcrypt.hashSync('admin123', 10);
+    for (const u of existingUsers) {
+      if ((u as any).employeeId) userByEmpId.set(String((u as any).employeeId).toUpperCase(), u);
+      if ((u as any).id) userById.set(String((u as any).id), u);
+      if ((u as any).username) userByUsername.set(String((u as any).username).toLowerCase(), u);
+    }
+
+    const defaultHash = DEFAULT_PASSWORD_HASH;
+
+    await Promise.all(
+      staff.map(async (s) => {
+        const cleanEmpId = String(s.employeeId || '').trim().toUpperCase();
+        if (!cleanEmpId) return;
+        s.employeeId = cleanEmpId;
+        if (s.email) s.email = String(s.email).trim().toLowerCase();
+        if (s.phone) s.phone = normalizePhone(s.phone);
+
+        const existingUser =
+          userByEmpId.get(cleanEmpId) ||
+          userById.get(s.id) ||
+          userById.get(`user-staff-${s.id}`) ||
+          userByUsername.get(cleanEmpId.toLowerCase());
+
+        let authoritativeHash = s.passwordHash;
+        if (existingUser && existingUser.passwordHash && (existingUser.passwordHash.startsWith('$2b$') || existingUser.passwordHash.startsWith('$2a$'))) {
+          authoritativeHash = existingUser.passwordHash;
+          s.passwordHash = authoritativeHash;
+        } else if (!authoritativeHash || (!authoritativeHash.startsWith('$2b$') && !authoritativeHash.startsWith('$2a$'))) {
+          const rawInitial = (s as any).initialPassword;
+          if (rawInitial && typeof rawInitial === 'string') {
+            authoritativeHash = bcrypt.hashSync(rawInitial.trim(), 10);
+          } else {
+            authoritativeHash = defaultHash;
+          }
+          s.passwordHash = authoritativeHash;
         }
-        s.passwordHash = authoritativeHash;
-      }
 
-      if (existingUser) {
-        await UserModel.updateOne(
-          { _id: (existingUser as any)._id },
+        if (existingUser) {
+          await UserModel.updateOne(
+            { _id: (existingUser as any)._id },
+            {
+              $set: {
+                employeeId: cleanEmpId,
+                username: cleanEmpId.toLowerCase(),
+                name: s.name,
+                email: s.email || '',
+                phone: s.phone || '',
+                role: (s.systemRole || s.role || 'TEACHER') as any,
+                userType: 'STAFF',
+                passwordHash: authoritativeHash,
+                status: s.status || 'ACTIVE',
+                loginEnabled: s.loginEnabled !== false,
+              },
+            }
+          );
+        } else {
+          await UserModel.create({
+            id: `user-staff-${s.id}`,
+            employeeId: cleanEmpId,
+            username: cleanEmpId.toLowerCase(),
+            name: s.name,
+            email: s.email || '',
+            phone: s.phone || '',
+            role: (s.systemRole || s.role || 'TEACHER') as any,
+            userType: 'STAFF',
+            passwordHash: authoritativeHash,
+            status: 'ACTIVE',
+            loginEnabled: s.loginEnabled !== false,
+            failedLoginAttempts: 0,
+            createdAt: new Date().toISOString(),
+          });
+        }
+
+        // Upsert StaffModel in MongoDB
+        const { _id, ...cleanStaffDoc } = s as any;
+        await StaffModel.updateOne(
+          { $or: [{ employeeId: cleanEmpId }, { id: s.id }] },
           {
             $set: {
+              ...cleanStaffDoc,
+              id: s.id,
               employeeId: cleanEmpId,
-              username: cleanEmpId.toLowerCase(),
-              name: s.name,
-              email: s.email || '',
-              phone: s.phone || '',
-              role: (s.systemRole || s.role || 'TEACHER') as any,
-              userType: 'STAFF',
               passwordHash: authoritativeHash,
               status: s.status || 'ACTIVE',
+              accountStatus: s.accountStatus || 'ACTIVE',
               loginEnabled: s.loginEnabled !== false,
+              systemRole: s.systemRole || s.role || 'TEACHER',
             },
-          }
-        );
-      } else {
-        await UserModel.create({
-          id: `user-staff-${s.id}`,
-          employeeId: cleanEmpId,
-          username: cleanEmpId.toLowerCase(),
-          name: s.name,
-          email: s.email || '',
-          phone: s.phone || '',
-          role: (s.systemRole || s.role || 'TEACHER') as any,
-          userType: 'STAFF',
-          passwordHash: authoritativeHash,
-          status: 'ACTIVE',
-          loginEnabled: s.loginEnabled !== false,
-          failedLoginAttempts: 0,
-          createdAt: new Date().toISOString(),
-        });
-      }
-
-      // Upsert StaffModel in MongoDB
-      const { _id, ...cleanStaffDoc } = s as any;
-      await StaffModel.updateOne(
-        { $or: [{ employeeId: cleanEmpId }, { id: s.id }] },
-        {
-          $set: {
-            ...cleanStaffDoc,
-            id: s.id,
-            employeeId: cleanEmpId,
-            passwordHash: authoritativeHash,
-            status: s.status || 'ACTIVE',
-            accountStatus: s.accountStatus || 'ACTIVE',
-            loginEnabled: s.loginEnabled !== false,
-            systemRole: s.systemRole || s.role || 'TEACHER',
           },
-        },
-        { upsert: true }
-      );
-    }
+          { upsert: true }
+        );
+      })
+    );
   } catch (err: any) {
     console.warn('[Server] Error reconciling staff with UserModel:', err?.message);
   }
@@ -1368,7 +1386,85 @@ async function startServer() {
   // Initialize persistent storage directly from MongoDB Atlas (single production source of truth)
   try {
     await persistentStorage.initialize();
-    students = (await persistentStorage.loadStudents()).map((s: Student) => {
+    const [
+      loadedStudents,
+      loadedSchoolSettings,
+      loadedStaff,
+      loadedClasses,
+      loadedSubjects,
+      loadedTimetable,
+      loadedTimetablePeriods,
+      loadedAttendance,
+      loadedStaffAttendance,
+      loadedHolidays,
+      loadedStaffLeaves,
+      loadedStaffPayroll,
+      loadedFeeStructures,
+      loadedFeePayments,
+      loadedFeeConfigurations,
+      loadedTransportSlabs,
+      loadedFeeLedgers,
+      loadedExams,
+      loadedExamMarks,
+      loadedHomework,
+      loadedHostels,
+      loadedHostelRooms,
+      loadedHostelAllocations,
+      loadedVehicles,
+      loadedRoutes,
+      loadedNotices,
+      loadedStudyMaterials,
+      loadedAuditLogs,
+      loadedFacilities,
+      loadedGallery,
+      loadedAdmissionEnquiries,
+      loadedHeroSlides,
+      loadedLeadership,
+      loadedEvents,
+      loadedWebsiteContent,
+      savedAdmins,
+      savedParents,
+    ] = await Promise.all([
+      persistentStorage.loadStudents(),
+      persistentStorage.loadSchoolSettings(),
+      persistentStorage.loadStaff(),
+      persistentStorage.loadClasses(),
+      persistentStorage.loadSubjects(),
+      persistentStorage.loadTimetable(),
+      persistentStorage.loadTimetablePeriods(),
+      persistentStorage.loadAttendance(),
+      persistentStorage.loadStaffAttendance(),
+      persistentStorage.loadHolidays(),
+      persistentStorage.loadStaffLeaves(),
+      persistentStorage.loadStaffPayroll(),
+      persistentStorage.loadFeeStructures(),
+      persistentStorage.loadFeePayments(),
+      persistentStorage.loadFeeConfigurations(),
+      persistentStorage.loadTransportSlabs(),
+      persistentStorage.loadFeeLedgers(),
+      persistentStorage.loadExams(),
+      persistentStorage.loadExamMarks(),
+      persistentStorage.loadHomework(),
+      persistentStorage.loadHostels(),
+      persistentStorage.loadHostelRooms(),
+      persistentStorage.loadHostelAllocations(),
+      persistentStorage.loadVehicles(),
+      persistentStorage.loadRoutes(),
+      persistentStorage.loadNotices(),
+      persistentStorage.loadStudyMaterials(),
+      persistentStorage.loadAuditLogs(),
+      persistentStorage.loadFacilities(),
+      persistentStorage.loadGallery(),
+      persistentStorage.loadAdmissionEnquiries(),
+      persistentStorage.loadHeroSlides(),
+      persistentStorage.loadLeadership(),
+      persistentStorage.loadEvents(),
+      persistentStorage.loadWebsiteContent(),
+      persistentStorage.loadAdminAccounts(),
+      persistentStorage.loadParentAccounts(),
+    ]);
+
+    students = (loadedStudents || []).map((s: Student) => {
       const enrollmentDate = s.enrollmentDate || s.admissionDate || '2026-04-01';
       const feeStartDate = s.feeStartDate || enrollmentDate;
       const portalEntryDate = s.portalEntryDate || s.admissionDate || '2026-10-01';
@@ -1379,7 +1475,7 @@ async function startServer() {
         portalEntryDate,
       };
     });
-    schoolSettings = await persistentStorage.loadSchoolSettings();
+    schoolSettings = loadedSchoolSettings || DEFAULT_SCHOOL_SETTINGS;
     if (!schoolSettings.paymentOptions || !schoolSettings.paymentOptions.accountNumber) {
       schoolSettings.paymentOptions = {
         ...DEFAULT_SCHOOL_SETTINGS.paymentOptions,
@@ -1401,31 +1497,40 @@ async function startServer() {
       schoolSettings.gradingSystem = [...OFFICIAL_GRADING_SYSTEM];
       persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     }
-    staff = await persistentStorage.loadStaff();
+    staff = loadedStaff || [];
     await reconcileStaffWithUserModel();
-    classes = await persistentStorage.loadClasses();
-    classes.sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
-    subjects = await persistentStorage.loadSubjects();
-    subjects.sort((a, b) => (a.code || '').localeCompare(b.code || ''));
-    timetable = await persistentStorage.loadTimetable();
-    timetablePeriods = await persistentStorage.loadTimetablePeriods();
-    attendance = await persistentStorage.loadAttendance();
-    staffAttendance = await persistentStorage.loadStaffAttendance();
-    const loadedHolidays = await persistentStorage.loadHolidays();
+    classes = (loadedClasses || []).sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
+    subjects = (loadedSubjects || []).sort((a, b) => (a.code || '').localeCompare(b.code || ''));
+    timetable = loadedTimetable || [];
+    timetablePeriods = loadedTimetablePeriods || [];
+    attendance = loadedAttendance || [];
+    staffAttendance = loadedStaffAttendance || [];
     holidays = loadedHolidays && loadedHolidays.length > 0 ? loadedHolidays : [];
-    staffLeaves = await persistentStorage.loadStaffLeaves();
-    staffPayroll = await persistentStorage.loadStaffPayroll();
-    feeStructures = await persistentStorage.loadFeeStructures();
-    feePayments = await persistentStorage.loadFeePayments();
-    feeConfigurations = await persistentStorage.loadFeeConfigurations();
-    transportSlabs = await persistentStorage.loadTransportSlabs();
-    feeLedgers = await persistentStorage.loadFeeLedgers();
-    exams = await persistentStorage.loadExams();
-    examMarks = await persistentStorage.loadExamMarks();
-    homework = await persistentStorage.loadHomework();
-    hostels = await persistentStorage.loadHostels();
-    hostelRooms = await persistentStorage.loadHostelRooms();
-    hostelAllocations = await persistentStorage.loadHostelAllocations();
+    staffLeaves = loadedStaffLeaves || [];
+    staffPayroll = loadedStaffPayroll || [];
+    feeStructures = loadedFeeStructures || [];
+    feePayments = loadedFeePayments || [];
+    feeConfigurations = loadedFeeConfigurations || [];
+    transportSlabs = loadedTransportSlabs || [];
+    feeLedgers = loadedFeeLedgers || [];
+    exams = loadedExams || [];
+    examMarks = loadedExamMarks || [];
+    homework = loadedHomework || [];
+    hostels = loadedHostels || [];
+    hostelRooms = loadedHostelRooms || [];
+    hostelAllocations = loadedHostelAllocations || [];
+    transportVehicles = loadedVehicles || [];
+    transportRoutes = loadedRoutes || [];
+    notices = loadedNotices || [];
+    studyMaterials = loadedStudyMaterials || [];
+    auditLogs = loadedAuditLogs || [];
+    facilities = loadedFacilities || [];
+    gallery = loadedGallery || [];
+    admissionEnquiries = loadedAdmissionEnquiries || [];
+    heroSlides = loadedHeroSlides || [];
+    leadership = loadedLeadership || [];
+    websiteEvents = loadedEvents || [];
+    websiteContent = loadedWebsiteContent || {};
 
     // Ensure dynamic floors and accurate room bed occupancy
     for (const h of hostels) {
@@ -1528,19 +1633,7 @@ async function startServer() {
     persistentStorage.saveHostelRoomsToDisk(hostelRooms);
     persistentStorage.saveStudentsToDisk(students);
     persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
-    transportVehicles = await persistentStorage.loadVehicles();
-    transportRoutes = await persistentStorage.loadRoutes();
-    notices = await persistentStorage.loadNotices();
-    studyMaterials = await persistentStorage.loadStudyMaterials();
-    auditLogs = await persistentStorage.loadAuditLogs();
-    facilities = await persistentStorage.loadFacilities();
-    gallery = await persistentStorage.loadGallery();
-    admissionEnquiries = await persistentStorage.loadAdmissionEnquiries();
-    heroSlides = await persistentStorage.loadHeroSlides();
-    leadership = await persistentStorage.loadLeadership();
-    websiteEvents = await persistentStorage.loadEvents();
-    websiteContent = await persistentStorage.loadWebsiteContent();
-    const savedAdmins = await persistentStorage.loadAdminAccounts();
+
     if (savedAdmins && savedAdmins.length > 0) {
       adminAccounts = savedAdmins.map((a: any) => ({
         ...a,
@@ -1565,7 +1658,6 @@ async function startServer() {
         } as any,
       ];
     }
-    const savedParents = await persistentStorage.loadParentAccounts();
     if (savedParents && savedParents.length > 0) {
       savedParents.forEach((p: any) => {
         if (!Array.isArray(p.studentIds)) {
@@ -1590,12 +1682,10 @@ async function startServer() {
       `[School ERP Server] Persistent storage ready. Loaded ${students.length} students, ${staff.length} staff, ${classes.length} classes, ${subjects.length} subjects, ${timetable.length} timetable slots. Next admission counter: ${nextAdmissionCounter}`
     );
 
-    // Automatically recover missed payrolls and generate salary for completed months on server startup
-    try {
-      await runAutomatedMonthlySalaryGeneration();
-    } catch (schedErr) {
+    // Automatically recover missed payrolls and generate salary for completed months in background
+    runAutomatedMonthlySalaryGeneration().catch((schedErr) => {
       console.error('[School ERP Server] Startup Automated Salary Engine warning:', schedErr);
-    }
+    });
   } catch (err) {
     console.error('[School ERP Server] Persistent storage initialization warning:', err);
   }
@@ -21114,4 +21204,6 @@ async function startServer() {
   process.on('SIGINT', cleanupAndExit);
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('[School ERP Server] Fatal startup error:', err);
+});

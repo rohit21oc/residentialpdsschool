@@ -232,8 +232,8 @@ class EmailService {
           userFacingError = 'Brevo API authentication rejected (HTTP 401: Key not found / unauthorized). Please check your Brevo API key and account status.';
         }
       } else if (response.status === 400) {
-        console.error(`[EmailService] [BREVO 400 SENDER REJECTION] Brevo rejected request: ${rawBrevoMessage}`);
-        console.error(`[EmailService] [ACTION REQUIRED] Sender email "${this.senderEmail}" must be a verified sender in Brevo Dashboard -> Senders & IP.`);
+        console.warn(`[EmailService] [BREVO 400 SENDER REJECTION] Brevo rejected request: ${rawBrevoMessage}`);
+        console.warn(`[EmailService] [ACTION REQUIRED] Sender email "${this.senderEmail}" must be a verified sender in Brevo Dashboard -> Senders & IP.`);
         userFacingError = `Brevo rejected sender: "${this.senderEmail}" must be a verified sender in your Brevo account.`;
       }
 
@@ -246,7 +246,7 @@ class EmailService {
         timestamp,
       };
     } catch (err: any) {
-      console.error('[EmailService] Brevo API network/dispatch error:', this.sanitizeError(err));
+      console.warn('[EmailService] Brevo API network/dispatch error:', this.sanitizeError(err));
       return {
         success: false,
         provider: 'Brevo Transactional Email API',
