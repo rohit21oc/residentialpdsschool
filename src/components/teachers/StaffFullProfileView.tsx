@@ -60,6 +60,7 @@ import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { SalaryDetailModal } from '../modals/SalaryDetailModal';
 import { PrintableSalarySlipModal } from '../modals/PrintableSalarySlipModal';
 import { MarkSalaryPaidModal } from '../modals/MarkSalaryPaidModal';
+import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
 
 interface StaffFullProfileViewProps {
   staff: TeacherStaff;
@@ -111,12 +112,16 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
   const [newPassword, setNewPassword] = useState('');
   const [passwordResetMsg, setPasswordResetMsg] = useState<string | null>(null);
 
-  // Resend Credentials State
+  // Resend Credentials State & Feedback
   const [isResendingCredentials, setIsResendingCredentials] = useState(false);
   const [resendStatusMsg, setResendStatusMsg] = useState<{
     type: 'success' | 'error' | 'warning';
     text: string;
+    subtext?: string;
   } | null>(null);
+
+  // Dedicated Staff ID Card Modal State
+  const [isIdCardModalOpen, setIsIdCardModalOpen] = useState(false);
 
   const handleResendCredentials = async () => {
     if (!staff.id) return;
@@ -127,7 +132,8 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
       if (res.success && res.emailDispatched) {
         setResendStatusMsg({
           type: 'success',
-          text: `Credentials email successfully dispatched to ${res.email || staff.email || 'the staff email'}!`,
+          text: `Credentials email dispatched successfully to ${res.email || staff.email}!`,
+          subtext: `Login ID: ${res.portalUserId || res.employeeId || staff.employeeId}. A secure 60-minute password setup link was delivered via Brevo.`,
         });
       } else if (!staff.email) {
         setResendStatusMsg({
@@ -137,13 +143,13 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
       } else {
         setResendStatusMsg({
           type: 'error',
-          text: res.message || res.error || 'Failed to dispatch credentials email. Please verify email server configuration.',
+          text: res.error || res.message || 'Failed to dispatch credentials email. Please verify Brevo email server configuration.',
         });
       }
     } catch (err: any) {
       setResendStatusMsg({
         type: 'error',
-        text: err?.message || 'Error occurred while contacting server.',
+        text: err?.message || 'Error occurred while contacting server to resend credentials.',
       });
     } finally {
       setIsResendingCredentials(false);
@@ -411,8 +417,11 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
           {/* ID Card */}
           <button
             type="button"
-            onClick={() => onOpenIdCard(staff)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-xs font-semibold transition-colors"
+            onClick={() => {
+              setIsIdCardModalOpen(true);
+              if (onOpenIdCard) onOpenIdCard(staff);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-xs font-semibold transition-colors cursor-pointer"
             title="Generate and Print Digital ID Card"
           >
             <QrCode className="w-4 h-4 text-purple-700" />
@@ -499,6 +508,44 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Prominent Action Feedback Banner */}
+      {resendStatusMsg && (
+        <div
+          id="staff-credentials-feedback-banner"
+          className={`p-4 rounded-2xl border flex items-center justify-between gap-3 text-xs shadow-xs transition-all animate-fadeIn ${
+            resendStatusMsg.type === 'success'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+              : resendStatusMsg.type === 'warning'
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : 'bg-rose-50 border-rose-300 text-rose-900'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            {resendStatusMsg.type === 'success' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            ) : resendStatusMsg.type === 'warning' ? (
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            )}
+            <div>
+              <p className="font-bold text-sm">{resendStatusMsg.text}</p>
+              {resendStatusMsg.subtext && (
+                <p className="text-xs opacity-90 mt-0.5 font-medium">{resendStatusMsg.subtext}</p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setResendStatusMsg(null)}
+            className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-black/5 cursor-pointer transition-colors"
+            title="Dismiss notification"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Hero Header Banner */}
       <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white rounded-3xl p-6 sm:p-8 shadow-md border border-slate-700 relative overflow-hidden">
@@ -2303,6 +2350,16 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
           onSuccess={(updated) => {
             setPayrollHistory((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
           }}
+        />
+      )}
+
+      {/* Staff ID Card Modal */}
+      {isIdCardModalOpen && (
+        <PrintableIdCardModal
+          staff={staff}
+          isOpen={isIdCardModalOpen}
+          onClose={() => setIsIdCardModalOpen(false)}
+          settings={settings}
         />
       )}
     </div>

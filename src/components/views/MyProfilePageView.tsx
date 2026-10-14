@@ -29,6 +29,7 @@ import {
   PhoneCall,
   Plus,
   Printer,
+  QrCode,
   RefreshCw,
   Save,
   Shield,
@@ -42,7 +43,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { AttachedDocument, SchoolSettings, User, StaffAttendanceRecord, StaffLeave, Holiday, StaffPayrollRecord } from '../../types';
+import { AttachedDocument, SchoolSettings, User, StaffAttendanceRecord, StaffLeave, Holiday, StaffPayrollRecord, TeacherStaff } from '../../types';
 import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
@@ -52,6 +53,7 @@ import { FileUploadComponent } from '../common/FileUploadComponent';
 import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { SalaryDetailModal } from '../modals/SalaryDetailModal';
 import { PrintableSalarySlipModal } from '../modals/PrintableSalarySlipModal';
+import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
 
 interface MyProfilePageViewProps {
   user: User;
@@ -115,6 +117,50 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
   const [myPayrollHistory, setMyPayrollHistory] = useState<StaffPayrollRecord[]>([]);
   const [selectedDetailRecord, setSelectedDetailRecord] = useState<StaffPayrollRecord | null>(null);
   const [selectedPrintRecord, setSelectedPrintRecord] = useState<StaffPayrollRecord | null>(null);
+
+  // Dedicated Staff ID Card State for Logged-In Teacher / Staff
+  const [isMyIdCardOpen, setIsMyIdCardOpen] = useState(false);
+  const [myStaffRecord, setMyStaffRecord] = useState<TeacherStaff | null>(null);
+  const [isLoadingIdCard, setIsLoadingIdCard] = useState(false);
+
+  const handleOpenMyIdCard = async () => {
+    setIsLoadingIdCard(true);
+    try {
+      const staffId = profileData?.id || user.employeeId || user.id;
+      const res = await api.fetchStaffIdCard(staffId);
+      if (res.success && res.staff) {
+        setMyStaffRecord(res.staff);
+        setIsMyIdCardOpen(true);
+      } else {
+        const currentStaff = api.getStaff().find(
+          (s) =>
+            s.id === user.id ||
+            s.id === staffId ||
+            (user.employeeId && s.employeeId?.toUpperCase() === user.employeeId?.toUpperCase())
+        ) || (profileData as TeacherStaff);
+        if (currentStaff) {
+          setMyStaffRecord(currentStaff);
+          setIsMyIdCardOpen(true);
+        } else {
+          setProfileStatus({ type: 'error', message: res.error || 'Failed to load staff ID card.' });
+        }
+      }
+    } catch (err: any) {
+      const currentStaff = api.getStaff().find(
+        (s) =>
+          s.id === user.id ||
+          (user.employeeId && s.employeeId?.toUpperCase() === user.employeeId?.toUpperCase())
+      ) || (profileData as TeacherStaff);
+      if (currentStaff) {
+        setMyStaffRecord(currentStaff);
+        setIsMyIdCardOpen(true);
+      } else {
+        setProfileStatus({ type: 'error', message: err?.message || 'Error loading staff ID card.' });
+      }
+    } finally {
+      setIsLoadingIdCard(false);
+    }
+  };
 
   // Role permissions
   const isAdminRole = user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN';
@@ -625,6 +671,24 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
             <Printer className="w-4 h-4 text-slate-600" />
             <span className="hidden sm:inline">Print Profile</span>
           </button>
+
+          {/* Staff ID Card Button */}
+          {user.role !== 'STUDENT' && (
+            <button
+              type="button"
+              onClick={handleOpenMyIdCard}
+              disabled={isLoadingIdCard}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              title="Preview, Download, or Print Official Staff ID Card"
+            >
+              {isLoadingIdCard ? (
+                <Loader2 className="w-4 h-4 animate-spin text-purple-700" />
+              ) : (
+                <QrCode className="w-4 h-4 text-purple-700" />
+              )}
+              <span>Staff ID Card</span>
+            </button>
+          )}
 
           {/* View Documents Shortcut */}
           <button
@@ -2965,6 +3029,16 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
         onClose={() => setSelectedPreviewDoc(null)}
         document={selectedPreviewDoc}
       />
+
+      {/* Staff ID Card Modal for Logged-In Teacher / Staff */}
+      {isMyIdCardOpen && myStaffRecord && (
+        <PrintableIdCardModal
+          staff={myStaffRecord}
+          isOpen={isMyIdCardOpen}
+          onClose={() => setIsMyIdCardOpen(false)}
+          settings={settings}
+        />
+      )}
     </div>
   );
 };

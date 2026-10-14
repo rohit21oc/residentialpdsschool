@@ -634,6 +634,7 @@ export interface TeacherStaff {
   failedLoginAttempts?: number;
   lockoutUntil?: number;
   passwordResetToken?: string;
+  passwordResetTokenHash?: string;
   passwordResetExpires?: number;
 }
 

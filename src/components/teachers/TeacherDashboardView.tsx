@@ -19,6 +19,9 @@ import {
   MapPin,
   Megaphone,
   PlusCircle,
+  Printer,
+  QrCode,
+  Loader2,
   RefreshCw,
   Sparkles,
   UserCheck,
@@ -34,6 +37,7 @@ import {
   Exam,
   Notice,
   StaffLeave,
+  TeacherStaff,
   TeacherDashboardSummary,
   TeacherAssignedClassDetail,
   TeacherTodayTimetableSlot,
@@ -43,6 +47,7 @@ import { api } from '../../services/api';
 import { getApiUrl, getAuthHeaders } from '../../services/apiConfig';
 import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
+import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
 
 interface TeacherDashboardViewProps {
   user: User;
@@ -67,6 +72,46 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
   useRealtimeListener(['TIMETABLE', 'ATTENDANCE', 'EXAM', 'NOTICE', 'STAFF'], () => {
     fetchDashboardData(true);
   });
+
+  // Dedicated Staff ID Card State for Logged-In Teacher
+  const [isMyIdCardOpen, setIsMyIdCardOpen] = useState(false);
+  const [teacherStaffRecord, setTeacherStaffRecord] = useState<TeacherStaff | null>(null);
+  const [isLoadingIdCard, setIsLoadingIdCard] = useState(false);
+
+  const handleOpenIdCard = async () => {
+    setIsLoadingIdCard(true);
+    try {
+      const staffId = teacherSummary?.teacher?.id || user.employeeId || user.id;
+      const res = await api.fetchStaffIdCard(staffId);
+      if (res.success && res.staff) {
+        setTeacherStaffRecord(res.staff);
+        setIsMyIdCardOpen(true);
+      } else {
+        const found = api.getStaff().find(
+          (s) =>
+            s.id === user.id ||
+            s.id === staffId ||
+            (user.employeeId && s.employeeId?.toUpperCase() === user.employeeId?.toUpperCase())
+        );
+        if (found) {
+          setTeacherStaffRecord(found);
+          setIsMyIdCardOpen(true);
+        }
+      }
+    } catch {
+      const found = api.getStaff().find(
+        (s) =>
+          s.id === user.id ||
+          (user.employeeId && s.employeeId?.toUpperCase() === user.employeeId?.toUpperCase())
+      );
+      if (found) {
+        setTeacherStaffRecord(found);
+        setIsMyIdCardOpen(true);
+      }
+    } finally {
+      setIsLoadingIdCard(false);
+    }
+  };
 
   const fetchDashboardData = async (isManual = false) => {
     if (isManual) setSyncing(true);

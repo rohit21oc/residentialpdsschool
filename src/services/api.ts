@@ -3922,9 +3922,9 @@ class SchoolApiService {
     error?: string;
   }> {
     try {
-      const res = await fetch(getApiUrl(`/api/teachers/${staffId}/resend-credentials`), {
+      const res = await fetch(getApiUrl(`/api/teachers/${encodeURIComponent(staffId)}/resend-credentials`), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
       });
       const data = await res.json();
       return data;
@@ -3937,6 +3937,33 @@ class SchoolApiService {
       };
     }
   }
+
+  async fetchStaffIdCard(staffId: string): Promise<{
+    success: boolean;
+    staff?: TeacherStaff;
+    settings?: SchoolSettings;
+    error?: string;
+  }> {
+    try {
+      const res = await fetch(getApiUrl(`/api/staff/${encodeURIComponent(staffId)}/id-card`), {
+        headers: getAuthHeaders(),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return {
+          success: false,
+          error: data.error || `Failed to fetch staff ID card (HTTP ${res.status}).`,
+        };
+      }
+      return data;
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Network error fetching staff ID card.',
+      };
+    }
+  }
+
 
   updateStaff(id: string, updates: Partial<TeacherStaff>): TeacherStaff {
     const idx = this.cache.staff.findIndex((s) => s.id === id);

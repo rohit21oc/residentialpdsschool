@@ -12,11 +12,11 @@
     "employeeId": "PDS0010",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
-    "failedLoginAttempts": 1,
-    "updatedAt": "2026-10-14T12:43:05.140Z",
+    "failedLoginAttempts": 0,
+    "updatedAt": "2026-10-14T13:28:05.048Z",
     "lastLoginAt": "2026-09-24T14:28:51.229Z",
     "portalRole": "TEACHER",
-    "passwordHash": "$2b$10$SZexe9PRc/Fi2QRJYWPy3O2Q6yQkqi45ueLhPfPbX2oYiSc/iz9nG",
+    "passwordHash": "$2b$10$YDZKWsL1XZAA28Aph7US4eyDdJiOVnBwaZS7jZMw4B3qdPqml1.FG",
     "department": "ACADEMICS",
     "documents": [],
     "address": "Updated Ward 14, Sheohar, Bihar",
@@ -85,7 +85,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "ACADEMIC_COORDINATOR",
-    "updatedAt": "2026-10-14T12:43:05.122Z",
+    "updatedAt": "2026-10-14T13:28:05.055Z",
     "portalRole": "ACADEMIC_COORDINATOR",
     "assignedSubjects": [
       "English"
@@ -118,7 +118,7 @@
     "loginEnabled": true,
     "systemRole": "HOSTEL_WARDEN",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-14T12:43:05.138Z",
+    "updatedAt": "2026-10-14T13:28:05.053Z",
     "passwordHash": "$2b$10$6AseLCoQioxMRNcE5luOnuvedJ4K.ls/.VChJGzdo02Gmo586EXnO",
     "portalRole": "HOSTEL_WARDEN",
     "documents": []
@@ -165,7 +165,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "VICE_PRINCIPAL",
-    "updatedAt": "2026-10-14T12:43:05.145Z",
+    "updatedAt": "2026-10-14T13:28:04.950Z",
     "portalRole": "VICE_PRINCIPAL",
     "assignedSubjects": [
       "Mathematics"
@@ -217,7 +217,7 @@
     "role": "TEACHER",
     "photo": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
     "photoFileKey": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
-    "updatedAt": "2026-10-14T12:43:05.146Z",
+    "updatedAt": "2026-10-14T13:28:05.050Z",
     "passwordHash": "$2b$10$oKdrjZGbVfSCf/b.OVBU7OVfVlrI3f50ZskFeVZnRSELUXsr7uDMy",
     "passwordResetExpires": null,
     "passwordResetToken": null,
@@ -252,7 +252,7 @@
     "loginEnabled": true,
     "systemRole": "TRANSPORT_MANAGER",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-14T12:43:05.125Z",
+    "updatedAt": "2026-10-14T13:28:04.897Z",
     "passwordHash": "$2b$10$tA19LeigG5yAbKxo.OJvCu7UHjlf7qKsMa0PjRdO/eIynmS81n.16",
     "portalRole": "TRANSPORT_MANAGER",
     "documents": []
@@ -310,7 +310,7 @@
     "monthlySalary": 30000,
     "name": "Rohit Kumar",
     "panNumber": "LLNPK0555N",
-    "passwordHash": "$2b$10$xefDKIbzRYTYV5O34qNrb.xYdBhScVQ8UBhJGzx5ZFuAp22Ja.P6m",
+    "passwordHash": "$2b$10$uggR3tsfxpLH.QHK.0AhWOcnMHfyZKRmpDxOAVq.eiDziN5.7CMqm",
     "payrollHistory": [],
     "permanentAddress": "Ward No 06\nVill-Kanuani Kalyanpur",
     "permanentCity": "Sheohar",
@@ -342,8 +342,10 @@
     "classesQualifiedToTeach": "",
     "dutyTiming": "08:00 AM - 04:00 PM",
     "residentialDuty": false,
-    "updatedAt": "2026-10-14T12:43:05.111Z",
-    "passwordResetEmail": "rohit21oc@gmail.com"
+    "updatedAt": "2026-10-14T13:28:04.891Z",
+    "passwordResetEmail": "rohit21oc@gmail.com",
+    "passwordResetExpires": null,
+    "passwordResetToken": null
   },
   {
     "_id": "6ac4e7eddbc564a5bf2b506c",
@@ -395,7 +397,7 @@
     "lockoutUntil": null,
     "passwordResetToken": "3249d64444771ed47e7d69f0277195acfc914b86294a6a37474d8e580ed538e4",
     "passwordResetExpires": 1791898658677,
-    "updatedAt": "2026-10-14T12:43:05.134Z",
+    "updatedAt": "2026-10-14T13:28:04.953Z",
     "portalRole": "SUPER_ADMIN",
     "alternatePhone": "",
     "assignedPrimarySubject": "",
@@ -510,7 +512,7 @@
     "payrollHistory": [],
     "passwordHash": "$2b$10$I661ELw8ZFtKniDDjvO9Wu10vRvEJ25vlj1jtuSelNj.b8VZwtvNK",
     "role": "PRINCIPAL",
-    "updatedAt": "2026-10-14T12:43:05.127Z",
+    "updatedAt": "2026-10-14T13:28:04.946Z",
     "portalRole": "PRINCIPAL",
     "failedLoginAttempts": 0,
     "lockoutUntil": null
@@ -529,7 +531,7 @@
     "employeeId": "PDS0011",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-14T12:43:05.130Z",
+    "updatedAt": "2026-10-14T13:28:04.894Z",
     "failedLoginAttempts": 0,
     "lastLoginAt": "2026-09-24T14:28:50.718Z",
     "portalRole": "TEACHER",
@@ -635,7 +637,7 @@
     "loginEnabled": true,
     "systemRole": "HR_STAFF",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-14T12:43:05.143Z",
+    "updatedAt": "2026-10-14T13:28:04.886Z",
     "passwordHash": "$2b$10$4B6e71mfzGph6Kgexekn9OQRrouBoiSJtaG.I3zKW5PQ5CtE3bF4e",
     "portalRole": "HR_STAFF",
     "documents": []
@@ -680,7 +682,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "ACCOUNTANT",
-    "updatedAt": "2026-10-14T12:43:05.482Z",
+    "updatedAt": "2026-10-14T13:28:06.414Z",
     "portalRole": "ACCOUNTANT",
     "assignedSubjects": [],
     "academicDepartment": "Other",
@@ -741,12 +743,12 @@
     "loginEnabled": true,
     "systemRole": "TEACHER",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-14T12:43:05.472Z",
+    "updatedAt": "2026-10-14T13:28:06.447Z",
     "photo": "school/staff/photos/2026/10/6ead446c-95ef-4056-ac9c-ff2f6650b115.png",
     "photoFileKey": "school/staff/photos/2026/10/6ead446c-95ef-4056-ac9c-ff2f6650b115.png",
     "portalRole": "TEACHER",
     "role": "TEACHER",
-    "passwordHash": "$2b$10$gT9xIcwAQbX7bVEGJP3Z0ejcYxALwDGbSh4R4x/y7OiCr7djEm9fq",
+    "passwordHash": "$2b$10$WTdRIx6yULk9nYYGfP9DYu2hEETxNHvMepAv0su.743hDU1zj6LY.",
     "failedLoginAttempts": 0,
     "lockoutUntil": null,
     "academicDepartment": "Senior Wing",
@@ -756,7 +758,7 @@
       "CTET Paper 1"
     ],
     "city": "Sheohar",
-    "classesQualifiedToTeach": "",
+    "classesQualifiedToTeach": "Class 1, Class 2, Class 3",
     "currentAddress": "WARD NO 06, KANUANI KALYANPUR, SHEOHAR",
     "currentCity": "Sheohar",
     "currentPincode": "843329",
@@ -791,34 +793,48 @@
     "sameAsPermanentAddress": true,
     "specializationSubjects": [
       "Social Science",
-      "Mathematics"
+      "Mathematics",
+      "Computer"
     ],
     "state": "Bihar",
     "subjectExpertise": [
       "Social Science",
-      "Mathematics"
+      "Mathematics",
+      "Computer"
     ],
     "teachingWorkload": 24,
     "totalExperience": "9 Years",
-    "assignedPrimarySubject": "Computer",
+    "assignedPrimarySubject": "Social Science",
     "teachingProfile": {
       "subjectExpertise": [
         "Social Science",
-        "Mathematics"
+        "Mathematics",
+        "Computer"
       ],
-      "classesQualifiedToTeach": [],
+      "classesQualifiedToTeach": [
+        "Class 1",
+        "Class 2",
+        "Class 3"
+      ],
       "assignedClassId": "c-2",
       "assignedClassName": "Class 2",
       "assignedSection": "A",
       "isClassTeacher": true,
-      "assignedPrimarySubject": "Computer",
+      "assignedPrimarySubject": "Social Science",
       "teachingWorkloadPeriods": 24,
       "academicDepartment": "Senior Wing"
     },
     "certifications": "CTET Paper 1",
     "classTeacherOf": "Class 2-A",
     "fatherName": "SHANKAR SAH",
-    "fatherOrMotherName": "SHANKAR SAH"
+    "fatherOrMotherName": "SHANKAR SAH",
+    "qualifiedClasses": [
+      "Class 1",
+      "Class 2",
+      "Class 3"
+    ],
+    "passwordResetExpires": null,
+    "passwordResetToken": null
   },
   {
     "_id": "6acccba44597c170172d9ece",
@@ -900,7 +916,7 @@
     "subjectExpertise": [],
     "systemRole": "ACCOUNTANT",
     "totalExperience": "3 Years",
-    "updatedAt": "2026-10-14T12:43:05.186Z"
+    "updatedAt": "2026-10-14T13:28:05.144Z"
   },
   {
     "_id": "6accdb5f4597c170172da426",
@@ -935,7 +951,7 @@
     "status": "ACTIVE",
     "systemRole": "TEACHER",
     "uanNumber": "100987654321",
-    "updatedAt": "2026-10-14T12:43:05.189Z"
+    "updatedAt": "2026-10-14T13:28:05.147Z"
   },
   {
     "_id": "6accdb7a4597c170172da42e",
@@ -982,7 +998,7 @@
     "subjects": [],
     "systemRole": "TEACHER",
     "uanNumber": "100987654321",
-    "updatedAt": "2026-10-14T12:43:05.193Z",
+    "updatedAt": "2026-10-14T13:28:05.148Z",
     "photo": null,
     "photoFileKey": null
   },
@@ -1031,7 +1047,7 @@
     "subjects": [],
     "systemRole": "TEACHER",
     "uanNumber": "100987659999",
-    "updatedAt": "2026-10-14T12:43:05.195Z",
+    "updatedAt": "2026-10-14T13:28:05.150Z",
     "photo": null,
     "photoFileKey": null,
     "deniedPermissions": [],

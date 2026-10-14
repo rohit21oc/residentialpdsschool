@@ -18,6 +18,7 @@ import {
   Filter,
   GraduationCap,
   KeyRound,
+  Loader2,
   Mail,
   MoreVertical,
   Phone,
@@ -105,6 +106,49 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  // Quick Resend Credentials State
+  const [resendingStaffId, setResendingStaffId] = useState<string | null>(null);
+  const [credentialsNotice, setCredentialsNotice] = useState<{
+    type: 'success' | 'error' | 'warning';
+    text: string;
+    subtext?: string;
+  } | null>(null);
+
+  const handleRowResendCredentials = async (staffMember: TeacherStaff) => {
+    if (!staffMember.id || resendingStaffId) return;
+    setResendingStaffId(staffMember.id);
+    setCredentialsNotice(null);
+
+    try {
+      const res = await api.resendStaffCredentials(staffMember.id);
+      if (res.success && res.emailDispatched) {
+        setCredentialsNotice({
+          type: 'success',
+          text: `Credentials email dispatched to ${res.email || staffMember.email}!`,
+          subtext: `Login ID: ${res.portalUserId || res.employeeId || staffMember.employeeId}. A secure 60-minute password setup link was delivered via Brevo.`,
+        });
+        showToast(`Credentials sent to ${staffMember.name}`);
+      } else if (!staffMember.email) {
+        setCredentialsNotice({
+          type: 'warning',
+          text: `No email address on file for ${staffMember.name}. Please edit their profile to add a valid email first.`,
+        });
+      } else {
+        setCredentialsNotice({
+          type: 'error',
+          text: res.error || res.message || 'Failed to dispatch credentials email. Please verify Brevo email server configuration.',
+        });
+      }
+    } catch (err: any) {
+      setCredentialsNotice({
+        type: 'error',
+        text: err?.message || 'Error occurred while contacting server to resend credentials.',
+      });
+    } finally {
+      setResendingStaffId(null);
+    }
   };
 
   // Departments & Designations from database
@@ -530,6 +574,43 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
         </div>
       </div>
 
+      {/* Credentials Action Feedback Notice */}
+      {credentialsNotice && (
+        <div
+          className={`p-4 rounded-2xl border flex items-center justify-between gap-3 text-xs shadow-xs transition-all ${
+            credentialsNotice.type === 'success'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+              : credentialsNotice.type === 'warning'
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : 'bg-rose-50 border-rose-300 text-rose-900'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            {credentialsNotice.type === 'success' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            ) : credentialsNotice.type === 'warning' ? (
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            )}
+            <div>
+              <p className="font-bold text-sm">{credentialsNotice.text}</p>
+              {credentialsNotice.subtext && (
+                <p className="text-xs opacity-90 mt-0.5 font-medium">{credentialsNotice.subtext}</p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCredentialsNotice(null)}
+            className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-black/5 cursor-pointer transition-colors"
+            title="Dismiss notification"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Clean Horizontal Table Layout */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden w-full min-w-0">
         <div className="overflow-x-auto w-full min-w-0">
@@ -804,6 +885,21 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
                                 title="Reset Staff Password (Super Admin)"
                               >
                                 <KeyRound className="w-3.5 h-3.5" />
+                              </button>
+
+                              {/* Quick Resend Credentials */}
+                              <button
+                                type="button"
+                                onClick={() => handleRowResendCredentials(staff)}
+                                disabled={resendingStaffId === staff.id}
+                                className="p-1.5 rounded-lg text-indigo-700 hover:text-indigo-900 hover:bg-indigo-50 border border-transparent hover:border-indigo-200 transition-colors disabled:opacity-50 cursor-pointer"
+                                title={`Resend Login Credentials Email to ${staff.name}`}
+                              >
+                                {resendingStaffId === staff.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-700" />
+                                ) : (
+                                  <Mail className="w-3.5 h-3.5" />
+                                )}
                               </button>
 
                               {/* Quick Change Status */}

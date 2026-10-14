@@ -5424,63 +5424,85 @@ async function startServer() {
       return res.status(404).json({ success: false, error: 'Staff member not found' });
     }
 
-    if (!staffMember.email || !staffMember.email.trim()) {
+    // Verify recipient email format before sending
+    const recipientEmail = (staffMember.email || '').trim();
+    if (!recipientEmail || !recipientEmail.includes('@') || !recipientEmail.includes('.')) {
       return res.status(400).json({
         success: false,
-        error: 'Staff member does not have a registered email address.',
+        error: `Staff member ${staffMember.name} does not have a valid registered email address (${staffMember.email || 'None on file'}). Please update their profile with a valid email first.`,
       });
     }
 
-    // Generate a fresh secure temporary password
-    const tempPassword = generateSecureTemporaryPassword();
-    staffMember.passwordHash = bcrypt.hashSync(tempPassword, 10);
+    // Reuse existing secure reset flow: generate cryptographic token and hash
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
+    const resetExpires = Date.now() + 60 * 60 * 1000; // 60 minutes validity
+
+    staffMember.passwordResetToken = tokenHash;
+    staffMember.passwordResetTokenHash = tokenHash;
+    staffMember.passwordResetExpires = resetExpires;
     staffMember.failedLoginAttempts = 0;
     staffMember.lockoutUntil = undefined;
-    staffMember.passwordResetToken = undefined;
-    staffMember.passwordResetExpires = undefined;
     staffMember.loginEnabled = true;
     if (staffMember.accountStatus === 'INACTIVE') staffMember.accountStatus = 'ACTIVE';
 
     persistentStorage.saveStaffToDisk(staff);
+
+    // Sync or provision User account in MongoDB
     if (mongoService.isConnected()) {
       await mongoService.updateStaff(staffMember.id, staffMember);
-      await UserModel.updateOne(
-        {
-          $or: [
-            { employeeId: staffMember.employeeId.toUpperCase() },
-            { employeeId: staffMember.employeeId },
-            { id: staffMember.id },
-            { id: `user-staff-${staffMember.id}` },
-            { username: staffMember.employeeId.toLowerCase() },
-          ],
-        },
-        {
-          $set: {
-            passwordHash: staffMember.passwordHash,
-            failedLoginAttempts: 0,
-            lockoutUntil: null,
-            status: 'ACTIVE',
-            loginEnabled: true,
+      try {
+        await UserModel.updateOne(
+          {
+            $or: [
+              { employeeId: staffMember.employeeId.toUpperCase() },
+              { employeeId: staffMember.employeeId },
+              { id: staffMember.id },
+              { id: `user-staff-${staffMember.id}` },
+              { username: staffMember.employeeId.toLowerCase() },
+              { email: recipientEmail.toLowerCase() },
+            ],
           },
-        }
-      );
+          {
+            $set: {
+              passwordResetToken: tokenHash,
+              passwordResetTokenHash: tokenHash,
+              passwordResetExpires: resetExpires,
+              failedLoginAttempts: 0,
+              lockoutUntil: null,
+              status: 'ACTIVE',
+              loginEnabled: true,
+              role: staffMember.systemRole || staffMember.role || 'TEACHER',
+              name: staffMember.name,
+              email: recipientEmail,
+              employeeId: staffMember.employeeId,
+              username: staffMember.employeeId.toLowerCase(),
+            },
+          },
+          { upsert: true }
+        );
+      } catch (err: any) {
+        console.warn('[Server] Notice updating user record for credentials resend:', err?.message);
+      }
     }
 
     const portalBaseUrl = resolveProductionFrontendUrl(req);
+    const resetUrl = `${portalBaseUrl}/reset-password?token=${resetToken}`;
     const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL, SHEOHAR';
 
     let emailDispatched = false;
     let emailError: string | undefined = undefined;
     try {
-      const emailRes = await emailService.sendStaffWelcomeCredentialsEmail({
-        to: staffMember.email.trim(),
+      const emailRes = await emailService.sendStaffCredentialsWithResetLink({
+        to: recipientEmail,
         staffName: staffMember.name,
         employeeId: staffMember.employeeId,
         portalUserId: staffMember.employeeId,
-        roleName: staffMember.systemRole || staffMember.role || 'TEACHER',
-        temporaryPassword: tempPassword,
+        roleName: staffMember.systemRole || staffMember.role || staffMember.designation || 'Faculty Member',
         portalUrl: portalBaseUrl,
+        resetUrl,
         schoolName,
+        expiresInMinutes: 60,
       });
       emailDispatched = emailRes.success;
       if (!emailRes.success) {
@@ -5493,38 +5515,106 @@ async function startServer() {
     }
 
     logAudit(
-      (req as any).currentUser?.name || 'Administrator',
-      'SUPER_ADMIN',
+      currentUser.name || 'Administrator',
+      currentUser.role,
       'STAFF_CREDENTIALS_RESENT',
       'TeacherStaff',
       staffMember.id,
-      `Resent portal login credentials to ${staffMember.name} (${staffMember.email})`
+      `Resent portal login credentials and secure activation link to ${staffMember.name} (${recipientEmail})`
     );
 
     if (!emailDispatched) {
       return res.status(200).json({
         success: false,
         emailDispatched: false,
-        email: staffMember.email,
+        email: recipientEmail,
         employeeId: staffMember.employeeId,
         portalUserId: staffMember.employeeId,
-        error: 'Unable to send the email. Please try again later.',
-        message: 'Staff registered successfully, but the credential email could not be sent. Please retry sending the credentials from the staff profile.',
+        error: emailError || 'Unable to send the email. Please try again later.',
+        message: `Account verified and login ID confirmed (${staffMember.employeeId}), but the email could not be delivered: ${emailError || 'Email provider failure'}. Please verify Brevo configuration.`,
       });
     }
 
     res.json({
       success: true,
       emailDispatched: true,
-      email: staffMember.email,
+      email: recipientEmail,
       employeeId: staffMember.employeeId,
       portalUserId: staffMember.employeeId,
-      message: `Login credentials have been sent to ${staffMember.email}.`,
+      message: `Login credentials and secure activation link successfully sent to ${recipientEmail} (Login ID: ${staffMember.employeeId}).`,
     });
   };
 
   app.post('/api/teachers/:id/resend-credentials', handleStaffResendCredentials);
   app.post('/api/admin/staff/:id/resend-credentials', handleStaffResendCredentials);
+  app.post('/api/staff/:id/resend-credentials', handleStaffResendCredentials);
+
+  // --- STAFF ID CARD ENDPOINT WITH ROLE AUTHORIZATION ---
+  const handleStaffIdCard = async (req: Request, res: Response) => {
+    const { user: currentUser, session } = getAuthContext(req);
+    if (!session && !currentUser) {
+      return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
+    }
+
+    const { id } = req.params;
+    const cleanId = String(id || '').trim();
+
+    // Logged-in teacher restriction: Can ONLY view their own ID card!
+    if (session?.role === 'TEACHER' || currentUser?.role === 'TEACHER') {
+      const curTeacher = findStaffForUser(currentUser, session);
+      if (!curTeacher) {
+        return res.status(403).json({ success: false, error: 'Forbidden: Teacher profile not found.' });
+      }
+      const isOwnCard =
+        curTeacher.id === cleanId ||
+        curTeacher.employeeId?.toUpperCase() === cleanId.toUpperCase();
+      if (!isOwnCard) {
+        return res.status(403).json({
+          success: false,
+          error: 'Forbidden: Teachers are only authorized to view, download, and print their own staff ID card.',
+        });
+      }
+    }
+
+    // Look up staff member
+    let staffMember = staff.find(
+      (s) => s.id === cleanId || s.employeeId?.toUpperCase() === cleanId.toUpperCase()
+    );
+    if (!staffMember && mongoService.isConnected()) {
+      try {
+        const dbStaff = await mongoService.getStaff();
+        if (Array.isArray(dbStaff)) {
+          staff = dbStaff;
+          staffMember = staff.find(
+            (s) => s.id === cleanId || s.employeeId?.toUpperCase() === cleanId.toUpperCase()
+          );
+        }
+      } catch {}
+    }
+
+    if (!staffMember) {
+      return res.status(404).json({ success: false, error: 'Staff member not found.' });
+    }
+
+    res.json({
+      success: true,
+      staff: staffMember,
+      settings: {
+        schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+        schoolAddress: schoolSettings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
+        affiliationCode: schoolSettings.affiliationCode || schoolSettings.affiliationNumber || '10030206405',
+        contactNumber: schoolSettings.contactNumber || '95075 95491',
+        email: schoolSettings.email || 'contact@residentialpdssheohar.edu.in',
+        website: schoolSettings.website || 'https://residentialpdssheohar.edu.in',
+        principalSignature: schoolSettings.principalSignature || '',
+        principalName: schoolSettings.principalName || 'Shri Ramakant Saxena',
+        schoolLogo: schoolSettings.schoolLogo || '',
+      },
+    });
+  };
+
+  app.get('/api/staff/:id/id-card', handleStaffIdCard);
+  app.get('/api/teachers/:id/id-card', handleStaffIdCard);
 
   // --- STUDENT & PARENT PORTAL ACCESS MANAGEMENT ---
 

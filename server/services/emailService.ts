@@ -944,6 +944,142 @@ ${schoolName}
     });
   }
 
+  /**
+   * Dispatches official staff portal login credentials containing the member's actual Login ID,
+   * ERP Portal URL, and a secure password setup / reset link (No plaintext passwords).
+   */
+  public async sendStaffCredentialsWithResetLink(params: {
+    to: string;
+    staffName: string;
+    employeeId: string;
+    portalUserId: string;
+    roleName: string;
+    portalUrl: string;
+    resetUrl: string;
+    schoolName?: string;
+    expiresInMinutes?: number;
+  }): Promise<EmailDispatchResult> {
+    const {
+      to,
+      staffName,
+      employeeId,
+      portalUserId,
+      roleName,
+      portalUrl,
+      resetUrl,
+      schoolName = SCHOOL_NAME_DEFAULT,
+      expiresInMinutes = 60,
+    } = params;
+
+    const subject = `[${schoolName}] Staff Portal Credentials & Secure Password Setup`;
+
+    const contentHtml = `
+      <div style="background-color: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; padding: 12px 18px; border-radius: 8px; font-weight: 700; font-size: 14px; margin-bottom: 20px; text-align: center;">
+        Institutional Faculty &amp; Staff Account Verified
+      </div>
+
+      <p style="margin: 0 0 14px 0; font-size: 15px; color: #0f172a; font-weight: 600;">
+        Dear ${staffName},
+      </p>
+
+      <p style="margin: 0 0 16px 0; color: #334155; line-height: 1.6;">
+        Your official institutional staff account at <strong>${schoolName}</strong> has been configured. Below are your verified portal access credentials and a secure link to activate your account and set your password:
+      </p>
+
+      <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px; margin: 20px 0;">
+        <table style="width: 100%; border-collapse: collapse;">
+          <tr>
+            <td style="padding: 8px 0; color: #64748b; font-weight: 600; width: 40%;">Employee ID:</td>
+            <td style="padding: 8px 0; text-align: right; font-family: monospace; font-weight: bold; font-size: 15px; color: #0f172a;">${employeeId}</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 0; color: #64748b; font-weight: 600;">ERP Login ID / Username:</td>
+            <td style="padding: 8px 0; text-align: right; font-family: monospace; font-weight: bold; font-size: 15px; color: #1e3a8a;">${portalUserId}</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 0; color: #64748b; font-weight: 600;">Assigned Role:</td>
+            <td style="padding: 8px 0; text-align: right; font-weight: bold; color: #0f172a;">${roleName}</td>
+          </tr>
+          <tr>
+            <td style="padding: 8px 0; color: #64748b; font-weight: 600;">ERP Portal URL:</td>
+            <td style="padding: 8px 0; text-align: right;">
+              <a href="${portalUrl}" target="_blank" rel="noopener noreferrer" style="color: #1e3a8a; text-decoration: underline; font-size: 13px;">${portalUrl}</a>
+            </td>
+          </tr>
+        </table>
+      </div>
+
+      <p style="margin: 20px 0 10px 0; color: #334155; font-size: 14px; text-align: center;">
+        Click the button below to verify your account and set your confidential password:
+      </p>
+
+      <!-- CTA Button -->
+      <table border="0" cellpadding="0" cellspacing="0" width="100%" style="margin: 16px 0 24px 0;">
+        <tr>
+          <td align="center">
+            <table border="0" cellpadding="0" cellspacing="0">
+              <tr>
+                <td align="center" style="border-radius: 8px; background-color: #1e3a8a;">
+                  <a href="${resetUrl}" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 14px 38px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 15px; font-weight: bold; color: #ffffff; text-decoration: none; border-radius: 8px; letter-spacing: 0.5px;">
+                    ACTIVATE ACCOUNT &amp; SET PASSWORD &rarr;
+                  </a>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+
+      <!-- Security Notice -->
+      <div style="background-color: #fefce8; border-left: 4px solid #eab308; padding: 14px 16px; border-radius: 0 8px 8px 0; font-size: 13px; color: #854d0e; line-height: 1.5; margin: 20px 0;">
+        <strong>Security &amp; Privacy Assurance:</strong> For institutional data protection, passwords are never transmitted in plaintext. This secure single-use activation link expires in ${expiresInMinutes} minutes. If you did not request this email, please notify the School Administration immediately.
+      </div>
+
+      <p style="margin: 20px 0 0 0; font-size: 13px; color: #475569;">
+        Regards,<br/>
+        <strong>Administration &amp; HR Department</strong><br/>
+        ${schoolName}
+      </p>
+    `;
+
+    const html = this.renderEmailLayout({
+      title: subject,
+      contentHtml,
+      schoolName,
+    });
+
+    const text = `
+${schoolName}
+Staff Portal Credentials & Secure Password Setup
+
+Dear ${staffName},
+
+Your staff account has been configured.
+
+Employee ID: ${employeeId}
+Portal Login ID: ${portalUserId}
+Role: ${roleName}
+ERP Portal URL: ${portalUrl}
+
+Please use the secure link below to set your password (valid for ${expiresInMinutes} minutes):
+${resetUrl}
+
+For security, passwords are never sent in plaintext.
+
+Regards,
+Administration & HR Department
+${schoolName}
+    `.trim();
+
+    return this.sendEmail({
+      to,
+      subject,
+      html,
+      text,
+      recipientName: staffName,
+    });
+  }
+
   // =========================================================================
   // 4. ADMIN PASSWORD RESET (TEMPORARY PASSWORD)
   // =========================================================================
