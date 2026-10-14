@@ -602,20 +602,65 @@ class MongoService {
       for (const item of items) {
         if (!item || typeof item !== 'object') continue;
         const { _id, ...rest } = item as any;
-        const key = rest.id || rest.fileKey || rest.admissionNumber || rest.invoiceNumber || rest.code || rest.dayOfWeek + '_' + rest.periodNumber + '_' + rest.classId + '_' + (rest.section || '');
+        const rawKey = rest.id || rest.fileKey || rest.admissionNumber || rest.invoiceNumber || rest.code || (rest.dayOfWeek !== undefined ? `${rest.dayOfWeek}_${rest.periodNumber}_${rest.classId}_${rest.section || ''}` : '');
+        const key = rawKey ? String(rawKey).trim().toLowerCase() : '';
         if (key) {
-          if (seen.has(String(key))) continue;
-          seen.add(String(key));
+          if (seen.has(key)) continue;
+          seen.add(key);
         }
         cleanItems.push(rest);
       }
-      await collection.deleteMany({});
-      if (cleanItems.length > 0) {
-        await collection.insertMany(cleanItems as any[], { ordered: false });
+
+      if (cleanItems.length === 0) {
+        await collection.deleteMany({});
+        return true;
       }
+
+      const ops = cleanItems.map((item) => {
+        let filter: any = {};
+        if (item.id) {
+          filter = { id: item.id };
+        } else if (item.fileKey) {
+          filter = { fileKey: item.fileKey };
+        } else if (item.admissionNumber) {
+          filter = { admissionNumber: item.admissionNumber };
+        } else if (item.invoiceNumber) {
+          filter = { invoiceNumber: item.invoiceNumber };
+        } else if (item.code) {
+          filter = { code: item.code };
+        } else if (item.dayOfWeek !== undefined && item.periodNumber !== undefined && item.classId !== undefined) {
+          filter = {
+            dayOfWeek: item.dayOfWeek,
+            periodNumber: item.periodNumber,
+            classId: item.classId,
+            section: item.section || '',
+          };
+        } else {
+          filter = { ...item };
+        }
+        return {
+          updateOne: {
+            filter,
+            update: { $set: item },
+            upsert: true,
+          },
+        };
+      });
+
+      if (ops.length > 0) {
+        await collection.bulkWrite(ops, { ordered: false });
+      }
+
+      const validIds = cleanItems
+        .map((it) => it.id)
+        .filter((id) => typeof id === 'string' && id.trim().length > 0);
+      if (validIds.length > 0) {
+        await collection.deleteMany({ id: { $nin: validIds } });
+      }
+
       return true;
-    } catch (err) {
-      console.warn(`[MongoDB] Error saving ${collectionName}:`, err);
+    } catch (err: any) {
+      console.warn(`[MongoDB] Notice saving ${collectionName}:`, err?.message || err);
       return false;
     }
   }
@@ -680,7 +725,50 @@ class MongoService {
 
   // Classes
   public async getClasses(): Promise<any[] | null> { return this.getCollectionItems('classes'); }
-  public async saveAllClasses(list: any[]): Promise<boolean> { return this.saveAllCollectionItems('classes', list); }
+  public async saveAllClasses(list: any[]): Promise<boolean> {
+    await this.ensureConnected();
+    if (!this.isConnected() || !this.db) return false;
+    try {
+      const collection = this.db.collection('classes');
+      if (!Array.isArray(list) || list.length === 0) {
+        await collection.deleteMany({});
+        return true;
+      }
+      const seen = new Set<string>();
+      const sanitized: any[] = [];
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const { _id, ...clean } = item as any;
+        const cId = clean.id ? String(clean.id).trim() : '';
+        if (!cId) continue;
+        const lowerId = cId.toLowerCase();
+        if (seen.has(lowerId)) continue;
+        seen.add(lowerId);
+        sanitized.push(clean);
+      }
+
+      if (sanitized.length === 0) {
+        await collection.deleteMany({});
+        return true;
+      }
+
+      const keepIds = sanitized.map((c) => c.id);
+      await collection.deleteMany({ id: { $nin: keepIds } });
+
+      const bulkOps = sanitized.map((c) => ({
+        updateOne: {
+          filter: { id: c.id },
+          update: { $set: c },
+          upsert: true,
+        },
+      }));
+      await collection.bulkWrite(bulkOps, { ordered: false });
+      return true;
+    } catch (err: any) {
+      console.warn('[MongoDB] Notice saving classes:', err?.message || err);
+      return false;
+    }
+  }
   public async deleteClass(id: string): Promise<boolean> {
     if (!this.isConnected() || !this.db) return false;
     try {

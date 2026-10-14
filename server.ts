@@ -9419,7 +9419,7 @@ async function startServer() {
     }
 
     if (classesModified) {
-      persistentStorage.saveClassesToDisk(classes);
+      await persistentStorage.saveClasses(classes);
       if (mongoService.isConnected()) {
         try {
           await mongoService.saveAllClasses(classes);
@@ -9887,7 +9887,6 @@ async function startServer() {
         if (mongoService.isConnected()) {
           await mongoService.saveAllClasses(classes);
         }
-        persistentStorage.saveClassesToDisk(classes);
         broadcastRealtimeEvent('CLASS', 'CREATE', newClass, {
           classId: newClass.id,
           description: `Created class ${newClass.name}`,
@@ -10097,7 +10096,6 @@ async function startServer() {
           await mongoService.saveAllClasses(classes);
         }
         await persistentStorage.saveClasses(classes);
-        persistentStorage.saveClassesToDisk(classes);
 
         // 4. Safely remove related assignments/homework from data model and MongoDB
         homework = homework.filter((h) => h.classId !== targetId);
@@ -10212,7 +10210,6 @@ async function startServer() {
         if (mongoService.isConnected()) {
           await mongoService.saveAllClasses(classes);
         }
-        persistentStorage.saveClassesToDisk(classes);
         broadcastRealtimeEvent('CLASS', 'UPDATE', targetClass, {
           classId: targetClass.id,
           description: `Added section ${newSec.name} to class ${targetClass.name}`,
@@ -10248,7 +10245,6 @@ async function startServer() {
             if (mongoService.isConnected()) {
               await mongoService.saveAllClasses(classes);
             }
-            persistentStorage.saveClassesToDisk(classes);
             broadcastRealtimeEvent('CLASS', 'UPDATE', targetClass, {
               classId: targetClass.id,
               description: `Updated section in class ${targetClass.name}`,
@@ -10285,7 +10281,6 @@ async function startServer() {
           if (mongoService.isConnected()) {
             await mongoService.saveAllClasses(classes);
           }
-          persistentStorage.saveClassesToDisk(classes);
           broadcastRealtimeEvent('CLASS', 'UPDATE', targetClass, {
             classId: targetClass.id,
             description: `Deleted section from class ${targetClass.name}`,

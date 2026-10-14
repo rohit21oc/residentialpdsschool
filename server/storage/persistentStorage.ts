@@ -640,11 +640,20 @@ class PersistentStorageManager {
           await ClassModel.deleteMany({});
           return;
         }
-        const currentIds = classesList.map((c) => c.id).filter(Boolean);
+        const seenIds = new Set<string>();
+        const uniqueClasses: AcademicClass[] = [];
+        for (const c of classesList) {
+          if (!c || !c.id) continue;
+          const lower = String(c.id).trim().toLowerCase();
+          if (seenIds.has(lower)) continue;
+          seenIds.add(lower);
+          uniqueClasses.push(c);
+        }
+        const currentIds = uniqueClasses.map((c) => c.id).filter(Boolean);
         if (currentIds.length > 0) {
           await ClassModel.deleteMany({ id: { $nin: currentIds } });
         }
-        const ops = classesList.map((c) => {
+        const ops = uniqueClasses.map((c) => {
           const { _id, ...clean } = c as any;
           return {
             updateOne: {
@@ -654,9 +663,11 @@ class PersistentStorageManager {
             },
           };
         });
-        await ClassModel.bulkWrite(ops, { ordered: false });
+        if (ops.length > 0) {
+          await ClassModel.bulkWrite(ops, { ordered: false });
+        }
       } catch (err: any) {
-        console.warn('[PersistentStorage] Notice saving classes to MongoDB:', err?.message);
+        console.warn('[PersistentStorage] Notice saving classes to MongoDB:', err?.message || err);
       }
     }
   }
@@ -686,7 +697,7 @@ class PersistentStorageManager {
   public saveClassesToDisk(classesList: AcademicClass[]): void {
     this.saveJsonData('classes.json', classesList);
     this.saveClasses(classesList).catch((err) => {
-      console.error('[PersistentStorage] Error saving classes to MongoDB:', err);
+      console.warn('[PersistentStorage] Notice saving classes to MongoDB in background:', err?.message || err);
     });
   }
 
