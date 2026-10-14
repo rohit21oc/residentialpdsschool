@@ -2405,10 +2405,10 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={() => setStudentNewPassword('admin123')}
+                    onClick={() => setStudentNewPassword('PDS123')}
                     className="px-3 py-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs cursor-pointer"
                   >
-                    Use "admin123"
+                    Use "PDS123"
                   </button>
                   <button
                     type="submit"
@@ -2466,10 +2466,10 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                   />
                   <button
                     type="button"
-                    onClick={() => setParentNewPassword('admin123')}
+                    onClick={() => setParentNewPassword('PDS123')}
                     className="px-3 py-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs cursor-pointer"
                   >
-                    Use "admin123"
+                    Use "PDS123"
                   </button>
                   <button
                     type="submit"

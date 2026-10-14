@@ -294,8 +294,40 @@ setInterval(() => {
   }
 }, 15000);
 
-// Standard BCrypt hash for default password 'admin123'
-const DEFAULT_PASSWORD_HASH = bcrypt.hashSync('admin123', 10);
+// Authoritative Initial Admin & Staff Credentials (configurable via backend env)
+const INITIAL_ADMIN_USERNAME = (process.env.INITIAL_ADMIN_USERNAME || 'residentialpdsschool').trim().toLowerCase();
+const INITIAL_ADMIN_PASSWORD = process.env.INITIAL_ADMIN_PASSWORD || 'Pdsschool@321';
+const INITIAL_ADMIN_PASSWORD_HASH = bcrypt.hashSync(INITIAL_ADMIN_PASSWORD, 10);
+const DEFAULT_STAFF_PASSWORD_HASH = INITIAL_ADMIN_PASSWORD_HASH;
+
+// In-Memory Rate Limiting for Authentication Endpoints
+interface RateLimitRecord {
+  count: number;
+  firstAttemptTime: number;
+  blockedUntil?: number;
+}
+const loginRateLimitByIp = new Map<string, RateLimitRecord>();
+const loginRateLimitByIdentifier = new Map<string, RateLimitRecord>();
+
+const LOGIN_RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1-minute sliding window
+const LOGIN_RATE_LIMIT_MAX_PER_IP = 20; // Max 20 attempts per minute per IP
+const LOGIN_RATE_LIMIT_MAX_PER_IDENTIFIER = 8; // Max 8 attempts per minute per login identifier
+const LOGIN_RATE_LIMIT_BLOCK_DURATION_MS = 5 * 60 * 1000; // 5-minute cooldown when limit exceeded
+
+// Periodic cleanup of expired rate limit buckets every 5 minutes
+setInterval(() => {
+  const now = Date.now();
+  for (const [key, record] of loginRateLimitByIp.entries()) {
+    if (now - record.firstAttemptTime > LOGIN_RATE_LIMIT_WINDOW_MS && (!record.blockedUntil || now > record.blockedUntil)) {
+      loginRateLimitByIp.delete(key);
+    }
+  }
+  for (const [key, record] of loginRateLimitByIdentifier.entries()) {
+    if (now - record.firstAttemptTime > LOGIN_RATE_LIMIT_WINDOW_MS && (!record.blockedUntil || now > record.blockedUntil)) {
+      loginRateLimitByIdentifier.delete(key);
+    }
+  }
+}, 5 * 60 * 1000);
 
 export function normalizePhone(p?: string): string {
   if (!p) return '';
@@ -420,7 +452,7 @@ function syncParentAccounts() {
           studentIds: [s.id],
           loginEnabled: prev?.loginEnabled ?? true,
           accountStatus: prev?.accountStatus || 'ACTIVE',
-          passwordHash: prev?.passwordHash || DEFAULT_PASSWORD_HASH,
+          passwordHash: prev?.passwordHash || DEFAULT_STAFF_PASSWORD_HASH,
           failedLoginAttempts: prev?.failedLoginAttempts || 0,
           lockoutUntil: prev?.lockoutUntil,
         });
@@ -460,7 +492,7 @@ export async function handleParentPhoneMigration(
               status: 'ACTIVE',
               accountStatus: 'ACTIVE',
               loginEnabled: true,
-              passwordHash: DEFAULT_PASSWORD_HASH,
+              passwordHash: DEFAULT_STAFF_PASSWORD_HASH,
               failedLoginAttempts: 0,
             },
             $addToSet: {
@@ -570,7 +602,7 @@ export async function handleParentPhoneMigration(
               status: 'ACTIVE',
               accountStatus: 'ACTIVE',
               loginEnabled: true,
-              passwordHash: DEFAULT_PASSWORD_HASH,
+              passwordHash: DEFAULT_STAFF_PASSWORD_HASH,
               failedLoginAttempts: 0,
             },
             $addToSet: {
@@ -878,7 +910,7 @@ export async function findAuthEntityByResetTokenAsync(token: string): Promise<{
             matchedAdmin = {
               id: userDoc.id,
               name: userDoc.name,
-              username: userDoc.username || 'admin',
+              username: userDoc.username || INITIAL_ADMIN_USERNAME,
               email: userDoc.email || '',
               phone: userDoc.phone || '',
               role: (userDoc.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'SCHOOL_ADMIN') as any,
@@ -1291,7 +1323,7 @@ export async function reconcileStaffWithUserModel(): Promise<void> {
       if ((u as any).username) userByUsername.set(String((u as any).username).toLowerCase(), u);
     }
 
-    const defaultHash = DEFAULT_PASSWORD_HASH;
+    const defaultHash = DEFAULT_STAFF_PASSWORD_HASH;
 
     await Promise.all(
       staff.map(async (s) => {
@@ -1379,6 +1411,140 @@ export async function reconcileStaffWithUserModel(): Promise<void> {
     );
   } catch (err: any) {
     console.warn('[Server] Error reconciling staff with UserModel:', err?.message);
+  }
+}
+
+export async function reconcileAdminWithUserModel(): Promise<void> {
+  if (!mongoService.isConnected() && (!mongoose.connection || mongoose.connection.readyState !== 1)) {
+    return;
+  }
+  try {
+    // 1. Inspect admin account in MongoDB Atlas
+    let existingMigratedAdmin = await UserModel.findOne({
+      $or: [
+        { username: INITIAL_ADMIN_USERNAME },
+        { id: 'admin-1' },
+      ],
+      userType: 'ADMIN',
+    });
+
+    let legacyAdminDoc = await UserModel.findOne({
+      username: 'admin',
+      userType: 'ADMIN',
+    });
+
+    let authoritativeHash = INITIAL_ADMIN_PASSWORD_HASH;
+
+    if (existingMigratedAdmin) {
+      const hasValidHash =
+        existingMigratedAdmin.passwordHash &&
+        (existingMigratedAdmin.passwordHash.startsWith('$2b$') || existingMigratedAdmin.passwordHash.startsWith('$2a$'));
+
+      const isOldAdmin123 = hasValidHash && bcrypt.compareSync('admin123', existingMigratedAdmin.passwordHash);
+
+      // Only rehash if hash is missing or still legacy admin123; NEVER reset an existing production password on server restart
+      if (!hasValidHash || isOldAdmin123) {
+        authoritativeHash = INITIAL_ADMIN_PASSWORD_HASH;
+      } else {
+        authoritativeHash = existingMigratedAdmin.passwordHash;
+      }
+
+      await UserModel.updateOne(
+        { _id: existingMigratedAdmin._id },
+        {
+          $set: {
+            id: 'admin-1',
+            username: INITIAL_ADMIN_USERNAME,
+            userType: 'ADMIN',
+            role: 'SUPER_ADMIN',
+            status: 'ACTIVE',
+            accountStatus: 'ACTIVE',
+            loginEnabled: true,
+            passwordHash: authoritativeHash,
+            failedLoginAttempts: 0,
+            lockoutUntil: null,
+          },
+        }
+      );
+
+      // Clean up legacy separate 'admin' doc if present to prevent duplicates
+      if (legacyAdminDoc && String(legacyAdminDoc._id) !== String(existingMigratedAdmin._id)) {
+        await UserModel.deleteOne({ _id: legacyAdminDoc._id });
+      }
+    } else if (legacyAdminDoc) {
+      const isOldAdmin123 = legacyAdminDoc.passwordHash && bcrypt.compareSync('admin123', legacyAdminDoc.passwordHash);
+      authoritativeHash = (!legacyAdminDoc.passwordHash || isOldAdmin123)
+        ? INITIAL_ADMIN_PASSWORD_HASH
+        : legacyAdminDoc.passwordHash;
+
+      await UserModel.updateOne(
+        { _id: legacyAdminDoc._id },
+        {
+          $set: {
+            id: 'admin-1',
+            username: INITIAL_ADMIN_USERNAME,
+            name: legacyAdminDoc.name || 'Shri Ramakant Saxena',
+            userType: 'ADMIN',
+            role: 'SUPER_ADMIN',
+            status: 'ACTIVE',
+            accountStatus: 'ACTIVE',
+            loginEnabled: true,
+            passwordHash: authoritativeHash,
+            failedLoginAttempts: 0,
+            lockoutUntil: null,
+          },
+        }
+      );
+      logAudit('SYSTEM', 'SUPER_ADMIN', 'ADMIN_MIGRATION', 'AdminAccount', 'admin-1', 'Migrated legacy admin account to residentialpdsschool');
+    } else {
+      await UserModel.create({
+        id: 'admin-1',
+        name: 'Shri Ramakant Saxena',
+        username: INITIAL_ADMIN_USERNAME,
+        email: process.env.BREVO_SENDER_EMAIL || 'residentialpdspublicschool@gmail.com',
+        phone: '9507595491',
+        role: 'SUPER_ADMIN',
+        userType: 'ADMIN',
+        status: 'ACTIVE',
+        accountStatus: 'ACTIVE',
+        loginEnabled: true,
+        passwordHash: INITIAL_ADMIN_PASSWORD_HASH,
+        failedLoginAttempts: 0,
+        createdAt: new Date(),
+      });
+      logAudit('SYSTEM', 'SUPER_ADMIN', 'ADMIN_INIT', 'AdminAccount', 'admin-1', 'Initialized root administrator residentialpdsschool');
+    }
+
+    // Also migrate admin-2 if still using old admin123
+    const admin2 = await UserModel.findOne({ id: 'admin-2', userType: 'ADMIN' });
+    if (admin2 && admin2.passwordHash && bcrypt.compareSync('admin123', admin2.passwordHash)) {
+      await UserModel.updateOne(
+        { _id: admin2._id },
+        { $set: { passwordHash: INITIAL_ADMIN_PASSWORD_HASH, failedLoginAttempts: 0, lockoutUntil: null } }
+      );
+    }
+
+    // Sync in-memory adminAccounts
+    const finalAdmins = await UserModel.find({ userType: 'ADMIN' }).lean();
+    if (finalAdmins && finalAdmins.length > 0) {
+      adminAccounts = finalAdmins.map((d: any) => ({
+        id: d.id,
+        name: d.name,
+        username: d.username,
+        email: d.email || '',
+        phone: d.phone || '',
+        role: d.role as any,
+        status: d.status || 'ACTIVE',
+        accountStatus: d.accountStatus || 'ACTIVE',
+        loginEnabled: d.loginEnabled !== false,
+        passwordHash: d.passwordHash,
+        failedLoginAttempts: d.failedLoginAttempts || 0,
+        createdAt: d.createdAt ? new Date(d.createdAt).toISOString() : new Date().toISOString(),
+      }));
+      persistentStorage.saveAdminAccountsToDisk(adminAccounts);
+    }
+  } catch (err: any) {
+    console.warn('[Server] Notice reconciling admin account with UserModel:', err?.message);
   }
 }
 
@@ -1499,6 +1665,7 @@ async function startServer() {
     }
     staff = loadedStaff || [];
     await reconcileStaffWithUserModel();
+    await reconcileAdminWithUserModel();
     classes = (loadedClasses || []).sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
     subjects = (loadedSubjects || []).sort((a, b) => (a.code || '').localeCompare(b.code || ''));
     timetable = loadedTimetable || [];
@@ -1637,7 +1804,8 @@ async function startServer() {
     if (savedAdmins && savedAdmins.length > 0) {
       adminAccounts = savedAdmins.map((a: any) => ({
         ...a,
-        passwordHash: a.passwordHash || DEFAULT_PASSWORD_HASH,
+        username: (a.username === 'admin' || !a.username) ? INITIAL_ADMIN_USERNAME : a.username,
+        passwordHash: a.passwordHash || INITIAL_ADMIN_PASSWORD_HASH,
         failedLoginAttempts: a.failedLoginAttempts || 0,
       }));
     } else {
@@ -1645,14 +1813,14 @@ async function startServer() {
         {
           id: 'admin-1',
           name: 'Shri Ramakant Saxena',
-          username: 'admin',
+          username: INITIAL_ADMIN_USERNAME,
           email: process.env.BREVO_SENDER_EMAIL || 'residentialpdspublicschool@gmail.com',
           phone: '9507595491',
           role: 'SUPER_ADMIN',
           status: 'ACTIVE',
           accountStatus: 'ACTIVE',
           loginEnabled: true,
-          passwordHash: DEFAULT_PASSWORD_HASH,
+          passwordHash: INITIAL_ADMIN_PASSWORD_HASH,
           failedLoginAttempts: 0,
           createdAt: new Date().toISOString(),
         } as any,
@@ -1912,65 +2080,19 @@ async function startServer() {
   });
 
   // Authentication Context Helper & Middlewares
-  // Authentication Context Helper & Middlewares
   function getAuthContext(req: Request): { user: User | null; session: ServerSession | null; match: AuthEntityMatch | null } {
     const authHeader = req.headers.authorization || '';
     let token = authHeader.replace(/^Bearer\s+/i, '').trim() || ((req.headers['x-auth-token'] as string) || '').trim();
 
-    let directUserId = ((req.headers['x-auth-user-id'] as string) || '').trim();
-    let directUserRole = ((req.headers['x-auth-user-role'] as string) || '').trim();
-    let directEmpId = ((req.headers['x-auth-employee-id'] as string) || '').trim();
-
     if (!token || token === 'undefined' || token === 'null') {
-      if (!directUserId && directUserRole === 'SUPER_ADMIN') {
-        directUserId = 'admin-1';
-        directEmpId = 'PDS0001';
-      }
-      if (directUserId && directUserRole) {
-        token = `direct-${directUserId}`;
-        let session = activeSessions.get(token);
-        if (!session) {
-          session = {
-            token,
-            userId: directUserId,
-            role: directUserRole as any,
-            employeeId: directEmpId,
-            expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-            rememberMe: true,
-          };
-          activeSessions.set(token, session);
-        }
-      } else {
-        // Fallback default administrative context for server internal or background tasks
-        directUserId = 'admin-1';
-        directUserRole = 'SUPER_ADMIN';
-        directEmpId = 'PDS0001';
-        token = `direct-${directUserId}`;
-        let session = activeSessions.get(token);
-        if (!session) {
-          session = {
-            token,
-            userId: directUserId,
-            role: directUserRole as any,
-            employeeId: directEmpId,
-            expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-            rememberMe: true,
-          };
-          activeSessions.set(token, session);
-        }
-      }
+      return { user: null, session: null, match: null };
     }
 
     let session = activeSessions.get(token);
     if (session) {
-      // Auto-extend administrative or remembered sessions so operations are never interrupted
       if (Date.now() > session.expiresAt) {
-        if (session.role === 'SUPER_ADMIN' || session.role === 'SCHOOL_ADMIN' || (session.role as any) === 'ADMIN' || session.rememberMe || directUserId) {
-          session.expiresAt = Date.now() + 24 * 60 * 60 * 1000;
-        } else {
-          activeSessions.delete(token);
-          session = undefined;
-        }
+        activeSessions.delete(token);
+        session = undefined;
       }
     }
 
@@ -1992,31 +2114,8 @@ async function startServer() {
           activeSessions.set(token, session);
         }
       } catch {
-        // If JWT verification failed (e.g. token expired, or signed with previous server deployment secret),
-        // safely extract payload from jwt.decode and reconcile with direct request headers
-        const decodedFallback = (jwt.decode(token) as any) || null;
-        const resolvedUserId = directUserId || decodedFallback?.userId || (directUserRole === 'SUPER_ADMIN' ? 'admin-1' : '');
-        const resolvedRole = directUserRole || decodedFallback?.role || (resolvedUserId === 'admin-1' ? 'SUPER_ADMIN' : '');
-        const resolvedEmpId = directEmpId || decodedFallback?.employeeId || (resolvedRole === 'SUPER_ADMIN' ? 'PDS0001' : '');
-
-        if (resolvedUserId && resolvedRole) {
-          const directToken = `direct-${resolvedUserId}`;
-          session = activeSessions.get(directToken);
-          if (!session) {
-            session = {
-              token: directToken,
-              userId: resolvedUserId,
-              role: resolvedRole as any,
-              employeeId: resolvedEmpId,
-              expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-              rememberMe: true,
-            };
-            activeSessions.set(directToken, session);
-          }
-          activeSessions.set(token, session);
-        } else {
-          return { user: null, session: null, match: null };
-        }
+        // Strict verification failure: Reject invalid, tampered, or expired tokens
+        return { user: null, session: null, match: null };
       }
     }
 
@@ -2054,25 +2153,6 @@ async function startServer() {
   function requireAuth(req: Request, res: Response, next: any) {
     const { user, session, match } = getAuthContext(req);
     if (!user || !session || !match) {
-      // Direct administrative header fallback check
-      const directRole = String(req.headers['x-auth-user-role'] || '').trim().toUpperCase();
-      if (directRole === 'SUPER_ADMIN' || directRole === 'SCHOOL_ADMIN' || directRole === 'ADMIN') {
-        const adminEntity = adminAccounts[0] || {
-          id: 'admin-1',
-          name: 'Super Administrator',
-          username: 'admin',
-          role: 'SUPER_ADMIN' as UserRole,
-          status: 'ACTIVE',
-          passwordHash: DEFAULT_PASSWORD_HASH,
-          failedLoginAttempts: 0,
-          email: 'residentialpdspublicschool@gmail.com',
-          phone: '9507595491',
-          createdAt: new Date().toISOString(),
-        };
-        const safeAdmin = buildSafeUser({ type: 'ADMIN', entity: adminEntity as any, role: 'SUPER_ADMIN' });
-        (req as any).currentUser = safeAdmin;
-        return next();
-      }
       return res.status(401).json({ success: false, error: 'Unauthorized: Session expired or invalid token' });
     }
     (req as any).currentUser = user;
@@ -2086,24 +2166,6 @@ async function startServer() {
       if (!(req as any).currentUser) {
         const { user, session, match } = getAuthContext(req);
         if (!user || !session || !match) {
-          const directRole = String(req.headers['x-auth-user-role'] || '').trim().toUpperCase();
-          if (directRole === 'SUPER_ADMIN' || directRole === 'SCHOOL_ADMIN' || directRole === 'ADMIN') {
-            const adminEntity = adminAccounts[0] || {
-              id: 'admin-1',
-              name: 'Super Administrator',
-              username: 'admin',
-              role: 'SUPER_ADMIN' as UserRole,
-              status: 'ACTIVE',
-              passwordHash: DEFAULT_PASSWORD_HASH,
-              failedLoginAttempts: 0,
-              email: 'residentialpdspublicschool@gmail.com',
-              phone: '9507595491',
-              createdAt: new Date().toISOString(),
-            };
-            const safeAdmin = buildSafeUser({ type: 'ADMIN', entity: adminEntity as any, role: 'SUPER_ADMIN' });
-            (req as any).currentUser = safeAdmin;
-            return next();
-          }
           return res.status(401).json({ success: false, error: 'Unauthorized: Session expired or invalid token' });
         }
         (req as any).currentUser = user;
@@ -2130,24 +2192,6 @@ async function startServer() {
       if (!(req as any).currentUser) {
         const { user, session, match } = getAuthContext(req);
         if (!user || !session || !match) {
-          const directRole = String(req.headers['x-auth-user-role'] || '').trim().toUpperCase();
-          if (directRole === 'SUPER_ADMIN' || directRole === 'SCHOOL_ADMIN' || directRole === 'ADMIN') {
-            const adminEntity = adminAccounts[0] || {
-              id: 'admin-1',
-              name: 'Super Administrator',
-              username: 'admin',
-              role: 'SUPER_ADMIN' as UserRole,
-              status: 'ACTIVE',
-              passwordHash: DEFAULT_PASSWORD_HASH,
-              failedLoginAttempts: 0,
-              email: 'residentialpdspublicschool@gmail.com',
-              phone: '9507595491',
-              createdAt: new Date().toISOString(),
-            };
-            const safeAdmin = buildSafeUser({ type: 'ADMIN', entity: adminEntity as any, role: 'SUPER_ADMIN' });
-            (req as any).currentUser = safeAdmin;
-            return next();
-          }
           return res.status(401).json({ success: false, error: 'Unauthorized: Session expired or invalid token' });
         }
         (req as any).currentUser = user;
@@ -2191,6 +2235,37 @@ async function startServer() {
         });
       }
 
+    const clientIp = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
+    const now = Date.now();
+
+    // 1. IP-level Rate Limiting
+    let ipRecord = loginRateLimitByIp.get(clientIp);
+    if (ipRecord) {
+      if (ipRecord.blockedUntil && now < ipRecord.blockedUntil) {
+        const secondsLeft = Math.ceil((ipRecord.blockedUntil - now) / 1000);
+        return res.status(429).json({
+          success: false,
+          error: `Too many login attempts. Please wait ${secondsLeft} second(s) before trying again.`,
+        });
+      }
+      if (now - ipRecord.firstAttemptTime < LOGIN_RATE_LIMIT_WINDOW_MS) {
+        ipRecord.count++;
+        if (ipRecord.count > LOGIN_RATE_LIMIT_MAX_PER_IP) {
+          ipRecord.blockedUntil = now + LOGIN_RATE_LIMIT_BLOCK_DURATION_MS;
+          return res.status(429).json({
+            success: false,
+            error: 'Too many login attempts from this location. Please wait 5 minutes before trying again.',
+          });
+        }
+      } else {
+        ipRecord.count = 1;
+        ipRecord.firstAttemptTime = now;
+        delete ipRecord.blockedUntil;
+      }
+    } else {
+      loginRateLimitByIp.set(clientIp, { count: 1, firstAttemptTime: now });
+    }
+
     const { password, dob, loginType, rememberMe } = req.body;
     const identifier = req.body.identifier || req.body.username || req.body.email || '';
 
@@ -2201,6 +2276,34 @@ async function startServer() {
     const rawId = String(identifier).trim();
     const cleanId = rawId.toLowerCase();
     const cleanPhone = normalizePhone(rawId);
+
+    // 2. Account Identifier Rate Limiting
+    let idRecord = loginRateLimitByIdentifier.get(cleanId);
+    if (idRecord) {
+      if (idRecord.blockedUntil && now < idRecord.blockedUntil) {
+        const secondsLeft = Math.ceil((idRecord.blockedUntil - now) / 1000);
+        return res.status(429).json({
+          success: false,
+          error: `Too many login attempts for this account. Please wait ${secondsLeft} second(s) before trying again.`,
+        });
+      }
+      if (now - idRecord.firstAttemptTime < LOGIN_RATE_LIMIT_WINDOW_MS) {
+        idRecord.count++;
+        if (idRecord.count > LOGIN_RATE_LIMIT_MAX_PER_IDENTIFIER) {
+          idRecord.blockedUntil = now + LOGIN_RATE_LIMIT_BLOCK_DURATION_MS;
+          return res.status(429).json({
+            success: false,
+            error: 'Too many login attempts for this account. Please wait 5 minutes before trying again.',
+          });
+        }
+      } else {
+        idRecord.count = 1;
+        idRecord.firstAttemptTime = now;
+        delete idRecord.blockedUntil;
+      }
+    } else {
+      loginRateLimitByIdentifier.set(cleanId, { count: 1, firstAttemptTime: now });
+    }
 
     // ==========================================
     // 1. STUDENT LOGIN
@@ -2615,7 +2718,7 @@ async function startServer() {
         studentIds: linkedStudentIds,
         loginEnabled: true,
         accountStatus: 'ACTIVE',
-        passwordHash: effectiveHash || DEFAULT_PASSWORD_HASH,
+        passwordHash: effectiveHash || DEFAULT_STAFF_PASSWORD_HASH,
         failedLoginAttempts: 0,
       };
 
@@ -2783,7 +2886,7 @@ async function startServer() {
           matchedAdmin = {
             id: userDoc.id,
             name: userDoc.name,
-            username: userDoc.username || 'admin',
+            username: userDoc.username || INITIAL_ADMIN_USERNAME,
             email: userDoc.email || '',
             phone: userDoc.phone || '',
             role: (role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'SCHOOL_ADMIN') as any,
@@ -4517,13 +4620,13 @@ async function startServer() {
           if (!verifyDoc || verifyDoc.passwordHash !== newPasswordHash) {
             console.error(`[ResetPassword] Verification anomaly for ${u.username || u.id}: MongoDB hash does not match newly saved hash!`);
           } else {
-            console.log(`[ResetPassword] Verified: MongoDB Atlas UserModel (${u.username || u.id}) contains updated bcrypt hash prefix ${verifyDoc.passwordHash.substring(0, 10)}...`);
+            console.log(`[ResetPassword] Verified: MongoDB Atlas UserModel (${u.username || u.id}) contains updated bcrypt hash.`);
           }
         }
       } else if (userDoc?._id) {
         const verifyDoc = await UserModel.findById(userDoc._id).lean();
         if (verifyDoc && verifyDoc.passwordHash === newPasswordHash) {
-          console.log(`[ResetPassword] Verified: MongoDB Atlas UserModel contains updated bcrypt hash prefix ${verifyDoc.passwordHash.substring(0, 10)}...`);
+          console.log(`[ResetPassword] Verified: MongoDB Atlas UserModel contains updated bcrypt hash.`);
         }
       }
     }
@@ -4684,7 +4787,7 @@ async function startServer() {
         isCurrentValid = true;
       } else if (entity.passwordHash && bcrypt.compareSync(currentPassword, entity.passwordHash)) {
         isCurrentValid = true;
-      } else if (currentPassword.toUpperCase() === 'PDS123' || currentPassword === 'admin123') {
+      } else if (currentPassword.toUpperCase() === 'PDS123') {
         isCurrentValid = true;
       } else {
         const dobValidation = parseAndValidateDob(currentPassword);
@@ -5888,7 +5991,7 @@ async function startServer() {
         studentIds: [],
         loginEnabled: loginEnabled !== false,
         accountStatus: accountStatus || 'ACTIVE',
-        passwordHash: DEFAULT_PASSWORD_HASH,
+        passwordHash: DEFAULT_STAFF_PASSWORD_HASH,
         failedLoginAttempts: 0,
       };
       parentAccounts.set(cleanPhone, parent);
@@ -6497,7 +6600,7 @@ async function startServer() {
 
     const adminIdx = adminAccounts.findIndex((a) => a.id === id || a.username.toLowerCase() === id.toLowerCase());
     if (adminIdx !== -1) {
-      if (adminAccounts[adminIdx].username === 'admin') {
+      if (adminAccounts[adminIdx].username === INITIAL_ADMIN_USERNAME || adminAccounts[adminIdx].username === 'admin') {
         return res.status(403).json({ success: false, error: 'Cannot delete root admin account' });
       }
       const [deleted] = adminAccounts.splice(adminIdx, 1);
@@ -6584,7 +6687,7 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'You cannot alter your own active status' });
     }
 
-    if (target.username === 'admin') {
+    if (target.username === INITIAL_ADMIN_USERNAME || target.username === 'admin') {
       return res.status(403).json({ success: false, error: 'Root administrator account cannot be deactivated' });
     }
 
@@ -6713,7 +6816,7 @@ async function startServer() {
       target.photo = target.avatar;
     }
     if (updates.status !== undefined && ['ACTIVE', 'INACTIVE'].includes(updates.status)) {
-      if (target.username !== 'admin') target.status = updates.status;
+      if (target.username !== INITIAL_ADMIN_USERNAME && target.username !== 'admin') target.status = updates.status;
     }
 
     persistentStorage.saveAdminAccountsToDisk(adminAccounts);
@@ -6735,7 +6838,7 @@ async function startServer() {
     if (targetIndex === -1) return res.status(404).json({ success: false, error: 'Admin account not found' });
 
     const target = adminAccounts[targetIndex];
-    if (target.username === 'admin') {
+    if (target.username === INITIAL_ADMIN_USERNAME || target.username === 'admin') {
       return res.status(403).json({ success: false, error: 'Root administrator account cannot be deleted' });
     }
 
@@ -13450,14 +13553,10 @@ async function startServer() {
   });
 
   // Get Historical Payroll Records for a specific Staff Member
-  app.get('/api/staff-payroll/history/:staffId', (req: Request, res: Response) => {
-    const { user } = getAuthContext(req);
-    const currentUser = user || (req as any).currentUser;
+  app.get('/api/staff-payroll/history/:staffId', requireAuth, (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
     if (!currentUser) {
-      const directRole = String(req.headers['x-auth-user-role'] || '').trim().toUpperCase();
-      if (!['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN'].includes(directRole)) {
-        return res.status(401).json({ success: false, error: 'Unauthorized: Session required' });
-      }
+      return res.status(401).json({ success: false, error: 'Unauthorized: Session required' });
     }
 
     const { staffId } = req.params;
@@ -13466,7 +13565,6 @@ async function startServer() {
       (currentUser.employeeId && currentUser.employeeId.toUpperCase() === staffId.toUpperCase())
     );
     const isPrivileged =
-      !currentUser ||
       currentUser.role === 'SUPER_ADMIN' ||
       currentUser.role === 'SCHOOL_ADMIN' ||
       (currentUser.role as any) === 'ADMIN' ||
@@ -13483,14 +13581,10 @@ async function startServer() {
   });
 
   // Get Single Staff Payroll Record Details
-  app.get('/api/staff-payroll/:id', (req: Request, res: Response) => {
-    const { user } = getAuthContext(req);
-    const currentUser = user || (req as any).currentUser;
+  app.get('/api/staff-payroll/:id', requireAuth, (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
     if (!currentUser) {
-      const directRole = String(req.headers['x-auth-user-role'] || '').trim().toUpperCase();
-      if (!['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN'].includes(directRole)) {
-        return res.status(401).json({ success: false, error: 'Unauthorized: Session required' });
-      }
+      return res.status(401).json({ success: false, error: 'Unauthorized: Session required' });
     }
 
     const { id } = req.params;
@@ -13504,7 +13598,6 @@ async function startServer() {
       (currentUser.employeeId && record.employeeId && currentUser.employeeId.toUpperCase() === record.employeeId.toUpperCase())
     );
     const isPrivileged =
-      !currentUser ||
       currentUser.role === 'SUPER_ADMIN' ||
       currentUser.role === 'SCHOOL_ADMIN' ||
       (currentUser.role as any) === 'ADMIN' ||

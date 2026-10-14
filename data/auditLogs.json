@@ -55,6 +55,17 @@
     "details": "Collected ₹1,000 (UPI) from ANKUSH KUMAR (Receipt: REC-2026-0044)"
   },
   {
+    "id": "log-1792002316887-i0lcqj",
+    "timestamp": "2026-10-14 18:25:16",
+    "userName": "Shri Ramakant Saxena",
+    "role": "SUPER_ADMIN",
+    "action": "USER_LOGIN",
+    "entity": "Admin",
+    "entityId": "admin-1",
+    "ipAddress": "127.0.0.1",
+    "details": "Staff/Admin logged in via admin (SUPER_ADMIN)"
+  },
+  {
     "id": "log-1791984796894-s0e4mf",
     "timestamp": "2026-10-14 13:33:16",
     "userName": "Shri Ramakant Saxena",

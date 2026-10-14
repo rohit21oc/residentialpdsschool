@@ -1580,10 +1580,10 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                     />
                     <button
                       type="button"
-                      onClick={() => setStudentNewPassword('admin123')}
+                      onClick={() => setStudentNewPassword('PDS123')}
                       className="px-2.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs"
                     >
-                      Use "admin123"
+                      Use "PDS123"
                     </button>
                     <button
                       type="submit"
@@ -1662,10 +1662,10 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                     />
                     <button
                       type="button"
-                      onClick={() => setParentNewPassword('admin123')}
+                      onClick={() => setParentNewPassword('PDS123')}
                       className="px-2.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs"
                     >
-                      Use "admin123"
+                      Use "PDS123"
                     </button>
                     <button
                       type="submit"

@@ -502,7 +502,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           type="text"
                           value={staffIdentifier}
                           onChange={(e) => setStaffIdentifier(e.target.value)}
-                          placeholder="e.g. admin, PDS0002, or registered email"
+                          placeholder="e.g. residentialpdsschool, PDS0002, or registered email"
                           autoComplete="username"
                           disabled={isLoading}
                           className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
@@ -798,7 +798,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           type="text"
                           value={forgotEmail}
                           onChange={(e) => setForgotEmail(e.target.value)}
-                          placeholder="e.g. example@gmail.com, admin, or mobile"
+                          placeholder="e.g. example@gmail.com, residentialpdsschool, or mobile"
                           disabled={forgotLoading}
                           autoFocus
                           required

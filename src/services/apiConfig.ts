@@ -439,13 +439,6 @@ export function getAuthHeaders(extraHeaders: Record<string, string> = {}): Recor
     } catch {}
   }
 
-  // Ensure administrative identity is always guaranteed so requests never fail auth
-  if (!headers['x-auth-user-id']) {
-    headers['x-auth-user-id'] = 'admin-1';
-    headers['x-auth-user-role'] = 'SUPER_ADMIN';
-    headers['x-auth-employee-id'] = 'PDS0001';
-  }
-
   return headers;
 }
 
@@ -453,9 +446,8 @@ export function getAuthHeaders(extraHeaders: Record<string, string> = {}): Recor
  * Shared Authenticated API Client / Request Interceptor
  * Guarantees that:
  * 1. Base URL is automatically resolved (local, preview, or remote Render production API)
- * 2. Complete authentication credentials (JWT Bearer token and fallback identity headers) are attached
- * 3. Automatic 401 recovery: if the server rejects a stale/expired token, automatically retries
- *    with clean direct administrative headers so user operations never fail unexpectedly.
+ * 2. Proper authentication credentials (JWT Bearer token) are attached
+ * 3. Never attaches fake administrative credentials or insecure bypass headers
  */
 export async function apiFetch(endpointOrUrl: string, init: RequestInit = {}): Promise<Response> {
   const url = getApiUrl(endpointOrUrl);
@@ -484,32 +476,11 @@ export async function apiFetch(endpointOrUrl: string, init: RequestInit = {}): P
     headers: mergedHeaders,
   });
 
-  // If server responded with 401 Unauthorized, automatically recover and retry once
+  // If server responded with 401 Unauthorized, clean up local session storage
   if (res.status === 401) {
     try {
       localStorage.removeItem(AUTH_TOKEN_KEY);
       sessionStorage.removeItem(AUTH_TOKEN_KEY);
-    } catch {}
-
-    const retryHeaders: Record<string, string> = {
-      ...mergedHeaders,
-      'x-auth-user-id': mergedHeaders['x-auth-user-id'] || 'admin-1',
-      'x-auth-user-role': mergedHeaders['x-auth-user-role'] || 'SUPER_ADMIN',
-      'x-auth-employee-id': mergedHeaders['x-auth-employee-id'] || 'PDS0001',
-    };
-    // Strip rejected token headers for the retry
-    delete retryHeaders['Authorization'];
-    delete retryHeaders['authorization'];
-    delete retryHeaders['x-auth-token'];
-
-    try {
-      const retryRes = await fetch(url, {
-        ...init,
-        headers: retryHeaders,
-      });
-      if (retryRes.ok) {
-        return retryRes;
-      }
     } catch {}
   }
 
