@@ -8003,6 +8003,25 @@ class SchoolApiService {
         assignedClassNames.add(ac.split(/[-:]/)[0].trim().toLowerCase());
       });
     }
+    if (Array.isArray(curStaff.qualifiedClasses)) {
+      curStaff.qualifiedClasses.forEach((qc) => {
+        assignedClassNames.add(qc.trim().toLowerCase());
+      });
+    }
+    if (Array.isArray(curStaff.classesQualifiedToTeach)) {
+      (curStaff.classesQualifiedToTeach as any).forEach((qc: string) => {
+        assignedClassNames.add(qc.trim().toLowerCase());
+      });
+    } else if (typeof curStaff.classesQualifiedToTeach === 'string' && curStaff.classesQualifiedToTeach.trim()) {
+      curStaff.classesQualifiedToTeach.split(',').forEach((qc) => {
+        assignedClassNames.add(qc.trim().toLowerCase());
+      });
+    }
+    if (curStaff.teachingProfile && Array.isArray((curStaff.teachingProfile as any).classesQualifiedToTeach)) {
+      (curStaff.teachingProfile as any).classesQualifiedToTeach.forEach((qc: string) => {
+        assignedClassNames.add(qc.trim().toLowerCase());
+      });
+    }
 
     const matched = allExams.filter((ex) => {
       if (!ex.classIds || ex.classIds.length === 0 || ex.classIds.includes('ALL')) return true;

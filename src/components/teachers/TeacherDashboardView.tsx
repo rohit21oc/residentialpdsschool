@@ -122,6 +122,17 @@ export const TeacherDashboardView: React.FC<TeacherDashboardViewProps> = ({
     if (Array.isArray(currentStaff?.assignedClasses)) {
       assignedClassNames.push(...currentStaff.assignedClasses);
     }
+    if (Array.isArray(currentStaff?.qualifiedClasses)) {
+      assignedClassNames.push(...currentStaff.qualifiedClasses);
+    }
+    if (Array.isArray(currentStaff?.classesQualifiedToTeach)) {
+      assignedClassNames.push(...(currentStaff.classesQualifiedToTeach as any));
+    } else if (typeof currentStaff?.classesQualifiedToTeach === 'string' && currentStaff.classesQualifiedToTeach.trim()) {
+      assignedClassNames.push(...currentStaff.classesQualifiedToTeach.split(',').map((s) => s.trim()));
+    }
+    if (currentStaff?.teachingProfile && Array.isArray((currentStaff.teachingProfile as any).classesQualifiedToTeach)) {
+      assignedClassNames.push(...(currentStaff.teachingProfile as any).classesQualifiedToTeach);
+    }
 
     const assignedDetails: any[] = [];
     let totalStudents = 0;

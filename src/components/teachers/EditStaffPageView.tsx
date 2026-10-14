@@ -203,9 +203,25 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   const [selectedSubjectExpertise, setSelectedSubjectExpertise] = useState<string[]>(
     staff.subjectExpertise || staff.specializationSubjects || []
   );
-  const [classesQualified, setClassesQualified] = useState<string[]>(
-    staff.classesQualifiedToTeach ? staff.classesQualifiedToTeach.split(',').map((s) => s.trim()) : []
-  );
+  const initialQualifiedClasses = useMemo(() => {
+    if (Array.isArray(staff.qualifiedClasses) && staff.qualifiedClasses.length > 0) {
+      return staff.qualifiedClasses;
+    }
+    if (staff.classesQualifiedToTeach) {
+      if (Array.isArray(staff.classesQualifiedToTeach)) {
+        return (staff.classesQualifiedToTeach as string[]).map((s) => String(s).trim()).filter(Boolean);
+      }
+      if (typeof staff.classesQualifiedToTeach === 'string' && staff.classesQualifiedToTeach.trim()) {
+        return staff.classesQualifiedToTeach.split(',').map((s) => s.trim()).filter(Boolean);
+      }
+    }
+    if (staff.teachingProfile && Array.isArray((staff.teachingProfile as any).classesQualifiedToTeach)) {
+      return (staff.teachingProfile as any).classesQualifiedToTeach.map((s: string) => String(s).trim()).filter(Boolean);
+    }
+    return [];
+  }, [staff]);
+
+  const [classesQualified, setClassesQualified] = useState<string[]>(initialQualifiedClasses);
 
   // Department State Initialization
   const rawDept = staff.department || staff.academicDepartment || '';
@@ -379,6 +395,12 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
     );
   };
 
+  const toggleQualifiedClass = (clsName: string) => {
+    setClassesQualified((prev) =>
+      prev.includes(clsName) ? prev.filter((c) => c !== clsName) : [...prev, clsName]
+    );
+  };
+
   const isTeachingVisible = shouldShowTeachingFields(portalRole, alsoPerformsTeaching);
   const designationList = STAFF_ROLE_DESIGNATIONS[portalRole] || [];
 
@@ -510,6 +532,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         subjectExpertise: selectedSubjectExpertise,
         specializationSubjects: selectedSubjectExpertise,
         classesQualifiedToTeach: classesQualified.join(', '),
+        qualifiedClasses: classesQualified,
         classTeacherOf:
           isClassTeacher && assignedClassId && selectedClassObj
             ? `${selectedClassObj.name}-${assignedSection}`
@@ -1130,6 +1153,35 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Classes Qualified to Teach */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <label className="block text-xs font-bold text-slate-700">
+                  Classes Qualified to Teach <span className="text-[11px] text-slate-400 font-normal">(CBSE levels permitted)</span>
+                </label>
+                <div className="flex flex-wrap gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl min-h-[48px]">
+                  {academicClasses.map((cls) => {
+                    const isSelected = classesQualified.includes(cls.name);
+                    return (
+                      <button
+                        key={cls.id}
+                        type="button"
+                        onClick={() => toggleQualifiedClass(cls.name)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                          isSelected
+                            ? 'bg-purple-700 text-white shadow-xs'
+                            : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        {cls.name}
+                      </button>
+                    );
+                  })}
+                  {academicClasses.length === 0 && (
+                    <span className="text-xs text-slate-400 italic">Loading active classes...</span>
+                  )}
                 </div>
               </div>
             </div>

@@ -3420,6 +3420,14 @@ async function startServer() {
               subjectExpertise: Array.isArray(updates.subjectExpertise) ? updates.subjectExpertise : currentStaff.subjectExpertise,
               specializationSubjects: Array.isArray(updates.specializationSubjects) ? updates.specializationSubjects : currentStaff.specializationSubjects,
               classesQualifiedToTeach: updates.classesQualifiedToTeach !== undefined ? String(updates.classesQualifiedToTeach).trim() : currentStaff.classesQualifiedToTeach,
+              qualifiedClasses: Array.isArray(updates.qualifiedClasses)
+                ? updates.qualifiedClasses
+                : (Array.isArray(updates.classesQualifiedToTeach)
+                  ? updates.classesQualifiedToTeach
+                  : (typeof updates.classesQualifiedToTeach === 'string' && updates.classesQualifiedToTeach.trim()
+                    ? updates.classesQualifiedToTeach.split(',').map((s: string) => s.trim()).filter(Boolean)
+                    : currentStaff.qualifiedClasses)),
+              teachingProfile: updates.teachingProfile !== undefined ? updates.teachingProfile : currentStaff.teachingProfile,
               teachingWorkload: updates.teachingWorkload !== undefined ? Number(updates.teachingWorkload) : currentStaff.teachingWorkload,
               assignedClasses: Array.isArray(updates.assignedClasses) ? updates.assignedClasses : currentStaff.assignedClasses,
               assignedSubjects: Array.isArray(updates.assignedSubjects) ? updates.assignedSubjects : currentStaff.assignedSubjects,
@@ -11343,6 +11351,69 @@ async function startServer() {
       }
     }
 
+    // 6. Classes Qualified to Teach (CBSE levels permitted)
+    // Supports teacher.classesQualifiedToTeach (comma-separated string or array),
+    // teacher.qualifiedClasses (array), and teacher.teachingProfile?.classesQualifiedToTeach
+    const rawQualified: string[] = [];
+    if (Array.isArray((teacher as any).qualifiedClasses)) {
+      rawQualified.push(...(teacher as any).qualifiedClasses);
+    }
+    if (Array.isArray((teacher as any).classesQualifiedToTeach)) {
+      rawQualified.push(...(teacher as any).classesQualifiedToTeach);
+    } else if (typeof (teacher as any).classesQualifiedToTeach === 'string' && (teacher as any).classesQualifiedToTeach.trim()) {
+      rawQualified.push(...(teacher as any).classesQualifiedToTeach.split(',').map((s: string) => s.trim()));
+    }
+    if (teacher.teachingProfile && Array.isArray((teacher.teachingProfile as any).classesQualifiedToTeach)) {
+      rawQualified.push(...(teacher.teachingProfile as any).classesQualifiedToTeach);
+    }
+
+    const uniqueQualified = Array.from(new Set(rawQualified.filter(Boolean)));
+    for (const qClass of uniqueQualified) {
+      const qTrim = qClass.trim();
+      if (!qTrim) continue;
+      const matched = classes.find(
+        (c) =>
+          c.name.toLowerCase() === qTrim.toLowerCase() ||
+          c.id.toLowerCase() === qTrim.toLowerCase()
+      );
+      if (matched && (matched.status || 'ACTIVE') !== 'INACTIVE') {
+        const sectionsList = (matched.detailedSections && matched.detailedSections.length > 0)
+          ? matched.detailedSections.filter((ds) => (ds.status || 'ACTIVE') !== 'INACTIVE').map((ds) => ds.name)
+          : (matched.sections || ['A']);
+
+        const teacherSubjects = [
+          (teacher as any).assignedPrimarySubject,
+          ...(Array.isArray((teacher as any).subjectExpertise) ? (teacher as any).subjectExpertise : []),
+          ...(Array.isArray((teacher as any).specializationSubjects) ? (teacher as any).specializationSubjects : []),
+          ...(Array.isArray((teacher as any).subjects) ? (teacher as any).subjects : []),
+          ...(teacher.teachingProfile?.assignedPrimarySubject ? [teacher.teachingProfile.assignedPrimarySubject] : []),
+          ...(Array.isArray(teacher.teachingProfile?.subjectExpertise) ? teacher.teachingProfile.subjectExpertise : []),
+        ].filter(Boolean).map((s: string) => s.trim().toLowerCase());
+
+        const classSubs = subjects.filter(
+          (s) => (s.status || 'ACTIVE') === 'ACTIVE' && Array.isArray(s.classIds) && s.classIds.includes(matched.id)
+        );
+
+        sectionsList.forEach((sec) => {
+          const entry = ensureEntry(matched.id, matched.name, sec, false);
+          if (entry) {
+            let addedAny = false;
+            for (const cs of classSubs) {
+              if (teacherSubjects.length === 0 || teacherSubjects.includes(cs.name.toLowerCase()) || teacherSubjects.includes(cs.id.toLowerCase())) {
+                entry.subjectsMap.set(cs.id, cs.name);
+                addedAny = true;
+              }
+            }
+            if (!addedAny) {
+              for (const cs of classSubs) {
+                entry.subjectsMap.set(cs.id, cs.name);
+              }
+            }
+          }
+        });
+      }
+    }
+
     // For Class Teachers: ensure all class subjects are accessible for monitoring
     for (const item of assignmentsMap.values()) {
       if (item.isClassTeacher) {
@@ -11382,19 +11453,19 @@ async function startServer() {
     }));
   }
 
-  function isClassAndSectionAssignedToTeacher(teacher: TeacherStaff, classId: string, section: string): boolean {
+  function isClassAndSectionAssignedToTeacher(teacher: TeacherStaff, classId: string, section?: string): boolean {
     const detailed = getTeacherTeachingAssignmentsDetailed(teacher);
     const matchedClass = classes.find(
       (c) => c.id === classId || c.name.toLowerCase() === (classId || '').toLowerCase()
     );
     const targetClassId = (matchedClass ? matchedClass.id : classId || '').toLowerCase();
     const targetClassName = matchedClass ? matchedClass.name.toLowerCase() : '';
-    const targetSec = (section || 'A').trim().toUpperCase();
+    const targetSec = (section || '').trim().toUpperCase();
 
     return detailed.some(
       (a) =>
         (a.classId.toLowerCase() === targetClassId || a.className.toLowerCase() === targetClassName) &&
-        a.section.toUpperCase() === targetSec
+        (!targetSec || targetSec === 'ALL' || a.section.toUpperCase() === targetSec)
     );
   }
 

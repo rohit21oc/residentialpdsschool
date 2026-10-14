@@ -1635,6 +1635,58 @@ The Communication Center provides institutional circular management, audience ta
 - `npm run lint` (`tsc --noEmit`): **0 errors**
 - `npm run build`: **Succeeded** (Vite + esbuild production build completed with 0 errors)
 
+---
+
+## Phase: Teacher Multi-Class Qualification & Access Control Enforcement
+
+### 1. Requirements Implemented
+1. **Restore "Classes Qualified to Teach (CBSE levels permitted)" on Edit Staff Record Form:**
+   - Restored the multi-select field in `src/components/teachers/EditStaffPageView.tsx` under the Academic & Teaching Details section.
+   - Populated dynamically using existing active classes (`api.getAllClasses()`, filtered for active status).
+   - Provides an interactive toggle UI matching `AddStaffPageView.tsx` with active indicator styling (`bg-purple-700 text-white`).
+   - Supports initial parsing from `staff.qualifiedClasses` (array), `staff.classesQualifiedToTeach` (string or array), and `staff.teachingProfile.classesQualifiedToTeach`.
+   - On save, persists both `classesQualifiedToTeach` (comma-separated string e.g. `"Nursery, LKG"`) and `qualifiedClasses` (string array `["Nursery", "LKG"]`), as well as inside `teachingProfile.classesQualifiedToTeach` to ensure complete backwards and forward compatibility with MongoDB and server models.
+
+2. **Access Control & Scoping for Multiple Selected Classes:**
+   - **My Students:**
+     - `GET /api/students` automatically scopes returned students to the teacher's designated class teacher assignments, timetable allocations, and all classes in `classesQualifiedToTeach` / `qualifiedClasses`.
+     - `GET /api/students?classId=<unselectedClass>` explicitly returns `HTTP 403 Forbidden` for any class outside the teacher's authorized scope.
+     - `GET /api/students/:id` validates that the target student belongs to a permitted class; accessing students from unselected classes returns `HTTP 403 Forbidden`.
+     - Teachers are strictly prohibited from modifying student records (`PUT /api/students/:id` and `PATCH /api/students/:id` return `HTTP 403 Forbidden`).
+   - **Exam Marks Entry:**
+     - `GET /api/marks` validates that the queried class/section is within the teacher's authorized scope, returning `HTTP 403 Forbidden` for unselected classes.
+     - `POST /api/exams/marks` enforces that mark entries can only be submitted for students belonging to authorized classes, rejecting unselected classes with `HTTP 403 Forbidden`.
+   - **Student Documents (Student ID Cards Only):**
+     - In `src/components/views/DocumentsView.tsx`, tabs for Staff ID Cards, CBSE Report Cards, TC / Bonafide Certificates, and R2 Repository are hidden for teachers; only "Student ID Cards (with QR)" is available.
+     - Student ID card generation endpoint `GET /api/students/:id/id-card` checks authorization and returns `HTTP 403 Forbidden` if a teacher attempts to generate an ID card for an unselected class student.
+   - **Academic Structure (Read-Only):**
+     - In `src/components/views/AcademicsView.tsx`, teachers view only classes and sections corresponding to their qualified and assigned classes.
+     - All mutation actions (Add Class, Edit Class, Delete Class, Add Section, Edit Section, Delete Section, Add Subject, Edit Subject, Delete Subject, Configure Grading, Manage Sessions) are disabled and hidden from teachers (`canManageAcademics` set to `false`).
+     - Backend endpoints `POST /api/classes`, `PUT /api/classes/:id`, `DELETE /api/classes/:id`, `GET /api/classes/:id` (for unselected classes), and corresponding section/subject mutation routes return `HTTP 403 Forbidden` for `TEACHER` role.
+
+3. **Backend Authorization Helper (`getTeacherTeachingAssignmentsDetailed`):**
+   - Updated helper in `server.ts` to seamlessly aggregate class qualifications from `teacher.classesQualifiedToTeach` (string or array), `teacher.qualifiedClasses`, and `teacher.teachingProfile.classesQualifiedToTeach`.
+   - Automatically provisions section mappings and subject associations for all qualified classes so downstream endpoints (`/api/teacher/authorized-assignments`, `/api/teacher/assigned-classes`, `/api/attendance/assigned-classes`, `/api/teacher/assigned-exams`, `/api/students`, `/api/marks`, `/api/exams/marks`) immediately recognize the teacher's multi-class permissions.
+
+### 2. Changed Files
+- `src/components/teachers/EditStaffPageView.tsx`: Restored "Classes Qualified to Teach (CBSE levels permitted)" multi-select UI, state parsing, toggle handler, and persistence in `handleSubmit`.
+- `server.ts`: Enhanced `getTeacherTeachingAssignmentsDetailed` to parse and authorize all qualified classes across string/array variations; verified backend RBAC across students, marks, id-cards, and classes routes.
+- `scripts/verify-teacher-multi-class-access.ts`: Automated E2E verification suite validating active class loading, MongoDB persistence, authorized-assignments endpoints, My Students scoping, exam marks entry scoping, Student ID card scoping, and Academic Structure read-only immutability.
+- `Memory.md`: Documented implementation and verification results.
+
+### 3. Verification & Test Results
+- `scripts/verify-teacher-multi-class-access.ts`: **35 / 35 tests passed (100%)**
+  - Section 1: Active classes loading (12 active classes detected).
+  - Section 2: Test teacher identified.
+  - Section 3: PUT `/api/teachers/:id` persisted multiple qualified classes ("Nursery, LKG") to MongoDB and verified in persistent storage.
+  - Section 4: GET `/api/teacher/authorized-assignments` includes both qualified classes and strictly excludes unselected class.
+  - Section 5: GET `/api/students` scoped to permitted classes; unselected class query returns HTTP 403; individual student checks return HTTP 200 for qualified and HTTP 403 for unselected; PUT `/api/students/:id` blocked with HTTP 403.
+  - Section 6: Exam marks entry succeeds for qualified classes (HTTP 200) and is blocked with HTTP 403 for unselected classes on both GET `/api/marks` and POST `/api/exams/marks`.
+  - Section 7: Student ID card endpoint succeeds (HTTP 200) for qualified students and rejects unselected students with HTTP 403.
+  - Section 8: Academic structure lists qualified classes and excludes unselected class; GET `/api/classes/:id` returns HTTP 200 for qualified and HTTP 403 for unselected; POST/PUT/DELETE `/api/classes` rejected with HTTP 403.
+- `npm run lint` (`tsc --noEmit`): **0 errors**
+- `npm run build`: **Succeeded** (Production Vite + esbuild compilation clean)
+
 
 
 

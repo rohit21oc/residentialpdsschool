@@ -55,6 +55,127 @@
     "details": "Collected ₹1,000 (UPI) from ANKUSH KUMAR (Receipt: REC-2026-0044)"
   },
   {
+    "id": "log-1791981800723-oasjgg",
+    "timestamp": "2026-10-14 12:43:20",
+    "userName": "Anil Kumar Mishra",
+    "role": "TEACHER",
+    "action": "MARKS_SUBMITTED",
+    "entity": "ExamMark",
+    "entityId": "exam-sample-unit",
+    "ipAddress": "127.0.0.1",
+    "details": "Submitted final marks for 1 students"
+  },
+  {
+    "id": "log-1791981795052-0l3bhn",
+    "timestamp": "2026-10-14 12:43:15",
+    "userName": "HR Officer",
+    "role": "HR_STAFF",
+    "action": "STAFF_UPDATE",
+    "entity": "TeacherStaff",
+    "entityId": "t-1789975305012",
+    "ipAddress": "127.0.0.1",
+    "details": "Updated staff profile for Anil Kumar Mishra"
+  },
+  {
+    "id": "log-1791981596637-5wvt2",
+    "timestamp": "2026-10-14 12:39:56",
+    "userName": "Anil Kumar Mishra",
+    "role": "TEACHER",
+    "action": "MARKS_SUBMITTED",
+    "entity": "ExamMark",
+    "entityId": "exam-sample-unit",
+    "ipAddress": "127.0.0.1",
+    "details": "Submitted final marks for 1 students"
+  },
+  {
+    "id": "log-1791981591694-r4aaxm",
+    "timestamp": "2026-10-14 12:39:51",
+    "userName": "HR Officer",
+    "role": "HR_STAFF",
+    "action": "STAFF_UPDATE",
+    "entity": "TeacherStaff",
+    "entityId": "t-1789975305012",
+    "ipAddress": "127.0.0.1",
+    "details": "Updated staff profile for Anil Kumar Mishra"
+  },
+  {
+    "id": "log-1791981501838-dkio4",
+    "timestamp": "2026-10-14 12:38:21",
+    "userName": "Anil Kumar Mishra",
+    "role": "TEACHER",
+    "action": "MARKS_SUBMITTED",
+    "entity": "ExamMark",
+    "entityId": "exam-sample-unit",
+    "ipAddress": "127.0.0.1",
+    "details": "Submitted final marks for 1 students"
+  },
+  {
+    "id": "log-1791981497005-goy2qe",
+    "timestamp": "2026-10-14 12:38:17",
+    "userName": "HR Officer",
+    "role": "HR_STAFF",
+    "action": "STAFF_UPDATE",
+    "entity": "TeacherStaff",
+    "entityId": "t-1789975305012",
+    "ipAddress": "127.0.0.1",
+    "details": "Updated staff profile for Anil Kumar Mishra"
+  },
+  {
+    "id": "log-1791981466031-3b2uo",
+    "timestamp": "2026-10-14 12:37:46",
+    "userName": "Anil Kumar Mishra",
+    "role": "TEACHER",
+    "action": "MARKS_SUBMITTED",
+    "entity": "ExamMark",
+    "entityId": "exam-sample-unit",
+    "ipAddress": "127.0.0.1",
+    "details": "Submitted final marks for 1 students"
+  },
+  {
+    "id": "log-1791981460348-enexhi",
+    "timestamp": "2026-10-14 12:37:40",
+    "userName": "HR Officer",
+    "role": "HR_STAFF",
+    "action": "STAFF_UPDATE",
+    "entity": "TeacherStaff",
+    "entityId": "t-1789975305012",
+    "ipAddress": "127.0.0.1",
+    "details": "Updated staff profile for Anil Kumar Mishra"
+  },
+  {
+    "id": "log-1791981367433-l4vvwf",
+    "timestamp": "2026-10-14 12:36:07",
+    "userName": "HR Officer",
+    "role": "HR_STAFF",
+    "action": "STAFF_UPDATE",
+    "entity": "TeacherStaff",
+    "entityId": "t-1789975305012",
+    "ipAddress": "127.0.0.1",
+    "details": "Updated staff profile for Anil Kumar Mishra"
+  },
+  {
+    "id": "log-1791979879702-f2su4",
+    "timestamp": "2026-10-14 12:11:19",
+    "userName": "Mr. Arvind Kulshrestha",
+    "role": "TEACHER",
+    "action": "USER_LOGIN",
+    "entity": "Staff",
+    "entityId": "t-3",
+    "ipAddress": "127.0.0.1",
+    "details": "Staff/Admin logged in via pds0003 (TEACHER)"
+  },
+  {
+    "id": "log-1791979856064-zr08d",
+    "timestamp": "2026-10-14 12:10:56",
+    "userName": "Rohit Kumar",
+    "role": "SUPER_ADMIN",
+    "action": "USER_LOGOUT",
+    "entity": "Session",
+    "entityId": "t-1790251665650",
+    "ipAddress": "127.0.0.1",
+    "details": "User logged out"
+  },
+  {
     "id": "log-1791978661317-acrqz",
     "timestamp": "2026-10-14 11:51:01",
     "userName": "Anil Kumar Mishra",

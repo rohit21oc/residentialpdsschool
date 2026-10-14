@@ -989,7 +989,9 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
                 <span className="text-slate-500">Grades / Classes Qualified to Teach</span>
-                <span className="font-semibold text-slate-800">{staff.classesQualifiedToTeach || 'Class 6 - 12'}</span>
+                <span className="font-semibold text-slate-800">
+                  {staff.classesQualifiedToTeach || (Array.isArray(staff.qualifiedClasses) && staff.qualifiedClasses.length > 0 ? staff.qualifiedClasses.join(', ') : 'Not designated')}
+                </span>
               </div>
               <div className="flex justify-between py-2 border-b border-slate-50">
                 <span className="text-slate-500">Professional Certifications</span>

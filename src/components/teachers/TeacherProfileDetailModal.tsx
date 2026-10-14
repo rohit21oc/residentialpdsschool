@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
   Award,
@@ -125,6 +125,24 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
     (a) => a.staffId === staff.id || (staff.employeeId && a.employeeId === staff.employeeId)
   );
   const holidays = api.getHolidays();
+
+  const qualifiedClassesList = useMemo(() => {
+    if (Array.isArray(staff.qualifiedClasses) && staff.qualifiedClasses.length > 0) {
+      return staff.qualifiedClasses;
+    }
+    if (staff.classesQualifiedToTeach) {
+      if (Array.isArray(staff.classesQualifiedToTeach)) {
+        return (staff.classesQualifiedToTeach as string[]).map((s) => String(s).trim()).filter(Boolean);
+      }
+      if (typeof staff.classesQualifiedToTeach === 'string' && staff.classesQualifiedToTeach.trim()) {
+        return staff.classesQualifiedToTeach.split(',').map((s) => s.trim()).filter(Boolean);
+      }
+    }
+    if (staff.teachingProfile && Array.isArray((staff.teachingProfile as any).classesQualifiedToTeach)) {
+      return (staff.teachingProfile as any).classesQualifiedToTeach.map((s: string) => String(s).trim()).filter(Boolean);
+    }
+    return [];
+  }, [staff]);
 
   if (!isOpen) return null;
 
@@ -594,6 +612,36 @@ export const TeacherProfileDetailModal: React.FC<TeacherProfileDetailModalProps>
                 <span className="px-3 py-1 rounded-xl bg-blue-900 text-white font-mono font-bold text-xs">
                   {staff.classTeacherOf || 'None'}
                 </span>
+              </div>
+
+              {/* Classes Qualified to Teach */}
+              <div className="p-4 bg-purple-50/70 border border-purple-200 rounded-2xl">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-purple-950 uppercase tracking-wider">
+                      Classes Qualified to Teach (CBSE Levels Permitted)
+                    </h4>
+                    <p className="text-[11px] text-purple-700 mt-0.5">
+                      Authorized teaching jurisdiction for students, marks evaluation, and student ID cards.
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-bold text-purple-800 bg-purple-100/90 border border-purple-200 px-2.5 py-0.5 rounded-full">
+                    {qualifiedClassesList.length} Permitted
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 mt-2.5">
+                  {qualifiedClassesList.map((cls, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-purple-200 text-purple-900 text-xs font-bold shadow-2xs"
+                    >
+                      {cls}
+                    </span>
+                  ))}
+                  {qualifiedClassesList.length === 0 && (
+                    <p className="text-[11px] text-slate-500 italic">No specific classes designated yet.</p>
+                  )}
+                </div>
               </div>
 
               <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">

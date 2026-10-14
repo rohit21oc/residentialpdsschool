@@ -198,6 +198,35 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
       });
     }
 
+    // 5. Classes Qualified to Teach (CBSE levels permitted)
+    const rawQualified: string[] = [];
+    if (Array.isArray(currentTeacher.qualifiedClasses)) {
+      rawQualified.push(...currentTeacher.qualifiedClasses);
+    }
+    if (Array.isArray(currentTeacher.classesQualifiedToTeach)) {
+      rawQualified.push(...(currentTeacher.classesQualifiedToTeach as any));
+    } else if (typeof currentTeacher.classesQualifiedToTeach === 'string' && currentTeacher.classesQualifiedToTeach.trim()) {
+      rawQualified.push(...currentTeacher.classesQualifiedToTeach.split(',').map((s) => s.trim()));
+    }
+    if (currentTeacher.teachingProfile && Array.isArray((currentTeacher.teachingProfile as any).classesQualifiedToTeach)) {
+      rawQualified.push(...(currentTeacher.teachingProfile as any).classesQualifiedToTeach);
+    }
+
+    const uniqueQualified = Array.from(new Set(rawQualified.filter(Boolean)));
+    uniqueQualified.forEach((qc) => {
+      const qTrim = qc.trim().toLowerCase();
+      const matched = classes.find((c) => c.name.toLowerCase() === qTrim || c.id.toLowerCase() === qTrim);
+      if (matched && (matched.status || 'ACTIVE') !== 'INACTIVE') {
+        if (!assignedMap.has(matched.id)) {
+          assignedMap.set(matched.id, { classId: matched.id, className: matched.name, sections: new Set(), isClassTeacher: false });
+        }
+        const sectionsList = (matched.detailedSections && matched.detailedSections.length > 0)
+          ? matched.detailedSections.filter((ds) => (ds.status || 'ACTIVE') !== 'INACTIVE').map((ds) => ds.name.toUpperCase())
+          : (matched.sections || ['A']).map((s) => s.toUpperCase());
+        sectionsList.forEach((sec) => assignedMap.get(matched.id)!.sections.add(sec));
+      }
+    });
+
     return Array.from(assignedMap.values()).map((v) => ({
       ...v,
       sections: Array.from(v.sections),
@@ -227,12 +256,23 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
 
     const isClassTeacherForAny = teacherAssignments.some((a) => a.isClassTeacher);
     const primarySub = (currentTeacher.assignedPrimarySubject || (currentTeacher as any).primarySubject || currentTeacher.teachingProfile?.assignedPrimarySubject || '').trim().toLowerCase();
+    const expertise = [
+      ...(Array.isArray(currentTeacher.subjectExpertise) ? currentTeacher.subjectExpertise : []),
+      ...(Array.isArray(currentTeacher.specializationSubjects) ? currentTeacher.specializationSubjects : []),
+      ...(Array.isArray(currentTeacher.subjects) ? currentTeacher.subjects : []),
+      ...(Array.isArray(currentTeacher.assignedSubjects) ? currentTeacher.assignedSubjects : []),
+    ].map((e) => String(e).trim().toLowerCase());
+
+    const assignedClassIds = new Set(teacherAssignments.map((a) => a.classId));
 
     return subjects.filter((s) => {
       const sName = (s.name || '').toLowerCase();
       const sId = (s.id || '').toLowerCase();
       // Actual primary subject assignment
       if (primarySub && (sName === primarySub || sId === primarySub)) return true;
+
+      // Subject expertise match
+      if (expertise.includes(sName) || expertise.includes(sId)) return true;
 
       // Class Teachers can monitor subjects of their class
       if (isClassTeacherForAny) {
@@ -241,6 +281,12 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
           return true;
         }
       }
+
+      // Read-only curriculum subjects belonging to teacher's qualified/assigned classes
+      if (Array.isArray(s.classIds) && s.classIds.some((cid) => assignedClassIds.has(cid))) {
+        return true;
+      }
+
       return false;
     });
   }, [subjects, isTeacher, currentTeacher, teacherAssignments]);

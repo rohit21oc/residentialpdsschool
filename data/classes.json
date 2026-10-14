@@ -1,10 +1,10 @@
 [
   {
-    "_id": "6ace28454597c170172dcb26",
+    "_id": "6acf78174597c170172dff2c",
     "id": "c-nur",
     "__v": 0,
     "academicSession": "2026-2027",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-nur-a",
@@ -21,14 +21,14 @@
       "A"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   },
   {
-    "_id": "6ace28454597c170172dcb27",
+    "_id": "6acf78174597c170172dff2d",
     "id": "c-lkg",
     "__v": 0,
     "academicSession": "2026-2027",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-lkg-a",
@@ -45,14 +45,14 @@
       "A"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   },
   {
-    "_id": "6ace28454597c170172dcb28",
+    "_id": "6acf78174597c170172dff2e",
     "id": "c-ukg",
     "__v": 0,
     "academicSession": "2026-2027",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-ukg-a",
@@ -69,14 +69,14 @@
       "A"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   },
   {
-    "_id": "6ace28454597c170172dcb29",
+    "_id": "6acf78174597c170172dff2f",
     "id": "c-1790998355737",
     "__v": 0,
     "academicSession": "2026-2027",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-1790998355737-0",
@@ -101,14 +101,16 @@
       "B"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   },
   {
-    "_id": "6ace28454597c170172dcb2a",
+    "_id": "6acf78174597c170172dff30",
     "id": "c-1",
     "__v": 0,
     "academicSession": "2026-2027",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "classTeacherId": null,
+    "classTeacherName": null,
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-c1-a",
@@ -133,21 +135,23 @@
       "B"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   },
   {
-    "_id": "6ace28454597c170172dcb2b",
+    "_id": "6acf78174597c170172dff31",
     "id": "c-2",
     "__v": 0,
     "academicSession": "2026-2027",
     "classTeacherId": "t-1789975305012",
     "classTeacherName": "Anil Kumar Mishra",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-c2-a",
         "name": "A",
         "maxCapacity": 40,
+        "classTeacherId": "t-3",
+        "classTeacherName": "Rajeev Kumar",
         "roomNumber": "Room 103",
         "status": "ACTIVE"
       },
@@ -169,14 +173,14 @@
       "B"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   },
   {
-    "_id": "6ace28454597c170172dcb2c",
+    "_id": "6acf78174597c170172dff32",
     "id": "c-3",
     "__v": 0,
     "academicSession": "2026-2027",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-c3-a",
@@ -201,14 +205,14 @@
       "B"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   },
   {
-    "_id": "6ace28454597c170172dcb2d",
+    "_id": "6acf78174597c170172dff33",
     "id": "c-4",
     "__v": 0,
     "academicSession": "2026-2027",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-c4-a",
@@ -233,14 +237,14 @@
       "B"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   },
   {
-    "_id": "6ace28454597c170172dcb2e",
+    "_id": "6acf78174597c170172dff34",
     "id": "c-5",
     "__v": 0,
     "academicSession": "2026-2027",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-c5-a",
@@ -265,14 +269,14 @@
       "B"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   },
   {
-    "_id": "6ace28454597c170172dcb2f",
+    "_id": "6acf78174597c170172dff35",
     "id": "c-6",
     "__v": 0,
     "academicSession": "2026-2027",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-c6-a",
@@ -297,14 +301,14 @@
       "B"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   },
   {
-    "_id": "6ace28454597c170172dcb30",
+    "_id": "6acf78174597c170172dff36",
     "id": "c-7",
     "__v": 0,
     "academicSession": "2026-2027",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-c7-a",
@@ -329,14 +333,14 @@
       "B"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   },
   {
-    "_id": "6ace28454597c170172dcb31",
+    "_id": "6acf78174597c170172dff37",
     "id": "c-8",
     "__v": 0,
     "academicSession": "2026-2027",
-    "createdAt": "2026-10-13T12:47:01.183Z",
+    "createdAt": "2026-10-14T12:39:51.556Z",
     "detailedSections": [
       {
         "id": "sec-c8-a",
@@ -361,6 +365,6 @@
       "B"
     ],
     "status": "ACTIVE",
-    "updatedAt": "2026-10-13T12:47:01.183Z"
+    "updatedAt": "2026-10-14T12:39:51.556Z"
   }
 ]

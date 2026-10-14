@@ -13,7 +13,7 @@
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
     "failedLoginAttempts": 1,
-    "updatedAt": "2026-10-13T13:58:15.194Z",
+    "updatedAt": "2026-10-14T12:43:05.140Z",
     "lastLoginAt": "2026-09-24T14:28:51.229Z",
     "portalRole": "TEACHER",
     "passwordHash": "$2b$10$SZexe9PRc/Fi2QRJYWPy3O2Q6yQkqi45ueLhPfPbX2oYiSc/iz9nG",
@@ -24,20 +24,26 @@
     "emergencyContact": "9876543210",
     "permanentAddress": "Updated Ward 14, Sheohar, Bihar",
     "role": "TEACHER",
-    "assignedClasses": [
-      "Class 2-B"
-    ],
+    "assignedClasses": [],
     "classTeacherOf": "Class 2-B",
     "teachingProfile": {
-      "assignedClassId": "c-2",
-      "assignedClassName": "Class 2",
-      "assignedSection": "B",
-      "isClassTeacher": true,
-      "academicDepartment": "Academics",
-      "teachingWorkloadPeriods": 26
+      "classesQualifiedToTeach": [
+        "Nursery",
+        "LKG"
+      ],
+      "isClassTeacher": false
     },
-    "deniedPermissions": [],
-    "permissions": []
+    "deniedPermissions": [
+      "attendance.mark"
+    ],
+    "permissions": [
+      "reports.export"
+    ],
+    "classesQualifiedToTeach": "Nursery, LKG",
+    "qualifiedClasses": [
+      "Nursery",
+      "LKG"
+    ]
   },
   {
     "_id": "6ac4e7eddbc564a5bf2b5074",
@@ -79,7 +85,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "ACADEMIC_COORDINATOR",
-    "updatedAt": "2026-10-13T13:58:15.393Z",
+    "updatedAt": "2026-10-14T12:43:05.122Z",
     "portalRole": "ACADEMIC_COORDINATOR",
     "assignedSubjects": [
       "English"
@@ -112,7 +118,7 @@
     "loginEnabled": true,
     "systemRole": "HOSTEL_WARDEN",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-13T13:58:15.589Z",
+    "updatedAt": "2026-10-14T12:43:05.138Z",
     "passwordHash": "$2b$10$6AseLCoQioxMRNcE5luOnuvedJ4K.ls/.VChJGzdo02Gmo586EXnO",
     "portalRole": "HOSTEL_WARDEN",
     "documents": []
@@ -159,7 +165,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "VICE_PRINCIPAL",
-    "updatedAt": "2026-10-13T13:58:15.781Z",
+    "updatedAt": "2026-10-14T12:43:05.145Z",
     "portalRole": "VICE_PRINCIPAL",
     "assignedSubjects": [
       "Mathematics"
@@ -211,7 +217,7 @@
     "role": "TEACHER",
     "photo": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
     "photoFileKey": "school/teachers/photos/2026/09/5feef6ae-a389-402c-b7ec-77cd1a66e3f7.png",
-    "updatedAt": "2026-10-13T13:58:15.974Z",
+    "updatedAt": "2026-10-14T12:43:05.146Z",
     "passwordHash": "$2b$10$oKdrjZGbVfSCf/b.OVBU7OVfVlrI3f50ZskFeVZnRSELUXsr7uDMy",
     "passwordResetExpires": null,
     "passwordResetToken": null,
@@ -246,7 +252,7 @@
     "loginEnabled": true,
     "systemRole": "TRANSPORT_MANAGER",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-13T13:58:16.166Z",
+    "updatedAt": "2026-10-14T12:43:05.125Z",
     "passwordHash": "$2b$10$tA19LeigG5yAbKxo.OJvCu7UHjlf7qKsMa0PjRdO/eIynmS81n.16",
     "portalRole": "TRANSPORT_MANAGER",
     "documents": []
@@ -336,7 +342,7 @@
     "classesQualifiedToTeach": "",
     "dutyTiming": "08:00 AM - 04:00 PM",
     "residentialDuty": false,
-    "updatedAt": "2026-10-13T13:58:16.356Z",
+    "updatedAt": "2026-10-14T12:43:05.111Z",
     "passwordResetEmail": "rohit21oc@gmail.com"
   },
   {
@@ -389,7 +395,7 @@
     "lockoutUntil": null,
     "passwordResetToken": "3249d64444771ed47e7d69f0277195acfc914b86294a6a37474d8e580ed538e4",
     "passwordResetExpires": 1791898658677,
-    "updatedAt": "2026-10-13T13:58:16.550Z",
+    "updatedAt": "2026-10-14T12:43:05.134Z",
     "portalRole": "SUPER_ADMIN",
     "alternatePhone": "",
     "assignedPrimarySubject": "",
@@ -504,7 +510,7 @@
     "payrollHistory": [],
     "passwordHash": "$2b$10$I661ELw8ZFtKniDDjvO9Wu10vRvEJ25vlj1jtuSelNj.b8VZwtvNK",
     "role": "PRINCIPAL",
-    "updatedAt": "2026-10-13T13:58:16.742Z",
+    "updatedAt": "2026-10-14T12:43:05.127Z",
     "portalRole": "PRINCIPAL",
     "failedLoginAttempts": 0,
     "lockoutUntil": null
@@ -523,7 +529,7 @@
     "employeeId": "PDS0011",
     "status": "ACTIVE",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-13T13:58:16.942Z",
+    "updatedAt": "2026-10-14T12:43:05.130Z",
     "failedLoginAttempts": 0,
     "lastLoginAt": "2026-09-24T14:28:50.718Z",
     "portalRole": "TEACHER",
@@ -629,7 +635,7 @@
     "loginEnabled": true,
     "systemRole": "HR_STAFF",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-13T13:58:17.138Z",
+    "updatedAt": "2026-10-14T12:43:05.143Z",
     "passwordHash": "$2b$10$4B6e71mfzGph6Kgexekn9OQRrouBoiSJtaG.I3zKW5PQ5CtE3bF4e",
     "portalRole": "HR_STAFF",
     "documents": []
@@ -674,7 +680,7 @@
     "status": "ACTIVE",
     "subjects": [],
     "systemRole": "ACCOUNTANT",
-    "updatedAt": "2026-10-13T13:58:17.327Z",
+    "updatedAt": "2026-10-14T12:43:05.482Z",
     "portalRole": "ACCOUNTANT",
     "assignedSubjects": [],
     "academicDepartment": "Other",
@@ -707,43 +713,43 @@
     "_id": "6ac4e7eddbc564a5bf2b506e",
     "id": "t-3",
     "employeeId": "PDS0003",
-    "name": "Mr. Arvind Kulshrestha",
+    "name": "Rajeev Kumar",
     "gender": "MALE",
-    "dob": "1988-11-04",
-    "phone": "9810098712",
-    "email": "arvind.k@residentialpdspublicschool.edu.in",
-    "address": "Pocket 5, Sector 24, Rohini, Delhi",
+    "dob": "2000-10-03",
+    "phone": "9817520759",
+    "email": "rohit22oc@gmail.com",
+    "address": "WARD NO 06, KANUANI KALYANPUR, SHEOHAR",
     "qualification": "BEd",
     "experienceYears": 9,
-    "joiningDate": "2019-06-10",
+    "joiningDate": "2019-06-01",
     "designation": "TGT Science",
-    "department": "Primary Wing",
+    "department": "Senior Wing",
     "assignedClasses": [
-      "Class 1-A"
+      "Class 2-A"
     ],
     "assignedSubjects": [
       "Science",
       "Chemistry"
     ],
     "salary": {
-      "basic": 40200,
-      "allowances": 26800,
+      "basic": 21000,
+      "allowances": 14000,
       "deductions": 0,
-      "net": 67000
+      "net": 35000
     },
     "status": "ACTIVE",
     "loginEnabled": true,
     "systemRole": "TEACHER",
     "accountStatus": "ACTIVE",
-    "updatedAt": "2026-10-13T13:58:17.525Z",
-    "photo": "school/staff/photos/2026/09/fd5e29db-adaf-4f05-8318-83961d96fa06.jpeg",
-    "photoFileKey": "school/staff/photos/2026/09/fd5e29db-adaf-4f05-8318-83961d96fa06.jpeg",
+    "updatedAt": "2026-10-14T12:43:05.472Z",
+    "photo": "school/staff/photos/2026/10/6ead446c-95ef-4056-ac9c-ff2f6650b115.png",
+    "photoFileKey": "school/staff/photos/2026/10/6ead446c-95ef-4056-ac9c-ff2f6650b115.png",
     "portalRole": "TEACHER",
     "role": "TEACHER",
     "passwordHash": "$2b$10$gT9xIcwAQbX7bVEGJP3Z0ejcYxALwDGbSh4R4x/y7OiCr7djEm9fq",
     "failedLoginAttempts": 0,
     "lockoutUntil": null,
-    "academicDepartment": "Primary Wing",
+    "academicDepartment": "Senior Wing",
     "alsoPerformsTeaching": false,
     "bloodGroup": "B+",
     "certificationsList": [
@@ -751,19 +757,32 @@
     ],
     "city": "Sheohar",
     "classesQualifiedToTeach": "",
-    "currentAddress": "Pocket 5, Sector 24, Rohini, Delhi",
+    "currentAddress": "WARD NO 06, KANUANI KALYANPUR, SHEOHAR",
     "currentCity": "Sheohar",
     "currentPincode": "843329",
     "currentState": "Bihar",
     "customDepartment": "ACADEMICS",
     "customQualification": "M.Sc. Chemistry, B.Ed.",
-    "documents": [],
+    "documents": [
+      {
+        "id": "doc-1791980764250-mr0j4",
+        "title": "Aadhaar / National ID Proof - WhatsApp Image 2026-10-12 at 11.23.37 (2)",
+        "type": "AADHAAR",
+        "fileKey": "school/staff/documents/2026/fe7546e3-b264-41f2-a035-c967534f4046.jpeg",
+        "fileName": "WhatsApp Image 2026-10-12 at 11.23.37 (2).jpeg",
+        "originalFileName": "WhatsApp Image 2026-10-12 at 11.23.37 (2).jpeg",
+        "contentType": "image/jpeg",
+        "fileSize": 106661,
+        "url": "https://residentialpdsschool.onrender.com/api/files/content?key=school%2Fstaff%2Fdocuments%2F2026%2Ffe7546e3-b264-41f2-a035-c967534f4046.jpeg",
+        "uploadedAt": "2026-10-14T12:26:04.250Z"
+      }
+    ],
     "dutyTiming": "08:00 AM - 04:00 PM",
     "emergencyContact": "9810098712",
     "employmentType": "Full Time",
     "houseClubResponsibilities": [],
-    "monthlySalary": 67000,
-    "permanentAddress": "Pocket 5, Sector 24, Rohini, Delhi",
+    "monthlySalary": 35000,
+    "permanentAddress": "WARD NO 06, KANUANI KALYANPUR, SHEOHAR",
     "permanentCity": "Sheohar",
     "permanentPincode": "843329",
     "permanentState": "Bihar",
@@ -772,12 +791,12 @@
     "sameAsPermanentAddress": true,
     "specializationSubjects": [
       "Social Science",
-      "Computer"
+      "Mathematics"
     ],
     "state": "Bihar",
     "subjectExpertise": [
       "Social Science",
-      "Computer"
+      "Mathematics"
     ],
     "teachingWorkload": 24,
     "totalExperience": "9 Years",
@@ -785,19 +804,21 @@
     "teachingProfile": {
       "subjectExpertise": [
         "Social Science",
-        "Computer"
+        "Mathematics"
       ],
       "classesQualifiedToTeach": [],
-      "assignedClassId": "c-1",
-      "assignedClassName": "Class 1",
+      "assignedClassId": "c-2",
+      "assignedClassName": "Class 2",
       "assignedSection": "A",
       "isClassTeacher": true,
       "assignedPrimarySubject": "Computer",
       "teachingWorkloadPeriods": 24,
-      "academicDepartment": "Primary Wing"
+      "academicDepartment": "Senior Wing"
     },
     "certifications": "CTET Paper 1",
-    "classTeacherOf": "Class 1-A"
+    "classTeacherOf": "Class 2-A",
+    "fatherName": "SHANKAR SAH",
+    "fatherOrMotherName": "SHANKAR SAH"
   },
   {
     "_id": "6acccba44597c170172d9ece",
@@ -879,7 +900,7 @@
     "subjectExpertise": [],
     "systemRole": "ACCOUNTANT",
     "totalExperience": "3 Years",
-    "updatedAt": "2026-10-13T13:58:17.717Z"
+    "updatedAt": "2026-10-14T12:43:05.186Z"
   },
   {
     "_id": "6accdb5f4597c170172da426",
@@ -914,7 +935,7 @@
     "status": "ACTIVE",
     "systemRole": "TEACHER",
     "uanNumber": "100987654321",
-    "updatedAt": "2026-10-13T13:58:17.908Z"
+    "updatedAt": "2026-10-14T12:43:05.189Z"
   },
   {
     "_id": "6accdb7a4597c170172da42e",
@@ -961,7 +982,7 @@
     "subjects": [],
     "systemRole": "TEACHER",
     "uanNumber": "100987654321",
-    "updatedAt": "2026-10-13T13:58:18.100Z",
+    "updatedAt": "2026-10-14T12:43:05.193Z",
     "photo": null,
     "photoFileKey": null
   },
@@ -1010,7 +1031,7 @@
     "subjects": [],
     "systemRole": "TEACHER",
     "uanNumber": "100987659999",
-    "updatedAt": "2026-10-13T13:58:18.289Z",
+    "updatedAt": "2026-10-14T12:43:05.195Z",
     "photo": null,
     "photoFileKey": null,
     "deniedPermissions": [],

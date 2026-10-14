@@ -119,6 +119,8 @@ const StaffSchema = new Schema(
     bloodGroup: { type: String },
     emergencyContact: { type: String },
     assignedClasses: [{ type: String }],
+    classesQualifiedToTeach: { type: String, trim: true },
+    qualifiedClasses: [{ type: String, trim: true }],
     loginEnabled: { type: Boolean, default: true },
     accountStatus: { type: String, default: 'ACTIVE' },
     passwordHash: { type: String },
