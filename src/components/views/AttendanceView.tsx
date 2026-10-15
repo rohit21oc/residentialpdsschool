@@ -50,6 +50,7 @@ import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { hasPermission } from '../../utils/rbac';
+import { ParentAttendanceView } from '../parent/ParentAttendanceView';
 
 interface AttendanceViewProps {
   currentUser?: User;
@@ -70,6 +71,15 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     name: 'Administrator',
     role: 'SUPER_ADMIN',
   };
+
+  if (activeUser.role === 'PARENT') {
+    return (
+      <ParentAttendanceView
+        currentUser={activeUser}
+        settings={propSettings}
+      />
+    );
+  }
 
   const isTeacher = activeUser.role === 'TEACHER';
   const isAdmin = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(activeUser.role);

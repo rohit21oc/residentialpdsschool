@@ -12586,11 +12586,28 @@ async function startServer() {
       }
     }
 
-    if (session?.role === 'PARENT' && session.linkedStudentIds) {
+    if (session?.role === 'PARENT') {
+      const linked = [
+        ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session.studentId ? [session.studentId] : []),
+        ...(session.activeStudentId ? [session.activeStudentId] : []),
+      ];
+      const parentPhone = normalizePhone(user?.phone || user?.username || '');
       const matchingStu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
       const isLinked =
-        session.linkedStudentIds.includes(studentId) ||
-        (matchingStu && session.linkedStudentIds.includes(matchingStu.id));
+        linked.includes(studentId) ||
+        (matchingStu && (
+          linked.includes(matchingStu.id) ||
+          linked.includes(matchingStu.admissionNumber) ||
+          (parentPhone && (
+            normalizePhone(matchingStu.parentPhone) === parentPhone ||
+            normalizePhone(matchingStu.fatherMobile) === parentPhone ||
+            normalizePhone(matchingStu.motherMobile) === parentPhone ||
+            normalizePhone(matchingStu.guardianMobile) === parentPhone ||
+            normalizePhone(matchingStu.mobile) === parentPhone
+          ))
+        ));
       if (!isLinked) {
         return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
       }
@@ -13784,7 +13801,26 @@ async function startServer() {
       }
       result = result.filter((p) => p.studentId === session.studentId);
     } else if (session?.role === 'PARENT') {
-      const linked = session.linkedStudentIds || [];
+      const linked = [
+        ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session.studentId ? [session.studentId] : []),
+        ...(session.activeStudentId ? [session.activeStudentId] : []),
+      ];
+      const parentPhone = normalizePhone(user?.phone || user?.username || '');
+      students.forEach((s) => {
+        if (parentPhone && (
+          normalizePhone(s.parentPhone) === parentPhone ||
+          normalizePhone(s.fatherMobile) === parentPhone ||
+          normalizePhone(s.motherMobile) === parentPhone ||
+          normalizePhone(s.guardianMobile) === parentPhone ||
+          normalizePhone(s.mobile) === parentPhone
+        )) {
+          if (!linked.includes(s.id)) linked.push(s.id);
+          if (s.admissionNumber && !linked.includes(s.admissionNumber)) linked.push(s.admissionNumber);
+        }
+      });
+
       if (receiptNumber) {
         const found = result.find((p) => p.receiptNumber === receiptNumber);
         if (found && !linked.includes(found.studentId)) {
@@ -13796,9 +13832,9 @@ async function startServer() {
       }
       const targetId = (studentId as string) || session.activeStudentId || session.studentId;
       if (targetId && linked.includes(targetId)) {
-        result = result.filter((p) => p.studentId === targetId);
+        result = result.filter((p) => p.studentId === targetId || (p.admissionNumber && p.admissionNumber === targetId));
       } else {
-        result = result.filter((p) => linked.includes(p.studentId));
+        result = result.filter((p) => linked.includes(p.studentId) || (p.admissionNumber && linked.includes(p.admissionNumber)));
       }
     } else if (studentId) {
       result = result.filter((p) => p.studentId === studentId);
@@ -13866,10 +13902,27 @@ async function startServer() {
     const targetId = stu ? stu.id : studentId;
     const targetAdmNo = stu ? stu.admissionNumber : studentId;
 
-    if (session?.role === 'PARENT' && session.linkedStudentIds) {
+    if (session?.role === 'PARENT') {
+      const linked = [
+        ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session.studentId ? [session.studentId] : []),
+        ...(session.activeStudentId ? [session.activeStudentId] : []),
+      ];
+      const parentPhone = normalizePhone(user?.phone || user?.username || '');
       const isLinked =
-        session.linkedStudentIds.includes(targetId) ||
-        (stu && session.linkedStudentIds.includes(stu.id));
+        linked.includes(targetId) ||
+        (stu && (
+          linked.includes(stu.id) ||
+          linked.includes(stu.admissionNumber) ||
+          (parentPhone && (
+            normalizePhone(stu.parentPhone) === parentPhone ||
+            normalizePhone(stu.fatherMobile) === parentPhone ||
+            normalizePhone(stu.motherMobile) === parentPhone ||
+            normalizePhone(stu.guardianMobile) === parentPhone ||
+            normalizePhone(stu.mobile) === parentPhone
+          ))
+        ));
       if (!isLinked) {
         return res.status(403).json({ success: false, error: 'Forbidden: That student is not linked to your parent account.' });
       }
@@ -14864,15 +14917,34 @@ async function startServer() {
       }
       filtered = filtered.filter((l) => l.studentId === session.studentId);
     } else if (session?.role === 'PARENT') {
-      const linked = session.linkedStudentIds || [];
+      const linked = [
+        ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session.studentId ? [session.studentId] : []),
+        ...(session.activeStudentId ? [session.activeStudentId] : []),
+      ];
+      const parentPhone = normalizePhone(user?.phone || user?.username || '');
+      students.forEach((s) => {
+        if (parentPhone && (
+          normalizePhone(s.parentPhone) === parentPhone ||
+          normalizePhone(s.fatherMobile) === parentPhone ||
+          normalizePhone(s.motherMobile) === parentPhone ||
+          normalizePhone(s.guardianMobile) === parentPhone ||
+          normalizePhone(s.mobile) === parentPhone
+        )) {
+          if (!linked.includes(s.id)) linked.push(s.id);
+          if (s.admissionNumber && !linked.includes(s.admissionNumber)) linked.push(s.admissionNumber);
+        }
+      });
+
       if (studentId && !linked.includes(studentId as string)) {
         return res.status(403).json({ success: false, error: 'Forbidden: That student is not linked to your parent account.' });
       }
       const targetId = (studentId as string) || session.activeStudentId || session.studentId;
       if (targetId && linked.includes(targetId)) {
-        filtered = filtered.filter((l) => l.studentId === targetId);
+        filtered = filtered.filter((l) => l.studentId === targetId || (l.admissionNumber && l.admissionNumber === targetId));
       } else {
-        filtered = filtered.filter((l) => linked.includes(l.studentId));
+        filtered = filtered.filter((l) => linked.includes(l.studentId) || (l.admissionNumber && linked.includes(l.admissionNumber)));
       }
     } else if (studentId) {
       filtered = filtered.filter((l) => l.studentId === studentId);
@@ -14924,9 +14996,27 @@ async function startServer() {
     const { studentId } = req.params;
 
     if (session?.role === 'PARENT') {
-      const linked = session.linkedStudentIds || [];
+      const linked = [
+        ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session.studentId ? [session.studentId] : []),
+        ...(session.activeStudentId ? [session.activeStudentId] : []),
+      ];
+      const parentPhone = normalizePhone(user?.phone || user?.username || '');
       const matchingStu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
-      const isLinked = linked.includes(studentId) || (matchingStu && linked.includes(matchingStu.id));
+      const isLinked =
+        linked.includes(studentId) ||
+        (matchingStu && (
+          linked.includes(matchingStu.id) ||
+          linked.includes(matchingStu.admissionNumber) ||
+          (parentPhone && (
+            normalizePhone(matchingStu.parentPhone) === parentPhone ||
+            normalizePhone(matchingStu.fatherMobile) === parentPhone ||
+            normalizePhone(matchingStu.motherMobile) === parentPhone ||
+            normalizePhone(matchingStu.guardianMobile) === parentPhone ||
+            normalizePhone(matchingStu.mobile) === parentPhone
+          ))
+        ));
       if (!isLinked) {
         return res.status(403).json({ success: false, error: 'Forbidden: That student is not linked to your parent account.' });
       }

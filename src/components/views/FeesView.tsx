@@ -12,7 +12,7 @@ import {
   Receipt,
   Search,
 } from 'lucide-react';
-import { FeePayment, FeeStructure, SchoolSettings, Student, UserRole } from '../../types';
+import { FeePayment, FeeStructure, SchoolSettings, Student, UserRole, User } from '../../types';
 import { api } from '../../services/api';
 import { PrintableReceiptModal } from '../modals/PrintableReceiptModal';
 import { useRealtimeListener } from '../../hooks/useRealtime';
@@ -20,9 +20,11 @@ import { ClassFeeConfigPanel } from '../fees/ClassFeeConfigPanel';
 import { MonthlyFeeLedgerPanel } from '../fees/MonthlyFeeLedgerPanel';
 import { StudentFeeProfile } from '../fees/StudentFeeProfile';
 import { StudentFeeSearchPanel } from '../fees/StudentFeeSearchPanel';
+import { ParentFeesView } from '../parent/ParentFeesView';
 
 interface FeesViewProps {
   userRole: UserRole;
+  currentUser?: User;
   settings: SchoolSettings;
   initialTab?: 'STUDENT_LEDGER' | 'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS';
   onTabChange?: (tab: 'STUDENT_LEDGER' | 'LEDGER' | 'CONFIG' | 'TRANSACTIONS' | 'STRUCTURES' | 'DEFAULTERS') => void;
@@ -30,10 +32,19 @@ interface FeesViewProps {
 
 export const FeesView: React.FC<FeesViewProps> = ({
   userRole,
+  currentUser,
   settings,
   initialTab = 'STUDENT_LEDGER',
   onTabChange,
 }) => {
+  if (userRole === 'PARENT') {
+    return (
+      <ParentFeesView
+        currentUser={currentUser}
+        settings={settings}
+      />
+    );
+  }
   const [payments, setPayments] = useState<FeePayment[]>(() => api.getFeePayments());
   const [feeStructures, setFeeStructures] = useState<FeeStructure[]>(() =>
     api.getFeeStructures()

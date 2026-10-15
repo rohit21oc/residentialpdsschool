@@ -6314,7 +6314,7 @@ class SchoolApiService {
       if (filters?.studentId) params.append('studentId', filters.studentId);
       if (filters?.receiptNumber) params.append('receiptNumber', filters.receiptNumber);
       const query = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetch(getApiUrl(`/api/fees/payments${query}`));
+      const res = await apiFetch(`/api/fees/payments${query}`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -6349,7 +6349,7 @@ class SchoolApiService {
       if (options?.receiptNumber) params.append('receiptNumber', options.receiptNumber);
       const query = params.toString() ? `?${params.toString()}` : '';
 
-      const res = await fetch(getApiUrl(`/api/fees/payments${query}`));
+      const res = await apiFetch(`/api/fees/payments${query}`);
       if (res.ok) {
         const json = await res.json();
         if (json.pagination && Array.isArray(json.data)) {
@@ -7111,7 +7111,7 @@ class SchoolApiService {
     ledgers: FeeLedgerEntry[];
   }> {
     try {
-      const res = await fetch(getApiUrl(`/api/fees/student/${encodeURIComponent(studentId)}`));
+      const res = await apiFetch(`/api/fees/student/${encodeURIComponent(studentId)}`);
       if (res.ok) {
         const data = await res.json();
         if (data.student) {
@@ -7150,7 +7150,7 @@ class SchoolApiService {
       if (options?.status) params.append('status', options.status);
       if (options?.search) params.append('search', options.search);
       const query = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetch(getApiUrl(`/api/fee-ledgers/student/${encodeURIComponent(studentId)}${query}`));
+      const res = await apiFetch(`/api/fee-ledgers/student/${encodeURIComponent(studentId)}${query}`);
       if (res.ok) {
         const json = await res.json();
         if (json.pagination && Array.isArray(json.data)) {

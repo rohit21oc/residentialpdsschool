@@ -431,6 +431,7 @@ export default function App() {
                   const targetPath = moduleToPath('students', tab);
                   navigate(targetPath);
                 }}
+                onNavigate={(mod) => handleNavigate(mod)}
               />
             )}
 
@@ -467,6 +468,7 @@ export default function App() {
             {isModuleAuthorized && activeModule === 'fees' && (
               <FeesView
                 userRole={effectiveUser.role}
+                currentUser={effectiveUser}
                 settings={settings}
                 initialTab={(currentRoute.subTab as any) || 'STUDENT_LEDGER'}
                 onTabChange={(tab) => {

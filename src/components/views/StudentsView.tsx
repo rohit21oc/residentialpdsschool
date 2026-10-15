@@ -52,6 +52,7 @@ interface StudentsViewProps {
   settings: SchoolSettings;
   subTab?: string;
   onTabChange?: (subTab?: string) => void;
+  onNavigate?: (module: string) => void;
 }
 
 export const StudentsView: React.FC<StudentsViewProps> = ({
@@ -60,6 +61,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   settings,
   subTab,
   onTabChange,
+  onNavigate,
 }) => {
   const currentUser = propUser || authService.getCurrentUser() || authService.getStoredUser();
 
@@ -68,6 +70,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       <ParentStudentsView
         currentUser={currentUser}
         settings={settings}
+        onNavigate={onNavigate}
       />
     );
   }

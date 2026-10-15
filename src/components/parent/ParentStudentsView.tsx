@@ -427,44 +427,66 @@ export const ParentStudentsView: React.FC<ParentStudentsViewProps> = ({
             {/* 4. SUMMARY METRIC STRIP */}
             <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 bg-slate-50/70 p-4 border-t border-slate-200 text-xs">
               {/* Attendance Metric */}
-              <div className="p-3">
-                <div className="flex items-center justify-between text-slate-500 mb-1">
-                  <span className="font-bold uppercase tracking-wider text-[10px]">Attendance Rate</span>
-                  <Clock className="w-3.5 h-3.5 text-blue-600" />
+              <div className="p-3 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between text-slate-500 mb-1">
+                    <span className="font-bold uppercase tracking-wider text-[10px]">Attendance Rate</span>
+                    <Clock className="w-3.5 h-3.5 text-blue-600" />
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-lg font-black text-slate-900">{attendanceSummary.percentage}%</span>
+                    <span className="text-[11px] text-slate-500">
+                      ({attendanceSummary.present} of {attendanceSummary.total} Days)
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        attendanceSummary.percentage >= 75 ? 'bg-emerald-500' : 'bg-amber-500'
+                      }`}
+                      style={{ width: `${Math.min(100, attendanceSummary.percentage)}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-lg font-black text-slate-900">{attendanceSummary.percentage}%</span>
-                  <span className="text-[11px] text-slate-500">
-                    ({attendanceSummary.present} of {attendanceSummary.total} Days)
-                  </span>
-                </div>
-                <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full ${
-                      attendanceSummary.percentage >= 75 ? 'bg-emerald-500' : 'bg-amber-500'
-                    }`}
-                    style={{ width: `${Math.min(100, attendanceSummary.percentage)}%` }}
-                  />
-                </div>
+                {onNavigate && (
+                  <button
+                    onClick={() => onNavigate('attendance')}
+                    className="mt-2.5 text-[11px] font-bold text-blue-700 hover:text-blue-900 flex items-center gap-1 transition-colors cursor-pointer self-start"
+                  >
+                    <span>View Attendance Calendar</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                )}
               </div>
 
               {/* Fee Status Metric */}
-              <div className="p-3">
-                <div className="flex items-center justify-between text-slate-500 mb-1">
-                  <span className="font-bold uppercase tracking-wider text-[10px]">Fee Standing</span>
-                  <CreditCard className="w-3.5 h-3.5 text-indigo-600" />
+              <div className="p-3 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-center justify-between text-slate-500 mb-1">
+                    <span className="font-bold uppercase tracking-wider text-[10px]">Fee Standing</span>
+                    <CreditCard className="w-3.5 h-3.5 text-indigo-600" />
+                  </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className={`text-lg font-black ${feeSummary.hasDues ? 'text-amber-700' : 'text-emerald-700'}`}>
+                      {feeSummary.hasDues ? `₹${feeSummary.balance.toLocaleString()} Due` : 'Paid in Full'}
+                    </span>
+                    <span className="text-[11px] text-slate-500 font-mono">
+                      (Paid: ₹{feeSummary.totalPaid.toLocaleString()})
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    {feeSummary.hasDues ? 'Please clear outstanding dues at fee counter' : 'No overdue fees for current session'}
+                  </p>
                 </div>
-                <div className="flex items-baseline gap-2">
-                  <span className={`text-lg font-black ${feeSummary.hasDues ? 'text-amber-700' : 'text-emerald-700'}`}>
-                    {feeSummary.hasDues ? `₹${feeSummary.balance.toLocaleString()} Due` : 'Paid in Full'}
-                  </span>
-                  <span className="text-[11px] text-slate-500 font-mono">
-                    (Paid: ₹{feeSummary.totalPaid.toLocaleString()})
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  {feeSummary.hasDues ? 'Please clear outstanding dues at fee counter' : 'No overdue fees for current session'}
-                </p>
+                {onNavigate && (
+                  <button
+                    onClick={() => onNavigate('fees')}
+                    className="mt-2.5 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-1 transition-colors cursor-pointer self-start"
+                  >
+                    <span>View Fees & Accounts</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                )}
               </div>
 
               {/* Academic Performance Metric */}
