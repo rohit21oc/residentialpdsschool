@@ -8,15 +8,26 @@ async function main() {
   console.log('========================================================================\n');
 
   // 1. Admin login
-  const adminLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+  let adminLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      identifier: 'admin',
-      password: 'admin123',
+      identifier: 'residentialpdsschool',
+      password: 'Pdsschool@321',
       loginType: 'STAFF_ADMIN',
     }),
   });
+  if (!adminLoginRes.ok) {
+    adminLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        identifier: 'PDS0009',
+        password: 'admin123',
+        loginType: 'STAFF_ADMIN',
+      }),
+    });
+  }
   const adminLoginData: any = await adminLoginRes.json();
   const adminToken = adminLoginData.token;
   const adminHeaders = {

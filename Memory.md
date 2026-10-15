@@ -91,8 +91,15 @@
   - **Class-Wise Responsive Admit Card Generator (`PrintableAdmitCardModal.tsx`):** Preview and generate official high-resolution admit cards dynamically populated with school branding, student particulars, photograph, seat/hall allocation, complete timetable matrix, candidate rules, and authorized signatures. Includes batch printable view (`isBulkViewAll`) with page-break CSS for bulk class printing.
   - **Dynamic Marks Evaluation Register (`ExamsView.tsx`):** Filter by Exam → Class → Section → Subject → Student. Shows only enrolled students in active classes and subjects. Validates that obtained marks cannot exceed maximum marks, supports absent tracking, and calculates official CBSE 9-point grades (A1: 91-100 = 10, A2: 81-90 = 9, B1: 71-80 = 8, B2: 61-70 = 7, C1: 51-60 = 6, C2: 41-50 = 5, D: 33-40 = 4, E/F: 0-32 = 0 FAIL, where 32% = FAIL and 33%+ = PASS). Commits directly to MongoDB Atlas.
   - **Controlled Visibility & Multi-Portal Role Isolation:** Unauthenticated public visitors and DRAFT exams are strictly segregated. Students and Parents only see published exams for their enrolled class, cannot view unpublished admit cards, and can only access marks and marksheets once results are explicitly published by the administration.
-  - **Class-Wise Consolidated Tabulation Sheet & Report Cards:** Generates full class tabulation sheet with individual and aggregate totals, pass/fail status, and direct printable official marksheet dialog (`PrintableReportCardModal.tsx`).
   - **Automated Verification:** Verified by `scripts/verify-exam-workflow.ts` passing all 10 criteria end-to-end against live MongoDB Atlas.
+* ✅ **Parent Portal Students Module & Multi-Child Management (`ParentStudentsView.tsx`):**
+  - **Verified Parent-Child Scope:** Displays only verified linked children derived directly from authenticated parent session tokens, MongoDB `linkedStudentIds`, and registered parent phone numbers. Zero leakage of unlinked student records.
+  - **Dynamic Sibling Switcher:** Seamless sibling switching for parents with multiple enrolled children with one-click switching and persistent session synchronization (`authService.switchChild()`).
+  - **Comprehensive Student Profile & Credentials:** Renders real student photograph, full name, admission number, roll number, class, section, session, category, gender, blood group, DOB, parent particulars, and residential address.
+  - **Integrated Academic, Attendance & Fee Badges:** Displays CBSE attendance percentage with visual progress bar, fee balance/dues standing, and academic evaluation standing.
+  - **Authorized Document Actions:** Instant official student ID card preview (`PrintableIdCardModal`), direct ID card PDF export (`exportIdCardToPdf`), CBSE report card modal (`PrintableReportCardModal`), and full 360° student snapshot drawer (`StudentProfileView` in read-only parent mode).
+  - **Strict Read-Only Enforcement:** Admin actions (admission, editing, deleting, status toggling, credentials reset, conduct/bonafide certificate issuance) are completely hidden on frontend and strictly blocked with HTTP 403 Forbidden on backend endpoints.
+  - **Automated Verification:** Verified by `scripts/verify-parent-portal-students-suite.ts` passing all 13/13 checks end-to-end against live MongoDB Atlas.
 
 ---
 

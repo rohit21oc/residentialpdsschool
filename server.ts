@@ -8339,8 +8339,24 @@ async function startServer() {
     if (session?.role === 'STUDENT' && session.studentId) {
       result = result.filter((s) => s.id === session.studentId);
     } else if (session?.role === 'PARENT') {
-      const linked = session.linkedStudentIds || [];
-      result = result.filter((s) => linked.includes(s.id) || linked.includes(s.admissionNumber));
+      const linked = [
+        ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session.studentId ? [session.studentId] : []),
+        ...(session.activeStudentId ? [session.activeStudentId] : []),
+      ];
+      const parentPhone = normalizePhone(user?.phone || user?.username || '');
+      result = result.filter((s) =>
+        linked.includes(s.id) ||
+        linked.includes(s.admissionNumber) ||
+        (parentPhone && (
+          normalizePhone(s.parentPhone) === parentPhone ||
+          normalizePhone(s.fatherMobile) === parentPhone ||
+          normalizePhone(s.motherMobile) === parentPhone ||
+          normalizePhone(s.guardianMobile) === parentPhone ||
+          normalizePhone(s.mobile) === parentPhone
+        ))
+      );
     } else if (session?.role === 'TEACHER') {
       const currentTeacher = findStaffForUser(user, session);
       if (!currentTeacher) {
@@ -8469,8 +8485,23 @@ async function startServer() {
       }
     }
     if (session?.role === 'PARENT') {
-      const linked = session.linkedStudentIds || [];
-      const isLinked = linked.includes(student.id) || (!!student.admissionNumber && linked.includes(student.admissionNumber));
+      const linked = [
+        ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session.studentId ? [session.studentId] : []),
+        ...(session.activeStudentId ? [session.activeStudentId] : []),
+      ];
+      const parentPhone = normalizePhone(user?.phone || user?.username || '');
+      const isLinked =
+        linked.includes(student.id) ||
+        (!!student.admissionNumber && linked.includes(student.admissionNumber)) ||
+        (parentPhone && (
+          normalizePhone(student.parentPhone) === parentPhone ||
+          normalizePhone(student.fatherMobile) === parentPhone ||
+          normalizePhone(student.motherMobile) === parentPhone ||
+          normalizePhone(student.guardianMobile) === parentPhone ||
+          normalizePhone(student.mobile) === parentPhone
+        ));
       if (!isLinked) {
         return res.status(403).json({ error: 'Forbidden: You can only view profiles of your linked children.' });
       }
@@ -11872,8 +11903,23 @@ async function startServer() {
     } else if (session?.role === 'STUDENT' && session.studentId !== student.id && session.studentId !== student.admissionNumber) {
       return res.status(403).json({ error: 'Forbidden: You can only view your own student ID card.' });
     } else if (session?.role === 'PARENT') {
-      const linked = session.linkedStudentIds || [];
-      const isLinked = linked.includes(student.id) || (!!student.admissionNumber && linked.includes(student.admissionNumber));
+      const linked = [
+        ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session.studentId ? [session.studentId] : []),
+        ...(session.activeStudentId ? [session.activeStudentId] : []),
+      ];
+      const parentPhone = normalizePhone(user?.phone || user?.username || '');
+      const isLinked =
+        linked.includes(student.id) ||
+        (!!student.admissionNumber && linked.includes(student.admissionNumber)) ||
+        (parentPhone && (
+          normalizePhone(student.parentPhone) === parentPhone ||
+          normalizePhone(student.fatherMobile) === parentPhone ||
+          normalizePhone(student.motherMobile) === parentPhone ||
+          normalizePhone(student.guardianMobile) === parentPhone ||
+          normalizePhone(student.mobile) === parentPhone
+        ));
       if (!isLinked) {
         return res.status(403).json({ error: 'Forbidden: You can only view ID cards of your linked children.' });
       }

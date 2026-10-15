@@ -44,6 +44,7 @@ import { PrintableAdmissionLetterModal } from '../modals/PrintableAdmissionLette
 import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { navigate } from '../../services/routerService';
+import { ParentStudentsView } from '../parent/ParentStudentsView';
 
 interface StudentsViewProps {
   userRole: UserRole;
@@ -61,10 +62,21 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   onTabChange,
 }) => {
   const currentUser = propUser || authService.getCurrentUser() || authService.getStoredUser();
+
+  if (userRole === 'PARENT') {
+    return (
+      <ParentStudentsView
+        currentUser={currentUser}
+        settings={settings}
+      />
+    );
+  }
+
   const isTeacher = userRole === 'TEACHER';
-  const canAdmitStudents = !isTeacher && ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'].includes(userRole);
-  const canEditStudents = !isTeacher && (hasPermission(currentUser, 'students.edit') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole));
-  const canDeleteStudents = !isTeacher && (hasPermission(currentUser, 'students.delete') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole));
+  const isParent = userRole === 'PARENT';
+  const canAdmitStudents = !isTeacher && !isParent && ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'].includes(userRole);
+  const canEditStudents = !isTeacher && !isParent && (hasPermission(currentUser, 'students.edit') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole));
+  const canDeleteStudents = !isTeacher && !isParent && (hasPermission(currentUser, 'students.delete') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(userRole));
   const canViewReportCard = hasPermission(currentUser, 'reports.view') || hasPermission(currentUser, 'documents.view');
 
   const [students, setStudents] = useState<Student[]>(() => api.getStudents());

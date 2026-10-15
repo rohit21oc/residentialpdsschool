@@ -154,16 +154,19 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   const currentUser = propUser || api.getCurrentUser();
   const effectiveUserRole = userRole || currentUser?.role || '';
   const isTeacher = effectiveUserRole === 'TEACHER';
-  const canEditStudents = !isTeacher && (hasPermission(currentUser, 'students.edit') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(effectiveUserRole));
-  const canManageHostel = !isTeacher && ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN'].includes(effectiveUserRole);
-  const canManageTransport = !isTeacher && ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TRANSPORT_MANAGER', 'ADMIN', 'ACCOUNTANT'].includes(effectiveUserRole);
+  const isParent = effectiveUserRole === 'PARENT';
+  const canEditStudents = !isTeacher && !isParent && (hasPermission(currentUser, 'students.edit') || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(effectiveUserRole));
+  const canManageHostel = !isTeacher && !isParent && ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN'].includes(effectiveUserRole);
+  const canManageTransport = !isTeacher && !isParent && ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'TRANSPORT_MANAGER', 'ADMIN', 'ACCOUNTANT'].includes(effectiveUserRole);
   const canViewReportCard = hasPermission(currentUser, 'reports.view') || hasPermission(currentUser, 'documents.view');
 
   useEffect(() => {
     if (isTeacher && !['OVERVIEW', 'PERSONAL', 'ACADEMIC', 'PARENT', 'ATTENDANCE', 'EXAMS'].includes(activeTab)) {
       setActiveTab('OVERVIEW');
+    } else if (isParent && !['OVERVIEW', 'PERSONAL', 'ACADEMIC', 'PARENT', 'ATTENDANCE', 'FEES', 'EXAMS', 'DOCUMENTS', 'TRANSPORT_HOSTEL'].includes(activeTab)) {
+      setActiveTab('OVERVIEW');
     }
-  }, [isTeacher, activeTab]);
+  }, [isTeacher, isParent, activeTab]);
 
   const [transportRoutesList, setTransportRoutesList] = useState<TransportRoute[]>(() => api.getRoutes());
 
@@ -407,7 +410,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleRemovePhoto = async () => {
-    if (isTeacher) return;
+    if (isTeacher || isParent) return;
     if (student.photoFileKey) {
       await fileUploadService.deleteFile(student.photoFileKey);
     }
@@ -420,7 +423,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleDocumentUploaded = async (res: any) => {
-    if (isTeacher) return;
+    if (isTeacher || isParent) return;
     const newDoc: AttachedDocument = {
       id: `doc-${Date.now()}`,
       title: res.originalFileName.split('.')[0] || 'Uploaded Document',
@@ -444,7 +447,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleDeleteDocument = async (docId: string, fileKey: string) => {
-    if (isTeacher) return;
+    if (isTeacher || isParent) return;
     if (window.confirm('Are you sure you want to delete this document?')) {
       await fileUploadService.deleteFile(fileKey);
       const docs = (student.documents || []).filter((d) => d.id !== docId);
@@ -454,7 +457,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleVerifyDocument = (status: 'VERIFIED' | 'REJECTED') => {
-    if (isTeacher || !selectedDocForVerification) return;
+    if (isTeacher || isParent || !selectedDocForVerification) return;
     const updated = api.verifyStudentDocument(
       student.id,
       selectedDocForVerification.id,
@@ -471,7 +474,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
   const handlePromoteSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isTeacher) return;
+    if (isTeacher || isParent) return;
     const updated = api.promoteStudent(
       student.id,
       promoteTargetClassId || undefined,
@@ -490,7 +493,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
   const handleStatusSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isTeacher) return;
+    if (isTeacher || isParent) return;
     const updated = api.changeStudentStatus(student.id, statusNewValue, statusReason, statusEffectiveDate);
     onUpdate(updated);
     setIsStatusModalOpen(false);
@@ -500,7 +503,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleToggleStudentPortal = async () => {
-    if (isTeacher) return;
+    if (isTeacher || isParent) return;
     const nextState = student.loginEnabled === false;
     const updated = await api.updateStudentPortalStatus(student.id, { loginEnabled: nextState });
     if (updated) onUpdate(updated);
@@ -513,7 +516,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
   const handleResetStudentPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isTeacher || !studentNewPassword.trim()) return;
+    if (isTeacher || isParent || !studentNewPassword.trim()) return;
     setIsResettingStudentPass(true);
     try {
       const res = await api.resetStudentPassword(student.id, studentNewPassword.trim());
@@ -528,7 +531,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   };
 
   const handleToggleParentPortal = async () => {
-    if (isTeacher) return;
+    if (isTeacher || isParent) return;
     const parentPhone = student.fatherMobile || student.parentPhone;
     if (!parentPhone) {
       alert('Student does not have a registered parent phone number.');
@@ -544,7 +547,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
 
   const handleResetParentPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isTeacher) return;
+    if (isTeacher || isParent) return;
     const parentPhone = student.fatherMobile || student.parentPhone;
     if (!parentPhone || !parentNewPassword.trim()) return;
     setIsResettingParentPass(true);
@@ -679,7 +682,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 )}
               </div>
 
-              {!isTeacher && (
+              {!isTeacher && !isParent && (
                 <button
                   type="button"
                   onClick={() => setIsUpdatingPhoto(!isUpdatingPhoto)}
@@ -760,7 +763,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
           </div>
 
           {/* Direct Photo Upload Drawer if Active */}
-          {isUpdatingPhoto && !isTeacher && (
+          {isUpdatingPhoto && !isTeacher && !isParent && (
             <div className="mt-6 p-5 bg-slate-900 rounded-xl text-white space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-200">
@@ -818,7 +821,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               </button>
             )}
 
-            {!isTeacher && (
+            {!isTeacher && !isParent && (
               <>
                 <button
                   onClick={() => onOpenCertificate(student, 'BONAFIDE')}
@@ -847,7 +850,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
             )}
           </div>
 
-          {!isTeacher && (
+          {!isTeacher && !isParent && (
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setIsStatusModalOpen(true)}
@@ -958,6 +961,18 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 { id: 'PARENT', label: 'Parent / Guardian' },
                 { id: 'ATTENDANCE', label: 'Attendance' },
                 { id: 'EXAMS', label: 'Academic Performance' },
+              ]
+            : isParent
+            ? [
+                { id: 'OVERVIEW', label: 'Overview' },
+                { id: 'PERSONAL', label: 'Personal' },
+                { id: 'ACADEMIC', label: 'Academics' },
+                { id: 'PARENT', label: 'Parent / Guardian' },
+                { id: 'ATTENDANCE', label: 'Attendance' },
+                { id: 'FEES', label: 'Fees' },
+                { id: 'EXAMS', label: 'Exams' },
+                { id: 'DOCUMENTS', label: `Documents (${student.documents?.length || 0})` },
+                { id: 'TRANSPORT_HOSTEL', label: 'Transport / Hostel' },
               ]
             : [
                 { id: 'OVERVIEW', label: 'Overview' },
@@ -1974,12 +1989,14 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               </div>
             </div>
 
-            <FileUploadComponent
-              bucketName="student-documents"
-              onUploadComplete={handleDocumentUploaded}
-              acceptedFormats={['application/pdf', 'image/jpeg', 'image/png']}
-              maxSizeMB={10}
-            />
+            {!isParent && (
+              <FileUploadComponent
+                bucketName="student-documents"
+                onUploadComplete={handleDocumentUploaded}
+                acceptedFormats={['application/pdf', 'image/jpeg', 'image/png']}
+                maxSizeMB={10}
+              />
+            )}
 
             <div className="space-y-3 pt-3">
               {student.documents && student.documents.length > 0 ? (
@@ -2021,12 +2038,14 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2 self-end md:self-center">
-                        <button
-                          onClick={() => setSelectedDocForVerification(doc)}
-                          className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold cursor-pointer"
-                        >
-                          Verify / Review
-                        </button>
+                        {!isParent && (
+                          <button
+                            onClick={() => setSelectedDocForVerification(doc)}
+                            className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold cursor-pointer"
+                          >
+                            Verify / Review
+                          </button>
+                        )}
                         <a
                           href={fileUploadService.getFileUrl(doc.fileKey)}
                           target="_blank"
@@ -2035,13 +2054,15 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                         >
                           Download
                         </a>
-                        <button
-                          onClick={() => handleDeleteDocument(doc.id, doc.fileKey)}
-                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
-                          title="Delete Document"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {!isParent && (
+                          <button
+                            onClick={() => handleDeleteDocument(doc.id, doc.fileKey)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 cursor-pointer"
+                            title="Delete Document"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
