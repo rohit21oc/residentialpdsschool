@@ -52,6 +52,7 @@ import { FileUploadComponent } from '../common/FileUploadComponent';
 import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
 import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
 import { PrintableCertificateModal } from '../modals/PrintableCertificateModal';
+import { ParentReportsView } from '../parent/ParentReportsView';
 import { calculateEvaluation } from '../../utils/grading';
 import { hasPermission } from '../../utils/rbac';
 
@@ -128,6 +129,11 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   const activeUser = currentUser || api.getCurrentUser();
   const effectiveRole = userRole || activeUser?.role || 'SUPER_ADMIN';
   const isTeacher = effectiveRole === 'TEACHER';
+  const isParent = effectiveRole === 'PARENT';
+
+  if (isParent) {
+    return <ParentReportsView currentUser={activeUser} settings={settings} />;
+  }
 
   // Active navigation tab
   const [activeDocType, setActiveDocType] = useState<

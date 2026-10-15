@@ -572,6 +572,15 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
         <div className="bg-slate-950 text-white shrink-0 sticky top-0 z-30 print:hidden border-b border-slate-800">
           <div className="px-3.5 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center gap-1 shrink-0 transition-colors border border-slate-700 cursor-pointer"
+                title="Return to Reports & ID Cards"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                <span className="hidden sm:inline">Back</span>
+              </button>
               <GraduationCap className="w-5 h-5 text-blue-400 shrink-0" />
               <div className="min-w-0">
                 <div className="flex items-center gap-2">

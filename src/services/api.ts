@@ -7665,12 +7665,13 @@ class SchoolApiService {
     return list;
   }
 
-  public async fetchExams(filters?: { classId?: string; studentId?: string; status?: string; academicSession?: string }): Promise<Exam[]> {
+  public async fetchExams(filters?: { classId?: string; studentId?: string; status?: string; academicSession?: string; resultsStatus?: string }): Promise<Exam[]> {
     try {
       const params = new URLSearchParams();
       if (filters?.classId) params.append('classId', filters.classId);
       if (filters?.studentId) params.append('studentId', filters.studentId);
       if (filters?.status) params.append('status', filters.status);
+      if (filters?.resultsStatus) params.append('resultsStatus', filters.resultsStatus);
       if (filters?.academicSession) params.append('academicSession', filters.academicSession);
       const queryStr = params.toString() ? `?${params.toString()}` : '';
       const res = await fetch(getApiUrl(`/api/exams${queryStr}`), {
@@ -7857,12 +7858,13 @@ class SchoolApiService {
     return marks;
   }
 
-  async fetchExamMarks(examId?: string, classId?: string, subjectId?: string): Promise<ExamMark[]> {
+  async fetchExamMarks(examId?: string, classId?: string, subjectId?: string, studentId?: string): Promise<ExamMark[]> {
     try {
       const params = new URLSearchParams();
       if (examId) params.append('examId', examId);
       if (classId) params.append('classId', classId);
       if (subjectId) params.append('subjectId', subjectId);
+      if (studentId) params.append('studentId', studentId);
       const queryStr = params.toString() ? `?${params.toString()}` : '';
       const res = await fetch(getApiUrl(`/api/marks${queryStr}`), {
         headers: getAuthHeaders(),

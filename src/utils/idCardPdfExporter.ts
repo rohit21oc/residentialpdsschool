@@ -3,13 +3,32 @@ import { jsPDF } from 'jspdf';
 import { Student, TeacherStaff } from '../types';
 
 export async function exportIdCardToPdf(
-  elementId: string,
-  fileName: string = 'StudentIDCard.pdf'
+  elementIdOrStudent: string | any,
+  fileNameOrSettings: string | any = 'StudentIDCard.pdf'
 ): Promise<boolean> {
   try {
-    const element = document.getElementById(elementId);
+    let targetId: string = typeof elementIdOrStudent === 'string' ? elementIdOrStudent : '';
+    let fileName = typeof fileNameOrSettings === 'string' ? fileNameOrSettings : 'StudentIDCard.pdf';
+
+    if (typeof elementIdOrStudent === 'object' && elementIdOrStudent !== null) {
+      const st = elementIdOrStudent;
+      const adm = st.admissionNumber || st.id || 'ADM';
+      const cleanName = (st.name || 'Student').replace(/\s+/g, '_');
+      fileName = `StudentID_${adm}_${cleanName}.pdf`;
+      targetId = `card-${st.id}-front` || `card-${st.id}` || 'parent-child-id-card-preview';
+    }
+
+    let element = targetId ? document.getElementById(targetId) : null;
     if (!element) {
-      console.error(`Element with id "${elementId}" not found`);
+      element =
+        document.getElementById('parent-child-id-card-preview') ||
+        document.getElementById('printable-id-card-view') ||
+        document.querySelector('[id$="-front"]') as HTMLElement ||
+        document.querySelector('[id*="id-card"]') as HTMLElement;
+    }
+
+    if (!element) {
+      console.error(`ID Card element not found for PDF export`);
       return false;
     }
 
@@ -26,7 +45,11 @@ export async function exportIdCardToPdf(
         if (zoomWrapper) {
           zoomWrapper.style.transform = 'none';
         }
-        const clonedElement = clonedDoc.getElementById(elementId);
+        const clonedElement = targetId
+          ? clonedDoc.getElementById(targetId)
+          : element.id
+          ? clonedDoc.getElementById(element.id)
+          : null;
         if (clonedElement) {
           clonedElement.style.backgroundColor = 'transparent';
           clonedElement.style.border = 'none';

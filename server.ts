@@ -11902,12 +11902,14 @@ async function startServer() {
       }
     } else if (session?.role === 'STUDENT' && session.studentId !== student.id && session.studentId !== student.admissionNumber) {
       return res.status(403).json({ error: 'Forbidden: You can only view your own student ID card.' });
-    } else if (session?.role === 'PARENT') {
+    } else if (session?.role === 'PARENT' || user?.role === 'PARENT') {
       const linked = [
-        ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(session?.linkedStudentIds) ? session.linkedStudentIds : []),
         ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
-        ...(session.studentId ? [session.studentId] : []),
-        ...(session.activeStudentId ? [session.activeStudentId] : []),
+        ...(session?.studentId ? [session.studentId] : []),
+        ...(session?.activeStudentId ? [session.activeStudentId] : []),
+        ...(user?.activeStudentId ? [user.activeStudentId] : []),
+        ...(user?.studentId ? [user.studentId] : []),
       ];
       const parentPhone = normalizePhone(user?.phone || user?.username || '');
       const isLinked =
@@ -16385,11 +16387,48 @@ async function startServer() {
       } else {
         result = [];
       }
-    } else if (session?.role === 'PARENT') {
+    } else if (session?.role === 'PARENT' || user?.role === 'PARENT') {
       // Parent portal: only published exams applicable to any linked children
       result = result.filter((e) => e.status !== 'DRAFT');
-      const linkedIds = session.linkedStudentIds || (session.studentId ? [session.studentId] : []);
-      const parentStudents = students.filter((s) => linkedIds.includes(s.id) || linkedIds.includes(s.admissionNumber));
+      const linked = [
+        ...(Array.isArray(session.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session.studentId ? [session.studentId] : []),
+        ...(session.activeStudentId ? [session.activeStudentId] : []),
+        ...(user?.activeStudentId ? [user.activeStudentId] : []),
+        ...(user?.studentId ? [user.studentId] : []),
+      ];
+      const parentPhone = normalizePhone(user?.phone || user?.username || '');
+      students.forEach((s) => {
+        if (
+          parentPhone && (
+            normalizePhone(s.parentPhone) === parentPhone ||
+            normalizePhone(s.fatherMobile) === parentPhone ||
+            normalizePhone(s.motherMobile) === parentPhone ||
+            normalizePhone(s.guardianMobile) === parentPhone ||
+            normalizePhone(s.mobile) === parentPhone
+          )
+        ) {
+          linked.push(s.id, s.admissionNumber);
+        }
+      });
+
+      const qStudentId = req.query.studentId as string;
+      if (qStudentId) {
+        const matchingStu = students.find((s) => s.id === qStudentId || s.admissionNumber === qStudentId);
+        const isLinked = linked.includes(qStudentId) || (matchingStu && (linked.includes(matchingStu.id) || linked.includes(matchingStu.admissionNumber)));
+        if (!isLinked) {
+          return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
+        }
+      }
+
+      const parentStudents = students.filter((s) => {
+        if (qStudentId) {
+          return s.id === qStudentId || s.admissionNumber === qStudentId;
+        }
+        return linked.includes(s.id) || linked.includes(s.admissionNumber);
+      });
+
       if (parentStudents.length > 0) {
         result = result.filter((e) => {
           return parentStudents.some((st) => {
@@ -16411,11 +16450,22 @@ async function startServer() {
             return (matchClass || matchSingle || matchSchedule || isSchoolWide) && matchSection;
           });
         });
+      } else {
+        result = [];
       }
     }
 
     if (status) {
       result = result.filter((e) => e.status === status || (status === 'PUBLISHED' && (!e.status || e.status === 'PUBLISHED')));
+    }
+    if (req.query.resultsStatus) {
+      const qResStatus = String(req.query.resultsStatus);
+      result = result.filter(
+        (e) =>
+          e.resultsStatus === qResStatus ||
+          (qResStatus === 'PUBLISHED' &&
+            (e.isApprovedByPrincipal || (e.status === 'PUBLISHED' && (!e.resultsStatus || e.resultsStatus === 'PUBLISHED'))))
+      );
     }
     if (academicSession) {
       result = result.filter((e) => !e.academicSession || e.academicSession === academicSession);
@@ -16601,22 +16651,70 @@ async function startServer() {
     const { examId, classId, subjectId, studentId } = req.query;
     let result = [...examMarks];
 
-    // Controlled Visibility: Students and Parents can only see marks if exam resultsStatus === 'PUBLISHED'
-    if (session?.role === 'STUDENT' || session?.role === 'PARENT') {
+    // Controlled Visibility: Students and Parents can only see marks if exam resultsStatus === 'PUBLISHED' or approved
+    if (session?.role === 'STUDENT' || session?.role === 'PARENT' || user?.role === 'STUDENT' || user?.role === 'PARENT') {
       const publishedExamIds = new Set(
-        exams.filter((e) => e.resultsStatus === 'PUBLISHED' && e.status !== 'DRAFT').map((e) => e.id)
+        exams
+          .filter(
+            (e) =>
+              ((e as any).resultsStatus === 'PUBLISHED' ||
+                e.isApprovedByPrincipal ||
+                (e as any).status === 'PUBLISHED') &&
+              (e as any).status !== 'DRAFT'
+          )
+          .map((e) => e.id)
       );
       result = result.filter((m) => publishedExamIds.has(m.examId));
     }
 
-    if (session?.role === 'STUDENT' && session.studentId) {
-      result = result.filter((m) => m.studentId === session.studentId);
-    } else if (session?.role === 'PARENT' && session.linkedStudentIds) {
-      const targetId = (studentId as string) || session.activeStudentId || session.studentId;
-      if (studentId && !session.linkedStudentIds.includes(studentId as string)) {
-        return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
+    if ((session?.role === 'STUDENT' || user?.role === 'STUDENT') && (session?.studentId || user?.studentId)) {
+      const currentStuId = session?.studentId || user?.studentId;
+      result = result.filter((m) => m.studentId === currentStuId);
+    } else if (session?.role === 'PARENT' || user?.role === 'PARENT') {
+      const linked = [
+        ...(Array.isArray(session?.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session?.studentId ? [session.studentId] : []),
+        ...(session?.activeStudentId ? [session.activeStudentId] : []),
+        ...(user?.activeStudentId ? [user.activeStudentId] : []),
+        ...(user?.studentId ? [user.studentId] : []),
+      ];
+      const parentPhone = normalizePhone(user?.phone || user?.username || '');
+      students.forEach((s) => {
+        if (
+          parentPhone && (
+            normalizePhone(s.parentPhone) === parentPhone ||
+            normalizePhone(s.fatherMobile) === parentPhone ||
+            normalizePhone(s.motherMobile) === parentPhone ||
+            normalizePhone(s.guardianMobile) === parentPhone ||
+            normalizePhone(s.mobile) === parentPhone
+          )
+        ) {
+          linked.push(s.id, s.admissionNumber);
+        }
+      });
+
+      const uniqueLinked = Array.from(new Set(linked.filter(Boolean)));
+      if (uniqueLinked.length === 0) {
+        return res.json([]);
       }
-      result = result.filter((m) => m.studentId === targetId || session.linkedStudentIds!.includes(m.studentId));
+
+      if (studentId) {
+        const qId = String(studentId).trim();
+        const matchedChild = students.find(
+          (s) =>
+            (s.id === qId || s.admissionNumber === qId) &&
+            (uniqueLinked.includes(s.id) || uniqueLinked.includes(s.admissionNumber))
+        );
+        const isDirectlyLinked = uniqueLinked.includes(qId);
+        if (!isDirectlyLinked && !matchedChild) {
+          return res.status(403).json({ error: 'Forbidden: That student is not linked to your parent account.' });
+        }
+        const targetIds = matchedChild ? [matchedChild.id, matchedChild.admissionNumber] : [qId];
+        result = result.filter((m) => targetIds.includes(m.studentId));
+      } else {
+        result = result.filter((m) => uniqueLinked.includes(m.studentId));
+      }
     } else if (session?.role === 'TEACHER') {
       const currentTeacher = findStaffForUser(user, session);
       if (!currentTeacher) {
