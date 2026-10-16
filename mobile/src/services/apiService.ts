@@ -408,6 +408,67 @@ class ApiService {
     };
   }
 
+  public async getEvents(): Promise<{ ok: boolean; data: any[]; error?: string; status: number }> {
+    const res = await this.request<any>('/api/public/events');
+    let list: any[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.events)) {
+        list = res.data.events;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      }
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      error: res.error,
+    };
+  }
+
+  public async getAssignments(classId?: string): Promise<{ ok: boolean; data: any[]; error?: string; status: number }> {
+    const q = classId ? `?classId=${encodeURIComponent(classId)}` : '';
+    const res = await this.request<any>(`/api/homework${q}`);
+    let list: any[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      }
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      error: res.error,
+    };
+  }
+
+  public async getStudyMaterials(category?: string, className?: string): Promise<{ ok: boolean; data: any[]; error?: string; status: number }> {
+    const params: string[] = [];
+    if (category) params.push(`category=${encodeURIComponent(category)}`);
+    if (className) params.push(`className=${encodeURIComponent(className)}`);
+    const q = params.length > 0 ? `?${params.join('&')}` : '';
+    const res = await this.request<any>(`/api/study-materials${q}`);
+    let list: any[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      }
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      error: res.error,
+    };
+  }
+
   public async getClasses(): Promise<{ ok: boolean; data: ClassItem[]; error?: string; status: number }> {
     const res = await this.request<any>('/api/classes');
     let list: ClassItem[] = [];

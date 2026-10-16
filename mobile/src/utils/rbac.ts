@@ -171,7 +171,144 @@ export const MOBILE_MODULES: MobileModule[] = [
       'PARENT',
       'STUDENT',
     ],
-    color: '#334155',
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
+    id: 'students',
+    title: 'My Students',
+    description: 'Classroom student rosters, details & enrollment status',
+    iconName: '👥',
+    roles: [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'TEACHER',
+    ],
+    permission: 'students.view',
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
+    id: 'assignments',
+    title: 'Assignment',
+    description: 'Daily coursework, tasks, submissions & homework register',
+    iconName: '📚',
+    roles: [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'TEACHER',
+      'STUDENT',
+      'PARENT',
+    ],
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
+    id: 'exam-syllabus',
+    title: 'Exam Syllabus',
+    description: 'Academic syllabus guidelines, subject units & study topics',
+    iconName: '📖',
+    roles: [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'TEACHER',
+      'STUDENT',
+      'PARENT',
+    ],
+    permission: 'exams.view',
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
+    id: 'exam-schedule',
+    title: 'Exam Schedule',
+    description: 'Examination dates, session schedules & room allotments',
+    iconName: '🗓️',
+    roles: [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'TEACHER',
+      'STUDENT',
+      'PARENT',
+    ],
+    permission: 'exams.view',
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
+    id: 'academic-performance',
+    title: 'Academic Performance',
+    description: 'Scholastic grade reports, test evaluations & report cards',
+    iconName: '📊',
+    roles: [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'TEACHER',
+      'STUDENT',
+      'PARENT',
+    ],
+    permission: 'exams.view',
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
+    id: 'communication',
+    title: 'Communication',
+    description: 'Official campus circulars, notifications & announcements',
+    iconName: '📢',
+    roles: [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'ACCOUNTANT',
+      'TEACHER',
+      'HOSTEL_WARDEN',
+      'TRANSPORT_MANAGER',
+      'HR_STAFF',
+      'PARENT',
+      'STUDENT',
+    ],
+    permission: 'communication.view',
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
+    id: 'live-events',
+    title: 'Live Events',
+    description: 'School ceremonies, sports meets, live events & annual functions',
+    iconName: '🎟️',
+    roles: [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'ACCOUNTANT',
+      'TEACHER',
+      'HOSTEL_WARDEN',
+      'TRANSPORT_MANAGER',
+      'HR_STAFF',
+      'PARENT',
+      'STUDENT',
+    ],
+    color: '#123B8C',
     isImplementedInPhase1: true,
   },
 ];
@@ -207,7 +344,7 @@ export function hasUserPermission(user: User, permission: PermissionKey): boolea
   }
 
   if (permission === 'exams.view') {
-    return ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER'].includes(user.role);
+    return ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'STUDENT', 'PARENT'].includes(user.role);
   }
 
   if (permission === 'staff.manage') {
@@ -216,6 +353,14 @@ export function hasUserPermission(user: User, permission: PermissionKey): boolea
 
   if (permission === 'payroll.view') {
     return ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACCOUNTANT', 'HR_STAFF', 'TEACHER', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER'].includes(user.role);
+  }
+
+  if (permission === 'students.view') {
+    return ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER'].includes(user.role);
+  }
+
+  if (permission === 'communication.view') {
+    return true;
   }
 
   return false;
@@ -311,3 +456,100 @@ export function formatRoleLabel(role: UserRole): string {
       return role;
   }
 }
+
+/**
+ * Returns strictly the authorized modules for the 3-column "Do More" grid,
+ * matching the exact role-based specification from the design instructions:
+ * 
+ * - Teacher: Profile, Timetable, Student Attendance, Marks Entry / Academic Performance, Assignment, Exam Syllabus, Exam Schedule, ID Card, My Students.
+ * - Admin / Principal: Profile, Timetable, Teacher Attendance, Student Attendance, Marks Entry, Exam Schedule, Staff Payroll (where authorized), ID Card, My Students.
+ * - Staff: Profile, Timetable (if assigned), personal payroll/salary slip (where authorized), personal ID Card preview/download.
+ */
+export function getDoMoreGridModules(user: User): MobileModule[] {
+  const isTeacher = user.role === 'TEACHER';
+  const isAdmin = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR'].includes(user.role);
+  const isStudent = user.role === 'STUDENT';
+  const isParent = user.role === 'PARENT';
+
+  let targetIds: string[] = [];
+
+  if (isTeacher) {
+    // Exactly 9 modules: clean 3x3 grid
+    targetIds = [
+      'profile',
+      'timetable',
+      'student-attendance',
+      'marks-entry',
+      'assignments',
+      'exam-syllabus',
+      'exam-schedule',
+      'my-id-card',
+      'students',
+    ];
+  } else if (isAdmin) {
+    // Exactly 9 modules: clean 3x3 grid
+    // Live Events is already in Quick Links, so in grid it is replaced with My Students (enrolled students)
+    targetIds = [
+      'profile',
+      'timetable',
+      'staff-attendance',
+      'student-attendance',
+      'marks-entry',
+      'exam-schedule',
+      'my-payroll',
+      'my-id-card',
+      'students',
+    ];
+  } else if (isStudent) {
+    targetIds = [
+      'profile',
+      'timetable',
+      'student-attendance',
+      'academic-performance',
+      'assignments',
+      'exam-syllabus',
+      'exam-schedule',
+      'my-id-card',
+    ];
+  } else if (isParent) {
+    targetIds = [
+      'profile',
+      'timetable',
+      'student-attendance',
+      'academic-performance',
+      'exam-schedule',
+      'exam-syllabus',
+      'my-id-card',
+      'students',
+    ];
+  } else {
+    // Non-teaching Staff (e.g. ACCOUNTANT, HR_STAFF, HOSTEL_WARDEN, TRANSPORT_MANAGER)
+    targetIds = [
+      'profile',
+      'timetable',
+    ];
+    if (user.role === 'HR_STAFF' || hasUserPermission(user, 'staff.manage')) {
+      targetIds.push('staff-attendance');
+    }
+    if (hasUserPermission(user, 'payroll.view')) {
+      targetIds.push('my-payroll');
+    }
+    targetIds.push('my-id-card');
+  }
+
+  // Map to full module objects, verifying permission
+  const result: MobileModule[] = [];
+  for (const id of targetIds) {
+    const mod = MOBILE_MODULES.find((m) => m.id === id);
+    if (!mod) continue;
+
+    // Verify user authorization for module
+    if (mod.roles && !mod.roles.includes(user.role)) continue;
+    if (mod.permission && !hasUserPermission(user, mod.permission)) continue;
+
+    result.push(mod);
+  }
+
+  return result;
+}
+

@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Image, TouchableOpacity, Alert } from 'react-native';
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { User } from '../types';
 
@@ -7,20 +7,28 @@ interface SchoolHeaderProps {
   user?: User;
   onOpenMenu?: () => void;
   onOpenProfile?: () => void;
+  onLogout?: () => void;
+  onOpenNotifications?: () => void;
+  unreadCount?: number;
   showBack?: boolean;
   onBack?: () => void;
   title?: string;
   subtitle?: string;
+  compact?: boolean;
 }
 
 export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
   user,
   onOpenMenu,
   onOpenProfile,
+  onLogout,
+  onOpenNotifications,
+  unreadCount = 0,
   showBack = false,
   onBack,
   title,
   subtitle,
+  compact = false,
 }) => {
   const logoUri = resolveFileUrl(SCHOOL_INFO.canonicalLogoKey);
   const avatarUri = user?.avatar ? resolveFileUrl(user.avatar) : null;
@@ -32,9 +40,25 @@ export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
     .join('')
     .toUpperCase();
 
+  const handleLogoutPress = () => {
+    if (!onLogout) return;
+    Alert.alert(
+      'Sign Out',
+      'Are you sure you want to log out from Residential PDS Public School Sheohar?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Log Out',
+          style: 'destructive',
+          onPress: onLogout,
+        },
+      ]
+    );
+  };
+
   return (
-    <View style={styles.header}>
-      {/* Left: Back button or Drawer Hamburger Menu */}
+    <View style={[styles.header, compact && styles.headerCompact]}>
+      {/* Left: Back button or Drawer Hamburger Menu or School Crest */}
       <View style={styles.leftAction}>
         {showBack ? (
           <TouchableOpacity
@@ -76,24 +100,46 @@ export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
           </>
         ) : (
           <>
-            <View style={styles.brandTitleRow}>
-              <View style={styles.logoTiny}>
-                <Image source={{ uri: logoUri }} style={styles.logoImage} resizeMode="contain" />
-              </View>
-              <Text style={styles.brandTitle} numberOfLines={1}>
-                {SCHOOL_INFO.shortName}
-              </Text>
-            </View>
-            <Text style={styles.brandSubtitle}>
-              CBSE Affiliation: {SCHOOL_INFO.affiliationNumber} • Sheohar
+            <Text style={styles.brandTitle} numberOfLines={1} ellipsizeMode="tail">
+              Residential PDS Public School Sheohar
+            </Text>
+            <Text style={styles.brandSubtitle} numberOfLines={1}>
+              Affiliation Code: {SCHOOL_INFO.affiliationNumber} • CBSE Pattern
             </Text>
           </>
         )}
       </View>
 
-      {/* Right: User Avatar / Profile Icon */}
+      {/* Right: Notification, Logout, or Profile Avatar */}
       <View style={styles.rightAction}>
-        {onOpenProfile && (
+        {onOpenNotifications && (
+          <TouchableOpacity
+            style={styles.headerIconButton}
+            onPress={onOpenNotifications}
+            activeOpacity={0.7}
+            accessibilityLabel="School notifications"
+          >
+            <Text style={styles.headerIconEmoji}>🔔</Text>
+            {unreadCount > 0 && (
+              <View style={styles.notificationDot}>
+                <Text style={styles.notificationDotText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        )}
+
+        {onLogout && (
+          <TouchableOpacity
+            style={[styles.headerIconButton, styles.logoutButton]}
+            onPress={handleLogoutPress}
+            activeOpacity={0.7}
+            accessibilityLabel="Log out from campus app"
+          >
+            <Text style={styles.logoutIcon}>🚪</Text>
+          </TouchableOpacity>
+        )}
+
+        {!onLogout && !onOpenNotifications && onOpenProfile && (
           <TouchableOpacity
             style={styles.avatarButton}
             onPress={onOpenProfile}
@@ -120,8 +166,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     backgroundColor: BRAND_COLORS.primary,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.08)',
     elevation: 4,
@@ -130,14 +176,17 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.15,
     shadowRadius: 4,
   },
+  headerCompact: {
+    paddingVertical: 6,
+  },
   leftAction: {
-    width: 40,
+    width: 36,
     alignItems: 'flex-start',
     justifyContent: 'center',
   },
   actionButton: {
-    width: 38,
-    height: 38,
+    width: 34,
+    height: 34,
     borderRadius: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
     alignItems: 'center',
@@ -145,22 +194,22 @@ const styles = StyleSheet.create({
   },
   menuIcon: {
     color: '#FFFFFF',
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '700',
     lineHeight: 22,
   },
   backArrow: {
     color: '#FFFFFF',
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '300',
-    lineHeight: 28,
+    lineHeight: 26,
   },
   logoBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: '#FFFFFF',
-    padding: 3,
+    padding: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -168,53 +217,84 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
-  },
-  brandTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  logoTiny: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
-    padding: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: 6,
   },
   brandTitle: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
-    letterSpacing: 0.5,
+    letterSpacing: 0.2,
+    textAlign: 'center',
   },
   brandSubtitle: {
     color: BRAND_COLORS.accentGoldLight,
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '600',
     marginTop: 1,
+    textAlign: 'center',
   },
   screenTitle: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '700',
+    textAlign: 'center',
   },
   screenSubtitle: {
     color: BRAND_COLORS.accentGoldLight,
-    fontSize: 10,
+    fontSize: 9.5,
     marginTop: 1,
+    textAlign: 'center',
   },
   rightAction: {
-    width: 40,
-    alignItems: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 6,
+    minWidth: 36,
+  },
+  headerIconButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  headerIconEmoji: {
+    fontSize: 16,
+  },
+  notificationDot: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    backgroundColor: '#EF4444',
+    minWidth: 15,
+    height: 15,
+    borderRadius: 7.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+    borderWidth: 1.5,
+    borderColor: BRAND_COLORS.primary,
+  },
+  notificationDotText: {
+    color: '#FFFFFF',
+    fontSize: 8.5,
+    fontWeight: '800',
+  },
+  logoutButton: {
+    backgroundColor: 'rgba(239, 68, 68, 0.2)',
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.35)',
+  },
+  logoutIcon: {
+    fontSize: 16,
   },
   avatarButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     borderWidth: 1.5,
     borderColor: BRAND_COLORS.accentGold,
     overflow: 'hidden',
@@ -232,7 +312,7 @@ const styles = StyleSheet.create({
   },
   avatarInitials: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
   },
   logoImage: {

@@ -12,10 +12,11 @@ import { StaffAttendanceScreen } from '../screens/StaffAttendanceScreen';
 import { MyPayrollScreen } from '../screens/MyPayrollScreen';
 import { MyIdCardScreen } from '../screens/MyIdCardScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
+import { ModuleDetailScreen } from '../screens/ModuleDetailScreen';
 import { AppDrawer } from '../components/AppDrawer';
 import { BottomNavBar } from '../components/BottomNavBar';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
-import { getAuthorizedModulesForUser } from '../utils/rbac';
+import { getAuthorizedModulesForUser, MOBILE_MODULES } from '../utils/rbac';
 
 export const AppNavigator: React.FC = () => {
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -174,6 +175,33 @@ export const AppNavigator: React.FC = () => {
             onLogout={handleLogout}
           />
         );
+
+      case 'students':
+      case 'communication':
+      case 'live-events':
+      case 'assignments':
+      case 'assignment':
+      case 'exam-syllabus':
+      case 'exam-schedule':
+      case 'academic-performance': {
+        const targetId = currentScreenId === 'assignment' ? 'assignments' : currentScreenId;
+        const mod = MOBILE_MODULES.find((m) => m.id === targetId || m.id === currentScreenId) || {
+          id: currentScreenId,
+          title: currentScreenId,
+          description: '',
+          iconName: '📄',
+          roles: [authUser.role],
+          color: '#123B8C',
+          isImplementedInPhase1: true,
+        };
+        return (
+          <ModuleDetailScreen
+            module={mod}
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+          />
+        );
+      }
 
       case 'dashboard':
       default:

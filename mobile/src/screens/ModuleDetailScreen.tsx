@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
-import { MobileModule, User, Student, Staff, SchoolSettings } from '../types';
+import { MobileModule, User, Student, Staff, SchoolSettings, Exam } from '../types';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { hasUserPermission } from '../utils/rbac';
 import { apiService } from '../services/apiService';
@@ -30,6 +30,10 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
   const [students, setStudents] = useState<Student[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [notices, setNotices] = useState<any[]>([]);
+  const [events, setEvents] = useState<any[]>([]);
+  const [assignments, setAssignments] = useState<any[]>([]);
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [syllabusList, setSyllabusList] = useState<any[]>([]);
   const [settings, setSettings] = useState<SchoolSettings | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isAccessDenied, setIsAccessDenied] = useState(false);
@@ -81,6 +85,38 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
           setNotices([]);
         } else {
           setNotices(res.data);
+        }
+      } else if (module.id === 'live-events') {
+        const res = await apiService.getEvents();
+        if (!res.ok) {
+          setErrorMessage(res.error || 'Could not load events from school server.');
+          setEvents([]);
+        } else {
+          setEvents(res.data);
+        }
+      } else if (module.id === 'assignments' || module.id === 'assignment') {
+        const res = await apiService.getAssignments();
+        if (!res.ok) {
+          setErrorMessage(res.error || 'Could not load assignments from school server.');
+          setAssignments([]);
+        } else {
+          setAssignments(res.data);
+        }
+      } else if (module.id === 'exam-schedule' || module.id === 'academic-performance') {
+        const res = await apiService.getExams();
+        if (!res.ok) {
+          setErrorMessage(res.error || 'Could not load exam data from school server.');
+          setExams([]);
+        } else {
+          setExams(res.data);
+        }
+      } else if (module.id === 'exam-syllabus') {
+        const res = await apiService.getStudyMaterials('SYLLABUS');
+        if (!res.ok) {
+          setErrorMessage(res.error || 'Could not load syllabus records from server.');
+          setSyllabusList([]);
+        } else {
+          setSyllabusList(res.data);
         }
       } else if (module.id === 'settings') {
         const res = await apiService.getSchoolSettings();
@@ -311,15 +347,153 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
               </View>
             )}
 
-            {/* Other Modules fallback note */}
-            {!['students', 'teachers', 'communication', 'settings'].includes(module.id) && (
+            {/* 5. Live Events Module */}
+            {module.id === 'live-events' && (
+              <View>
+                <Text style={styles.listCountText}>Campus Functions & Live Events ({events.length})</Text>
+                {events.map((evt, idx) => (
+                  <View key={evt.id || idx} style={styles.itemCard}>
+                    <View style={styles.itemTopRow}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={styles.itemName}>{evt.title}</Text>
+                        <Text style={styles.itemMeta}>
+                          {evt.date || evt.eventDate || 'Upcoming'} {evt.time ? `• ${evt.time}` : ''}
+                          {evt.venue ? ` • Venue: ${evt.venue}` : ''}
+                        </Text>
+                      </View>
+                      <View style={[styles.statusPill, { backgroundColor: '#EFF6FF' }]}>
+                        <Text style={[styles.statusPillText, { color: '#175CD3' }]}>
+                          {evt.isActive !== false ? 'ACTIVE' : 'COMPLETED'}
+                        </Text>
+                      </View>
+                    </View>
+                    {evt.description && <Text style={styles.noticeBody}>{evt.description}</Text>}
+                  </View>
+                ))}
+                {events.length === 0 && (
+                  <View style={styles.emptyCard}>
+                    <Text style={styles.emptyTitle}>No Live Events Scheduled</Text>
+                    <Text style={styles.emptySubtitle}>
+                      Official school programs, ceremonies, and campus events will be broadcast here.
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+
+            {/* 6. Assignments / Homework Module */}
+            {(module.id === 'assignments' || module.id === 'assignment') && (
+              <View>
+                <Text style={styles.listCountText}>Curriculum Homework & Tasks ({assignments.length})</Text>
+                {assignments.map((item, idx) => (
+                  <View key={item.id || idx} style={styles.itemCard}>
+                    <View style={styles.itemTopRow}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={styles.itemName}>{item.title}</Text>
+                        <Text style={styles.itemMeta}>
+                          Class: {item.className || item.classId} {item.section ? `(${item.section})` : ''} • Subject: {item.subjectName || item.subjectId || 'All'}
+                        </Text>
+                      </View>
+                      <View style={[styles.statusPill, { backgroundColor: '#FEF3F2' }]}>
+                        <Text style={[styles.statusPillText, { color: '#B42318' }]}>
+                          Due: {item.dueDate || 'Ongoing'}
+                        </Text>
+                      </View>
+                    </View>
+                    {item.description && <Text style={styles.noticeBody}>{item.description}</Text>}
+                    <View style={styles.itemDetailsRow}>
+                      <Text style={styles.detailText}>Assigned: {item.assignedDate || 'Today'}</Text>
+                    </View>
+                  </View>
+                ))}
+                {assignments.length === 0 && (
+                  <View style={styles.emptyCard}>
+                    <Text style={styles.emptyTitle}>No Assignments Posted</Text>
+                    <Text style={styles.emptySubtitle}>
+                      Classroom homework, coursework, and projects will be listed here.
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+
+            {/* 7. Exam Schedule Module */}
+            {(module.id === 'exam-schedule' || module.id === 'academic-performance') && (
+              <View>
+                <Text style={styles.listCountText}>Term Examinations & Schedules ({exams.length})</Text>
+                {exams.map((exam, idx) => (
+                  <View key={exam.id || idx} style={styles.itemCard}>
+                    <View style={styles.itemTopRow}>
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={styles.itemName}>{exam.name}</Text>
+                        <Text style={styles.itemMeta}>
+                          Session: {exam.academicSession || SCHOOL_INFO.currentSession}
+                          {exam.startDate ? ` • ${exam.startDate}` : ''}
+                          {exam.endDate ? ` to ${exam.endDate}` : ''}
+                        </Text>
+                      </View>
+                      <View style={[styles.statusPill, { backgroundColor: '#F0FDF4' }]}>
+                        <Text style={[styles.statusPillText, { color: '#16A34A' }]}>
+                          {exam.status || 'SCHEDULED'}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.itemDetailsRow}>
+                      <Text style={styles.detailText}>Max Marks: {exam.maxMarks || 100}</Text>
+                      <Text style={styles.detailText}>
+                        Marks Entry: {exam.isMarksEntryOpen ? 'OPEN' : 'CLOSED'}
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+                {exams.length === 0 && (
+                  <View style={styles.emptyCard}>
+                    <Text style={styles.emptyTitle}>No Exam Schedules Published</Text>
+                    <Text style={styles.emptySubtitle}>
+                      Upcoming examination dates and scholastic schedules will appear here once released by the academic coordinator.
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+
+            {/* 8. Exam Syllabus Module */}
+            {module.id === 'exam-syllabus' && (
+              <View>
+                <Text style={styles.listCountText}>Curriculum Guidelines & Syllabi ({syllabusList.length})</Text>
+                {syllabusList.map((item, idx) => (
+                  <View key={item.id || idx} style={styles.itemCard}>
+                    <Text style={styles.itemName}>{item.title}</Text>
+                    <Text style={styles.itemMeta}>
+                      Class: {item.className || 'All Classes'} • Category: {item.category || 'Syllabus'}
+                    </Text>
+                    {item.description && <Text style={styles.noticeBody}>{item.description}</Text>}
+                    <View style={styles.itemDetailsRow}>
+                      <Text style={styles.detailText}>Academic Session: {SCHOOL_INFO.currentSession}</Text>
+                      <Text style={styles.detailText}>Pattern: CBSE Pattern</Text>
+                    </View>
+                  </View>
+                ))}
+                {syllabusList.length === 0 && (
+                  <View style={styles.emptyCard}>
+                    <Text style={styles.emptyTitle}>No Syllabus Records Available</Text>
+                    <Text style={styles.emptySubtitle}>
+                      Academic curriculum units and term exam syllabi will be published here.
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+
+            {/* Fallback for other modules */}
+            {!['students', 'teachers', 'communication', 'settings', 'live-events', 'assignments', 'assignment', 'exam-schedule', 'exam-syllabus', 'academic-performance'].includes(module.id) && (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>{module.title}</Text>
                 <Text style={styles.emptySubtitle}>
-                  This module is authorized for your role ({user.role}) and configured for Phase 2 mobile integration.
+                  This module is authorized for your role ({user.role}).
                 </Text>
                 <Text style={styles.subNote}>
-                  Live database endpoints and role-scoping are active on the web ERP platform.
+                  Live database endpoints are active on the campus server.
                 </Text>
               </View>
             )}
