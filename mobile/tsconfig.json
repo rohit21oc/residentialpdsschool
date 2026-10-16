@@ -9,9 +9,13 @@
     "isolatedModules": true,
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
-    "types": ["node"],
+    "types": [
+      "node"
+    ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": [
+        "./src/*"
+      ]
     },
     "noEmit": true
   },
@@ -24,5 +28,6 @@
   "exclude": [
     "node_modules",
     "android"
-  ]
+  ],
+  "extends": "expo/tsconfig.base"
 }

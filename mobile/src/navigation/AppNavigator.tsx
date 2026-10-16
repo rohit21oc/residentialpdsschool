@@ -88,10 +88,17 @@ export const AppNavigator: React.FC = () => {
     previousScreen: 'STAFF_DASHBOARD' | 'STUDENT_DASHBOARD' | 'PARENT_DASHBOARD',
     user: User
   ) => {
-    setScreenState({
-      name: previousScreen,
-      user,
-    });
+    switch (previousScreen) {
+      case 'STAFF_DASHBOARD':
+        setScreenState({ name: 'STAFF_DASHBOARD', user });
+        break;
+      case 'STUDENT_DASHBOARD':
+        setScreenState({ name: 'STUDENT_DASHBOARD', user });
+        break;
+      case 'PARENT_DASHBOARD':
+        setScreenState({ name: 'PARENT_DASHBOARD', user });
+        break;
+    }
   };
 
   if (isInitializing) {

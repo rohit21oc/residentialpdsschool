@@ -125,6 +125,7 @@ declare module 'react-native' {
     keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';
     showsVerticalScrollIndicator?: boolean;
     showsHorizontalScrollIndicator?: boolean;
+    horizontal?: boolean;
     refreshControl?: React.ReactElement;
   }
   export const ScrollView: React.FC<ScrollViewProps>;
