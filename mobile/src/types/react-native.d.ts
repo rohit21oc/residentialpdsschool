@@ -1,0 +1,202 @@
+declare module 'react-native' {
+  import * as React from 'react';
+
+  export interface StyleProp<T> {
+    [key: string]: any;
+  }
+
+  export interface ViewStyle {
+    flex?: number;
+    flexDirection?: 'row' | 'column' | 'row-reverse' | 'column-reverse';
+    justifyContent?: 'flex-start' | 'flex-end' | 'center' | 'space-between' | 'space-around' | 'space-evenly';
+    alignItems?: 'flex-start' | 'flex-end' | 'center' | 'stretch' | 'baseline';
+    alignSelf?: 'auto' | 'flex-start' | 'flex-end' | 'center' | 'stretch' | 'baseline';
+    padding?: number;
+    paddingHorizontal?: number;
+    paddingVertical?: number;
+    paddingTop?: number;
+    paddingBottom?: number;
+    paddingLeft?: number;
+    paddingRight?: number;
+    margin?: number;
+    marginHorizontal?: number;
+    marginVertical?: number;
+    marginTop?: number;
+    marginBottom?: number;
+    marginLeft?: number;
+    marginRight?: number;
+    backgroundColor?: string;
+    borderRadius?: number;
+    borderTopLeftRadius?: number;
+    borderTopRightRadius?: number;
+    borderBottomLeftRadius?: number;
+    borderBottomRightRadius?: number;
+    borderWidth?: number;
+    borderTopWidth?: number;
+    borderBottomWidth?: number;
+    borderColor?: string;
+    width?: number | string;
+    height?: number | string;
+    minHeight?: number | string;
+    maxHeight?: number | string;
+    minWidth?: number | string;
+    maxWidth?: number | string;
+    position?: 'absolute' | 'relative';
+    top?: number | string;
+    bottom?: number | string;
+    left?: number | string;
+    right?: number | string;
+    zIndex?: number;
+    overflow?: 'visible' | 'hidden' | 'scroll';
+    opacity?: number;
+    elevation?: number;
+    shadowColor?: string;
+    shadowOffset?: { width: number; height: number };
+    shadowOpacity?: number;
+    shadowRadius?: number;
+    display?: 'none' | 'flex';
+  }
+
+  export interface TextStyle extends ViewStyle {
+    color?: string;
+    fontSize?: number;
+    fontWeight?: 'normal' | 'bold' | '100' | '200' | '300' | '400' | '500' | '600' | '700' | '800' | '900';
+    fontFamily?: string;
+    textAlign?: 'auto' | 'left' | 'right' | 'center' | 'justify';
+    lineHeight?: number;
+    textDecorationLine?: 'none' | 'underline' | 'line-through' | 'underline line-through';
+    textTransform?: 'none' | 'capitalize' | 'uppercase' | 'lowercase';
+    letterSpacing?: number;
+  }
+
+  export interface ImageStyle extends ViewStyle {
+    resizeMode?: 'cover' | 'contain' | 'stretch' | 'repeat' | 'center';
+    tintColor?: string;
+  }
+
+  export type NamedStyles<T> = { [P in keyof T]: ViewStyle | TextStyle | ImageStyle };
+
+  export const StyleSheet: {
+    create<T extends NamedStyles<T> | NamedStyles<any>>(styles: T | NamedStyles<T>): T;
+  };
+
+  export interface ViewProps {
+    style?: StyleProp<ViewStyle>;
+    children?: React.ReactNode;
+    key?: React.Key;
+  }
+  export const View: React.FC<ViewProps>;
+
+  export interface TextProps {
+    style?: StyleProp<TextStyle>;
+    numberOfLines?: number;
+    children?: React.ReactNode;
+    key?: React.Key;
+  }
+  export const Text: React.FC<TextProps>;
+
+  export interface TextInputProps {
+    style?: StyleProp<TextStyle>;
+    value?: string;
+    onChangeText?: (text: string) => void;
+    placeholder?: string;
+    placeholderTextColor?: string;
+    secureTextEntry?: boolean;
+    keyboardType?: 'default' | 'email-address' | 'numeric' | 'phone-pad' | 'number-pad';
+    autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+    autoCorrect?: boolean;
+    editable?: boolean;
+    maxLength?: number;
+    multiline?: boolean;
+    returnKeyType?: 'done' | 'go' | 'next' | 'search' | 'send';
+    onSubmitEditing?: () => void;
+  }
+  export const TextInput: React.FC<TextInputProps>;
+
+  export interface TouchableOpacityProps extends ViewProps {
+    onPress?: () => void;
+    activeOpacity?: number;
+    disabled?: boolean;
+  }
+  export const TouchableOpacity: React.FC<TouchableOpacityProps>;
+
+  export interface ScrollViewProps extends ViewProps {
+    contentContainerStyle?: StyleProp<ViewStyle>;
+    keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';
+    showsVerticalScrollIndicator?: boolean;
+    showsHorizontalScrollIndicator?: boolean;
+    refreshControl?: React.ReactElement;
+  }
+  export const ScrollView: React.FC<ScrollViewProps>;
+
+  export interface SafeAreaViewProps extends ViewProps {}
+  export const SafeAreaView: React.FC<SafeAreaViewProps>;
+
+  export interface KeyboardAvoidingViewProps extends ViewProps {
+    behavior?: 'height' | 'position' | 'padding';
+    keyboardVerticalOffset?: number;
+  }
+  export const KeyboardAvoidingView: React.FC<KeyboardAvoidingViewProps>;
+
+  export interface ImageSourcePropType {
+    uri?: string;
+    [key: string]: any;
+  }
+  export interface ImageProps {
+    source: ImageSourcePropType | number;
+    style?: StyleProp<ImageStyle>;
+    resizeMode?: 'cover' | 'contain' | 'stretch' | 'repeat' | 'center';
+  }
+  export const Image: React.FC<ImageProps>;
+
+  export interface ActivityIndicatorProps extends ViewProps {
+    size?: 'small' | 'large' | number;
+    color?: string;
+    animating?: boolean;
+  }
+  export const ActivityIndicator: React.FC<ActivityIndicatorProps>;
+
+  export interface ModalProps {
+    visible?: boolean;
+    transparent?: boolean;
+    animationType?: 'none' | 'slide' | 'fade';
+    onRequestClose?: () => void;
+    children?: React.ReactNode;
+  }
+  export const Modal: React.FC<ModalProps>;
+
+  export interface RefreshControlProps {
+    refreshing: boolean;
+    onRefresh?: () => void;
+    tintColor?: string;
+    colors?: string[];
+  }
+  export const RefreshControl: React.FC<RefreshControlProps>;
+
+  export const Platform: {
+    OS: 'ios' | 'android' | 'web';
+    select<T>(specifics: { [platform in 'ios' | 'android' | 'web' | 'default']?: T }): T | undefined;
+  };
+
+  export const Alert: {
+    alert(title: string, message?: string, buttons?: Array<{ text?: string; onPress?: () => void; style?: 'default' | 'cancel' | 'destructive' }>): void;
+  };
+
+  export const Dimensions: {
+    get(dim: 'window' | 'screen'): { width: number; height: number; scale: number; fontScale: number };
+  };
+}
+
+declare module 'expo-status-bar' {
+  import * as React from 'react';
+  export interface StatusBarProps {
+    style?: 'auto' | 'inverted' | 'light' | 'dark';
+    backgroundColor?: string;
+    translucent?: boolean;
+  }
+  export const StatusBar: React.FC<StatusBarProps>;
+}
+
+declare module 'expo' {
+  export function registerRootComponent(component: React.ComponentType<any>): void;
+}

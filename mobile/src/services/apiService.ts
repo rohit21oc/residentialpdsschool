@@ -1,0 +1,346 @@
+import { LoginResponse, User, Student, Staff, SchoolSettings } from '../types';
+import { authStorage } from './authStorage';
+
+export const DEFAULT_PRODUCTION_API_URL = 'https://residentialpdsschool.onrender.com';
+
+export interface ApiRequestOptions {
+  timeoutMs?: number;
+  retries?: number;
+  isRetry?: boolean;
+}
+
+class ApiService {
+  private baseUrl: string = DEFAULT_PRODUCTION_API_URL;
+  private isColdStarting = false;
+  private coldStartListeners: Set<(isWaking: boolean) => void> = new Set();
+
+  public getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  public setBaseUrl(url: string): void {
+    this.baseUrl = url.replace(/\/+$/, '');
+  }
+
+  public subscribeColdStart(listener: (isWaking: boolean) => void): () => void {
+    this.coldStartListeners.add(listener);
+    listener(this.isColdStarting);
+    return () => {
+      this.coldStartListeners.delete(listener);
+    };
+  }
+
+  private notifyColdStart(isWaking: boolean) {
+    this.isColdStarting = isWaking;
+    this.coldStartListeners.forEach((l) => l(isWaking));
+  }
+
+  /**
+   * Universal fetch with cold-start detection, retry, and timeout handling
+   */
+  public async request<T = any>(
+    endpoint: string,
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
+    body?: any,
+    options: ApiRequestOptions = {}
+  ): Promise<{ ok: boolean; status: number; data: T; error?: string }> {
+    const { timeoutMs = 25000, retries = 1 } = options;
+    const url = endpoint.startsWith('http') ? endpoint : `${this.baseUrl}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
+
+    const token = authStorage.getToken();
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
+
+    // If request takes longer than 3.5s, trigger cold-start warning state
+    const coldStartTimer = setTimeout(() => {
+      this.notifyColdStart(true);
+    }, 3500);
+
+    try {
+      const response = await fetch(url, {
+        method,
+        headers,
+        body: body ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
+
+      clearTimeout(coldStartTimer);
+      clearTimeout(timeoutId);
+      this.notifyColdStart(false);
+
+      const contentType = response.headers.get('content-type') || '';
+      let data: any = null;
+      if (contentType.includes('application/json')) {
+        data = await response.json();
+      } else {
+        const text = await response.text();
+        data = { message: text };
+      }
+
+      // Handle 401 Unauthorized (session expired)
+      if (response.status === 401) {
+        await authStorage.clearSession();
+        return {
+          ok: false,
+          status: 401,
+          data,
+          error: data?.error || 'Your session has expired. Please sign in again.',
+        };
+      }
+
+      if (!response.ok) {
+        return {
+          ok: false,
+          status: response.status,
+          data,
+          error: data?.error || data?.message || `Server responded with status ${response.status}`,
+        };
+      }
+
+      return {
+        ok: true,
+        status: response.status,
+        data,
+      };
+    } catch (err: any) {
+      clearTimeout(coldStartTimer);
+      clearTimeout(timeoutId);
+      this.notifyColdStart(false);
+
+      const isAbort = err.name === 'AbortError';
+
+      if (retries > 0) {
+        console.warn(`[ApiService] Request to ${endpoint} failed, retrying... (${retries} attempts left)`);
+        return this.request<T>(endpoint, method, body, {
+          ...options,
+          retries: retries - 1,
+          timeoutMs: timeoutMs + 10000,
+          isRetry: true,
+        });
+      }
+
+      const errorMessage = isAbort
+        ? 'Backend is waking up (cold start) or network timed out. Please try again in a few moments.'
+        : 'Cannot reach school server. Please verify internet connection.';
+
+      return {
+        ok: false,
+        status: 0,
+        data: null as any,
+        error: errorMessage,
+      };
+    }
+  }
+
+  // ==========================================
+  // AUTHENTICATION FLOWS (Real Backend APIs)
+  // ==========================================
+
+  /**
+   * 1. Admin & Staff Login
+   * Authenticates via one common staff/admin flow.
+   * Role and permissions are determined strictly by the backend.
+   */
+  public async loginStaff(
+    identifier: string,
+    password: string,
+    rememberMe = true
+  ): Promise<LoginResponse> {
+    const cleanId = identifier.trim();
+    if (!cleanId) {
+      return { success: false, error: 'Please enter your Employee ID, Username, Email, or Phone.' };
+    }
+    if (!password) {
+      return { success: false, error: 'Please enter your password.' };
+    }
+
+    const res = await this.request<LoginResponse>('/api/auth/login', 'POST', {
+      identifier: cleanId,
+      password,
+      loginType: 'STAFF_ADMIN',
+      rememberMe,
+    });
+
+    if (!res.ok || !res.data?.success) {
+      return {
+        success: false,
+        error: res.data?.error || res.error || 'Invalid credentials. Please verify your ID and password.',
+      };
+    }
+
+    if (res.data.token && res.data.user) {
+      await authStorage.setSession(res.data.token, res.data.user, rememberMe);
+    }
+
+    return res.data;
+  }
+
+  /**
+   * 2. Student Login
+   * Authenticates via Admission Number + Date of Birth (DD-MM-YYYY).
+   */
+  public async loginStudent(
+    admissionNumber: string,
+    dob: string,
+    rememberMe = true
+  ): Promise<LoginResponse> {
+    const cleanAdmission = admissionNumber.trim();
+    const cleanDob = dob.trim();
+
+    if (!cleanAdmission) {
+      return { success: false, error: 'Please enter your Admission Number or Registration Number.' };
+    }
+    if (!cleanDob) {
+      return { success: false, error: 'Please enter your Date of Birth in DD-MM-YYYY format (e.g. 14-05-2015).' };
+    }
+
+    const res = await this.request<LoginResponse>('/api/auth/login', 'POST', {
+      identifier: cleanAdmission,
+      dob: cleanDob,
+      password: cleanDob,
+      loginType: 'STUDENT',
+      rememberMe,
+    });
+
+    if (!res.ok || !res.data?.success) {
+      return {
+        success: false,
+        error: res.data?.error || res.error || 'Student authentication failed. Please verify your Admission Number and DOB.',
+      };
+    }
+
+    if (res.data.token && res.data.user) {
+      await authStorage.setSession(res.data.token, res.data.user, rememberMe);
+    }
+
+    return res.data;
+  }
+
+  /**
+   * 3. Parent Login
+   * Authenticates via Registered 10-Digit Mobile + Child's Date of Birth or Password.
+   */
+  public async loginParent(
+    mobileNumber: string,
+    childDobOrPassword: string,
+    rememberMe = true
+  ): Promise<LoginResponse> {
+    const cleanMobile = mobileNumber.replace(/\D/g, '').slice(-10);
+    const cleanDob = childDobOrPassword.trim();
+
+    if (cleanMobile.length < 10) {
+      return { success: false, error: 'Please enter a valid 10-digit registered mobile number.' };
+    }
+    if (!cleanDob) {
+      return { success: false, error: "Please enter your password or child's Date of Birth (DD-MM-YYYY)." };
+    }
+
+    const res = await this.request<LoginResponse>('/api/auth/login', 'POST', {
+      identifier: cleanMobile,
+      dob: cleanDob,
+      password: cleanDob,
+      loginType: 'PARENT',
+      rememberMe,
+    });
+
+    if (!res.ok || !res.data?.success) {
+      return {
+        success: false,
+        error: res.data?.error || res.error || 'Parent authentication failed. Please check mobile and child DOB.',
+      };
+    }
+
+    if (res.data.token && res.data.user) {
+      await authStorage.setSession(res.data.token, res.data.user, rememberMe);
+      if (res.data.user.activeStudentId || res.data.user.studentId) {
+        authStorage.setActiveStudentId(res.data.user.activeStudentId || res.data.user.studentId!);
+      }
+    }
+
+    return res.data;
+  }
+
+  /**
+   * Parent Multi-Child Switcher
+   */
+  public async switchChild(childStudentId: string): Promise<{ success: boolean; user?: User; error?: string }> {
+    const res = await this.request<{ success: boolean; user: User }>('/api/auth/switch-child', 'POST', {
+      studentId: childStudentId,
+    });
+
+    if (res.ok && res.data?.success && res.data.user) {
+      authStorage.updateUser(res.data.user);
+      authStorage.setActiveStudentId(childStudentId);
+      return { success: true, user: res.data.user };
+    }
+
+    return { success: false, error: res.error || 'Failed to switch child.' };
+  }
+
+  /**
+   * Session verification
+   */
+  public async verifyCurrentSession(): Promise<{ valid: boolean; user?: User }> {
+    const token = authStorage.getToken();
+    if (!token) return { valid: false };
+
+    const res = await this.request<{ success: boolean; user: User }>('/api/auth/me', 'GET');
+    if (res.ok && res.data?.success && res.data.user) {
+      authStorage.updateUser(res.data.user);
+      return { valid: true, user: res.data.user };
+    }
+
+    await authStorage.clearSession();
+    return { valid: false };
+  }
+
+  /**
+   * Logout flow
+   */
+  public async logout(): Promise<void> {
+    const token = authStorage.getToken();
+    try {
+      if (token) {
+        await this.request('/api/auth/logout', 'POST', {}, { timeoutMs: 3000, retries: 0 });
+      }
+    } catch {}
+    await authStorage.clearSession();
+  }
+
+  // ==========================================
+  // AUTHORIZED DATA SERVICES (Read-Only in Phase 1)
+  // ==========================================
+
+  public async getStudents(limit = 20): Promise<Student[]> {
+    const res = await this.request<{ data: Student[] }>(`/api/students?limit=${limit}`);
+    return res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+  }
+
+  public async getStaffList(limit = 20): Promise<Staff[]> {
+    const res = await this.request<{ data: Staff[] }>(`/api/staff?limit=${limit}`);
+    return res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+  }
+
+  public async getSchoolSettings(): Promise<SchoolSettings | null> {
+    const res = await this.request<SchoolSettings>('/api/school-settings');
+    return res.ok && res.data?.schoolName ? res.data : null;
+  }
+
+  public async getNotices(): Promise<any[]> {
+    const res = await this.request<{ data: any[] }>('/api/notices?limit=10');
+    return res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+  }
+}
+
+export const apiService = new ApiService();

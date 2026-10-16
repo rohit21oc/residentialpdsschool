@@ -5978,6 +5978,8 @@ class SchoolApiService {
     teacherId?: string;
     teacherName?: string;
     classTeacherOf?: string;
+    authorizedSubjects?: { id: string; name: string }[];
+    detailedAssignments?: any[];
   }> {
     try {
       const res = await fetch(getApiUrl('/api/attendance/assigned-classes'), {
@@ -5993,6 +5995,8 @@ class SchoolApiService {
           teacherId: data.teacherId,
           teacherName: data.teacherName,
           classTeacherOf: data.classTeacherOf,
+          authorizedSubjects: data.authorizedSubjects || [],
+          detailedAssignments: data.detailedAssignments || [],
         };
       }
     } catch (e) {
@@ -6011,6 +6015,8 @@ class SchoolApiService {
       })),
       defaultClassId: active[0]?.id,
       defaultSection: active[0]?.sections?.[0] || 'A',
+      authorizedSubjects: [],
+      detailedAssignments: [],
     };
   }
 

@@ -1694,6 +1694,61 @@ The Communication Center provides institutional circular management, audience ta
 - `npm run lint` (`tsc --noEmit`): **0 errors**
 - `npm run build`: **Succeeded** (Production Vite + esbuild compilation clean)
 
+---
+
+## React Native Mobile App Phase 1 (Operational & Verified)
+
+### 1. Architectural Summary & Location
+* **Location:** `/mobile` (Self-contained React Native / Expo application within the existing School ERP repository).
+* **Setup Approach:** Expo / React Native architecture (`package.json`, `app.json`, `babel.config.js`, `metro.config.js`, `tsconfig.json`) alongside complete native Android project scaffolding in `/mobile/android`.
+* **Stack Independence:** The root web ERP and Node.js backend run completely independently without any dependency cross-contamination. Root `tsconfig.json` excludes `/mobile`, and root `npm run lint` and `npm run build` succeed with zero errors.
+* **Production Backend Connection:** Configured directly to target `https://residentialpdsschool.onrender.com` with automatic cold-start handling, timeout resilience, and retry mechanisms.
+
+### 2. Implemented Login Experiences & Authentication Flows
+1. **Admin / Staff Common Login (`StaffLoginForm.tsx`):**
+   - Single unified login for all 10 administrative and staff roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`).
+   - Zero role dropdowns: role, identity, and 52 granular RBAC permissions are determined strictly by the backend.
+   - Identifier (Employee ID, Username, Email, Phone) + Password with eye toggle, Remember Me persistence, and loading states.
+2. **Student Portal Login (`StudentLoginForm.tsx`):**
+   - Verified case-insensitive Admission Number / Student ID + Date of Birth (DD-MM-YYYY).
+   - Direct linking to the authenticated student's enrolled profile, class, and timetable.
+3. **Parent Portal Login (`ParentLoginForm.tsx`):**
+   - 10-digit registered mobile number + Child's Date of Birth (or password).
+   - Seamless multi-child sibling switching (`ParentDashboardScreen.tsx`) without session re-authentication.
+
+### 3. Authorized Module Navigation & RBAC
+* Reuses authoritative module definitions from web ERP `NAV_ITEMS` and backend RBAC permissions (`/mobile/src/utils/rbac.ts`).
+* Enforces role-based visibility:
+  - `SUPER_ADMIN`: All operational modules.
+  - `TEACHER`: Teacher Dashboard, My Students (view only), Attendance, Academics, Timetable, Exams & Marks, Notices, Student Documents. Forbidden from payroll, settings, permissions, hostel, transport.
+  - `ACCOUNTANT`: Fees & Accounts, Staff Salary/Payroll, Student directory, Staff directory.
+  - `HR_STAFF`: Staff directory, Staff Salary/Payroll, Faculty Attendance.
+  - `STUDENT` & `PARENT`: Strictly segregated to learner and guardian modules.
+* Module detail screen (`ModuleDetailScreen.tsx`) fetches live authorized data from `/api/students`, `/api/staff`, `/api/notices`, and `/api/school-settings`.
+
+### 4. Verification & Test Results
+* **Mobile Verification Test Suite (`npm run mobile:test` -> `mobile/test/verify-mobile-auth.ts`):** **15 / 15 tests passed (100%)**
+  - Section 1: Production backend health check on Render (HTTP 200).
+  - Section 2: Super Admin (`residentialpdsschool`) authentication and Teacher (`PDS0002`) authentication; invalid password rejection.
+  - Section 3: Student authentication (`PDS2026NUR01` + DOB `10-04-2022`); invalid DOB rejection.
+  - Section 4: Parent authentication (`9876543210` + DOB `10-04-2022`); invalid mobile rejection.
+  - Section 5: RBAC module scoping verified across `SUPER_ADMIN`, `TEACHER`, `ACCOUNTANT`, `HR_STAFF`, `STUDENT`, `PARENT`.
+  - Section 6: Session persistence and clean logout invalidation.
+* **Mobile Typecheck (`npm run mobile:lint`):** **0 errors**
+* **Root Web Linter (`npm run lint`):** **0 errors**
+* **Root Web Build (`npm run build`):** **Succeeded**
+
+### 5. Exact Commands to Run Mobile App
+- **Run automated mobile tests against live backend:**
+  `npm run mobile:test`
+- **Run mobile TypeScript typecheck:**
+  `npm run mobile:lint`
+- **Start mobile development bundler:**
+  `cd mobile && npm start`
+- **Launch on connected Android device / emulator:**
+  `cd mobile && npm run android`
+
+
 
 
 

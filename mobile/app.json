@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR",
+    "slug": "residential-pds-school-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0B1F4B"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.pds.schoolerp"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0B1F4B"
+      },
+      "package": "com.pds.schoolerp",
+      "versionCode": 1,
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE"
+      ]
+    },
+    "extra": {
+      "schoolName": "RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR",
+      "cbseAffiliation": "10030206405",
+      "schoolCode": "PDS-7821",
+      "productionApiUrl": "https://residentialpdsschool.onrender.com"
+    }
+  }
+}

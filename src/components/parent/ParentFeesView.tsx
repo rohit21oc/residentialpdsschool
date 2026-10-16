@@ -82,7 +82,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
   const [isExportingPdf, setIsExportingPdf] = useState<string | null>(null);
 
   // Real-time listener for financial records
-  useRealtimeListener(['FEE_PAYMENT', 'FEE_LEDGER', 'STUDENT', 'FEE_CONFIGURATION', 'SESSION'], () => {
+  useRealtimeListener(['FEE_PAYMENT', 'FEE_LEDGER', 'STUDENT', 'FEE_CONFIG', 'SESSION'], () => {
     if (activeChildId) {
       loadChildFinancials(activeChildId, true);
     }
@@ -362,7 +362,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
         payment,
         settings,
         student: selectedChild,
-        ledgers,
+        ledger: ledgers.find((l) => l.id === payment.ledgerId) || null,
       });
     } catch (err) {
       console.error('[ParentFeesView] Failed to download receipt PDF:', err);
