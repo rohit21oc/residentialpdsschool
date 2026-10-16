@@ -197,7 +197,7 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
                 </View>
 
                 {students.map((student) => (
-                  <View key={student.id} style={styles.itemCard}>
+                  <View key={student.id || student.admissionNumber} style={styles.itemCard}>
                     <View style={styles.itemTopRow}>
                       <View>
                         <Text style={styles.itemName}>{student.name}</Text>
@@ -237,7 +237,7 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
               <View>
                 <Text style={styles.listCountText}>Faculty & Staff Roster ({staffList.length})</Text>
                 {staffList.map((staff) => (
-                  <View key={staff.id} style={styles.itemCard}>
+                  <View key={staff.id || staff.employeeId} style={styles.itemCard}>
                     <View style={styles.itemTopRow}>
                       <View>
                         <Text style={styles.itemName}>{staff.name}</Text>
@@ -262,8 +262,8 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
             {module.id === 'communication' && (
               <View>
                 <Text style={styles.listCountText}>Official Circulars & Notices ({notices.length})</Text>
-                {notices.map((notice) => (
-                  <View key={notice.id} style={styles.itemCard}>
+                {notices.map((notice, idx) => (
+                  <View key={notice.id || (notice as any)._id || idx} style={styles.itemCard}>
                     <Text style={styles.itemName}>{notice.title}</Text>
                     <Text style={styles.noticeBody}>{notice.content || notice.description}</Text>
                     <View style={styles.itemDetailsRow}>

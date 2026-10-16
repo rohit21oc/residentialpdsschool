@@ -104,6 +104,14 @@ class AuthStorageService {
     if (!this.getToken()) {
       return null;
     }
+    if (!this.user) {
+      const cached = this.memoryCache.get('pds_mobile_user');
+      if (cached) {
+        try {
+          this.user = JSON.parse(cached);
+        } catch {}
+      }
+    }
     return this.user;
   }
 

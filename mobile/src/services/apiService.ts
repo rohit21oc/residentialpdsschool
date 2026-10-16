@@ -10,7 +10,9 @@ export interface ApiRequestOptions {
 }
 
 class ApiService {
-  private baseUrl: string = DEFAULT_PRODUCTION_API_URL;
+  private baseUrl: string = (typeof process !== 'undefined' && process.env?.EXPO_PUBLIC_API_URL)
+    ? process.env.EXPO_PUBLIC_API_URL.replace(/\/+$/, '')
+    : DEFAULT_PRODUCTION_API_URL;
   private isColdStarting = false;
   private coldStartListeners: Set<(isWaking: boolean) => void> = new Set();
 
@@ -323,21 +325,41 @@ class ApiService {
   // ==========================================
 
   public async getStudents(limit = 20): Promise<{ ok: boolean; data: Student[]; error?: string; status: number }> {
-    const res = await this.request<{ data: Student[] }>(`/api/students?limit=${limit}`);
+    const res = await this.request<any>(`/api/students?limit=${limit}`);
+    let list: Student[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      } else if (Array.isArray(res.data.students)) {
+        list = res.data.students;
+      }
+    }
     return {
       ok: res.ok,
       status: res.status,
-      data: res.ok && Array.isArray(res.data?.data) ? res.data.data : [],
+      data: list,
       error: res.error,
     };
   }
 
   public async getStaffList(limit = 20): Promise<{ ok: boolean; data: Staff[]; error?: string; status: number }> {
-    const res = await this.request<{ data: Staff[] }>(`/api/staff?limit=${limit}`);
+    const res = await this.request<any>(`/api/staff?limit=${limit}`);
+    let list: Staff[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      } else if (Array.isArray(res.data.staff)) {
+        list = res.data.staff;
+      }
+    }
     return {
       ok: res.ok,
       status: res.status,
-      data: res.ok && Array.isArray(res.data?.data) ? res.data.data : [],
+      data: list,
       error: res.error,
     };
   }
@@ -353,11 +375,21 @@ class ApiService {
   }
 
   public async getNotices(): Promise<{ ok: boolean; data: any[]; error?: string; status: number }> {
-    const res = await this.request<{ data: any[] }>('/api/notices?limit=10');
+    const res = await this.request<any>('/api/notices?limit=10');
+    let list: any[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      } else if (Array.isArray(res.data.notices)) {
+        list = res.data.notices;
+      }
+    }
     return {
       ok: res.ok,
       status: res.status,
-      data: res.ok && Array.isArray(res.data?.data) ? res.data.data : [],
+      data: list,
       error: res.error,
     };
   }

@@ -1727,18 +1727,27 @@ The Communication Center provides institutional circular management, audience ta
 * Module detail screen (`ModuleDetailScreen.tsx`) fetches live authorized data from `/api/students`, `/api/staff`, `/api/notices`, and `/api/school-settings`.
 
 ### 4. Verification & Test Results
-* **Mobile Verification Test Suite (`npm run mobile:test` -> `mobile/test/verify-mobile-auth.ts`):** **15 / 15 tests passed (100%)**
+* **Mobile Verification Test Suite (`npm run mobile:test` -> `mobile/test/verify-mobile-auth.ts`):** **20 / 20 tests passed (100%)**
   - Section 1: Production backend health check on Render (HTTP 200).
   - Section 2: Super Admin (`residentialpdsschool`) authentication and Teacher (`PDS0002`) authentication; invalid password rejection.
   - Section 3: Student authentication (`PDS2026NUR01` + DOB `10-04-2022`); invalid DOB rejection.
   - Section 4: Parent authentication (`9876543210` + DOB `10-04-2022`); invalid mobile rejection.
-  - Section 5: RBAC module scoping verified across `SUPER_ADMIN`, `TEACHER`, `ACCOUNTANT`, `HR_STAFF`, `STUDENT`, `PARENT`.
-  - Section 6: Session persistence and clean logout invalidation.
+  - Section 5: Authorized data services verified: Live School Settings (CBSE Affiliation 10030206405), Teacher scoped students, Faculty & Staff directory roster, and Official Circulars/Notices.
+  - Section 6: RBAC module scoping verified across `SUPER_ADMIN`, `TEACHER`, `ACCOUNTANT`, `HR_STAFF`, `STUDENT`, `PARENT`.
+  - Section 7: Security enforcement: unauthorized module access blocked (Teacher blocked from Settings module).
+  - Section 8: Session persistence and clean logout invalidation.
 * **Mobile Typecheck (`npm run mobile:lint`):** **0 errors**
 * **Root Web Linter (`npm run lint`):** **0 errors**
 * **Root Web Build (`npm run build`):** **Succeeded**
 
-### 5. Exact Commands to Run Mobile App
+### 5. Verified Issues Resolved
+1. **Missing Expo Assets Folder:** `mobile/app.json` referenced `./assets/icon.png`, `./assets/splash.png`, and `./assets/adaptive-icon.png`, but `mobile/assets/` did not exist. Created `mobile/assets` with valid image files.
+2. **Array Parsing in `apiService.ts`:** `getStaffList` and `getNotices` previously checked `Array.isArray(res.data?.data)`. Because the backend returns raw arrays `res.json(staff)` and `res.json(notices)`, data was erroneously dropped as `[]`. Updated extraction to parse `Array.isArray(res.data)` as well as nested structures.
+3. **Session User Cache Recovery in `authStorage.ts`:** Updated `getUser()` to fall back to `memoryCache` if the in-memory user instance is not yet hydrated.
+4. **Environment Base URL Support in `apiService.ts`:** Configured `apiService.ts` to respect `process.env.EXPO_PUBLIC_API_URL` if defined, with reliable fallback to production Render URL.
+5. **Key Uniqueness in `ModuleDetailScreen.tsx`:** Added fallback keys (`admissionNumber`, `employeeId`, index) for student, staff, and circular list items.
+
+### 6. Exact Commands to Run Mobile App
 - **Run automated mobile tests against live backend:**
   `npm run mobile:test`
 - **Run mobile TypeScript typecheck:**

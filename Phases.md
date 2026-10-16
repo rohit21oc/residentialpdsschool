@@ -382,10 +382,10 @@
 
 #### Phase 18 (Mobile Phase 1): React Native Mobile Application Setup, Login & Authorized Modules
 * **Objective:** Establish the production React Native mobile application for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR, connecting directly to the live backend on Render (`https://residentialpdsschool.onrender.com`), supporting all three core login flows (Admin/Staff, Student, Parent), and enforcing strict backend RBAC module navigation.
-* **Status:** ✅ **COMPLETED & OPERATIONAL (15/15 TESTS PASSED)**
+* **Status:** ✅ **COMPLETED & OPERATIONAL (20/20 TESTS PASSED)**
 * **Delivered Architecture:**
   1. *Mobile Workspace & Setup:*
-     - Located in `/mobile` with clean Expo/React Native configuration, native Android project scaffold (`/mobile/android`), and independent TypeScript tooling.
+     - Located in `/mobile` with clean Expo/React Native configuration, native Android project scaffold (`/mobile/android`), verified image assets (`/mobile/assets/icon.png`, `splash.png`, `adaptive-icon.png`), and independent TypeScript tooling.
      - Root React web ERP remains isolated and unaffected (`npm run build` and `npm run lint` succeed with 0 errors).
   2. *Three Dedicated Mobile Login Flows:*
      - **Admin/Staff Common Login:** All 10 staff roles (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`, `TEACHER`, `HOSTEL_WARDEN`, `TRANSPORT_MANAGER`, `HR_STAFF`) authenticate through one common screen without client-side role dropdowns. Role and permissions are resolved by the server.
@@ -394,13 +394,14 @@
   3. *Authorized Dashboard & Module Navigation:*
      - Role-based module cards rendered dynamically according to backend RBAC permissions (`/mobile/src/utils/rbac.ts`).
      - Distinct portals for Staff/Admin, Students, and Parents.
-     - Functional module view (`ModuleDetailScreen.tsx`) retrieving live authorized student, staff, notice, and institutional records from backend endpoints.
+     - Functional module view (`ModuleDetailScreen.tsx`) retrieving live authorized student, staff, notice, and institutional records from backend endpoints with resilient array unpacking.
   4. *Security & Cold-Start Resilience:*
      - Graceful handling of Render cold starts with retry mechanics and visual status banner.
-     - Storage adapter with token caching and clean invalidation upon logout.
+     - Storage adapter (`authStorage.ts`) with token caching, cache recovery on `getUser()`, and clean invalidation upon logout.
 * **Testing & Commands:**
-  - Automated Suite: `npm run mobile:test` (15/15 assertions passed).
+  - Automated Suite: `npm run mobile:test` (20/20 assertions passed).
   - Mobile Typecheck: `npm run mobile:lint` (0 errors).
+  - Root Web Linter: `npm run lint` (0 errors).
   - Dev Runner: `cd mobile && npm start`
   - Android Run: `cd mobile && npm run android`
 

@@ -176,6 +176,29 @@ async function runMobileSuite() {
     }
   });
 
+  await assert('Super Admin Fetches Faculty & Staff Directory Records', async () => {
+    await apiService.loginStaff('residentialpdsschool', 'Pdsschool@321', true);
+    const res = await apiService.getStaffList(10);
+    if (!res.ok || !Array.isArray(res.data)) {
+      throw new Error(`Failed to fetch staff list: ${res.error}`);
+    }
+    if (res.data.length === 0) {
+      throw new Error('Expected at least one faculty member in staff roster');
+    }
+    const faculty = res.data[0];
+    if (!faculty.name || !faculty.employeeId) {
+      throw new Error('Faculty member missing name or employeeId');
+    }
+  });
+
+  await assert('Authenticated User Fetches Official Circulars / Notices', async () => {
+    await apiService.loginStaff('residentialpdsschool', 'Pdsschool@321', true);
+    const res = await apiService.getNotices();
+    if (!res.ok || !Array.isArray(res.data)) {
+      throw new Error(`Failed to fetch notices: ${res.error}`);
+    }
+  });
+
   // 6. RBAC Module Scoping Tests
   console.log('\n--- 6. RBAC Module Scoping & Role Isolation ---');
 
