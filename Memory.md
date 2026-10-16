@@ -1782,25 +1782,36 @@ The Communication Center provides institutional circular management, audience ta
 
 ---
 
-## Session Record: Mobile EAS Configuration (`mobile/eas.json`)
+## Session Record: Mobile EAS Configuration & Non-Interactive Linking (`mobile/eas.json`)
 * **Date:** 2026-10-15
-* **Issue:** Expo reported `Failed to read "/mobile/eas.json". Run eas build:configure to create the file.`
-* **Actions Taken:**
-  - Inspected `mobile/package.json` and `mobile/app.json`.
-  - Created standard `mobile/eas.json` in the `/mobile` directory matching Expo EAS build specifications:
-    - `cli.version: ">= 14.8.1"`
-    - `build.development`: Internal development client profile.
-    - `build.preview`: Android APK testing profile (`distribution: internal`, `android.buildType: apk`).
-    - `build.production`: Play Store AAB builds (`android.buildType: app-bundle`).
-    - `submit.production`: Production submission profile.
-  - Validated JSON structure with Node.js parser.
-  - Preserved package identifier `com.pds.schoolerp`, existing assets, app configuration, and web ERP / backend intact.
-  - Did not generate or hardcode any simulated EAS project ID or credentials.
+* **Issue Addressed:** Expo Android build reported `EAS project not configured. Run eas init --id <project-id> or eas init --account decodewithrohits-team --non-interactive`.
+* **Actions Taken & Configuration Verified:**
+  - Inspected `mobile/app.json`, `mobile/package.json`, and `mobile/eas.json`.
+  - Preserved Expo SDK 52 (`~52.0.0`), Android package ID `com.pds.schoolerp`, `versionCode: 1`, application assets, and full web ERP / backend application code.
+  - Added `cli.appVersionSource: "remote"` inside `mobile/eas.json` under `"cli"` block to allow remote version incrementing via EAS.
+  - Verified profiles:
+    - `preview`: `distribution: "internal"`, `android.buildType: "apk"` (for sideloaded Android testing).
+    - `production`: `android.buildType: "app-bundle"` (for Google Play Store distribution).
+    - `development`: `developmentClient: true`, `distribution: "internal"`.
+  - Executed automated JSON validation verifying schema conformity and preservation of `com.pds.schoolerp`.
+  - Root web compilation and typecheck verified passing (0 errors).
 
+---
 
-
-
-
+## Session Record: EAS Project ID Integration (`57c1b58e-2ffd-4a9b-9f51-0e118957f254`)
+* **Date:** 2026-10-15
+* **Target:** `mobile/app.json` and `mobile/eas.json`
+* **Changes Made:**
+  - Inspected `mobile/app.json` and `mobile/eas.json`.
+  - Merged existing EAS Project ID `57c1b58e-2ffd-4a9b-9f51-0e118957f254` into `expo.extra.eas.projectId` in `mobile/app.json` without overwriting existing extra fields (`schoolName`, `cbseAffiliation`, `schoolCode`, `productionApiUrl`).
+  - Preserved Expo SDK 52, Android package name `com.pds.schoolerp`, version code `1`, assets, and all application code.
+  - Validated JSON structure of `mobile/app.json` and `mobile/eas.json` via Node.js assertion script with 100% pass.
+* **Authentication & Build Verification:**
+  - Checked environment for Expo/EAS authentication: No Expo account session or `EXPO_TOKEN` present in the current sandbox environment.
+  - Per instructions, did not invent credentials or mock EAS builds. Android preview APK build can be triggered directly using the existing project ID once logged in (`eas login`).
+* **Repo Status:**
+  - `compile_applet`: Success.
+  - `lint_applet`: Success (0 TypeScript errors).
 
 
 
