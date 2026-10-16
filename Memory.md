@@ -1832,6 +1832,30 @@ The Communication Center provides institutional circular management, audience ta
   - Preserved package identifier `com.pds.schoolerp`, SDK 52, existing assets, and all application code.
   - Validated configurations with Node.js parser; confirmed `compile_applet` and `lint_applet` pass with 0 errors.
 
+---
+
+## Session Record: Investigation for EAS Build 613fb0a6-488d-4b65-be74-f17afc435e8c
+* **Date:** 2026-10-15
+* **Target Build:** `613fb0a6-488d-4b65-be74-f17afc435e8c` (Project: `@decodewithrohits-team/residentialpdsschool`, Platform: Android, Profile: preview)
+* **Investigation Findings:**
+  1. *EAS Build Log Inspection Attempt:*
+     - Executed `npx eas-cli@latest build:view 613fb0a6-488d-4b65-be74-f17afc435e8c --json` from `mobile/`.
+     - Output: `An Expo user account is required to proceed. Either log in with eas login or set the EXPO_TOKEN environment variable if you're using EAS CLI on CI (Learn more: https://docs.expo.dev/accounts/programmatic-access/) Error: build:view command failed.`
+     - Checked authentication state via `npx eas-cli@latest whoami`: `Not logged in`.
+     - Attempted direct inspection of Expo API and web URLs (`api.expo.dev/v2/builds/...` and `expo.dev/accounts/decodewithrohits-team/...`): Private resource requires authenticated membership under `@decodewithrohits-team`.
+  2. *Configuration Audit:*
+     - `mobile/app.json`: Owner `decodewithrohits-team`, slug `residentialpdsschool`, package ID `com.pds.schoolerp`, EAS project ID `57c1b58e-2ffd-4a9b-9f51-0e118957f254` preserved.
+     - `mobile/eas.json`: `preview` profile targets `android.buildType: "apk"` with `distribution: "internal"`.
+     - `.easignore`: `mobile/.easignore` and root `.easignore` ignore `android/`, `ios/`, `node_modules/`, enforcing clean Managed Expo Prebuild on EAS Cloud.
+     - Compatibility: Expo SDK 52 (`~52.0.0`), React Native `0.76.9`, React `18.3.1`.
+  3. *Validation Results:*
+     - Applet compilation (`compile_applet`): Passed.
+     - Web lint (`lint_applet`): 0 errors.
+     - Mobile lint (`npm run mobile:lint`): 0 errors.
+  4. *Manual Command for Log Retrieval:*
+     - Run `cd mobile && npx eas-cli@latest build:view 613fb0a6-488d-4b65-be74-f17afc435e8c --json` after authenticating via `eas login` or setting `EXPO_TOKEN`.
+
+
 
 
 

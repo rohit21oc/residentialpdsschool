@@ -414,6 +414,8 @@
   - Android Run: `cd mobile && npm run android`
   - EAS Preview APK Build: `cd mobile && eas build --profile preview --platform android`
   - EAS Production AAB Build: `cd mobile && eas build --profile production --platform android`
+  - EAS Build Status Investigation (`613fb0a6-488d-4b65-be74-f17afc435e8c`): Remote logs require active EAS session (`eas login` or `EXPO_TOKEN`); build configuration (`app.json`, `eas.json`, `.easignore`) and TypeScript validation verified (0 errors).
+
 
 
 
