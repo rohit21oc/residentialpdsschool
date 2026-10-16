@@ -1,0 +1,14 @@
+name: Build Android on EAS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build_android:
+    name: Build Android (Preview APK)
+    type: build
+    params:
+      platform: android
+      profile: preview
