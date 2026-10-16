@@ -52,8 +52,20 @@ declare module 'react-native' {
     elevation?: number;
     shadowColor?: string;
     shadowOffset?: { width: number; height: number };
-    shadowOpacity?: number;
-    shadowRadius?: number;
+    flexGrow?: number;
+    flexShrink?: number;
+    flexWrap?: 'wrap' | 'nowrap' | 'wrap-reverse';
+    borderLeftWidth?: number;
+    borderRightWidth?: number;
+    borderTopColor?: string;
+    borderBottomColor?: string;
+    borderLeftColor?: string;
+    borderRightColor?: string;
+    gap?: number;
+    rowGap?: number;
+    columnGap?: number;
+    transform?: any[];
+    [key: string]: any;
     display?: 'none' | 'flex';
   }
 

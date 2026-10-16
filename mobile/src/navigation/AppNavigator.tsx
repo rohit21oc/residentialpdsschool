@@ -1,24 +1,26 @@
 import React, { useState, useEffect } from 'react';
-import { View, ActivityIndicator, StyleSheet, SafeAreaView, Text } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, SafeAreaView, Text, Alert } from 'react-native';
 import { User, MobileModule } from '../types';
 import { authStorage } from '../services/authStorage';
 import { apiService } from '../services/apiService';
 import { LoginScreen } from '../screens/LoginScreen';
 import { DashboardScreen } from '../screens/DashboardScreen';
-import { StudentDashboardScreen } from '../screens/StudentDashboardScreen';
-import { ParentDashboardScreen } from '../screens/ParentDashboardScreen';
-import { ModuleDetailScreen } from '../screens/ModuleDetailScreen';
+import { TimetableScreen } from '../screens/TimetableScreen';
+import { StudentAttendanceScreen } from '../screens/StudentAttendanceScreen';
+import { MarksEntryScreen } from '../screens/MarksEntryScreen';
+import { StaffAttendanceScreen } from '../screens/StaffAttendanceScreen';
+import { MyPayrollScreen } from '../screens/MyPayrollScreen';
+import { MyIdCardScreen } from '../screens/MyIdCardScreen';
+import { ProfileScreen } from '../screens/ProfileScreen';
+import { AppDrawer } from '../components/AppDrawer';
+import { BottomNavBar } from '../components/BottomNavBar';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
-
-type ScreenState =
-  | { name: 'AUTH_LOGIN' }
-  | { name: 'STAFF_DASHBOARD'; user: User }
-  | { name: 'STUDENT_DASHBOARD'; user: User }
-  | { name: 'PARENT_DASHBOARD'; user: User }
-  | { name: 'MODULE_DETAIL'; user: User; module: MobileModule; previousScreen: 'STAFF_DASHBOARD' | 'STUDENT_DASHBOARD' | 'PARENT_DASHBOARD' };
+import { getAuthorizedModulesForUser } from '../utils/rbac';
 
 export const AppNavigator: React.FC = () => {
-  const [screenState, setScreenState] = useState<ScreenState>({ name: 'AUTH_LOGIN' });
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [currentScreenId, setCurrentScreenId] = useState<string>('dashboard');
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
 
   // Check stored session on mount
@@ -29,20 +31,22 @@ export const AppNavigator: React.FC = () => {
         const storedToken = authStorage.getToken();
 
         if (storedToken && storedUser) {
-          // Navigate to appropriate dashboard based on authenticated role
-          routeUserToDashboard(storedUser);
+          setAuthUser(storedUser);
+          setCurrentScreenId('dashboard');
 
           // Verify session in background
           apiService.verifyCurrentSession().then((res) => {
             if (!res.valid) {
-              setScreenState({ name: 'AUTH_LOGIN' });
+              setAuthUser(null);
+            } else if (res.user) {
+              setAuthUser(res.user);
             }
           }).catch(() => {});
         } else {
-          setScreenState({ name: 'AUTH_LOGIN' });
+          setAuthUser(null);
         }
       } catch {
-        setScreenState({ name: 'AUTH_LOGIN' });
+        setAuthUser(null);
       } finally {
         setIsInitializing(false);
       }
@@ -51,54 +55,36 @@ export const AppNavigator: React.FC = () => {
     bootstrap();
   }, []);
 
-  const routeUserToDashboard = (user: User) => {
-    if (user.role === 'STUDENT') {
-      setScreenState({ name: 'STUDENT_DASHBOARD', user });
-    } else if (user.role === 'PARENT') {
-      setScreenState({ name: 'PARENT_DASHBOARD', user });
-    } else {
-      // All 10 Staff/Admin roles route to the Admin/Staff Dashboard
-      setScreenState({ name: 'STAFF_DASHBOARD', user });
-    }
-  };
-
   const handleLoginSuccess = (user: User) => {
-    routeUserToDashboard(user);
+    setAuthUser(user);
+    setCurrentScreenId('dashboard');
   };
 
   const handleLogout = async () => {
+    setIsDrawerOpen(false);
     await apiService.logout();
-    setScreenState({ name: 'AUTH_LOGIN' });
+    setAuthUser(null);
+    setCurrentScreenId('dashboard');
   };
 
-  const handleOpenModule = (
-    module: MobileModule,
-    currentScreen: 'STAFF_DASHBOARD' | 'STUDENT_DASHBOARD' | 'PARENT_DASHBOARD',
-    user: User
-  ) => {
-    setScreenState({
-      name: 'MODULE_DETAIL',
-      user,
-      module,
-      previousScreen: currentScreen,
-    });
-  };
+  const handleNavigate = (moduleId: string) => {
+    if (!authUser) return;
 
-  const handleBackToDashboard = (
-    previousScreen: 'STAFF_DASHBOARD' | 'STUDENT_DASHBOARD' | 'PARENT_DASHBOARD',
-    user: User
-  ) => {
-    switch (previousScreen) {
-      case 'STAFF_DASHBOARD':
-        setScreenState({ name: 'STAFF_DASHBOARD', user });
-        break;
-      case 'STUDENT_DASHBOARD':
-        setScreenState({ name: 'STUDENT_DASHBOARD', user });
-        break;
-      case 'PARENT_DASHBOARD':
-        setScreenState({ name: 'PARENT_DASHBOARD', user });
-        break;
+    // RBAC validation: Check if user is authorized for this module
+    if (moduleId !== 'dashboard' && moduleId !== 'profile') {
+      const authorized = getAuthorizedModulesForUser(authUser);
+      const isPermitted = authorized.some((m) => m.id === moduleId);
+
+      if (!isPermitted) {
+        Alert.alert(
+          'Access Restricted',
+          `Your role (${authUser.role}) does not have permission to access this module.`
+        );
+        return;
+      }
     }
+
+    setCurrentScreenId(moduleId);
   };
 
   if (isInitializing) {
@@ -111,52 +97,134 @@ export const AppNavigator: React.FC = () => {
     );
   }
 
-  switch (screenState.name) {
-    case 'AUTH_LOGIN':
-      return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
-
-    case 'STAFF_DASHBOARD':
-      return (
-        <DashboardScreen
-          user={screenState.user}
-          onLogout={handleLogout}
-          onOpenModule={(mod) => handleOpenModule(mod, 'STAFF_DASHBOARD', screenState.user)}
-        />
-      );
-
-    case 'STUDENT_DASHBOARD':
-      return (
-        <StudentDashboardScreen
-          user={screenState.user}
-          onLogout={handleLogout}
-          onOpenModule={(mod) => handleOpenModule(mod, 'STUDENT_DASHBOARD', screenState.user)}
-        />
-      );
-
-    case 'PARENT_DASHBOARD':
-      return (
-        <ParentDashboardScreen
-          user={screenState.user}
-          onLogout={handleLogout}
-          onOpenModule={(mod) => handleOpenModule(mod, 'PARENT_DASHBOARD', screenState.user)}
-        />
-      );
-
-    case 'MODULE_DETAIL':
-      return (
-        <ModuleDetailScreen
-          module={screenState.module}
-          user={screenState.user}
-          onBack={() => handleBackToDashboard(screenState.previousScreen, screenState.user)}
-        />
-      );
-
-    default:
-      return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
+  // Not logged in -> Show authentication portal
+  if (!authUser) {
+    return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
   }
+
+  // Render the current screen with RBAC enforcement
+  const renderCurrentScreen = () => {
+    switch (currentScreenId) {
+      case 'timetable':
+        return (
+          <TimetableScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
+      case 'student-attendance':
+        return (
+          <StudentAttendanceScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
+      case 'marks-entry':
+        return (
+          <MarksEntryScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
+      case 'staff-attendance':
+        return (
+          <StaffAttendanceScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
+      case 'my-payroll':
+        return (
+          <MyPayrollScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
+      case 'my-id-card':
+        return (
+          <MyIdCardScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
+      case 'profile':
+        return (
+          <ProfileScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onLogout={handleLogout}
+          />
+        );
+
+      case 'dashboard':
+      default:
+        return (
+          <DashboardScreen
+            user={authUser}
+            onLogout={handleLogout}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+            onNavigateModule={handleNavigate}
+          />
+        );
+    }
+  };
+
+  return (
+    <View style={styles.appContainer}>
+      {/* Active Screen */}
+      <View style={styles.screenWrapper}>
+        {renderCurrentScreen()}
+      </View>
+
+      {/* Bottom Quick Navigation Bar */}
+      <BottomNavBar
+        user={authUser}
+        currentScreenId={currentScreenId}
+        onNavigate={handleNavigate}
+        onOpenDrawer={() => setIsDrawerOpen(true)}
+      />
+
+      {/* Mobile Drawer / Sidebar Overlay */}
+      <AppDrawer
+        visible={isDrawerOpen}
+        onClose={() => setIsDrawerOpen(false)}
+        user={authUser}
+        currentScreenId={currentScreenId}
+        onNavigate={handleNavigate}
+        onLogout={handleLogout}
+      />
+    </View>
+  );
 };
 
 const styles = StyleSheet.create({
+  appContainer: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+  },
+  screenWrapper: {
+    flex: 1,
+  },
   splashContainer: {
     flex: 1,
     backgroundColor: BRAND_COLORS.primary,

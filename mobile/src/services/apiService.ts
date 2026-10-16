@@ -1,4 +1,18 @@
-import { LoginResponse, User, Student, Staff, SchoolSettings } from '../types';
+import {
+  LoginResponse,
+  User,
+  Student,
+  Staff,
+  SchoolSettings,
+  TimetableSlot,
+  AttendanceRecord,
+  StaffAttendanceRecord,
+  Exam,
+  ExamMark,
+  StaffPayrollRecord,
+  ClassItem,
+  SubjectItem,
+} from '../types';
 import { authStorage } from './authStorage';
 
 export const DEFAULT_PRODUCTION_API_URL = 'https://residentialpdsschool.onrender.com';
@@ -390,6 +404,292 @@ class ApiService {
       ok: res.ok,
       status: res.status,
       data: list,
+      error: res.error,
+    };
+  }
+
+  public async getClasses(): Promise<{ ok: boolean; data: ClassItem[]; error?: string; status: number }> {
+    const res = await this.request<any>('/api/classes');
+    let list: ClassItem[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      } else if (Array.isArray(res.data.classes)) {
+        list = res.data.classes;
+      }
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      error: res.error,
+    };
+  }
+
+  public async getSubjects(): Promise<{ ok: boolean; data: SubjectItem[]; error?: string; status: number }> {
+    const res = await this.request<any>('/api/subjects');
+    let list: SubjectItem[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      }
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      error: res.error,
+    };
+  }
+
+  public async getTimetables(params: {
+    classId?: string;
+    section?: string;
+    teacherId?: string;
+    academicSession?: string;
+  } = {}): Promise<{ ok: boolean; data: TimetableSlot[]; error?: string; status: number }> {
+    const query = new URLSearchParams();
+    if (params.classId) query.set('classId', params.classId);
+    if (params.section) query.set('section', params.section);
+    if (params.teacherId) query.set('teacherId', params.teacherId);
+    if (params.academicSession) query.set('academicSession', params.academicSession);
+
+    const queryString = query.toString();
+    const endpoint = queryString ? `/api/timetables?${queryString}` : '/api/timetables';
+    const res = await this.request<any>(endpoint);
+    let list: TimetableSlot[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      }
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      error: res.error,
+    };
+  }
+
+  public async getAttendance(params: {
+    classId?: string;
+    section?: string;
+    date?: string;
+    studentId?: string;
+  } = {}): Promise<{ ok: boolean; data: AttendanceRecord[]; error?: string; status: number }> {
+    const query = new URLSearchParams();
+    if (params.classId) query.set('classId', params.classId);
+    if (params.section) query.set('section', params.section);
+    if (params.date) query.set('date', params.date);
+    if (params.studentId) query.set('studentId', params.studentId);
+
+    const queryString = query.toString();
+    const endpoint = queryString ? `/api/attendance?${queryString}` : '/api/attendance';
+    const res = await this.request<any>(endpoint);
+    let list: AttendanceRecord[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      } else if (Array.isArray(res.data.attendance)) {
+        list = res.data.attendance;
+      }
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      error: res.error,
+    };
+  }
+
+  public async saveAttendance(payload: {
+    records: Array<{ studentId: string; status: string; remarks?: string }>;
+    date: string;
+    classId?: string;
+    section?: string;
+  }): Promise<{ ok: boolean; success: boolean; error?: string }> {
+    const res = await this.request<any>('/api/attendance', 'POST', payload);
+    return {
+      ok: res.ok,
+      success: res.ok && (res.data?.success !== false),
+      error: res.data?.error || res.error,
+    };
+  }
+
+  public async getStaffAttendance(params: {
+    date?: string;
+    staffId?: string;
+  } = {}): Promise<{ ok: boolean; data: StaffAttendanceRecord[]; error?: string; status: number }> {
+    const query = new URLSearchParams();
+    if (params.date) query.set('date', params.date);
+    if (params.staffId) query.set('staffId', params.staffId);
+
+    const queryString = query.toString();
+    const endpoint = queryString ? `/api/staff-attendance?${queryString}` : '/api/staff-attendance';
+    const res = await this.request<any>(endpoint);
+    let list: StaffAttendanceRecord[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      }
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      error: res.error,
+    };
+  }
+
+  public async saveStaffAttendance(payload: {
+    date: string;
+    records: Array<{
+      staffId: string;
+      staffName?: string;
+      employeeId?: string;
+      status: string;
+      remarks?: string;
+    }>;
+  }): Promise<{ ok: boolean; success: boolean; error?: string }> {
+    const res = await this.request<any>('/api/staff-attendance', 'POST', payload);
+    return {
+      ok: res.ok,
+      success: res.ok && (res.data?.success !== false),
+      error: res.data?.error || res.error,
+    };
+  }
+
+  public async getExams(): Promise<{ ok: boolean; data: Exam[]; error?: string; status: number }> {
+    const res = await this.request<any>('/api/exams');
+    let list: Exam[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      } else if (Array.isArray(res.data.exams)) {
+        list = res.data.exams;
+      }
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      error: res.error,
+    };
+  }
+
+  public async getMarks(params: {
+    examId?: string;
+    classId?: string;
+    section?: string;
+    subjectId?: string;
+    studentId?: string;
+  }): Promise<{ ok: boolean; data: ExamMark[]; error?: string; status: number }> {
+    const query = new URLSearchParams();
+    if (params.examId) query.set('examId', params.examId);
+    if (params.classId) query.set('classId', params.classId);
+    if (params.section) query.set('section', params.section);
+    if (params.subjectId) query.set('subjectId', params.subjectId);
+    if (params.studentId) query.set('studentId', params.studentId);
+
+    const queryString = query.toString();
+    const endpoint = queryString ? `/api/marks?${queryString}` : '/api/marks';
+    const res = await this.request<any>(endpoint);
+    let list: ExamMark[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      }
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      error: res.error,
+    };
+  }
+
+  public async saveMarks(payload: {
+    marksList: Array<{
+      studentId: string;
+      marksObtained: number;
+      maxMarks?: number;
+      isAbsent?: boolean;
+      remarks?: string;
+    }>;
+    examId: string;
+    classId: string;
+    section?: string;
+    subjectId: string;
+    submissionStatus?: 'DRAFT' | 'SUBMITTED';
+  }): Promise<{ ok: boolean; success: boolean; count?: number; error?: string }> {
+    const res = await this.request<any>('/api/marks', 'POST', payload);
+    return {
+      ok: res.ok,
+      success: res.ok && (res.data?.success !== false),
+      count: res.data?.count,
+      error: res.data?.error || res.error,
+    };
+  }
+
+  public async getStaffPayrollHistory(staffId: string): Promise<{
+    ok: boolean;
+    data: StaffPayrollRecord[];
+    error?: string;
+    status: number;
+  }> {
+    const res = await this.request<any>(`/api/staff-payroll/history/${encodeURIComponent(staffId)}`);
+    let list: StaffPayrollRecord[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      }
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      error: res.error,
+    };
+  }
+
+  public async getStaffIdCard(staffId: string): Promise<{
+    ok: boolean;
+    staff?: Staff;
+    settings?: any;
+    error?: string;
+    status: number;
+  }> {
+    const res = await this.request<any>(`/api/staff/${encodeURIComponent(staffId)}/id-card`);
+    return {
+      ok: res.ok && res.data?.success !== false,
+      status: res.status,
+      staff: res.data?.staff,
+      settings: res.data?.settings,
+      error: res.data?.error || res.error,
+    };
+  }
+
+  public async getDashboardSummary(): Promise<{ ok: boolean; data: any; error?: string }> {
+    const res = await this.request<any>('/api/dashboard/summary');
+    return {
+      ok: res.ok,
+      data: res.ok ? res.data : null,
       error: res.error,
     };
   }

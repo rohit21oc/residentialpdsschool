@@ -1,11 +1,26 @@
 import { User, UserRole, PermissionKey, MobileModule } from '../types';
 
+/**
+ * Initial Mobile App Permitted Modules (Scope for Initial Release):
+ * Only:
+ * 1. Dashboard
+ * 2. Timetable (My Timetable for Teachers, Students, Parents)
+ * 3. Student Attendance
+ * 4. Marks Entry
+ * 5. Staff Attendance (Admin/Principal/Management)
+ * 6. My Payroll (Self-Service)
+ * 7. My ID Card (Self-Service)
+ * 8. Profile
+ *
+ * Unrelated modules (fees, admissions, transport, hostel, library, inventory,
+ * website, reports, settings, permissions, audit-logs) are hidden for this release.
+ */
 export const MOBILE_MODULES: MobileModule[] = [
   {
     id: 'dashboard',
     title: 'Dashboard',
-    description: 'Overview & quick statistics',
-    iconName: 'grid',
+    description: 'Executive campus overview, today\'s schedule & quick metrics',
+    iconName: '📊',
     roles: [
       'SUPER_ADMIN',
       'SCHOOL_ADMIN',
@@ -20,87 +35,14 @@ export const MOBILE_MODULES: MobileModule[] = [
       'PARENT',
       'STUDENT',
     ],
-    color: '#1D5FD1',
-    isImplementedInPhase1: true,
-  },
-  {
-    id: 'students',
-    title: 'Student Directory',
-    description: 'Student profiles & assigned rosters',
-    iconName: 'users',
-    roles: [
-      'SUPER_ADMIN',
-      'SCHOOL_ADMIN',
-      'PRINCIPAL',
-      'VICE_PRINCIPAL',
-      'ACADEMIC_COORDINATOR',
-      'TEACHER',
-      'ACCOUNTANT',
-    ],
-    permission: 'students.view',
     color: '#0B1F4B',
     isImplementedInPhase1: true,
   },
   {
-    id: 'teachers',
-    title: 'Teachers & Staff',
-    description: 'Faculty profiles & designations',
-    iconName: 'briefcase',
-    roles: [
-      'SUPER_ADMIN',
-      'SCHOOL_ADMIN',
-      'PRINCIPAL',
-      'VICE_PRINCIPAL',
-      'ACADEMIC_COORDINATOR',
-      'HR_STAFF',
-      'ACCOUNTANT',
-    ],
-    permission: 'staff.view',
-    color: '#7C3AED',
-    isImplementedInPhase1: true,
-  },
-  {
-    id: 'attendance',
-    title: 'Attendance',
-    description: 'Daily classroom & faculty attendance',
-    iconName: 'calendar-check',
-    roles: [
-      'SUPER_ADMIN',
-      'SCHOOL_ADMIN',
-      'PRINCIPAL',
-      'VICE_PRINCIPAL',
-      'ACADEMIC_COORDINATOR',
-      'TEACHER',
-      'HR_STAFF',
-      'PARENT',
-      'STUDENT',
-    ],
-    permission: 'attendance.view',
-    color: '#059669',
-    isImplementedInPhase1: true,
-  },
-  {
-    id: 'academics',
-    title: 'Academic Structure',
-    description: 'Classes, sections & curriculum',
-    iconName: 'book-open',
-    roles: [
-      'SUPER_ADMIN',
-      'SCHOOL_ADMIN',
-      'PRINCIPAL',
-      'VICE_PRINCIPAL',
-      'ACADEMIC_COORDINATOR',
-      'TEACHER',
-    ],
-    permission: 'academics.view',
-    color: '#2563EB',
-    isImplementedInPhase1: true,
-  },
-  {
     id: 'timetable',
-    title: 'Master Timetable',
-    description: 'Weekly period schedule & matrix',
-    iconName: 'clock',
+    title: 'Timetable',
+    description: 'Weekly period schedule, subject timings & classroom matrix',
+    iconName: '📅',
     roles: [
       'SUPER_ADMIN',
       'SCHOOL_ADMIN',
@@ -110,147 +52,127 @@ export const MOBILE_MODULES: MobileModule[] = [
       'TEACHER',
       'STUDENT',
       'PARENT',
+      'ACCOUNTANT',
+      'HR_STAFF',
     ],
     permission: 'timetable.view',
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
+    id: 'student-attendance',
+    title: 'Student Attendance',
+    description: 'Classroom daily attendance register & student tracking',
+    iconName: '📋',
+    roles: [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'TEACHER',
+      'STUDENT',
+      'PARENT',
+    ],
+    permission: 'attendance.view',
+    color: '#16803C',
+    isImplementedInPhase1: true,
+  },
+  {
+    id: 'marks-entry',
+    title: 'Marks Entry',
+    description: 'Examinations, scholastic evaluation & marks submission',
+    iconName: '📝',
+    roles: [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'TEACHER',
+    ],
+    permission: 'exams.view',
     color: '#D97706',
     isImplementedInPhase1: true,
   },
   {
-    id: 'fees',
-    title: 'Fees & Accounts',
-    description: 'Fee collection, ledgers & receipts',
-    iconName: 'credit-card',
-    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACCOUNTANT', 'PARENT', 'STUDENT'],
-    permission: 'fees.view',
+    id: 'staff-attendance',
+    title: 'Staff Attendance',
+    description: 'Faculty & staff presence tracking and administrative register',
+    iconName: '👥',
+    roles: [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'HR_STAFF',
+    ],
+    permission: 'staff.manage',
+    color: '#7C3AED',
+    isImplementedInPhase1: true,
+  },
+  {
+    id: 'my-payroll',
+    title: 'My Payroll',
+    description: 'Personal monthly salary slips, deductions & payment history',
+    iconName: '💵',
+    roles: [
+      'TEACHER',
+      'ACCOUNTANT',
+      'HOSTEL_WARDEN',
+      'TRANSPORT_MANAGER',
+      'HR_STAFF',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+    ],
+    permission: 'payroll.view',
     color: '#0D9488',
     isImplementedInPhase1: true,
   },
   {
-    id: 'exams',
-    title: 'Exams & Marks',
-    description: 'Assessments, grading & admit cards',
-    iconName: 'file-text',
+    id: 'my-id-card',
+    title: 'My ID Card',
+    description: 'Official verified digital staff identity card with QR code',
+    iconName: '🪪',
+    roles: [
+      'TEACHER',
+      'ACCOUNTANT',
+      'HOSTEL_WARDEN',
+      'TRANSPORT_MANAGER',
+      'HR_STAFF',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+    ],
+    color: '#D9A441',
+    isImplementedInPhase1: true,
+  },
+  {
+    id: 'profile',
+    title: 'My Profile',
+    description: 'Institutional credentials, designations & security settings',
+    iconName: '👤',
     roles: [
       'SUPER_ADMIN',
       'SCHOOL_ADMIN',
       'PRINCIPAL',
       'VICE_PRINCIPAL',
       'ACADEMIC_COORDINATOR',
+      'ACCOUNTANT',
       'TEACHER',
+      'HOSTEL_WARDEN',
+      'TRANSPORT_MANAGER',
+      'HR_STAFF',
       'PARENT',
       'STUDENT',
     ],
-    permission: 'exams.view',
-    color: '#DC2626',
-    isImplementedInPhase1: true,
-  },
-  {
-    id: 'salary',
-    title: 'Staff Payroll',
-    description: 'Monthly payroll & salary slips',
-    iconName: 'dollar-sign',
-    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACCOUNTANT', 'HR_STAFF'],
-    permission: 'payroll.view',
-    color: '#4F46E5',
-    isImplementedInPhase1: false,
-  },
-  {
-    id: 'documents',
-    title: 'Documents & ID Cards',
-    description: 'Official student ID cards & certificates',
-    iconName: 'shield',
-    roles: [
-      'SUPER_ADMIN',
-      'SCHOOL_ADMIN',
-      'PRINCIPAL',
-      'VICE_PRINCIPAL',
-      'ACADEMIC_COORDINATOR',
-      'TEACHER',
-      'PARENT',
-      'STUDENT',
-    ],
-    permission: 'documents.view',
-    color: '#475569',
-    isImplementedInPhase1: true,
-  },
-  {
-    id: 'communication',
-    title: 'Notices & Circulars',
-    description: 'Campus broadcasts & official alerts',
-    iconName: 'bell',
-    roles: [
-      'SUPER_ADMIN',
-      'SCHOOL_ADMIN',
-      'PRINCIPAL',
-      'VICE_PRINCIPAL',
-      'ACADEMIC_COORDINATOR',
-      'TEACHER',
-      'PARENT',
-      'STUDENT',
-    ],
-    permission: 'communication.view',
-    color: '#EA580C',
-    isImplementedInPhase1: true,
-  },
-  {
-    id: 'hostel',
-    title: 'Hostel Management',
-    description: 'Dormitories, rooms & bed allocations',
-    iconName: 'home',
-    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN'],
-    permission: 'hostel.view',
-    color: '#0891B2',
-    isImplementedInPhase1: false,
-  },
-  {
-    id: 'transport',
-    title: 'Transport System',
-    description: 'Buses, drivers & pickup routes',
-    iconName: 'truck',
-    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TRANSPORT_MANAGER'],
-    permission: 'transport.view',
-    color: '#CA8A04',
-    isImplementedInPhase1: false,
-  },
-  {
-    id: 'reports',
-    title: 'Institutional Reports',
-    description: 'Comprehensive operational reports',
-    iconName: 'bar-chart-2',
-    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'HR_STAFF'],
-    permission: 'reports.view',
-    color: '#64748B',
-    isImplementedInPhase1: false,
-  },
-  {
-    id: 'settings',
-    title: 'School Settings',
-    description: 'Campus profile & CBSE parameters',
-    iconName: 'settings',
-    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'],
-    permission: 'settings.view',
     color: '#334155',
     isImplementedInPhase1: true,
-  },
-  {
-    id: 'permissions',
-    title: 'Roles & Access Control',
-    description: 'User accounts & permission matrix',
-    iconName: 'lock',
-    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'],
-    permission: 'users.view',
-    color: '#991B1B',
-    isImplementedInPhase1: false,
-  },
-  {
-    id: 'audit-logs',
-    title: 'System Audit Logs',
-    description: 'Immutable record of modifications',
-    iconName: 'activity',
-    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'],
-    permission: 'audit_logs.view',
-    color: '#1E293B',
-    isImplementedInPhase1: false,
   },
 ];
 
@@ -275,6 +197,27 @@ export function hasUserPermission(user: User, permission: PermissionKey): boolea
     return true;
   }
 
+  // Default role-inherent permissions for initial modules
+  if (permission === 'timetable.view') {
+    return ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'STUDENT', 'PARENT'].includes(user.role);
+  }
+
+  if (permission === 'attendance.view') {
+    return ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'STUDENT', 'PARENT'].includes(user.role);
+  }
+
+  if (permission === 'exams.view') {
+    return ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER'].includes(user.role);
+  }
+
+  if (permission === 'staff.manage') {
+    return ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF'].includes(user.role);
+  }
+
+  if (permission === 'payroll.view') {
+    return ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACCOUNTANT', 'HR_STAFF', 'TEACHER', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER'].includes(user.role);
+  }
+
   return false;
 }
 
@@ -283,11 +226,29 @@ export function hasUserPermission(user: User, permission: PermissionKey): boolea
  */
 export function getAuthorizedModulesForUser(user: User): MobileModule[] {
   return MOBILE_MODULES.filter((module) => {
-    // SUPER_ADMIN has access to all modules
-    if (user.role === 'SUPER_ADMIN') return true;
-
-    // Must be listed in permitted roles for the module
+    // 1. Must be listed in permitted roles for the module
     if (!module.roles.includes(user.role)) return false;
+
+    // 2. Specific role scoping rules for initial release:
+    // Teachers do NOT have access to administrative staff attendance
+    if (module.id === 'staff-attendance' && user.role === 'TEACHER') {
+      return false;
+    }
+
+    // Students and Parents do NOT have access to staff payroll or staff ID cards
+    if ((module.id === 'my-payroll' || module.id === 'my-id-card') && (user.role === 'STUDENT' || user.role === 'PARENT')) {
+      return false;
+    }
+
+    // Marks entry is only for Teachers and Academic Administrators
+    if (module.id === 'marks-entry' && (user.role === 'STUDENT' || user.role === 'PARENT' || user.role === 'HOSTEL_WARDEN' || user.role === 'TRANSPORT_MANAGER')) {
+      return false;
+    }
+
+    // Staff Attendance is strictly for authorized admins/principals/HR
+    if (module.id === 'staff-attendance') {
+      return ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF'].includes(user.role);
+    }
 
     // If permission key is specified, check against user's actual permissions
     if (module.permission && !hasUserPermission(user, module.permission)) {
@@ -296,6 +257,25 @@ export function getAuthorizedModulesForUser(user: User): MobileModule[] {
 
     return true;
   });
+}
+
+/**
+ * Returns role-appropriate dynamic titles for modules
+ */
+export function getModuleTitleForUser(module: MobileModule, user: User): string {
+  if (module.id === 'timetable') {
+    if (user.role === 'TEACHER' || user.role === 'STUDENT' || user.role === 'PARENT') {
+      return 'My Timetable';
+    }
+    return 'School Timetable';
+  }
+  if (module.id === 'student-attendance') {
+    if (user.role === 'STUDENT' || user.role === 'PARENT') {
+      return 'Attendance Record';
+    }
+    return 'Student Attendance';
+  }
+  return module.title;
 }
 
 /**

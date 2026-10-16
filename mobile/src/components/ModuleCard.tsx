@@ -5,56 +5,47 @@ import { BRAND_COLORS } from '../utils/branding';
 
 interface ModuleCardProps {
   module: MobileModule;
+  titleOverride?: string;
   onPress: (module: MobileModule) => void;
   disabled?: boolean;
 }
 
 export const ModuleCard: React.FC<ModuleCardProps> = ({
   module,
+  titleOverride,
   onPress,
   disabled = false,
 }) => {
+  const displayTitle = titleOverride || module.title;
+
   return (
     <TouchableOpacity
-      style={[
-        styles.card,
-        !module.isImplementedInPhase1 && styles.cardPhase2,
-      ]}
+      style={styles.card}
       onPress={() => onPress(module)}
       disabled={disabled}
       activeOpacity={0.7}
     >
       <View style={styles.topRow}>
-        {/* Color Accent Indicator */}
+        {/* Color Accent Indicator with Icon */}
         <View style={[styles.iconBox, { backgroundColor: module.color }]}>
-          <Text style={styles.iconLetter}>
-            {module.title.charAt(0).toUpperCase()}
-          </Text>
+          <Text style={styles.iconEmoji}>{module.iconName || '📄'}</Text>
         </View>
 
-        {/* Status / Phase Tag */}
-        {module.isImplementedInPhase1 ? (
-          <View style={styles.activeTag}>
-            <Text style={styles.activeTagText}>Active</Text>
-          </View>
-        ) : (
-          <View style={styles.phase2Tag}>
-            <Text style={styles.phase2TagText}>Phase 2</Text>
-          </View>
-        )}
+        {/* Action Indicator */}
+        <View style={styles.arrowPill}>
+          <Text style={styles.arrowText}>→</Text>
+        </View>
       </View>
 
       <Text style={styles.title} numberOfLines={1}>
-        {module.title}
+        {displayTitle}
       </Text>
       <Text style={styles.description} numberOfLines={2}>
         {module.description}
       </Text>
 
       <View style={styles.footerRow}>
-        <Text style={styles.tapPrompt}>
-          {module.isImplementedInPhase1 ? 'Open Module →' : 'Roadmap'}
-        </Text>
+        <Text style={styles.tapPrompt}>Open Module</Text>
       </View>
     </TouchableOpacity>
   );
@@ -74,11 +65,6 @@ const styles = StyleSheet.create({
     elevation: 2,
     marginBottom: 12,
   },
-  cardPhase2: {
-    backgroundColor: '#FAFAFA',
-    borderColor: '#E5E7EB',
-    opacity: 0.85,
-  },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -86,42 +72,27 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   iconBox: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconLetter: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
+  iconEmoji: {
+    fontSize: 20,
   },
-  activeTag: {
-    backgroundColor: '#ECFDF3',
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#A6F4C5',
+  arrowPill: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  activeTagText: {
-    color: '#027A48',
-    fontSize: 10,
+  arrowText: {
+    color: '#475569',
+    fontSize: 14,
     fontWeight: '700',
-  },
-  phase2Tag: {
-    backgroundColor: '#F2F4F7',
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#D0D5DD',
-  },
-  phase2TagText: {
-    color: '#667085',
-    fontSize: 10,
-    fontWeight: '600',
   },
   title: {
     fontSize: 14,
