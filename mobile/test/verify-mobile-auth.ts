@@ -2,19 +2,20 @@
  * Mobile App Phase 1 Verification Test Suite
  * RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
  *
- * Tests:
- * 1. Backend Connectivity to Render Production (https://residentialpdsschool.onrender.com)
+ * Genuine Live-Backend End-to-End Tests:
+ * 1. Backend Connectivity & Health Check (Render https://residentialpdsschool.onrender.com)
  * 2. Admin & Staff Common Login (no role dropdown, backend RBAC resolution)
  * 3. Student Portal Login (Admission No + DOB)
  * 4. Parent Portal Login (Registered Mobile + Child DOB + Multi-Child Switcher)
- * 5. RBAC Module Scoping across SUPER_ADMIN, PRINCIPAL, TEACHER, ACCOUNTANT, HR_STAFF, PARENT, STUDENT
- * 6. Session Persistence & Clean Logout Invalidation
- * 7. Invalid Credentials Rejection & Error Formatting
+ * 5. Data Services Integration (Real Students & Institutional Settings)
+ * 6. RBAC Module Scoping across SUPER_ADMIN, PRINCIPAL, TEACHER, ACCOUNTANT, HR_STAFF, PARENT, STUDENT
+ * 7. Session Persistence, Expiration Checking & Clean Logout Invalidation
+ * 8. Invalid Credentials Rejection & Error Formatting
  */
 
-import { apiService, DEFAULT_PRODUCTION_API_URL } from '../src/services/apiService';
+import { apiService } from '../src/services/apiService';
 import { authStorage } from '../src/services/authStorage';
-import { getAuthorizedModulesForUser, formatRoleLabel } from '../src/utils/rbac';
+import { getAuthorizedModulesForUser, formatRoleLabel, hasUserPermission } from '../src/utils/rbac';
 import { UserRole } from '../src/types';
 
 interface TestResult {
@@ -67,6 +68,9 @@ async function runMobileSuite() {
     }
     if (!authStorage.getToken()) {
       throw new Error('Token was not saved in authStorage');
+    }
+    if (authStorage.isTokenExpired()) {
+      throw new Error('Freshly issued token should not be marked expired');
     }
   });
 
@@ -142,8 +146,38 @@ async function runMobileSuite() {
     }
   });
 
-  // 5. RBAC Module Scoping Tests
-  console.log('\n--- 5. RBAC Module Scoping & Role Isolation ---');
+  // 5. Live Authorized Data Services
+  console.log('\n--- 5. Authorized Data Services ---');
+
+  await assert('Super Admin Fetches Live School Settings (CBSE Affiliation 10030206405)', async () => {
+    await apiService.loginStaff('residentialpdsschool', 'Pdsschool@321', true);
+    const res = await apiService.getSchoolSettings();
+    if (!res.ok || !res.data) {
+      throw new Error(`Failed to fetch school settings: ${res.error}`);
+    }
+    if (!res.data.schoolName?.includes('PDS PUBLIC SCHOOL')) {
+      throw new Error(`Unexpected school name: ${res.data.schoolName}`);
+    }
+  });
+
+  await assert('Teacher Fetches Scoped Student Records', async () => {
+    await apiService.loginStaff('PDS0002', 'admin123', true);
+    const res = await apiService.getStudents(10);
+    if (!res.ok || !Array.isArray(res.data)) {
+      throw new Error(`Failed to fetch scoped students: ${res.error}`);
+    }
+    // Teacher should receive valid student records
+    if (res.data.length === 0) {
+      throw new Error('Expected at least one student in teacher scoped roster');
+    }
+    const student = res.data[0];
+    if (!student.name || !student.admissionNumber) {
+      throw new Error('Student record missing name or admission number');
+    }
+  });
+
+  // 6. RBAC Module Scoping Tests
+  console.log('\n--- 6. RBAC Module Scoping & Role Isolation ---');
 
   const rolesToCheck: Array<{
     role: UserRole;
@@ -209,8 +243,26 @@ async function runMobileSuite() {
     });
   }
 
-  // 6. Session Persistence & Logout Invalidation
-  console.log('\n--- 6. Session Persistence & Clean Logout ---');
+  // 7. Security Enforcement: Unauthorized Module Access Prevention
+  console.log('\n--- 7. Security Enforcement: Unauthorized Module Access ---');
+
+  await assert('Teacher Blocked from Accessing Settings Module (RBAC Check)', async () => {
+    const teacherUser: any = {
+      id: 't-2',
+      name: 'Mrs. Sunita Verma',
+      username: 'PDS0002',
+      role: 'TEACHER',
+      permissions: ['students.view', 'attendance.view', 'academics.view', 'timetable.view', 'communication.view', 'documents.view'],
+    };
+
+    const isPermitted = hasUserPermission(teacherUser, 'settings.view');
+    if (isPermitted) {
+      throw new Error('Teacher should NOT have settings.view permission');
+    }
+  });
+
+  // 8. Session Persistence & Logout Invalidation
+  console.log('\n--- 8. Session Persistence & Clean Logout ---');
 
   await assert('Session Persistence & Invalidation on Logout', async () => {
     // 1. Establish session

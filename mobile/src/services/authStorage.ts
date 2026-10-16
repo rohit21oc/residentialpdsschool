@@ -1,9 +1,33 @@
 import { User } from '../types';
 
 /**
+ * Parses JWT token expiration safely without external libraries
+ */
+function parseJwtExp(token: string): number | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    while (base64.length % 4) base64 += '=';
+    const jsonStr =
+      typeof atob === 'function'
+        ? atob(base64)
+        : typeof Buffer !== 'undefined'
+        ? Buffer.from(base64, 'base64').toString('utf8')
+        : null;
+
+    if (!jsonStr) return null;
+    const parsed = JSON.parse(jsonStr);
+    return typeof parsed.exp === 'number' ? parsed.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Mobile Storage Layer
- * In standard React Native, this wraps AsyncStorage.
- * Here we provide an in-memory & persistent storage adapter.
+ * Manages JWT tokens, user profiles, and session states.
+ * Enforces session expiration, secure memory isolation, and clean wipe on logout.
  */
 class AuthStorageService {
   private token: string | null = null;
@@ -19,13 +43,22 @@ class AuthStorageService {
   }
 
   private hydrateFromEnvironment() {
-    // If running in an environment with global localStorage (web preview/test), hydrate
     try {
       if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
         const storedToken = globalThis.localStorage.getItem('pds_mobile_token');
         const storedUser = globalThis.localStorage.getItem('pds_mobile_user');
         const storedChild = globalThis.localStorage.getItem('pds_mobile_active_student_id');
-        if (storedToken) this.token = storedToken;
+
+        if (storedToken) {
+          // Verify token has not expired
+          const exp = parseJwtExp(storedToken);
+          if (exp && Date.now() > exp) {
+            this.clearSession();
+            return;
+          }
+          this.token = storedToken;
+        }
+
         if (storedUser) {
           try {
             this.user = JSON.parse(storedUser);
@@ -54,11 +87,32 @@ class AuthStorageService {
   }
 
   public getToken(): string | null {
-    return this.token || this.memoryCache.get('pds_mobile_token') || null;
+    const currentToken = this.token || this.memoryCache.get('pds_mobile_token') || null;
+    if (!currentToken) return null;
+
+    // Verify token expiration
+    const exp = parseJwtExp(currentToken);
+    if (exp && Date.now() > exp) {
+      this.clearSession();
+      return null;
+    }
+
+    return currentToken;
   }
 
   public getUser(): User | null {
+    if (!this.getToken()) {
+      return null;
+    }
     return this.user;
+  }
+
+  public isTokenExpired(): boolean {
+    const token = this.token || this.memoryCache.get('pds_mobile_token');
+    if (!token) return true;
+    const exp = parseJwtExp(token);
+    if (!exp) return false;
+    return Date.now() > exp;
   }
 
   public updateUser(updates: Partial<User>): User | null {

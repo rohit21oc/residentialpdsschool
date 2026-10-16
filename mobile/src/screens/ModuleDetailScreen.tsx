@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { MobileModule, User, Student, Staff, SchoolSettings } from '../types';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
+import { hasUserPermission } from '../utils/rbac';
 import { apiService } from '../services/apiService';
 
 interface ModuleDetailScreenProps {
@@ -31,22 +32,65 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
   const [notices, setNotices] = useState<any[]>([]);
   const [settings, setSettings] = useState<SchoolSettings | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isAccessDenied, setIsAccessDenied] = useState(false);
 
   const loadData = async () => {
     setErrorMessage(null);
+    setIsAccessDenied(false);
+
+    // 1. Enforce client-side RBAC check before network call
+    if (module.permission && !hasUserPermission(user, module.permission)) {
+      setIsAccessDenied(true);
+      setErrorMessage(`Access Denied: Your assigned role (${user.role}) is not authorized to access ${module.title}.`);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+
     try {
       if (module.id === 'students') {
-        const data = await apiService.getStudents(30);
-        setStudents(data);
+        const res = await apiService.getStudents(50);
+        if (!res.ok) {
+          if (res.status === 403) setIsAccessDenied(true);
+          setErrorMessage(res.error || (res.status === 403 ? 'Access Denied: You do not have permission to view student records.' : 'Could not load student records.'));
+          setStudents([]);
+        } else {
+          let list = res.data;
+          // Apply strict role scoping on client side in addition to backend
+          if (user.role === 'STUDENT' && user.studentId) {
+            list = list.filter((s) => s.id === user.studentId || s.admissionNumber === user.username);
+          } else if (user.role === 'PARENT') {
+            const linked = user.linkedStudentIds || (user.studentId ? [user.studentId] : []);
+            list = list.filter((s) => linked.includes(s.id) || linked.includes(s.admissionNumber));
+          }
+          setStudents(list);
+        }
       } else if (module.id === 'teachers') {
-        const data = await apiService.getStaffList(30);
-        setStaffList(data);
+        const res = await apiService.getStaffList(50);
+        if (!res.ok) {
+          if (res.status === 403) setIsAccessDenied(true);
+          setErrorMessage(res.error || (res.status === 403 ? 'Access Denied: You do not have permission to view faculty records.' : 'Could not load faculty directory.'));
+          setStaffList([]);
+        } else {
+          setStaffList(res.data);
+        }
       } else if (module.id === 'communication') {
-        const data = await apiService.getNotices();
-        setNotices(data);
+        const res = await apiService.getNotices();
+        if (!res.ok) {
+          setErrorMessage(res.error || 'Could not load notices from server.');
+          setNotices([]);
+        } else {
+          setNotices(res.data);
+        }
       } else if (module.id === 'settings') {
-        const data = await apiService.getSchoolSettings();
-        setSettings(data);
+        const res = await apiService.getSchoolSettings();
+        if (!res.ok || !res.data) {
+          if (res.status === 403) setIsAccessDenied(true);
+          setErrorMessage(res.error || 'Could not load institutional settings.');
+          setSettings(null);
+        } else {
+          setSettings(res.data);
+        }
       }
     } catch {
       setErrorMessage('Could not load records from school server.');
@@ -111,15 +155,29 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
           </View>
         )}
 
-        {/* Error State */}
-        {errorMessage && (
+        {/* Access Denied or Error State */}
+        {isAccessDenied ? (
+          <View style={styles.accessDeniedCard}>
+            <View style={styles.lockBadge}>
+              <Text style={styles.lockIcon}>🔒</Text>
+            </View>
+            <Text style={styles.accessDeniedTitle}>Access Denied</Text>
+            <Text style={styles.accessDeniedMessage}>{errorMessage}</Text>
+            <Text style={styles.accessDeniedSubtext}>
+              Backend security policies restrict access to this module for your role ({user.role}).
+            </Text>
+            <TouchableOpacity style={styles.backHomeButton} onPress={onBack} activeOpacity={0.8}>
+              <Text style={styles.backHomeText}>Return to Dashboard</Text>
+            </TouchableOpacity>
+          </View>
+        ) : errorMessage ? (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{errorMessage}</Text>
             <TouchableOpacity style={styles.retryButton} onPress={loadData}>
               <Text style={styles.retryText}>Retry</Text>
             </TouchableOpacity>
           </View>
-        )}
+        ) : null}
 
         {/* Module Content */}
         {!loading && !errorMessage && (
@@ -497,5 +555,62 @@ const styles = StyleSheet.create({
     color: BRAND_COLORS.primaryBright,
     textAlign: 'center',
     marginTop: 10,
+  },
+  accessDeniedCard: {
+    backgroundColor: '#FFFFFF',
+    margin: 16,
+    padding: 24,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#FECDD3',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  lockBadge: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  lockIcon: {
+    fontSize: 24,
+  },
+  accessDeniedTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#991B1B',
+    marginBottom: 8,
+  },
+  accessDeniedMessage: {
+    fontSize: 13,
+    color: '#334155',
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 8,
+  },
+  accessDeniedSubtext: {
+    fontSize: 11,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 16,
+    marginBottom: 18,
+  },
+  backHomeButton: {
+    backgroundColor: BRAND_COLORS.primary,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 10,
+  },
+  backHomeText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

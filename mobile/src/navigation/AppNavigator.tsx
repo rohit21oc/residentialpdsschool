@@ -33,7 +33,11 @@ export const AppNavigator: React.FC = () => {
           routeUserToDashboard(storedUser);
 
           // Verify session in background
-          apiService.verifyCurrentSession().catch(() => {});
+          apiService.verifyCurrentSession().then((res) => {
+            if (!res.valid) {
+              setScreenState({ name: 'AUTH_LOGIN' });
+            }
+          }).catch(() => {});
         } else {
           setScreenState({ name: 'AUTH_LOGIN' });
         }

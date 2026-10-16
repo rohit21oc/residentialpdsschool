@@ -322,24 +322,44 @@ class ApiService {
   // AUTHORIZED DATA SERVICES (Read-Only in Phase 1)
   // ==========================================
 
-  public async getStudents(limit = 20): Promise<Student[]> {
+  public async getStudents(limit = 20): Promise<{ ok: boolean; data: Student[]; error?: string; status: number }> {
     const res = await this.request<{ data: Student[] }>(`/api/students?limit=${limit}`);
-    return res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: res.ok && Array.isArray(res.data?.data) ? res.data.data : [],
+      error: res.error,
+    };
   }
 
-  public async getStaffList(limit = 20): Promise<Staff[]> {
+  public async getStaffList(limit = 20): Promise<{ ok: boolean; data: Staff[]; error?: string; status: number }> {
     const res = await this.request<{ data: Staff[] }>(`/api/staff?limit=${limit}`);
-    return res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: res.ok && Array.isArray(res.data?.data) ? res.data.data : [],
+      error: res.error,
+    };
   }
 
-  public async getSchoolSettings(): Promise<SchoolSettings | null> {
+  public async getSchoolSettings(): Promise<{ ok: boolean; data: SchoolSettings | null; error?: string; status: number }> {
     const res = await this.request<SchoolSettings>('/api/school-settings');
-    return res.ok && res.data?.schoolName ? res.data : null;
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: res.ok && res.data?.schoolName ? res.data : null,
+      error: res.error,
+    };
   }
 
-  public async getNotices(): Promise<any[]> {
+  public async getNotices(): Promise<{ ok: boolean; data: any[]; error?: string; status: number }> {
     const res = await this.request<{ data: any[] }>('/api/notices?limit=10');
-    return res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: res.ok && Array.isArray(res.data?.data) ? res.data.data : [],
+      error: res.error,
+    };
   }
 }
 
