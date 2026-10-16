@@ -1813,6 +1813,26 @@ The Communication Center provides institutional circular management, audience ta
   - `compile_applet`: Success.
   - `lint_applet`: Success (0 TypeScript errors).
 
+---
+
+## Session Record: Investigation & Fix for EAS Build c546b145-76dd-44af-8929-80042a568679
+* **Date:** 2026-10-15
+* **Target Build:** `c546b145-76dd-44af-8929-80042a568679` (Platform: ANDROID, Profile: production, SDK: 52.0.0, Project: `@decodewithrohits-team/residentialpdsschool`)
+* **Investigation Findings:**
+  1. *Project Slug & Team Owner Mismatch:*
+     - EAS project registered on Expo is `@decodewithrohits-team/residentialpdsschool` (owner: `decodewithrohits-team`, slug: `residentialpdsschool`).
+     - `mobile/app.json` had slug `"residential-pds-school-mobile"` and lacked the `"owner"` field, triggering EAS project validation rejection during remote prebuild/packaging.
+  2. *Bare `android/` Directory Conflict with Missing Wrapper:*
+     - Repository contained an incomplete bare `mobile/android` folder without Gradle wrapper (`gradlew`, `gradle/wrapper/gradle-wrapper.jar`), causing EAS to either fail with `./gradlew: No such file or directory` or collide with Managed Expo Prebuild.
+  3. *Production Store Signing:*
+     - The `production` profile targets Google Play store distribution (`distribution: STORE`). If credentials are not configured on EAS Cloud, EAS fails on release keystore retrieval.
+* **Fixes Implemented:**
+  - Updated `mobile/app.json` to explicitly set `"owner": "decodewithrohits-team"` and `"slug": "residentialpdsschool"` matching `@decodewithrohits-team/residentialpdsschool`.
+  - Added `.easignore` in `mobile/` and root to ignore incomplete local `android/` and `ios/` folders, instructing EAS Cloud to execute clean, managed Expo SDK 52 Prebuild with official Gradle wrappers.
+  - Preserved package identifier `com.pds.schoolerp`, SDK 52, existing assets, and all application code.
+  - Validated configurations with Node.js parser; confirmed `compile_applet` and `lint_applet` pass with 0 errors.
+
+
 
 
 

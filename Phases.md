@@ -398,11 +398,13 @@
   4. *Security & Cold-Start Resilience:*
      - Graceful handling of Render cold starts with retry mechanics and visual status banner.
      - Storage adapter (`authStorage.ts`) with token caching, cache recovery on `getUser()`, and clean invalidation upon logout.
-  5. *Expo EAS Build Configuration (`mobile/eas.json` & `mobile/app.json`):*
+  5. *Expo EAS Build Configuration (`mobile/eas.json`, `mobile/app.json`, `.easignore`):*
      - Verified official EAS configuration format with `cli.version: ">= 14.8.1"` and `cli.appVersionSource: "remote"`.
      - `preview` profile configured for internal Android APK testing (`distribution: "internal"`, `android.buildType: "apk"`).
      - `production` profile configured for Google Play Store AAB builds (`android.buildType: "app-bundle"`).
-     - Integrated existing EAS Project ID `57c1b58e-2ffd-4a9b-9f51-0e118957f254` into `expo.extra.eas.projectId` in `mobile/app.json`.
+     - Integrated existing EAS Project ID `57c1b58e-2ffd-4a9b-9f51-0e118957f254` into `expo.extra.eas.projectId`.
+     - Configured `owner: "decodewithrohits-team"` and `slug: "residentialpdsschool"` in `mobile/app.json` matching `@decodewithrohits-team/residentialpdsschool`.
+     - Added `.easignore` ignoring partial native directories to enforce clean Managed Expo Prebuild on EAS Cloud.
      - `com.pds.schoolerp` Android package, assets, and backend configuration preserved. No synthetic credentials created.
 * **Testing & Commands:**
   - Automated Suite: `npm run mobile:test` (20/20 assertions passed).

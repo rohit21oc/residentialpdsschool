@@ -1,0 +1,7 @@
+# EAS Build Ignore File
+# Ignore partial local native folders so EAS uses managed prebuild
+android/
+ios/
+node_modules/
+.expo/
+*.log
