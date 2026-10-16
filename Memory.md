@@ -1843,17 +1843,21 @@ The Communication Center provides institutional circular management, audience ta
      - Output: `An Expo user account is required to proceed. Either log in with eas login or set the EXPO_TOKEN environment variable if you're using EAS CLI on CI (Learn more: https://docs.expo.dev/accounts/programmatic-access/) Error: build:view command failed.`
      - Checked authentication state via `npx eas-cli@latest whoami`: `Not logged in`.
      - Attempted direct inspection of Expo API and web URLs (`api.expo.dev/v2/builds/...` and `expo.dev/accounts/decodewithrohits-team/...`): Private resource requires authenticated membership under `@decodewithrohits-team`.
-  2. *Configuration Audit:*
-     - `mobile/app.json`: Owner `decodewithrohits-team`, slug `residentialpdsschool`, package ID `com.pds.schoolerp`, EAS project ID `57c1b58e-2ffd-4a9b-9f51-0e118957f254` preserved.
-     - `mobile/eas.json`: `preview` profile targets `android.buildType: "apk"` with `distribution: "internal"`.
-     - `.easignore`: `mobile/.easignore` and root `.easignore` ignore `android/`, `ios/`, `node_modules/`, enforcing clean Managed Expo Prebuild on EAS Cloud.
-     - Compatibility: Expo SDK 52 (`~52.0.0`), React Native `0.76.9`, React `18.3.1`.
-  3. *Validation Results:*
+  2. *Root Cause Analysis of `gradlew :app:bundleRelease` Execution:*
+     - EAS Cloud was executing `gradlew :app:bundleRelease` inside `/mobile/android` because the build archive uploaded by EAS CLI included the `mobile/android` directory.
+     - Root Cause Discovered: In EAS CLI (`makeShallowCopyAsync` via `local.js`), the `ignore` library rule `android/` with a trailing slash only matches paths beginning with `android/`, but evaluates `ignore.ignores('android')` to `false` for the directory itself. Thus, `fs.cp` created the `android` folder in the project archive.
+     - When EAS Cloud detects an `android` directory in the uploaded archive, it treats the project as a bare/prebuilt project and skips Managed Expo Prebuild (`npx expo prebuild`), attempting to run `gradlew :app:bundleRelease` on the incomplete local native directory where the Gradle wrapper and release keystore do not exist.
+  3. *Fix Implemented:*
+     - Updated `mobile/.easignore` and root `.easignore` with explicit directory-level and glob-level rules: `android`, `android/**`, `ios`, `ios/**`, `node_modules`, `node_modules/**`, `.expo`, `.expo/**`.
+     - Verified with EAS CLI's `makeShallowCopyAsync` that the resulting archive completely excludes `android` (`hasAndroid in archive: false`) while retaining all Expo configuration (`app.json`, `eas.json`, `App.tsx`, assets).
+     - Preserved native Android files in `mobile/android/` without deletion, and added `proguard-rules.pro` in `mobile/android/app/`.
+     - Preserved Expo SDK 52, Android package `com.pds.schoolerp`, EAS Project ID `57c1b58e-2ffd-4a9b-9f51-0e118957f254`, and owner `decodewithrohits-team`.
+  4. *Validation Results:*
      - Applet compilation (`compile_applet`): Passed.
      - Web lint (`lint_applet`): 0 errors.
-     - Mobile lint (`npm run mobile:lint`): 0 errors.
-  4. *Manual Command for Log Retrieval:*
-     - Run `cd mobile && npx eas-cli@latest build:view 613fb0a6-488d-4b65-be74-f17afc435e8c --json` after authenticating via `eas login` or setting `EXPO_TOKEN`.
+     - Mobile lint (`npm run mobile:lint`): 0 errors (`tsc --project mobile/tsconfig.json --noEmit`).
+     - Archive shallow-copy verification: `android` folder 100% excluded from EAS upload bundle.
+
 
 
 

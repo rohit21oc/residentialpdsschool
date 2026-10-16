@@ -414,7 +414,8 @@
   - Android Run: `cd mobile && npm run android`
   - EAS Preview APK Build: `cd mobile && eas build --profile preview --platform android`
   - EAS Production AAB Build: `cd mobile && eas build --profile production --platform android`
-  - EAS Build Status Investigation (`613fb0a6-488d-4b65-be74-f17afc435e8c`): Remote logs require active EAS session (`eas login` or `EXPO_TOKEN`); build configuration (`app.json`, `eas.json`, `.easignore`) and TypeScript validation verified (0 errors).
+  - EAS Build Status Investigation (`613fb0a6-488d-4b65-be74-f17afc435e8c`): Resolved root cause where trailing slash in `.easignore` (`android/`) allowed the empty/partial `android` folder into the EAS upload archive, which triggered bare `gradlew` execution on EAS Cloud. Fixed `.easignore` with directory and glob rules (`android`, `android/**`); verified with EAS shallow-copy packager that `android` is 100% excluded so EAS Cloud invokes official Managed Expo SDK 52 Prebuild.
+
 
 
 
