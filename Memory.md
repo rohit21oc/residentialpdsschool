@@ -1858,21 +1858,18 @@ The Communication Center provides institutional circular management, audience ta
      - Mobile lint (`npm run mobile:lint`): 0 errors (`tsc --project mobile/tsconfig.json --noEmit`).
      - Archive shallow-copy verification: `android` folder 100% excluded from EAS upload bundle.
 
+---
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+## Session Record: Windows Casing Conflict in EAS Build & Mobile Run Resolution
+* **Date:** 2026-10-16
+* **Issue Addressed:** 
+  1. `Failed to upload the project tarball to EAS Build. Reason: Detected inconsistent filename casing between your local filesystem and git. Impacted files: ?? AppData/Local/...`
+  2. Mobile app execution on Expo.
+* **Root Cause:**
+  - On the user's Windows machine, Git was ascending from `C:\Users\Rohit kumar\Downloads\residentialpdsschool (1)\mobile` to `C:\Users\Rohit kumar` where an accidental `.git` folder existed. Git was treating the entire user profile as a Git repository, capturing `AppData/Local/...` files with case-sensitivity conflicts.
+* **Fixes & Guidance:**
+  - Removed redundant `versionCode: 1` from `mobile/app.json` to eliminate EAS remote versioning warning.
+  - Provided immediate fix using `--no-git` flag: `npx eas-cli build --platform android --profile preview --no-git`.
+  - Provided local isolation fix: initialize git inside the `mobile` folder (`git init`) or remove accidental `C:\Users\Rohit kumar\.git`.
+  - Added step-by-step instructions for running the mobile app locally using Expo (`npm install`, `npx expo start -c`).
 

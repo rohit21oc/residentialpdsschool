@@ -25,7 +25,6 @@
         "backgroundColor": "#0B1F4B"
       },
       "package": "com.pds.schoolerp",
-      "versionCode": 1,
       "permissions": [
         "INTERNET",
         "ACCESS_NETWORK_STATE"
