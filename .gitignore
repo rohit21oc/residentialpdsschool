@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+.expo/
+android/
+ios/
+mobile/android/
+mobile/ios/
+mobile/.expo/
+
