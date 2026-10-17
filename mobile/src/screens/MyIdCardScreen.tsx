@@ -14,6 +14,8 @@ import { User, Staff } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { apiService } from '../services/apiService';
+import { StateView } from '../components/ui/StateView';
+import { buildIdCardView, ownStaffIdentifier } from '../utils/teacherProfileRules';
 
 interface MyIdCardScreenProps {
   user: User;
@@ -34,23 +36,31 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const staffIdentifier = user.employeeId || user.id;
+  const staffIdentifier = ownStaffIdentifier(user);
 
   const loadIdCard = async () => {
     setLoading(true);
     setErrorMessage(null);
 
     try {
-      if (staffIdentifier) {
+      // The identifier always comes from the signed-in session, never from navigation input.
+      if (!staffIdentifier) {
+        setStaffRecord(null);
+        setErrorMessage('Your staff identity is not linked to this account.');
+      } else {
         const res = await apiService.getStaffIdCard(staffIdentifier);
         if (res.ok && res.staff) {
           setStaffRecord(res.staff);
           setSchoolSettings(res.settings);
+        } else {
+          // Show the real failure. Do not fall back to a card built from session data.
+          setStaffRecord(null);
+          setErrorMessage(res.error || 'Your ID card could not be loaded.');
         }
       }
     } catch {
-      // Non-blocking fallback to authenticated user state
-      console.warn('[MyIdCard] Network fallback to local session state');
+      setStaffRecord(null);
+      setErrorMessage('Could not reach the school server. Check your connection and try again.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -66,9 +76,13 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
     loadIdCard();
   };
 
+  const idView = buildIdCardView(staffRecord, user);
+
   // Resolve staff photo and school logo
-  const photoUri = staffRecord?.photo || user.avatar
-    ? resolveFileUrl(staffRecord?.photo || user.avatar)
+  const photoUri = idView.photoKey
+    ? resolveFileUrl(idView.photoKey)
+    : user.avatar
+    ? resolveFileUrl(user.avatar)
     : null;
 
   const logoUri = resolveFileUrl(SCHOOL_INFO.canonicalLogoKey);
@@ -81,10 +95,34 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
     .join('')
     .toUpperCase();
 
-  const employeeId = staffRecord?.employeeId || user.employeeId || user.username || 'PDS-STAFF';
-  const designation = staffRecord?.designation || staffRecord?.role || user.role || 'Staff Member';
-  const department = staffRecord?.department || 'Academic Instruction';
-  const phone = staffRecord?.phone || user.phone || SCHOOL_INFO.phone;
+  const NOT_RECORDED = 'Not recorded';
+  const employeeId = idView.employeeId || NOT_RECORDED;
+  const designation = idView.designation || NOT_RECORDED;
+  const department = idView.department || NOT_RECORDED;
+  const phone = idView.phone || NOT_RECORDED;
+
+  // No verified record: show the real state, never a card with placeholder data.
+  if (loading && !staffRecord) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="My ID Card" subtitle="Digital Campus Identity" />
+        <StateView variant="loading" title="Loading your ID card" />
+      </SafeAreaView>
+    );
+  }
+  if (!idView.available) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="My ID Card" subtitle="Digital Campus Identity" />
+        <StateView
+          variant="error"
+          title="ID card unavailable"
+          message={errorMessage || 'Your ID card could not be loaded.'}
+          onRetry={loadIdCard}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -233,6 +271,9 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
           </Text>
         </View>
       </ScrollView>
+      <Text style={styles.webOnlyNote}>
+        Printing and downloading this card are available on the school web portal.
+      </Text>
     </SafeAreaView>
   );
 };
@@ -532,4 +573,5 @@ const styles = StyleSheet.create({
     color: '#64748B',
     lineHeight: 16,
   },
+  webOnlyNote: { fontSize: 12, color: BRAND_COLORS.textMuted, textAlign: 'center', paddingHorizontal: 24, paddingVertical: 12 },
 });
