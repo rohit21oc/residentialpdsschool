@@ -431,9 +431,9 @@ class SchoolApiService {
         // 21. Fee Ledgers
         fetch(getApiUrl('/api/fee-ledgers')).then(async (r) => (r.ok ? r.json() : null)),
         // 22. Staff Leaves
-        fetch(getApiUrl('/api/staff-leaves')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/staff-leaves'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 23. Staff Payroll
-        fetch(getApiUrl('/api/staff-payroll')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/staff-payroll'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 24. Audit Logs
         fetch(getApiUrl('/api/audit-logs?limit=500')).then(async (r) => (r.ok ? r.json() : null)),
         // 25. Admin Accounts
@@ -765,7 +765,7 @@ class SchoolApiService {
 
   public async syncStaffAttendance(): Promise<StaffAttendanceRecord[]> {
     try {
-      const res = await fetch(getApiUrl('/api/staff-attendance'));
+      const res = await fetch(getApiUrl('/api/staff-attendance'), { headers: getAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -781,7 +781,7 @@ class SchoolApiService {
 
   public async syncStaffLeaves(): Promise<StaffLeave[]> {
     try {
-      const res = await fetch(getApiUrl('/api/staff-leaves'));
+      const res = await fetch(getApiUrl('/api/staff-leaves'), { headers: getAuthHeaders() });
       if (res.ok) {
         const leaves = await res.json();
         if (Array.isArray(leaves)) {
@@ -801,7 +801,7 @@ class SchoolApiService {
 
   public async syncStaffPayroll(): Promise<StaffPayrollRecord[]> {
     try {
-      const res = await fetch(getApiUrl('/api/staff-payroll'));
+      const res = await fetch(getApiUrl('/api/staff-payroll'), { headers: getAuthHeaders() });
       if (res.ok) {
         const records = await res.json();
         if (Array.isArray(records)) {
