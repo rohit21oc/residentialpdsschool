@@ -14,6 +14,7 @@ import { User, Student, ClassItem, AttendanceRecord } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS } from '../utils/branding';
 import { apiService } from '../services/apiService';
+import { loadScopedPickers } from '../utils/teacherScope';
 
 interface StudentAttendanceScreenProps {
   user: User;
@@ -52,11 +53,14 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
   useEffect(() => {
     const fetchClasses = async () => {
       try {
-        const res = await apiService.getClasses();
-        if (res.ok && res.data.length > 0) {
-          setClasses(res.data);
+        const res = await loadScopedPickers(user);
+        if (!res.ok) {
+          setFeedback({ type: 'error', message: res.error || 'Could not load your classes. Please try again.' });
+        }
+        if (res.ok && res.classes.length > 0) {
+          setClasses(res.classes);
           // Set initial class
-          const firstClass = res.data[0];
+          const firstClass = res.classes[0];
           setSelectedClassId(firstClass.id || firstClass.name);
           const sections = Array.isArray(firstClass.sections) ? firstClass.sections : ['A'];
           const firstSection = typeof sections[0] === 'string' ? sections[0] : (sections[0] as any)?.name || 'A';

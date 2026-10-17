@@ -96,12 +96,16 @@ declare module 'react-native' {
     style?: StyleProp<ViewStyle>;
     children?: React.ReactNode;
     key?: React.Key;
+    accessibilityLabel?: string;
+    accessibilityRole?: string;
   }
   export const View: React.FC<ViewProps>;
 
   export interface TextProps {
     style?: StyleProp<TextStyle>;
     numberOfLines?: number;
+    ellipsizeMode?: 'head' | 'middle' | 'tail' | 'clip';
+    accessibilityLabel?: string;
     children?: React.ReactNode;
     key?: React.Key;
   }
@@ -122,13 +126,27 @@ declare module 'react-native' {
     multiline?: boolean;
     returnKeyType?: 'done' | 'go' | 'next' | 'search' | 'send';
     onSubmitEditing?: () => void;
+    accessibilityLabel?: string;
   }
   export const TextInput: React.FC<TextInputProps>;
+
+  export interface FlatListProps<T> {
+    data: ArrayLike<T> | null | undefined;
+    renderItem: (info: { item: T; index: number }) => React.ReactElement | null;
+    keyExtractor?: (item: T, index: number) => string;
+    contentContainerStyle?: StyleProp<ViewStyle>;
+    refreshControl?: React.ReactElement;
+    ListEmptyComponent?: React.ReactElement | null;
+  }
+  export const FlatList: <T>(props: FlatListProps<T>) => React.ReactElement;
 
   export interface TouchableOpacityProps extends ViewProps {
     onPress?: () => void;
     activeOpacity?: number;
     disabled?: boolean;
+    accessibilityLabel?: string;
+    accessibilityRole?: string;
+    accessibilityState?: { selected?: boolean; disabled?: boolean };
   }
   export const TouchableOpacity: React.FC<TouchableOpacityProps>;
 
@@ -159,6 +177,7 @@ declare module 'react-native' {
     source: ImageSourcePropType | number;
     style?: StyleProp<ImageStyle>;
     resizeMode?: 'cover' | 'contain' | 'stretch' | 'repeat' | 'center';
+    accessibilityLabel?: string;
   }
   export const Image: React.FC<ImageProps>;
 

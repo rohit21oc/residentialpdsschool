@@ -15,6 +15,7 @@ import { User, Student, ClassItem, Exam, SubjectItem } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS } from '../utils/branding';
 import { apiService } from '../services/apiService';
+import { loadScopedPickers } from '../utils/teacherScope';
 
 interface MarksEntryScreenProps {
   user: User;
@@ -61,10 +62,9 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
   useEffect(() => {
     const initData = async () => {
       try {
-        const [examsRes, classesRes, subjectsRes] = await Promise.all([
+        const [examsRes, pickers] = await Promise.all([
           apiService.getExams(),
-          apiService.getClasses(),
-          apiService.getSubjects(),
+          loadScopedPickers(user, true),
         ]);
 
         if (examsRes.ok && examsRes.data.length > 0) {
@@ -72,17 +72,21 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
           setSelectedExamId(examsRes.data[0].id);
         }
 
-        if (classesRes.ok && classesRes.data.length > 0) {
-          setClasses(classesRes.data);
-          const firstCls = classesRes.data[0];
+        if (!pickers.ok) {
+          setFeedback({ type: 'error', message: pickers.error || 'Could not load your classes and subjects.' });
+        }
+
+        if (pickers.ok && pickers.classes.length > 0) {
+          setClasses(pickers.classes);
+          const firstCls = pickers.classes[0];
           setSelectedClassId(firstCls.id || firstCls.name);
           const secs = Array.isArray(firstCls.sections) ? firstCls.sections : ['A'];
           setSelectedSection(typeof secs[0] === 'string' ? secs[0] : (secs[0] as any)?.name || 'A');
         }
 
-        if (subjectsRes.ok && subjectsRes.data.length > 0) {
-          setSubjects(subjectsRes.data);
-          setSelectedSubjectId(subjectsRes.data[0].id || subjectsRes.data[0].name);
+        if (pickers.subjects.length > 0) {
+          setSubjects(pickers.subjects);
+          setSelectedSubjectId(pickers.subjects[0].id || pickers.subjects[0].name);
         }
       } catch (err) {
         console.warn('[MarksEntry] Init error:', err);
