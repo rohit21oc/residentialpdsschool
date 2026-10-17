@@ -14,6 +14,7 @@ import {
   SubjectItem,
 } from '../types';
 import { authStorage } from './authStorage';
+import type { TeacherDashboardSummary, TeacherAuthorizedAssignments } from '../types/teacher';
 
 export const DEFAULT_PRODUCTION_API_URL = 'https://residentialpdsschool.onrender.com';
 
@@ -751,6 +752,76 @@ class ApiService {
     return {
       ok: res.ok,
       data: res.ok ? res.data : null,
+      error: res.error,
+    };
+  }
+
+  /**
+   * Teacher Portal: live dashboard summary for the authenticated teacher.
+   * Endpoint is scoped server-side to the caller's own teacher record.
+   * The backend returns the summary object directly (no { success, data } wrapper).
+   */
+  public async getTeacherDashboardSummary(): Promise<{
+    ok: boolean;
+    status: number;
+    data: TeacherDashboardSummary | null;
+    error?: string;
+  }> {
+    const res = await this.request<TeacherDashboardSummary>('/api/teacher/dashboard-summary');
+    return {
+      ok: res.ok && !!res.data && typeof res.data === 'object',
+      status: res.status,
+      data: res.ok ? (res.data as TeacherDashboardSummary) : null,
+      error: res.error,
+    };
+  }
+
+  /**
+   * Teacher Portal: the classes, sections and subjects this teacher is assigned to.
+   * Authoritative on the server; the mobile UI must use it only for display and
+   * never to grant access on its own.
+   */
+  /**
+   * Teacher-scoped weekly timetable (GET /api/teacher/timetable).
+   * Returns only the authenticated teacher's own slots.
+   */
+  public async getTeacherTimetable(): Promise<{ ok: boolean; status: number; data: TimetableSlot[]; error?: string }> {
+    const res = await this.request<any>('/api/teacher/timetable');
+    const raw: any[] = res.ok && res.data && Array.isArray(res.data.weeklySlots) ? res.data.weeklySlots : [];
+    const list: TimetableSlot[] = raw.map((s) => ({ ...s, dayOfWeek: s.dayOfWeek || s.day || '' }));
+    return { ok: res.ok, status: res.status, data: res.ok ? list : [], error: res.error };
+  }
+
+  /**
+   * Students of one class section (GET /api/students?classId&section).
+   * The server returns 403 for any section the teacher is not assigned to.
+   */
+  public async getStudentsForSection(
+    classId: string,
+    section: string
+  ): Promise<{ ok: boolean; status: number; data: Student[]; error?: string }> {
+    const q = new URLSearchParams({ classId, section, limit: '500' });
+    const res = await this.request<any>(`/api/students?${q.toString()}`);
+    let list: Student[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) list = res.data;
+      else if (Array.isArray(res.data.data)) list = res.data.data;
+      else if (Array.isArray(res.data.students)) list = res.data.students;
+    }
+    return { ok: res.ok, status: res.status, data: list, error: res.error };
+  }
+
+  public async getTeacherAuthorizedAssignments(): Promise<{
+    ok: boolean;
+    status: number;
+    data: TeacherAuthorizedAssignments | null;
+    error?: string;
+  }> {
+    const res = await this.request<TeacherAuthorizedAssignments>('/api/teacher/authorized-assignments');
+    return {
+      ok: res.ok && !!res.data && typeof res.data === 'object',
+      status: res.status,
+      data: res.ok ? (res.data as TeacherAuthorizedAssignments) : null,
       error: res.error,
     };
   }

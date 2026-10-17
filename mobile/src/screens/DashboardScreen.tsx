@@ -19,6 +19,7 @@ import {
 } from '../utils/rbac';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
+import { TeacherDashboardScreen } from './TeacherDashboardScreen';
 
 interface DashboardScreenProps {
   user: User;
@@ -93,6 +94,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   };
 
   useEffect(() => {
+    // Teachers get the scoped TeacherDashboardScreen, which loads its own data.
+    // Skip the generic loader so no unscoped /api/timetables request is made for them.
+    if (user.role === 'TEACHER') return;
     loadDashboardData();
   }, [user.id]);
 
@@ -105,6 +109,19 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const handleModuleClick = (module: MobileModule) => {
     onNavigateModule(module.id);
   };
+
+  // All hooks above run unconditionally; only the render branches here.
+  if (user.role === 'TEACHER') {
+    return (
+      <TeacherDashboardScreen
+        user={user}
+        onOpenMenu={onOpenMenu}
+        onOpenProfile={onOpenProfile}
+        onLogout={onLogout}
+        onNavigateModule={onNavigateModule}
+      />
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>

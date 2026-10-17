@@ -49,13 +49,10 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
     setErrorMessage(null);
 
     try {
-      const params: any = {};
-      if (isTeacher) {
-        if (user.employeeId) params.teacherId = user.employeeId;
-        else if (user.id) params.teacherId = user.id;
-      }
-
-      const res = await apiService.getTimetables(params);
+      // Teachers use the server-scoped teacher timetable (own slots only).
+      const res = isTeacher
+        ? await apiService.getTeacherTimetable()
+        : await apiService.getTimetables({});
       if (!res.ok) {
         setErrorMessage(res.error || 'Failed to load timetable from server.');
         setSlots([]);

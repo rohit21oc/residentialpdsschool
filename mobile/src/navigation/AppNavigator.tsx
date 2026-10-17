@@ -8,6 +8,8 @@ import { DashboardScreen } from '../screens/DashboardScreen';
 import { TimetableScreen } from '../screens/TimetableScreen';
 import { StudentAttendanceScreen } from '../screens/StudentAttendanceScreen';
 import { MarksEntryScreen } from '../screens/MarksEntryScreen';
+import { MyStudentsScreen } from '../screens/MyStudentsScreen';
+import { TeacherProfileScreen } from '../screens/TeacherProfileScreen';
 import { StaffAttendanceScreen } from '../screens/StaffAttendanceScreen';
 import { MyPayrollScreen } from '../screens/MyPayrollScreen';
 import { MyIdCardScreen } from '../screens/MyIdCardScreen';
@@ -167,6 +169,17 @@ export const AppNavigator: React.FC = () => {
         );
 
       case 'profile':
+        if (authUser.role === 'TEACHER') {
+          return (
+            <TeacherProfileScreen
+              user={authUser}
+              onBack={() => setCurrentScreenId('dashboard')}
+              onOpenMenu={() => setIsDrawerOpen(true)}
+              onLogout={handleLogout}
+              onNavigateModule={handleNavigate}
+            />
+          );
+        }
         return (
           <ProfileScreen
             user={authUser}
@@ -177,6 +190,32 @@ export const AppNavigator: React.FC = () => {
         );
 
       case 'students':
+        if (authUser.role === 'TEACHER') {
+          return (
+            <MyStudentsScreen
+              user={authUser}
+              onBack={() => setCurrentScreenId('dashboard')}
+              onOpenMenu={() => setIsDrawerOpen(true)}
+              onOpenProfile={() => setCurrentScreenId('profile')}
+            />
+          );
+        }
+        // Non-teacher roles keep the generic module view below.
+        return (
+          <ModuleDetailScreen
+            module={MOBILE_MODULES.find((m) => m.id === 'students') || {
+              id: 'students',
+              title: 'students',
+              description: '',
+              iconName: '📄',
+              roles: [authUser.role],
+              color: '#123B8C',
+              isImplementedInPhase1: true,
+            }}
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+          />
+        );
       case 'communication':
       case 'live-events':
       case 'assignments':
