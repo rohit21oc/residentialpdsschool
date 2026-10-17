@@ -2150,6 +2150,50 @@ async function startServer() {
     return { user, session, match };
   }
 
+  // --- Staff data disclosure controls ---
+  // Secret fields are never returned to any caller. Financial fields only to payroll roles.
+  // Non-admin staff see only the directory projection for colleagues, and their own full record.
+  const STAFF_SECRET_FIELDS = [
+    'passwordHash', 'initialPassword', 'passwordResetToken', 'passwordResetTokenHash',
+    'passwordResetExpires', 'passwordResetEmail', 'lockoutUntil', 'failedLoginAttempts', '__v',
+  ];
+  const STAFF_FINANCIAL_FIELDS = [
+    'salary', 'monthlySalary', 'payrollHistory', 'bankAccountNo', 'bankName', 'bankBranch',
+    'ifscCode', 'panNumber', 'uanNumber',
+  ];
+  const STAFF_DIRECTORY_FIELDS = [
+    'id', 'employeeId', 'name', 'designation', 'department', 'classTeacherOf',
+    'photo', 'photoFileKey', 'status', 'subjectExpertise',
+  ];
+  const STAFF_ADMIN_TIER = [
+    'SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL',
+    'HR_STAFF', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT',
+  ];
+  const STAFF_PAYROLL_TIER = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'HR_STAFF', 'ACCOUNTANT'];
+  function isStaffAdminTier(role?: string): boolean {
+    return STAFF_ADMIN_TIER.includes(String(role || '').toUpperCase());
+  }
+  function isStaffPayrollTier(role?: string): boolean {
+    return STAFF_PAYROLL_TIER.includes(String(role || '').toUpperCase());
+  }
+  function sanitizeStaffRecord(record: any, opts: { includeFinancial: boolean }): any {
+    if (!record || typeof record !== 'object') return record;
+    const out: Record<string, any> = { ...record };
+    for (const key of STAFF_SECRET_FIELDS) delete out[key];
+    if (!opts.includeFinancial) {
+      for (const key of STAFF_FINANCIAL_FIELDS) delete out[key];
+    }
+    return out;
+  }
+  function sanitizeStaffDirectoryEntry(record: any): any {
+    if (!record || typeof record !== 'object') return {};
+    const out: Record<string, any> = {};
+    for (const key of STAFF_DIRECTORY_FIELDS) {
+      if (record[key] !== undefined) out[key] = record[key];
+    }
+    return out;
+  }
+
   function requireAuth(req: Request, res: Response, next: any) {
     const { user, session, match } = getAuthContext(req);
     if (!user || !session || !match) {
@@ -5655,28 +5699,23 @@ async function startServer() {
   // --- STAFF ID CARD ENDPOINT WITH ROLE AUTHORIZATION ---
   const handleStaffIdCard = async (req: Request, res: Response) => {
     const { user: currentUser, session } = getAuthContext(req);
-    if (!session && !currentUser) {
+    if (!session || !currentUser) {
       return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
     }
 
     const { id } = req.params;
     const cleanId = String(id || '').trim();
 
-    // Logged-in teacher restriction: Can ONLY view their own ID card!
-    if (session?.role === 'TEACHER' || currentUser?.role === 'TEACHER') {
-      const curTeacher = findStaffForUser(currentUser, session);
-      if (!curTeacher) {
-        return res.status(403).json({ success: false, error: 'Forbidden: Teacher profile not found.' });
-      }
-      const isOwnCard =
-        curTeacher.id === cleanId ||
-        curTeacher.employeeId?.toUpperCase() === cleanId.toUpperCase();
-      if (!isOwnCard) {
-        return res.status(403).json({
-          success: false,
-          error: 'Forbidden: Teachers are only authorized to view, download, and print their own staff ID card.',
-        });
-      }
+    // Own card: any authenticated staff member. Any other card requires an admin-tier role.
+    const curStaff = findStaffForUser(currentUser, session);
+    const isOwnCard =
+      !!curStaff &&
+      (curStaff.id === cleanId || curStaff.employeeId?.toUpperCase() === cleanId.toUpperCase());
+    if (!isOwnCard && !isStaffAdminTier(session.role)) {
+      return res.status(403).json({
+        success: false,
+        error: 'Forbidden: You are only authorized to view your own staff ID card.',
+      });
     }
 
     // Look up staff member
@@ -5701,7 +5740,7 @@ async function startServer() {
 
     res.json({
       success: true,
-      staff: staffMember,
+      staff: sanitizeStaffRecord(staffMember, { includeFinancial: false }),
       settings: {
         schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
         schoolAddress: schoolSettings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
@@ -9659,6 +9698,13 @@ async function startServer() {
 
   // Teachers / Staff CRUD with Disk and MongoDB persistence
   app.get(['/api/teachers', '/api/staff'], async (req: Request, res: Response) => {
+    const { user: callerUser, session: callerSession } = getAuthContext(req);
+    if (!callerSession || !callerUser) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
+    if (['STUDENT', 'PARENT'].includes(String(callerSession.role).toUpperCase())) {
+      return res.status(403).json({ error: 'Forbidden: Insufficient privileges to view the staff directory.' });
+    }
     if (mongoService.isConnected()) {
       try {
         const dbStaff = await mongoService.getStaff();
@@ -9669,12 +9715,28 @@ async function startServer() {
         console.warn('[Server] Error fetching staff from MongoDB:', e);
       }
     }
-    res.json(staff);
+    const adminView = isStaffAdminTier(callerSession.role);
+    res.json(
+      staff.map((s) =>
+        adminView
+          ? sanitizeStaffRecord(s, { includeFinancial: isStaffPayrollTier(callerSession.role) })
+          : sanitizeStaffDirectoryEntry(s)
+      )
+    );
   });
 
   // Single Staff Member Lookup by ID or Employee ID
   app.get(['/api/teachers/:id', '/api/staff/:id'], async (req: Request, res: Response) => {
+    const { user: callerUser, session: callerSession } = getAuthContext(req);
+    if (!callerSession || !callerUser) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
     const id = req.params.id;
+    const callerStaff = findStaffForUser(callerUser, callerSession);
+    const isSelf = !!callerStaff && (callerStaff.id === id || callerStaff.employeeId === id);
+    if (!isSelf && !isStaffAdminTier(callerSession.role)) {
+      return res.status(403).json({ error: 'Forbidden: You can only view your own staff record.' });
+    }
     if (mongoService.isConnected()) {
       try {
         const dbStaff = await mongoService.getStaff();
@@ -9687,7 +9749,7 @@ async function startServer() {
     }
     const found = staff.find((s) => s.id === id || s.employeeId === id);
     if (found) {
-      res.json(found);
+      res.json(sanitizeStaffRecord(found, { includeFinancial: isStaffPayrollTier(callerSession.role) }));
     } else {
       res.status(404).json({ error: 'Staff member not found' });
     }
@@ -12651,10 +12713,14 @@ async function startServer() {
     const targetId = st ? st.id : staffId;
     const targetEmpId = st ? st.employeeId : staffId;
 
-    if (session?.role === 'TEACHER') {
-      const curTeacher = findStaffForUser(user, session);
-      if (curTeacher && curTeacher.id !== targetId && curTeacher.employeeId !== targetEmpId) {
-        return res.status(403).json({ error: 'Forbidden: Teachers can only view their own attendance calendar.' });
+    if (!session) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
+    if (!isStaffAdminTier(session.role)) {
+      const curStaff = findStaffForUser(user, session);
+      const isOwn = !!curStaff && (curStaff.id === targetId || curStaff.employeeId === targetEmpId);
+      if (!isOwn) {
+        return res.status(403).json({ error: 'Forbidden: You can only view your own attendance calendar.' });
       }
     }
 
@@ -12870,11 +12936,14 @@ async function startServer() {
   // Staff Attendance (Restricted to Admins / Principal for management, Teachers view own only)
   app.get('/api/staff-attendance', (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
     const { date, staffId } = req.query;
     let result = [...staffAttendance];
 
-    // If teacher: Can ONLY view their OWN staff attendance
-    if (session?.role === 'TEACHER') {
+    // Non-admin roles (including teachers) can ONLY view their OWN staff attendance.
+    if (!isStaffAdminTier(session.role)) {
       const currentTeacher = findStaffForUser(user, session);
       if (!currentTeacher) {
         return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
@@ -12947,10 +13016,13 @@ async function startServer() {
   // Staff Leaves Management
   app.get('/api/staff-leaves', (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
+    }
     const { staffId, status } = req.query;
     let result = [...staffLeaves];
 
-    if (session?.role === 'TEACHER') {
+    if (!isStaffAdminTier(session.role)) {
       const currentTeacher = findStaffForUser(user, session);
       if (!currentTeacher) {
         return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
