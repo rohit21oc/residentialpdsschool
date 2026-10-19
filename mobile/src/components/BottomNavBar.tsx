@@ -3,6 +3,9 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { BRAND_COLORS } from '../utils/branding';
 import { User } from '../types';
 
+import { TeacherBottomNav } from './teacher-home/TeacherBottomNav';
+
+
 interface BottomNavBarProps {
   user: User;
   currentScreenId: string;
@@ -16,6 +19,10 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   onNavigate,
   onOpenDrawer,
 }) => {
+  // Teachers use the four-tab bar from the Figma design (Home, My Students, Attendance, Profile).
+  if (user.role === 'TEACHER') {
+    return <TeacherBottomNav currentScreenId={currentScreenId} onNavigate={onNavigate} />;
+  }
   // Determine role-relevant primary 3rd tab
   let primaryTab = { id: 'student-attendance', label: 'Attendance', icon: '📋' };
   if (['ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF'].includes(user.role)) {
