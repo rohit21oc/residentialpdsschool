@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS } from '../utils/branding';
 import { apiService } from '../services/apiService';
 import { loadScopedPickers } from '../utils/teacherScope';
+import { createSubmitGuard } from '../utils/submitGuard';
 
 interface StudentAttendanceScreenProps {
   user: User;
@@ -46,6 +47,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
   const [attendanceMap, setAttendanceMap] = useState<Record<string, 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE'>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const submitGuard = useRef(createSubmitGuard()).current;
   const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -166,6 +168,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
       Alert.alert('No Students', 'No students enrolled in this class to record attendance for.');
       return;
     }
+    if (!submitGuard.tryEnter()) return;
 
     setSaving(true);
     setFeedback(null);
@@ -201,6 +204,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     } catch {
       setFeedback({ type: 'error', message: 'Could not submit attendance to server.' });
     } finally {
+      submitGuard.leave();
       setSaving(false);
     }
   };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -16,6 +16,8 @@ import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS } from '../utils/branding';
 import { apiService } from '../services/apiService';
 import { loadScopedPickers } from '../utils/teacherScope';
+import { sanitizeMarksInput, validateMarksForSave, toggleAbsentRow } from '../utils/marksRules';
+import { createSubmitGuard } from '../utils/submitGuard';
 
 interface MarksEntryScreenProps {
   user: User;
@@ -55,6 +57,7 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
   const [studentMarks, setStudentMarks] = useState<StudentMarkInput[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const submitGuard = useRef(createSubmitGuard()).current;
   const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -173,27 +176,19 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
   };
 
   const handleMarkChange = (studentId: string, value: string) => {
-    // Only allow numbers or empty
-    const clean = value.replace(/[^0-9.]/g, '');
-    const num = parseFloat(clean);
-    if (!isNaN(num) && num > maxMarks) {
+    const current = studentMarks.find((s) => s.studentId === studentId)?.marksObtained ?? '';
+    const result = sanitizeMarksInput(value, maxMarks, current);
+    if (result.exceeded) {
       Alert.alert('Invalid Marks', `Marks cannot exceed Maximum Marks (${maxMarks}).`);
       return;
     }
-
     setStudentMarks((prev) =>
-      prev.map((s) => (s.studentId === studentId ? { ...s, marksObtained: clean, isAbsent: false } : s))
+      prev.map((s) => (s.studentId === studentId ? { ...s, marksObtained: result.value, isAbsent: false } : s))
     );
   };
 
   const handleToggleAbsent = (studentId: string) => {
-    setStudentMarks((prev) =>
-      prev.map((s) =>
-        s.studentId === studentId
-          ? { ...s, isAbsent: !s.isAbsent, marksObtained: !s.isAbsent ? '0' : s.marksObtained }
-          : s
-      )
-    );
+    setStudentMarks((prev) => prev.map((s) => (s.studentId === studentId ? toggleAbsentRow(s) : s)));
   };
 
   const calculateGrade = (obtainedStr: string, isAbsent: boolean): string => {
@@ -212,24 +207,35 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
   };
 
   const handleSave = async (status: 'DRAFT' | 'SUBMITTED') => {
-    setSaving(true);
-    setFeedback(null);
+    // Synchronous guard: `saving` state alone lets two fast taps both through.
+    if (!submitGuard.tryEnter()) return;
 
-    const payloadMarks = studentMarks
-      .filter((s) => s.isAbsent || (s.marksObtained.trim() !== '' && !isNaN(parseFloat(s.marksObtained))))
-      .map((s) => ({
+    const checked = validateMarksForSave(
+      studentMarks.map((s) => ({
         studentId: s.studentId,
-        marksObtained: s.isAbsent ? 0 : parseFloat(s.marksObtained) || 0,
-        maxMarks,
+        studentName: s.name,
+        marksObtained: s.marksObtained,
         isAbsent: s.isAbsent,
-        remarks: '',
-      }));
+      })),
+      maxMarks
+    );
 
-    if (payloadMarks.length === 0) {
-      Alert.alert('No Marks Entered', 'Please enter marks for at least one student before saving.');
-      setSaving(false);
+    if (checked.errors.length > 0) {
+      submitGuard.leave();
+      Alert.alert('Check the marks', checked.errors.slice(0, 5).join('\n'));
       return;
     }
+
+    const payloadMarks = checked.valid.map((m) => ({ ...m, maxMarks, remarks: '' }));
+
+    if (payloadMarks.length === 0) {
+      submitGuard.leave();
+      Alert.alert('No Marks Entered', 'Please enter marks for at least one student before saving.');
+      return;
+    }
+
+    setSaving(true);
+    setFeedback(null);
 
     try {
       const res = await apiService.saveMarks({
@@ -255,6 +261,7 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
     } catch {
       setFeedback({ type: 'error', message: 'Could not connect to examination server.' });
     } finally {
+      submitGuard.leave();
       setSaving(false);
     }
   };
