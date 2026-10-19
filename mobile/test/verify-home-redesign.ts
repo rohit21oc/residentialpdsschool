@@ -33,7 +33,7 @@ const requiredTeacherModules = [
   'timetable',
   'student-attendance',
   'marks-entry',
-  'assignments',
+  'my-payroll',
   'exam-syllabus',
   'exam-schedule',
   'my-id-card',
@@ -43,6 +43,9 @@ for (const req of requiredTeacherModules) {
   if (!teacherModules.some(m => m.id === req)) {
     throw new Error(`Teacher missing required module: ${req}`);
   }
+}
+if (teacherModules.some(m => m.id === 'assignments')) {
+  throw new Error('Assignment module must be excluded from teacher navigation');
 }
 console.log('   ✅ PASS: Teacher has all 9 requested modules in 3-column grid.\n');
 

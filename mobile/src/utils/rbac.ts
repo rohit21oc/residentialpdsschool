@@ -202,7 +202,6 @@ export const MOBILE_MODULES: MobileModule[] = [
       'PRINCIPAL',
       'VICE_PRINCIPAL',
       'ACADEMIC_COORDINATOR',
-      'TEACHER',
       'STUDENT',
       'PARENT',
     ],
@@ -474,13 +473,13 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
   let targetIds: string[] = [];
 
   if (isTeacher) {
-    // Exactly 9 modules: clean 3x3 grid
+    // Exactly 9 modules: clean 3x3 grid (Assignment removed per specification, My Payroll included)
     targetIds = [
       'profile',
       'timetable',
       'student-attendance',
       'marks-entry',
-      'assignments',
+      'my-payroll',
       'exam-syllabus',
       'exam-schedule',
       'my-id-card',

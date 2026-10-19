@@ -62,24 +62,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           {/* Header with School Branding */}
           <SchoolHeader subtitle="Digital Campus Mobile App" />
 
-          {/* Server Status Pill */}
-          <View style={styles.statusRow}>
-            <View
-              style={[
-                styles.serverStatusDot,
-                serverOnline === true && styles.serverStatusOnline,
-                serverOnline === false && styles.serverStatusOffline,
-              ]}
-            />
-            <Text style={styles.serverStatusText}>
-              {serverOnline === true
-                ? 'Production Server Connected (Render)'
-                : serverOnline === false
-                ? 'Server asleep / checking connection...'
-                : 'Connecting to Cloud Backend...'}
-            </Text>
-          </View>
-
           {/* Three dedicated login tabs */}
           <LoginTabSelector
             activeTab={activeTab}

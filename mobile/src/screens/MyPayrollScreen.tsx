@@ -32,21 +32,15 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [selectedMonthFilter, setSelectedMonthFilter] = useState<string>('ALL');
 
-  const staffIdentifier = user.employeeId || user.id;
-
-  const loadPayroll = async () => {
-    setLoading(true);
+  const loadPayroll = async (isRefresh = false) => {
+    if (!isRefresh) setLoading(true);
     setErrorMessage(null);
 
-    if (!staffIdentifier) {
-      setErrorMessage('Employee identity record could not be resolved from session.');
-      setLoading(false);
-      return;
-    }
-
     try {
-      const res = await apiService.getStaffPayrollHistory(staffIdentifier);
+      // Use dedicated authenticated payroll endpoint scoped strictly to the logged-in user
+      const res = await apiService.getMyPayrollHistory({ skipCache: isRefresh });
       if (!res.ok) {
         setErrorMessage(res.error || 'Failed to retrieve salary records from server.');
         setPayrollHistory([]);
@@ -63,17 +57,24 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
   };
 
   useEffect(() => {
-    loadPayroll();
+    loadPayroll(false);
   }, [user.id]);
 
   const handleRefresh = () => {
     setRefreshing(true);
-    loadPayroll();
+    loadPayroll(true);
   };
 
   const toggleExpand = (id: string) => {
     setExpandedId((prev) => (prev === id ? null : id));
   };
+
+  // Available unique months for filtering
+  const availableMonths = ['ALL', ...Array.from(new Set(payrollHistory.map((p) => p.month).filter(Boolean)))];
+
+  const filteredHistory = selectedMonthFilter === 'ALL'
+    ? payrollHistory
+    : payrollHistory.filter((p) => p.month === selectedMonthFilter);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -98,7 +99,7 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
           />
         }
       >
-        {/* Staff Identity Card */}
+        {/* Staff Identity Banner */}
         <View style={styles.profileBanner}>
           <View style={styles.profileCol}>
             <Text style={styles.profileName}>{user.name}</Text>
@@ -109,6 +110,29 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
             <Text style={styles.institutionTagText}>{SCHOOL_INFO.shortName}</Text>
           </View>
         </View>
+
+        {/* Month Selector Filter Chips */}
+        {availableMonths.length > 2 && (
+          <View style={styles.monthFilterContainer}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.monthFilterRow}>
+              {availableMonths.map((m) => {
+                const isSelected = selectedMonthFilter === m;
+                return (
+                  <TouchableOpacity
+                    key={m}
+                    style={[styles.monthChip, isSelected && styles.monthChipActive]}
+                    onPress={() => setSelectedMonthFilter(m)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.monthChipText, isSelected && styles.monthChipTextActive]}>
+                      {m}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
 
         {/* Loading Spinner */}
         {loading && (
@@ -122,7 +146,7 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
         {!loading && errorMessage && (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{errorMessage}</Text>
-            <TouchableOpacity style={styles.retryBtn} onPress={loadPayroll}>
+            <TouchableOpacity style={styles.retryBtn} onPress={() => loadPayroll(true)}>
               <Text style={styles.retryBtnText}>Retry</Text>
             </TouchableOpacity>
           </View>
@@ -132,12 +156,20 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
         {!loading && !errorMessage && (
           <View style={styles.recordsContainer}>
             <Text style={styles.sectionHeaderTitle}>
-              Monthly Salary Statements ({payrollHistory.length})
+              Monthly Salary Statements ({filteredHistory.length})
             </Text>
 
-            {payrollHistory.map((rec) => {
+            {filteredHistory.map((rec) => {
               const isExpanded = expandedId === rec.id;
               const isPaid = (rec.paymentStatus || '').toUpperCase() === 'PAID';
+
+              // Robust normalization preventing undefined.toLocaleString() crashes
+              const basicSalary = rec.basicSalary || 0;
+              const totalAllowances = (rec as any).totalAllowances ?? rec.allowancesTotal ?? 0;
+              const totalDeductions = (rec as any).totalDeductions ?? rec.deductionsTotal ?? 0;
+              const grossSalary = rec.grossSalary ?? (basicSalary + totalAllowances);
+              const netSalary = rec.netSalary ?? (grossSalary - totalDeductions);
+              const paymentMethod = (rec as any).paymentMethod || rec.paymentMode || 'Bank Transfer';
 
               return (
                 <View key={rec.id} style={styles.slipCard}>
@@ -147,7 +179,7 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
                     onPress={() => toggleExpand(rec.id)}
                     activeOpacity={0.7}
                   >
-                    <View>
+                    <View style={styles.slipMonthCol}>
                       <Text style={styles.slipMonth}>{rec.month}</Text>
                       {rec.salarySlipNumber && (
                         <Text style={styles.slipNumber}>Slip #{rec.salarySlipNumber}</Text>
@@ -170,7 +202,7 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
                           {rec.paymentStatus || 'PROCESSED'}
                         </Text>
                       </View>
-                      <Text style={styles.netAmountText}>₹{rec.netSalary.toLocaleString('en-IN')}</Text>
+                      <Text style={styles.netAmountText}>₹{netSalary.toLocaleString('en-IN')}</Text>
                     </View>
                   </TouchableOpacity>
 
@@ -178,20 +210,20 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
                   <View style={styles.summaryBar}>
                     <View style={styles.summaryCol}>
                       <Text style={styles.summaryLabel}>Gross Salary</Text>
-                      <Text style={styles.summaryValue}>₹{rec.grossSalary.toLocaleString('en-IN')}</Text>
+                      <Text style={styles.summaryValue}>₹{grossSalary.toLocaleString('en-IN')}</Text>
                     </View>
                     <View style={styles.summaryDivider} />
                     <View style={styles.summaryCol}>
                       <Text style={styles.summaryLabel}>Deductions</Text>
                       <Text style={[styles.summaryValue, { color: '#B91C1C' }]}>
-                        ₹{(rec.deductionsTotal || 0).toLocaleString('en-IN')}
+                        ₹{totalDeductions.toLocaleString('en-IN')}
                       </Text>
                     </View>
                     <View style={styles.summaryDivider} />
                     <View style={styles.summaryCol}>
                       <Text style={styles.summaryLabel}>Net Payable</Text>
                       <Text style={[styles.summaryValue, { color: '#16803C' }]}>
-                        ₹{rec.netSalary.toLocaleString('en-IN')}
+                        ₹{netSalary.toLocaleString('en-IN')}
                       </Text>
                     </View>
                   </View>
@@ -214,49 +246,46 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
 
                       <View style={styles.breakdownRow}>
                         <Text style={styles.breakdownLabel}>Basic Salary</Text>
-                        <Text style={styles.breakdownVal}>₹{rec.basicSalary.toLocaleString('en-IN')}</Text>
+                        <Text style={styles.breakdownVal}>₹{basicSalary.toLocaleString('en-IN')}</Text>
                       </View>
 
-                      {rec.allowancesTotal !== undefined && (
-                        <View style={styles.breakdownRow}>
-                          <Text style={styles.breakdownLabel}>Allowances (DA, HRA, TA)</Text>
-                          <Text style={styles.breakdownVal}>₹{rec.allowancesTotal.toLocaleString('en-IN')}</Text>
-                        </View>
-                      )}
+                      <View style={styles.breakdownRow}>
+                        <Text style={styles.breakdownLabel}>Allowances (DA, HRA, TA)</Text>
+                        <Text style={styles.breakdownVal}>₹{totalAllowances.toLocaleString('en-IN')}</Text>
+                      </View>
 
-                      {rec.deductionsTotal !== undefined && (
-                        <View style={styles.breakdownRow}>
-                          <Text style={[styles.breakdownLabel, { color: '#B91C1C' }]}>
-                            Statutory Deductions (PF, TDS, Leaves)
-                          </Text>
-                          <Text style={[styles.breakdownVal, { color: '#B91C1C' }]}>
-                            -₹{rec.deductionsTotal.toLocaleString('en-IN')}
-                          </Text>
-                        </View>
-                      )}
+                      <View style={styles.breakdownRow}>
+                        <Text style={[styles.breakdownLabel, { color: '#B91C1C' }]}>
+                          Statutory Deductions (PF, TDS, Leaves)
+                        </Text>
+                        <Text style={[styles.breakdownVal, { color: '#B91C1C' }]}>
+                          -₹{totalDeductions.toLocaleString('en-IN')}
+                        </Text>
+                      </View>
 
-                      {rec.paymentDate && (
-                        <View style={styles.paymentMetaRow}>
-                          <Text style={styles.paymentMetaText}>
-                            Disbursed: {rec.paymentDate} • Mode: {rec.paymentMode || 'Bank Transfer'}
-                          </Text>
-                          {rec.transactionReference && (
-                            <Text style={styles.paymentMetaText}>Ref: {rec.transactionReference}</Text>
-                          )}
-                        </View>
-                      )}
+                      <View style={styles.paymentMetaRow}>
+                        <Text style={styles.paymentMetaText}>
+                          Status: {rec.paymentStatus || 'PROCESSED'} • Mode: {paymentMethod}
+                          {rec.paymentDate ? ` • Disbursed: ${rec.paymentDate}` : ''}
+                        </Text>
+                        {rec.transactionReference && (
+                          <Text style={styles.paymentMetaText}>Ref: {rec.transactionReference}</Text>
+                        )}
+                      </View>
                     </View>
                   )}
                 </View>
               );
             })}
 
-            {payrollHistory.length === 0 && (
+            {filteredHistory.length === 0 && (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyIcon}>💵</Text>
                 <Text style={styles.emptyTitle}>No Payroll Statements</Text>
                 <Text style={styles.emptySubtitle}>
-                  No monthly salary statements have been generated for your employee account yet. Statements are issued upon monthly payroll closure.
+                  {selectedMonthFilter !== 'ALL'
+                    ? `No salary statement recorded for ${selectedMonthFilter}.`
+                    : 'No monthly salary statements have been generated for your employee account yet. Statements are issued upon monthly payroll closure.'}
                 </Text>
               </View>
             )}
@@ -316,6 +345,39 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: BRAND_COLORS.primaryRoyal,
+  },
+  monthFilterContainer: {
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    paddingVertical: 10,
+  },
+  monthFilterRow: {
+    paddingHorizontal: 14,
+    gap: 8,
+  },
+  monthChip: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  monthChipActive: {
+    backgroundColor: BRAND_COLORS.primary,
+    borderColor: BRAND_COLORS.primary,
+  },
+  monthChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  monthChipTextActive: {
+    color: '#FFFFFF',
+  },
+  slipMonthCol: {
+    flex: 1,
   },
   centerBox: {
     alignItems: 'center',
