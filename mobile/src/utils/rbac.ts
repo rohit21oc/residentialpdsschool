@@ -128,7 +128,6 @@ export const MOBILE_MODULES: MobileModule[] = [
       'SCHOOL_ADMIN',
       'PRINCIPAL',
     ],
-    permission: 'payroll.view',
     color: '#0D9488',
     isImplementedInPhase1: true,
   },
@@ -247,9 +246,9 @@ export const MOBILE_MODULES: MobileModule[] = [
     isImplementedInPhase1: true,
   },
   {
-    id: 'academic-performance',
-    title: 'Academic Performance',
-    description: 'Scholastic grade reports, test evaluations & report cards',
+    id: 'report-card',
+    title: 'Report Card',
+    description: 'Official CBSE scholastic marksheet, subject scores & exam results',
     iconName: '📊',
     roles: [
       'SUPER_ADMIN',
@@ -261,7 +260,6 @@ export const MOBILE_MODULES: MobileModule[] = [
       'STUDENT',
       'PARENT',
     ],
-    permission: 'exams.view',
     color: '#123B8C',
     isImplementedInPhase1: true,
   },
@@ -426,6 +424,9 @@ export function getModuleTitleForUser(module: MobileModule, user: User): string 
     }
     return 'Student Attendance';
   }
+  if (module.id === 'report-card' || module.id === 'academic-performance') {
+    return 'Report Card';
+  }
   return module.title;
 }
 
@@ -480,28 +481,27 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
   let targetIds: string[] = [];
 
   if (isTeacher) {
-    // Exactly 9 modules: clean 3x3 grid (Assignment removed per specification, My Payroll included)
+    // Exactly 9 modules: clean 3x3 grid (Report Card and My Payroll included)
     targetIds = [
       'profile',
       'timetable',
       'student-attendance',
       'marks-entry',
+      'report-card',
       'my-payroll',
-      'exam-syllabus',
       'exam-schedule',
       'my-id-card',
       'students',
     ];
   } else if (isAdmin) {
     // Exactly 9 modules: clean 3x3 grid
-    // Live Events is already in Quick Links, so in grid it is replaced with My Students (enrolled students)
     targetIds = [
       'profile',
       'timetable',
       'staff-attendance',
       'student-attendance',
       'marks-entry',
-      'exam-schedule',
+      'report-card',
       'my-payroll',
       'my-id-card',
       'students',
@@ -511,7 +511,7 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
       'profile',
       'timetable',
       'student-attendance',
-      'academic-performance',
+      'report-card',
       'notices',
       'exam-syllabus',
       'exam-schedule',
@@ -522,7 +522,7 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
       'profile',
       'timetable',
       'student-attendance',
-      'academic-performance',
+      'report-card',
       'exam-schedule',
       'exam-syllabus',
       'my-id-card',
@@ -537,16 +537,15 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
     if (user.role === 'HR_STAFF' || hasUserPermission(user, 'staff.manage')) {
       targetIds.push('staff-attendance');
     }
-    if (hasUserPermission(user, 'payroll.view')) {
-      targetIds.push('my-payroll');
-    }
+    targetIds.push('my-payroll');
     targetIds.push('my-id-card');
   }
 
   // Map to full module objects, verifying permission
   const result: MobileModule[] = [];
   for (const id of targetIds) {
-    const mod = MOBILE_MODULES.find((m) => m.id === id);
+    const targetModuleId = id === 'academic-performance' ? 'report-card' : id;
+    const mod = MOBILE_MODULES.find((m) => m.id === targetModuleId);
     if (!mod) continue;
 
     // Verify user authorization for module

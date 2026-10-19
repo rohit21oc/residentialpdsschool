@@ -730,6 +730,7 @@ class ApiService {
     section?: string;
     subjectId?: string;
     studentId?: string;
+    academicSession?: string;
   }): Promise<{ ok: boolean; data: ExamMark[]; error?: string; status: number }> {
     const query = new URLSearchParams();
     if (params.examId) query.set('examId', params.examId);
@@ -737,6 +738,7 @@ class ApiService {
     if (params.section) query.set('section', params.section);
     if (params.subjectId) query.set('subjectId', params.subjectId);
     if (params.studentId) query.set('studentId', params.studentId);
+    if (params.academicSession) query.set('academicSession', params.academicSession);
 
     const queryString = query.toString();
     const endpoint = queryString ? `/api/marks?${queryString}` : '/api/marks';

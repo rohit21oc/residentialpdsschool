@@ -202,7 +202,8 @@ async function run() {
 
     // Section filtering: Class 5 Section C is not assigned
     const cls5 = scopedClasses.find((c) => c.id === 'cls-5');
-    assert('Unassigned section C is stripped from Class 5', cls5?.sections?.length === 2 && !cls5.sections.includes('C'));
+    const cls5Sections = (cls5?.sections || []) as any[];
+    assert('Unassigned section C is stripped from Class 5', cls5Sections.length === 2 && !cls5Sections.includes('C'));
 
     // Detailed subject scoping per class and section
     const cls5SecASubs = scopeSubjectsForClassAndSection(allSubs, assignments, 'cls-5', 'A');

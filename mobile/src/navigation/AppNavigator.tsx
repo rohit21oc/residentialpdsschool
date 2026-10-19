@@ -14,6 +14,7 @@ import { StaffAttendanceScreen } from '../screens/StaffAttendanceScreen';
 import { MyPayrollScreen } from '../screens/MyPayrollScreen';
 import { MyIdCardScreen } from '../screens/MyIdCardScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
+import { ReportCardScreen } from '../screens/ReportCardScreen';
 import { ModuleDetailScreen } from '../screens/ModuleDetailScreen';
 import { AppDrawer } from '../components/AppDrawer';
 import { BottomNavBar } from '../components/BottomNavBar';
@@ -239,13 +240,23 @@ export const AppNavigator: React.FC = () => {
             onBack={() => setCurrentScreenId('dashboard')}
           />
         );
+      case 'report-card':
+      case 'academic-performance':
+        return (
+          <ReportCardScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
       case 'communication':
       case 'live-events':
       case 'assignments':
       case 'assignment':
       case 'exam-syllabus':
-      case 'exam-schedule':
-      case 'academic-performance': {
+      case 'exam-schedule': {
         const targetId = currentScreenId === 'assignment' ? 'assignments' : currentScreenId;
         const mod = MOBILE_MODULES.find((m) => m.id === targetId || m.id === currentScreenId) || {
           id: currentScreenId,

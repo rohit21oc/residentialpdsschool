@@ -102,7 +102,7 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
         } else {
           setAssignments(res.data);
         }
-      } else if (module.id === 'exam-schedule' || module.id === 'academic-performance') {
+      } else if (module.id === 'exam-schedule') {
         const res = await apiService.getExams();
         if (!res.ok) {
           setErrorMessage(res.error || 'Could not load exam data from school server.');
@@ -418,7 +418,7 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
             )}
 
             {/* 7. Exam Schedule Module */}
-            {(module.id === 'exam-schedule' || module.id === 'academic-performance') && (
+            {module.id === 'exam-schedule' && (
               <View>
                 <Text style={styles.listCountText}>Term Examinations & Schedules ({exams.length})</Text>
                 {exams.map((exam, idx) => (
@@ -486,7 +486,7 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
             )}
 
             {/* Fallback for other modules */}
-            {!['students', 'teachers', 'communication', 'settings', 'live-events', 'assignments', 'assignment', 'exam-schedule', 'exam-syllabus', 'academic-performance'].includes(module.id) && (
+            {!['students', 'teachers', 'communication', 'settings', 'live-events', 'assignments', 'assignment', 'exam-schedule', 'exam-syllabus', 'report-card', 'academic-performance'].includes(module.id) && (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>{module.title}</Text>
                 <Text style={styles.emptySubtitle}>

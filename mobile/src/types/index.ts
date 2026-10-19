@@ -135,16 +135,18 @@ export interface Staff {
   id: string;
   employeeId: string;
   name: string;
-  role: UserRole;
-  designation: string;
-  department: string;
-  phone: string;
-  email: string;
+  role?: UserRole;
+  designation?: string;
+  department?: string;
+  phone?: string;
+  email?: string;
+  bloodGroup?: string;
+  joiningDate?: string;
   qualification?: string;
   experience?: string;
   photo?: string;
   photoFileKey?: string;
-  status: 'ACTIVE' | 'INACTIVE' | 'ON_LEAVE';
+  status?: 'ACTIVE' | 'INACTIVE' | 'ON_LEAVE';
   classesQualifiedToTeach?: string | string[];
 }
 
@@ -249,7 +251,7 @@ export interface ExamMark {
 
 export interface StaffPayrollRecord {
   id: string;
-  staffId: string;
+  staffId?: string;
   employeeId: string;
   staffName: string;
   month: string;
@@ -257,11 +259,12 @@ export interface StaffPayrollRecord {
   salaryPeriodStart?: string;
   salaryPeriodEnd?: string;
   basicSalary: number;
-  grossSalary: number;
+  grossSalary?: number;
   netSalary: number;
   allowancesTotal?: number;
   deductionsTotal?: number;
-  paymentStatus: 'PAID' | 'PENDING' | 'PROCESSED';
+  paymentStatus?: 'PAID' | 'PENDING' | 'PROCESSED';
+  status?: 'PAID' | 'PENDING' | 'PROCESSED';
   paymentDate?: string;
   paymentMode?: string;
   transactionReference?: string;
