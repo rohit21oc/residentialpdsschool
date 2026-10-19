@@ -16,6 +16,8 @@ export interface ScopedClassesResult {
   ok: boolean;
   classes: ClassItem[];
   subjects: SubjectItem[];
+  allSubjects?: SubjectItem[];
+  assignments?: TeacherAuthorizedAssignments;
   error?: string;
 }
 
@@ -30,6 +32,7 @@ export async function loadScopedPickers(user: User, withSubjects = false): Promi
       ok: c.ok,
       classes: c.ok ? c.data : [],
       subjects: s.ok ? s.data : [],
+      allSubjects: s.ok ? s.data : [],
       error: c.ok ? undefined : c.error,
     };
   }
@@ -49,10 +52,14 @@ export async function loadScopedPickers(user: User, withSubjects = false): Promi
     };
   }
 
+  const allSubjects = subjectRes.ok ? subjectRes.data : [];
   return {
     ok: classRes.ok,
     classes: classRes.ok ? scopeClassesForTeacher(classRes.data, assignRes.data) : [],
     subjects: subjectRes.ok ? scopeSubjectsForTeacher(subjectRes.data, assignRes.data) : [],
+    allSubjects,
+    assignments: assignRes.data,
     error: classRes.ok ? undefined : classRes.error,
   };
 }
+

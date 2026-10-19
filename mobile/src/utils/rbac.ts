@@ -379,10 +379,17 @@ export function getAuthorizedModulesForUser(user: User): MobileModule[] {
       return false;
     }
 
+    // Assignment module is removed from mobile sidebar and navigation per specification
+    if (module.id === 'assignments') {
+      return false;
+    }
+
+
     // Students and Parents do NOT have access to staff payroll or staff ID cards
     if ((module.id === 'my-payroll' || module.id === 'my-id-card') && (user.role === 'STUDENT' || user.role === 'PARENT')) {
       return false;
     }
+
 
     // Marks entry is only for Teachers and Academic Administrators
     if (module.id === 'marks-entry' && (user.role === 'STUDENT' || user.role === 'PARENT' || user.role === 'HOSTEL_WARDEN' || user.role === 'TRANSPORT_MANAGER')) {
@@ -505,7 +512,7 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
       'timetable',
       'student-attendance',
       'academic-performance',
-      'assignments',
+      'notices',
       'exam-syllabus',
       'exam-schedule',
       'my-id-card',

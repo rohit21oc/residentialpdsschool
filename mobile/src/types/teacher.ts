@@ -142,6 +142,14 @@ export interface TeacherSubjectRef {
   name: string;
 }
 
+export interface TeacherTeachingAssignmentDetail {
+  classId: string;
+  className: string;
+  section: string;
+  isClassTeacher?: boolean;
+  subjects: TeacherSubjectRef[];
+}
+
 export interface TeacherAuthorizedAssignments {
   success?: boolean;
   allAccess: boolean;
@@ -151,4 +159,6 @@ export interface TeacherAuthorizedAssignments {
   classTeacherOf?: string;
   classes: TeacherClassAssignment[];
   subjects: TeacherSubjectRef[];
+  detailedAssignments?: TeacherTeachingAssignmentDetail[];
 }
+

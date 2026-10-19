@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -12,10 +12,15 @@ import {
   RefreshControl,
 } from 'react-native';
 import { User, Student, ClassItem, Exam, SubjectItem } from '../types';
+import { TeacherAuthorizedAssignments } from '../types/teacher';
 import { SchoolHeader } from '../components/SchoolHeader';
-import { BRAND_COLORS } from '../utils/branding';
+import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
 import { loadScopedPickers } from '../utils/teacherScope';
+import {
+  scopeSubjectsForClassAndSection,
+  isTeacherAuthorizedForSubject,
+} from '../utils/teacherScopeRules';
 import { sanitizeMarksInput, validateMarksForSave, toggleAbsentRow } from '../utils/marksRules';
 import { createSubmitGuard } from '../utils/submitGuard';
 
@@ -35,24 +40,33 @@ interface StudentMarkInput {
   isAbsent: boolean;
 }
 
+const DEFAULT_SESSIONS = ['2026-2027', '2025-2026', '2024-2025'];
+
 export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
   user,
   onBack,
   onOpenMenu,
   onOpenProfile,
 }) => {
-  // Selectors
-  const [exams, setExams] = useState<Exam[]>([]);
+  // 1. Academic Session Flow
+  const [sessions, setSessions] = useState<string[]>(DEFAULT_SESSIONS);
+  const [selectedSession, setSelectedSession] = useState<string>('2026-2027');
+
+  // 2. Examination Flow
+  const [allExams, setAllExams] = useState<Exam[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<string>('');
 
+  // 3. Class & Section Flow
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<string>('');
   const [selectedSection, setSelectedSection] = useState<string>('A');
 
-  const [subjects, setSubjects] = useState<SubjectItem[]>([]);
+  // 4. Subject Flow
+  const [allSubjects, setAllSubjects] = useState<SubjectItem[]>([]);
   const [selectedSubjectId, setSelectedSubjectId] = useState<string>('');
+  const [assignments, setAssignments] = useState<TeacherAuthorizedAssignments | null>(null);
 
-  // State
+  // 5. Roster & Marks Data
   const [maxMarks, setMaxMarks] = useState<number>(100);
   const [studentMarks, setStudentMarks] = useState<StudentMarkInput[]>([]);
   const [loading, setLoading] = useState(true);
@@ -61,53 +75,246 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  // 1. Initial Load: Exams, Classes, Subjects
+  // Initialize: load verified school settings for session, exams, and teacher scoped pickers
   useEffect(() => {
+    let isMounted = true;
+
     const initData = async () => {
+      setLoading(true);
+      setFeedback(null);
+
       try {
-        const [examsRes, pickers] = await Promise.all([
+        const [settingsRes, examsRes, pickers] = await Promise.all([
+          apiService.getSchoolSettings(),
           apiService.getExams(),
           loadScopedPickers(user, true),
         ]);
 
-        if (examsRes.ok && examsRes.data.length > 0) {
-          setExams(examsRes.data);
-          setSelectedExamId(examsRes.data[0].id);
+        if (!isMounted) return;
+
+        // Resolve current academic session from verified settings
+        let currentSession = '2026-2027';
+        if (settingsRes.ok && settingsRes.data) {
+          const s = settingsRes.data.currentAcademicSession || settingsRes.data.academicSession;
+          if (s) {
+            currentSession = s;
+            setSelectedSession(s);
+            if (!DEFAULT_SESSIONS.includes(s)) {
+              setSessions([s, ...DEFAULT_SESSIONS.filter((ds) => ds !== s)]);
+            }
+          }
         }
 
+        // Store exams
+        if (examsRes.ok && Array.isArray(examsRes.data)) {
+          setAllExams(examsRes.data);
+          const matching = examsRes.data.filter(
+            (e) => !e.academicSession || e.academicSession === currentSession
+          );
+          if (matching.length > 0) {
+            setSelectedExamId(matching[0].id);
+            if (matching[0].maxMarks && matching[0].maxMarks > 0) {
+              setMaxMarks(matching[0].maxMarks);
+            }
+          }
+        }
+
+        // Fail-closed verification for classes and subjects
         if (!pickers.ok) {
-          setFeedback({ type: 'error', message: pickers.error || 'Could not load your classes and subjects.' });
+          setFeedback({
+            type: 'error',
+            message: pickers.error || 'Could not verify your assigned classes. Please try again.',
+          });
+          setClasses([]);
+          setAllSubjects([]);
+          setAssignments(null);
+          setLoading(false);
+          return;
         }
 
-        if (pickers.ok && pickers.classes.length > 0) {
+        setAssignments(pickers.assignments || null);
+        const rawSubs = pickers.allSubjects || pickers.subjects || [];
+        setAllSubjects(rawSubs);
+
+        if (pickers.classes.length > 0) {
           setClasses(pickers.classes);
           const firstCls = pickers.classes[0];
-          setSelectedClassId(firstCls.id || firstCls.name);
-          const secs = Array.isArray(firstCls.sections) ? firstCls.sections : ['A'];
-          setSelectedSection(typeof secs[0] === 'string' ? secs[0] : (secs[0] as any)?.name || 'A');
-        }
+          const initialClassId = firstCls.id || firstCls.name;
+          setSelectedClassId(initialClassId);
 
-        if (pickers.subjects.length > 0) {
-          setSubjects(pickers.subjects);
-          setSelectedSubjectId(pickers.subjects[0].id || pickers.subjects[0].name);
+          const rawSecs = Array.isArray(firstCls.sections) ? firstCls.sections : ['A'];
+          const firstSec = typeof rawSecs[0] === 'string' ? rawSecs[0] : (rawSecs[0] as any)?.name || 'A';
+          setSelectedSection(firstSec);
+
+          // Scope subjects for this initial class & section
+          if (pickers.assignments) {
+            const scopedSubs = scopeSubjectsForClassAndSection(
+              rawSubs,
+              pickers.assignments,
+              initialClassId,
+              firstSec
+            );
+            if (scopedSubs.length > 0) {
+              setSelectedSubjectId(scopedSubs[0].id || scopedSubs[0].name);
+            } else {
+              setSelectedSubjectId('');
+            }
+          } else if (rawSubs.length > 0) {
+            setSelectedSubjectId(rawSubs[0].id || rawSubs[0].name);
+          }
+        } else {
+          setClasses([]);
+          setSelectedClassId('');
+          setSelectedSubjectId('');
         }
       } catch (err) {
-        console.warn('[MarksEntry] Init error:', err);
+        if (isMounted) {
+          setFeedback({ type: 'error', message: 'Failed to initialize marks entry module.' });
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
       }
     };
 
     initData();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
-  // 2. Load Students & Existing Marks
+  // Filter examinations strictly by the selected academic session
+  const filteredExams = useMemo(() => {
+    return allExams.filter(
+      (e) => !e.academicSession || e.academicSession === selectedSession
+    );
+  }, [allExams, selectedSession]);
+
+  // Available sections for currently selected class
+  const availableSections = useMemo(() => {
+    const cls = classes.find((c) => c.id === selectedClassId || c.name === selectedClassId);
+    if (!cls || !cls.sections || cls.sections.length === 0) return ['A'];
+    return cls.sections.map((s) => (typeof s === 'string' ? s : (s as any).name || 'A'));
+  }, [classes, selectedClassId]);
+
+  // Available subjects for the currently selected class and section
+  const availableSubjects = useMemo(() => {
+    if (!assignments) {
+      return allSubjects;
+    }
+    return scopeSubjectsForClassAndSection(
+      allSubjects,
+      assignments,
+      selectedClassId,
+      selectedSection
+    );
+  }, [allSubjects, assignments, selectedClassId, selectedSection]);
+
+  // When examination changes, load its configured maxMarks
+  useEffect(() => {
+    const exam = allExams.find((e) => e.id === selectedExamId);
+    if (exam && exam.maxMarks && exam.maxMarks > 0) {
+      setMaxMarks(exam.maxMarks);
+    }
+  }, [selectedExamId, allExams]);
+
+  // Handle Academic Session Change: reload session exams and reset downstream selections
+  const handleSessionChange = (newSession: string) => {
+    if (newSession === selectedSession) return;
+    setSelectedSession(newSession);
+    setStudentMarks([]); // Clear stale marks
+
+    const matching = allExams.filter(
+      (e) => !e.academicSession || e.academicSession === newSession
+    );
+    if (matching.length > 0) {
+      setSelectedExamId(matching[0].id);
+      if (matching[0].maxMarks) setMaxMarks(matching[0].maxMarks);
+    } else {
+      setSelectedExamId('');
+    }
+  };
+
+  // Handle Exam Change: clear stale roster data
+  const handleExamChange = (newExamId: string) => {
+    if (newExamId === selectedExamId) return;
+    setSelectedExamId(newExamId);
+    setStudentMarks([]);
+  };
+
+  // Handle Class Change: filter sections and subjects, clear stale marks
+  const handleClassChange = (newClassId: string) => {
+    if (newClassId === selectedClassId) return;
+    setSelectedClassId(newClassId);
+    setStudentMarks([]);
+
+    const cls = classes.find((c) => c.id === newClassId || c.name === newClassId);
+    const secs = cls?.sections && cls.sections.length > 0
+      ? cls.sections.map((s) => (typeof s === 'string' ? s : (s as any).name || 'A'))
+      : ['A'];
+    const initialSec = secs[0];
+    setSelectedSection(initialSec);
+
+    if (assignments) {
+      const scopedSubs = scopeSubjectsForClassAndSection(
+        allSubjects,
+        assignments,
+        newClassId,
+        initialSec
+      );
+      setSelectedSubjectId(scopedSubs.length > 0 ? (scopedSubs[0].id || scopedSubs[0].name) : '');
+    }
+  };
+
+  // Handle Section Change: re-filter subjects, clear stale marks
+  const handleSectionChange = (newSection: string) => {
+    if (newSection === selectedSection) return;
+    setSelectedSection(newSection);
+    setStudentMarks([]);
+
+    if (assignments) {
+      const scopedSubs = scopeSubjectsForClassAndSection(
+        allSubjects,
+        assignments,
+        selectedClassId,
+        newSection
+      );
+      if (!scopedSubs.some((s) => s.id === selectedSubjectId || s.name === selectedSubjectId)) {
+        setSelectedSubjectId(scopedSubs.length > 0 ? (scopedSubs[0].id || scopedSubs[0].name) : '');
+      }
+    }
+  };
+
+  // Handle Subject Change: validate eligibility and clear stale marks
+  const handleSubjectChange = (newSubjectId: string) => {
+    if (newSubjectId === selectedSubjectId) return;
+
+    if (assignments && !isTeacherAuthorizedForSubject(assignments, selectedClassId, selectedSection, newSubjectId)) {
+      Alert.alert(
+        'Unauthorized Subject',
+        'You are not authorized to enter marks for this subject in the selected class and section.'
+      );
+      return;
+    }
+
+    setSelectedSubjectId(newSubjectId);
+    setStudentMarks([]);
+  };
+
+  // Load Students & Existing Marks for the active selection
   const loadRosterAndMarks = async () => {
-    if (!selectedClassId || !selectedExamId || !selectedSubjectId) return;
+    if (!selectedClassId || !selectedExamId || !selectedSubjectId) {
+      setStudentMarks([]);
+      return;
+    }
 
     setLoading(true);
     setFeedback(null);
 
     try {
-      // Fetch students for class
+      // 1. Fetch students enrolled in this class/section
       const studentsRes = await apiService.getStudents(100);
       let enrolled: Student[] = [];
       if (studentsRes.ok && studentsRes.data) {
@@ -118,11 +325,13 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
         });
 
         if (enrolled.length === 0) {
-          enrolled = studentsRes.data.filter((s) => s.classId === selectedClassId || s.className === selectedClassId);
+          enrolled = studentsRes.data.filter(
+            (s) => s.classId === selectedClassId || s.className === selectedClassId
+          );
         }
       }
 
-      // Fetch existing saved marks
+      // 2. Fetch existing saved marks from server
       const marksRes = await apiService.getMarks({
         examId: selectedExamId,
         classId: selectedClassId,
@@ -138,11 +347,13 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
             isAbsent: m.isAbsent,
             maxMarks: m.maxMarks,
           };
-          if (m.maxMarks) setMaxMarks(m.maxMarks);
+          if (m.maxMarks && m.maxMarks > 0) {
+            setMaxMarks(m.maxMarks);
+          }
         });
       }
 
-      // Build roster
+      // 3. Assemble clean input roster
       const inputs: StudentMarkInput[] = enrolled.map((s) => {
         const existing = marksMap[s.id];
         return {
@@ -168,7 +379,7 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
     if (selectedClassId && selectedExamId && selectedSubjectId) {
       loadRosterAndMarks();
     }
-  }, [selectedClassId, selectedSection, selectedExamId, selectedSubjectId]);
+  }, [selectedClassId, selectedSection, selectedExamId, selectedSubjectId, selectedSession]);
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -203,12 +414,21 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
     if (pct >= 51) return 'C1';
     if (pct >= 41) return 'C2';
     if (pct >= 33) return 'D';
-    return 'E';
+    return 'E/F';
   };
 
   const handleSave = async (status: 'DRAFT' | 'SUBMITTED') => {
-    // Synchronous guard: `saving` state alone lets two fast taps both through.
     if (!submitGuard.tryEnter()) return;
+
+    // Check teacher authorization before saving
+    if (assignments && !isTeacherAuthorizedForSubject(assignments, selectedClassId, selectedSection, selectedSubjectId)) {
+      submitGuard.leave();
+      Alert.alert(
+        'Unauthorized Subject',
+        'You are not authorized to save marks for this subject.'
+      );
+      return;
+    }
 
     const checked = validateMarksForSave(
       studentMarks.map((s) => ({
@@ -244,22 +464,23 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
         classId: selectedClassId,
         section: selectedSection,
         subjectId: selectedSubjectId,
+        academicSession: selectedSession,
         submissionStatus: status,
       });
 
       if (!res.ok || !res.success) {
         setFeedback({
           type: 'error',
-          message: res.error || 'Failed to save marks. Please check your assigned class permissions.',
+          message: res.error || 'Failed to save marks. Please check your network and permissions.',
         });
       } else {
         setFeedback({
           type: 'success',
-          message: `Successfully saved marks for ${payloadMarks.length} students (${status === 'SUBMITTED' ? 'Official Submission' : 'Draft'}).`,
+          message: `Marks ${status === 'DRAFT' ? 'saved as draft' : 'submitted successfully'} for ${res.count || payloadMarks.length} students.`,
         });
       }
     } catch {
-      setFeedback({ type: 'error', message: 'Could not connect to examination server.' });
+      setFeedback({ type: 'error', message: 'Network error saving examination marks.' });
     } finally {
       submitGuard.leave();
       setSaving(false);
@@ -275,7 +496,7 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
         onOpenMenu={onOpenMenu}
         onOpenProfile={onOpenProfile}
         title="Marks Entry"
-        subtitle="CBSE Scholastic Evaluation"
+        subtitle={`Session ${selectedSession} • ${filteredExams.find((e) => e.id === selectedExamId)?.name || 'Select Exam'}`}
       />
 
       <ScrollView
@@ -289,95 +510,134 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
           />
         }
       >
-        {/* Exam & Class Filter Bar */}
+        {/* Selector Flow Card: Session → Examination → Class → Section → Subject */}
         <View style={styles.filterCard}>
-          {/* Exam Selector */}
-          <Text style={styles.filterTitle}>SELECT EXAMINATION</Text>
+          {/* 1. Academic Session Selector */}
+          <Text style={styles.filterTitle}>1. ACADEMIC SESSION</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillsRow}>
-            {exams.map((exam) => {
-              const isSelected = selectedExamId === exam.id;
+            {sessions.map((sess) => {
+              const isSelected = selectedSession === sess;
               return (
                 <TouchableOpacity
-                  key={exam.id}
+                  key={sess}
                   style={[styles.pill, isSelected && styles.pillActive]}
-                  onPress={() => setSelectedExamId(exam.id)}
+                  onPress={() => handleSessionChange(sess)}
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.pillText, isSelected && styles.pillTextActive]}>
-                    {exam.name}
+                    {sess}
                   </Text>
                 </TouchableOpacity>
               );
             })}
           </ScrollView>
 
-          {/* Class Selector */}
-          <Text style={styles.filterTitle}>CLASS & SECTION</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillsRow}>
-            {classes.map((cls) => {
-              const isSelected = selectedClassId === cls.id || selectedClassId === cls.name;
-              return (
-                <TouchableOpacity
-                  key={cls.id}
-                  style={[styles.pill, isSelected && styles.pillActive]}
-                  onPress={() => setSelectedClassId(cls.id || cls.name)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.pillText, isSelected && styles.pillTextActive]}>
-                    {cls.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          {/* Section & Subject Row */}
-          <View style={styles.dropdownRow}>
-            <View style={styles.dropdownCol}>
-              <Text style={styles.subLabel}>SECTION</Text>
-              <View style={styles.secRow}>
-                {['A', 'B', 'C'].map((sec) => (
+          {/* 2. Examination Selector */}
+          <Text style={styles.filterTitle}>2. EXAMINATION ({selectedSession})</Text>
+          {filteredExams.length === 0 ? (
+            <Text style={styles.emptyPickerNotice}>
+              No examinations found for academic session {selectedSession}.
+            </Text>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillsRow}>
+              {filteredExams.map((exam) => {
+                const isSelected = selectedExamId === exam.id;
+                return (
                   <TouchableOpacity
-                    key={sec}
-                    style={[styles.secBtn, selectedSection === sec && styles.secBtnActive]}
-                    onPress={() => setSelectedSection(sec)}
+                    key={exam.id}
+                    style={[styles.pill, isSelected && styles.pillActive]}
+                    onPress={() => handleExamChange(exam.id)}
                     activeOpacity={0.7}
                   >
-                    <Text style={[styles.secBtnText, selectedSection === sec && styles.secBtnTextActive]}>
-                      {sec}
+                    <Text style={[styles.pillText, isSelected && styles.pillTextActive]}>
+                      {exam.name}
                     </Text>
                   </TouchableOpacity>
-                ))}
-              </View>
-            </View>
+                );
+              })}
+            </ScrollView>
+          )}
 
-            <View style={[styles.dropdownCol, { flex: 1.5 }]}>
-              <Text style={styles.subLabel}>MAX MARKS</Text>
-              <View style={styles.maxMarksBox}>
-                <Text style={styles.maxMarksText}>{maxMarks} Marks</Text>
-              </View>
-            </View>
-          </View>
+          {/* 3. Class & Section Selectors */}
+          <Text style={styles.filterTitle}>3. CLASS & SECTION</Text>
+          {classes.length === 0 ? (
+            <Text style={styles.emptyPickerNotice}>
+              No authorized classes assigned to your profile.
+            </Text>
+          ) : (
+            <>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillsRow}>
+                {classes.map((cls) => {
+                  const isSelected = selectedClassId === cls.id || selectedClassId === cls.name;
+                  return (
+                    <TouchableOpacity
+                      key={cls.id}
+                      style={[styles.pill, isSelected && styles.pillActive]}
+                      onPress={() => handleClassChange(cls.id || cls.name)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.pillText, isSelected && styles.pillTextActive]}>
+                        {cls.name}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
 
-          {/* Subject Selector */}
-          <Text style={styles.filterTitle}>SUBJECT</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillsRow}>
-            {subjects.map((sub) => {
-              const isSelected = selectedSubjectId === sub.id || selectedSubjectId === sub.name;
-              return (
-                <TouchableOpacity
-                  key={sub.id}
-                  style={[styles.pill, isSelected && styles.pillActive]}
-                  onPress={() => setSelectedSubjectId(sub.id || sub.name)}
-                  activeOpacity={0.7}
-                >
-                  <Text style={[styles.pillText, isSelected && styles.pillTextActive]}>
-                    {sub.name}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
+              <View style={styles.dropdownRow}>
+                <View style={styles.dropdownCol}>
+                  <Text style={styles.subLabel}>SECTION</Text>
+                  <View style={styles.secRow}>
+                    {availableSections.map((sec) => (
+                      <TouchableOpacity
+                        key={sec}
+                        style={[styles.secBtn, selectedSection === sec && styles.secBtnActive]}
+                        onPress={() => handleSectionChange(sec)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[styles.secBtnText, selectedSection === sec && styles.secBtnTextActive]}>
+                          {sec}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+
+                <View style={[styles.dropdownCol, { flex: 1.5 }]}>
+                  <Text style={styles.subLabel}>MAX MARKS</Text>
+                  <View style={styles.maxMarksBox}>
+                    <Text style={styles.maxMarksText}>{maxMarks} Marks</Text>
+                  </View>
+                </View>
+              </View>
+            </>
+          )}
+
+          {/* 4. Subject Selector */}
+          <Text style={styles.filterTitle}>4. SUBJECT (AUTHORIZED ONLY)</Text>
+          {availableSubjects.length === 0 ? (
+            <Text style={styles.emptyPickerNotice}>
+              No authorized subjects for class {classes.find((c) => c.id === selectedClassId)?.name || selectedClassId} section {selectedSection}.
+            </Text>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pillsRow}>
+              {availableSubjects.map((sub) => {
+                const isSelected = selectedSubjectId === sub.id || selectedSubjectId === sub.name;
+                return (
+                  <TouchableOpacity
+                    key={sub.id}
+                    style={[styles.pill, isSelected && styles.pillActive]}
+                    onPress={() => handleSubjectChange(sub.id || sub.name)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.pillText, isSelected && styles.pillTextActive]}>
+                      {sub.name}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
         </View>
 
         {/* Feedback Banner */}
@@ -404,7 +664,7 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
         {loading && (
           <View style={styles.centerBox}>
             <ActivityIndicator size="large" color={BRAND_COLORS.primaryRoyal} />
-            <Text style={styles.loadingText}>Fetching examination roster...</Text>
+            <Text style={styles.loadingText}>Loading marks roster...</Text>
           </View>
         )}
 
@@ -416,90 +676,93 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
               <Text style={styles.marksHeaderSub}>Marks / Grade</Text>
             </View>
 
-            {studentMarks.map((s, idx) => {
-              const grade = calculateGrade(s.marksObtained, s.isAbsent);
-
-              return (
-                <View key={s.studentId || idx} style={styles.markCard}>
-                  {/* Left: Student Meta */}
-                  <View style={styles.studentMetaCol}>
-                    <Text style={styles.studentName} numberOfLines={1}>
-                      {s.name}
-                    </Text>
-                    <Text style={styles.studentSub}>
-                      Roll: {s.rollNumber || String(idx + 1).padStart(2, '0')} • Adm: {s.admissionNumber}
-                    </Text>
-                  </View>
-
-                  {/* Right: Input & Grade */}
-                  <View style={styles.inputCol}>
-                    <TouchableOpacity
-                      style={[styles.absentToggle, s.isAbsent && styles.absentToggleActive]}
-                      onPress={() => handleToggleAbsent(s.studentId)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={[styles.absentToggleText, s.isAbsent && styles.absentToggleTextActive]}>
-                        ABS
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TextInput
-                      style={[styles.marksInput, s.isAbsent && styles.marksInputDisabled]}
-                      value={s.isAbsent ? 'AB' : s.marksObtained}
-                      onChangeText={(val) => handleMarkChange(s.studentId, val)}
-                      placeholder="0"
-                      keyboardType="numeric"
-                      editable={!s.isAbsent}
-                      maxLength={4}
-                    />
-
-                    <View style={styles.gradeBox}>
-                      <Text style={styles.gradeText}>{grade}</Text>
-                    </View>
-                  </View>
-                </View>
-              );
-            })}
-
-            {studentMarks.length === 0 && (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyIcon}>📝</Text>
-                <Text style={styles.emptyTitle}>No Students Found</Text>
-                <Text style={styles.emptySubtitle}>
-                  Please choose a valid class, section, and examination.
+            {studentMarks.length === 0 ? (
+              <View style={styles.emptyRosterBox}>
+                <Text style={styles.emptyRosterText}>
+                  No enrolled students found for the selected examination, class and section.
                 </Text>
               </View>
+            ) : (
+              studentMarks.map((s, idx) => {
+                const grade = calculateGrade(s.marksObtained, s.isAbsent);
+
+                return (
+                  <View key={s.studentId || idx} style={styles.markCard}>
+                    {/* Left: Student Meta */}
+                    <View style={styles.studentMetaCol}>
+                      <Text style={styles.studentName} numberOfLines={1}>
+                        {s.name}
+                      </Text>
+                      <Text style={styles.studentSub}>
+                        Roll: {s.rollNumber || String(idx + 1).padStart(2, '0')} • Adm: {s.admissionNumber}
+                      </Text>
+                    </View>
+
+                    {/* Right: Input & Grade */}
+                    <View style={styles.inputCol}>
+                      <TouchableOpacity
+                        style={[styles.absentToggle, s.isAbsent && styles.absentToggleActive]}
+                        onPress={() => handleToggleAbsent(s.studentId)}
+                        activeOpacity={0.7}
+                      >
+                        <Text style={[styles.absentToggleText, s.isAbsent && styles.absentToggleTextActive]}>
+                          ABS
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TextInput
+                        style={[styles.marksInput, s.isAbsent && styles.marksInputDisabled]}
+                        value={s.isAbsent ? 'AB' : s.marksObtained}
+                        onChangeText={(val) => handleMarkChange(s.studentId, val)}
+                        placeholder="0"
+                        placeholderTextColor="#94A3B8"
+                        keyboardType="numeric"
+                        maxLength={5}
+                        editable={!s.isAbsent && !saving}
+                      />
+
+                      <View style={[styles.gradePill, s.isAbsent && styles.gradePillAbsent]}>
+                        <Text style={[styles.gradePillText, s.isAbsent && styles.gradePillTextAbsent]}>
+                          {grade}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                );
+              })
             )}
           </View>
         )}
-
-        {/* Action Buttons */}
-        {studentMarks.length > 0 && !loading && (
-          <View style={styles.actionButtonsRow}>
-            <TouchableOpacity
-              style={[styles.saveBtn, styles.draftBtn]}
-              onPress={() => handleSave('DRAFT')}
-              disabled={saving}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.draftBtnText}>Save Draft</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.saveBtn, styles.submitBtn]}
-              onPress={() => handleSave('SUBMITTED')}
-              disabled={saving}
-              activeOpacity={0.8}
-            >
-              {saving ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <Text style={styles.submitBtnText}>✓ Submit Marks</Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        )}
       </ScrollView>
+
+      {/* Sticky Bottom Action Buttons */}
+      <View style={styles.bottomBar}>
+        <TouchableOpacity
+          style={[styles.actionBtn, styles.draftBtn, (saving || studentMarks.length === 0) && styles.btnDisabled]}
+          onPress={() => handleSave('DRAFT')}
+          disabled={saving || studentMarks.length === 0}
+          activeOpacity={0.8}
+        >
+          {saving ? (
+            <ActivityIndicator size="small" color="#0F172A" />
+          ) : (
+            <Text style={styles.draftBtnText}>Save Draft</Text>
+          )}
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.actionBtn, styles.submitBtn, (saving || studentMarks.length === 0) && styles.btnDisabled]}
+          onPress={() => handleSave('SUBMITTED')}
+          disabled={saving || studentMarks.length === 0}
+          activeOpacity={0.8}
+        >
+          {saving ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.submitBtnText}>Submit Marks</Text>
+          )}
+        </TouchableOpacity>
+      </View>
     </SafeAreaView>
   );
 };
@@ -507,298 +770,320 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F7F9FC',
+    backgroundColor: '#F8FAFC',
   },
   scrollContent: {
-    flexGrow: 1,
-    paddingBottom: 32,
+    paddingBottom: 90,
   },
   filterCard: {
     backgroundColor: '#FFFFFF',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    margin: 16,
+    padding: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
   },
   filterTitle: {
-    fontSize: 9,
+    fontSize: 11,
     fontWeight: '800',
     color: '#64748B',
     letterSpacing: 0.8,
-    marginBottom: 6,
-    paddingHorizontal: 14,
+    marginBottom: 8,
+    marginTop: 12,
+  },
+  emptyPickerNotice: {
+    fontSize: 12,
+    color: '#94A3B8',
+    fontStyle: 'italic',
+    paddingVertical: 6,
   },
   pillsRow: {
-    paddingHorizontal: 12,
-    gap: 6,
-    marginBottom: 10,
+    flexDirection: 'row',
+    gap: 8,
   },
   pill: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
     backgroundColor: '#F1F5F9',
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
   pillActive: {
-    backgroundColor: BRAND_COLORS.primary,
-    borderColor: BRAND_COLORS.primary,
+    backgroundColor: BRAND_COLORS.primaryBright,
+    borderColor: BRAND_COLORS.primaryBright,
   },
   pillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#475569',
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
   },
   pillTextActive: {
     color: '#FFFFFF',
+    fontWeight: '700',
   },
   dropdownRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
     gap: 12,
-    marginBottom: 10,
+    marginTop: 12,
   },
   dropdownCol: {
     flex: 1,
   },
   subLabel: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#94A3B8',
-    marginBottom: 4,
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748B',
+    letterSpacing: 0.5,
+    marginBottom: 6,
   },
   secRow: {
     flexDirection: 'row',
     gap: 6,
   },
   secBtn: {
-    width: 32,
-    height: 30,
-    borderRadius: 6,
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
     backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
   },
   secBtnActive: {
-    backgroundColor: BRAND_COLORS.primaryRoyal,
-    borderColor: BRAND_COLORS.primaryRoyal,
+    backgroundColor: BRAND_COLORS.primaryBright,
+    borderColor: BRAND_COLORS.primaryBright,
   },
   secBtnText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
-    color: '#334155',
+    color: '#475569',
   },
   secBtnTextActive: {
     color: '#FFFFFF',
   },
   maxMarksBox: {
-    height: 30,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  maxMarksText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#334155',
-  },
-  feedbackBox: {
-    marginHorizontal: 14,
-    marginVertical: 8,
-    padding: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    backgroundColor: '#EFF6FF',
     borderRadius: 8,
     borderWidth: 1,
+    borderColor: '#BFDBFE',
+    alignItems: 'center',
+  },
+  maxMarksText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: BRAND_COLORS.primaryBright,
+  },
+  feedbackBox: {
+    marginHorizontal: 16,
+    marginBottom: 12,
+    padding: 12,
+    borderRadius: 10,
   },
   feedbackSuccess: {
-    backgroundColor: '#ECFDF3',
-    borderColor: '#A6F4C5',
+    backgroundColor: '#DCFCE7',
+    borderWidth: 1,
+    borderColor: '#86EFAC',
   },
   feedbackError: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECDD3',
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
   },
   feedbackText: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
   },
   feedbackSuccessText: {
-    color: '#16803C',
+    color: '#166534',
   },
   feedbackErrorText: {
-    color: '#D92D20',
+    color: '#991B1B',
   },
   centerBox: {
+    padding: 32,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 40,
   },
   loadingText: {
     marginTop: 10,
-    fontSize: 12,
+    fontSize: 13,
     color: '#64748B',
   },
   marksList: {
-    paddingHorizontal: 14,
-    marginTop: 10,
+    marginHorizontal: 16,
+    marginBottom: 16,
   },
   marksHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 8,
+    paddingHorizontal: 4,
   },
   marksHeaderTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#334155',
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#1E293B',
   },
   marksHeaderSub: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
-    color: '#94A3B8',
+    color: '#64748B',
+  },
+  emptyRosterBox: {
+    padding: 24,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+  },
+  emptyRosterText: {
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
   },
   markCard: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
     backgroundColor: '#FFFFFF',
+    padding: 12,
     borderRadius: 12,
-    padding: 10,
     marginBottom: 8,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
   studentMetaCol: {
     flex: 1,
-    marginRight: 8,
+    marginRight: 10,
   },
   studentName: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: '#0F172A',
   },
   studentSub: {
-    fontSize: 10,
+    fontSize: 11,
     color: '#64748B',
     marginTop: 2,
   },
   inputCol: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   absentToggle: {
-    paddingVertical: 5,
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
     borderRadius: 6,
     backgroundColor: '#F1F5F9',
     borderWidth: 1,
     borderColor: '#CBD5E1',
   },
   absentToggleActive: {
-    backgroundColor: '#FEE2E2',
-    borderColor: '#FECDD3',
+    backgroundColor: '#EF4444',
+    borderColor: '#DC2626',
   },
   absentToggleText: {
-    fontSize: 9,
-    fontWeight: '700',
+    fontSize: 10,
+    fontWeight: '800',
     color: '#64748B',
   },
   absentToggleTextActive: {
-    color: '#991B1B',
+    color: '#FFFFFF',
   },
   marksInput: {
-    width: 48,
-    height: 34,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 6,
-    borderWidth: 1,
+    width: 58,
+    height: 38,
+    borderWidth: 1.5,
     borderColor: '#CBD5E1',
+    borderRadius: 8,
     textAlign: 'center',
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: '#0F172A',
-    padding: 0,
+    backgroundColor: '#FFFFFF',
   },
   marksInputDisabled: {
-    backgroundColor: '#F1F5F9',
-    color: '#991B1B',
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
+    color: '#94A3B8',
   },
-  gradeBox: {
-    width: 32,
-    height: 34,
-    backgroundColor: '#EFF6FF',
+  gradePill: {
+    width: 36,
+    height: 30,
     borderRadius: 6,
+    backgroundColor: '#EFF6FF',
     borderWidth: 1,
-    borderColor: '#DBEAFE',
+    borderColor: '#BFDBFE',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  gradeText: {
+  gradePillAbsent: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECACA',
+  },
+  gradePillText: {
     fontSize: 11,
     fontWeight: '800',
-    color: BRAND_COLORS.primaryRoyal,
+    color: BRAND_COLORS.primaryBright,
   },
-  actionButtonsRow: {
+  gradePillTextAbsent: {
+    color: '#EF4444',
+  },
+  bottomBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
     flexDirection: 'row',
-    paddingHorizontal: 14,
-    gap: 10,
-    marginTop: 14,
-  },
-  saveBtn: {
-    flex: 1,
+    gap: 12,
+    backgroundColor: '#FFFFFF',
     paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 8,
+  },
+  actionBtn: {
+    flex: 1,
+    height: 44,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 2,
   },
   draftBtn: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F1F5F9',
     borderWidth: 1,
-    borderColor: BRAND_COLORS.primaryRoyal,
+    borderColor: '#CBD5E1',
   },
   draftBtnText: {
-    color: BRAND_COLORS.primaryRoyal,
     fontSize: 13,
-    fontWeight: '700',
-  },
-  submitBtn: {
-    backgroundColor: BRAND_COLORS.primary,
-  },
-  submitBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  emptyCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 24,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginTop: 12,
-  },
-  emptyIcon: {
-    fontSize: 32,
-    marginBottom: 8,
-  },
-  emptyTitle: {
-    fontSize: 14,
     fontWeight: '700',
     color: '#334155',
   },
-  emptySubtitle: {
-    fontSize: 11,
-    color: '#64748B',
-    textAlign: 'center',
-    marginTop: 4,
+  submitBtn: {
+    backgroundColor: BRAND_COLORS.primaryBright,
+  },
+  submitBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  btnDisabled: {
+    opacity: 0.4,
   },
 });

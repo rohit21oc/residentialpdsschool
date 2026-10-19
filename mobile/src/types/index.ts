@@ -91,14 +91,21 @@ export interface SchoolSettings {
   schoolName: string;
   schoolCode: string;
   affiliationNumber: string;
+  affiliationCode?: string;
   address: string;
+  schoolAddress?: string;
   phone: string;
   email: string;
   website: string;
   academicYear: string;
+  currentAcademicSession?: string;
+  academicSession?: string;
+  principalName?: string;
+  principalSignature?: string;
   logoFileKey?: string;
   schoolLogo?: string;
 }
+
 
 export interface Student {
   id: string;

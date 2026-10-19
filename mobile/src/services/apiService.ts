@@ -693,8 +693,19 @@ class ApiService {
     };
   }
 
-  public async getExams(): Promise<{ ok: boolean; data: Exam[]; error?: string; status: number }> {
-    const res = await this.request<any>('/api/exams');
+  public async getExams(params?: {
+    academicSession?: string;
+    status?: string;
+    classId?: string;
+  }): Promise<{ ok: boolean; data: Exam[]; error?: string; status: number }> {
+    const query = new URLSearchParams();
+    if (params?.academicSession) query.set('academicSession', params.academicSession);
+    if (params?.status) query.set('status', params.status);
+    if (params?.classId) query.set('classId', params.classId);
+
+    const queryString = query.toString();
+    const endpoint = queryString ? `/api/exams?${queryString}` : '/api/exams';
+    const res = await this.request<any>(endpoint, 'GET', undefined, { cacheTtlMs: 30000 });
     let list: Exam[] = [];
     if (res.ok && res.data) {
       if (Array.isArray(res.data)) {
@@ -758,11 +769,13 @@ class ApiService {
     classId: string;
     section?: string;
     subjectId: string;
+    academicSession?: string;
     submissionStatus?: 'DRAFT' | 'SUBMITTED';
   }): Promise<{ ok: boolean; success: boolean; count?: number; error?: string }> {
     const res = await this.request<any>('/api/marks', 'POST', payload);
     return {
       ok: res.ok,
+
       success: res.ok && (res.data?.success !== false),
       count: res.data?.count,
       error: res.data?.error || res.error,
