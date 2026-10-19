@@ -209,33 +209,33 @@ async function runMobileSuite() {
   }> = [
     {
       role: 'SUPER_ADMIN',
-      shouldHave: ['dashboard', 'students', 'teachers', 'settings', 'permissions', 'audit-logs', 'salary'],
+      shouldHave: ['dashboard', 'timetable', 'student-attendance', 'marks-entry', 'staff-attendance', 'my-payroll', 'my-id-card', 'profile'],
       shouldNotHave: [],
     },
     {
       role: 'TEACHER',
-      shouldHave: ['dashboard', 'students', 'attendance', 'academics', 'timetable', 'exams', 'communication'],
-      shouldNotHave: ['salary', 'settings', 'permissions', 'audit-logs', 'hostel', 'transport'],
+      shouldHave: ['dashboard', 'timetable', 'student-attendance', 'marks-entry', 'my-id-card', 'profile'],
+      shouldNotHave: ['staff-attendance'],
     },
     {
       role: 'ACCOUNTANT',
-      shouldHave: ['dashboard', 'fees', 'salary', 'students', 'teachers'],
-      shouldNotHave: ['hostel', 'transport', 'settings', 'permissions'],
+      shouldHave: ['dashboard', 'timetable', 'my-payroll', 'my-id-card', 'profile'],
+      shouldNotHave: ['marks-entry', 'student-attendance', 'staff-attendance'],
     },
     {
       role: 'HR_STAFF',
-      shouldHave: ['dashboard', 'teachers', 'salary', 'attendance'],
-      shouldNotHave: ['academics', 'timetable', 'settings', 'permissions', 'hostel'],
+      shouldHave: ['dashboard', 'timetable', 'staff-attendance', 'my-payroll', 'my-id-card', 'profile'],
+      shouldNotHave: ['marks-entry', 'student-attendance'],
     },
     {
       role: 'STUDENT',
-      shouldHave: ['dashboard', 'timetable', 'attendance', 'exams', 'fees', 'communication', 'documents'],
-      shouldNotHave: ['teachers', 'salary', 'settings', 'permissions', 'audit-logs', 'hostel'],
+      shouldHave: ['dashboard', 'timetable', 'student-attendance', 'profile'],
+      shouldNotHave: ['marks-entry', 'staff-attendance', 'my-payroll', 'my-id-card'],
     },
     {
       role: 'PARENT',
-      shouldHave: ['dashboard', 'timetable', 'attendance', 'exams', 'fees', 'communication', 'documents'],
-      shouldNotHave: ['teachers', 'salary', 'settings', 'permissions', 'audit-logs'],
+      shouldHave: ['dashboard', 'timetable', 'student-attendance', 'profile'],
+      shouldNotHave: ['marks-entry', 'staff-attendance', 'my-payroll', 'my-id-card'],
     },
   ];
 

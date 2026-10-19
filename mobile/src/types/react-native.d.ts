@@ -250,6 +250,17 @@ declare module 'expo-status-bar' {
   export const StatusBar: React.FC<StatusBarProps>;
 }
 
+declare module 'expo-font' {
+  export function useFonts(map: Record<string, any>): [boolean, Error | null];
+  export function loadAsync(map: Record<string, any>): Promise<void>;
+}
+
+declare module 'expo-asset' {
+  export class Asset {
+    static fromModule(moduleId: number | string): Asset;
+  }
+}
+
 declare module 'expo' {
   export function registerRootComponent(component: React.ComponentType<any>): void;
 }
