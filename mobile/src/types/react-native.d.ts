@@ -228,6 +228,13 @@ declare module 'react-native' {
     alert(title: string, message?: string, buttons?: Array<{ text?: string; onPress?: () => void; style?: 'default' | 'cancel' | 'destructive' }>): void;
   };
 
+  export const BackHandler: {
+    addEventListener(
+      eventName: 'hardwareBackPress',
+      handler: () => boolean | null | undefined
+    ): { remove(): void };
+  };
+
   export const Dimensions: {
     get(dim: 'window' | 'screen'): { width: number; height: number; scale: number; fontScale: number };
   };

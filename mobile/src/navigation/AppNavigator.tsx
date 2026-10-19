@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, ActivityIndicator, StyleSheet, SafeAreaView, Text, Alert } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, SafeAreaView, Text, Alert, BackHandler } from 'react-native';
 import { User, MobileModule } from '../types';
 import { authStorage } from '../services/authStorage';
 import { apiService } from '../services/apiService';
@@ -19,6 +19,7 @@ import { AppDrawer } from '../components/AppDrawer';
 import { BottomNavBar } from '../components/BottomNavBar';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { getAuthorizedModulesForUser, MOBILE_MODULES } from '../utils/rbac';
+import { resolveBackAction } from '../utils/backNavigation';
 
 export const AppNavigator: React.FC = () => {
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -89,6 +90,28 @@ export const AppNavigator: React.FC = () => {
 
     setCurrentScreenId(moduleId);
   };
+
+  // Android hardware back: close the drawer, then return to the dashboard, and only
+  // then let the OS leave the app. Without this, back exits from any screen.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      const action = resolveBackAction({
+        isAuthenticated: !!authUser,
+        isDrawerOpen,
+        currentScreenId,
+      });
+      if (action === 'close-drawer') {
+        setIsDrawerOpen(false);
+        return true;
+      }
+      if (action === 'go-dashboard') {
+        setCurrentScreenId('dashboard');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [authUser, isDrawerOpen, currentScreenId]);
 
   if (isInitializing) {
     return (
