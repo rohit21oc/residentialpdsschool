@@ -2,7 +2,9 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { BRAND_COLORS } from '../utils/branding';
 import { User } from '../types';
+
 import { TeacherBottomNav } from './teacher-home/TeacherBottomNav';
+
 
 interface BottomNavBarProps {
   user: User;
@@ -21,7 +23,6 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   if (user.role === 'TEACHER') {
     return <TeacherBottomNav currentScreenId={currentScreenId} onNavigate={onNavigate} />;
   }
-
   // Determine role-relevant primary 3rd tab
   let primaryTab = { id: 'student-attendance', label: 'Attendance', icon: '📋' };
   if (['ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF'].includes(user.role)) {

@@ -98,8 +98,10 @@ declare module 'react-native' {
     key?: React.Key;
     accessibilityLabel?: string;
     accessibilityRole?: string;
+
     accessible?: boolean;
     importantForAccessibility?: 'auto' | 'yes' | 'no' | 'no-hide-descendants';
+
   }
   export const View: React.FC<ViewProps>;
 
@@ -108,9 +110,11 @@ declare module 'react-native' {
     numberOfLines?: number;
     ellipsizeMode?: 'head' | 'middle' | 'tail' | 'clip';
     accessibilityLabel?: string;
+
     accessibilityRole?: string;
     allowFontScaling?: boolean;
     maxFontSizeMultiplier?: number;
+
     children?: React.ReactNode;
     key?: React.Key;
   }
@@ -183,9 +187,11 @@ declare module 'react-native' {
     style?: StyleProp<ImageStyle>;
     resizeMode?: 'cover' | 'contain' | 'stretch' | 'repeat' | 'center';
     accessibilityLabel?: string;
+
     accessible?: boolean;
     importantForAccessibility?: 'auto' | 'yes' | 'no' | 'no-hide-descendants';
     onError?: () => void;
+
   }
   export const Image: React.FC<ImageProps>;
 

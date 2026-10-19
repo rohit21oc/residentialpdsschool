@@ -420,3 +420,91 @@
 
 
 
+
+#### Phase 22: Backend Security Hardening — Staff Data Disclosure (branch `fix/backend-staff-data-authz`, uncommitted to main)
+* **Problem (verified before the fix, local backend with seed data):**
+  - `GET /api/teachers` and `GET /api/staff` returned all staff records with no authentication. Records included password-hash, initial-password, password-reset and lockout fields, plus salary, bank and PAN/UAN fields.
+  - `GET /api/teachers/:id` and `/api/staff/:id` had no authorization. A teacher token read another teacher's full record.
+  - `GET /api/staff-attendance` and `GET /api/staff-leaves` returned all records without authentication.
+  - `GET /api/attendance/staff-calendar/:staffId` allowed unauthenticated reads.
+  - `GET /api/teachers/:id/id-card` restricted teachers only. Students and parents could fetch any staff card, and the response included secret fields.
+  - Baseline harness run: 29 passed, 31 failed.
+* **Fix (server.ts):**
+  - Shared controls: secret fields are never returned to anyone. Financial fields go only to payroll-tier roles. Non-admin staff get a directory projection for colleagues and the full (non-financial) record for themselves.
+  - Admin tier (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `HR_STAFF`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`) keeps workflow access to staff records, without secret fields. Payroll tier (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `ADMIN`, `HR_STAFF`, `ACCOUNTANT`) also gets financial fields.
+  - Students and parents get 403 on the staff directory.
+  - Authentication (401) is required on all listed routes. Single-record, ID-card and calendar reads are limited to the record's owner or admin tier (403 otherwise).
+  - Staff attendance and leaves: admin tier sees all records. Other roles see only their own rows.
+  - Staff attendance writes remain restricted to admin roles (POST unchanged; verified teacher and parent get 403).
+* **Fix (src/services/api.ts):** six admin GET calls lacked an Authorization header and would now receive 401. They now send `getAuthHeaders()`: staff-attendance (sync), staff-leaves (two), staff-payroll (two). Write calls were not changed.
+* **Test:** `npm run verify:staff-security` starts the real backend with a random per-run signing secret, uses locally signed tokens, and snapshots and restores `data/`. It checks unauthenticated access, teacher cross-employee isolation, sensitive-field exclusion (field names and seed secret values), own-only attendance and leave rows, admin workflow access, and denial of staff-attendance writes for non-admins.
+* **Results:** before fix 29 passed / 31 failed. After fix 53 passed / 0 failed. Root `tsc --noEmit`: 0 errors.
+* **Not verified:**
+  - Admin login cannot run in this environment: `/api/auth/login` returns 503 without MongoDB, so existing admin verification scripts (`verify-staff-profile-attendance`, `verify-faculty-id-card-flow`, `verify-staff-payroll-suite`) could not complete. Their failures are environmental and should be re-run against a MongoDB-backed environment.
+  - Production was not reached or changed. Nothing was deployed to Render.
+* **Remaining findings (not changed in this phase):**
+  1. Staff records returned by the fixed endpoints may already have been exposed. Credentials that appeared in unauthenticated responses should be treated as compromised, and staff passwords reset. This needs your approval; no credentials were rotated.
+  2. Write routes (`POST`/`PUT`/`DELETE` on `/api/teachers` and `/api/teachers/:id`) are still called from web code without an Authorization header in places. They were out of scope for this GET-focused fix and need a separate review.
+  3. `GET /api/timetables` returns every teacher's slots to any authenticated caller. Teacher screens use the scoped route; the endpoint itself still needs scoping.
+  4. Server-side defaults (`PDS0001`, `Teacher / Faculty`, `ACADEMICS`) are substituted when teacher records lack values.
+  5. Existing verification scripts in `scripts/` contain seeded credentials for admin and teacher accounts. The values are not reproduced here. These should move to environment variables.
+  6. Principal and vice-principal no longer receive financial fields on `/api/teachers`. Confirm that the web salary views do not depend on that.
+=======
+#### Phase 19 (Mobile Phase 2–3): Shared Mobile UI Foundation & Teacher Dashboard (uncommitted)
+* **Objective:** Improve shared mobile UI primitives and rebuild the Teacher dashboard on the live Teacher Portal contracts, without backend, schema or dependency changes.
+* **Delivered:**
+  - `mobile/src/screens/TeacherDashboardScreen.tsx`: teacher dashboard bound to `GET /api/teacher/dashboard-summary` (metrics, today's timetable with status, assigned sections with attendance status, pending attendance/marks tasks, upcoming exams, leave balance, notices). Quick actions are shown only for modules the user is authorized to open.
+  - `mobile/src/services/apiService.ts`: `getTeacherDashboardSummary()` and `getTeacherAuthorizedAssignments()`. The existing `getDashboardSummary()` (`/api/dashboard/summary`) is unchanged.
+  - `mobile/src/types/teacher.ts`: response contracts mirroring the server handlers.
+  - `mobile/src/utils/teacherAssignments.ts`: UI-only assignment index built from `GET /api/teacher/authorized-assignments`. It never grants access; the server remains authoritative.
+  - `mobile/src/components/ui/` (`StateView`, `SectionCard`, `StatTile`): shared loading, empty, error and retry states and card primitives.
+  - `DashboardScreen` routes the TEACHER role to the new screen and no longer calls the unscoped `/api/timetables` for teachers.
+  - `mobile/src/types/react-native.d.ts`: added missing accessibility and ellipsize prop typings (type-only). Cleared 12 pre-existing typecheck errors.
+* **Known backend finding (not changed):** `GET /api/timetables` returns slots for all teachers to any authenticated caller. Teacher-facing timetable screens should use `GET /api/teacher/timetable`, which is teacher-scoped.
+* **Testing & Commands:**
+  - Mobile typecheck: `cd mobile && npx tsc --noEmit` (0 errors).
+  - Android bundle: `npx expo export --platform android` (574 modules, builds).
+  - Assignment helper unit checks: `npx tsx test/verify-teacher-assignments.ts` (9/9).
+  - Contract check against a local backend (in-memory fallback, seed data, locally signed test token): response shapes of both teacher endpoints match the mobile types. Production was not reachable from the verification environment.
+  - Existing `npm test` suite: 4/20 passing, unchanged from before this phase. Failures are network (production host unreachable from the verification environment) and RBAC module-ID expectations that predate this phase.
+
+#### Phase 20 (Mobile Phase 4, partial): Teacher Modules — My Students, Scoped Pickers, Teacher Timetable (uncommitted)
+* **Delivered:**
+  - `mobile/src/screens/MyStudentsScreen.tsx`: students of the teacher's assigned sections only. Sections come from `GET /api/teacher/authorized-assignments`; rosters come from `GET /api/students?classId&section` (server returns 403 for any other section). Search, section chips, and expandable details.
+  - `mobile/src/utils/teacherScope.ts` + `teacherScopeRules.ts`: class, section and subject pickers for teachers are filtered to server assignments. Fail-closed: if assignments can't be verified, the picker is empty and an error is shown.
+  - `StudentAttendanceScreen` and `MarksEntryScreen`: pickers use the scoped loader. Other roles are unchanged.
+  - `TimetableScreen`: teachers use `GET /api/teacher/timetable` (teacher-scoped) instead of unscoped `/api/timetables`.
+  - `AppNavigator`: the `students` module opens My Students for TEACHER; other roles keep the generic module view.
+  - `apiService.ts`: `getTeacherTimetable()`, `getStudentsForSection()`.
+  - `react-native.d.ts`: type-only additions (FlatList, accessibility state/label props).
+* **Not covered in this phase:** Profile, ID card, and Staff attendance (teachers are excluded) were not reworked. The existing screens were not audited in depth.
+* **Testing & Commands:**
+  - Mobile typecheck: 0 errors. Android bundle: builds (577 modules).
+  - Offline unit checks (`npx tsx test/verify-teacher-assignments.ts`): 14/14.
+  - Local backend (seed data, locally signed test token): assigned section returns 200; unassigned section and unassigned class return 403.
+  - Existing `npm test`: 4/20, unchanged from baseline (network and outdated RBAC expectations).
+  - expo-doctor: 14/18, unchanged from baseline (network checks and intentionally absent lock file).
+
+#### Phase 21 (Mobile Phase 5): Teacher Profile, ID Card & Own Staff Attendance Audit (uncommitted)
+* **Delivered (mobile only):**
+  - `mobile/src/screens/TeacherProfileScreen.tsx`: teacher's real profile from `GET /api/teacher/dashboard-summary` (teacher block only). Employee ID prefers the signed-in session value. Missing fields show "Not recorded". Loading, error with retry, and stale-data banner states. A read-only "My attendance" section for the current month. Only the teacher's own records are counted, and an empty month shows a no-record state. Routed from the `profile` case for TEACHER only; other roles keep `ProfileScreen`.
+  - `mobile/src/screens/MyIdCardScreen.tsx` (shared by roles that use it): removed invented fallbacks (`PDS-STAFF` employee ID, `Academic Instruction` department, school phone as staff phone, role enum as designation, login username as employee ID). Removed the silent fallback to session-built card on API failure; now shows the real error with retry. Identifier comes only from the signed-in session. Print/download is stated as web-only, because the mobile project has no print or sharing packages.
+  - `mobile/src/utils/teacherProfileRules.ts`: pure rules (own identifier, ID card view model, own-attendance summary).
+  - `mobile/test/verify-teacher-profile.ts`: offline checks for no invented values, own-record filtering, and role isolation (teacher cannot open the staff-attendance module).
+  - `AppNavigator.tsx`: `profile` case routes TEACHER to the new screen.
+* **Staff attendance audit result:** the mobile RBAC excludes teachers from the admin staff-attendance module. The server POST `/api/staff-attendance` rejects teachers (admin roles only). The server GET filters teacher tokens to own records (verified: teacher token returned 0 rows, no other staff rows).
+* **Backend security findings (NOT changed in this phase; need a decision):**
+  1. `GET /api/teachers` and `GET /api/staff` return every staff record with no authentication check. Verified on a local backend with seed data: unauthenticated request returned 17 records. The returned objects include password-hash and initial-password fields and salary fields. A teacher token receives the same full list.
+  2. `GET /api/teachers/:id` (and `/api/staff/:id`) has no authorization check. Verified: a teacher token received another teacher's full record (HTTP 200).
+  3. `GET /api/staff-attendance` has no authentication requirement. Without a token, the server returns all records. The web client calls this path at line 768 without a token, so a server fix needs checking against that web path first.
+  4. `GET /api/teacher/dashboard-summary` and the ID card handler substitute defaults (`PDS0001`, `Teacher / Faculty`, `ACADEMICS`) when a teacher record lacks a value. These can read as another employee's data. The mobile profile prefers the session employee ID, but the defaults remain on the server.
+  5. Own ID card (`/api/teachers/:id/id-card`) correctly returns 403 for another teacher's ID and 200 for the teacher's own (verified).
+  Recommended fix (not applied): require `requireAuth` on items 1–3, return a sanitized staff projection (no password, salary, or bank fields) for non-admin roles, and limit single-record reads to the owner or admin roles. Because the web admin uses some of these routes, apply and test this as a separate, reviewed change. Staff credentials exposed through item 1 should be treated as compromised and reset.
+* **Testing & Commands:**
+  - `npx tsx test/verify-teacher-profile.ts`: 21/21.
+  - `npx tsx test/verify-teacher-assignments.ts`: 14/14.
+  - Mobile typecheck: 0 errors. Root typecheck: 0 errors.
+  - `npx expo export --platform android`: builds (579 modules).
+  - Existing `npm test`: 4/20 (unchanged; network and outdated RBAC expectations).
+  - expo-doctor: 14/18 (unchanged).
+  - Local backend (seed data, locally signed token): the server results above. Screens were not rendered on a device or emulator, and production was not reached.

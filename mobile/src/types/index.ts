@@ -167,3 +167,114 @@ export interface MobileModule {
 }
 
 export type LoginTabType = 'staff' | 'student' | 'parent';
+
+export interface TimetableSlot {
+  id: string;
+  dayOfWeek: string;
+  periodNumber: number;
+  startTime: string;
+  endTime: string;
+  subjectId: string;
+  subjectName: string;
+  classId: string;
+  className: string;
+  section: string;
+  teacherId: string;
+  teacherName: string;
+  roomNumber?: string;
+  academicSession?: string;
+}
+
+export interface AttendanceRecord {
+  id?: string;
+  studentId: string;
+  studentName?: string;
+  rollNumber?: string;
+  admissionNumber?: string;
+  classId: string;
+  className?: string;
+  section: string;
+  date: string;
+  status: 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE' | 'HOLIDAY';
+  remarks?: string;
+}
+
+export interface StaffAttendanceRecord {
+  id?: string;
+  staffId: string;
+  employeeId?: string;
+  staffName: string;
+  department?: string;
+  designation?: string;
+  date: string;
+  status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'HALF_DAY';
+  remarks?: string;
+}
+
+export interface Exam {
+  id: string;
+  name: string;
+  examType?: string;
+  academicSession?: string;
+  startDate?: string;
+  endDate?: string;
+  status?: string;
+  isMarksEntryOpen?: boolean;
+  maxMarks?: number;
+}
+
+export interface ExamMark {
+  id?: string;
+  examId: string;
+  studentId: string;
+  studentName?: string;
+  admissionNumber?: string;
+  rollNumber?: string;
+  classId: string;
+  section: string;
+  subjectId: string;
+  marksObtained: number;
+  maxMarks: number;
+  grade?: string;
+  isAbsent?: boolean;
+  status?: 'DRAFT' | 'SUBMITTED';
+}
+
+export interface StaffPayrollRecord {
+  id: string;
+  staffId: string;
+  employeeId: string;
+  staffName: string;
+  month: string;
+  year?: number;
+  salaryPeriodStart?: string;
+  salaryPeriodEnd?: string;
+  basicSalary: number;
+  grossSalary: number;
+  netSalary: number;
+  allowancesTotal?: number;
+  deductionsTotal?: number;
+  paymentStatus: 'PAID' | 'PENDING' | 'PROCESSED';
+  paymentDate?: string;
+  paymentMode?: string;
+  transactionReference?: string;
+  salarySlipNumber?: string;
+  breakdown?: {
+    allowances?: Array<{ name: string; amount: number }>;
+    deductions?: Array<{ name: string; amount: number }>;
+  };
+}
+
+export interface ClassItem {
+  id: string;
+  name: string;
+  sections: string[] | Array<{ id: string; name: string }>;
+  numericOrder?: number;
+}
+
+export interface SubjectItem {
+  id: string;
+  name: string;
+  code?: string;
+  type?: string;
+}

@@ -1873,3 +1873,44 @@ The Communication Center provides institutional circular management, audience ta
   - Provided local isolation fix: initialize git inside the `mobile` folder (`git init`) or remove accidental `C:\Users\Rohit kumar\.git`.
   - Added step-by-step instructions for running the mobile app locally using Expo (`npm install`, `npx expo start -c`).
 
+---
+
+## Session Record: Part 1 — Mobile App UI/UX Design & Module Structure
+* **Date:** 2026-10-16
+* **Scope:** Part 1: UI/UX design, navigation, and module visibility for **RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR**.
+* **Key Architecture & Design Standards:**
+  - School Colors: Primary Navy (`#0B1F4B`), Royal Blue (`#123B8C`), Gold Accent (`#D9A441`), Soft Surface (`#F7F9FC`).
+  - Strict Initial Release Scope: Unrelated ERP modules (fees, admissions, transport, hostel, library, inventory, website, reports, settings, permissions, audit-logs) are completely hidden from mobile navigation.
+  - Initial 8 Permitted Modules:
+    1. **Dashboard** (`dashboard`): Executive overview, today's schedule snippet, role greetings, attendance metrics, quick action grid.
+    2. **Timetable** (`timetable`): View today and weekly schedule, period timing, subject, room, teacher; scoped to assignments.
+    3. **Student Attendance** (`student-attendance`): Class & section register for Teachers/Admins (Present, Absent, Late, Leave), batch mark, save to MongoDB; view-only for Student/Parent.
+    4. **Marks Entry** (`marks-entry`): Examination, class/section/subject selector, marks input with maxMarks validation, draft/submit actions.
+    5. **Staff Attendance** (`staff-attendance`): Administrative faculty register with status toggles; Teachers strictly blocked.
+    6. **My Payroll** (`my-payroll`): Self-service salary history, monthly slips, deductions, disbursement dates; no cross-staff leakage.
+    7. **My ID Card** (`my-id-card`): Verified digital staff identity card with school crest, photo/avatar, principal signature, session 2026-2027; non-blocking render.
+    8. **Profile** (`profile`): Authenticated user details, CBSE affiliation, live session synchronization, secure sign-out.
+* **Navigation Components Created & Integrated:**
+  - `mobile/src/components/SchoolHeader.tsx`: Compact header with school crest, short name, CBSE affiliation, hamburger drawer trigger, and user avatar.
+  - `mobile/src/components/AppDrawer.tsx`: Modal sidebar drawer with user card, role badge, grouped campus modules, contact info, and sign-out.
+  - `mobile/src/components/BottomNavBar.tsx`: 4-tab bottom navigation (Dashboard, Timetable, Attendance/Payroll, Profile, More).
+  - `mobile/src/navigation/AppNavigator.tsx`: Central coordinator managing active screens, drawer overlay, bottom nav, and client-side RBAC interception.
+* **APIs Reused:**
+  - `GET /api/dashboard/summary`
+  - `GET /api/timetables`
+  - `GET /api/classes`
+  - `GET /api/subjects`
+  - `GET /api/students`
+  - `GET /api/attendance` & `POST /api/attendance`
+  - `GET /api/staff`
+  - `GET /api/staff-attendance` & `POST /api/staff-attendance`
+  - `GET /api/exams`
+  - `GET /api/marks` & `POST /api/marks`
+  - `GET /api/staff-payroll/history/:staffId`
+  - `GET /api/staff/:id/id-card`
+  - `GET /api/auth/me`
+* **Verification Executed:**
+  - `mobile/test/verify-mobile-part1.ts`: **12 / 12 tests passed (100%)**
+  - `npm --prefix mobile run lint` (`tsc --noEmit`): **0 errors**
+  - `npm run lint`: **0 errors**
+  - `compile_applet`: **Build succeeded**

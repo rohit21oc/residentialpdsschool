@@ -28,7 +28,7 @@ export const SCHOOL_INFO = {
   shortName: 'PDS PUBLIC SCHOOL',
   affiliationNumber: '10030206405',
   schoolCode: 'PDS-7821',
-  board: 'CBSE, New Delhi',
+  board: 'CBSE Pattern',
   address: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
   phone: '+91 9507595491',
   altPhone: '+91 8271676713',

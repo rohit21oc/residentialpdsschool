@@ -1,0 +1,822 @@
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  StyleSheet,
+  SafeAreaView,
+  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+  RefreshControl,
+} from 'react-native';
+import { User, Student, ClassItem, AttendanceRecord } from '../types';
+import { SchoolHeader } from '../components/SchoolHeader';
+import { BRAND_COLORS } from '../utils/branding';
+import { apiService } from '../services/apiService';
+import { loadScopedPickers } from '../utils/teacherScope';
+
+interface StudentAttendanceScreenProps {
+  user: User;
+  onBack: () => void;
+  onOpenMenu?: () => void;
+  onOpenProfile?: () => void;
+}
+
+export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = ({
+  user,
+  onBack,
+  onOpenMenu,
+  onOpenProfile,
+}) => {
+  const isStudentOrParent = user.role === 'STUDENT' || user.role === 'PARENT';
+  const isTeacher = user.role === 'TEACHER';
+
+  // Date state (YYYY-MM-DD)
+  const todayStr = new Date().toISOString().split('T')[0];
+  const [selectedDate, setSelectedDate] = useState(todayStr);
+
+  // Class & Section state
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState<string>('');
+  const [selectedSection, setSelectedSection] = useState<string>('A');
+
+  // Students and attendance states
+  const [students, setStudents] = useState<Student[]>([]);
+  const [attendanceMap, setAttendanceMap] = useState<Record<string, 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE'>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // 1. Load active classes
+  useEffect(() => {
+    const fetchClasses = async () => {
+      try {
+        const res = await loadScopedPickers(user);
+        if (!res.ok) {
+          setFeedback({ type: 'error', message: res.error || 'Could not load your classes. Please try again.' });
+        }
+        if (res.ok && res.classes.length > 0) {
+          setClasses(res.classes);
+          // Set initial class
+          const firstClass = res.classes[0];
+          setSelectedClassId(firstClass.id || firstClass.name);
+          const sections = Array.isArray(firstClass.sections) ? firstClass.sections : ['A'];
+          const firstSection = typeof sections[0] === 'string' ? sections[0] : (sections[0] as any)?.name || 'A';
+          setSelectedSection(firstSection);
+        }
+      } catch (err) {
+        console.warn('[Attendance] Error fetching classes:', err);
+      }
+    };
+
+    fetchClasses();
+  }, []);
+
+  // 2. Load students & existing attendance for selected class, section & date
+  const loadClassAttendance = async () => {
+    if (!selectedClassId) return;
+
+    setLoading(true);
+    setFeedback(null);
+
+    try {
+      // Fetch students in this class/section
+      const studentsRes = await apiService.getStudents(100);
+      let enrolled: Student[] = [];
+
+      if (studentsRes.ok && studentsRes.data) {
+        enrolled = studentsRes.data.filter((s) => {
+          const matchClass = s.classId === selectedClassId || s.className === selectedClassId;
+          const matchSec = !selectedSection || (s.section || 'A').toUpperCase() === selectedSection.toUpperCase();
+          return matchClass && matchSec;
+        });
+
+        // Fallback: If filter by section yields 0, show students matching class
+        if (enrolled.length === 0) {
+          enrolled = studentsRes.data.filter((s) => s.classId === selectedClassId || s.className === selectedClassId);
+        }
+      }
+
+      setStudents(enrolled);
+
+      // Fetch existing attendance records
+      const attRes = await apiService.getAttendance({
+        classId: selectedClassId,
+        section: selectedSection,
+        date: selectedDate,
+      });
+
+      const initialMap: Record<string, 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE'> = {};
+
+      // Seed with existing DB records
+      if (attRes.ok && attRes.data) {
+        attRes.data.forEach((rec) => {
+          if (rec.studentId && ['PRESENT', 'ABSENT', 'LATE', 'LEAVE'].includes(rec.status)) {
+            initialMap[rec.studentId] = rec.status as any;
+          }
+        });
+      }
+
+      // Default unmarked students to PRESENT
+      enrolled.forEach((student) => {
+        if (!initialMap[student.id]) {
+          initialMap[student.id] = 'PRESENT';
+        }
+      });
+
+      setAttendanceMap(initialMap);
+    } catch {
+      setFeedback({ type: 'error', message: 'Network error loading student attendance.' });
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (selectedClassId) {
+      loadClassAttendance();
+    }
+  }, [selectedClassId, selectedSection, selectedDate]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    loadClassAttendance();
+  };
+
+  const handleStatusChange = (studentId: string, status: 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE') => {
+    setAttendanceMap((prev) => ({
+      ...prev,
+      [studentId]: status,
+    }));
+  };
+
+  const handleMarkAll = (status: 'PRESENT' | 'ABSENT') => {
+    const updated: Record<string, 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE'> = {};
+    students.forEach((s) => {
+      updated[s.id] = status;
+    });
+    setAttendanceMap(updated);
+  };
+
+  const handleSaveAttendance = async () => {
+    if (students.length === 0) {
+      Alert.alert('No Students', 'No students enrolled in this class to record attendance for.');
+      return;
+    }
+
+    setSaving(true);
+    setFeedback(null);
+
+    const records = students.map((s) => ({
+      studentId: s.id,
+      studentName: s.name,
+      rollNumber: s.rollNumber,
+      admissionNumber: s.admissionNumber,
+      status: attendanceMap[s.id] || 'PRESENT',
+      remarks: '',
+    }));
+
+    try {
+      const res = await apiService.saveAttendance({
+        records,
+        date: selectedDate,
+        classId: selectedClassId,
+        section: selectedSection,
+      });
+
+      if (!res.ok || !res.success) {
+        setFeedback({
+          type: 'error',
+          message: res.error || 'Failed to record attendance. Please check permissions.',
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          message: `Attendance saved successfully for ${records.length} students on ${selectedDate}.`,
+        });
+      }
+    } catch {
+      setFeedback({ type: 'error', message: 'Could not submit attendance to server.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Metrics for current sheet
+  const presentCount = Object.values(attendanceMap).filter((s) => s === 'PRESENT').length;
+  const absentCount = Object.values(attendanceMap).filter((s) => s === 'ABSENT').length;
+  const lateCount = Object.values(attendanceMap).filter((s) => s === 'LATE').length;
+  const leaveCount = Object.values(attendanceMap).filter((s) => s === 'LEAVE').length;
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <SchoolHeader
+        user={user}
+        showBack
+        onBack={onBack}
+        onOpenMenu={onOpenMenu}
+        onOpenProfile={onOpenProfile}
+        title={isStudentOrParent ? 'Attendance Record' : 'Student Attendance'}
+        subtitle={`Register for ${selectedDate}`}
+      />
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[BRAND_COLORS.primaryBright]}
+          />
+        }
+      >
+        {/* Class & Date Controls */}
+        <View style={styles.filterSection}>
+          {/* Class Selector Bar */}
+          <Text style={styles.filterLabel}>SELECT CLASS</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterPillsRow}>
+            {classes.map((cls) => {
+              const isSelected = selectedClassId === cls.id || selectedClassId === cls.name;
+              return (
+                <TouchableOpacity
+                  key={cls.id}
+                  style={[styles.filterPill, isSelected && styles.filterPillActive]}
+                  onPress={() => setSelectedClassId(cls.id || cls.name)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.filterPillText, isSelected && styles.filterPillTextActive]}>
+                    {cls.name}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+
+          {/* Section & Date Row */}
+          <View style={styles.metaControlRow}>
+            <View style={styles.sectionSelector}>
+              <Text style={styles.metaControlLabel}>SECTION</Text>
+              <View style={styles.sectionButtonsRow}>
+                {['A', 'B', 'C'].map((sec) => (
+                  <TouchableOpacity
+                    key={sec}
+                    style={[styles.secBtn, selectedSection === sec && styles.secBtnActive]}
+                    onPress={() => setSelectedSection(sec)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.secBtnText, selectedSection === sec && styles.secBtnTextActive]}>
+                      {sec}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.dateSelector}>
+              <Text style={styles.metaControlLabel}>DATE</Text>
+              <View style={styles.dateBadge}>
+                <Text style={styles.dateBadgeText}>📅 {selectedDate}</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+
+        {/* Attendance Summary Banner */}
+        <View style={styles.metricsBar}>
+          <View style={[styles.metricBox, { backgroundColor: '#ECFDF3' }]}>
+            <Text style={[styles.metricNum, { color: '#16803C' }]}>{presentCount}</Text>
+            <Text style={[styles.metricLbl, { color: '#16803C' }]}>Present</Text>
+          </View>
+          <View style={[styles.metricBox, { backgroundColor: '#FEF2F2' }]}>
+            <Text style={[styles.metricNum, { color: '#D92D20' }]}>{absentCount}</Text>
+            <Text style={[styles.metricLbl, { color: '#D92D20' }]}>Absent</Text>
+          </View>
+          <View style={[styles.metricBox, { backgroundColor: '#FFFAEB' }]}>
+            <Text style={[styles.metricNum, { color: '#B54708' }]}>{lateCount}</Text>
+            <Text style={[styles.metricLbl, { color: '#B54708' }]}>Late</Text>
+          </View>
+          <View style={[styles.metricBox, { backgroundColor: '#EFF6FF' }]}>
+            <Text style={[styles.metricNum, { color: '#175CD3' }]}>{leaveCount}</Text>
+            <Text style={[styles.metricLbl, { color: '#175CD3' }]}>Leave</Text>
+          </View>
+        </View>
+
+        {/* Quick Batch Actions */}
+        {!isStudentOrParent && (
+          <View style={styles.batchActionsRow}>
+            <TouchableOpacity
+              style={styles.batchBtn}
+              onPress={() => handleMarkAll('PRESENT')}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.batchBtnText}>✓ Mark All Present</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.batchBtn, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}
+              onPress={() => handleMarkAll('ABSENT')}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.batchBtnText, { color: '#991B1B' }]}>✕ Clear / Reset</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Status Feedback Banner */}
+        {feedback && (
+          <View
+            style={[
+              styles.feedbackBox,
+              feedback.type === 'success' ? styles.feedbackSuccess : styles.feedbackError,
+            ]}
+          >
+            <Text
+              style={[
+                styles.feedbackText,
+                feedback.type === 'success' ? styles.feedbackSuccessText : styles.feedbackErrorText,
+              ]}
+            >
+              {feedback.type === 'success' ? '✓ ' : '⚠ '}
+              {feedback.message}
+            </Text>
+          </View>
+        )}
+
+        {/* Loading Spinner */}
+        {loading && (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="large" color={BRAND_COLORS.primaryRoyal} />
+            <Text style={styles.loadingText}>Loading enrolled class roster...</Text>
+          </View>
+        )}
+
+        {/* Students Attendance List */}
+        {!loading && (
+          <View style={styles.listContainer}>
+            <Text style={styles.listHeaderTitle}>
+              Enrolled Students ({students.length})
+            </Text>
+
+            {students.map((student, idx) => {
+              const currentStatus = attendanceMap[student.id] || 'PRESENT';
+
+              return (
+                <View key={student.id || idx} style={styles.studentCard}>
+                  {/* Left: Roll & Info */}
+                  <View style={styles.studentInfoCol}>
+                    <View style={styles.rollBadge}>
+                      <Text style={styles.rollText}>{student.rollNumber || String(idx + 1).padStart(2, '0')}</Text>
+                    </View>
+                    <View style={styles.studentDetails}>
+                      <Text style={styles.studentName} numberOfLines={1}>
+                        {student.name}
+                      </Text>
+                      <Text style={styles.studentMeta}>
+                        Adm: {student.admissionNumber} • Roll: {student.rollNumber || 'N/A'}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Right: Status Toggle Buttons */}
+                  <View style={styles.statusGroup}>
+                    <TouchableOpacity
+                      style={[
+                        styles.statusBtn,
+                        currentStatus === 'PRESENT' && styles.statusBtnPresentActive,
+                      ]}
+                      onPress={() => handleStatusChange(student.id, 'PRESENT')}
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        style={[
+                          styles.statusBtnText,
+                          currentStatus === 'PRESENT' && styles.statusBtnTextActive,
+                        ]}
+                      >
+                        P
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.statusBtn,
+                        currentStatus === 'ABSENT' && styles.statusBtnAbsentActive,
+                      ]}
+                      onPress={() => handleStatusChange(student.id, 'ABSENT')}
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        style={[
+                          styles.statusBtnText,
+                          currentStatus === 'ABSENT' && styles.statusBtnTextActive,
+                        ]}
+                      >
+                        A
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.statusBtn,
+                        currentStatus === 'LATE' && styles.statusBtnLateActive,
+                      ]}
+                      onPress={() => handleStatusChange(student.id, 'LATE')}
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        style={[
+                          styles.statusBtnText,
+                          currentStatus === 'LATE' && styles.statusBtnTextActive,
+                        ]}
+                      >
+                        L
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.statusBtn,
+                        currentStatus === 'LEAVE' && styles.statusBtnLeaveActive,
+                      ]}
+                      onPress={() => handleStatusChange(student.id, 'LEAVE')}
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        style={[
+                          styles.statusBtnText,
+                          currentStatus === 'LEAVE' && styles.statusBtnTextActive,
+                        ]}
+                      >
+                        LV
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              );
+            })}
+
+            {students.length === 0 && (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyIcon}>📋</Text>
+                <Text style={styles.emptyTitle}>No Students Found</Text>
+                <Text style={styles.emptySubtitle}>
+                  No students are enrolled in Class {selectedClassId} (Sec {selectedSection}).
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* Submit Attendance Button */}
+        {!isStudentOrParent && students.length > 0 && (
+          <View style={styles.submitContainer}>
+            <TouchableOpacity
+              style={[styles.submitButton, saving && styles.submitButtonDisabled]}
+              onPress={handleSaveAttendance}
+              disabled={saving}
+              activeOpacity={0.8}
+            >
+              {saving ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.submitButtonText}>💾 Save & Sync Attendance</Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#F7F9FC',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    paddingBottom: 32,
+  },
+  filterSection: {
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  filterLabel: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.8,
+    marginBottom: 6,
+    paddingHorizontal: 14,
+  },
+  filterPillsRow: {
+    paddingHorizontal: 12,
+    gap: 6,
+    marginBottom: 10,
+  },
+  filterPill: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  filterPillActive: {
+    backgroundColor: BRAND_COLORS.primary,
+    borderColor: BRAND_COLORS.primary,
+  },
+  filterPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  filterPillTextActive: {
+    color: '#FFFFFF',
+  },
+  metaControlRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F8FAFC',
+  },
+  metaControlLabel: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#94A3B8',
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  sectionSelector: {
+    flex: 1,
+  },
+  sectionButtonsRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  secBtn: {
+    width: 32,
+    height: 30,
+    borderRadius: 6,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  secBtnActive: {
+    backgroundColor: BRAND_COLORS.primaryRoyal,
+    borderColor: BRAND_COLORS.primaryRoyal,
+  },
+  secBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  secBtnTextActive: {
+    color: '#FFFFFF',
+  },
+  dateSelector: {
+    alignItems: 'flex-end',
+  },
+  dateBadge: {
+    backgroundColor: '#F8FAFC',
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  dateBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  metricsBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    gap: 8,
+  },
+  metricBox: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  metricNum: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  metricLbl: {
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 1,
+  },
+  batchActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  batchBtn: {
+    flex: 1,
+    paddingVertical: 7,
+    backgroundColor: '#ECFDF3',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#A6F4C5',
+    alignItems: 'center',
+  },
+  batchBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#16803C',
+  },
+  feedbackBox: {
+    marginHorizontal: 14,
+    marginVertical: 8,
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  feedbackSuccess: {
+    backgroundColor: '#ECFDF3',
+    borderColor: '#A6F4C5',
+  },
+  feedbackError: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECDD3',
+  },
+  feedbackText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  feedbackSuccessText: {
+    color: '#16803C',
+  },
+  feedbackErrorText: {
+    color: '#D92D20',
+  },
+  centerBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 12,
+    color: '#64748B',
+  },
+  listContainer: {
+    paddingHorizontal: 14,
+    marginTop: 10,
+  },
+  listHeaderTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+    marginBottom: 8,
+  },
+  studentCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    elevation: 1,
+  },
+  studentInfoCol: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: 8,
+  },
+  rollBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  rollText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  studentDetails: {
+    flex: 1,
+  },
+  studentName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  studentMeta: {
+    fontSize: 10,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  statusGroup: {
+    flexDirection: 'row',
+    gap: 4,
+  },
+  statusBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 6,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  statusBtnPresentActive: {
+    backgroundColor: '#16803C',
+    borderColor: '#16803C',
+  },
+  statusBtnAbsentActive: {
+    backgroundColor: '#D92D20',
+    borderColor: '#D92D20',
+  },
+  statusBtnLateActive: {
+    backgroundColor: '#B54708',
+    borderColor: '#B54708',
+  },
+  statusBtnLeaveActive: {
+    backgroundColor: '#2563EB',
+    borderColor: '#2563EB',
+  },
+  statusBtnTextActive: {
+    color: '#FFFFFF',
+  },
+  emptyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginTop: 12,
+  },
+  emptyIcon: {
+    fontSize: 32,
+    marginBottom: 8,
+  },
+  emptyTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  emptySubtitle: {
+    fontSize: 11,
+    color: '#64748B',
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  submitContainer: {
+    paddingHorizontal: 14,
+    marginTop: 12,
+  },
+  submitButton: {
+    backgroundColor: BRAND_COLORS.primary,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 3,
+  },
+  submitButtonDisabled: {
+    opacity: 0.6,
+  },
+  submitButtonText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+});

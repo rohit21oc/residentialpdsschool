@@ -1,0 +1,375 @@
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  StyleSheet,
+  SafeAreaView,
+  TouchableOpacity,
+  Image,
+  ActivityIndicator,
+  Alert,
+} from 'react-native';
+import { User } from '../types';
+import { SchoolHeader } from '../components/SchoolHeader';
+import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
+import { formatRoleLabel } from '../utils/rbac';
+import { apiService } from '../services/apiService';
+
+interface ProfileScreenProps {
+  user: User;
+  onBack: () => void;
+  onOpenMenu?: () => void;
+  onLogout: () => void;
+}
+
+export const ProfileScreen: React.FC<ProfileScreenProps> = ({
+  user,
+  onBack,
+  onOpenMenu,
+  onLogout,
+}) => {
+  const [syncing, setSyncing] = useState(false);
+  const [syncSuccess, setSyncSuccess] = useState<string | null>(null);
+
+  const roleName = formatRoleLabel(user.role);
+  const avatarUri = user.avatar ? resolveFileUrl(user.avatar) : null;
+  const initials = (user.name || 'User')
+    .split(' ')
+    .map((n) => n[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
+  const handleSyncSession = async () => {
+    setSyncing(true);
+    setSyncSuccess(null);
+    try {
+      const res = await apiService.verifyCurrentSession();
+      if (res.valid) {
+        setSyncSuccess('Session actively synchronized with campus server.');
+      } else {
+        Alert.alert('Session Expired', 'Your authentication session has expired. Please sign in again.');
+        onLogout();
+      }
+    } catch {
+      Alert.alert('Network Issue', 'Could not sync session with server.');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.safeArea}>
+      <SchoolHeader
+        user={user}
+        showBack
+        onBack={onBack}
+        onOpenMenu={onOpenMenu}
+        title="My Profile"
+        subtitle="Account & Security"
+      />
+
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {/* Profile Card Header */}
+        <View style={styles.profileHeaderCard}>
+          <View style={styles.avatarWrap}>
+            {avatarUri ? (
+              <Image source={{ uri: avatarUri }} style={styles.avatarImg} resizeMode="cover" />
+            ) : (
+              <Text style={styles.avatarInitials}>{initials}</Text>
+            )}
+          </View>
+
+          <Text style={styles.userName}>{user.name}</Text>
+
+          <View style={styles.rolePill}>
+            <Text style={styles.roleText}>{roleName}</Text>
+          </View>
+
+          <View style={styles.statusLivePill}>
+            <View style={styles.greenDot} />
+            <Text style={styles.statusLiveText}>Active Session • Verified</Text>
+          </View>
+        </View>
+
+        {/* Sync message */}
+        {syncSuccess && (
+          <View style={styles.syncBox}>
+            <Text style={styles.syncText}>✓ {syncSuccess}</Text>
+          </View>
+        )}
+
+        {/* Personal & Academic Details Section */}
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>CREDENTIAL & ACCOUNT DETAILS</Text>
+
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>Account Identifier</Text>
+            <Text style={styles.detailValue}>{user.username}</Text>
+          </View>
+
+          {user.employeeId && (
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Employee ID</Text>
+              <Text style={styles.detailValue}>{user.employeeId}</Text>
+            </View>
+          )}
+
+          {user.studentId && (
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Admission Number</Text>
+              <Text style={styles.detailValue}>{user.username}</Text>
+            </View>
+          )}
+
+          {user.phone && (
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Registered Mobile</Text>
+              <Text style={styles.detailValue}>📞 {user.phone}</Text>
+            </View>
+          )}
+
+          {user.email && (
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Official Email</Text>
+              <Text style={styles.detailValue}>{user.email}</Text>
+            </View>
+          )}
+
+          {user.gender && (
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Gender</Text>
+              <Text style={styles.detailValue}>{user.gender}</Text>
+            </View>
+          )}
+
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>Account Status</Text>
+            <Text style={[styles.detailValue, { color: BRAND_COLORS.success }]}>
+              {user.status || 'ACTIVE'}
+            </Text>
+          </View>
+        </View>
+
+        {/* Institutional Campus Details */}
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionTitle}>INSTITUTIONAL AFFILIATION</Text>
+
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>School Name</Text>
+            <Text style={styles.detailValue}>{SCHOOL_INFO.name}</Text>
+          </View>
+
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>Board & Affiliation</Text>
+            <Text style={styles.detailValue}>CBSE, New Delhi ({SCHOOL_INFO.affiliationNumber})</Text>
+          </View>
+
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>School Code</Text>
+            <Text style={styles.detailValue}>{SCHOOL_INFO.schoolCode}</Text>
+          </View>
+
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>Academic Session</Text>
+            <Text style={styles.detailValue}>{SCHOOL_INFO.currentSession}</Text>
+          </View>
+
+          <View style={styles.detailRow}>
+            <Text style={styles.detailLabel}>Campus Location</Text>
+            <Text style={styles.detailValue}>Sheohar, Bihar - 843329</Text>
+          </View>
+        </View>
+
+        {/* Session & Security Actions */}
+        <View style={styles.actionsCard}>
+          <TouchableOpacity
+            style={styles.syncBtn}
+            onPress={handleSyncSession}
+            disabled={syncing}
+            activeOpacity={0.7}
+          >
+            {syncing ? (
+              <ActivityIndicator color={BRAND_COLORS.primaryRoyal} size="small" />
+            ) : (
+              <Text style={styles.syncBtnText}>🔄 Verify & Sync Live Session</Text>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.logoutBtn}
+            onPress={onLogout}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.logoutBtnText}>🚪 Sign Out from Device</Text>
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#F7F9FC',
+  },
+  scrollContent: {
+    flexGrow: 1,
+    paddingBottom: 32,
+  },
+  profileHeaderCard: {
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    paddingVertical: 20,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  avatarWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: BRAND_COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: BRAND_COLORS.accentGold,
+    overflow: 'hidden',
+    marginBottom: 10,
+  },
+  avatarImg: {
+    width: '100%',
+    height: '100%',
+  },
+  avatarInitials: {
+    color: '#FFFFFF',
+    fontSize: 24,
+    fontWeight: '800',
+  },
+  userName: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  rolePill: {
+    backgroundColor: '#EFF6FF',
+    paddingVertical: 3,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    marginTop: 4,
+  },
+  roleText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: BRAND_COLORS.primaryRoyal,
+  },
+  statusLivePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF3',
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+    marginTop: 8,
+    gap: 6,
+  },
+  greenDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#16803C',
+  },
+  statusLiveText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#16803C',
+  },
+  syncBox: {
+    backgroundColor: '#ECFDF3',
+    margin: 14,
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#A6F4C5',
+    alignItems: 'center',
+  },
+  syncText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#16803C',
+  },
+  sectionCard: {
+    backgroundColor: '#FFFFFF',
+    marginHorizontal: 14,
+    marginTop: 12,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  sectionTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.8,
+    marginBottom: 10,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F8FAFC',
+  },
+  detailLabel: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  detailValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0F172A',
+    maxWidth: '60%',
+    textAlign: 'right',
+  },
+  actionsCard: {
+    marginHorizontal: 14,
+    marginTop: 16,
+    gap: 10,
+  },
+  syncBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: BRAND_COLORS.primaryRoyal,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  syncBtnText: {
+    color: BRAND_COLORS.primaryRoyal,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  logoutBtn: {
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FECDD3',
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoutBtnText: {
+    color: '#991B1B',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+});
