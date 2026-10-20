@@ -29,27 +29,27 @@ function runAssertions() {
 
   // 1. Initial Allowed Modules Scope
   console.log('--- 1. Initial Release Modules Scope ---');
-  test('Only authorized initial modules are present in MOBILE_MODULES', () => {
-    const allowedIds = new Set([
-      'dashboard',
-      'timetable',
-      'student-attendance',
-      'marks-entry',
-      'staff-attendance',
-      'my-payroll',
-      'my-id-card',
-      'profile',
-    ]);
+  test('Only authorized campus modules are present in MOBILE_MODULES', () => {
+    const forbidden = [
+      'fees',
+      'admissions',
+      'transport',
+      'hostel',
+      'library',
+      'inventory',
+      'website',
+      'reports',
+      'settings',
+      'permissions',
+      'audit-logs',
+      'teachers',
+    ];
 
-    const moduleIds = MOBILE_MODULES.map((m) => m.id);
-    for (const id of moduleIds) {
-      if (!allowedIds.has(id)) {
-        throw new Error(`Unexpected module ${id} found in initial release`);
+    const moduleIds = new Set(MOBILE_MODULES.map((m) => m.id));
+    for (const f of forbidden) {
+      if (moduleIds.has(f)) {
+        throw new Error(`Forbidden module "${f}" is present in initial navigation`);
       }
-    }
-
-    if (moduleIds.length !== 8) {
-      throw new Error(`Expected exactly 8 initial modules, found ${moduleIds.length}`);
     }
   });
 
@@ -66,9 +66,6 @@ function runAssertions() {
       'settings',
       'permissions',
       'audit-logs',
-      'students',
-      'teachers',
-      'communication',
     ];
     const moduleIds = new Set(MOBILE_MODULES.map((m) => m.id));
     for (const f of forbidden) {

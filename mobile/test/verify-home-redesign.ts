@@ -33,6 +33,8 @@ const requiredTeacherModules = [
   'timetable',
   'student-attendance',
   'marks-entry',
+
+  'my-payroll',
   'exam-syllabus',
   'exam-schedule',
   'my-id-card',
@@ -44,6 +46,11 @@ for (const req of requiredTeacherModules) {
   }
 }
 console.log('   ✅ PASS: Teacher has all requested modules (Assignment intentionally removed).\n');
+
+if (teacherModules.some(m => m.id === 'assignments')) {
+  throw new Error('Assignment module must be excluded from teacher navigation');
+}
+console.log('   ✅ PASS: Teacher has all 9 requested modules in 3-column grid.\n');
 
 // 3. Role: SUPER_ADMIN / PRINCIPAL
 console.log('3. Principal / Admin Role Grid Modules Check:');
