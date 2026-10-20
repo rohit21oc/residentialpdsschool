@@ -241,13 +241,10 @@ export const AppNavigator: React.FC = () => {
         );
       case 'communication':
       case 'live-events':
-      case 'assignments':
-      case 'assignment':
       case 'exam-syllabus':
       case 'exam-schedule':
       case 'academic-performance': {
-        const targetId = currentScreenId === 'assignment' ? 'assignments' : currentScreenId;
-        const mod = MOBILE_MODULES.find((m) => m.id === targetId || m.id === currentScreenId) || {
+        const mod = MOBILE_MODULES.find((m) => m.id === currentScreenId) || {
           id: currentScreenId,
           title: currentScreenId,
           description: '',

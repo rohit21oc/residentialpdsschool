@@ -192,24 +192,6 @@ export const MOBILE_MODULES: MobileModule[] = [
     isImplementedInPhase1: true,
   },
   {
-    id: 'assignments',
-    title: 'Assignment',
-    description: 'Daily coursework, tasks, submissions & homework register',
-    iconName: '📚',
-    roles: [
-      'SUPER_ADMIN',
-      'SCHOOL_ADMIN',
-      'PRINCIPAL',
-      'VICE_PRINCIPAL',
-      'ACADEMIC_COORDINATOR',
-      'TEACHER',
-      'STUDENT',
-      'PARENT',
-    ],
-    color: '#123B8C',
-    isImplementedInPhase1: true,
-  },
-  {
     id: 'exam-syllabus',
     title: 'Exam Syllabus',
     description: 'Academic syllabus guidelines, subject units & study topics',
@@ -461,7 +443,7 @@ export function formatRoleLabel(role: UserRole): string {
  * Returns strictly the authorized modules for the 3-column "Do More" grid,
  * matching the exact role-based specification from the design instructions:
  * 
- * - Teacher: Profile, Timetable, Student Attendance, Marks Entry / Academic Performance, Assignment, Exam Syllabus, Exam Schedule, ID Card, My Students.
+ * - Teacher: Profile, Timetable, Student Attendance, Marks Entry / Academic Performance, Exam Syllabus, Exam Schedule, ID Card, My Students.
  * - Admin / Principal: Profile, Timetable, Teacher Attendance, Student Attendance, Marks Entry, Exam Schedule, Staff Payroll (where authorized), ID Card, My Students.
  * - Staff: Profile, Timetable (if assigned), personal payroll/salary slip (where authorized), personal ID Card preview/download.
  */
@@ -474,13 +456,12 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
   let targetIds: string[] = [];
 
   if (isTeacher) {
-    // Exactly 9 modules: clean 3x3 grid
+    // Teacher grid (Assignment module intentionally removed)
     targetIds = [
       'profile',
       'timetable',
       'student-attendance',
       'marks-entry',
-      'assignments',
       'exam-syllabus',
       'exam-schedule',
       'my-id-card',
@@ -506,7 +487,6 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
       'timetable',
       'student-attendance',
       'academic-performance',
-      'assignments',
       'exam-syllabus',
       'exam-schedule',
       'my-id-card',

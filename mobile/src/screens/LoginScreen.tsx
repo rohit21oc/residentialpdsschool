@@ -73,10 +73,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
             />
             <Text style={styles.serverStatusText}>
               {serverOnline === true
-                ? 'Production Server Connected (Render)'
+                ? 'Connected to school server'
                 : serverOnline === false
-                ? 'Server asleep / checking connection...'
-                : 'Connecting to Cloud Backend...'}
+                ? 'Server is waking up, please wait…'
+                : 'Connecting to school server…'}
             </Text>
           </View>
 
@@ -118,7 +118,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
               Helpline: {SCHOOL_INFO.phone} | {SCHOOL_INFO.email}
             </Text>
             <Text style={styles.footerCopyright}>
-              Academic Session {SCHOOL_INFO.currentSession} • Mobile Portal v1.0
+              Academic Session {SCHOOL_INFO.currentSession}
             </Text>
           </View>
         </ScrollView>

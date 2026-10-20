@@ -33,7 +33,6 @@ const requiredTeacherModules = [
   'timetable',
   'student-attendance',
   'marks-entry',
-  'assignments',
   'exam-syllabus',
   'exam-schedule',
   'my-id-card',
@@ -44,7 +43,7 @@ for (const req of requiredTeacherModules) {
     throw new Error(`Teacher missing required module: ${req}`);
   }
 }
-console.log('   ✅ PASS: Teacher has all 9 requested modules in 3-column grid.\n');
+console.log('   ✅ PASS: Teacher has all requested modules (Assignment intentionally removed).\n');
 
 // 3. Role: SUPER_ADMIN / PRINCIPAL
 console.log('3. Principal / Admin Role Grid Modules Check:');

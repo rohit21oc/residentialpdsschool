@@ -60,29 +60,32 @@ export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
     <View style={[styles.header, compact && styles.headerCompact]}>
       {/* Left: Back button or Drawer Hamburger Menu or School Crest */}
       <View style={styles.leftAction}>
-        {showBack ? (
+        {showBack && (
           <TouchableOpacity
             style={styles.actionButton}
             onPress={onBack}
             activeOpacity={0.7}
+            accessibilityRole="button"
             accessibilityLabel="Go back"
           >
             <Text style={styles.backArrow}>‹</Text>
           </TouchableOpacity>
-        ) : onOpenMenu ? (
+        )}
+        {onOpenMenu ? (
           <TouchableOpacity
             style={styles.actionButton}
             onPress={onOpenMenu}
             activeOpacity={0.7}
+            accessibilityRole="button"
             accessibilityLabel="Open navigation menu"
           >
             <Text style={styles.menuIcon}>☰</Text>
           </TouchableOpacity>
-        ) : (
+        ) : !showBack ? (
           <View style={styles.logoBadge}>
             <Image source={{ uri: logoUri }} style={styles.logoImage} resizeMode="contain" />
           </View>
-        )}
+        ) : null}
       </View>
 
       {/* Center: School Branding or Screen Title */}
@@ -180,13 +183,15 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   leftAction: {
-    width: 36,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
+    minWidth: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    gap: 6,
   },
   actionButton: {
-    width: 34,
-    height: 34,
+    width: 40,
+    height: 40,
     borderRadius: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.12)',
     alignItems: 'center',

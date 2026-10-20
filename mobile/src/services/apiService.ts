@@ -13,6 +13,7 @@ import {
   ClassItem,
   SubjectItem,
 } from '../types';
+import { SingleFlightCache } from '../utils/requestCache';
 import { authStorage } from './authStorage';
 import type { TeacherDashboardSummary, TeacherAuthorizedAssignments } from '../types/teacher';
 
@@ -29,6 +30,14 @@ class ApiService {
     ? process.env.EXPO_PUBLIC_API_URL.replace(/\/+$/, '')
     : DEFAULT_PRODUCTION_API_URL;
   private isColdStarting = false;
+  // Authorized class/subject assignments are read by Dashboard, Students, Marks and
+  // Attendance. Share one request between them for a short time instead of repeating it.
+  private assignmentsCache = new SingleFlightCache<{
+    ok: boolean;
+    status: number;
+    data: TeacherAuthorizedAssignments | null;
+    error?: string;
+  }>(60_000, (r) => r.ok);
   private coldStartListeners: Set<(isWaking: boolean) => void> = new Set();
 
   public getBaseUrl(): string {
@@ -332,6 +341,7 @@ class ApiService {
         await this.request('/api/auth/logout', 'POST', {}, { timeoutMs: 3000, retries: 0 });
       }
     } catch {}
+    this.assignmentsCache.clear();
     await authStorage.clearSession();
   }
 
@@ -707,27 +717,24 @@ class ApiService {
     };
   }
 
-  public async getStaffPayrollHistory(staffId: string): Promise<{
+  /**
+   * Payroll of the signed-in staff member. Identity is resolved by the server from the
+   * session, so no employee id is sent from the UI.
+   */
+  public async getMyPayroll(): Promise<{
     ok: boolean;
-    data: StaffPayrollRecord[];
+    data: any[];
     error?: string;
     status: number;
   }> {
-    const res = await this.request<any>(`/api/staff-payroll/history/${encodeURIComponent(staffId)}`);
-    let list: StaffPayrollRecord[] = [];
+    const res = await this.request<any>('/api/staff-payroll/my-salary');
+    let list: any[] = [];
     if (res.ok && res.data) {
-      if (Array.isArray(res.data)) {
-        list = res.data;
-      } else if (Array.isArray(res.data.data)) {
-        list = res.data.data;
-      }
+      if (Array.isArray(res.data)) list = res.data;
+      else if (Array.isArray(res.data.records)) list = res.data.records;
+      else if (Array.isArray(res.data.data)) list = res.data.data;
     }
-    return {
-      ok: res.ok,
-      status: res.status,
-      data: list,
-      error: res.error,
-    };
+    return { ok: res.ok, status: res.status, data: list, error: res.error };
   }
 
   public async getStaffIdCard(staffId: string): Promise<{
@@ -811,19 +818,32 @@ class ApiService {
     return { ok: res.ok, status: res.status, data: list, error: res.error };
   }
 
-  public async getTeacherAuthorizedAssignments(): Promise<{
+  /**
+   * `force` bypasses the short cache (pull-to-refresh). `fromCache` tells the caller when
+   * the data came from the last 60 seconds rather than a fresh request.
+   */
+  public async getTeacherAuthorizedAssignments(options: { force?: boolean } = {}): Promise<{
     ok: boolean;
     status: number;
     data: TeacherAuthorizedAssignments | null;
     error?: string;
+    fromCache?: boolean;
   }> {
-    const res = await this.request<TeacherAuthorizedAssignments>('/api/teacher/authorized-assignments');
-    return {
-      ok: res.ok && !!res.data && typeof res.data === 'object',
-      status: res.status,
-      data: res.ok ? (res.data as TeacherAuthorizedAssignments) : null,
-      error: res.error,
-    };
+    const key = authStorage.getToken() || 'anonymous';
+    const { value, fromCache } = await this.assignmentsCache.get(
+      key,
+      async () => {
+        const res = await this.request<TeacherAuthorizedAssignments>('/api/teacher/authorized-assignments');
+        return {
+          ok: res.ok && !!res.data && typeof res.data === 'object',
+          status: res.status,
+          data: res.ok ? (res.data as TeacherAuthorizedAssignments) : null,
+          error: res.error,
+        };
+      },
+      !!options.force
+    );
+    return { ...value, fromCache };
   }
 }
 

@@ -100,6 +100,10 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
   const designation = idView.designation || NOT_RECORDED;
   const department = idView.department || NOT_RECORDED;
   const phone = idView.phone || NOT_RECORDED;
+  // Only values that exist on the saved record / school settings are shown.
+  const bloodGroup = String((staffRecord as any)?.bloodGroup || '').trim();
+  const principalName = String(schoolSettings?.principalName || '').trim();
+  const campusAddress = String(schoolSettings?.schoolAddress || '').trim() || SCHOOL_INFO.address;
 
   // No verified record: show the real state, never a card with placeholder data.
   if (loading && !staffRecord) {
@@ -197,12 +201,9 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
                     <Text style={styles.initialsText}>{initials}</Text>
                   </View>
                 )}
-                <View style={styles.cardValidBadge}>
-                  <Text style={styles.cardValidText}>2026-2027</Text>
-                </View>
               </View>
 
-              <Text style={styles.staffName}>{user.name}</Text>
+              <Text style={styles.staffName}>{idView.name || user.name}</Text>
 
               <View style={styles.designationPill}>
                 <Text style={styles.designationText}>{designation}</Text>
@@ -225,30 +226,19 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
                   <Text style={styles.detailValue}>{phone}</Text>
                 </View>
 
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Blood Group:</Text>
-                  <Text style={styles.detailValue}>B+ (Verified)</Text>
-                </View>
-              </View>
-
-              {/* Digital QR / Security Stamp */}
-              <View style={styles.securityBox}>
-                <View style={styles.qrRepresentation}>
-                  <Text style={styles.qrIcon}>▦</Text>
-                </View>
-                <View style={styles.securityTextCol}>
-                  <Text style={styles.securityTitle}>DIGITAL CREDENTIAL VERIFIED</Text>
-                  <Text style={styles.securitySub}>
-                    Official digital credential for campus access & biometric authentication.
-                  </Text>
-                </View>
+                {!!bloodGroup && (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Blood Group:</Text>
+                    <Text style={styles.detailValue}>{bloodGroup}</Text>
+                  </View>
+                )}
               </View>
 
               {/* Authorized Principal Signature */}
               <View style={styles.signatureRow}>
                 <View style={styles.signatureCol}>
                   <View style={styles.signatureLine} />
-                  <Text style={styles.signatureName}>Shri Ramakant Saxena</Text>
+                  {!!principalName && <Text style={styles.signatureName}>{principalName}</Text>}
                   <Text style={styles.signatureTitle}>Principal / Issuing Authority</Text>
                 </View>
               </View>
@@ -257,19 +247,12 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
             {/* Card Footer Stripe */}
             <View style={styles.cardFooter}>
               <Text style={styles.footerText}>
-                Campus: BRC Near Shahpur Road, Sheohar, Bihar - 843329
+                Campus: {campusAddress}
               </Text>
             </View>
           </View>
         </View>
 
-        {/* Action Prompt */}
-        <View style={styles.infoNoteBox}>
-          <Text style={styles.infoNoteTitle}>Physical Card & NFC Replacement</Text>
-          <Text style={styles.infoNoteText}>
-            This digital ID card is active for current session 2026-2027. For replacement physical PVC cards or smart RFID keycards, visit the Administrative Office.
-          </Text>
-        </View>
       </ScrollView>
       <Text style={styles.webOnlyNote}>
         Printing and downloading this card are available on the school web portal.
