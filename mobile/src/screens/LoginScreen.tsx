@@ -62,6 +62,26 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           {/* Header with School Branding */}
           <SchoolHeader subtitle="Digital Campus Mobile App" />
 
+
+          {/* Server Status Pill */}
+          <View style={styles.statusRow}>
+            <View
+              style={[
+                styles.serverStatusDot,
+                serverOnline === true && styles.serverStatusOnline,
+                serverOnline === false && styles.serverStatusOffline,
+              ]}
+            />
+            <Text style={styles.serverStatusText}>
+              {serverOnline === true
+                ? 'Connected to school server'
+                : serverOnline === false
+                ? 'Server is waking up, please wait…'
+                : 'Connecting to school server…'}
+            </Text>
+          </View>
+
+
           {/* Three dedicated login tabs */}
           <LoginTabSelector
             activeTab={activeTab}
@@ -100,7 +120,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
               Helpline: {SCHOOL_INFO.phone} | {SCHOOL_INFO.email}
             </Text>
             <Text style={styles.footerCopyright}>
-              Academic Session {SCHOOL_INFO.currentSession} • Mobile Portal v1.0
+              Academic Session {SCHOOL_INFO.currentSession}
             </Text>
           </View>
         </ScrollView>

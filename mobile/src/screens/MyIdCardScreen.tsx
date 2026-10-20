@@ -111,6 +111,16 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
     .toUpperCase();
 
   const NOT_RECORDED = 'Not recorded';
+
+  const employeeId = idView.employeeId || NOT_RECORDED;
+  const designation = idView.designation || NOT_RECORDED;
+  const department = idView.department || NOT_RECORDED;
+  const phone = idView.phone || NOT_RECORDED;
+  // Only values that exist on the saved record / school settings are shown.
+  const bloodGroup = String((staffRecord as any)?.bloodGroup || '').trim();
+  const principalName = String(schoolSettings?.principalName || '').trim();
+  const campusAddress = String(schoolSettings?.schoolAddress || '').trim() || SCHOOL_INFO.address;
+
   const schoolName = schoolSettings?.schoolName || SCHOOL_INFO.name;
   const schoolAddress = schoolSettings?.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329';
   const affiliationCode = schoolSettings?.affiliationCode || schoolSettings?.affiliationNumber || SCHOOL_INFO.affiliationNumber;
@@ -130,6 +140,7 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
     : staffRecord?.assignedSubjects && staffRecord.assignedSubjects.length > 0
     ? staffRecord.assignedSubjects.slice(0, 2).join(', ')
     : null;
+
 
   if (loading && !staffRecord) {
     return (
@@ -273,6 +284,12 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
                       </View>
                     )}
                   </View>
+
+                )}
+              </View>
+
+              <Text style={styles.staffName}>{idView.name || user.name}</Text>
+
                 </View>
 
                 {/* Blood Group Badge (Only if verified and recorded) */}
@@ -283,6 +300,7 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
                   </View>
                 )}
               </View>
+
 
               {/* Staff Name & Designation */}
               <Text style={styles.staffName} numberOfLines={1}>
@@ -315,6 +333,14 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
                     {department}{subjectsDisplay ? ` · ${subjectsDisplay}` : ''}
                   </Text>
                 </View>
+
+
+                {!!bloodGroup && (
+                  <View style={styles.detailRow}>
+                    <Text style={styles.detailLabel}>Blood Group:</Text>
+                    <Text style={styles.detailValue}>{bloodGroup}</Text>
+                  </View>
+                )}
 
                 <View style={[styles.infoRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
                   <Text style={styles.infoLabel}>Joining Date:</Text>
@@ -365,8 +391,17 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
                   <Text style={[styles.schoolName, { fontSize: 11 }]}>{schoolName}</Text>
                   <Text style={styles.affiliationText}>CAMPUS CREDENTIAL CARD</Text>
                 </View>
+
               </View>
             </View>
+
+
+              {/* Authorized Principal Signature */}
+              <View style={styles.signatureRow}>
+                <View style={styles.signatureCol}>
+                  <View style={styles.signatureLine} />
+                  {!!principalName && <Text style={styles.signatureName}>{principalName}</Text>}
+                  <Text style={styles.signatureTitle}>Principal / Issuing Authority</Text>
 
             {/* Back Body */}
             <View style={[styles.cardBody, { paddingVertical: 14 }]}>
@@ -374,6 +409,7 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
               <View style={styles.qrContainer}>
                 <View style={styles.qrBox}>
                   <Text style={styles.qrIcon}>▦</Text>
+
                 </View>
                 <Text style={styles.qrEmpCode}>{employeeId}</Text>
                 <Text style={styles.qrSubText}>Scan for Staff Verification</Text>
@@ -408,16 +444,23 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
               </View>
             </View>
 
+            {/* Card Footer Stripe */}
+            <View style={styles.cardFooter}>
+              <Text style={styles.footerText}>
+                Campus: {campusAddress}
+
             {/* Back Footer */}
             <View style={[styles.cardFooter, { justifyContent: 'center' }]}>
               <Text style={styles.returnNotice}>
                 If found, please return to: {schoolAddress}
+
               </Text>
             </View>
 
             <View style={styles.bottomGoldStripe} />
           </View>
         )}
+
 
         {/* Institutional Web Note */}
         <View style={styles.noteBox}>
@@ -426,6 +469,7 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
             This digital ID card is active for the academic session 2026-2027. Physical PVC cards and RFID smart badges can be collected from the school administrative office.
           </Text>
         </View>
+
       </ScrollView>
     </SafeAreaView>
   );

@@ -33,6 +33,7 @@ const requiredTeacherModules = [
   'timetable',
   'student-attendance',
   'marks-entry',
+
   'my-payroll',
   'exam-syllabus',
   'exam-schedule',
@@ -44,6 +45,8 @@ for (const req of requiredTeacherModules) {
     throw new Error(`Teacher missing required module: ${req}`);
   }
 }
+console.log('   ✅ PASS: Teacher has all requested modules (Assignment intentionally removed).\n');
+
 if (teacherModules.some(m => m.id === 'assignments')) {
   throw new Error('Assignment module must be excluded from teacher navigation');
 }

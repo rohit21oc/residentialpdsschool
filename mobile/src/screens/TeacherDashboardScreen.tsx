@@ -82,7 +82,7 @@ export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
 
       const [summaryRes, assignmentsRes] = await Promise.all([
         apiService.getTeacherDashboardSummary(),
-        apiService.getTeacherAuthorizedAssignments(),
+        apiService.getTeacherAuthorizedAssignments({ force: isRefresh }),
       ]);
 
       if (!mounted.current || seq !== requestSeq.current) return;

@@ -16,6 +16,13 @@ import { BRAND_COLORS } from '../utils/branding';
 import { apiService } from '../services/apiService';
 import { loadScopedPickers } from '../utils/teacherScope';
 import { createSubmitGuard } from '../utils/submitGuard';
+import {
+  AttendanceMap,
+  AttendanceStatus,
+  buildInitialAttendance,
+  buildAttendanceSubmission,
+  countAttendance,
+} from '../utils/attendanceRules';
 
 interface StudentAttendanceScreenProps {
   user: User;
@@ -44,7 +51,10 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
 
   // Students and attendance states
   const [students, setStudents] = useState<Student[]>([]);
-  const [attendanceMap, setAttendanceMap] = useState<Record<string, 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE'>>({});
+  const [attendanceMap, setAttendanceMap] = useState<AttendanceMap>({});
+  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [savedLoadFailed, setSavedLoadFailed] = useState(false);
+  const loadSeq = useRef(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const submitGuard = useRef(createSubmitGuard()).current;
@@ -80,8 +90,13 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
   const loadClassAttendance = async () => {
     if (!selectedClassId) return;
 
+    // Ignore responses of older loads and never show the previous selection's marks.
+    const seq = ++loadSeq.current;
     setLoading(true);
     setFeedback(null);
+    setAttendanceMap({});
+    setSavedIds([]);
+    setSavedLoadFailed(false);
 
     try {
       // Fetch students in this class/section
@@ -101,15 +116,24 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
         }
       }
 
-      setStudents(enrolled);
-
       // Fetch existing attendance records
       const attRes = await apiService.getAttendance({
         classId: selectedClassId,
         section: selectedSection,
         date: selectedDate,
       });
+      if (seq !== loadSeq.current) return;
 
+      setStudents(enrolled);
+      if (!attRes.ok) {
+        // Saved records unknown: block submit so they cannot be overwritten blindly.
+        setSavedLoadFailed(true);
+        setFeedback({ type: 'error', message: 'Could not load saved attendance for this date. Pull down to retry.' });
+      } else {
+        const seeded = buildInitialAttendance(enrolled, attRes.data || []);
+        setAttendanceMap(seeded.map);
+        setSavedIds(seeded.savedIds);
+      }
       const initialMap: Record<string, 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE'> = {};
 
       // Seed strictly with existing DB records from server
@@ -126,8 +150,10 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     } catch {
       setFeedback({ type: 'error', message: 'Network error loading student attendance.' });
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (seq === loadSeq.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
@@ -142,7 +168,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     loadClassAttendance();
   };
 
-  const handleStatusChange = (studentId: string, status: 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE') => {
+  const handleStatusChange = (studentId: string, status: AttendanceStatus) => {
     setAttendanceMap((prev) => ({
       ...prev,
       [studentId]: status,
@@ -150,11 +176,17 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
   };
 
   const handleMarkAll = (status: 'PRESENT' | 'ABSENT') => {
-    const updated: Record<string, 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE'> = {};
+    const updated: AttendanceMap = {};
     students.forEach((s) => {
       updated[s.id] = status;
     });
     setAttendanceMap(updated);
+  };
+
+  // Back to "no status selected" for every student.
+  const handleResetAll = () => {
+    setAttendanceMap({});
+    setFeedback(null);
   };
 
   const handleClearAll = () => {
@@ -176,6 +208,19 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
       Alert.alert('No Students', 'No students enrolled in this class to record attendance for.');
       return;
     }
+    if (savedLoadFailed) {
+      setFeedback({ type: 'error', message: 'Saved attendance could not be loaded. Pull down to retry before saving.' });
+      return;
+    }
+    const built = buildAttendanceSubmission(students, attendanceMap);
+    if (!built.ok) {
+      setFeedback({
+        type: 'error',
+        message: `${built.unmarkedCount} student${built.unmarkedCount === 1 ? ' is' : 's are'} not marked yet. Select Present or Absent for everyone.`,
+      });
+      return;
+    }
+
 
     if (unmarkedStudentsCount > 0) {
       Alert.alert(
@@ -189,6 +234,15 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
 
     setSaving(true);
     setFeedback(null);
+
+    const records = built.records.map(({ student: s, status }) => ({
+      studentId: s.id,
+      studentName: s.name,
+      rollNumber: s.rollNumber,
+      admissionNumber: s.admissionNumber,
+      status,
+      remarks: '',
+    }));
 
     const records = students.map((s) => {
       const status = attendanceMap[s.id];
@@ -219,6 +273,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
           message: res.error || 'Failed to record attendance. Please check permissions.',
         });
       } else {
+        setSavedIds(records.map((r) => r.studentId));
         setFeedback({
           type: 'success',
           message: `Attendance saved successfully for ${records.length} students on ${selectedDate}.`,
@@ -231,6 +286,15 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
       setSaving(false);
     }
   };
+
+  // Metrics for current sheet
+  const counts = countAttendance(students, attendanceMap);
+  const presentCount = counts.present;
+  const absentCount = counts.absent;
+  const lateCount = counts.late;
+  const leaveCount = counts.leave;
+  const canSubmit = !saving && !savedLoadFailed && counts.unmarked === 0;
+
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -306,6 +370,14 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
           </View>
         </View>
 
+        {/* Attendance Summary Banner */}
+        {!isStudentOrParent && students.length > 0 && (
+          <Text style={{ paddingHorizontal: 16, paddingTop: 10, fontSize: 12, fontWeight: '700', color: counts.unmarked > 0 ? '#B54708' : '#16803C' }}>
+            Marked {counts.marked} of {counts.total}
+            {counts.unmarked > 0 ? ` • ${counts.unmarked} not marked` : ' • All students marked'}
+          </Text>
+        )}
+
         {/* Attendance Summary Banner with Unmarked Tracking */}
         <View style={styles.metricsBar}>
           <View style={[styles.metricBox, { backgroundColor: '#F1F5F9' }]}>
@@ -341,6 +413,12 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
               <Text style={styles.batchBtnText}>✓ Mark All Present</Text>
             </TouchableOpacity>
             <TouchableOpacity
+              style={[styles.batchBtn, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}
+              onPress={handleResetAll}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.batchBtnText, { color: '#991B1B' }]}>✕ Reset All</Text>
+
               style={[styles.batchBtn, { backgroundColor: '#FEF2F2', borderColor: '#FECDD3' }]}
               onPress={() => handleMarkAll('ABSENT')}
               activeOpacity={0.7}
@@ -399,6 +477,8 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
 
             {students.map((student, idx) => {
               const currentStatus = attendanceMap[student.id];
+              const isSaved = savedIds.includes(student.id);
+
 
               return (
                 <View
@@ -445,6 +525,11 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
                       <Text style={styles.studentMeta}>
                         Adm: {student.admissionNumber} • Roll: {student.rollNumber || 'N/A'}
                       </Text>
+                      {!isStudentOrParent && (
+                        <Text style={{ fontSize: 11, fontWeight: '700', marginTop: 2, color: !currentStatus ? '#B54708' : '#64748B' }}>
+                          {!currentStatus ? 'Not marked' : isSaved ? 'Saved' : 'Not saved yet'}
+                        </Text>
+                      )}
                     </View>
                   </View>
 
@@ -554,6 +639,10 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
             )}
 
             <TouchableOpacity
+              style={[styles.submitButton, !canSubmit && styles.submitButtonDisabled]}
+              onPress={handleSaveAttendance}
+              disabled={!canSubmit}
+
               style={[
                 styles.submitButton,
                 (!isAllMarked || saving) && styles.submitButtonDisabled,
@@ -572,6 +661,11 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
                 </Text>
               )}
             </TouchableOpacity>
+            {counts.unmarked > 0 && (
+              <Text style={{ textAlign: 'center', marginTop: 8, fontSize: 12, color: '#B54708', fontWeight: '600' }}>
+                Mark all {counts.total} students to save ({counts.unmarked} remaining).
+              </Text>
+            )}
           </View>
         )}
       </ScrollView>

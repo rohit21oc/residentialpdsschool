@@ -9,10 +9,11 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
-import { User, StaffPayrollRecord } from '../types';
+import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
+import { normalizePayrollRecord, formatRupees, selectOwnPayroll, PayrollView } from '../utils/payrollRules';
 
 interface MyPayrollScreenProps {
   user: User;
@@ -27,12 +28,19 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
   onOpenMenu,
   onOpenProfile,
 }) => {
-  const [payrollHistory, setPayrollHistory] = useState<StaffPayrollRecord[]>([]);
+  const [payrollHistory, setPayrollHistory] = useState<PayrollView[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedMonthFilter, setSelectedMonthFilter] = useState<string>('ALL');
+
+  const loadPayroll = async () => {
+    setLoading(true);
+    setErrorMessage(null);
+
+    try {
+      const res = await apiService.getMyPayroll();
 
   const loadPayroll = async (isRefresh = false) => {
     if (!isRefresh) setLoading(true);
@@ -41,11 +49,18 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
     try {
       // Use dedicated authenticated payroll endpoint scoped strictly to the logged-in user
       const res = await apiService.getMyPayrollHistory({ skipCache: isRefresh });
+
       if (!res.ok) {
-        setErrorMessage(res.error || 'Failed to retrieve salary records from server.');
+        if (res.status === 401) {
+          setErrorMessage('Your session has expired. Please sign in again.');
+        } else if (res.status === 403) {
+          setErrorMessage('You do not have access to payroll records.');
+        } else {
+          setErrorMessage(res.error || 'Failed to retrieve salary records from server.');
+        }
         setPayrollHistory([]);
       } else {
-        setPayrollHistory(res.data || []);
+        setPayrollHistory(selectOwnPayroll(res.data, user).map(normalizePayrollRecord));
       }
     } catch {
       setErrorMessage('Could not connect to payroll server. Please check your network.');
@@ -161,7 +176,7 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
 
             {filteredHistory.map((rec) => {
               const isExpanded = expandedId === rec.id;
-              const isPaid = (rec.paymentStatus || '').toUpperCase() === 'PAID';
+              const isPaid = rec.status === 'PAID';
 
               // Robust normalization preventing undefined.toLocaleString() crashes
               const basicSalary = rec.basicSalary || 0;
@@ -173,7 +188,6 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
 
               return (
                 <View key={rec.id} style={styles.slipCard}>
-                  {/* Top Bar: Month & Status */}
                   <TouchableOpacity
                     style={styles.slipTopRow}
                     onPress={() => toggleExpand(rec.id)}
@@ -181,71 +195,99 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
                   >
                     <View style={styles.slipMonthCol}>
                       <Text style={styles.slipMonth}>{rec.month}</Text>
-                      {rec.salarySlipNumber && (
-                        <Text style={styles.slipNumber}>Slip #{rec.salarySlipNumber}</Text>
-                      )}
+                      {rec.slipNumber && <Text style={styles.slipNumber}>Slip #{rec.slipNumber}</Text>}
                     </View>
 
                     <View style={styles.statusAndAmount}>
                       <View
-                        style={[
-                          styles.statusBadge,
-                          isPaid ? styles.statusBadgePaid : styles.statusBadgePending,
-                        ]}
+                        style={[styles.statusBadge, isPaid ? styles.statusBadgePaid : styles.statusBadgePending]}
                       >
-                        <Text
-                          style={[
-                            styles.statusBadgeText,
-                            isPaid ? styles.statusPaidText : styles.statusPendingText,
-                          ]}
-                        >
-                          {rec.paymentStatus || 'PROCESSED'}
+                        <Text style={[styles.statusBadgeText, isPaid ? styles.statusPaidText : styles.statusPendingText]}>
+                          {rec.status}
                         </Text>
                       </View>
+
+                      <Text style={styles.netAmountText}>{formatRupees(rec.net)}</Text>
+
                       <Text style={styles.netAmountText}>₹{netSalary.toLocaleString('en-IN')}</Text>
+
                     </View>
                   </TouchableOpacity>
 
-                  {/* Summary Bar */}
                   <View style={styles.summaryBar}>
                     <View style={styles.summaryCol}>
                       <Text style={styles.summaryLabel}>Gross Salary</Text>
+
+                      <Text style={styles.summaryValue}>{formatRupees(rec.gross)}</Text>
+
                       <Text style={styles.summaryValue}>₹{grossSalary.toLocaleString('en-IN')}</Text>
+
                     </View>
                     <View style={styles.summaryDivider} />
                     <View style={styles.summaryCol}>
                       <Text style={styles.summaryLabel}>Deductions</Text>
+
+                      <Text style={[styles.summaryValue, { color: '#B91C1C' }]}>{formatRupees(rec.deductions)}</Text>
+
                       <Text style={[styles.summaryValue, { color: '#B91C1C' }]}>
                         ₹{totalDeductions.toLocaleString('en-IN')}
                       </Text>
+
                     </View>
                     <View style={styles.summaryDivider} />
                     <View style={styles.summaryCol}>
                       <Text style={styles.summaryLabel}>Net Payable</Text>
+
+                      <Text style={[styles.summaryValue, { color: '#16803C' }]}>{formatRupees(rec.net)}</Text>
+
                       <Text style={[styles.summaryValue, { color: '#16803C' }]}>
                         ₹{netSalary.toLocaleString('en-IN')}
                       </Text>
+
                     </View>
                   </View>
 
-                  {/* Expand / Collapse Toggle prompt */}
-                  <TouchableOpacity
-                    style={styles.expandPrompt}
-                    onPress={() => toggleExpand(rec.id)}
-                    activeOpacity={0.6}
-                  >
+                  <TouchableOpacity style={styles.expandPrompt} onPress={() => toggleExpand(rec.id)} activeOpacity={0.6}>
                     <Text style={styles.expandPromptText}>
                       {isExpanded ? 'Hide Detailed Breakdown ▲' : 'View Itemized Breakdown ▼'}
                     </Text>
                   </TouchableOpacity>
 
-                  {/* Expanded Breakdown */}
                   {isExpanded && (
                     <View style={styles.breakdownBox}>
                       <Text style={styles.breakdownHeading}>COMPONENTS & DEDUCTIONS</Text>
 
                       <View style={styles.breakdownRow}>
                         <Text style={styles.breakdownLabel}>Basic Salary</Text>
+                        <Text style={styles.breakdownVal}>{formatRupees(rec.basic)}</Text>
+                      </View>
+
+                      {rec.allowances !== undefined && (
+                        <View style={styles.breakdownRow}>
+                          <Text style={styles.breakdownLabel}>Allowances</Text>
+                          <Text style={styles.breakdownVal}>{formatRupees(rec.allowances)}</Text>
+                        </View>
+                      )}
+
+                      {rec.deductions !== undefined && (
+                        <View style={styles.breakdownRow}>
+                          <Text style={[styles.breakdownLabel, { color: '#B91C1C' }]}>Deductions</Text>
+                          <Text style={[styles.breakdownVal, { color: '#B91C1C' }]}>-{formatRupees(rec.deductions)}</Text>
+                        </View>
+                      )}
+
+                      {rec.paymentDate && (
+                        <View style={styles.paymentMetaRow}>
+                          <Text style={styles.paymentMetaText}>
+                            Paid on: {rec.paymentDate}
+                            {rec.paymentMethod ? ` • Mode: ${rec.paymentMethod.replace(/_/g, ' ')}` : ''}
+                          </Text>
+                          {rec.transactionReference && (
+                            <Text style={styles.paymentMetaText}>Ref: {rec.transactionReference}</Text>
+                          )}
+                        </View>
+                      )}
+
                         <Text style={styles.breakdownVal}>₹{basicSalary.toLocaleString('en-IN')}</Text>
                       </View>
 
@@ -272,6 +314,7 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
                           <Text style={styles.paymentMetaText}>Ref: {rec.transactionReference}</Text>
                         )}
                       </View>
+
                     </View>
                   )}
                 </View>

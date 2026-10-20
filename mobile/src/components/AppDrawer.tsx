@@ -156,7 +156,6 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
 
               {/* Institutional Support info */}
               <View style={styles.supportBox}>
-                <Text style={styles.supportTitle}>Residential PDS Public School</Text>
                 <Text style={styles.supportDetails}>
                   Sheohar, Bihar - 843329{'\n'}
                   Helpline: {SCHOOL_INFO.phone}{'\n'}
@@ -176,7 +175,7 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
                 activeOpacity={0.8}
               >
                 <Text style={styles.logoutIcon}>🚪</Text>
-                <Text style={styles.logoutText}>Sign Out from Device</Text>
+                <Text style={styles.logoutText}>Sign Out</Text>
               </TouchableOpacity>
             </View>
           </View>
