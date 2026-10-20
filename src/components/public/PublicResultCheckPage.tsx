@@ -36,7 +36,6 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
   const exams = allRawExams.filter((e) => e.status !== 'DRAFT' && e.resultsStatus === 'PUBLISHED');
   const classes = api.getClasses().filter((c) => (c.status || 'ACTIVE') === 'ACTIVE');
   const subjects = api.getSubjects().filter((s) => (s.status || 'ACTIVE') === 'ACTIVE');
-  const allStudents = api.getStudents();
 
   const [academicSession, setAcademicSession] = useState(settings.currentAcademicSession || '2026-2027');
   const [selectedExamId, setSelectedExamId] = useState<string>(() => exams[0]?.id || '');
@@ -47,11 +46,13 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
   const [foundStudent, setFoundStudent] = useState<Student | null>(null);
   const [studentMarks, setStudentMarks] = useState<ExamMark[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
 
   const activeExam = exams.find((e) => e.id === selectedExamId) || exams[0];
 
-  const handleSearch = (e: React.FormEvent) => {
+  const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (searching) return;
     setSearchAttempted(true);
     setErrorMessage(null);
 
@@ -61,40 +62,36 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
       return;
     }
 
-    const q = queryId.trim().toLowerCase();
+    const q = queryId.trim();
     if (!q) {
       setErrorMessage('Please enter an Admission Number or Roll Number.');
       setFoundStudent(null);
       return;
     }
 
-    // Find student matching query in class or across students
-    const match = allStudents.find((s) => {
-      const matchAdm = s.admissionNumber.toLowerCase() === q;
-      const matchRoll = s.rollNumber === q && (selectedClassId ? s.classId === selectedClassId : true);
-      const matchReg = s.registrationNumber?.toLowerCase() === q;
-      return matchAdm || matchRoll || matchReg;
+    // One student and one published exam, looked up on the server.
+    setSearching(true);
+    const res = await api.lookupPublicResult({
+      examId: activeExam.id,
+      classId: selectedClassId || undefined,
+      query: q,
+      dob: dob || undefined,
     });
+    setSearching(false);
 
-    if (!match) {
+    if (!res.ok) {
       setFoundStudent(null);
+      setStudentMarks([]);
       setErrorMessage(
-        `No student record was found matching "${queryId}". Please verify your official Admission Number (e.g. 64010001) or Roll Number.`
+        res.status === 404
+          ? `No published result was found matching "${queryId}". Please verify your official Admission Number (e.g. 64010001) or Roll Number.`
+          : res.error
       );
       return;
     }
 
-    setFoundStudent(match);
-
-    // Retrieve real recorded marks for this student and exam from database
-    const recordedMarks = api.getExamMarks(selectedExamId);
-    const existing = recordedMarks.filter((m) => m.studentId === match.id);
-
-    if (existing.length > 0) {
-      setStudentMarks(existing);
-    } else {
-      setStudentMarks([]);
-    }
+    setFoundStudent(res.student as Student);
+    setStudentMarks(res.marks);
   };
 
   const calculateOverallStats = () => {
@@ -299,10 +296,11 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
               </span>
               <button
                 type="submit"
-                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs transition-colors flex items-center gap-2 shadow-sm"
+                disabled={searching}
+                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold text-xs transition-colors flex items-center gap-2 shadow-sm"
               >
                 <Search className="w-3.5 h-3.5" />
-                <span>Check Marksheet</span>
+                <span>{searching ? 'Checking…' : 'Check Marksheet'}</span>
               </button>
             </div>
           </form>

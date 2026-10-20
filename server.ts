@@ -110,6 +110,7 @@ import {
   MONTH_NAMES,
 } from './server/services/payrollService.ts';
 import { smsService } from './server/services/smsService.ts';
+import { toBroadcastSafePayload } from './server/services/realtimeRedaction.ts';
 import {
   PermissionKey,
   ALL_PERMISSION_KEYS,
@@ -252,18 +253,23 @@ export function broadcastRealtimeEvent(
     description?: string;
   }
 ): RealtimeEvent {
+  // Realtime events reach every connected client, including signed-out visitors, and the
+  // last 250 are replayed by /api/realtime/poll. Only school-level data may travel in them.
+  // For personal records (students, fees, attendance, marks, staff, payroll...) the event
+  // is just a "changed" signal; each client refetches with its own token and server-side scope.
+  const safe = toBroadcastSafePayload(entity, action, data, meta?.description);
   const event: RealtimeEvent = {
     id: `evt_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
     entity,
     action,
-    data,
+    data: safe.data,
     studentId: meta?.studentId,
     classId: meta?.classId,
     section: meta?.section,
     targetRole: meta?.targetRole || 'ALL',
     academicSession: meta?.academicSession || schoolSettings.currentAcademicSession,
     timestamp: new Date().toISOString(),
-    description: meta?.description,
+    description: safe.description,
   };
 
   recentEventsBuffer.push(event);
@@ -8358,7 +8364,7 @@ async function startServer() {
   });
 
   // Students CRUD with pagination
-  app.get('/api/students', async (req: Request, res: Response) => {
+  app.get('/api/students', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { classId, section, subjectId, search, status, academicSession, page = '1', limit = '50' } = req.query;
 
@@ -8488,7 +8494,7 @@ async function startServer() {
   });
 
   // Get student by ID
-  app.get('/api/students/:id', async (req: Request, res: Response) => {
+  app.get('/api/students/:id', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { id } = req.params;
     let student = students.find((s) => s.id === id || s.admissionNumber === id);
@@ -11936,7 +11942,7 @@ async function startServer() {
   });
 
   // Dedicated Student ID Card Endpoint with Strict Role & Assignment Verification
-  app.get('/api/students/:id/id-card', async (req: Request, res: Response) => {
+  app.get('/api/students/:id/id-card', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { id } = req.params;
     let student = students.find((s) => s.id === id || s.admissionNumber === id);
@@ -12509,7 +12515,7 @@ async function startServer() {
   });
 
   // Attendance (Student & Staff)
-  app.get('/api/attendance', async (req: Request, res: Response) => {
+  app.get('/api/attendance', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { classId, section, date, studentId } = req.query;
 
@@ -12641,7 +12647,7 @@ async function startServer() {
   });
 
   // Dedicated Student Attendance Calendar endpoint
-  app.get('/api/attendance/student-calendar/:studentId', (req: Request, res: Response) => {
+  app.get('/api/attendance/student-calendar/:studentId', requireAuth, (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { studentId } = req.params;
 
@@ -13898,7 +13904,7 @@ async function startServer() {
     res.json({ success: true, message: `Fee structure ${id} deleted` });
   });
 
-  app.get(['/api/fees/payments', '/api/fee-payments'], (req: Request, res: Response) => {
+  app.get(['/api/fees/payments', '/api/fee-payments'], requireAuth, (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { studentId, receiptNumber, page, limit, search } = req.query;
 
@@ -14001,7 +14007,7 @@ async function startServer() {
     res.json(result);
   });
 
-  app.get('/api/fees/student/:studentId', (req: Request, res: Response) => {
+  app.get('/api/fees/student/:studentId', requireAuth, (req: Request, res: Response) => {
     try {
       runAutomatedMonthlyFeeGeneration();
     } catch (err) {
@@ -14093,7 +14099,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/fees/payments', (req: Request, res: Response) => {
+  app.post('/api/fees/payments', requirePermission('fees.collect'), (req: Request, res: Response) => {
     const { session } = getAuthContext(req);
     if (session?.role === 'PARENT' || session?.role === 'STUDENT') {
       return res.status(403).json({ error: 'Forbidden: Parents and students cannot record fee payments directly.' });
@@ -15010,7 +15016,7 @@ async function startServer() {
   }, 60 * 60 * 1000);
 
   // --- Fee Ledgers (Dynamic Student Bills & History) ---
-  app.get('/api/fee-ledgers', (req: Request, res: Response) => {
+  app.get('/api/fee-ledgers', requireAuth, (req: Request, res: Response) => {
     // Run automated monthly fee & late fee generation engine and audit first to guarantee up-to-date ledgers
     try {
       runAutomatedMonthlyFeeGeneration();
@@ -15097,7 +15103,7 @@ async function startServer() {
     res.json(normalized);
   });
 
-  app.get('/api/fee-ledgers/student/:studentId', (req: Request, res: Response) => {
+  app.get('/api/fee-ledgers/student/:studentId', requireAuth, (req: Request, res: Response) => {
     try {
       runAutomatedMonthlyFeeGeneration();
     } catch (err) {
@@ -15215,7 +15221,7 @@ async function startServer() {
   });
 
   // Automated Fee Engine execution endpoint (supports optional simulated asOfDate and storage reload)
-  app.post('/api/fee-ledgers/run-engine', async (req: Request, res: Response) => {
+  app.post('/api/fee-ledgers/run-engine', requirePermission(['fees.collect', 'fees.structure.manage']), async (req: Request, res: Response) => {
     const { asOfDate, reload } = req.body || {};
     if (reload) {
       try {
@@ -15242,7 +15248,7 @@ async function startServer() {
   });
 
   // Authoritative Audit & Reconcile Fee Ledgers Endpoint
-  app.post('/api/fee-ledgers/audit-reconcile', async (req: Request, res: Response) => {
+  app.post('/api/fee-ledgers/audit-reconcile', requirePermission(['fees.collect', 'fees.structure.manage']), async (req: Request, res: Response) => {
     const { asOfDate, reload } = req.body || {};
     if (reload) {
       try {
@@ -15267,7 +15273,7 @@ async function startServer() {
   });
 
   // Monthly Fee Generation Endpoint (Triggerable by Accountant/Admin or automated flows)
-  app.post('/api/fee-ledgers/generate-monthly', (req: Request, res: Response) => {
+  app.post('/api/fee-ledgers/generate-monthly', requirePermission(['fees.collect', 'fees.structure.manage']), (req: Request, res: Response) => {
     const { academicSession, feeMonth, monthYear, dueDate, classId, asOfDate } = req.body;
     
     // First run the automated generation to sync all eligible student monthly bills
@@ -15854,7 +15860,7 @@ async function startServer() {
   });
 
   // Generate Monthly Invoice specifically for a single student on-demand
-  app.post('/api/fee-ledgers/student/:studentId/generate-monthly', (req: Request, res: Response) => {
+  app.post('/api/fee-ledgers/student/:studentId/generate-monthly', requirePermission(['fees.collect', 'fees.structure.manage']), (req: Request, res: Response) => {
     const { studentId } = req.params;
     const { monthYear, targetMonth: bodyTargetMonth, feeMonth, dueDate, academicSession } = req.body;
 
@@ -16011,7 +16017,7 @@ async function startServer() {
   });
 
   // Pay Full Due for a Student (settles all outstanding invoices atomically and idempotently)
-  app.post('/api/fee-ledgers/student/:studentId/pay-full', async (req: Request, res: Response) => {
+  app.post('/api/fee-ledgers/student/:studentId/pay-full', requirePermission('fees.collect'), async (req: Request, res: Response) => {
     const { session } = getAuthContext(req);
     if (session?.role === 'PARENT' || session?.role === 'STUDENT') {
       return res.status(403).json({ error: 'Forbidden: Parents and students cannot record fee payments directly.' });
@@ -16886,9 +16892,9 @@ async function startServer() {
     res.json(result);
   };
 
-  app.get('/api/marks', handleGetMarksList);
-  app.get('/api/exam-marks', handleGetMarksList);
-  app.get('/api/exams/marks', handleGetMarksList);
+  app.get('/api/marks', requireAuth, handleGetMarksList);
+  app.get('/api/exam-marks', requireAuth, handleGetMarksList);
+  app.get('/api/exams/marks', requireAuth, handleGetMarksList);
 
   const handlePostMarksList = async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
@@ -19156,6 +19162,75 @@ async function startServer() {
   });
 
   // 1.1 Dedicated Public Notices Endpoint (No auth required)
+  // Public result verification for one student and one published exam.
+  // Replaces downloading every student and every mark into the visitor's browser.
+  // Parent names and date of birth are returned only when the caller supplies the matching DOB.
+  app.get('/api/public/results/lookup', (req: Request, res: Response) => {
+    const examId = String(req.query.examId || '').trim();
+    const classId = String(req.query.classId || '').trim();
+    const query = String(req.query.query || '').trim().toLowerCase();
+    const dobInput = String(req.query.dob || '').trim();
+
+    if (!examId || !query) {
+      return res.status(400).json({ success: false, error: 'Examination and Admission or Roll Number are required.' });
+    }
+    const exam = exams.find((e) => e.id === examId);
+    const isPublished = !!exam && (exam as any).status !== 'DRAFT' && (exam as any).resultsStatus === 'PUBLISHED';
+    if (!isPublished) {
+      return res.status(404).json({ success: false, error: 'Results for this examination are not published.' });
+    }
+
+    const match = students.find((s) => {
+      const matchAdm = String(s.admissionNumber || '').toLowerCase() === query;
+      const matchRoll = String(s.rollNumber || '') === query && (classId ? s.classId === classId : true);
+      const matchReg = String((s as any).registrationNumber || '').toLowerCase() === query;
+      return matchAdm || matchRoll || matchReg;
+    });
+    if (!match) {
+      return res.status(404).json({ success: false, error: 'No student record matched.' });
+    }
+
+    let dobVerified = false;
+    if (dobInput) {
+      const parsed = parseAndValidateDob(dobInput);
+      const want = parsed.valid ? parsed.isoDate : dobInput;
+      dobVerified = !!match.dob && normalizeDobToIso(match.dob) === normalizeDobToIso(want);
+    }
+
+    const student: any = {
+      name: match.name,
+      admissionNumber: match.admissionNumber,
+      className: match.className,
+      section: match.section,
+      rollNumber: match.rollNumber,
+      registrationNumber: (match as any).registrationNumber,
+      photo: match.photo || (match as any).photoFileKey,
+    };
+    if (dobVerified) {
+      student.dob = match.dob;
+      student.fatherName = match.fatherName;
+      student.motherName = (match as any).motherName;
+      student.parentName = (match as any).parentName;
+    }
+
+    const marks = examMarks
+      .filter((m) => m.examId === examId && m.studentId === match.id)
+      .map((m: any) => ({
+        id: m.id,
+        examId: m.examId,
+        subjectId: m.subjectId,
+        maxMarks: m.maxMarks,
+        passMarks: m.passMarks,
+        marksObtained: m.marksObtained,
+        grade: m.grade,
+        status: m.status,
+        remark: m.remark ?? m.remarks,
+        isAbsent: m.isAbsent,
+      }));
+
+    res.json({ success: true, student, marks, dobVerified });
+  });
+
   app.get(['/api/notices/public', '/api/public/notices'], async (req: Request, res: Response) => {
     try {
       const dbNotices = await persistentStorage.loadNotices();

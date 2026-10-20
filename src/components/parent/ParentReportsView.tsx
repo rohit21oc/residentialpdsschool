@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   ShieldCheck,
   QrCode,
@@ -35,6 +35,8 @@ import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
 import { calculateEvaluation, getPromotionalStatus } from '../../utils/grading';
 import { exportIdCardToPdf } from '../../utils/idCardPdfExporter';
 import { exportReportCardToPdf } from '../../utils/reportCardPdfExporter';
+import { classLabel, classSectionLabel } from '../../utils/classLabel';
+import { apiFetch } from '../../services/apiConfig';
 
 interface ParentReportsViewProps {
   currentUser?: UserType;
@@ -66,6 +68,31 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
 
   // Marksheet State
   const [exams, setExams] = useState<Exam[]>([]);
+  // Report card session: defaults to the school's active session, parent may pick an earlier one.
+  const [selectedSession, setSelectedSession] = useState<string>(academicSession);
+  const [examsState, setExamsState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [examsError, setExamsError] = useState<string>('');
+  const examsRequestSeq = useRef(0);
+  const [remoteSessionNames, setRemoteSessionNames] = useState<string[]>([]);
+  useEffect(() => {
+    // Parent settings do not include the session list, so read it from the sessions API.
+    let alive = true;
+    apiFetch('/api/academic-sessions')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        const list = Array.isArray(data) ? data : Array.isArray(data?.sessions) ? data.sessions : Array.isArray(data?.data) ? data.data : [];
+        if (alive) setRemoteSessionNames(list.map((x: any) => x?.name).filter(Boolean));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const sessionOptions = useMemo(() => {
+    const names = [...remoteSessionNames, ...(api.getAcademicSessions() || []).map((s) => s.name)].filter(Boolean);
+    if (!names.includes(academicSession)) names.push(academicSession);
+    return Array.from(new Set(names)).sort((a, b) => b.localeCompare(a));
+  }, [academicSession, remoteSessionNames]);
   const [selectedExamId, setSelectedExamId] = useState<string>('');
   const [examMarks, setExamMarks] = useState<ExamMark[]>([]);
   const [classSubjects, setClassSubjects] = useState<Subject[]>([]);
@@ -162,19 +189,24 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
   // Load published exams and subjects whenever active child changes
   const loadExamsForChild = useCallback(async (child: Student) => {
     if (!child) return;
+    const seq = ++examsRequestSeq.current;
+    setExamsState('loading');
+    setExamsError('');
     try {
-      // Fetch published exams for this child's class and session
+      // Published exams for this child's class in the selected session
       const fetchedExams = await api.fetchExams({
         classId: child.classId,
         studentId: child.id,
-        status: 'PUBLISHED',
+        // Results visibility is decided by resultsStatus. Exam status moves on to
+        // ONGOING/COMPLETED after the exam, and requiring PUBLISHED hid those results.
         resultsStatus: 'PUBLISHED',
-        academicSession,
+        academicSession: selectedSession,
       });
+      if (seq !== examsRequestSeq.current) return; // a newer child/session request won
 
-      // Filter strictly to published results and exclude drafts
       const publishedExams = (fetchedExams || []).filter((e) => {
         if (e.status === 'DRAFT') return false;
+        if (e.academicSession && e.academicSession !== selectedSession) return false;
         return (
           e.resultsStatus === 'PUBLISHED' ||
           e.isApprovedByPrincipal === true ||
@@ -183,26 +215,35 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
       });
 
       setExams(publishedExams);
+      setSelectedExamId((prev) => {
+        if (prev && publishedExams.some((e) => e.id === prev)) return prev;
+        return publishedExams[0]?.id || '';
+      });
 
-      // Select first exam by default if available
-      if (publishedExams.length > 0) {
-        setSelectedExamId((prev) => {
-          if (prev && publishedExams.some((e) => e.id === prev)) return prev;
-          return publishedExams[0].id;
-        });
-      } else {
-        setSelectedExamId('');
-      }
-
-      // Fetch subjects for this child's class
       if (child.classId) {
         const subs = await api.fetchClassSubjects(child.classId);
+        if (seq !== examsRequestSeq.current) return;
         setClassSubjects(subs || []);
       }
+      setExamsState('ready');
     } catch (err) {
+      if (seq !== examsRequestSeq.current) return;
       console.warn('[ParentReportsView] Error loading exams for child:', err);
+      setExams([]);
+      setSelectedExamId('');
+      setExamsState('error');
+      setExamsError('Could not load examinations. Please check your connection and try again.');
     }
-  }, [academicSession]);
+  }, [selectedSession]);
+
+  const handleSessionChange = (next: string) => {
+    if (next === selectedSession) return;
+    // Clear everything that belonged to the previous session before loading the new one.
+    setSelectedExamId('');
+    setExamMarks([]);
+    setExams([]);
+    setSelectedSession(next);
+  };
 
   useEffect(() => {
     if (selectedChild) {
@@ -301,6 +342,11 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
     let totalObt = 0;
     let totalMx = 0;
 
+    const subjectNameById = new Map<string, string>();
+    for (const sub of [...(api.getSubjects() || []), ...classSubjects]) {
+      if (sub?.id && sub?.name) subjectNameById.set(sub.id, sub.name);
+    }
+
     const evalRows = examMarks.map((m) => {
       const max = m.maxMarks || 100;
       const isAbsent = (m as any).isAbsent || m.status === 'ABSENT';
@@ -313,6 +359,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
       const evalRes = calculateEvaluation(obt, max);
       return {
         ...m,
+        subjectName: (m as any).subjectName || subjectNameById.get(m.subjectId) || 'Subject not recorded',
         maxMarks: max,
         marksObtained: isAbsent ? 'ABSENT' : obt,
         isAbsent,
@@ -336,7 +383,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
       promoRemark: promo.remark,
       evalRows,
     };
-  }, [selectedChild, examMarks]);
+  }, [selectedChild, examMarks, classSubjects]);
 
   // ID Card PDF Download Handler
   const handleDownloadIdCardPdf = async () => {
@@ -377,7 +424,11 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
         settings,
         subjects: classSubjects,
         marksList: examMarks,
-        attendancePercentage: api.getStudentAttendanceSummary(selectedChild.id)?.percentage || 100,
+        // Only print attendance when records exist; the summary reports 100% for zero records.
+        attendancePercentage: (() => {
+          const att = api.getStudentAttendanceSummary(selectedChild.id);
+          return att && att.total > 0 ? att.percentage : undefined;
+        })(),
       });
 
       if (success) {
@@ -523,7 +574,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
                       )}
                     </div>
                     <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                      Class {child.className || '10'} - {child.section || 'A'} • Roll {child.rollNumber || '—'}
+                      {classSectionLabel(child.className, child.section)} • Roll {child.rollNumber || '—'}
                     </p>
                     <p className="text-[10px] font-mono text-slate-400 truncate">
                       Adm: {child.admissionNumber}
@@ -562,7 +613,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-blue-200/90 mt-1">
-                <span>Class: <strong className="text-white">{selectedChild.className || '10'} - {selectedChild.section || 'A'}</strong></span>
+                <span>Class: <strong className="text-white">{classSectionLabel(selectedChild.className, selectedChild.section)}</strong></span>
                 <span>•</span>
                 <span>Roll No: <strong className="text-white">{selectedChild.rollNumber || '—'}</strong></span>
                 <span>•</span>
@@ -589,10 +640,12 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
       )}
 
       {/* Module Navigation Tabs */}
-      <div className="flex border-b border-slate-200 text-xs font-semibold text-slate-500 overflow-x-auto bg-white px-2 rounded-t-xl border-x">
+      <div className="grid grid-cols-2 sm:flex border-b border-slate-200 text-xs font-semibold text-slate-500 sm:overflow-x-auto bg-white px-2 rounded-t-xl border-x" role="tablist">
         <button
           onClick={() => setActiveTab('STUDENT_ID')}
-          className={`py-3.5 px-5 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 cursor-pointer ${
+          role="tab"
+          aria-selected={activeTab === 'STUDENT_ID'}
+          className={`min-h-[48px] py-3 px-2 sm:py-3.5 sm:px-5 border-b-2 text-center sm:text-left whitespace-normal sm:whitespace-nowrap transition-colors flex items-center justify-center sm:justify-start gap-2 cursor-pointer ${
             activeTab === 'STUDENT_ID'
               ? 'border-blue-700 text-blue-900 font-bold'
               : 'border-transparent hover:text-slate-900'
@@ -604,7 +657,9 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
 
         <button
           onClick={() => setActiveTab('MARKSHEET')}
-          className={`py-3.5 px-5 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 cursor-pointer ${
+          role="tab"
+          aria-selected={activeTab === 'MARKSHEET'}
+          className={`min-h-[48px] py-3 px-2 sm:py-3.5 sm:px-5 border-b-2 text-center sm:text-left whitespace-normal sm:whitespace-nowrap transition-colors flex items-center justify-center sm:justify-start gap-2 cursor-pointer ${
             activeTab === 'MARKSHEET'
               ? 'border-emerald-700 text-emerald-900 font-bold'
               : 'border-transparent hover:text-slate-900'
@@ -718,7 +773,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
               {/* Card Container for html2canvas capture */}
               <div
                 id="parent-child-id-card-preview"
-                className="p-3 bg-slate-50/80 rounded-2xl border border-slate-200 shadow-inner flex flex-wrap items-center justify-center gap-6 max-w-full overflow-x-auto"
+                className="p-3 bg-slate-50/80 rounded-2xl border border-slate-200 shadow-inner flex flex-wrap items-center justify-start sm:justify-center gap-6 max-w-full overflow-x-auto"
               >
                 <StudentIdCard
                   student={selectedChild}
@@ -755,7 +810,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
                   <div className="flex items-center justify-between pt-2">
                     <span className="text-slate-500">Class & Section</span>
                     <span className="font-semibold text-slate-800">
-                      Class {selectedChild.className || '10'} • Section {selectedChild.section || 'A'}
+                      {classLabel(selectedChild.className)}{selectedChild.section ? ` • Section ${selectedChild.section}` : ''}
                     </span>
                   </div>
 
@@ -827,6 +882,26 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
           {/* Exam Selection & Controls Bar */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs">
+              {/* Academic Session Selector */}
+              <div className="md:col-span-12 flex flex-col sm:flex-row sm:items-center gap-2">
+                <label htmlFor="parent-report-session" className="text-slate-700 font-bold whitespace-nowrap text-xs">
+                  Academic Session:
+                </label>
+                <select
+                  id="parent-report-session"
+                  value={selectedSession}
+                  onChange={(e) => handleSessionChange(e.target.value)}
+                  className="w-full sm:w-56 min-h-[40px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-semibold focus:outline-hidden focus:ring-2 focus:ring-emerald-600 focus:bg-white"
+                >
+                  {sessionOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                      {name === academicSession ? ' (current)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {/* Dynamic Exam Selector */}
               <div className="md:col-span-7 flex flex-col sm:flex-row sm:items-center gap-2">
                 <label className="text-slate-700 font-bold whitespace-nowrap text-xs flex items-center gap-1.5">
@@ -834,21 +909,37 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
                   <span>Select Examination:</span>
                 </label>
 
-                {exams.length > 0 ? (
+                {examsState === 'loading' ? (
+                  <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-500 font-medium text-xs flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading examinations…
+                  </div>
+                ) : examsState === 'error' ? (
+                  <div className="px-3 py-2 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-medium text-xs flex items-center gap-2" role="alert">
+                    <span>{examsError}</span>
+                    <button
+                      type="button"
+                      onClick={() => selectedChild && loadExamsForChild(selectedChild)}
+                      className="ml-auto px-2.5 py-1 rounded-lg bg-white border border-rose-200 font-semibold hover:bg-rose-100"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : exams.length > 0 ? (
                   <select
+                    aria-label="Select examination"
                     value={selectedExamId}
                     onChange={(e) => setSelectedExamId(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-semibold focus:outline-hidden focus:ring-2 focus:ring-emerald-600 focus:bg-white"
                   >
                     {exams.map((ex) => (
                       <option key={ex.id} value={ex.id}>
-                        {ex.name || ex.title} ({ex.academicSession || academicSession}) — Published
+                        {ex.name || ex.title} ({ex.academicSession || selectedSession})
                       </option>
                     ))}
                   </select>
                 ) : (
                   <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-500 font-medium text-xs">
-                    No published examinations found for Class {selectedChild.className || '10'}
+                    No published examinations for {classLabel(selectedChild.className)} in {selectedSession}
                   </div>
                 )}
               </div>
@@ -911,7 +1002,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
           )}
 
           {/* Marks Content or Empty State */}
-          {loadingMarks ? (
+          {examsState === 'loading' ? null : loadingMarks ? (
             <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center shadow-xs">
               <Loader2 className="w-8 h-8 text-emerald-600 animate-spin mx-auto mb-3" />
               <h4 className="text-sm font-bold text-slate-800">Retrieving Official Examination Marks</h4>
@@ -923,7 +1014,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
               <h3 className="text-base font-bold text-slate-800">No Published Examination Available</h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
                 Official marks and report cards are only published after evaluation and administrative approval.
-                Please check back once the school declares results for session {academicSession}.
+                Please check back once the school declares results for session {selectedSession}.
               </p>
             </div>
           ) : !marksEvaluation.hasMarks ? (
@@ -932,7 +1023,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
               <h3 className="text-sm font-bold text-slate-800">Marks Evaluation in Progress</h3>
               <p className="text-xs text-slate-500 max-w-md mx-auto">
                 The examination <strong>{currentExam.name || currentExam.title}</strong> is active, but individual subject marks
-                for {selectedChild.name} (Class {selectedChild.className || '10'}-{selectedChild.section || 'A'}) have not been published yet.
+                for {selectedChild.name} ({classLabel(selectedChild.className)}{selectedChild.section ? `-${selectedChild.section}` : ''}) have not been published yet.
               </p>
             </div>
           ) : (
@@ -1012,7 +1103,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
                             <td className="p-3.5 font-bold text-slate-900">
                               <div className="flex items-center gap-2">
                                 <BookOpen className="w-3.5 h-3.5 text-slate-400" />
-                                <span>{row.subjectName || `Subject ${idx + 1}`}</span>
+                                <span>{row.subjectName}</span>
                               </div>
                             </td>
 

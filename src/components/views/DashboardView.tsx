@@ -47,6 +47,8 @@ import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { TeacherDashboardView } from '../teachers/TeacherDashboardView';
+import { summarizeStudentFees } from '../../utils/parentFeeSummary';
+import { classLabel, classSectionLabel } from '../../utils/classLabel';
 
 interface DashboardViewProps {
   user: User;
@@ -92,7 +94,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const handleManualSync = async () => {
     setSyncing(true);
     try {
-      await api.syncWithServer();
+      await api.syncWithServer({ force: true });
       setLastSyncTime(
         new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       );
@@ -384,21 +386,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const studentRecords = allAtt.filter((a) => a.studentId === resolvedStudent.id);
     const present = studentRecords.filter((a) => a.status === 'PRESENT').length;
     const total = studentRecords.length;
-    const percent = total > 0 ? Math.round((present / total) * 100) : 100;
+    const percent = total > 0 ? Math.round((present / total) * 100) : 0;
     return { total, present, percent };
-  }, [resolvedStudent]);
+  }, [resolvedStudent, syncing, realtimeRevision]);
 
   const studentFeeSummary = useMemo(() => {
-    if (!resolvedStudent) return { paid: 0, due: 0, payments: [] as FeePayment[] };
+    if (!resolvedStudent) return { paid: 0, due: 0, ledgerCount: 0, payments: [] as FeePayment[] };
     const studentPayments = feePayments.filter((p) => p.studentId === resolvedStudent.id);
-    const paid = studentPayments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
-    const applicableStructures = api.getFeeStructures().filter(
-      (fs) => !fs.classIds?.length || fs.classIds.includes(resolvedStudent.classId)
-    );
-    const expected = applicableStructures.reduce((s, fs) => s + (Number(fs.amount) || 0), 0);
-    const due = Math.max(0, expected - paid);
-    return { paid, due, payments: studentPayments };
-  }, [resolvedStudent, feePayments]);
+    // Fee ledgers are the billing record (late fees, concessions, enrolment month).
+    // Fee structures were used before: parents cannot read them, so every child showed "Cleared".
+    const sum = summarizeStudentFees(api.getFeeLedgersSync(resolvedStudent.id), studentPayments);
+    return { paid: sum.totalPaid, due: sum.totalPending, ledgerCount: sum.ledgerCount, payments: studentPayments };
+  }, [resolvedStudent, feePayments, realtimeRevision, syncing]);
 
   const studentHomework = useMemo(() => {
     if (!resolvedStudent) return [];
@@ -534,7 +533,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </div>
                           <div className="text-[11px] text-slate-600 flex items-center gap-1.5 mt-0.5">
                             <span className="font-semibold text-slate-800">
-                              Class {st.className}-{st.section}
+                              {classSectionLabel(st.className, st.section)}
                             </span>
                             <span>•</span>
                             <span>Roll: {st.rollNumber || 'N/A'}</span>
@@ -614,13 +613,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
                     <span className="text-slate-400 block text-[11px]">Attendance</span>
                     <span className="font-bold text-emerald-700 text-xs">
-                      {studentAttendanceSummary.percent}% ({studentAttendanceSummary.present}/{studentAttendanceSummary.total}d)
+                      {studentAttendanceSummary.total > 0
+                        ? `${studentAttendanceSummary.percent}% (${studentAttendanceSummary.present}/${studentAttendanceSummary.total}d)`
+                        : 'No records yet'}
                     </span>
                   </div>
                   <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
                     <span className="text-slate-400 block text-[11px]">Fee Balance</span>
-                    <span className={`font-bold text-xs ${studentFeeSummary.due > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
-                      {studentFeeSummary.due > 0 ? `₹${studentFeeSummary.due.toLocaleString('en-IN')}` : 'Cleared'}
+                    <span className={`font-bold text-xs ${studentFeeSummary.due > 0 ? 'text-amber-700' : studentFeeSummary.ledgerCount === 0 ? 'text-slate-500' : 'text-emerald-700'}`}>
+                      {studentFeeSummary.due > 0
+                        ? `₹${studentFeeSummary.due.toLocaleString('en-IN')} due`
+                        : studentFeeSummary.ledgerCount === 0
+                        ? 'No fee records'
+                        : 'Cleared'}
                     </span>
                   </div>
                 </div>

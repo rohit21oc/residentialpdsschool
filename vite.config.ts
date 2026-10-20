@@ -14,6 +14,7 @@ const ALL_SPA_ROUTES = [
   'academic',
   'academic/timetable',
   'timetable',
+  'homework',
   'attendance',
   'fees',
   'fees/collection',

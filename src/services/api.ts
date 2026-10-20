@@ -373,7 +373,33 @@ class SchoolApiService {
   /**
    * Synchronizes all school modules with the persistent backend server and Cloudflare R2
    */
-  public async syncWithServer(): Promise<{
+  // A full sync is ~27 requests. App start, the App shell and the Dashboard each asked
+  // for one at the same moment, so a single page load ran it 3 times (5 in dev).
+  // Concurrent callers now share one run, and a run that finished moments ago is reused.
+  private syncInFlight: Promise<any> | null = null;
+  private lastSyncFinishedAt = 0;
+  private lastSyncResult: any = null;
+  private static readonly SYNC_REUSE_MS = 4000;
+
+  public async syncWithServer(options: { force?: boolean } = {}): ReturnType<SchoolApiService['runFullSync']> {
+    if (this.syncInFlight) return this.syncInFlight;
+    if (!options.force && this.lastSyncResult && Date.now() - this.lastSyncFinishedAt < SchoolApiService.SYNC_REUSE_MS) {
+      return this.lastSyncResult;
+    }
+    const run = this.runFullSync()
+      .then((result) => {
+        this.lastSyncResult = result;
+        this.lastSyncFinishedAt = Date.now();
+        return result;
+      })
+      .finally(() => {
+        this.syncInFlight = null;
+      });
+    this.syncInFlight = run;
+    return run;
+  }
+
+  private async runFullSync(): Promise<{
     settings: SchoolSettings;
     students: Student[];
     staff: TeacherStaff[];
@@ -387,13 +413,18 @@ class SchoolApiService {
     studyMaterials: StudyMaterial[];
   }> {
     try {
+      // Parents and students are always refused these staff-only lists (401/403),
+      // and a refused request leaves the cache unchanged, so do not send them.
+      const familyRole = ['PARENT', 'STUDENT'].includes(String(getStoredUser()?.role || ''));
+      const staffOnly = (path: string, init?: RequestInit) =>
+        familyRole ? Promise.resolve(null) : fetch(getApiUrl(path), init).then(async (r) => (r.ok ? r.json() : null));
       const results = await Promise.allSettled([
         // 1. Settings
         fetch(getApiUrl('/api/settings')).then(async (r) => (r.ok ? r.json() : null)),
         // 2. Students
         fetch(getApiUrl('/api/students?limit=2000'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 3. Teachers / Staff
-        fetch(getApiUrl('/api/teachers'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
+        staffOnly('/api/teachers', { headers: getAuthHeaders() }),
         // 4. Classes
         fetch(getApiUrl('/api/classes'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 5. Subjects
@@ -405,11 +436,11 @@ class SchoolApiService {
         // 8. Attendance
         fetch(getApiUrl('/api/attendance'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 9. Staff attendance
-        fetch(getApiUrl('/api/staff-attendance'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
+        staffOnly('/api/staff-attendance', { headers: getAuthHeaders() }),
         // 10. Fee structures
-        fetch(getApiUrl('/api/fees/structures')).then(async (r) => (r.ok ? r.json() : null)),
+        staffOnly('/api/fees/structures', { headers: getAuthHeaders() }),
         // 11. Fee payments
-        fetch(getApiUrl('/api/fees/payments')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/fees/payments'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 12. Exams
         fetch(getApiUrl('/api/exams'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 13. Exam Marks
@@ -429,15 +460,15 @@ class SchoolApiService {
         // 20. Transport Slabs
         fetch(getApiUrl('/api/transport-slabs')).then(async (r) => (r.ok ? r.json() : null)),
         // 21. Fee Ledgers
-        fetch(getApiUrl('/api/fee-ledgers')).then(async (r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/fee-ledgers'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
         // 22. Staff Leaves
-        fetch(getApiUrl('/api/staff-leaves'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
+        staffOnly('/api/staff-leaves', { headers: getAuthHeaders() }),
         // 23. Staff Payroll
-        fetch(getApiUrl('/api/staff-payroll'), { headers: getAuthHeaders() }).then(async (r) => (r.ok ? r.json() : null)),
+        staffOnly('/api/staff-payroll', { headers: getAuthHeaders() }),
         // 24. Audit Logs
-        fetch(getApiUrl('/api/audit-logs?limit=500')).then(async (r) => (r.ok ? r.json() : null)),
+        staffOnly('/api/audit-logs?limit=500', { headers: getAuthHeaders() }),
         // 25. Admin Accounts
-        fetch(getApiUrl('/api/admin/accounts')).then(async (r) => (r.ok ? r.json() : null)),
+        staffOnly('/api/admin/accounts', { headers: getAuthHeaders() }),
         // 26. School Holidays
         fetch(getApiUrl('/api/holidays')).then(async (r) => (r.ok ? r.json() : null)),
       ]);
@@ -864,7 +895,7 @@ class SchoolApiService {
     try {
       const [structRes, payRes] = await Promise.allSettled([
         fetch(getApiUrl('/api/fees/structures')).then((r) => (r.ok ? r.json() : null)),
-        fetch(getApiUrl('/api/fees/payments')).then((r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/fees/payments'), { headers: getAuthHeaders() }).then((r) => (r.ok ? r.json() : null)),
       ]);
       if (structRes.status === 'fulfilled' && Array.isArray(structRes.value)) {
         this.cache.feeStructures = structRes.value;
@@ -883,7 +914,7 @@ class SchoolApiService {
     try {
       const [exRes, marksRes] = await Promise.allSettled([
         fetch(getApiUrl('/api/exams')).then((r) => (r.ok ? r.json() : null)),
-        fetch(getApiUrl('/api/marks')).then((r) => (r.ok ? r.json() : null)),
+        fetch(getApiUrl('/api/marks'), { headers: getAuthHeaders() }).then((r) => (r.ok ? r.json() : null)),
       ]);
       if (exRes.status === 'fulfilled' && Array.isArray(exRes.value)) {
         this.cache.exams = exRes.value;
@@ -3316,6 +3347,33 @@ class SchoolApiService {
     return this.getStaffById(id) || null;
   }
 
+  /**
+   * Public result verification: one student, one published exam. Returns only what the
+   * public page shows; parent names and DOB come back only when the supplied DOB matches.
+   */
+  async lookupPublicResult(params: { examId: string; classId?: string; query: string; dob?: string }): Promise<{
+    ok: boolean;
+    status: number;
+    error?: string;
+    student?: Partial<Student>;
+    marks: ExamMark[];
+    dobVerified: boolean;
+  }> {
+    const q = new URLSearchParams({ examId: params.examId, query: params.query });
+    if (params.classId) q.set('classId', params.classId);
+    if (params.dob) q.set('dob', params.dob);
+    try {
+      const res = await fetch(getApiUrl(`/api/public/results/lookup?${q.toString()}`));
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        return { ok: false, status: res.status, error: json?.error || 'Result lookup failed.', marks: [], dobVerified: false };
+      }
+      return { ok: true, status: res.status, student: json.student || {}, marks: Array.isArray(json.marks) ? json.marks : [], dobVerified: !!json.dobVerified };
+    } catch {
+      return { ok: false, status: 0, error: 'Could not reach the school server. Please check your connection and try again.', marks: [], dobVerified: false };
+    }
+  }
+
   async fetchLinkedChildren(): Promise<Student[]> {
     try {
       const res = await fetch(getApiUrl('/api/students'), {
@@ -4404,7 +4462,7 @@ class SchoolApiService {
       const data = await res.json();
       if (res.ok) {
         // Re-sync payroll records
-        await this.syncWithServer();
+        await this.syncWithServer({ force: true });
         return { success: true, generatedCount: data.generatedCount || 0, message: data.message || 'Payroll generated successfully' };
       }
       return { success: false, generatedCount: 0, message: data.error || 'Failed to generate payroll' };
@@ -6451,7 +6509,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/fees/payments'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(payment),
     }).catch(() => {});
 
@@ -7224,7 +7282,7 @@ class SchoolApiService {
       if (options?.limit) params.append('limit', String(options.limit));
       if (options?.search) params.append('search', options.search);
       const query = `?${params.toString()}`;
-      const res = await fetch(getApiUrl(`/api/fees/payments${query}`));
+      const res = await fetch(getApiUrl(`/api/fees/payments${query}`), { headers: getAuthHeaders() });
       if (res.ok) {
         const json = await res.json();
         if (json.pagination && Array.isArray(json.data)) {
@@ -7368,7 +7426,7 @@ class SchoolApiService {
         getApiUrl(`/api/fee-ledgers/student/${encodeURIComponent(studentId)}/generate-monthly`),
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders(),
           body: JSON.stringify(payload),
         }
       );
@@ -7513,14 +7571,14 @@ class SchoolApiService {
         getApiUrl(`/api/fee-ledgers/student/${encodeURIComponent(studentId)}/pay-full`),
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getAuthHeaders(),
           body: JSON.stringify(payload),
         }
       );
       if (res.ok) {
         const data = await res.json();
         await this.getFeeLedgers();
-        await this.syncWithServer();
+        await this.syncWithServer({ force: true });
         if (studentId) {
           await this.fetchFeePayments({ studentId }).catch(() => {});
         }

@@ -40,7 +40,7 @@ async function buildSingleReportCardPage(
   options: ReportCardPdfOptions,
   isFirstPage: boolean
 ): Promise<void> {
-  const { student, exam, settings, subjects, marksList, attendancePercentage = 100 } = options;
+  const { student, exam, settings, subjects, marksList, attendancePercentage } = options;
 
   if (!isFirstPage) {
     doc.addPage('a4', 'portrait');
@@ -197,10 +197,10 @@ async function buildSingleReportCardPage(
 
   const particularsRight: [string, string][] = [
     ['Date of Birth', student.dob || '—'],
-    ['Gender', student.gender || 'MALE'],
+    ['Gender', student.gender || '—'],
     ["Father's Name", father],
     ["Mother's Name", mother],
-    ['Attendance', `${attendancePercentage}%`],
+    ['Attendance', typeof attendancePercentage === 'number' ? `${attendancePercentage}%` : 'Not recorded'],
   ];
 
   for (let i = 0; i < particularsLeft.length; i++) {
@@ -491,7 +491,9 @@ export async function exportBulkReportCardsToPdf(options: BulkReportCardPdfOptio
     for (let i = 0; i < uniqueStudents.length; i++) {
       const st = uniqueStudents[i];
       const subs = getStudentSubjects(st);
-      const att = getStudentAttendance ? getStudentAttendance(st.id)?.percentage || 100 : 100;
+      const attSummary = getStudentAttendance ? getStudentAttendance(st.id) : undefined;
+      // No records means "not recorded", not 100%.
+      const att = attSummary && (attSummary as any).total !== 0 && typeof attSummary.percentage === 'number' ? attSummary.percentage : undefined;
       const studentPhoto = photosMap.get(st.id) || photosMap.get(st.admissionNumber) || null;
 
       await buildSingleReportCardPage(

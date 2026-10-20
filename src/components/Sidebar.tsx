@@ -100,6 +100,13 @@ export const NAV_ITEMS: NavItem[] = [
     permission: 'timetable.view',
   },
   {
+    // Parent portal: homework for the active child (read-only).
+    id: 'homework',
+    label: 'Homework',
+    icon: BookOpen,
+    roles: ['PARENT'],
+  },
+  {
     id: 'attendance',
     label: 'Attendance',
     icon: CalendarCheck,

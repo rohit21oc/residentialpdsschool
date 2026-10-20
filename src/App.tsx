@@ -8,6 +8,8 @@ import { TeachersView } from './components/views/TeachersView';
 import { StaffSalaryView } from './components/views/StaffSalaryView';
 import { AcademicsView } from './components/views/AcademicsView';
 import { TimetableView } from './components/views/TimetableView';
+import { ParentTimetableView } from './components/parent/ParentTimetableView';
+import { ParentHomeworkView } from './components/parent/ParentHomeworkView';
 import { AttendanceView } from './components/views/AttendanceView';
 import { FeesView } from './components/views/FeesView';
 import { ExamsView } from './components/views/ExamsView';
@@ -48,6 +50,7 @@ const VALID_MODULES = new Set([
   'academics',
   'academic',
   'timetable',
+  'homework',
   'attendance',
   'fees',
   'exams',
@@ -452,10 +455,19 @@ export default function App() {
             )}
 
             {isModuleAuthorized && activeModule === 'timetable' && (
-              <TimetableView
-                currentUser={effectiveUser}
-                userRole={effectiveUser.role}
-              />
+              effectiveUser.role === 'PARENT' ? (
+                // Parents get their child's read-only timetable, not the admin editor.
+                <ParentTimetableView currentUser={effectiveUser} settings={settings} />
+              ) : (
+                <TimetableView
+                  currentUser={effectiveUser}
+                  userRole={effectiveUser.role}
+                />
+              )
+            )}
+
+            {isModuleAuthorized && activeModule === 'homework' && effectiveUser.role === 'PARENT' && (
+              <ParentHomeworkView currentUser={effectiveUser} />
             )}
 
             {isModuleAuthorized && activeModule === 'attendance' && (
