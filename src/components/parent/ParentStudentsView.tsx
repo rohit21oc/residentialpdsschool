@@ -36,6 +36,7 @@ import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
 import { StudentProfileView } from '../views/StudentProfileView';
 import { exportIdCardToPdf } from '../../utils/idCardPdfExporter';
 import { fileUploadService } from '../../services/fileUploadService';
+import { summarizeStudentFees } from '../../utils/parentFeeSummary';
 
 interface ParentStudentsViewProps {
   currentUser?: User;
@@ -164,16 +165,9 @@ export const ParentStudentsView: React.FC<ParentStudentsViewProps> = ({
 
   const feeSummary = useMemo(() => {
     if (!selectedChild) return { totalPaid: 0, balance: 0, hasDues: false };
-    const payments = api.getFeePayments(selectedChild.id);
-    const ledgers = api.getFeeLedgersSync(selectedChild.id);
-    const totalPaid = payments.reduce((acc, p) => acc + (p.amount || 0), 0);
-    const totalAssigned = ledgers.reduce((acc, l) => acc + (l.amount || 0), 0);
-    const balance = Math.max(0, totalAssigned - totalPaid);
-    return {
-      totalPaid,
-      balance,
-      hasDues: balance > 0,
-    };
+    // Ledger-based, identical to the Fees page (late fees and concessions included).
+    const sum = summarizeStudentFees(api.getFeeLedgersSync(selectedChild.id), api.getFeePayments(selectedChild.id));
+    return { totalPaid: sum.totalPaid, balance: sum.totalPending, hasDues: sum.totalPending > 0 };
   }, [selectedChild]);
 
   const handleDownloadIdCard = async () => {
@@ -434,17 +428,23 @@ export const ParentStudentsView: React.FC<ParentStudentsViewProps> = ({
                     <Clock className="w-3.5 h-3.5 text-blue-600" />
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-lg font-black text-slate-900">{attendanceSummary.percentage}%</span>
-                    <span className="text-[11px] text-slate-500">
-                      ({attendanceSummary.present} of {attendanceSummary.total} Days)
-                    </span>
+                    {attendanceSummary.total > 0 ? (
+                      <>
+                        <span className="text-lg font-black text-slate-900">{attendanceSummary.percentage}%</span>
+                        <span className="text-[11px] text-slate-500">
+                          ({attendanceSummary.present} of {attendanceSummary.total} Days)
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-sm font-bold text-slate-500">No attendance records yet</span>
+                    )}
                   </div>
                   <div className="w-full bg-slate-200 h-1.5 rounded-full mt-2 overflow-hidden">
                     <div
                       className={`h-full rounded-full ${
                         attendanceSummary.percentage >= 75 ? 'bg-emerald-500' : 'bg-amber-500'
                       }`}
-                      style={{ width: `${Math.min(100, attendanceSummary.percentage)}%` }}
+                      style={{ width: `${attendanceSummary.total > 0 ? Math.min(100, attendanceSummary.percentage) : 0}%` }}
                     />
                   </div>
                 </div>

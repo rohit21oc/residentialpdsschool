@@ -307,7 +307,7 @@ export function downloadResultSheet(options: ResultSheetOptions): void {
  * Render single marksheet HTML page block
  */
 function renderSingleMarksheetHtml(options: SingleMarksheetOptions): string {
-  const { settings, exam, student, subjects, marksList, attendancePercentage = 100 } = options;
+  const { settings, exam, student, subjects, marksList, attendancePercentage } = options;
 
   const schoolName = settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
   const schoolAddress = settings.schoolAddress || 'Sheohar, Bihar - 843329';
@@ -388,7 +388,7 @@ function renderSingleMarksheetHtml(options: SingleMarksheetOptions): string {
           <div class="particular-item"><span class="label">Registration No:</span> <strong class="val">${student.registrationNumber || '—'}</strong></div>
           <div class="particular-item"><span class="label">Date of Birth:</span> <strong class="val">${student.dob || '—'}</strong></div>
           <div class="particular-item"><span class="label">Parent / Guardian:</span> <strong class="val">${student.parentName || student.fatherName || '—'}</strong></div>
-          <div class="particular-item"><span class="label">Attendance:</span> <strong class="val" style="color: #15803d;">${attendancePercentage}%</strong></div>
+          <div class="particular-item"><span class="label">Attendance:</span> <strong class="val" style="color: #15803d;">${typeof attendancePercentage === 'number' ? `${attendancePercentage}%` : 'Not recorded'}</strong></div>
         </div>
       </div>
 
@@ -509,7 +509,9 @@ export function generateBulkMarksheetHtml(options: BulkMarksheetOptions): string
   const pagesHtml = uniqueStudents
     .map((st) => {
       const subs = getStudentSubjects(st);
-      const att = getStudentAttendance ? getStudentAttendance(st.id)?.percentage || 100 : 100;
+      const attSummary = getStudentAttendance ? getStudentAttendance(st.id) : undefined;
+      // No records means "not recorded", not 100%.
+      const att = attSummary && (attSummary as any).total !== 0 && typeof attSummary.percentage === 'number' ? attSummary.percentage : undefined;
       return renderSingleMarksheetHtml({
         settings,
         exam,

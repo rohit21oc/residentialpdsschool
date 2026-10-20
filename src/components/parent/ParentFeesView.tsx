@@ -44,6 +44,8 @@ import { PrintableReceiptModal } from '../modals/PrintableReceiptModal';
 import { InvoiceDetailModal } from '../modals/InvoiceDetailModal';
 import { exportReceiptToPdf } from '../../utils/receiptPdfExporter';
 import { fileUploadService } from '../../services/fileUploadService';
+import { summarizeStudentFees } from '../../utils/parentFeeSummary';
+import { classLabel, classSectionLabel } from '../../utils/classLabel';
 
 interface ParentFeesViewProps {
   currentUser?: User;
@@ -237,78 +239,8 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
     return parentChildren.find((c) => c.id === activeChildId) || parentChildren[0] || null;
   }, [parentChildren, activeChildId]);
 
-  // Financial Calculations matching authoritative backend logic
-  const financialSummary = useMemo(() => {
-    const todayStr = new Date().toISOString().substring(0, 10);
-    const currentMonthPrefix = new Date().toISOString().substring(0, 7);
-
-    // Sum authoritative ledgers
-    const totalBilled = ledgers.reduce((sum, l) => {
-      const base = Number(l.amount ?? l.total ?? 0);
-      const fine = Number(l.fine || 0);
-      return sum + (Number(l.total ?? l.totalAmount ?? base + fine) || 0);
-    }, 0);
-
-    const totalPaidFromPayments = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const totalPaidFromLedgers = ledgers.reduce((sum, l) => sum + (Number(l.paidAmount) || 0), 0);
-    const totalPaid = Math.max(totalPaidFromPayments, totalPaidFromLedgers);
-
-    const totalPending = Math.max(
-      0,
-      ledgers.reduce((sum, l) => {
-        const base = Number(l.amount ?? l.total ?? 0);
-        const fine = Number(l.fine || 0);
-        const tot = Number(l.total ?? l.totalAmount ?? base + fine);
-        const pd = Number(l.paidAmount || 0);
-        return sum + Math.max(0, Number(l.pendingAmount ?? tot - pd));
-      }, 0)
-    );
-
-    const overdue = ledgers
-      .filter((l) => {
-        const pd = Number(l.paidAmount || 0);
-        const base = Number(l.amount ?? l.total ?? 0);
-        const fine = Number(l.fine || 0);
-        const tot = Number(l.total ?? l.totalAmount ?? base + fine);
-        const isPending = (Number(l.pendingAmount ?? tot - pd) || 0) > 0;
-        return l.status === 'OVERDUE' || (isPending && l.dueDate && l.dueDate < todayStr);
-      })
-      .reduce((sum, l) => {
-        const pd = Number(l.paidAmount || 0);
-        const base = Number(l.amount ?? l.total ?? 0);
-        const fine = Number(l.fine || 0);
-        const tot = Number(l.total ?? l.totalAmount ?? base + fine);
-        return sum + Math.max(0, Number(l.pendingAmount ?? tot - pd));
-      }, 0);
-
-    const currentMonthDue = ledgers
-      .filter((l) => {
-        const isCurrentMonth =
-          (l.monthYear && l.monthYear.startsWith(currentMonthPrefix)) ||
-          (l.feeMonth && l.feeMonth.includes(new Date().toLocaleString('en-US', { month: 'short' }))) ||
-          (l.dueDate && l.dueDate.startsWith(currentMonthPrefix));
-        const pd = Number(l.paidAmount || 0);
-        const base = Number(l.amount ?? l.total ?? 0);
-        const fine = Number(l.fine || 0);
-        const tot = Number(l.total ?? l.totalAmount ?? base + fine);
-        return isCurrentMonth && (Number(l.pendingAmount ?? tot - pd) || 0) > 0;
-      })
-      .reduce((sum, l) => {
-        const pd = Number(l.paidAmount || 0);
-        const base = Number(l.amount ?? l.total ?? 0);
-        const fine = Number(l.fine || 0);
-        const tot = Number(l.total ?? l.totalAmount ?? base + fine);
-        return sum + Math.max(0, Number(l.pendingAmount ?? tot - pd));
-      }, 0);
-
-    return {
-      totalBilled,
-      totalPaid,
-      totalPending,
-      overdue,
-      currentMonthDue,
-    };
-  }, [ledgers, payments]);
+  // Same ledger-based summary used by the Dashboard and My Children (utils/parentFeeSummary).
+  const financialSummary = useMemo(() => summarizeStudentFees(ledgers, payments), [ledgers, payments]);
 
   // Filtered Ledgers
   const filteredLedgers = useMemo(() => {
@@ -554,7 +486,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                       {selectedChild.admissionNumber}
                     </span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                      Class {selectedChild.className} ({selectedChild.section || 'A'})
+                      {classLabel(selectedChild.className)}{selectedChild.section ? ` (${selectedChild.section})` : ''}
                     </span>
                   </div>
 
@@ -733,7 +665,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                   <span>Applicable Class-Wise Fee Structure & Fee Heads</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Class {selectedChild.className} • Academic Session {selectedChild.academicSession || '2026-2027'}
+                  {classLabel(selectedChild.className)}{selectedChild.academicSession ? ` • Academic Session ${selectedChild.academicSession}` : ''}
                 </p>
               </div>
 
@@ -889,7 +821,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                         <strong className="text-purple-950 text-base font-black font-mono">
                           {feeRows.length} Active Heads
                         </strong>
-                        <span className="text-[10px] text-purple-600 block mt-0.5">Class {classFeeConfig.className}</span>
+                        <span className="text-[10px] text-purple-600 block mt-0.5">{classLabel(classFeeConfig.className)}</span>
                       </div>
                       <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                         <span className="text-[10px] uppercase font-bold text-slate-500 block">

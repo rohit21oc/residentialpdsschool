@@ -355,7 +355,15 @@ export const StudentIdCard: React.FC<StudentIdCardProps> = ({
             <MapPin className="w-3 h-3 text-blue-700 shrink-0 mt-0.5" />
             <div className="text-[8px] leading-tight">
               <span className="font-bold text-slate-900 block">Residential Address:</span>
-              <span className="text-slate-600">{target.address}, {target.city}, {target.state} - {target.pincode}</span>
+              <span className="text-slate-600">
+                {(() => {
+                  // Join only the parts that exist; empty records rendered as ", , -".
+                  const line = [target.address, target.city, target.state].map((x) => String(x || '').trim()).filter(Boolean).join(', ');
+                  const pin = String(target.pincode || '').trim();
+                  const full = pin ? (line ? `${line} - ${pin}` : pin) : line;
+                  return full || 'Not recorded';
+                })()}
+              </span>
             </div>
           </div>
         </div>

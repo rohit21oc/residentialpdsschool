@@ -18,6 +18,7 @@ import { SmsHistoryTab } from './communication/SmsHistoryTab';
 import { AutoNotificationsTab } from './communication/AutoNotificationsTab';
 import { NoticeComposerModal } from './communication/NoticeComposerModal';
 import { SmsComposerModal } from './communication/SmsComposerModal';
+import { ParentEventsPanel } from '../parent/ParentEventsPanel';
 
 interface CommunicationViewProps {
   userRole: UserRole;
@@ -159,6 +160,12 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({
             onRefresh={refreshData}
             onOpenComposer={() => setIsNoticeComposerOpen(true)}
           />
+        )}
+
+        {activeTab === 'NOTICES' && userRole === 'PARENT' && (
+          <div className="mt-5">
+            <ParentEventsPanel />
+          </div>
         )}
 
         {isStaff && activeTab === 'SMS_CENTER' && (

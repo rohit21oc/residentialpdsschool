@@ -747,5 +747,9 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
     </div>
   );
 
+  // Callers that keep the modal mounted (parent Documents, My Children) rely on this.
+  // Without it the modal was always visible and the close button had no effect.
+  if (!isOpen) return null;
+
   return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

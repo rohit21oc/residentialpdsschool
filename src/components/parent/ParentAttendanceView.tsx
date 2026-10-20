@@ -26,6 +26,7 @@ import { authService } from '../../services/authService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { fileUploadService } from '../../services/fileUploadService';
+import { classLabel, classSectionLabel } from '../../utils/classLabel';
 
 interface ParentAttendanceViewProps {
   currentUser?: User;
@@ -404,7 +405,7 @@ export const ParentAttendanceView: React.FC<ParentAttendanceViewProps> = ({
                       {selectedChild.admissionNumber}
                     </span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                      Class {selectedChild.className} ({selectedChild.section || 'A'})
+                      {classLabel(selectedChild.className)}{selectedChild.section ? ` (${selectedChild.section})` : ''}
                     </span>
                   </div>
 
@@ -492,7 +493,7 @@ export const ParentAttendanceView: React.FC<ParentAttendanceViewProps> = ({
                   <span>Month-by-Month Attendance Register</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Showing verified daily attendance for {selectedChild.name} (Class {selectedChild.className} - {selectedChild.section || 'A'})
+                  Showing verified daily attendance for {selectedChild.name} ({classSectionLabel(selectedChild.className, selectedChild.section)})
                 </p>
               </div>
 
