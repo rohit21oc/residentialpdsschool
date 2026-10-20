@@ -235,6 +235,19 @@ declare module 'react-native' {
     ): { remove(): void };
   };
 
+  export namespace Animated {
+    class Value {
+      constructor(value: number);
+      setValue(value: number): void;
+      interpolate(config: { inputRange: number[]; outputRange: Array<number | string> }): any;
+    }
+    function timing(
+      value: Value,
+      config: { toValue: number; duration: number; useNativeDriver: boolean }
+    ): { start(callback?: () => void): void };
+    const View: React.FC<any>;
+  }
+
   export const Dimensions: {
     get(dim: 'window' | 'screen'): { width: number; height: number; scale: number; fontScale: number };
   };
@@ -263,4 +276,14 @@ declare module 'expo-asset' {
 
 declare module 'expo' {
   export function registerRootComponent(component: React.ComponentType<any>): void;
+}
+
+declare module 'qrcode' {
+  const QRCode: {
+    create(
+      text: string,
+      options?: { errorCorrectionLevel?: 'L' | 'M' | 'Q' | 'H' }
+    ): { modules: { size: number; data: ArrayLike<number> } };
+  };
+  export default QRCode;
 }

@@ -13,7 +13,9 @@ import {
 } from 'react-native';
 import { User, Staff } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
-import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
+import { BRAND_COLORS } from '../utils/branding';
+import { StaffIdCard } from '../components/StaffIdCard';
+import { buildStaffIdCardModel } from '../utils/idCardModel';
 import { apiService } from '../services/apiService';
 import { StateView } from '../components/ui/StateView';
 import { buildIdCardView, ownStaffIdentifier } from '../utils/teacherProfileRules';
@@ -40,8 +42,12 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const [side, setSide] = useState<'front' | 'back'>('front');
+
   const [photoError, setPhotoError] = useState(false);
   const [sigError, setSigError] = useState(false);
+
 
   const staffIdentifier = ownStaffIdentifier(user);
 
@@ -84,6 +90,7 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
   };
 
   const idView = buildIdCardView(staffRecord, user);
+
 
   // Resolve assets matching the web component
   const logoUri = resolveFileUrl(
@@ -142,6 +149,7 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
     : null;
 
 
+
   if (loading && !staffRecord) {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -181,6 +189,9 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
     );
   }
 
+  const model = buildStaffIdCardModel(staffRecord, schoolSettings, user);
+  const toggleSide = () => setSide((prev) => (prev === 'front' ? 'back' : 'front'));
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <SchoolHeader
@@ -204,6 +215,32 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
           />
         }
       >
+
+        {loading && (
+          <View style={styles.loadingBox}>
+            <ActivityIndicator size="small" color={BRAND_COLORS.primaryRoyal} />
+            <Text style={styles.loadingText}>Refreshing…</Text>
+          </View>
+        )}
+
+        <StaffIdCard model={model} side={side} onToggle={toggleSide} />
+
+        <View style={styles.sideSwitch}>
+          {(['front', 'back'] as const).map((s) => (
+            <TouchableOpacity
+              key={s}
+              style={[styles.sideBtn, side === s && styles.sideBtnActive]}
+              onPress={() => setSide(s)}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel={s === 'front' ? 'Show card front' : 'Show card back'}
+            >
+              <Text style={[styles.sideBtnText, side === s && styles.sideBtnTextActive]}>
+                {s === 'front' ? 'Front' : 'Back'}
+              </Text>
+            </TouchableOpacity>
+          ))}
+
         {/* Verification Status Pill */}
         <View style={styles.statusRow}>
           <View style={styles.verifiedPill}>
@@ -468,14 +505,30 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
           <Text style={styles.noteText}>
             This digital ID card is active for the academic session 2026-2027. Physical PVC cards and RFID smart badges can be collected from the school administrative office.
           </Text>
-        </View>
 
+        </View>
+        <Text style={styles.flipHint}>Tap the card to flip it</Text>
       </ScrollView>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
+
+  safeArea: { flex: 1, backgroundColor: '#F7F9FC' },
+  scrollContent: { flexGrow: 1, paddingTop: 16, paddingBottom: 24 },
+  loadingBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingBottom: 10 },
+  loadingText: { fontSize: 12, color: '#64748B', fontWeight: '600' },
+  sideSwitch: {
+    flexDirection: 'row', alignSelf: 'center', marginTop: 16, backgroundColor: '#E2E8F0', borderRadius: 999, padding: 3,
+  },
+  sideBtn: { minHeight: 44, minWidth: 96, alignItems: 'center', justifyContent: 'center', borderRadius: 999, paddingHorizontal: 16 },
+  sideBtnActive: { backgroundColor: '#0B2545' },
+  sideBtnText: { fontSize: 13, fontWeight: '700', color: '#475569' },
+  sideBtnTextActive: { color: '#FFFFFF' },
+  flipHint: { textAlign: 'center', fontSize: 11, color: '#64748B', marginTop: 8 },
+  webOnlyNote: { textAlign: 'center', fontSize: 11, color: '#64748B', paddingHorizontal: 16, paddingVertical: 8 },
+
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC',
@@ -886,4 +939,5 @@ const styles = StyleSheet.create({
     color: '#64748B',
     lineHeight: 16,
   },
+
 });
