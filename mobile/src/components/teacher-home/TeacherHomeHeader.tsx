@@ -33,6 +33,15 @@ export const TeacherHomeHeader: React.FC<TeacherHomeHeaderProps> = ({
   return (
     <View>
       <View style={styles.schoolBar}>
+        <TouchableOpacity
+          style={styles.hamburgerButton}
+          onPress={onOpenMenu}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Open navigation menu"
+        >
+          <T style={styles.hamburgerIcon}>☰</T>
+        </TouchableOpacity>
         <View style={styles.monogram} accessible={false}>
           <T style={styles.monogramText}>PDS</T>
         </View>
@@ -92,6 +101,19 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 16,
     backgroundColor: TH.surface,
+  },
+  hamburgerButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: 'rgba(11, 31, 75, 0.06)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hamburgerIcon: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: TH.navy,
   },
   monogram: {
     width: 36,

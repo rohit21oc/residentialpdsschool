@@ -419,38 +419,21 @@
 
 
 
+* **Phase 1 Part 2 (Expo & Android Build Verification):**
+  - **Expo Configuration Validation:** Validated `mobile/app.json` (`com.pds.schoolerp`, SDK 52.0.0, platforms `ios`/`android`/`web`, splash, adaptive icon, and EAS projectId `57c1b58e-2ffd-4a9b-9f51-0e118957f254`) with 0 warnings.
+  - **Asset Verification:** All 15 bundled assets (5 TTF font files in `assets/fonts/`, 10 PNG icons in `assets/icons/`, adaptive icon, splash, app icon) present and verified.
+  - **Metro Android Bundling:** Executed `expo export --platform android` which successfully bundled 616 modules (Hermes bytecode `.hbc` 1.88 MB) with all 15 assets in 21.8s.
+  - **Environment Build Capability:** Inspected container environment for native Android compilation tools. JDK 17, Android SDK (`$ANDROID_HOME`), and Gradle are absent (`JAVA: none, JAVAC: none, ANDROID_HOME: none, GRADLE: none`). Local Android APK build (`./gradlew assembleRelease` or `expo run:android`) must be executed on a workstation with Android Studio/SDK or via EAS Cloud Build.
+  - **Commands for Local Computer Build:**
+    - Development: `cd mobile && npm install && npx expo start`
+    - Native Android Device/Emulator: `cd mobile && npx expo run:android`
+    - EAS Cloud APK Build: `cd mobile && eas build --platform android --profile preview`
+  - **Login Screens & Dashboard Navigation:** Verified 3 distinct authentication flows (`StaffLoginForm`, `StudentLoginForm`, `ParentLoginForm`) and dashboard routing (`DashboardScreen`, `TeacherDashboardScreen`, `StudentDashboardScreen`, `ParentDashboardScreen`) with RBAC enforcement and token storage isolation.
+  - **Test Suite Pass Rate:** `npm run mobile:test` passed 20/20 (100%) against live Render backend; `mobile:lint` passed 0 errors; web ERP build (`npm run build`) passed 100%.
 
+---
 
-#### Phase 22: Backend Security Hardening — Staff Data Disclosure (branch `fix/backend-staff-data-authz`, uncommitted to main)
-* **Problem (verified before the fix, local backend with seed data):**
-  - `GET /api/teachers` and `GET /api/staff` returned all staff records with no authentication. Records included password-hash, initial-password, password-reset and lockout fields, plus salary, bank and PAN/UAN fields.
-  - `GET /api/teachers/:id` and `/api/staff/:id` had no authorization. A teacher token read another teacher's full record.
-  - `GET /api/staff-attendance` and `GET /api/staff-leaves` returned all records without authentication.
-  - `GET /api/attendance/staff-calendar/:staffId` allowed unauthenticated reads.
-  - `GET /api/teachers/:id/id-card` restricted teachers only. Students and parents could fetch any staff card, and the response included secret fields.
-  - Baseline harness run: 29 passed, 31 failed.
-* **Fix (server.ts):**
-  - Shared controls: secret fields are never returned to anyone. Financial fields go only to payroll-tier roles. Non-admin staff get a directory projection for colleagues and the full (non-financial) record for themselves.
-  - Admin tier (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `ADMIN`, `PRINCIPAL`, `VICE_PRINCIPAL`, `HR_STAFF`, `ACADEMIC_COORDINATOR`, `ACCOUNTANT`) keeps workflow access to staff records, without secret fields. Payroll tier (`SUPER_ADMIN`, `SCHOOL_ADMIN`, `ADMIN`, `HR_STAFF`, `ACCOUNTANT`) also gets financial fields.
-  - Students and parents get 403 on the staff directory.
-  - Authentication (401) is required on all listed routes. Single-record, ID-card and calendar reads are limited to the record's owner or admin tier (403 otherwise).
-  - Staff attendance and leaves: admin tier sees all records. Other roles see only their own rows.
-  - Staff attendance writes remain restricted to admin roles (POST unchanged; verified teacher and parent get 403).
-* **Fix (src/services/api.ts):** six admin GET calls lacked an Authorization header and would now receive 401. They now send `getAuthHeaders()`: staff-attendance (sync), staff-leaves (two), staff-payroll (two). Write calls were not changed.
-* **Test:** `npm run verify:staff-security` starts the real backend with a random per-run signing secret, uses locally signed tokens, and snapshots and restores `data/`. It checks unauthenticated access, teacher cross-employee isolation, sensitive-field exclusion (field names and seed secret values), own-only attendance and leave rows, admin workflow access, and denial of staff-attendance writes for non-admins.
-* **Results:** before fix 29 passed / 31 failed. After fix 53 passed / 0 failed. Root `tsc --noEmit`: 0 errors.
-* **Not verified:**
-  - Admin login cannot run in this environment: `/api/auth/login` returns 503 without MongoDB, so existing admin verification scripts (`verify-staff-profile-attendance`, `verify-faculty-id-card-flow`, `verify-staff-payroll-suite`) could not complete. Their failures are environmental and should be re-run against a MongoDB-backed environment.
-  - Production was not reached or changed. Nothing was deployed to Render.
-* **Remaining findings (not changed in this phase):**
-  1. Staff records returned by the fixed endpoints may already have been exposed. Credentials that appeared in unauthenticated responses should be treated as compromised, and staff passwords reset. This needs your approval; no credentials were rotated.
-  2. Write routes (`POST`/`PUT`/`DELETE` on `/api/teachers` and `/api/teachers/:id`) are still called from web code without an Authorization header in places. They were out of scope for this GET-focused fix and need a separate review.
-  3. `GET /api/timetables` returns every teacher's slots to any authenticated caller. Teacher screens use the scoped route; the endpoint itself still needs scoping.
-  4. Server-side defaults (`PDS0001`, `Teacher / Faculty`, `ACADEMICS`) are substituted when teacher records lack values.
-  5. Existing verification scripts in `scripts/` contain seeded credentials for admin and teacher accounts. The values are not reproduced here. These should move to environment variables.
-  6. Principal and vice-principal no longer receive financial fields on `/api/teachers`. Confirm that the web salary views do not depend on that.
-=======
-#### Phase 19 (Mobile Phase 2–3): Shared Mobile UI Foundation & Teacher Dashboard (uncommitted)
+#### Phase 19 (Mobile Phase 2–3): Shared Mobile UI Foundation & Teacher Dashboard
 * **Objective:** Improve shared mobile UI primitives and rebuild the Teacher dashboard on the live Teacher Portal contracts, without backend, schema or dependency changes.
 * **Delivered:**
   - `mobile/src/screens/TeacherDashboardScreen.tsx`: teacher dashboard bound to `GET /api/teacher/dashboard-summary` (metrics, today's timetable with status, assigned sections with attendance status, pending attendance/marks tasks, upcoming exams, leave balance, notices). Quick actions are shown only for modules the user is authorized to open.

@@ -11439,14 +11439,16 @@ async function startServer() {
     const targetId = user?.id || session?.userId || '';
     const cleanId = String(targetId).trim();
     const strippedId = cleanId.replace(/^user-staff-/, '');
-    const empId = user?.employeeId || session?.employeeId || '';
+    const empId = user?.employeeId || session?.employeeId || (user as any)?.username || (session as any)?.username || '';
     const cleanEmpId = String(empId).trim().toLowerCase();
     const email = (user?.email || '').trim().toLowerCase();
+    const phone = user?.phone ? normalizePhone(user.phone) : '';
 
     return staff.find((s) => {
       if (s.id === cleanId || s.id === strippedId || `user-staff-${s.id}` === cleanId) return true;
       if (cleanEmpId && s.employeeId && s.employeeId.toLowerCase() === cleanEmpId) return true;
       if (email && s.email && s.email.toLowerCase() === email) return true;
+      if (phone && s.phone && normalizePhone(s.phone) === phone) return true;
       if ((s as any)._id && (s as any)._id.toString() === cleanId) return true;
       return false;
     });
@@ -13472,6 +13474,49 @@ async function startServer() {
       return res.status(401).json({ error: 'Unauthorized: Authentication required.' });
     }
 
+    const isMySalary = req.path.endsWith('/my-salary');
+
+    // Run automated monthly salary generation to guarantee up-to-date payroll records
+    try {
+      await runAutomatedMonthlySalaryGeneration();
+    } catch (e) {
+      console.warn('[StaffPayroll GET] Auto-check error:', e);
+    }
+
+    if (isMySalary) {
+      if (session.role === 'STUDENT' || session.role === 'PARENT') {
+        return res.status(403).json({ error: 'Forbidden: Payroll is only accessible to staff members.' });
+      }
+
+      const currentStaff = findStaffForUser(user, session);
+      const targetEmpId = currentStaff?.employeeId || session.employeeId || user?.employeeId || (user as any)?.username || '';
+      const targetStaffId = currentStaff?.id || session.userId || user?.id || '';
+
+      const cleanEmpId = String(targetEmpId).trim().toUpperCase();
+      const cleanStaffId = String(targetStaffId).trim();
+
+      let myRecords = staffPayroll.filter((p) => {
+        const idMatch = cleanStaffId && (p.staffId === cleanStaffId || (p as any).id === cleanStaffId);
+        const empMatch = cleanEmpId && p.employeeId && p.employeeId.toUpperCase() === cleanEmpId;
+        return idMatch || empMatch;
+      });
+
+      if (req.query.month) {
+        const mStr = String(req.query.month).trim().toLowerCase();
+        myRecords = myRecords.filter((p) => {
+          const pm = (p.payrollMonth || '').toLowerCase();
+          const m = (p.month || '').toLowerCase();
+          return pm === mStr || m === mStr || pm.includes(mStr) || m.includes(mStr);
+        });
+      }
+      if (req.query.year) {
+        myRecords = myRecords.filter((p) => p.year === Number(req.query.year));
+      }
+
+      myRecords.sort((a, b) => (b.salaryPeriodEnd || b.month || '').localeCompare(a.salaryPeriodEnd || a.month || ''));
+      return res.json(myRecords);
+    }
+
     const hasGlobalPayrollPerm = user ? hasPermission(user, 'payroll.view') : false;
     const currentTeacher = findStaffForUser(user, session);
 
@@ -13479,13 +13524,6 @@ async function startServer() {
       if (!currentTeacher && session.role !== 'TEACHER') {
         return res.status(403).json({ error: 'Forbidden: Insufficient permissions to view payroll records.' });
       }
-    }
-
-    // Run automated monthly salary generation to guarantee up-to-date payroll records
-    try {
-      await runAutomatedMonthlySalaryGeneration();
-    } catch (e) {
-      console.warn('[StaffPayroll GET] Auto-check error:', e);
     }
 
     const { staffId, employeeId, month, year, department, designation, paymentStatus, search, summary } = req.query;
@@ -16838,11 +16876,19 @@ async function startServer() {
     if (examId) result = result.filter((m) => m.examId === examId);
     if (classId) result = result.filter((m) => m.classId === classId);
     if (subjectId) result = result.filter((m) => m.subjectId === subjectId);
+    if (req.query.academicSession) {
+      const sessionStr = String(req.query.academicSession).trim();
+      const sessionExamIds = new Set(
+        exams.filter((e) => !e.academicSession || e.academicSession === sessionStr).map((e) => e.id)
+      );
+      result = result.filter((m) => sessionExamIds.has(m.examId));
+    }
     res.json(result);
   };
 
   app.get('/api/marks', handleGetMarksList);
   app.get('/api/exam-marks', handleGetMarksList);
+  app.get('/api/exams/marks', handleGetMarksList);
 
   const handlePostMarksList = async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);

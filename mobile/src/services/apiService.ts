@@ -23,6 +23,14 @@ export interface ApiRequestOptions {
   timeoutMs?: number;
   retries?: number;
   isRetry?: boolean;
+  cacheTtlMs?: number;
+  skipCache?: boolean;
+}
+
+interface CacheItem<T> {
+  data: T;
+  status: number;
+  expiresAt: number;
 }
 
 class ApiService {
@@ -39,6 +47,8 @@ class ApiService {
     error?: string;
   }>(60_000, (r) => r.ok);
   private coldStartListeners: Set<(isWaking: boolean) => void> = new Set();
+  private cache: Map<string, CacheItem<any>> = new Map();
+  private inFlight: Map<string, Promise<any>> = new Map();
 
   public getBaseUrl(): string {
     return this.baseUrl;
@@ -46,6 +56,18 @@ class ApiService {
 
   public setBaseUrl(url: string): void {
     this.baseUrl = url.replace(/\/+$/, '');
+  }
+
+  public clearCache(prefix?: string): void {
+    if (!prefix) {
+      this.cache.clear();
+      return;
+    }
+    for (const key of this.cache.keys()) {
+      if (key.includes(prefix)) {
+        this.cache.delete(key);
+      }
+    }
   }
 
   public subscribeColdStart(listener: (isWaking: boolean) => void): () => void {
@@ -62,46 +84,67 @@ class ApiService {
   }
 
   /**
-   * Universal fetch with cold-start detection, retry, and timeout handling
+   * Universal fetch with cold-start detection, retry, timeout handling,
+   * safe in-memory caching and in-flight request deduplication.
    */
   public async request<T = any>(
     endpoint: string,
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
     body?: any,
     options: ApiRequestOptions = {}
-  ): Promise<{ ok: boolean; status: number; data: T; error?: string }> {
-    const { timeoutMs = 25000, retries = 1 } = options;
+  ): Promise<{ ok: boolean; status: number; data: T; error?: string; fromCache?: boolean }> {
+    const { timeoutMs = 25000, retries = 1, cacheTtlMs = 0, skipCache = false } = options;
     const url = endpoint.startsWith('http') ? endpoint : `${this.baseUrl}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    };
-
     const token = authStorage.getToken();
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+
+    // Cache lookup for GET requests
+    const cacheKey = `${token ? 'auth:' : 'anon:'}${method}:${url}`;
+    if (method === 'GET' && !skipCache && cacheTtlMs > 0) {
+      const cached = this.cache.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return {
+          ok: true,
+          status: cached.status,
+          data: cached.data,
+          fromCache: true,
+        };
+      }
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => {
-      controller.abort();
-    }, timeoutMs);
+    // In-flight deduplication for identical concurrent GET requests
+    if (method === 'GET' && this.inFlight.has(cacheKey)) {
+      return this.inFlight.get(cacheKey)!;
+    }
 
-    // If request takes longer than 3.5s, trigger cold-start warning state
-    const coldStartTimer = setTimeout(() => {
-      this.notifyColdStart(true);
-    }, 3500);
+    const execPromise = (async () => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      };
 
-    try {
-      const response = await fetch(url, {
-        method,
-        headers,
-        body: body ? JSON.stringify(body) : undefined,
-        signal: controller.signal,
-      });
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
 
-      clearTimeout(coldStartTimer);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => {
+        controller.abort();
+      }, timeoutMs);
+
+      // If request takes longer than 3.5s, trigger cold-start warning state
+      const coldStartTimer = setTimeout(() => {
+        this.notifyColdStart(true);
+      }, 3500);
+
+      try {
+        const response = await fetch(url, {
+          method,
+          headers,
+          body: body ? JSON.stringify(body) : undefined,
+          signal: controller.signal,
+        });
+
+        clearTimeout(coldStartTimer);
       clearTimeout(timeoutId);
       this.notifyColdStart(false);
 
@@ -132,6 +175,14 @@ class ApiService {
           data,
           error: data?.error || data?.message || `Server responded with status ${response.status}`,
         };
+      }
+
+      if (response.ok && method === 'GET' && cacheTtlMs > 0) {
+        this.cache.set(cacheKey, {
+          data,
+          status: response.status,
+          expiresAt: Date.now() + cacheTtlMs,
+        });
       }
 
       return {
@@ -166,8 +217,19 @@ class ApiService {
         data: null as any,
         error: errorMessage,
       };
+    } finally {
+      if (method === 'GET') {
+        this.inFlight.delete(cacheKey);
+      }
     }
+  })();
+
+  if (method === 'GET') {
+    this.inFlight.set(cacheKey, execPromise);
   }
+
+  return execPromise;
+}
 
   // ==========================================
   // AUTHENTICATION FLOWS (Real Backend APIs)
@@ -641,8 +703,19 @@ class ApiService {
     };
   }
 
-  public async getExams(): Promise<{ ok: boolean; data: Exam[]; error?: string; status: number }> {
-    const res = await this.request<any>('/api/exams');
+  public async getExams(params?: {
+    academicSession?: string;
+    status?: string;
+    classId?: string;
+  }): Promise<{ ok: boolean; data: Exam[]; error?: string; status: number }> {
+    const query = new URLSearchParams();
+    if (params?.academicSession) query.set('academicSession', params.academicSession);
+    if (params?.status) query.set('status', params.status);
+    if (params?.classId) query.set('classId', params.classId);
+
+    const queryString = query.toString();
+    const endpoint = queryString ? `/api/exams?${queryString}` : '/api/exams';
+    const res = await this.request<any>(endpoint, 'GET', undefined, { cacheTtlMs: 30000 });
     let list: Exam[] = [];
     if (res.ok && res.data) {
       if (Array.isArray(res.data)) {
@@ -667,6 +740,7 @@ class ApiService {
     section?: string;
     subjectId?: string;
     studentId?: string;
+    academicSession?: string;
   }): Promise<{ ok: boolean; data: ExamMark[]; error?: string; status: number }> {
     const query = new URLSearchParams();
     if (params.examId) query.set('examId', params.examId);
@@ -674,6 +748,7 @@ class ApiService {
     if (params.section) query.set('section', params.section);
     if (params.subjectId) query.set('subjectId', params.subjectId);
     if (params.studentId) query.set('studentId', params.studentId);
+    if (params.academicSession) query.set('academicSession', params.academicSession);
 
     const queryString = query.toString();
     const endpoint = queryString ? `/api/marks?${queryString}` : '/api/marks';
@@ -706,11 +781,13 @@ class ApiService {
     classId: string;
     section?: string;
     subjectId: string;
+    academicSession?: string;
     submissionStatus?: 'DRAFT' | 'SUBMITTED';
   }): Promise<{ ok: boolean; success: boolean; count?: number; error?: string }> {
     const res = await this.request<any>('/api/marks', 'POST', payload);
     return {
       ok: res.ok,
+
       success: res.ok && (res.data?.success !== false),
       count: res.data?.count,
       error: res.data?.error || res.error,
@@ -729,12 +806,60 @@ class ApiService {
   }> {
     const res = await this.request<any>('/api/staff-payroll/my-salary');
     let list: any[] = [];
+
+    const res = await this.request<any>(`/api/staff-payroll/history/${encodeURIComponent(staffId)}`, 'GET', undefined, {
+      cacheTtlMs: 30000,
+    });
+    let list: StaffPayrollRecord[] = [];
     if (res.ok && res.data) {
       if (Array.isArray(res.data)) list = res.data;
       else if (Array.isArray(res.data.records)) list = res.data.records;
       else if (Array.isArray(res.data.data)) list = res.data.data;
     }
     return { ok: res.ok, status: res.status, data: list, error: res.error };
+  }
+
+  /**
+   * Dedicated self-service payroll history for the authenticated user.
+   * Calls /api/staff-payroll/my-salary directly using session token.
+   */
+  public async getMyPayrollHistory(options: { skipCache?: boolean } = {}): Promise<{
+    ok: boolean;
+    data: StaffPayrollRecord[];
+    error?: string;
+    status: number;
+  }> {
+    const res = await this.request<any>('/api/staff-payroll/my-salary', 'GET', undefined, {
+      cacheTtlMs: 30000,
+      skipCache: options.skipCache,
+    });
+    let list: StaffPayrollRecord[] = [];
+    if (res.ok && res.data) {
+      if (Array.isArray(res.data)) {
+        list = res.data;
+      } else if (Array.isArray(res.data.data)) {
+        list = res.data.data;
+      }
+      return {
+        ok: true,
+        status: res.status,
+        data: list,
+      };
+    }
+
+    // Fallback: Try with staffId/employeeId if available
+    const user = authStorage.getUser();
+    const staffId = user?.employeeId || user?.id;
+    if (staffId) {
+      return this.getStaffPayrollHistory(staffId);
+    }
+
+    return {
+      ok: false,
+      status: res.status,
+      data: [],
+      error: res.error || 'Failed to retrieve salary records from server.',
+    };
   }
 
   public async getStaffIdCard(staffId: string): Promise<{
@@ -768,13 +893,16 @@ class ApiService {
    * Endpoint is scoped server-side to the caller's own teacher record.
    * The backend returns the summary object directly (no { success, data } wrapper).
    */
-  public async getTeacherDashboardSummary(): Promise<{
+  public async getTeacherDashboardSummary(options: { skipCache?: boolean } = {}): Promise<{
     ok: boolean;
     status: number;
     data: TeacherDashboardSummary | null;
     error?: string;
   }> {
-    const res = await this.request<TeacherDashboardSummary>('/api/teacher/dashboard-summary');
+    const res = await this.request<TeacherDashboardSummary>('/api/teacher/dashboard-summary', 'GET', undefined, {
+      cacheTtlMs: 30000,
+      skipCache: options.skipCache,
+    });
     return {
       ok: res.ok && !!res.data && typeof res.data === 'object',
       status: res.status,
@@ -784,16 +912,14 @@ class ApiService {
   }
 
   /**
-   * Teacher Portal: the classes, sections and subjects this teacher is assigned to.
-   * Authoritative on the server; the mobile UI must use it only for display and
-   * never to grant access on its own.
-   */
-  /**
    * Teacher-scoped weekly timetable (GET /api/teacher/timetable).
    * Returns only the authenticated teacher's own slots.
    */
-  public async getTeacherTimetable(): Promise<{ ok: boolean; status: number; data: TimetableSlot[]; error?: string }> {
-    const res = await this.request<any>('/api/teacher/timetable');
+  public async getTeacherTimetable(options: { skipCache?: boolean } = {}): Promise<{ ok: boolean; status: number; data: TimetableSlot[]; error?: string }> {
+    const res = await this.request<any>('/api/teacher/timetable', 'GET', undefined, {
+      cacheTtlMs: 30000,
+      skipCache: options.skipCache,
+    });
     const raw: any[] = res.ok && res.data && Array.isArray(res.data.weeklySlots) ? res.data.weeklySlots : [];
     const list: TimetableSlot[] = raw.map((s) => ({ ...s, dayOfWeek: s.dayOfWeek || s.day || '' }));
     return { ok: res.ok, status: res.status, data: res.ok ? list : [], error: res.error };
@@ -808,7 +934,9 @@ class ApiService {
     section: string
   ): Promise<{ ok: boolean; status: number; data: Student[]; error?: string }> {
     const q = new URLSearchParams({ classId, section, limit: '500' });
-    const res = await this.request<any>(`/api/students?${q.toString()}`);
+    const res = await this.request<any>(`/api/students?${q.toString()}`, 'GET', undefined, {
+      cacheTtlMs: 30000,
+    });
     let list: Student[] = [];
     if (res.ok && res.data) {
       if (Array.isArray(res.data)) list = res.data;
@@ -823,6 +951,7 @@ class ApiService {
    * the data came from the last 60 seconds rather than a fresh request.
    */
   public async getTeacherAuthorizedAssignments(options: { force?: boolean } = {}): Promise<{
+  public async getTeacherAuthorizedAssignments(options: { skipCache?: boolean } = {}): Promise<{
     ok: boolean;
     status: number;
     data: TeacherAuthorizedAssignments | null;
@@ -844,6 +973,17 @@ class ApiService {
       !!options.force
     );
     return { ...value, fromCache };
+
+    const res = await this.request<TeacherAuthorizedAssignments>('/api/teacher/authorized-assignments', 'GET', undefined, {
+      cacheTtlMs: 60000,
+      skipCache: options.skipCache,
+    });
+    return {
+      ok: res.ok && !!res.data && typeof res.data === 'object',
+      status: res.status,
+      data: res.ok ? (res.data as TeacherAuthorizedAssignments) : null,
+      error: res.error,
+    };
   }
 }
 

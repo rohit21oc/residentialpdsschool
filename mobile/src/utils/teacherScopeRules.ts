@@ -35,3 +35,62 @@ export function scopeSubjectsForTeacher(
   const allowedIds = new Set(assignments.subjects.map((s) => s.id));
   return subjects.filter((s) => allowedIds.has(s.id));
 }
+
+/**
+ * Filter subjects specifically for the selected class and section.
+ * When detailedAssignments are available from /api/teacher/authorized-assignments,
+ * only subjects authorized for this specific class+section are returned.
+ */
+export function scopeSubjectsForClassAndSection(
+  subjects: SubjectItem[],
+  assignments: TeacherAuthorizedAssignments,
+  classIdOrName: string,
+  section?: string
+): SubjectItem[] {
+  if (assignments.allAccess) return subjects;
+  if (!classIdOrName) return [];
+
+  const targetClass = norm(classIdOrName);
+  const targetSec = norm(section || 'A');
+
+  if (Array.isArray(assignments.detailedAssignments) && assignments.detailedAssignments.length > 0) {
+    const detail = assignments.detailedAssignments.find(
+      (d) =>
+        (norm(d.classId) === targetClass || norm(d.className) === targetClass) &&
+        norm(d.section) === targetSec
+    );
+
+    if (detail && Array.isArray(detail.subjects) && detail.subjects.length > 0) {
+      const allowedSubjectIds = new Set(detail.subjects.map((s) => norm(s.id)));
+      const allowedSubjectNames = new Set(detail.subjects.map((s) => norm(s.name)));
+      return subjects.filter(
+        (s) => allowedSubjectIds.has(norm(s.id)) || allowedSubjectNames.has(norm(s.name))
+      );
+    }
+    // If no matching detailed assignment for this class/section, teacher is not authorized
+    return [];
+  }
+
+  // Fallback to general teacher authorized subjects if detailed breakdown was not returned
+  return scopeSubjectsForTeacher(subjects, assignments);
+}
+
+/**
+ * Validates whether the teacher is authorized to teach the specified subject for class & section.
+ */
+export function isTeacherAuthorizedForSubject(
+  assignments: TeacherAuthorizedAssignments,
+  classIdOrName: string,
+  section: string,
+  subjectIdOrName: string
+): boolean {
+  if (assignments.allAccess) return true;
+  const available = scopeSubjectsForClassAndSection(
+    [{ id: subjectIdOrName, name: subjectIdOrName }],
+    assignments,
+    classIdOrName,
+    section
+  );
+  return available.length > 0;
+}
+

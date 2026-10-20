@@ -62,6 +62,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
           {/* Header with School Branding */}
           <SchoolHeader subtitle="Digital Campus Mobile App" />
 
+
           {/* Server Status Pill */}
           <View style={styles.statusRow}>
             <View
@@ -79,6 +80,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
                 : 'Connecting to school server…'}
             </Text>
           </View>
+
 
           {/* Three dedicated login tabs */}
           <LoginTabSelector

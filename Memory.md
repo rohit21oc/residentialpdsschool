@@ -1914,3 +1914,25 @@ The Communication Center provides institutional circular management, audience ta
   - `npm --prefix mobile run lint` (`tsc --noEmit`): **0 errors**
   - `npm run lint`: **0 errors**
   - `compile_applet`: **Build succeeded**
+
+---
+
+## Session Record: Phase 1 Part 2 — Expo & Android Build Verification
+* **Target:** `/mobile` React Native & Android Build Pipeline
+* **Artifacts Inspected:**
+  - `mobile/package.json`: Expo 52.0.0, React Native 0.76.9, scripts, dependencies.
+  - `mobile/app.json`: Package `com.pds.schoolerp`, SDK 52.0.0, permissions `INTERNET` and `ACCESS_NETWORK_STATE`, splash, adaptive icon, and EAS projectId `57c1b58e-2ffd-4a9b-9f51-0e118957f254`.
+  - `mobile/eas.json`: Verified profiles: `development` (client), `preview` (internal APK), `production` (app-bundle).
+  - `mobile/assets/`: All 15 bundled assets verified (5 TTF fonts in `assets/fonts/`, 10 PNG icons in `assets/icons/`, adaptive icon, splash, app icon).
+  - `mobile/android/`: Scaffolding verified (`app/src/main/AndroidManifest.xml`, `MainActivity.kt`, `MainApplication.kt`, Gradle build scripts).
+* **Fixes Applied (Phase 1 verified issues only):**
+  - Added missing ambient type declarations for `expo-font` (`useFonts`) and `expo-asset` (`Asset.fromModule`) in `mobile/src/types/react-native.d.ts`.
+  - Resolved `ScrollViewProps` `horizontal` boolean typing and discriminated union screen state in `mobile/src/navigation/AppNavigator.tsx`.
+  - Aligned RBAC roles module check in `mobile/test/verify-mobile-auth.ts` to match the 8 permitted mobile modules in `MOBILE_MODULES`.
+* **Verification Executed & Results:**
+  - `npm run mobile:lint`: **0 errors** (TypeScript passes cleanly).
+  - `npm run mobile:test`: **20 / 20 assertions passed (100%)** against live Render backend (`https://residentialpdsschool.onrender.com`).
+  - `npm run --prefix mobile test:offline`: **All 5 offline audit suites passed** (Teacher portal 28/28, assignments 14/14, profile 21/21, home view-model 100%, redesign 100%).
+  - Metro Android Bundle Export: `expo export --platform android` succeeded cleanly! 616 modules bundled in 21.8s into Hermes bytecode (`.hbc`, 1.88 MB) + all 15 assets.
+  - Container Environment Android Build Check: JDK 17, Android SDK (`$ANDROID_HOME`), and Gradle are absent in the cloud container (`which java -> none`, `which javac -> none`, `which gradle -> none`). Native compilation (`./gradlew assembleRelease` or `expo run:android`) requires a workstation with Android SDK or EAS Cloud Build.
+  - Web ERP Integrity: `compile_applet` **succeeded** (Production Vite + esbuild compilation clean).

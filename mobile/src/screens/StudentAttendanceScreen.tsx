@@ -134,6 +134,19 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
         setAttendanceMap(seeded.map);
         setSavedIds(seeded.savedIds);
       }
+      const initialMap: Record<string, 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE'> = {};
+
+      // Seed strictly with existing DB records from server
+      if (attRes.ok && attRes.data) {
+        attRes.data.forEach((rec) => {
+          if (rec.studentId && ['PRESENT', 'ABSENT', 'LATE', 'LEAVE'].includes(rec.status)) {
+            initialMap[rec.studentId] = rec.status as any;
+          }
+        });
+      }
+
+      // CRITICAL: Do NOT default unmarked students to PRESENT. Every student must be explicitly marked.
+      setAttendanceMap(initialMap);
     } catch {
       setFeedback({ type: 'error', message: 'Network error loading student attendance.' });
     } finally {
@@ -176,6 +189,20 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     setFeedback(null);
   };
 
+  const handleClearAll = () => {
+    setAttendanceMap({});
+  };
+
+  // Metrics for current sheet
+  const markedStudentsCount = students.filter((s) => !!attendanceMap[s.id]).length;
+  const unmarkedStudentsCount = students.length - markedStudentsCount;
+  const isAllMarked = students.length > 0 && unmarkedStudentsCount === 0;
+
+  const presentCount = students.filter((s) => attendanceMap[s.id] === 'PRESENT').length;
+  const absentCount = students.filter((s) => attendanceMap[s.id] === 'ABSENT').length;
+  const lateCount = students.filter((s) => attendanceMap[s.id] === 'LATE').length;
+  const leaveCount = students.filter((s) => attendanceMap[s.id] === 'LEAVE').length;
+
   const handleSaveAttendance = async () => {
     if (students.length === 0) {
       Alert.alert('No Students', 'No students enrolled in this class to record attendance for.');
@@ -193,6 +220,16 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
       });
       return;
     }
+
+
+    if (unmarkedStudentsCount > 0) {
+      Alert.alert(
+        'Attendance Incomplete',
+        `Cannot submit attendance: ${unmarkedStudentsCount} student${unmarkedStudentsCount > 1 ? 's are' : ' is'} still unmarked. Please explicitly mark all students as Present or Absent before saving.`
+      );
+      return;
+    }
+
     if (!submitGuard.tryEnter()) return;
 
     setSaving(true);
@@ -206,6 +243,21 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
       status,
       remarks: '',
     }));
+
+    const records = students.map((s) => {
+      const status = attendanceMap[s.id];
+      if (!status) {
+        throw new Error(`Student ${s.name} is unmarked.`);
+      }
+      return {
+        studentId: s.id,
+        studentName: s.name,
+        rollNumber: s.rollNumber,
+        admissionNumber: s.admissionNumber,
+        status,
+        remarks: '',
+      };
+    });
 
     try {
       const res = await apiService.saveAttendance({
@@ -242,6 +294,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
   const lateCount = counts.late;
   const leaveCount = counts.leave;
   const canSubmit = !saving && !savedLoadFailed && counts.unmarked === 0;
+
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -324,7 +377,21 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
             {counts.unmarked > 0 ? ` • ${counts.unmarked} not marked` : ' • All students marked'}
           </Text>
         )}
+
+        {/* Attendance Summary Banner with Unmarked Tracking */}
         <View style={styles.metricsBar}>
+          <View style={[styles.metricBox, { backgroundColor: '#F1F5F9' }]}>
+            <Text style={[styles.metricNum, { color: '#0F172A' }]}>{students.length}</Text>
+            <Text style={[styles.metricLbl, { color: '#64748B' }]}>Total</Text>
+          </View>
+          <View style={[styles.metricBox, { backgroundColor: unmarkedStudentsCount > 0 ? '#FEF3C7' : '#ECFDF3' }]}>
+            <Text style={[styles.metricNum, { color: unmarkedStudentsCount > 0 ? '#B45309' : '#16803C' }]}>
+              {unmarkedStudentsCount}
+            </Text>
+            <Text style={[styles.metricLbl, { color: unmarkedStudentsCount > 0 ? '#B45309' : '#16803C' }]}>
+              {unmarkedStudentsCount > 0 ? 'Unmarked' : 'All Marked'}
+            </Text>
+          </View>
           <View style={[styles.metricBox, { backgroundColor: '#ECFDF3' }]}>
             <Text style={[styles.metricNum, { color: '#16803C' }]}>{presentCount}</Text>
             <Text style={[styles.metricLbl, { color: '#16803C' }]}>Present</Text>
@@ -332,14 +399,6 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
           <View style={[styles.metricBox, { backgroundColor: '#FEF2F2' }]}>
             <Text style={[styles.metricNum, { color: '#D92D20' }]}>{absentCount}</Text>
             <Text style={[styles.metricLbl, { color: '#D92D20' }]}>Absent</Text>
-          </View>
-          <View style={[styles.metricBox, { backgroundColor: '#FFFAEB' }]}>
-            <Text style={[styles.metricNum, { color: '#B54708' }]}>{lateCount}</Text>
-            <Text style={[styles.metricLbl, { color: '#B54708' }]}>Late</Text>
-          </View>
-          <View style={[styles.metricBox, { backgroundColor: '#EFF6FF' }]}>
-            <Text style={[styles.metricNum, { color: '#175CD3' }]}>{leaveCount}</Text>
-            <Text style={[styles.metricLbl, { color: '#175CD3' }]}>Leave</Text>
           </View>
         </View>
 
@@ -359,6 +418,19 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
               activeOpacity={0.7}
             >
               <Text style={[styles.batchBtnText, { color: '#991B1B' }]}>✕ Reset All</Text>
+
+              style={[styles.batchBtn, { backgroundColor: '#FEF2F2', borderColor: '#FECDD3' }]}
+              onPress={() => handleMarkAll('ABSENT')}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.batchBtnText, { color: '#991B1B' }]}>✕ Mark All Absent</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.batchBtn, { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' }]}
+              onPress={handleClearAll}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.batchBtnText, { color: '#475569' }]}>↺ Reset to Unmarked</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -394,25 +466,62 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
         {/* Students Attendance List */}
         {!loading && (
           <View style={styles.listContainer}>
-            <Text style={styles.listHeaderTitle}>
-              Enrolled Students ({students.length})
-            </Text>
+            <View style={styles.listHeaderRow}>
+              <Text style={styles.listHeaderTitle}>
+                Enrolled Students ({students.length})
+              </Text>
+              <Text style={styles.listHeaderSub}>
+                Marked: {markedStudentsCount}/{students.length}
+              </Text>
+            </View>
 
             {students.map((student, idx) => {
               const currentStatus = attendanceMap[student.id];
               const isSaved = savedIds.includes(student.id);
 
+
               return (
-                <View key={student.id || idx} style={styles.studentCard}>
+                <View
+                  key={student.id || idx}
+                  style={[
+                    styles.studentCard,
+                    !currentStatus && styles.studentCardUnmarked,
+                  ]}
+                >
                   {/* Left: Roll & Info */}
                   <View style={styles.studentInfoCol}>
                     <View style={styles.rollBadge}>
                       <Text style={styles.rollText}>{student.rollNumber || String(idx + 1).padStart(2, '0')}</Text>
                     </View>
                     <View style={styles.studentDetails}>
-                      <Text style={styles.studentName} numberOfLines={1}>
-                        {student.name}
-                      </Text>
+                      <View style={styles.nameAndBadgeRow}>
+                        <Text style={styles.studentName} numberOfLines={1}>
+                          {student.name}
+                        </Text>
+                        {!currentStatus ? (
+                          <View style={styles.unmarkedTag}>
+                            <Text style={styles.unmarkedTagText}>Unmarked</Text>
+                          </View>
+                        ) : (
+                          <View
+                            style={[
+                              styles.markedTag,
+                              currentStatus === 'PRESENT' && styles.markedTagPresent,
+                              currentStatus === 'ABSENT' && styles.markedTagAbsent,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.markedTagText,
+                                currentStatus === 'PRESENT' && styles.markedTagTextPresent,
+                                currentStatus === 'ABSENT' && styles.markedTagTextAbsent,
+                              ]}
+                            >
+                              {currentStatus}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
                       <Text style={styles.studentMeta}>
                         Adm: {student.admissionNumber} • Roll: {student.rollNumber || 'N/A'}
                       </Text>
@@ -433,6 +542,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
                       ]}
                       onPress={() => handleStatusChange(student.id, 'PRESENT')}
                       activeOpacity={0.7}
+                      accessibilityLabel={`Mark ${student.name} Present`}
                     >
                       <Text
                         style={[
@@ -451,6 +561,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
                       ]}
                       onPress={() => handleStatusChange(student.id, 'ABSENT')}
                       activeOpacity={0.7}
+                      accessibilityLabel={`Mark ${student.name} Absent`}
                     >
                       <Text
                         style={[
@@ -469,6 +580,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
                       ]}
                       onPress={() => handleStatusChange(student.id, 'LATE')}
                       activeOpacity={0.7}
+                      accessibilityLabel={`Mark ${student.name} Late`}
                     >
                       <Text
                         style={[
@@ -487,6 +599,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
                       ]}
                       onPress={() => handleStatusChange(student.id, 'LEAVE')}
                       activeOpacity={0.7}
+                      accessibilityLabel={`Mark ${student.name} on Leave`}
                     >
                       <Text
                         style={[
@@ -514,19 +627,38 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
           </View>
         )}
 
-        {/* Submit Attendance Button */}
+        {/* Submit Attendance Button with Unmarked Protection */}
         {!isStudentOrParent && students.length > 0 && (
           <View style={styles.submitContainer}>
+            {unmarkedStudentsCount > 0 && (
+              <View style={styles.unmarkedWarningNotice}>
+                <Text style={styles.unmarkedWarningNoticeText}>
+                  ⚠️ {unmarkedStudentsCount} student{unmarkedStudentsCount > 1 ? 's remain' : ' remains'} unmarked. All students must be marked Present or Absent before submission.
+                </Text>
+              </View>
+            )}
+
             <TouchableOpacity
               style={[styles.submitButton, !canSubmit && styles.submitButtonDisabled]}
               onPress={handleSaveAttendance}
               disabled={!canSubmit}
+
+              style={[
+                styles.submitButton,
+                (!isAllMarked || saving) && styles.submitButtonDisabled,
+              ]}
+              onPress={handleSaveAttendance}
+              disabled={!isAllMarked || saving}
               activeOpacity={0.8}
             >
               {saving ? (
                 <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
-                <Text style={styles.submitButtonText}>💾 Save & Sync Attendance</Text>
+                <Text style={styles.submitButtonText}>
+                  {isAllMarked
+                    ? `💾 Save Attendance (${students.length} Marked)`
+                    : `⚠️ Mark ${unmarkedStudentsCount} Remaining Student${unmarkedStudentsCount > 1 ? 's' : ''} to Save`}
+                </Text>
               )}
             </TouchableOpacity>
             {counts.unmarked > 0 && (
@@ -848,6 +980,79 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 4,
   },
+  listHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  listHeaderSub: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  studentCardUnmarked: {
+    borderColor: '#FDE68A',
+    backgroundColor: '#FFFDF5',
+  },
+  nameAndBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  unmarkedTag: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  unmarkedTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#B45309',
+    letterSpacing: 0.2,
+  },
+  markedTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  markedTagPresent: {
+    backgroundColor: '#ECFDF3',
+    borderColor: '#A6F4C5',
+  },
+  markedTagAbsent: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#FECDD3',
+  },
+  markedTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  markedTagTextPresent: {
+    color: '#16803C',
+  },
+  markedTagTextAbsent: {
+    color: '#D92D20',
+  },
+  unmarkedWarningNotice: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    padding: 10,
+    borderRadius: 8,
+    marginBottom: 10,
+  },
+  unmarkedWarningNoticeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#B45309',
+    textAlign: 'center',
+    lineHeight: 16,
+  },
   submitContainer: {
     paddingHorizontal: 14,
     marginTop: 12,
@@ -861,7 +1066,8 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   submitButtonDisabled: {
-    opacity: 0.6,
+    opacity: 0.5,
+    backgroundColor: '#94A3B8',
   },
   submitButtonText: {
     color: '#FFFFFF',
