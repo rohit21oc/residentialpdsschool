@@ -72,7 +72,8 @@ const requiredAdminModules = [
   'staff-attendance',
   'student-attendance',
   'marks-entry',
-  'exam-schedule',
+  // c34bdcc: admin grid shows Report Card in place of Exam Schedule (intentional).
+  'report-card',
   'my-payroll',
   'my-id-card',
   'students',

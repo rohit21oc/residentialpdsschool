@@ -155,7 +155,7 @@ declare module 'react-native' {
     disabled?: boolean;
     accessibilityLabel?: string;
     accessibilityRole?: string;
-    accessibilityState?: { selected?: boolean; disabled?: boolean };
+    accessibilityState?: { selected?: boolean; disabled?: boolean; expanded?: boolean };
   }
   export const TouchableOpacity: React.FC<TouchableOpacityProps>;
 

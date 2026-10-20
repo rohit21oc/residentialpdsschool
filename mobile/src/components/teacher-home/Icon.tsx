@@ -16,6 +16,20 @@ const SOURCES = {
   calendar: require('../../../assets/icons/calendar.png'),
   house: require('../../../assets/icons/house.png'),
   user: require('../../../assets/icons/user.png'),
+  // Added for the parent portal (Lucide, same export size and stroke).
+  wallet: require('../../../assets/icons/wallet.png'),
+  'graduation-cap': require('../../../assets/icons/graduation-cap.png'),
+  'file-text': require('../../../assets/icons/file-text.png'),
+  megaphone: require('../../../assets/icons/megaphone.png'),
+  'book-open': require('../../../assets/icons/book-open.png'),
+  'log-out': require('../../../assets/icons/log-out.png'),
+  'chevron-left': require('../../../assets/icons/chevron-left.png'),
+  'refresh-cw': require('../../../assets/icons/refresh-cw.png'),
+  check: require('../../../assets/icons/check.png'),
+  x: require('../../../assets/icons/x.png'),
+  receipt: require('../../../assets/icons/receipt.png'),
+  'id-card': require('../../../assets/icons/id-card.png'),
+  'circle-alert': require('../../../assets/icons/circle-alert.png'),
 };
 
 export type IconName = keyof typeof SOURCES;
