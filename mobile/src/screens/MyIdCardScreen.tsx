@@ -12,7 +12,9 @@ import {
 } from 'react-native';
 import { User, Staff } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
-import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
+import { BRAND_COLORS } from '../utils/branding';
+import { StaffIdCard } from '../components/StaffIdCard';
+import { buildStaffIdCardModel } from '../utils/idCardModel';
 import { apiService } from '../services/apiService';
 import { StateView } from '../components/ui/StateView';
 import { buildIdCardView, ownStaffIdentifier } from '../utils/teacherProfileRules';
@@ -35,6 +37,7 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [side, setSide] = useState<'front' | 'back'>('front');
 
   const staffIdentifier = ownStaffIdentifier(user);
 
@@ -78,33 +81,6 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
 
   const idView = buildIdCardView(staffRecord, user);
 
-  // Resolve staff photo and school logo
-  const photoUri = idView.photoKey
-    ? resolveFileUrl(idView.photoKey)
-    : user.avatar
-    ? resolveFileUrl(user.avatar)
-    : null;
-
-  const logoUri = resolveFileUrl(SCHOOL_INFO.canonicalLogoKey);
-
-  const initials = (user.name || 'Staff')
-    .split(' ')
-    .map((n) => n[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-
-  const NOT_RECORDED = 'Not recorded';
-  const employeeId = idView.employeeId || NOT_RECORDED;
-  const designation = idView.designation || NOT_RECORDED;
-  const department = idView.department || NOT_RECORDED;
-  const phone = idView.phone || NOT_RECORDED;
-  // Only values that exist on the saved record / school settings are shown.
-  const bloodGroup = String((staffRecord as any)?.bloodGroup || '').trim();
-  const principalName = String(schoolSettings?.principalName || '').trim();
-  const campusAddress = String(schoolSettings?.schoolAddress || '').trim() || SCHOOL_INFO.address;
-
   // No verified record: show the real state, never a card with placeholder data.
   if (loading && !staffRecord) {
     return (
@@ -127,6 +103,9 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
       </SafeAreaView>
     );
   }
+
+  const model = buildStaffIdCardModel(staffRecord, schoolSettings, user);
+  const toggleSide = () => setSide((prev) => (prev === 'front' ? 'back' : 'front'));
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -151,108 +130,32 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
           />
         }
       >
-        {/* Verification Status Banner */}
-        <View style={styles.statusRow}>
-          <View style={styles.verifiedPill}>
-            <Text style={styles.verifiedDot}>●</Text>
-            <Text style={styles.verifiedText}>Verified Institutional Identity Card</Text>
-          </View>
-        </View>
-
-        {/* Loading Indicator (Fast non-blocking) */}
         {loading && (
           <View style={styles.loadingBox}>
             <ActivityIndicator size="small" color={BRAND_COLORS.primaryRoyal} />
-            <Text style={styles.loadingText}>Syncing identity signature...</Text>
+            <Text style={styles.loadingText}>Refreshing…</Text>
           </View>
         )}
 
-        {/* Official ID Card Layout */}
-        <View style={styles.idCardOuter}>
-          <View style={styles.idCardInner}>
-            {/* Header: Deep Navy with Gold Accents */}
-            <View style={styles.cardHeader}>
-              <View style={styles.headerLeftCol}>
-                <View style={styles.logoBadge}>
-                  <Image source={{ uri: logoUri }} style={styles.logoImg} resizeMode="contain" />
-                </View>
-                <View style={styles.headerTextCol}>
-                  <Text style={styles.schoolNameText}>{SCHOOL_INFO.name}</Text>
-                  <Text style={styles.affiliationText}>
-                    Affiliated to CBSE, New Delhi • Affil No: {SCHOOL_INFO.affiliationNumber}
-                  </Text>
-                  <Text style={styles.schoolCodeText}>
-                    School Code: {SCHOOL_INFO.schoolCode} • Sheohar (Bihar)
-                  </Text>
-                </View>
-              </View>
-            </View>
+        <StaffIdCard model={model} side={side} onToggle={toggleSide} />
 
-            {/* Gold Stripe Divider */}
-            <View style={styles.goldStripe} />
-
-            {/* Staff Photo & Name Section */}
-            <View style={styles.cardBody}>
-              <View style={styles.photoContainer}>
-                {photoUri ? (
-                  <Image source={{ uri: photoUri }} style={styles.photoImg} resizeMode="cover" />
-                ) : (
-                  <View style={styles.initialsBox}>
-                    <Text style={styles.initialsText}>{initials}</Text>
-                  </View>
-                )}
-              </View>
-
-              <Text style={styles.staffName}>{idView.name || user.name}</Text>
-
-              <View style={styles.designationPill}>
-                <Text style={styles.designationText}>{designation}</Text>
-              </View>
-
-              {/* Identity Detail Grid */}
-              <View style={styles.detailsGrid}>
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Employee ID:</Text>
-                  <Text style={styles.detailValue}>{employeeId}</Text>
-                </View>
-
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Department:</Text>
-                  <Text style={styles.detailValue}>{department}</Text>
-                </View>
-
-                <View style={styles.detailRow}>
-                  <Text style={styles.detailLabel}>Emergency Contact:</Text>
-                  <Text style={styles.detailValue}>{phone}</Text>
-                </View>
-
-                {!!bloodGroup && (
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>Blood Group:</Text>
-                    <Text style={styles.detailValue}>{bloodGroup}</Text>
-                  </View>
-                )}
-              </View>
-
-              {/* Authorized Principal Signature */}
-              <View style={styles.signatureRow}>
-                <View style={styles.signatureCol}>
-                  <View style={styles.signatureLine} />
-                  {!!principalName && <Text style={styles.signatureName}>{principalName}</Text>}
-                  <Text style={styles.signatureTitle}>Principal / Issuing Authority</Text>
-                </View>
-              </View>
-            </View>
-
-            {/* Card Footer Stripe */}
-            <View style={styles.cardFooter}>
-              <Text style={styles.footerText}>
-                Campus: {campusAddress}
+        <View style={styles.sideSwitch}>
+          {(['front', 'back'] as const).map((s) => (
+            <TouchableOpacity
+              key={s}
+              style={[styles.sideBtn, side === s && styles.sideBtnActive]}
+              onPress={() => setSide(s)}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel={s === 'front' ? 'Show card front' : 'Show card back'}
+            >
+              <Text style={[styles.sideBtnText, side === s && styles.sideBtnTextActive]}>
+                {s === 'front' ? 'Front' : 'Back'}
               </Text>
-            </View>
-          </View>
+            </TouchableOpacity>
+          ))}
         </View>
-
+        <Text style={styles.flipHint}>Tap the card to flip it</Text>
       </ScrollView>
       <Text style={styles.webOnlyNote}>
         Printing and downloading this card are available on the school web portal.
@@ -262,299 +165,17 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#F7F9FC',
+  safeArea: { flex: 1, backgroundColor: '#F7F9FC' },
+  scrollContent: { flexGrow: 1, paddingTop: 16, paddingBottom: 24 },
+  loadingBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingBottom: 10 },
+  loadingText: { fontSize: 12, color: '#64748B', fontWeight: '600' },
+  sideSwitch: {
+    flexDirection: 'row', alignSelf: 'center', marginTop: 16, backgroundColor: '#E2E8F0', borderRadius: 999, padding: 3,
   },
-  scrollContent: {
-    flexGrow: 1,
-    paddingBottom: 32,
-  },
-  statusRow: {
-    alignItems: 'center',
-    paddingVertical: 12,
-  },
-  verifiedPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#ECFDF3',
-    paddingVertical: 4,
-    paddingHorizontal: 12,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#A6F4C5',
-    gap: 6,
-  },
-  verifiedDot: {
-    color: '#16803C',
-    fontSize: 10,
-  },
-  verifiedText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#16803C',
-  },
-  loadingBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-    gap: 8,
-  },
-  loadingText: {
-    fontSize: 11,
-    color: '#64748B',
-  },
-  idCardOuter: {
-    marginHorizontal: 16,
-    borderRadius: 18,
-    backgroundColor: '#FFFFFF',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    overflow: 'hidden',
-  },
-  idCardInner: {
-    backgroundColor: '#FFFFFF',
-  },
-  cardHeader: {
-    backgroundColor: BRAND_COLORS.primary,
-    padding: 14,
-  },
-  headerLeftCol: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  logoBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#FFFFFF',
-    padding: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: BRAND_COLORS.accentGold,
-  },
-  logoImg: {
-    width: '100%',
-    height: '100%',
-  },
-  headerTextCol: {
-    flex: 1,
-  },
-  schoolNameText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-    lineHeight: 16,
-  },
-  affiliationText: {
-    color: BRAND_COLORS.accentGoldLight,
-    fontSize: 9,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  schoolCodeText: {
-    color: '#CBD5E1',
-    fontSize: 8,
-    marginTop: 1,
-  },
-  goldStripe: {
-    height: 4,
-    backgroundColor: BRAND_COLORS.accentGold,
-  },
-  cardBody: {
-    padding: 16,
-    alignItems: 'center',
-  },
-  photoContainer: {
-    position: 'relative',
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    borderWidth: 3,
-    borderColor: BRAND_COLORS.primaryRoyal,
-    overflow: 'hidden',
-    backgroundColor: '#F1F5F9',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  photoImg: {
-    width: '100%',
-    height: '100%',
-  },
-  initialsBox: {
-    width: '100%',
-    height: '100%',
-    backgroundColor: BRAND_COLORS.primaryRoyal,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  initialsText: {
-    color: '#FFFFFF',
-    fontSize: 28,
-    fontWeight: '800',
-  },
-  cardValidBadge: {
-    position: 'absolute',
-    bottom: 0,
-    backgroundColor: BRAND_COLORS.accentGold,
-    paddingHorizontal: 8,
-    paddingVertical: 1,
-    borderRadius: 4,
-  },
-  cardValidText: {
-    color: '#0B1F4B',
-    fontSize: 8,
-    fontWeight: '800',
-  },
-  staffName: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#0F172A',
-    textAlign: 'center',
-  },
-  designationPill: {
-    backgroundColor: '#EFF6FF',
-    paddingVertical: 3,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    marginTop: 4,
-    marginBottom: 14,
-  },
-  designationText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: BRAND_COLORS.primaryRoyal,
-  },
-  detailsGrid: {
-    width: '100%',
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 6,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  detailLabel: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '600',
-  },
-  detailValue: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  securityBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F1F5F9',
-    borderRadius: 8,
-    padding: 8,
-    marginTop: 12,
-    width: '100%',
-    gap: 10,
-  },
-  qrRepresentation: {
-    width: 36,
-    height: 36,
-    borderRadius: 6,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qrIcon: {
-    fontSize: 22,
-    color: '#0F172A',
-  },
-  securityTextCol: {
-    flex: 1,
-  },
-  securityTitle: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: '#334155',
-    letterSpacing: 0.5,
-  },
-  securitySub: {
-    fontSize: 8,
-    color: '#64748B',
-    lineHeight: 11,
-    marginTop: 1,
-  },
-  signatureRow: {
-    width: '100%',
-    alignItems: 'flex-end',
-    marginTop: 16,
-    paddingRight: 8,
-  },
-  signatureCol: {
-    alignItems: 'center',
-    width: 140,
-  },
-  signatureLine: {
-    width: 130,
-    height: 1,
-    backgroundColor: '#64748B',
-    marginBottom: 4,
-  },
-  signatureName: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  signatureTitle: {
-    fontSize: 8,
-    color: '#64748B',
-  },
-  cardFooter: {
-    backgroundColor: BRAND_COLORS.primaryDark,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-  },
-  footerText: {
-    color: '#CBD5E1',
-    fontSize: 8,
-    textAlign: 'center',
-  },
-  infoNoteBox: {
-    marginHorizontal: 16,
-    marginTop: 14,
-    backgroundColor: '#FFFFFF',
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  infoNoteTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 4,
-  },
-  infoNoteText: {
-    fontSize: 11,
-    color: '#64748B',
-    lineHeight: 16,
-  },
-  webOnlyNote: { fontSize: 12, color: BRAND_COLORS.textMuted, textAlign: 'center', paddingHorizontal: 24, paddingVertical: 12 },
+  sideBtn: { minHeight: 44, minWidth: 96, alignItems: 'center', justifyContent: 'center', borderRadius: 999, paddingHorizontal: 16 },
+  sideBtnActive: { backgroundColor: '#0B2545' },
+  sideBtnText: { fontSize: 13, fontWeight: '700', color: '#475569' },
+  sideBtnTextActive: { color: '#FFFFFF' },
+  flipHint: { textAlign: 'center', fontSize: 11, color: '#64748B', marginTop: 8 },
+  webOnlyNote: { textAlign: 'center', fontSize: 11, color: '#64748B', paddingHorizontal: 16, paddingVertical: 8 },
 });

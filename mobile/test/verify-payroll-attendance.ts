@@ -81,12 +81,13 @@ check('teacher keeps marks-entry, student-attendance, my-payroll, my-id-card',
 check('student/parent never see staff payroll', !getAuthorizedModulesForUser(mk('STUDENT')).some((m) => m.id === 'my-payroll'));
 
 console.log('--- ID card: no invented data ---');
-const idSrc = readFileSync(join(__dirname, '..', 'src/screens/MyIdCardScreen.tsx'), 'utf8');
+const idSrc = ['src/screens/MyIdCardScreen.tsx', 'src/components/StaffIdCard.tsx', 'src/utils/idCardModel.ts']
+  .map((f) => readFileSync(join(__dirname, '..', f), 'utf8')).join('\n');
 check('no hardcoded blood group', !/B\+ \(Verified\)/.test(idSrc));
 check('no hardcoded principal name', !/Ramakant Saxena/.test(idSrc));
 check('no fake QR glyph or biometric claim', !/▦|biometric/i.test(idSrc));
-check('no hardcoded validity year badge', !/>2026-2027</.test(idSrc));
-check('blood group is shown only when recorded', /!!bloodGroup &&/.test(idSrc));
+check('no hardcoded session badge', !/>2026-2027</.test(idSrc));
+check('blood group is shown only when recorded', /!!model\.bloodGroup &&/.test(idSrc));
 
 console.log(`\nPAYROLL + ATTENDANCE: ${passed} passed, ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);
