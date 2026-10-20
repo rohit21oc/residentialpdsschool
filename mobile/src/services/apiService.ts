@@ -70,6 +70,24 @@ class ApiService {
     }
   }
 
+  private sessionExpiredListeners: Set<() => void> = new Set();
+
+  /** Called when the server rejects the stored session, so the UI can return to login. */
+  public onSessionExpired(listener: () => void): () => void {
+    this.sessionExpiredListeners.add(listener);
+    return () => {
+      this.sessionExpiredListeners.delete(listener);
+    };
+  }
+
+  private notifySessionExpired() {
+    this.sessionExpiredListeners.forEach((l) => {
+      try {
+        l();
+      } catch {}
+    });
+  }
+
   public subscribeColdStart(listener: (isWaking: boolean) => void): () => void {
     this.coldStartListeners.add(listener);
     listener(this.isColdStarting);
@@ -98,7 +116,9 @@ class ApiService {
     const token = authStorage.getToken();
 
     // Cache lookup for GET requests
-    const cacheKey = `${token ? 'auth:' : 'anon:'}${method}:${url}`;
+    // Scoped to the exact session token: a different user, or the same parent after a
+    // child switch (new token), can never be served another session's cached response.
+    const cacheKey = `${token || 'anon'}|${method}:${url}`;
     if (method === 'GET' && !skipCache && cacheTtlMs > 0) {
       const cached = this.cache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
@@ -159,7 +179,10 @@ class ApiService {
 
       // Handle 401 Unauthorized (session expired)
       if (response.status === 401) {
+        const hadSession = !!token;
         await authStorage.clearSession();
+        this.clearCache();
+        if (hadSession) this.notifySessionExpired();
         return {
           ok: false,
           status: 401,
@@ -404,6 +427,7 @@ class ApiService {
       }
     } catch {}
     this.assignmentsCache.clear();
+    this.clearCache();
     await authStorage.clearSession();
   }
 
@@ -806,60 +830,12 @@ class ApiService {
   }> {
     const res = await this.request<any>('/api/staff-payroll/my-salary');
     let list: any[] = [];
-
-    const res = await this.request<any>(`/api/staff-payroll/history/${encodeURIComponent(staffId)}`, 'GET', undefined, {
-      cacheTtlMs: 30000,
-    });
-    let list: StaffPayrollRecord[] = [];
     if (res.ok && res.data) {
       if (Array.isArray(res.data)) list = res.data;
       else if (Array.isArray(res.data.records)) list = res.data.records;
       else if (Array.isArray(res.data.data)) list = res.data.data;
     }
     return { ok: res.ok, status: res.status, data: list, error: res.error };
-  }
-
-  /**
-   * Dedicated self-service payroll history for the authenticated user.
-   * Calls /api/staff-payroll/my-salary directly using session token.
-   */
-  public async getMyPayrollHistory(options: { skipCache?: boolean } = {}): Promise<{
-    ok: boolean;
-    data: StaffPayrollRecord[];
-    error?: string;
-    status: number;
-  }> {
-    const res = await this.request<any>('/api/staff-payroll/my-salary', 'GET', undefined, {
-      cacheTtlMs: 30000,
-      skipCache: options.skipCache,
-    });
-    let list: StaffPayrollRecord[] = [];
-    if (res.ok && res.data) {
-      if (Array.isArray(res.data)) {
-        list = res.data;
-      } else if (Array.isArray(res.data.data)) {
-        list = res.data.data;
-      }
-      return {
-        ok: true,
-        status: res.status,
-        data: list,
-      };
-    }
-
-    // Fallback: Try with staffId/employeeId if available
-    const user = authStorage.getUser();
-    const staffId = user?.employeeId || user?.id;
-    if (staffId) {
-      return this.getStaffPayrollHistory(staffId);
-    }
-
-    return {
-      ok: false,
-      status: res.status,
-      data: [],
-      error: res.error || 'Failed to retrieve salary records from server.',
-    };
   }
 
   public async getStaffIdCard(staffId: string): Promise<{
@@ -951,7 +927,6 @@ class ApiService {
    * the data came from the last 60 seconds rather than a fresh request.
    */
   public async getTeacherAuthorizedAssignments(options: { force?: boolean } = {}): Promise<{
-  public async getTeacherAuthorizedAssignments(options: { skipCache?: boolean } = {}): Promise<{
     ok: boolean;
     status: number;
     data: TeacherAuthorizedAssignments | null;
@@ -973,17 +948,77 @@ class ApiService {
       !!options.force
     );
     return { ...value, fromCache };
+  }
 
-    const res = await this.request<TeacherAuthorizedAssignments>('/api/teacher/authorized-assignments', 'GET', undefined, {
-      cacheTtlMs: 60000,
-      skipCache: options.skipCache,
-    });
+  // ==========================================
+  // PARENT PORTAL (all child-specific calls are scoped by the server to the
+  // parent's linked children; a foreign student id returns 403)
+  // ==========================================
+
+  private listFrom(data: any, keys: string[] = ['data', 'records', 'ledgers', 'payments', 'events', 'notices', 'sessions']): any[] {
+    if (Array.isArray(data)) return data;
+    for (const k of keys) if (Array.isArray(data?.[k])) return data[k];
+    return [];
+  }
+
+  public async getParentChildren(): Promise<{ ok: boolean; status: number; data: Student[]; error?: string }> {
+    const res = await this.request<any>('/api/students?limit=200', 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
+  }
+
+  public async getChildAttendance(studentId: string, o: { fresh?: boolean } = {}): Promise<{ ok: boolean; status: number; data: AttendanceRecord[]; error?: string }> {
+    const res = await this.request<any>(`/api/attendance?studentId=${encodeURIComponent(studentId)}`, 'GET', undefined, { cacheTtlMs: 30000, skipCache: o.fresh });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
+  }
+
+  public async getChildFeeLedgers(studentId: string, o: { fresh?: boolean } = {}): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>(`/api/fee-ledgers/student/${encodeURIComponent(studentId)}`, 'GET', undefined, { cacheTtlMs: 30000, skipCache: o.fresh });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
+  }
+
+  public async getChildPayments(studentId: string, o: { fresh?: boolean } = {}): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>(`/api/fees/payments?studentId=${encodeURIComponent(studentId)}`, 'GET', undefined, { cacheTtlMs: 30000, skipCache: o.fresh });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
+  }
+
+  public async getChildIdCard(studentId: string): Promise<{ ok: boolean; status: number; student?: Student; settings?: any; error?: string }> {
+    const res = await this.request<any>(`/api/students/${encodeURIComponent(studentId)}/id-card`);
     return {
-      ok: res.ok && !!res.data && typeof res.data === 'object',
+      ok: res.ok && res.data?.success !== false,
       status: res.status,
-      data: res.ok ? (res.data as TeacherAuthorizedAssignments) : null,
-      error: res.error,
+      student: res.data?.student,
+      settings: res.data?.schoolSettings || res.data?.settings,
+      error: res.data?.error || res.error,
     };
+  }
+
+  public async getParentNotices(o: { fresh?: boolean } = {}): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>('/api/parent/notices', 'GET', undefined, { cacheTtlMs: 60000, skipCache: o.fresh });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
+  }
+
+  public async getHolidays(): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>('/api/holidays', 'GET', undefined, { cacheTtlMs: 300000 });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
+  }
+
+  public async getAcademicSessions(): Promise<{ ok: boolean; status: number; data: Array<{ id?: string; name: string; status?: string }>; error?: string }> {
+    const res = await this.request<any>('/api/academic-sessions', 'GET', undefined, { cacheTtlMs: 300000 });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
+  }
+
+  /** Exams with published results for one class and session. */
+  public async getPublishedExams(classId: string, academicSession?: string): Promise<{ ok: boolean; status: number; data: Exam[]; error?: string }> {
+    const q = new URLSearchParams({ classId, resultsStatus: 'PUBLISHED' });
+    if (academicSession) q.set('academicSession', academicSession);
+    const res = await this.request<any>(`/api/exams?${q.toString()}`);
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data, ['data', 'exams']) : [], error: res.error };
+  }
+
+  public async getChildMarks(studentId: string, examId: string): Promise<{ ok: boolean; status: number; data: ExamMark[]; error?: string }> {
+    const q = new URLSearchParams({ studentId, examId });
+    const res = await this.request<any>(`/api/marks?${q.toString()}`, 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data, ['data', 'marks']) : [], error: res.error };
   }
 }
 

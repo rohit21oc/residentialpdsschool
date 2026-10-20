@@ -10,7 +10,7 @@
     "web": "expo start --web",
     "lint": "tsc --noEmit",
     "test": "tsx test/verify-mobile-auth.ts",
-    "test:offline": "npx tsx test/verify-teacher-portal-audit.ts && npx tsx test/verify-payroll-attendance.ts && npx tsx test/verify-request-cache.ts && npx tsx test/verify-id-card.ts && npx tsx test/verify-teacher-assignments.ts && npx tsx test/verify-teacher-profile.ts && npx tsx test/verify-teacher-home-model.ts && npx tsx test/verify-home-redesign.ts"
+    "test:offline": "npx tsx test/verify-source-parses.ts && npx tsx test/verify-teacher-portal-audit.ts && npx tsx test/verify-payroll-attendance.ts && npx tsx test/verify-request-cache.ts && npx tsx test/verify-id-card.ts && npx tsx test/verify-report-card-and-payroll.ts && npx tsx test/verify-requested-fixes.ts && npx tsx test/verify-teacher-assignments.ts && npx tsx test/verify-teacher-profile.ts && npx tsx test/verify-teacher-home-model.ts && npx tsx test/verify-home-redesign.ts && npx tsx test/verify-parent-portal.ts"
   },
   "dependencies": {
     "expo": "~52.0.0",

@@ -75,6 +75,9 @@ export interface User {
   role: UserRole;
   employeeId?: string;
   studentId?: string;
+  // Present on STUDENT sessions when the server includes the enrolled class.
+  classId?: string;
+  section?: string;
   activeStudentId?: string;
   linkedStudentIds?: string[];
   permissions?: PermissionKey[];
