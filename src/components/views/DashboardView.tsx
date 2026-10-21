@@ -41,8 +41,10 @@ import {
   Student,
   TimetableSlot,
   User,
+  hasPermission,
 } from '../../types';
 import { api } from '../../services/api';
+import { canOpenModule } from '../Sidebar';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
 import { useRealtimeListener } from '../../hooks/useRealtime';
@@ -62,20 +64,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
 }) => {
   const [syncing, setSyncing] = useState(false);
-  const [lastSyncTime, setLastSyncTime] = useState<string>(
-    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  );
+  // Set only after data has actually been loaded from the server.
+  const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
+  const stampLoaded = () =>
+    setLastSyncTime(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }));
 
   // Sync data from database/backend on mount
   useEffect(() => {
     let isMounted = true;
-    api.syncWithServer().then(() => {
-      if (isMounted) {
-        setLastSyncTime(
-          new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        );
-      }
-    }).catch(() => {});
+    api.syncWithServer().catch(() => {});
     return () => {
       isMounted = false;
     };
@@ -86,20 +83,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Live real-time sync across the entire Dashboard
   useRealtimeListener('ALL', () => {
     setRealtimeRevision((prev) => prev + 1);
-    setLastSyncTime(
-      new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    );
   });
 
+  // Refresh reloads records from the server (it never writes anything).
   const handleManualSync = async () => {
     setSyncing(true);
     try {
       await api.syncWithServer({ force: true });
-      setLastSyncTime(
-        new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      );
     } catch {
-      // ignore
+      setSummaryLoadError('Unable to refresh.');
     } finally {
       setSyncing(false);
     }
@@ -129,15 +121,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           if (data) {
             setDashboardSummary(data);
             setSummaryLoadError(null);
+            stampLoaded();
           } else {
-            setSummaryLoadError('Unable to load data from server.');
+            setSummaryLoadError('Unable to load the latest figures.');
           }
         }
       })
       .catch((err) => {
         if (isMounted) {
           console.error('[Dashboard] Error fetching summary:', err);
-          setSummaryLoadError('Unable to load data from server.');
+          setSummaryLoadError('Unable to load the latest figures.');
         }
       });
     api.getWebsiteEvents().then((evts) => {
@@ -454,12 +447,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center gap-3 self-start md:self-auto">
               <div className="text-right hidden sm:block">
                 <div className="text-xs font-semibold text-slate-800">{formattedTodayDate}</div>
-                <div className="text-[11px] text-slate-500">Last synced: {lastSyncTime}</div>
+                <div className="text-[11px] text-slate-500">{lastSyncTime ? `Last updated ${lastSyncTime}` : 'Loading…'}</div>
               </div>
               <button
                 onClick={handleManualSync}
                 disabled={syncing}
-                title="Sync with database"
+                title="Refresh"
+                aria-label="Refresh"
                 className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors"
               >
                 <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin text-blue-600' : ''}`} />
@@ -936,16 +930,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center gap-3 self-start md:self-auto">
               <div className="text-right hidden sm:block">
                 <div className="text-xs font-bold text-slate-800">{formattedTodayDate}</div>
-                <div className="text-[11px] text-slate-500">Last Synced: {lastSyncTime}</div>
+                <div className="text-[11px] text-slate-500">{lastSyncTime ? `Last updated ${lastSyncTime}` : 'Loading…'}</div>
               </div>
               <button
                 onClick={handleManualSync}
                 disabled={syncing}
-                title="Sync database"
+                title="Refresh"
+                aria-label="Refresh"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-purple-600' : ''}`} />
-                <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync DB'}</span>
+                <span className="hidden sm:inline">{syncing ? 'Refreshing…' : 'Refresh'}</span>
               </button>
             </div>
           </div>
@@ -1047,7 +1042,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
             <button
-              onClick={() => onNavigate('attendance')}
+              onClick={() => goIfAllowed('attendance')}
               className="flex items-center justify-center gap-1.5 p-2.5 rounded-lg border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/60 text-slate-700 text-xs font-semibold transition-all"
             >
               <CalendarCheck className="w-3.5 h-3.5 text-emerald-700" />
@@ -1155,7 +1150,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </h2>
                 </div>
                 <button
-                  onClick={() => onNavigate('attendance')}
+                  onClick={() => goIfAllowed('attendance')}
                   className="text-xs font-semibold text-emerald-700 hover:text-emerald-900"
                 >
                   Open Attendance Register →
@@ -1346,6 +1341,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }).format(new Date());
 
   const recentTransactions = activeMetrics.fees?.recentPayments || [];
+  // Fee figures are omitted by the server for roles without fee access.
+  const showFees = !!activeMetrics.fees;
+
+  // Shortcuts are shown only when the user may open the module and perform the action.
+  const quickActions = [
+    { label: 'Admit Student', module: 'students', tab: 'admission', permission: 'students.create', icon: UserPlus, iconClass: 'text-blue-700' },
+    { label: 'Mark Attendance', module: 'attendance', tab: undefined, permission: 'attendance.mark', icon: CalendarCheck, iconClass: 'text-emerald-700' },
+    { label: 'Collect Fee', module: 'fees', tab: undefined, permission: 'fees.collect', icon: Receipt, iconClass: 'text-emerald-700' },
+    { label: 'Enter Result', module: 'exams', tab: undefined, permission: 'exams.marks.enter', icon: Award, iconClass: 'text-amber-700' },
+    { label: 'Create Notice', module: 'communication', tab: undefined, permission: 'notices.publish', icon: Megaphone, iconClass: 'text-blue-700' },
+    { label: 'Master Timetable', module: 'timetable', tab: undefined, permission: undefined, icon: Clock, iconClass: 'text-slate-700' },
+  ].filter((qa) => canOpenModule(user, qa.module) && (!qa.permission || user.role === 'SUPER_ADMIN' || hasPermission(user, qa.permission)));
+  const goIfAllowed = (moduleId: string) => {
+    if (canOpenModule(user, moduleId)) onNavigate(moduleId);
+  };
 
   // Genuinely upcoming examinations & school events with valid future dates
   const combinedUpcoming = [
@@ -1378,12 +1388,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     <div className="space-y-5 pb-12">
       {summaryLoadError && (
         <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-900 flex items-center justify-between">
-          <span>{summaryLoadError} Showing last synchronized local records.</span>
+          <span>{summaryLoadError} Showing the last saved figures.</span>
           <button
+            type="button"
             onClick={handleManualSync}
-            className="text-amber-800 underline font-semibold cursor-pointer"
+            className="text-amber-800 underline font-semibold cursor-pointer shrink-0 ml-3"
           >
-            Retry Connection
+            Try again
           </button>
         </div>
       )}
@@ -1415,17 +1426,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="text-right hidden sm:block">
               <div className="text-xs font-bold text-slate-800">{formattedTodayDate}</div>
               <div className="text-[11px] text-slate-500">
-                Data Synced: {lastSyncTime}
+                {lastSyncTime ? `Last updated ${lastSyncTime}` : 'Loading…'}
               </div>
             </div>
             <button
               onClick={handleManualSync}
               disabled={syncing}
-              title="Refresh dashboard from MongoDB"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+              title="Refresh dashboard"
+              aria-label="Refresh dashboard"
+              className="inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-blue-600' : ''}`} />
-              <span className="hidden sm:inline">{syncing ? 'Syncing...' : 'Sync DB'}</span>
+              <span>{syncing ? 'Refreshing…' : 'Refresh'}</span>
             </button>
           </div>
         </div>
@@ -1436,68 +1448,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
           Administrative Quick Actions
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-          {/* 1. Admit Student */}
-          <button
-            onClick={() => onNavigate('students', 'admission')}
-            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
-          >
-            <UserPlus className="w-3.5 h-3.5 text-blue-700 group-hover:scale-110 transition-transform" />
-            <span className="truncate">Admit Student</span>
-          </button>
-
-          {/* 2. Mark Attendance */}
-          <button
-            onClick={() => onNavigate('attendance')}
-            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
-          >
-            <CalendarCheck className="w-3.5 h-3.5 text-emerald-700 group-hover:scale-110 transition-transform" />
-            <span className="truncate">Mark Attendance</span>
-          </button>
-
-          {/* 3. Collect Fee */}
-          <button
-            onClick={() => onNavigate('fees')}
-            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
-          >
-            <Receipt className="w-3.5 h-3.5 text-emerald-700 group-hover:scale-110 transition-transform" />
-            <span className="truncate">Collect Fee</span>
-          </button>
-
-          {/* 4. Enter Result */}
-          <button
-            onClick={() => onNavigate('exams')}
-            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-amber-400 hover:bg-amber-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
-          >
-            <Award className="w-3.5 h-3.5 text-amber-700 group-hover:scale-110 transition-transform" />
-            <span className="truncate">Enter Result</span>
-          </button>
-
-          {/* 5. Create Notice */}
-          <button
-            onClick={() => onNavigate('communication')}
-            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
-          >
-            <Megaphone className="w-3.5 h-3.5 text-blue-700 group-hover:scale-110 transition-transform" />
-            <span className="truncate">Create Notice</span>
-          </button>
-
-          {/* 6. Master Timetable */}
-          <button
-            onClick={() => onNavigate('timetable')}
-            className="flex items-center justify-center gap-2 p-2.5 rounded-lg border border-slate-200 hover:border-slate-400 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
-          >
-            <Clock className="w-3.5 h-3.5 text-slate-700 group-hover:scale-110 transition-transform" />
-            <span className="truncate">Master Timetable</span>
-          </button>
-        </div>
+        {quickActions.length === 0 ? (
+          <p className="text-xs text-slate-500">No shortcuts are available for your role.</p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+            {quickActions.map((qa) => (
+              <button
+                key={qa.label}
+                type="button"
+                onClick={() => onNavigate(qa.module, qa.tab)}
+                className="flex items-center justify-center gap-2 min-h-11 p-2.5 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/60 text-slate-700 text-xs font-semibold transition-all group cursor-pointer"
+              >
+                <qa.icon className={`w-3.5 h-3.5 ${qa.iconClass} group-hover:scale-110 transition-transform`} />
+                <span className="truncate">{qa.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 3. ROW 1: TOP 6 EXECUTIVE KPI CARDS */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
         {/* Card 1: Active Students */}
         <div
-          onClick={() => onNavigate('students')}
+          onClick={() => goIfAllowed('students')}
           className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-blue-400 cursor-pointer transition-all group"
         >
           <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
@@ -1516,7 +1490,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Card 2: Today's Attendance */}
         <div
-          onClick={() => onNavigate('attendance')}
+          onClick={() => goIfAllowed('attendance')}
           className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-emerald-400 cursor-pointer transition-all group"
         >
           <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
@@ -1537,9 +1511,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
+        {showFees && (
+        <>
         {/* Card 3: Today's Collection */}
         <div
-          onClick={() => onNavigate('fees')}
+          onClick={() => goIfAllowed('fees')}
           className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-emerald-400 cursor-pointer transition-all group"
         >
           <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
@@ -1560,7 +1536,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Card 4: Month-to-Date Collection */}
         <div
-          onClick={() => onNavigate('fees')}
+          onClick={() => goIfAllowed('fees')}
           className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-emerald-400 cursor-pointer transition-all group"
         >
           <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
@@ -1579,7 +1555,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         {/* Card 5: Outstanding Fees */}
         <div
-          onClick={() => onNavigate('fees')}
+          onClick={() => goIfAllowed('fees')}
           className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-amber-400 cursor-pointer transition-all group"
         >
           <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
@@ -1596,9 +1572,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
+        </>
+        )}
+
         {/* Card 6: Active Staff */}
         <div
-          onClick={() => onNavigate('teachers')}
+          onClick={() => goIfAllowed('teachers')}
           className="bg-white border border-slate-200/90 rounded-xl p-3.5 shadow-xs hover:border-purple-400 cursor-pointer transition-all group"
         >
           <div className="flex items-center justify-between text-slate-500 text-[11px] font-bold uppercase tracking-wider mb-1.5">
@@ -1619,7 +1598,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* 4. ROW 2: TODAY'S ATTENDANCE & FEE SUMMARY */}
       <div className="grid grid-cols-12 gap-5">
         {/* LEFT: TODAY'S ATTENDANCE BREAKDOWN */}
-        <div className="col-span-12 lg:col-span-4 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+        <div className={`col-span-12 ${showFees ? 'lg:col-span-4' : 'lg:col-span-12'} bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between`}>
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3.5">
               <div className="flex items-center gap-2">
@@ -1655,6 +1634,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <strong className="text-emerald-900 font-bold text-sm">
                       {activeMetrics.attendance.present}
                     </strong>
+                    {activeMetrics.attendance.late > 0 && (
+                      <span className="block text-[10px] text-emerald-700">incl. {activeMetrics.attendance.late} late</span>
+                    )}
                   </div>
                   <div className="p-2 rounded-lg bg-rose-50/70 border border-rose-200/60">
                     <span className="block text-[10px] text-rose-800 font-medium">Absent</span>
@@ -1663,7 +1645,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </strong>
                   </div>
                   <div className="p-2 rounded-lg bg-amber-50/70 border border-amber-200/60">
-                    <span className="block text-[10px] text-amber-800 font-medium">Leave/Late</span>
+                    <span className="block text-[10px] text-amber-800 font-medium">On Leave</span>
                     <strong className="text-amber-900 font-bold text-sm">
                       {activeMetrics.attendance.leave}
                     </strong>
@@ -1687,7 +1669,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   Daily classroom attendance has not yet been recorded for {formattedTodayDate}.
                 </p>
                 <button
-                  onClick={() => onNavigate('attendance')}
+                  onClick={() => goIfAllowed('attendance')}
                   className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   Mark Attendance Now →
@@ -1699,7 +1681,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between text-xs">
             <span className="text-slate-500 font-medium">Class Attendance Register</span>
             <button
-              onClick={() => onNavigate('attendance')}
+              onClick={() => goIfAllowed('attendance')}
               className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
             >
               Open Register →
@@ -1708,6 +1690,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* RIGHT: FEES OVERVIEW & RECENT TRANSACTIONS */}
+        {showFees && (
         <div className="col-span-12 lg:col-span-8 bg-white border border-slate-200/90 rounded-xl p-4 sm:p-5 shadow-xs">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3.5">
             <div className="flex items-center gap-2">
@@ -1717,7 +1700,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </h2>
             </div>
             <button
-              onClick={() => onNavigate('fees')}
+              onClick={() => goIfAllowed('fees')}
               className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 cursor-pointer"
             >
               View Fees Module →
@@ -1758,7 +1741,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           {recentTransactions.length === 0 ? (
             <div className="text-center py-6 text-slate-500 text-xs">
-              No fee transactions recorded in the database yet.
+              No fee payments recorded yet.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -1801,6 +1784,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
         </div>
+        )}
       </div>
 
       {/* 5. ROW 3: ACADEMIC OVERVIEW & TODAY'S TIMETABLE */}
@@ -1887,7 +1871,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="text-center py-7 text-slate-500 text-xs space-y-2">
               <p className="font-semibold text-slate-700">No periods scheduled today</p>
               <p className="text-[11px] text-slate-400">
-                There are no timetable slots mapped for {todayDay} in the database.
+                No timetable slots for {todayDay}.
               </p>
               <button
                 onClick={() => onNavigate('timetable')}

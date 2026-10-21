@@ -31,6 +31,7 @@ mongoose.set('bufferCommands', false);
 mongoose.set('bufferTimeoutMS', 0);
 import { createServer as createViteServer } from 'vite';
 import { OFFICIAL_GRADING_SYSTEM } from './src/utils/grading.ts';
+import { validateExamSchedule } from './src/utils/examSchedule.ts';
 import {
   AttendanceRecord,
   StaffAttendanceRecord,
@@ -77,6 +78,7 @@ import { mongoService } from './server/db/mongo.ts';
 import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
 import * as razorpayService from './server/services/razorpayService.ts';
+import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
 import {
   UserModel,
   StaffModel,
@@ -108,6 +110,7 @@ import {
   calculateLateDeduction,
   calculateUnpaidLeaveDeduction,
   getConfiguredMonthlySalary,
+  isStaffInactive,
   MONTH_NAMES,
 } from './server/services/payrollService.ts';
 import { smsService } from './server/services/smsService.ts';
@@ -658,13 +661,43 @@ export interface ServerSession {
   rememberMe: boolean;
   user?: User;
   authMatch?: AuthEntityMatch;
+  issuedAt?: number; // JWT iat (seconds)
 }
 
 const activeSessions = new Map<string, ServerSession>();
 
+// A signed JWT stays valid until it expires, and getAuthContext() rebuilds a session from any valid JWT.
+// Removing a token from activeSessions therefore does not end it. These two structures make logout,
+// password changes and account deactivation take effect for tokens that were already issued.
+// They live in memory: after a server restart, revoked tokens rely on the account-status check below.
+const revokedTokens = new Map<string, number>(); // token -> expiry (ms)
+const sessionsRevokedBefore = new Map<string, number>(); // lower-case user/employee/student id -> epoch seconds
+
+export function revokeToken(token: string, expiresAt?: number): void {
+  if (!token) return;
+  revokedTokens.set(token, expiresAt || Date.now() + 31 * 24 * 60 * 60 * 1000);
+  activeSessions.delete(token);
+  if (revokedTokens.size > 5000) {
+    const now = Date.now();
+    for (const [t, exp] of revokedTokens.entries()) if (exp < now) revokedTokens.delete(t);
+  }
+}
+
+function isSessionRevoked(session: { token: string; userId?: string; employeeId?: string; studentId?: string; issuedAt?: number }): boolean {
+  if (revokedTokens.has(session.token)) return true;
+  if (session.issuedAt === undefined) return false;
+  for (const id of [session.userId, session.employeeId, session.studentId]) {
+    if (!id) continue;
+    const cutoff = sessionsRevokedBefore.get(String(id).trim().toLowerCase());
+    if (cutoff !== undefined && session.issuedAt < cutoff) return true;
+  }
+  return false;
+}
+
 export function revokeUserSessions(userId: string): number {
   if (!userId) return 0;
   const cleanId = String(userId).trim().toLowerCase();
+  sessionsRevokedBefore.set(cleanId, Math.floor(Date.now() / 1000));
   let revokedCount = 0;
   for (const [token, session] of activeSessions.entries()) {
     if (
@@ -1297,6 +1330,17 @@ let nextAdmissionCounter = 64010009;
 let nextStaffCounter = 8;
 let nextReceiptCounter = 44;
 
+// Receipt numbers must never repeat: the database refuses a second payment with the same receipt number,
+// which used to drop the payment record after a restart reset the counter.
+function allocateReceiptNumber(): string {
+  const year = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 4);
+  let candidate = '';
+  do {
+    candidate = `REC-${year}-${String(nextReceiptCounter++).padStart(4, '0')}`;
+  } while (feePayments.some((p) => p.receiptNumber === candidate) || feeLedgers.some((l) => l.receiptNumber === candidate));
+  return candidate;
+}
+
 function logAudit(userName: string, role: string, action: string, entity: string, entityId: string, details: string, ipAddress?: string) {
   const newLog: AuditLog = {
     id: `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
@@ -1858,6 +1902,14 @@ async function startServer() {
     }
     nextAdmissionCounter = maxAdm + 1;
 
+    // Continue receipt numbers after the highest one already issued (they used to restart at 44 on every restart)
+    let maxReceipt = 43;
+    for (const row of [...feePayments, ...feeLedgers] as { receiptNumber?: string }[]) {
+      const m = /^REC-\d{4}-(\d+)$/.exec(String(row.receiptNumber || ''));
+      if (m) maxReceipt = Math.max(maxReceipt, parseInt(m[1], 10));
+    }
+    nextReceiptCounter = maxReceipt + 1;
+
     console.log(
       `[School ERP Server] Persistent storage ready. Loaded ${students.length} students, ${staff.length} staff, ${classes.length} classes, ${subjects.length} subjects, ${timetable.length} timetable slots. Next admission counter: ${nextAdmissionCounter}`
     );
@@ -2104,6 +2156,10 @@ async function startServer() {
       return { user: null, session: null, match: null };
     }
 
+    if (revokedTokens.has(token)) {
+      return { user: null, session: null, match: null };
+    }
+
     let session = activeSessions.get(token);
     if (session) {
       if (Date.now() > session.expiresAt) {
@@ -2126,6 +2182,7 @@ async function startServer() {
             linkedStudentIds: decoded.linkedStudentIds,
             expiresAt: decoded.exp ? decoded.exp * 1000 : Date.now() + 24 * 60 * 60 * 1000,
             rememberMe: true,
+            issuedAt: typeof decoded.iat === 'number' ? decoded.iat : undefined,
           };
           activeSessions.set(token, session);
         }
@@ -2137,7 +2194,20 @@ async function startServer() {
 
     if (!session) return { user: null, session: null, match: null };
 
+    if (session.issuedAt === undefined) {
+      const decodedIat = (jwt.decode(token) as any)?.iat;
+      if (typeof decodedIat === 'number') session.issuedAt = decodedIat;
+    }
+    if (isSessionRevoked(session)) {
+      activeSessions.delete(token);
+      return { user: null, session: null, match: null };
+    }
+
     if (session.user && session.authMatch) {
+      if (isAuthEntityDisabled(session.authMatch)) {
+        activeSessions.delete(token);
+        return { user: null, session: null, match: null };
+      }
       return { user: session.user, session, match: session.authMatch };
     }
 
@@ -2159,11 +2229,43 @@ async function startServer() {
       };
     }
     if (!match) return { user: null, session: null, match: null };
+    if (isAuthEntityDisabled(match)) {
+      activeSessions.delete(token);
+      return { user: null, session: null, match: null };
+    }
 
     const user = buildSafeUser(match, session);
     session.user = user;
     session.authMatch = match;
     return { user, session, match };
+  }
+
+  // Mirrors the login checks: an account that cannot sign in must not keep using an older session.
+  // Reads the live record (not the copy cached on the session) so deactivation applies immediately.
+  const BLOCKED_STAFF_ACCOUNT_STATUSES = ['INACTIVE', 'SUSPENDED', 'LEFT_SCHOOL', 'RESIGNED', 'TERMINATED'];
+  function isAuthEntityDisabled(match: AuthEntityMatch): boolean {
+    const cached: any = match.entity;
+    if (!cached || !cached.id) return false;
+    if (match.type === 'STAFF') {
+      const live: any = staff.find((s) => s.id === cached.id) || null;
+      if (!live) return false;
+      if (live.loginEnabled === false) return true;
+      const st = String(live.accountStatus || '').toUpperCase();
+      const st2 = String(live.status || '').toUpperCase();
+      return BLOCKED_STAFF_ACCOUNT_STATUSES.includes(st) || BLOCKED_STAFF_ACCOUNT_STATUSES.includes(st2);
+    }
+    if (match.type === 'ADMIN') {
+      const live: any = adminAccounts.find((a) => a.id === cached.id) || null;
+      if (!live) return false;
+      return live.loginEnabled === false || ['INACTIVE', 'SUSPENDED'].includes(String(live.status || '').toUpperCase());
+    }
+    if (match.type === 'STUDENT') {
+      const live: any = students.find((s) => s.id === cached.id) || null;
+      if (!live) return false;
+      const st = String(live.accountStatus || live.status || 'ACTIVE').toUpperCase();
+      return live.loginEnabled === false || st === 'INACTIVE' || st === 'SUSPENDED';
+    }
+    return false;
   }
 
   // --- Staff data disclosure controls ---
@@ -3060,7 +3162,7 @@ async function startServer() {
   app.post('/api/auth/logout', (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     if (session) {
-      activeSessions.delete(session.token);
+      revokeToken(session.token, session.expiresAt);
     }
     if (user) {
       logAudit(user.name, user.role, 'USER_LOGOUT', 'Session', user.id, 'User logged out');
@@ -4873,7 +4975,7 @@ async function startServer() {
     const currentToken = (req as any).currentSession?.token;
     for (const [t, s] of activeSessions.entries()) {
       if (t !== currentToken && (s.userId === entity.id || s.employeeId === entity.employeeId || s.studentId === entity.id)) {
-        activeSessions.delete(t);
+        revokeToken(t, s.expiresAt);
       }
     }
 
@@ -5346,7 +5448,7 @@ async function startServer() {
   // --- TEACHER & STAFF PORTAL ACCESS MANAGEMENT ---
 
   // Update Staff Login & Account Status
-  app.patch('/api/teachers/:id/portal-status', requirePermission(['users.manage', 'roles.manage']), (req: Request, res: Response) => {
+  app.patch('/api/teachers/:id/portal-status', requirePermission(['users.manage', 'roles.manage']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const { loginEnabled, accountStatus, systemRole } = req.body;
     const currentUser = (req as any).currentUser as User;
@@ -5362,6 +5464,10 @@ async function startServer() {
       (currentUser.employeeId && staffMember.employeeId && currentUser.employeeId.toUpperCase() === staffMember.employeeId.toUpperCase())
     ) {
       return res.status(403).json({ success: false, error: 'Self-modification forbidden: You cannot change or elevate your own role or access status.' });
+    }
+    const portalManageCheck = canManageUserAccount(rankRole(currentUser.role), (staffMember.systemRole || staffMember.role || 'TEACHER') as UserRole);
+    if (!portalManageCheck.allowed) {
+      return res.status(403).json({ success: false, error: portalManageCheck.reason });
     }
 
     if (systemRole) {
@@ -5382,23 +5488,41 @@ async function startServer() {
     if (accountStatus) staffMember.accountStatus = accountStatus;
 
     if (loginEnabled === false || accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {
-      for (const [token, session] of activeSessions.entries()) {
-        if (session.userId === staffMember.id) {
-          activeSessions.delete(token);
-        }
-      }
+      revokeUserSessions(staffMember.id);
+      if (staffMember.employeeId) revokeUserSessions(staffMember.employeeId);
     }
 
     persistentStorage.saveStaffToDisk(staff);
+    if (mongoService.isConnected()) {
+      const blocked =
+        staffMember.loginEnabled === false ||
+        BLOCKED_STAFF_ACCOUNT_STATUSES.includes(String(staffMember.accountStatus || '').toUpperCase()) ||
+        BLOCKED_STAFF_ACCOUNT_STATUSES.includes(String(staffMember.status || '').toUpperCase());
+      const staffSaved = await mongoService.updateStaff(staffMember.id, {
+        loginEnabled: staffMember.loginEnabled,
+        accountStatus: staffMember.accountStatus,
+        systemRole: staffMember.systemRole,
+        role: staffMember.role,
+        portalRole: staffMember.portalRole,
+      });
+      const userSaved = await mongoService.updateUser(staffMember.id, {
+        loginEnabled: !blocked,
+        status: blocked ? 'INACTIVE' : 'ACTIVE',
+        role: (staffMember.systemRole || staffMember.role || 'TEACHER') as UserRole,
+      } as any);
+      if (!staffSaved || !userSaved) {
+        return res.status(500).json({ success: false, error: 'Could not save the portal access change. Please try again.' });
+      }
+    }
     logAudit(
-      (req as any).currentUser?.name || 'Administrator',
-      'SUPER_ADMIN',
+      currentUser?.name || 'Administrator',
+      (currentUser?.role as UserRole) || 'SUPER_ADMIN',
       'STAFF_PORTAL_UPDATED',
       'TeacherStaff',
       id,
-      `Updated portal access: loginEnabled=${staffMember.loginEnabled}, status=${staffMember.accountStatus}`
+      `Updated portal access: loginEnabled=${staffMember.loginEnabled}, status=${staffMember.accountStatus}${systemRole ? `, role=${systemRole}` : ''}`
     );
-    res.json({ success: true, staff: staffMember });
+    res.json({ success: true, staff: sanitizeStaffRecord(staffMember, { includeFinancial: false }) });
   });
 
   // Admin Reset Staff Password (handles both /api/teachers/:id/reset-password AND /api/admin/staff/:id/reset-password)
@@ -5804,11 +5928,7 @@ async function startServer() {
     if (accountStatus) student.accountStatus = accountStatus;
 
     if (loginEnabled === false || accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {
-      for (const [token, session] of activeSessions.entries()) {
-        if (session.userId === student.id || session.studentId === student.id) {
-          activeSessions.delete(token);
-        }
-      }
+      revokeUserSessions(student.id);
     }
 
     persistentStorage.saveStudentsToDisk(students);
@@ -6751,11 +6871,7 @@ async function startServer() {
     target.status = status;
 
     if (status === 'INACTIVE') {
-      for (const [token, session] of activeSessions.entries()) {
-        if (session.userId === target.id) {
-          activeSessions.delete(token);
-        }
-      }
+      revokeUserSessions(target.id);
     }
 
     persistentStorage.saveAdminAccountsToDisk(adminAccounts);
@@ -6904,11 +7020,7 @@ async function startServer() {
     persistentStorage.deleteAdminAccountFromDisk(deletedId);
     persistentStorage.saveAdminAccountsToDisk(adminAccounts);
 
-    for (const [token, session] of activeSessions.entries()) {
-      if (session.userId === deletedId) {
-        activeSessions.delete(token);
-      }
-    }
+    revokeUserSessions(deletedId);
 
     logAudit(currentUser.name, currentUser.role as UserRole, 'ADMIN_DELETED', 'AdminAccount', deletedId, `Deleted admin account ${target.username}`);
     broadcastRealtimeEvent('ADMIN_ACCOUNT', 'DELETE', { id: deletedId, username: target.username }, { description: `Deleted admin account ${target.username}` });
@@ -7214,11 +7326,14 @@ async function startServer() {
       return s1.slice(0, 4) === s2.slice(0, 4);
     };
 
-    // Current Date & Day
-    const todayDate = req.query.date ? String(req.query.date).trim() : new Date().toISOString().substring(0, 10);
+    // Current Date & Day — school timezone (Asia/Kolkata), not the server's UTC date.
+    const requestedDate = req.query.date ? String(req.query.date).trim() : '';
+    const todayDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && !Number.isNaN(Date.parse(`${requestedDate}T12:00:00Z`))
+      ? requestedDate
+      : getNowInAsiaKolkata().isoDate;
     const dateObj = new Date(todayDate + 'T12:00:00Z');
     const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const todayDay = dayNames[dateObj.getDay()] || 'Thursday';
+    const todayDay = dayNames[dateObj.getUTCDay()];
 
     // 1. ACTIVE STUDENTS (Enrolled & Active in Session)
     const activeStudents = students.filter(
@@ -7226,9 +7341,9 @@ async function startServer() {
     );
     const activeStudentIdSet = new Set(activeStudents.map((s) => s.id));
 
-    // 2. ACTIVE CLASSES ONLY (Nursery to 8, excluding inactive classes like ELP)
+    // 2. ACTIVE CLASSES ONLY — decided by each class's status in the database (no class names hardcoded).
     const activeClasses = classes
-      .filter((c) => c.status === 'ACTIVE' && (c as any).isActive !== false && c.name !== 'ELP')
+      .filter((c) => (c.status || 'ACTIVE') === 'ACTIVE' && (c as any).isActive !== false)
       .sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
 
     const classDistribution = activeClasses.map((c) => {
@@ -7243,16 +7358,40 @@ async function startServer() {
       };
     });
 
-    // 3. STUDENT ATTENDANCE (Strictly for today's date)
-    const relevantAtt = attendance.filter(
-      (a) => a.date === todayDate && (!a.academicSession || matchSession(a.academicSession))
-    );
-    const isAttMarked = relevantAtt.length > 0;
-    const presentCount = relevantAtt.filter((a) => a.status === 'PRESENT').length;
-    const absentCount = relevantAtt.filter((a) => a.status === 'ABSENT').length;
-    const leaveCount = relevantAtt.filter((a) => a.status === 'LEAVE' || a.status === 'LATE' || a.status === 'HOLIDAY').length;
-    const attPercentage = isAttMarked ? Math.round((presentCount / relevantAtt.length) * 100) : null;
-    const notMarkedCount = Math.max(0, activeStudents.length - relevantAtt.length);
+    // Students of active classes not found among active classes are reported separately so the
+    // class-wise distribution always adds up to the active-student total.
+    const activeClassIds = new Set(activeClasses.map((c) => c.id));
+    const activeClassNames = new Set(activeClasses.map((c) => c.name));
+    const unassignedCount = activeStudents.filter((s) => !activeClassIds.has(s.classId) && !activeClassNames.has(s.className)).length;
+    if (unassignedCount > 0) {
+      classDistribution.push({
+        id: '__not_in_active_class',
+        name: 'Not in an active class',
+        numericOrder: 9999,
+        count: unassignedCount,
+        capacity: 0,
+        sections: [],
+      });
+    }
+
+    // 3. STUDENT ATTENDANCE (today, active students only, one record per student)
+    // LATE students are present (arrived late). HOLIDAY records are not attendance and are excluded.
+    // Percentage = present ÷ students actually marked present/absent/leave; unmarked students are not counted.
+    const attByStudent = new Map<string, string>();
+    for (const a of attendance) {
+      if (a.date !== todayDate || !activeStudentIdSet.has(a.studentId)) continue;
+      if (a.academicSession && !matchSession(a.academicSession)) continue;
+      if (!attByStudent.has(a.studentId)) attByStudent.set(a.studentId, String(a.status || '').toUpperCase());
+    }
+    const attStatuses = Array.from(attByStudent.values()).filter((st) => st !== 'HOLIDAY');
+    const lateCount = attStatuses.filter((st) => st === 'LATE').length;
+    const presentCount = attStatuses.filter((st) => st === 'PRESENT' || st === 'LATE').length;
+    const absentCount = attStatuses.filter((st) => st === 'ABSENT').length;
+    const leaveCount = attStatuses.filter((st) => st === 'LEAVE' || st === 'ON_LEAVE').length;
+    const markedCount = presentCount + absentCount + leaveCount;
+    const isAttMarked = markedCount > 0;
+    const attPercentage = isAttMarked ? Math.round((presentCount / markedCount) * 100) : null;
+    const notMarkedCount = Math.max(0, activeStudents.length - markedCount);
 
     // 4. STAFF & STAFF ATTENDANCE
     const activeStaff = staff.filter((s) => (s as any).status === 'ACTIVE' || !(s as any).status);
@@ -7265,21 +7404,47 @@ async function startServer() {
     );
     const nonTeachingStaff = activeStaff.filter((s) => !teachingStaff.includes(s));
 
-    const relevantStaffAtt = staffAttendance.filter((a) => a.date === todayDate);
-    const isStaffAttMarked = relevantStaffAtt.length > 0;
-    const staffPresent = relevantStaffAtt.filter((a) => a.status === 'PRESENT').length;
-    const staffAbsent = relevantStaffAtt.filter((a) => a.status === 'ABSENT').length;
-    const staffOnLeave = relevantStaffAtt.filter((a) => a.status === 'LEAVE' || a.status === 'LATE').length;
-    const staffPercentage = isStaffAttMarked ? Math.round((staffPresent / relevantStaffAtt.length) * 100) : null;
+    // Staff attendance: same rules as students (LATE = present, one record per active staff member).
+    const activeStaffIds = new Set(activeStaff.map((s) => s.id));
+    const activeStaffEmpIds = new Set(activeStaff.map((s) => String(s.employeeId || '').toUpperCase()).filter(Boolean));
+    const staffAttById = new Map<string, string>();
+    for (const a of staffAttendance) {
+      if (a.date !== todayDate) continue;
+      const emp = String(a.employeeId || '').toUpperCase();
+      if (!activeStaffIds.has(a.staffId) && !(emp && activeStaffEmpIds.has(emp))) continue;
+      const key = a.staffId || emp;
+      if (!staffAttById.has(key)) staffAttById.set(key, String(a.status || '').toUpperCase());
+    }
+    const staffStatuses = Array.from(staffAttById.values()).filter((st) => st !== 'HOLIDAY' && st !== 'WEEK_OFF');
+    const staffLate = staffStatuses.filter((st) => st === 'LATE').length;
+    const staffPresent = staffStatuses.filter((st) => st === 'PRESENT' || st === 'LATE' || st === 'HALF_DAY').length;
+    const staffAbsent = staffStatuses.filter((st) => st === 'ABSENT' || st === 'LWP' || st === 'UNPAID_LEAVE').length;
+    const staffOnLeave = staffStatuses.filter((st) => st === 'LEAVE' || st === 'ON_LEAVE').length;
+    const staffMarked = staffPresent + staffAbsent + staffOnLeave;
+    const isStaffAttMarked = staffMarked > 0;
+    const staffPercentage = isStaffAttMarked ? Math.round((staffPresent / staffMarked) * 100) : null;
 
     // 5. FEES & FINANCIALS
-    const todayFeeCollection = feePayments
-      .filter((p) => p.paymentDate === todayDate && (p as any).status !== 'FAILED')
+    // One receipt counts once (duplicate records of the same receipt are ignored), and payments that
+    // did not complete are excluded. Dates may be stored with a time part, so compare the date only.
+    const EXCLUDED_PAYMENT_STATUSES = ['FAILED', 'CANCELLED', 'CANCELED', 'VOID', 'VOIDED', 'REVERSED', 'REFUNDED'];
+    const countedReceiptKeys = new Set<string>();
+    const countablePayments = feePayments.filter((p: any) => {
+      if (EXCLUDED_PAYMENT_STATUSES.includes(String(p.status || '').toUpperCase())) return false;
+      const key = String(p.receiptNumber || p.id || '').trim();
+      if (!key) return true;
+      if (countedReceiptKeys.has(key)) return false;
+      countedReceiptKeys.add(key);
+      return true;
+    });
+    const paymentDay = (p: any) => String(p.paymentDate || '').substring(0, 10);
+    const todayFeeCollection = countablePayments
+      .filter((p) => paymentDay(p) === todayDate)
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
     const thisMonthPrefix = todayDate.substring(0, 7);
-    const monthFeeCollection = feePayments
-      .filter((p) => p.paymentDate && p.paymentDate.startsWith(thisMonthPrefix) && (p as any).status !== 'FAILED')
+    const monthFeeCollection = countablePayments
+      .filter((p) => paymentDay(p).startsWith(thisMonthPrefix) && paymentDay(p) <= todayDate)
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
     // Outstanding fees strictly for ACTIVE students in current session
@@ -7311,7 +7476,7 @@ async function startServer() {
 
       const st = activeStudents.find((s) => s.id === p.studentId) || students.find((s) => s.id === p.studentId);
       const displayClass = st ? (st.className || p.className) : (p.className && p.className !== 'Class 10' && p.className !== 'Class 9' ? p.className : '—');
-      const displaySection = st?.section || p.section || 'A';
+      const displaySection = st?.section || p.section || '—';
 
       recentPaymentsList.push({
         id: p.id,
@@ -7400,10 +7565,11 @@ async function startServer() {
         date: todayDate,
         percentage: attPercentage,
         present: presentCount,
+        late: lateCount,
         absent: absentCount,
         leave: leaveCount,
         notMarked: notMarkedCount,
-        totalMarked: relevantAtt.length,
+        totalMarked: markedCount,
         totalActive: activeStudents.length,
         displayText: isAttMarked ? `${attPercentage}%` : 'Not recorded',
       },
@@ -7411,9 +7577,10 @@ async function startServer() {
         isMarked: isStaffAttMarked,
         date: todayDate,
         present: staffPresent,
+        late: staffLate,
         absent: staffAbsent,
         onLeave: staffOnLeave,
-        totalMarked: relevantStaffAtt.length,
+        totalMarked: staffMarked,
         totalStaff: activeStaff.length,
         percentage: staffPercentage,
       },
@@ -7456,13 +7623,24 @@ async function startServer() {
   };
 
   // High-performance consolidated dashboard endpoints
-  app.get(['/api/dashboard/summary', '/api/dashboard'], (req: Request, res: Response) => {
+  // The school-wide summary contains fee receipts with student names and staff figures, so it is for
+  // signed-in staff only. Fee figures are included only for roles that may view fees.
+  app.get(['/api/dashboard/summary', '/api/dashboard'], requireAuth, (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const role = String(currentUser?.role || '').toUpperCase();
+    if (role === 'STUDENT' || role === 'PARENT') {
+      return res.status(403).json({ success: false, error: 'The school dashboard is available to staff only.' });
+    }
     try {
-      const summary = buildExecutiveDashboardSummary(req);
+      const summary: any = buildExecutiveDashboardSummary(req);
+      const canViewFees = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN'].includes(role) || hasPermission(currentUser, 'fees.view');
+      if (!canViewFees) {
+        summary.fees = null;
+      }
       res.json(summary);
     } catch (err: any) {
       console.error('[Dashboard] Error generating summary:', err);
-      res.status(500).json({ error: 'Failed to generate dashboard summary', message: err?.message });
+      res.status(500).json({ success: false, error: 'Unable to load the dashboard. Please try again.' });
     }
   });
 
@@ -8315,8 +8493,126 @@ async function startServer() {
     });
   });
 
+  // --- Student record helpers (validation, identifiers, secret fields) ---
+  const STUDENT_SECRET_FIELDS = [
+    'passwordHash', 'temporaryPassword', 'initialPassword', 'password', 'passwordResetToken',
+    'passwordResetTokenHash', 'passwordResetLinkToken', 'passwordResetExpires', 'passwordResetEmail',
+    'failedLoginAttempts', 'lockoutUntil',
+  ];
+  const VALID_STUDENT_STATUSES: StudentStatus[] = ['ACTIVE', 'INACTIVE', 'ON_LEAVE', 'SUSPENDED', 'TRANSFERRED', 'WITHDRAWN'];
+  const VALID_GENDERS = ['MALE', 'FEMALE', 'OTHER'];
+
+  function stripStudentSecrets<T extends Record<string, any>>(record: T): T {
+    if (!record || typeof record !== 'object') return record;
+    const out: Record<string, any> = { ...record };
+    for (const key of STUDENT_SECRET_FIELDS) delete out[key];
+    delete out._id;
+    delete out.__v;
+    return out as T;
+  }
+
+  function isValidIsoDate(value: any): boolean {
+    const v = String(value || '').substring(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().substring(0, 10) === v;
+  }
+
+  function isValidEmailAddress(value: any): boolean {
+    const v = String(value || '').trim();
+    return v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+  }
+
+  function maskEmailAddress(value: string): string {
+    return String(value || '').replace(/^(.{2})[^@]*(@.*)$/, '$1***$2');
+  }
+
+  function findClassForStudent(data: { classId?: string; className?: string }): AcademicClass | undefined {
+    const byId = data.classId ? classes.find((c) => c.id === data.classId) : undefined;
+    if (byId) return byId;
+    return data.className ? classes.find((c) => c.name === data.className) : undefined;
+  }
+
+  // Validates the fields every admission needs. Returns the resolved active class and normalised section.
+  function validateStudentAdmissionInput(data: any): { error?: string; cls?: AcademicClass; section?: string } {
+    const name = String(data.name || '').trim();
+    if (!name) return { error: "Student's name is required." };
+    if (name.length > 120) return { error: "Student's name is too long (maximum 120 characters)." };
+    if (!data.classId && !data.className) return { error: 'Please select a class.' };
+    const cls = findClassForStudent(data);
+    if (!cls) return { error: 'The selected class does not exist. Please refresh and choose a class again.' };
+    if ((cls.status || 'ACTIVE') !== 'ACTIVE') return { error: `${cls.name} is not active. Please choose an active class.` };
+    const sections = (cls.sections || []).map((x) => String(x));
+    const requested = String(data.section || '').trim();
+    let section = requested;
+    if (sections.length > 0) {
+      const match = sections.find((x) => x.toUpperCase() === requested.toUpperCase());
+      if (!requested) return { error: 'Please select a section.' };
+      if (!match) return { error: `${cls.name} has no section "${requested}". Available sections: ${sections.join(', ')}.` };
+      section = match;
+    } else if (!requested) {
+      return { error: 'Please select a section.' };
+    }
+    if (!data.dob) return { error: 'Date of birth is required.' };
+    if (!isValidIsoDate(data.dob)) return { error: 'Date of birth is not a valid date.' };
+    const today = getNowInAsiaKolkata().isoDate;
+    if (String(data.dob).substring(0, 10) >= today) return { error: 'Date of birth must be in the past.' };
+    if (String(data.dob).substring(0, 10) < '1950-01-01') return { error: 'Date of birth is not valid.' };
+    if (data.gender && !VALID_GENDERS.includes(String(data.gender).toUpperCase())) return { error: 'Please select a valid gender.' };
+    for (const field of ['admissionDate', 'enrollmentDate', 'feeStartDate']) {
+      if (data[field] && !isValidIsoDate(data[field])) return { error: `${field === 'admissionDate' ? 'Admission' : field === 'enrollmentDate' ? 'Enrollment' : 'Fee start'} date is not a valid date.` };
+    }
+    if (data.status && !VALID_STUDENT_STATUSES.includes(String(data.status).toUpperCase() as StudentStatus)) {
+      return { error: 'Student status is not valid.' };
+    }
+    for (const field of ['parentEmail', 'fatherEmail', 'motherEmail', 'email']) {
+      if (data[field] && !isValidEmailAddress(data[field])) return { error: `The email address "${data[field]}" is not valid.` };
+    }
+    return { cls, section };
+  }
+
+  // Admission numbers follow the school's 8-digit scheme starting with 6401 (the login ID shown on the form).
+  function allocateNextAdmissionNumber(commit = true): string {
+    const used = new Set<string>([
+      ...students.map((s) => String(s.admissionNumber || '')),
+      ...feeLedgers.map((l) => String(l.admissionNumber || '')),
+    ]);
+    let max = 64010000;
+    for (const v of used) {
+      if (/^6401\d{4}$/.test(v)) max = Math.max(max, Number(v));
+    }
+    let next = Math.max(max + 1, nextAdmissionCounter && /^6401\d{4}$/.test(String(nextAdmissionCounter)) ? nextAdmissionCounter : 0);
+    while (used.has(String(next))) next++;
+    if (commit) nextAdmissionCounter = next + 1;
+    return String(next);
+  }
+
+  function allocateNextRegistrationNumber(cls: AcademicClass, session?: string): string {
+    const year = (String(session || '').match(/\d{4}/) || [String(getNowInAsiaKolkata().year)])[0];
+    const classNumeric = String(cls.numericOrder ?? 0).padStart(2, '0');
+    const used = new Set(students.map((s) => String(s.registrationNumber || '')));
+    let maxSeq = 0;
+    for (const v of used) {
+      const m = v.match(/^PDS\d{4}\d{2}(\d{4})$/);
+      if (m) maxSeq = Math.max(maxSeq, Number(m[1]));
+    }
+    let seq = maxSeq + 1;
+    let candidate = `PDS${year}${classNumeric}${String(seq).padStart(4, '0')}`;
+    while (used.has(candidate)) {
+      seq++;
+      candidate = `PDS${year}${classNumeric}${String(seq).padStart(4, '0')}`;
+    }
+    return candidate;
+  }
+
+  function allocateNextRollNumber(classId: string, section: string): string {
+    const peers = students.filter((s) => s.classId === classId && String(s.section || '').toUpperCase() === String(section || '').toUpperCase());
+    const maxRoll = peers.reduce((m, s) => Math.max(m, parseInt(String(s.rollNumber || '0'), 10) || 0), 0);
+    return String(maxRoll + 1);
+  }
+
   // Students Dashboard Statistics
-  app.get('/api/students/stats', (req: Request, res: Response) => {
+  app.get('/api/students/stats', requireAuth, (req: Request, res: Response) => {
     const totalStudents = students.length;
     const activeStudents = students.filter((s) => s.status === 'ACTIVE').length;
     const inactiveStudents = students.filter(
@@ -8350,9 +8646,9 @@ async function startServer() {
   });
 
   // Preview next auto-generated admission number and class-wise roll number
-  app.get('/api/students/next-numbers', (req: Request, res: Response) => {
+  app.get('/api/students/next-numbers', requireAuth, (req: Request, res: Response) => {
     const { classId, section } = req.query;
-    const admissionNumber = String(nextAdmissionCounter);
+    const admissionNumber = allocateNextAdmissionNumber(false);
 
     const targetClassId = (classId as string) || classes[0]?.id || 'c-10';
     const targetSection = (section as string) || 'A';
@@ -8497,7 +8793,7 @@ async function startServer() {
     const paginated = result.slice(startIndex, startIndex + limitNum);
 
     res.json({
-      data: paginated,
+      data: paginated.map((st) => stripStudentSecrets(st)),
       pagination: {
         total: result.length,
         page: pageNum,
@@ -8572,7 +8868,7 @@ async function startServer() {
       }
     }
 
-    res.json(student);
+    res.json(stripStudentSecrets(student));
   });
 
   // Hierarchical Fee Resolver Helper:
@@ -8668,34 +8964,49 @@ async function startServer() {
   }
 
   app.post('/api/students', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'ADMIN']), async (req: Request, res: Response) => {
-    const studentData = req.body;
+    const studentData = { ...req.body };
+    const actor = (req as any).currentUser as User | undefined;
 
-    // Automatically generate 8-digit unique admission number
-    while (
-      students.some((s) => s.admissionNumber === String(nextAdmissionCounter)) ||
-      feeLedgers.some((l) => l.admissionNumber === String(nextAdmissionCounter))
-    ) {
-      nextAdmissionCounter++;
-    }
-    const admissionNumber = studentData.admissionNumber || `${nextAdmissionCounter++}`;
+    // Secrets are never stored on the student record or echoed back (portal passwords are set separately).
+    for (const key of STUDENT_SECRET_FIELDS) delete (studentData as any)[key];
 
-    // Automatically generate registration number: PDS2026040001
-    const currentClass = classes.find((c) => c.id === studentData.classId || c.name === studentData.className);
-    const classNumeric = currentClass ? String(currentClass.numericOrder).padStart(2, '0') : '10';
-    const regDigits = String(students.length + 1).padStart(4, '0');
-    const registrationNumber = `PDS2026${classNumeric}${regDigits}`;
-
-    // Generate unique class-wise roll number
-    const classStudents = students.filter(
-      (s) => s.classId === (currentClass?.id || studentData.classId) &&
-             s.section === studentData.section
-    );
-    const rollNumber = String(classStudents.length + 1);
-
-    // Compute display name if first/last name provided
-    const fullName = studentData.name ||
+    const fullName = String(
+      studentData.name ||
       [studentData.firstName, studentData.middleName, studentData.lastName].filter(Boolean).join(' ') ||
-      'Unnamed Student';
+      ''
+    ).replace(/\s+/g, ' ').trim();
+
+    const validation = validateStudentAdmissionInput({ ...studentData, name: fullName });
+    if (validation.error) {
+      return res.status(400).json({ success: false, error: validation.error });
+    }
+    const currentClass = validation.cls!;
+    studentData.section = validation.section;
+
+    // The create endpoint never updates an existing record (use PUT /api/students/:id for edits).
+    if (studentData.id && students.some((s) => s.id === studentData.id)) {
+      return res.status(409).json({ success: false, error: 'This student record already exists. Refresh the page to see it.', code: 'STUDENT_EXISTS' });
+    }
+    const requestedAdmissionNumber = studentData.admissionNumber ? String(studentData.admissionNumber).trim() : '';
+    if (requestedAdmissionNumber && (students.some((s) => s.admissionNumber === requestedAdmissionNumber) || feeLedgers.some((l) => l.admissionNumber === requestedAdmissionNumber))) {
+      return res.status(409).json({ success: false, error: `Admission number ${requestedAdmissionNumber} is already in use.`, code: 'ADMISSION_NUMBER_IN_USE' });
+    }
+    // Same child submitted twice (double click, network retry, or two people entering the same form).
+    const parentMobileKey = normalizePhone(studentData.fatherMobile || studentData.parentPhone || studentData.motherMobile || studentData.mobile || '');
+    const duplicateChild = students.find((s) =>
+      String(s.name || '').trim().toLowerCase() === fullName.toLowerCase() &&
+      String(s.dob || '').substring(0, 10) === String(studentData.dob || '').substring(0, 10) &&
+      (!parentMobileKey || normalizePhone(s.fatherMobile || s.parentPhone || s.motherMobile || s.mobile || '') === parentMobileKey)
+    );
+    if (duplicateChild) {
+      return res.status(409).json({
+        success: false,
+        error: `${duplicateChild.name} (date of birth ${duplicateChild.dob}) is already admitted with admission number ${duplicateChild.admissionNumber}.`,
+        code: 'DUPLICATE_ADMISSION',
+        existingStudentId: duplicateChild.id,
+        existingAdmissionNumber: duplicateChild.admissionNumber,
+      });
+    }
 
     // Strict Anti-Double-Booking validation during admission
     if (studentData.hostelRequired && studentData.hostelRoomId && studentData.hostelBedNumber) {
@@ -8707,8 +9018,7 @@ async function startServer() {
       if (!targetBed) {
         return res.status(400).json({ error: `Bed ${studentData.hostelBedNumber} was not found in Room ${targetRoom.roomNumber}.` });
       }
-      const currentTargetStudentId = studentData.id || '';
-      if (targetBed.allocatedStudentId && targetBed.allocatedStudentId !== currentTargetStudentId) {
+      if (targetBed.allocatedStudentId) {
         return res.status(409).json({
           error: 'BED_ALREADY_OCCUPIED',
           message: `Bed ${studentData.hostelBedNumber} in Room ${targetRoom.roomNumber} is already occupied by ${targetBed.allocatedStudentName || 'another student'}. Please select an available bed.`,
@@ -8729,151 +9039,47 @@ async function startServer() {
       studentData.messMonthlyFee = 0;
     }
 
-    // Check if student with same ID or admissionNumber already exists to prevent duplicates
-    const existingIndex = students.findIndex(
-      (s) => (studentData.id && s.id === studentData.id) || (studentData.admissionNumber && s.admissionNumber === studentData.admissionNumber)
-    );
-    if (existingIndex !== -1) {
-      const existing = students[existingIndex];
-
-      // Handle hostel bed changes if updating
-      if (existing.hostelRequired && existing.hostelRoomId && existing.hostelBedNumber) {
-        const hasHostelChanged =
-          !studentData.hostelRequired ||
-          studentData.hostelRoomId !== existing.hostelRoomId ||
-          studentData.hostelBedNumber !== existing.hostelBedNumber;
-        if (hasHostelChanged) {
-          const oldRoom = hostelRooms.find((r) => r.id === existing.hostelRoomId);
-          if (oldRoom) {
-            const oldBed = oldRoom.beds?.find((b) => String(b.bedNumber) === String(existing.hostelBedNumber));
-            if (oldBed && oldBed.allocatedStudentId === existing.id) {
-              oldBed.allocatedStudentId = undefined;
-              oldBed.allocatedStudentName = undefined;
-              oldBed.allocatedAdmissionNo = undefined;
-              oldBed.allocationDate = undefined;
-              oldBed.status = 'AVAILABLE';
-              oldRoom.occupiedBeds = (oldRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
-              oldRoom.status = 'AVAILABLE';
-              persistentStorage.saveHostelRoomsToDisk(hostelRooms);
-            }
-          }
-          const prevAllocs = hostelAllocations.filter((a) => a.studentId === existing.id && a.status === 'ACTIVE');
-          for (const prev of prevAllocs) {
-            prev.status = 'VACATED';
-            prev.vacateDate = new Date().toISOString().substring(0, 10);
-            prev.remarks = prev.remarks || 'Vacated on student profile update';
-          }
-          persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
-        }
-      }
-
-      if (studentData.hostelRequired && studentData.hostelRoomId && studentData.hostelBedNumber) {
-        const newRoom = hostelRooms.find((r) => r.id === studentData.hostelRoomId);
-        if (newRoom) {
-          const newBed = newRoom.beds?.find((b) => String(b.bedNumber) === String(studentData.hostelBedNumber));
-          if (newBed) {
-            newBed.allocatedStudentId = existing.id;
-            newBed.allocatedStudentName = fullName;
-            newBed.allocatedAdmissionNo = existing.admissionNumber;
-            newBed.allocationDate = new Date().toISOString().substring(0, 10);
-            newBed.status = 'OCCUPIED';
-            newRoom.occupiedBeds = (newRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
-            if (newRoom.occupiedBeds >= (newRoom.capacity || newRoom.capacityBeds)) newRoom.status = 'FULL';
-            persistentStorage.saveHostelRoomsToDisk(hostelRooms);
-          }
-          studentData.hostelId = newRoom.hostelId;
-          studentData.hostelName = newRoom.hostelName;
-          studentData.hostelFloor = newRoom.floor;
-          studentData.hostelStatus = 'ACTIVE';
-          studentData.hostelAllocationDate = existing.hostelAllocationDate || new Date().toISOString().substring(0, 10);
-
-          // Ensure active allocation exists for this bed and student
-          const existingAlloc = hostelAllocations.find(
-            (a) => a.studentId === existing.id && a.roomId === newRoom.id && String(a.bedNumber) === String(studentData.hostelBedNumber) && a.status === 'ACTIVE'
-          );
-          if (!existingAlloc) {
-            // Vacate any other allocations for this room and bed
-            for (const a of hostelAllocations.filter((x) => x.roomId === newRoom.id && String(x.bedNumber) === String(studentData.hostelBedNumber) && x.status === 'ACTIVE')) {
-              a.status = 'VACATED';
-              a.vacateDate = new Date().toISOString().substring(0, 10);
-              a.remarks = 'Vacated: bed reallocated';
-            }
-            hostelAllocations.push({
-              id: `ha-${existing.id}-${Date.now()}`,
-              studentId: existing.id,
-              studentName: fullName,
-              admissionNumber: existing.admissionNumber,
-              hostelId: newRoom.hostelId,
-              hostelName: newRoom.hostelName,
-              roomId: newRoom.id,
-              roomNumber: newRoom.roomNumber,
-              floor: newRoom.floor,
-              bedNumber: studentData.hostelBedNumber,
-              allocationDate: new Date().toISOString().substring(0, 10),
-              monthlyRent: newRoom.monthlyFee || 0,
-              messFee: 0,
-              status: 'ACTIVE',
-            });
-            persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
-          }
-        }
-      }
-
-      const photoToKeep = (studentData.photo && !studentData.photo.startsWith('blob:') && !studentData.photo.startsWith('data:'))
-        ? studentData.photo
-        : (studentData.photoFileKey || existing.photo);
-      const photoKeyToKeep = studentData.photoFileKey || existing.photoFileKey;
-      const docsToKeep = (Array.isArray(studentData.documents) && studentData.documents.length > 0)
-        ? studentData.documents
-        : (existing.documents || []);
-
-      students[existingIndex] = {
-        ...existing,
-        ...studentData,
-        name: fullName,
-        photo: photoToKeep,
-        photoFileKey: photoKeyToKeep,
-        documents: docsToKeep,
-      };
-      persistentStorage.saveStudentsToDisk(students);
-      if (mongoService.isConnected()) {
-        await mongoService.updateStudent(students[existingIndex].id, students[existingIndex]);
-      }
-      broadcastRealtimeEvent('STUDENT', 'UPDATE', students[existingIndex], {
-        studentId: students[existingIndex].id,
-        classId: students[existingIndex].classId,
-        section: students[existingIndex].section,
-        description: `Updated student ${students[existingIndex].name}`,
-      });
-      return res.status(200).json(students[existingIndex]);
-    }
+    // Identifiers are allocated by the server (the admission form only shows a preview).
+    const admissionNumber = requestedAdmissionNumber || allocateNextAdmissionNumber();
+    const registrationNumber = allocateNextRegistrationNumber(currentClass, studentData.academicSession || schoolSettings.currentAcademicSession);
+    const rollNumber = allocateNextRollNumber(currentClass.id, studentData.section);
+    delete studentData.registrationNumber;
+    delete studentData.rollNumber;
+    studentData.admittedBy = actor?.name || actor?.id;
 
     const cleanPhoto = (studentData.photo && !studentData.photo.startsWith('blob:') && !studentData.photo.startsWith('data:'))
       ? studentData.photo
       : (studentData.photoFileKey || '');
     const cleanPhotoKey = studentData.photoFileKey || (cleanPhoto ? cleanPhoto : '');
 
-    const effectiveEnrollmentDate = studentData.enrollmentDate || studentData.admissionDate || new Date().toISOString().substring(0, 10);
+    const istToday = getNowInAsiaKolkata().isoDate;
+    const effectiveEnrollmentDate = studentData.enrollmentDate || studentData.admissionDate || istToday;
     const effectiveFeeStartDate = studentData.feeStartDate || effectiveEnrollmentDate;
-    const effectivePortalEntryDate = studentData.portalEntryDate || new Date().toISOString().substring(0, 10);
+    const effectivePortalEntryDate = studentData.portalEntryDate || istToday;
+
+    let newStudentId = studentData.id ? String(studentData.id).trim() : '';
+    if (!newStudentId) {
+      newStudentId = `st-${Date.now()}`;
+      while (students.some((s) => s.id === newStudentId)) newStudentId = `st-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+    }
 
     const newStudent: Student = {
       ...studentData,
-      id: studentData.id || `st-${Date.now()}`,
+      id: newStudentId,
       name: fullName,
-      admissionNumber: studentData.admissionNumber || admissionNumber,
-      registrationNumber: studentData.registrationNumber || registrationNumber,
-      rollNumber: studentData.rollNumber || rollNumber, // backend auto-generated, guarantees uniqueness
+      admissionNumber,
+      registrationNumber,
+      rollNumber,
       admissionDate: studentData.admissionDate || effectiveEnrollmentDate,
       enrollmentDate: effectiveEnrollmentDate,
       feeStartDate: effectiveFeeStartDate,
       portalEntryDate: effectivePortalEntryDate,
       feeProfile: studentData.feeProfile,
-      className: currentClass ? currentClass.name : studentData.className || 'Class 10',
-      classId: currentClass ? currentClass.id : studentData.classId || 'c-10',
+      className: currentClass.name,
+      classId: currentClass.id,
       academicSession: studentData.academicSession || schoolSettings.currentAcademicSession,
       status: studentData.status || 'ACTIVE',
-      parentName: studentData.parentName || studentData.fatherName || 'Parent',
+      parentName: studentData.parentName || studentData.fatherName || studentData.motherName || studentData.guardianName || '',
       parentPhone: studentData.parentPhone || studentData.fatherMobile || studentData.mobile || '',
       photo: cleanPhoto,
       photoFileKey: cleanPhotoKey,
@@ -8937,14 +9143,18 @@ async function startServer() {
       newStudent.feeProfile.transportIncluded = true;
     }
 
+    // Write to MongoDB first and only report success once the database has accepted the record.
+    if (mongoService.isConnected()) {
+      const saved = await mongoService.insertStudent(newStudent);
+      if (!saved) {
+        return res.status(500).json({ success: false, error: 'Could not save the admission. Please try again.' });
+      }
+    }
     students.unshift(newStudent);
     persistentStorage.saveStudentsToDisk(students);
     if (newStudent.transportRequired) {
       syncRouteStudentCounts();
       persistentStorage.saveRoutesToDisk(transportRoutes);
-    }
-    if (mongoService.isConnected()) {
-      await mongoService.insertStudent(newStudent);
     }
 
     const initialParentPhone = newStudent.fatherMobile || newStudent.parentPhone || newStudent.mobile || '';
@@ -9118,15 +9328,24 @@ async function startServer() {
         portalUrl: portalBaseUrl,
         schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
       }).then((res) => {
-        if (res.success) {
-          logAudit('Administrator', 'SCHOOL_ADMIN', 'ADMISSION_EMAIL_SENT', 'Student', newStudent.id, `Admission confirmation delivered to ${targetParentEmail} via Brevo`);
-        }
+        // Brevo accepting the message is not proof of delivery; record it as accepted.
+        logAudit(
+          actor?.name || 'Administrator',
+          (actor?.role as UserRole) || 'SCHOOL_ADMIN',
+          res.success ? 'ADMISSION_EMAIL_ACCEPTED' : 'ADMISSION_EMAIL_FAILED',
+          'Student',
+          newStudent.id,
+          res.success
+            ? `Admission confirmation accepted by the email provider for ${maskEmailAddress(targetParentEmail)}${res.messageId ? ` (message ${res.messageId})` : ''}`
+            : `Admission confirmation email could not be sent to ${maskEmailAddress(targetParentEmail)}`
+        );
       }).catch((err) => {
         console.warn('[StudentAdmission] Error dispatching admission email:', err?.message);
       });
     }
 
-    res.status(200).json(newStudent);
+    logAudit(actor?.name || 'Administrator', (actor?.role as UserRole) || 'SCHOOL_ADMIN', 'STUDENT_ADMITTED', 'Student', newStudent.id, `Admitted ${newStudent.name} (Adm: ${newStudent.admissionNumber}) to ${newStudent.className}-${newStudent.section}`);
+    res.status(200).json(stripStudentSecrets(newStudent));
   });
 
   // Update student endpoint (supports both PUT and PATCH)
@@ -9163,9 +9382,52 @@ async function startServer() {
     delete updates.registrationNumber;
     delete updates.id;
     delete updates._id;
+    // Passwords are changed only through the dedicated reset endpoints.
+    for (const key of STUDENT_SECRET_FIELDS) delete updates[key];
 
     if (updates.firstName || updates.lastName) {
       updates.name = [updates.firstName, updates.middleName, updates.lastName].filter(Boolean).join(' ') || updates.name || existing.name;
+    }
+
+    // Validate only the fields being changed so partial edits keep working.
+    if (updates.name !== undefined && !String(updates.name || '').trim()) {
+      return res.status(400).json({ success: false, error: "Student's name cannot be empty." });
+    }
+    const classChanging = (updates.classId !== undefined && updates.classId !== existing.classId) ||
+      (updates.classId === undefined && updates.className !== undefined && updates.className !== existing.className);
+    const sectionChanging = updates.section !== undefined && String(updates.section) !== String(existing.section);
+    if (classChanging || sectionChanging) {
+      const targetCls = findClassForStudent({
+        classId: updates.classId !== undefined ? updates.classId : existing.classId,
+        className: updates.classId !== undefined ? undefined : (updates.className ?? existing.className),
+      });
+      if (!targetCls) {
+        return res.status(400).json({ success: false, error: 'The selected class does not exist. Please choose a class again.' });
+      }
+      if (classChanging && (targetCls.status || 'ACTIVE') !== 'ACTIVE') {
+        return res.status(400).json({ success: false, error: `${targetCls.name} is not active. Please choose an active class.` });
+      }
+      const targetSection = String(updates.section !== undefined ? updates.section : existing.section || '');
+      const secs = (targetCls.sections || []).map(String);
+      const secMatch = secs.find((x) => x.toUpperCase() === targetSection.toUpperCase());
+      if (secs.length > 0 && !secMatch) {
+        return res.status(400).json({ success: false, error: `${targetCls.name} has no section "${targetSection}". Available sections: ${secs.join(', ')}.` });
+      }
+      updates.classId = targetCls.id;
+      updates.className = targetCls.name;
+      if (secMatch) updates.section = secMatch;
+    }
+    const changed = (field: string) => updates[field] !== undefined && updates[field] !== (existing as any)[field];
+    if (changed('status') && !VALID_STUDENT_STATUSES.includes(String(updates.status).toUpperCase() as StudentStatus)) {
+      return res.status(400).json({ success: false, error: 'Student status is not valid.' });
+    }
+    if (changed('dob') && updates.dob && (!isValidIsoDate(updates.dob) || String(updates.dob).substring(0, 10) >= getNowInAsiaKolkata().isoDate)) {
+      return res.status(400).json({ success: false, error: 'Date of birth must be a valid date in the past.' });
+    }
+    for (const field of ['parentEmail', 'fatherEmail', 'motherEmail', 'email']) {
+      if (changed(field) && updates[field] && !isValidEmailAddress(updates[field])) {
+        return res.status(400).json({ success: false, error: `The email address "${updates[field]}" is not valid.` });
+      }
     }
 
     // Preserve existing photo unless explicitly updated with a valid non-blob string
@@ -9488,7 +9750,10 @@ async function startServer() {
     persistentStorage.saveStudentsToDisk(students);
     await persistentStorage.saveStudent(students[index]);
     if (mongoService.isConnected()) {
-      await mongoService.updateStudent(targetId, students[index]);
+      const saved = await mongoService.updateStudent(targetId, students[index]);
+      if (!saved) {
+        return res.status(500).json({ success: false, error: 'Could not save changes. Please try again.' });
+      }
     }
 
     const newPrimaryPhone = students[index].fatherMobile || students[index].parentPhone || students[index].mobile || '';
@@ -9511,23 +9776,27 @@ async function startServer() {
       console.error('[StudentUpdate] Automated fee generation warning:', engineErr);
     }
 
-    logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_UPDATE', 'Student', targetId, `Updated student record for ${students[index].name}`);
+    const updateActor = (req as any).currentUser as User | undefined;
+    logAudit(updateActor?.name || 'Administrator', (updateActor?.role as UserRole) || 'SCHOOL_ADMIN', 'STUDENT_UPDATE', 'Student', targetId, `Updated student record for ${students[index].name}`);
     broadcastRealtimeEvent('STUDENT', 'UPDATE', students[index], {
       studentId: targetId,
       classId: students[index].classId,
       section: students[index].section,
       description: `Updated student record for ${students[index].name}`,
     });
-    res.json(students[index]);
+    res.json(stripStudentSecrets(students[index]));
   };
 
   app.put('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentUpdate);
   app.patch('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentUpdate);
 
   // Change student status
-  app.patch('/api/students/:id/status', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
+  app.patch('/api/students/:id/status', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
-    const { status } = req.body;
+    const status = String(req.body?.status || '').trim().toUpperCase() as StudentStatus;
+    if (!VALID_STUDENT_STATUSES.includes(status)) {
+      return res.status(400).json({ success: false, error: `Student status must be one of: ${VALID_STUDENT_STATUSES.join(', ')}.` });
+    }
 
     let index = students.findIndex((s) => s.id === id || (s as any)._id?.toString() === id || s.admissionNumber === id);
     if (index === -1) {
@@ -9536,20 +9805,25 @@ async function startServer() {
     }
 
     const targetId = students[index].id;
-    students[index].status = status as StudentStatus;
-    persistentStorage.saveStudentsToDisk(students);
+    const previousStatus = students[index].status;
     if (mongoService.isConnected()) {
-      mongoService.updateStudent(targetId, { status: status as StudentStatus }).catch(() => {});
+      const saved = await mongoService.updateStudent(targetId, { status });
+      if (!saved) {
+        return res.status(500).json({ success: false, error: 'Could not save the status change. Please try again.' });
+      }
     }
+    students[index].status = status;
+    persistentStorage.saveStudentsToDisk(students);
 
-    logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_STATUS_CHANGE', 'Student', targetId, `Changed status of ${students[index].name} to ${status}`);
+    const statusActor = (req as any).currentUser as User | undefined;
+    logAudit(statusActor?.name || 'Administrator', (statusActor?.role as UserRole) || 'SCHOOL_ADMIN', 'STUDENT_STATUS_CHANGE', 'Student', targetId, `Changed status of ${students[index].name} from ${previousStatus} to ${status}`);
     broadcastRealtimeEvent('STUDENT', 'UPDATE', students[index], {
       studentId: targetId,
       classId: students[index].classId,
       section: students[index].section,
       description: `Changed status of ${students[index].name} to ${status}`,
     });
-    res.json(students[index]);
+    res.json(stripStudentSecrets(students[index]));
   });
 
   const handleStudentDelete = async (req: Request, res: Response) => {
@@ -9572,6 +9846,27 @@ async function startServer() {
       return;
     }
 
+    // A student with payments, attendance or exam marks is part of the school's records. Deleting the
+    // profile would orphan receipts and registers, so such students must be marked Withdrawn/Inactive.
+    const sid = student.id;
+    const adm = student.admissionNumber;
+    const hasPayments = feePayments.some((p: any) => p.studentId === sid || (adm && p.admissionNumber === adm));
+    const hasPaidLedger = feeLedgers.some((l: any) => (l.studentId === sid || (adm && l.admissionNumber === adm)) && Number(l.paidAmount || 0) > 0);
+    const hasAttendance = attendance.some((a) => a.studentId === sid);
+    const hasMarks = examMarks.some((m: any) => m.studentId === sid);
+    if (hasPayments || hasPaidLedger || hasAttendance || hasMarks) {
+      const reasons = [
+        hasPayments || hasPaidLedger ? 'fee payments' : '',
+        hasAttendance ? 'attendance' : '',
+        hasMarks ? 'exam marks' : '',
+      ].filter(Boolean).join(', ');
+      return res.status(409).json({
+        success: false,
+        code: 'STUDENT_HAS_RECORDS',
+        error: `${student.name} has ${reasons} on record and cannot be deleted. Change the status to Withdrawn or Inactive instead.`,
+      });
+    }
+
     const targetId = student.id;
     const wasTransport = !!student.transportRequired;
     students = students.filter((s) => s.id !== targetId && (s as any)._id?.toString() !== id && s.admissionNumber !== id);
@@ -9580,6 +9875,25 @@ async function startServer() {
     if (wasTransport) {
       syncRouteStudentCounts();
     }
+    // Free any hostel bed held by the deleted record so occupancy stays correct.
+    let bedsFreed = false;
+    for (const rm of hostelRooms) {
+      for (const b of rm.beds || []) {
+        if (b.allocatedStudentId === targetId) {
+          b.allocatedStudentId = undefined;
+          b.allocatedStudentName = undefined;
+          b.allocatedAdmissionNo = undefined;
+          b.allocationDate = undefined;
+          b.status = 'AVAILABLE';
+          bedsFreed = true;
+        }
+      }
+      if (bedsFreed) {
+        rm.occupiedBeds = (rm.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+        if (rm.status === 'FULL') rm.status = 'AVAILABLE';
+      }
+    }
+    if (bedsFreed) persistentStorage.saveHostelRoomsToDisk(hostelRooms);
     if (mongoService.isConnected()) {
       await mongoService.deleteStudent(targetId);
       if (id !== targetId) {
@@ -9587,7 +9901,8 @@ async function startServer() {
       }
     }
 
-    logAudit('Administrator', 'SUPER_ADMIN', 'STUDENT_DELETE', 'Student', targetId, `Removed student ${student.name}`);
+    const deleteActor = (req as any).currentUser as User | undefined;
+    logAudit(deleteActor?.name || 'Administrator', (deleteActor?.role as UserRole) || 'SUPER_ADMIN', 'STUDENT_DELETE', 'Student', targetId, `Removed student ${student.name} (Adm: ${student.admissionNumber})`);
     broadcastRealtimeEvent('STUDENT', 'DELETE', { id: targetId, studentName: student.name }, {
       studentId: targetId,
       classId: student.classId,
@@ -9599,6 +9914,145 @@ async function startServer() {
   };
 
   app.delete('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentDelete);
+
+  // Email the admission letter PDF to the parent address saved on the student record.
+  // The PDF is produced by the same renderer as the Download button. The recipient always comes from
+  // the stored record (never from the request). "ACCEPTED" means the email service took the message for
+  // delivery; delivery itself is not confirmed by this API.
+  const admissionLetterEmailsInFlight = new Set<string>();
+  app.post(
+    '/api/students/:id/admission-letter/email',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'ADMIN']),
+    async (req: Request, res: Response) => {
+      const actor = (req as any).currentUser as User;
+      const student = students.find((s) => s.id === req.params.id || s.admissionNumber === req.params.id);
+      if (!student) {
+        return res.status(404).json({ success: false, error: 'Student not found.' });
+      }
+
+      const stored = [student.parentEmail, student.fatherEmail, student.motherEmail].map((v) => String(v || '').trim()).filter(Boolean);
+      if (stored.length === 0) {
+        return res.status(400).json({
+          success: false,
+          code: 'NO_PARENT_EMAIL',
+          error: "No parent email address is saved for this student. Add it in the student's profile, or download the letter and share it another way.",
+        });
+      }
+      const recipient = stored[0];
+      if (!isValidEmailAddress(recipient)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_PARENT_EMAIL',
+          error: `The saved parent email "${recipient}" is not a valid address. Correct it in the student's profile first.`,
+        });
+      }
+
+      const pdfBase64 = typeof req.body?.pdfBase64 === 'string' ? req.body.pdfBase64.replace(/^data:application\/pdf;base64,/, '') : '';
+      let pdfBuffer: Buffer;
+      try {
+        pdfBuffer = Buffer.from(pdfBase64, 'base64');
+      } catch {
+        pdfBuffer = Buffer.alloc(0);
+      }
+      if (pdfBuffer.length < 20 || pdfBuffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
+        return res.status(400).json({ success: false, code: 'INVALID_ATTACHMENT', error: 'The admission letter PDF is missing or not a valid PDF.' });
+      }
+      if (pdfBuffer.length > 8 * 1024 * 1024) {
+        return res.status(400).json({ success: false, code: 'ATTACHMENT_TOO_LARGE', error: 'The admission letter PDF is too large to email (limit 8 MB).' });
+      }
+
+      if (!emailService.getStatus().configured) {
+        return res.status(503).json({
+          success: false,
+          status: 'FAILED',
+          code: 'EMAIL_NOT_CONFIGURED',
+          error: 'Email is not set up for the school yet, so nothing was sent. Download the letter and share it instead.',
+        });
+      }
+
+      // Duplicate protection: one send at a time per student, and a confirmation for a resend soon after.
+      if (admissionLetterEmailsInFlight.has(student.id)) {
+        return res.status(409).json({ success: false, code: 'SEND_IN_PROGRESS', error: 'The admission letter is already being sent. Please wait.' });
+      }
+      const last = (student as any).admissionLetterEmail;
+      if (last?.status === 'ACCEPTED' && last.at && Date.now() - Date.parse(last.at) < 10 * 60 * 1000 && req.body?.resend !== true) {
+        return res.status(409).json({
+          success: false,
+          code: 'RECENTLY_SENT',
+          error: `The admission letter was already sent to ${last.recipient} at ${new Date(last.at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}. Send it again?`,
+          lastSent: last,
+        });
+      }
+
+      admissionLetterEmailsInFlight.add(student.id);
+      try {
+        const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
+        const esc = (v: any) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+        const parentName = student.fatherName || student.parentName || student.motherName || 'Parent / Guardian';
+        const html = `
+          <div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1e293b;line-height:1.6">
+            <p>Dear ${esc(parentName)},</p>
+            <p>Please find attached the admission letter for <strong>${esc(student.name)}</strong>
+               (Admission No. <strong>${esc(student.admissionNumber)}</strong>), ${esc(student.className)} – Section ${esc(student.section)},
+               Academic Session ${esc(student.academicSession)}.</p>
+            <p>For any questions, please contact the school office.</p>
+            <p>Regards,<br/>${esc(schoolName)}${schoolSettings.schoolAddress ? `<br/>${esc(schoolSettings.schoolAddress)}` : ''}</p>
+          </div>`;
+        const result = await emailService.sendEmail({
+          to: recipient,
+          recipientName: parentName,
+          subject: `Admission Letter – ${student.name} (${student.admissionNumber})`,
+          html,
+          attachments: [{ name: `Admission-Letter-${String(student.admissionNumber).replace(/[^A-Za-z0-9_-]/g, '')}.pdf`, contentBase64: pdfBuffer.toString('base64') }],
+        });
+
+        const record = {
+          status: result.success ? 'ACCEPTED' : 'FAILED',
+          at: new Date().toISOString(),
+          recipient: maskEmailAddress(recipient),
+          messageId: result.success ? result.messageId : undefined,
+          by: actor?.name || actor?.id,
+          error: result.success ? undefined : 'Not accepted by the email service',
+        } as Student['admissionLetterEmail'];
+        (student as any).admissionLetterEmail = record;
+        persistentStorage.saveStudentsToDisk(students);
+        if (mongoService.isConnected()) {
+          const saved = await mongoService.updateStudent(student.id, { admissionLetterEmail: record } as any);
+          if (!saved) console.warn(`[AdmissionLetterEmail] Send status for ${student.id} was not saved to the database.`);
+        }
+        logAudit(
+          actor?.name || 'Administrator',
+          (actor?.role as UserRole) || 'SCHOOL_ADMIN',
+          result.success ? 'ADMISSION_LETTER_EMAIL_ACCEPTED' : 'ADMISSION_LETTER_EMAIL_FAILED',
+          'Student',
+          student.id,
+          `Admission letter email for ${student.name} to ${maskEmailAddress(recipient)}: ${result.success ? `accepted by the email service${result.messageId ? ` (message ${result.messageId})` : ''}` : 'not accepted'}`
+        );
+
+        if (!result.success) {
+          return res.status(502).json({
+            success: false,
+            status: 'FAILED',
+            code: 'EMAIL_NOT_ACCEPTED',
+            error: 'The email service did not accept the message, so it was not sent. Please try again later or download the letter.',
+          });
+        }
+        return res.json({
+          success: true,
+          status: 'ACCEPTED',
+          recipient: maskEmailAddress(recipient),
+          messageId: result.messageId,
+          message: `Admission letter accepted for delivery to ${maskEmailAddress(recipient)}.`,
+          admissionLetterEmail: record,
+        });
+      } catch (err: any) {
+        console.error('[AdmissionLetterEmail] Error:', err?.message || err);
+        return res.status(500).json({ success: false, status: 'FAILED', error: 'Could not send the email. Please try again.' });
+      } finally {
+        admissionLetterEmailsInFlight.delete(student.id);
+      }
+    }
+  );
 
   // Batch sync from client persistent cache
   app.post('/api/students/sync-batch', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN']), (req: Request, res: Response) => {
@@ -9652,7 +10106,7 @@ async function startServer() {
           c.name.toLowerCase() === classPart.toLowerCase() ||
           c.id.toLowerCase() === classPart.toLowerCase()
       );
-    } else if (updatedStaff.teachingProfile?.assignedClassId) {
+    } else if (updatedStaff.teachingProfile?.isClassTeacher && updatedStaff.teachingProfile?.assignedClassId) {
       targetClassMatch = classes.find(
         (c) =>
           c.id === updatedStaff.teachingProfile?.assignedClassId ||
@@ -9775,6 +10229,39 @@ async function startServer() {
     }
   });
 
+  // --- Staff write helpers ---
+  // Fields a client may never set directly on a staff record (credentials and lockout state).
+  const STAFF_WRITE_BLOCKED_FIELDS = [
+    'passwordHash', 'initialPassword', 'temporaryPassword', 'password', 'passwordResetToken', 'passwordResetTokenHash',
+    'passwordResetLinkToken', 'passwordResetExpires', 'passwordResetEmail', 'failedLoginAttempts', 'lockoutUntil',
+    '_id', '__v',
+  ];
+  // Legacy 'ADMIN' accounts are treated as School Admin for rank checks (matches requireRole()).
+  const rankRole = (role?: string): UserRole => (String(role || '').toUpperCase() === 'ADMIN' ? 'SCHOOL_ADMIN' : String(role || '').toUpperCase()) as UserRole;
+  const isSameStaffPerson = (u: User | undefined, s: TeacherStaff) =>
+    !!u && (u.id === s.id || (!!u.employeeId && !!s.employeeId && u.employeeId.toUpperCase() === s.employeeId.toUpperCase()));
+  const currentStaffRole = (s: TeacherStaff): UserRole => (s.systemRole || s.portalRole || s.role || 'TEACHER') as UserRole;
+
+  function validateStaffFields(data: any, opts: { isCreate: boolean; existing?: TeacherStaff }): string | null {
+    const changed = (f: string) => opts.isCreate ? data[f] !== undefined && data[f] !== '' : data[f] !== undefined && data[f] !== (opts.existing as any)?.[f];
+    if (opts.isCreate || data.name !== undefined) {
+      const name = String(data.name || '').trim();
+      if (!name) return "Staff member's name is required.";
+      if (name.length > 120) return "Name is too long (maximum 120 characters).";
+    }
+    if (opts.isCreate && !String(data.phone || '').trim()) return 'Mobile number is required.';
+    if (changed('phone') && normalizePhone(data.phone).length < 10) return 'Mobile number must have 10 digits.';
+    if (changed('email') && data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(data.email).trim())) return `The email address "${data.email}" is not valid.`;
+    if (changed('monthlySalary') && data.monthlySalary !== null && data.monthlySalary !== '') {
+      const n = Number(data.monthlySalary);
+      if (!Number.isFinite(n) || n < 0) return 'Monthly salary must be a positive amount.';
+    }
+    for (const f of ['joiningDate', 'dob']) {
+      if (changed(f) && data[f] && !/^\d{4}-\d{2}-\d{2}/.test(String(data[f]))) return `${f === 'dob' ? 'Date of birth' : 'Joining date'} is not a valid date.`;
+    }
+    return null;
+  }
+
   const ALLOWED_STAFF_PORTAL_ROLES = [
     'SUPER_ADMIN',
     'SCHOOL_ADMIN',
@@ -9788,27 +10275,74 @@ async function startServer() {
     'VICE_PRINCIPAL',
   ];
 
+  /**
+   * Class Incharge rule: the class must exist and be ACTIVE, the section must be an active section of it,
+   * and the teacher must teach that class (assigned class) or be qualified for it. A value that is already
+   * saved on the record is left alone so older records can still be edited.
+   */
+  function validateClassIncharge(input: Record<string, any>, existing?: Record<string, any>): string | null {
+    const raw = typeof input.classTeacherOf === 'string' ? input.classTeacherOf.trim() : '';
+    if (!raw) return null;
+    if (existing && String(existing.classTeacherOf || '').trim().toLowerCase() === raw.toLowerCase()) return null;
+    const cut = raw.lastIndexOf('-');
+    const className = (cut > 0 ? raw.slice(0, cut) : raw).trim();
+    const section = (cut > 0 ? raw.slice(cut + 1) : '').trim().toUpperCase();
+    const cls = classes.find((c) => c.name.toLowerCase() === className.toLowerCase() || c.id.toLowerCase() === className.toLowerCase());
+    if (!cls || (cls.status || 'ACTIVE') === 'INACTIVE') return `Class Incharge: "${className}" is not an active class.`;
+    const sectionNames = (Array.isArray(cls.detailedSections) && cls.detailedSections.length > 0
+      ? cls.detailedSections.filter((d) => (d.status || 'ACTIVE') !== 'INACTIVE').map((d) => d.name)
+      : cls.sections || []
+    ).map((x) => String(x).trim().toUpperCase());
+    if (!section || !sectionNames.includes(section)) return `Class Incharge: section ${section || '(none)'} is not an active section of ${cls.name}.`;
+    const tp = input.teachingProfile || existing?.teachingProfile || {};
+    const taught = new Set<string>(
+      [
+        tp.assignedClassId, tp.assignedClassName,
+        ...(Array.isArray(input.assignedClasses) ? input.assignedClasses : existing?.assignedClasses || []).map((x: string) => String(x).split('-')[0]),
+        ...(Array.isArray(input.qualifiedClasses) ? input.qualifiedClasses : existing?.qualifiedClasses || []),
+      ].map((x) => String(x || '').trim().toLowerCase()).filter(Boolean)
+    );
+    if (!taught.has(cls.name.toLowerCase()) && !taught.has(cls.id.toLowerCase())) {
+      return `Class Incharge: the teacher is not assigned or qualified to handle ${cls.name}.`;
+    }
+    return null;
+  }
+
   app.post(
     ['/api/teachers', '/api/staff'],
     requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF']),
     async (req: Request, res: Response) => {
     try {
-      // 1. Automatically generate the sequential Employee ID if not provided or empty
+      const actor = (req as any).currentUser as User;
+      const fieldError = validateStaffFields(req.body || {}, { isCreate: true });
+      if (fieldError) {
+        return res.status(400).json({ success: false, error: fieldError });
+      }
+      const inchargeError = validateClassIncharge(req.body || {});
+      if (inchargeError) {
+        return res.status(400).json({ success: false, error: inchargeError });
+      }
+
+      // 1. Employee ID: generated when blank; a requested ID that is already taken is rejected (never silently renumbered).
       let employeeId = req.body.employeeId ? String(req.body.employeeId).trim() : '';
       if (!employeeId || employeeId.toUpperCase() === 'AUTO') {
         employeeId = getNextSequentialStaffEmployeeId();
-      } else {
-        // If provided, verify it does not conflict with an existing staff member
-        const exists = staff.some((s) => s.employeeId?.toLowerCase() === employeeId.toLowerCase());
-        if (exists) {
-          employeeId = getNextSequentialStaffEmployeeId();
-        }
+      } else if (staff.some((s) => s.employeeId?.toLowerCase() === employeeId.toLowerCase()) || adminAccounts.some((a) => a.username?.toLowerCase() === employeeId.toLowerCase())) {
+        return res.status(409).json({ success: false, error: `Employee ID ${employeeId} is already in use.`, code: 'EMPLOYEE_ID_IN_USE' });
+      }
+      if (req.body.id && staff.some((s) => s.id === String(req.body.id))) {
+        return res.status(409).json({ success: false, error: 'This staff record already exists. Refresh the page to see it.', code: 'STAFF_EXISTS' });
       }
 
       // Sanitize Portal Role and Designation: Strictly 10 portal roles, no HEAD_OF_DEPARTMENT
       let targetRole = (req.body.portalRole || req.body.systemRole || req.body.role || 'TEACHER') as string;
       if (!ALLOWED_STAFF_PORTAL_ROLES.includes(targetRole)) {
         targetRole = 'TEACHER';
+      }
+      // Nobody may create an account with a role equal to or above their own (Super Admin excepted).
+      const assignCheck = canAssignRole(rankRole(actor?.role), targetRole as UserRole);
+      if (!assignCheck.allowed) {
+        return res.status(403).json({ success: false, error: assignCheck.reason || 'You cannot assign this role.' });
       }
       let targetDesignation = req.body.designation ? String(req.body.designation).trim() : 'PGT Teacher';
       if (/head of department|\bhod\b/i.test(targetDesignation)) {
@@ -9821,7 +10355,8 @@ async function startServer() {
         : generateSecureTemporaryPassword();
       const passwordHash = bcrypt.hashSync(rawInitialPassword, 10);
 
-      const { initialPassword, ...cleanBody } = req.body;
+      const cleanBody: Record<string, any> = { ...req.body };
+      for (const key of STAFF_WRITE_BLOCKED_FIELDS) delete cleanBody[key];
 
       // Sanitize and ensure permanent photo URL and photoFileKey
       let photoFileKey = req.body.photoFileKey ? String(req.body.photoFileKey).trim().replace(/^\/+/, '') : undefined;
@@ -9846,10 +10381,11 @@ async function startServer() {
         }
       }
 
-      const newStaff: TeacherStaff = {
-        ...cleanBody,
-        id: req.body.id || `t-${Date.now()}`,
+      const newStaff = {
+        ...(cleanBody as Partial<TeacherStaff>),
+        id: req.body.id ? String(req.body.id) : `t-${Date.now()}`,
         employeeId,
+        name: String(req.body.name).trim(),
         photo,
         photoFileKey,
         portalRole: targetRole as any,
@@ -9860,7 +10396,15 @@ async function startServer() {
         status: req.body.status || 'ACTIVE',
         accountStatus: req.body.accountStatus || 'ACTIVE',
         loginEnabled: req.body.loginEnabled !== undefined ? req.body.loginEnabled : true,
-      };
+      } as TeacherStaff;
+
+      // Save to MongoDB first; only a stored record is reported as registered.
+      if (mongoService.isConnected()) {
+        const saved = await mongoService.insertStaff(newStaff);
+        if (!saved) {
+          return res.status(500).json({ success: false, error: 'Could not save the staff member. Please try again.' });
+        }
+      }
 
       // Save staff member to in-memory runtime array
       staff.unshift(newStaff);
@@ -9868,9 +10412,8 @@ async function startServer() {
       // Save complete staff profile to disk
       persistentStorage.saveStaffToDisk(staff);
 
-      // Save complete staff profile and portal user account to MongoDB
+      // Save the portal user account to MongoDB
       if (mongoService.isConnected()) {
-        await mongoService.insertStaff(newStaff);
         const resolvedAvatar = newStaff.photo || (newStaff.photoFileKey ? `/api/files/content?key=${encodeURIComponent(newStaff.photoFileKey)}` : '');
         const userAccount: any = {
           id: newStaff.id,
@@ -9940,13 +10483,14 @@ async function startServer() {
       // Synchronize class teacher assignment with classes collection
       await syncTeacherClassAssignment(newStaff);
 
-      logAudit('HR Officer', 'HR_STAFF', 'STAFF_ADDED', 'TeacherStaff', newStaff.id, `Added employee ${newStaff.name} with ID ${employeeId}`);
-      broadcastRealtimeEvent('TEACHER', 'CREATE', newStaff, { description: `Added employee ${newStaff.name}` });
-      broadcastRealtimeEvent('STAFF', 'CREATE', newStaff, { description: `Added employee ${newStaff.name}` });
+      logAudit(actor?.name || 'Administrator', (actor?.role as UserRole) || 'HR_STAFF', 'STAFF_ADDED', 'TeacherStaff', newStaff.id, `Added employee ${newStaff.name} with ID ${employeeId} (role ${targetRole})`);
+      const publicStaff = sanitizeStaffRecord(newStaff, { includeFinancial: true });
+      broadcastRealtimeEvent('TEACHER', 'CREATE', publicStaff, { description: `Added employee ${newStaff.name}` });
+      broadcastRealtimeEvent('STAFF', 'CREATE', publicStaff, { description: `Added employee ${newStaff.name}` });
 
       let message = '';
       if (emailStatus === 'SENT') {
-        message = `Staff registered successfully. Employee ID: ${employeeId}. Login credentials have been sent to the registered email address.`;
+        message = `Staff registered successfully. Employee ID: ${employeeId}. The login details email was accepted by the email service for delivery to ${maskEmailAddress(newStaff.email || '')}.`;
       } else if (emailStatus === 'SKIPPED_NO_EMAIL') {
         message = `Staff registered successfully. Employee ID: ${employeeId}. No email was provided, so login credentials were not sent by email.`;
       } else {
@@ -9955,7 +10499,7 @@ async function startServer() {
 
       res.status(201).json({
         success: true,
-        staff: newStaff,
+        staff: sanitizeStaffRecord(newStaff, { includeFinancial: isStaffPayrollTier(actor?.role) || rankRole(actor?.role) === 'SUPER_ADMIN' || rankRole(actor?.role) === 'SCHOOL_ADMIN' }),
         employeeId,
         portalUserId: employeeId,
         email: newStaff.email || null,
@@ -9965,7 +10509,7 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error('[Server] Error adding staff:', err);
-      res.status(500).json({ success: false, error: err.message || 'Failed to add staff member' });
+      res.status(500).json({ success: false, error: 'Could not save the staff member. Please try again.' });
     }
   });
 
@@ -9981,35 +10525,82 @@ async function startServer() {
     }
 
     const currentStaff = staff[index];
-    const { user, session } = getAuthContext(req);
-    const requesterRole = session?.role || user?.role;
-
-    // RBAC: School Admin MUST NOT modify, delete, deactivate or alter permissions of Root SUPER_ADMIN account
-    const isRootSuperAdmin =
-      currentStaff.systemRole === 'SUPER_ADMIN' ||
-      currentStaff.portalRole === 'SUPER_ADMIN' ||
-      currentStaff.role === 'SUPER_ADMIN' ||
-      currentStaff.email?.toLowerCase() === 'superadmin@pdsschool.edu.in' ||
-      currentStaff.email?.toLowerCase() === 'webwraptechnology@gmail.com';
-
-    if (isRootSuperAdmin && requesterRole === 'SCHOOL_ADMIN') {
-      res.status(403).json({
-        error: 'Access Denied: School Administrators are strictly prohibited from modifying, deactivating, or altering permissions of the Root Super Administrator account.',
-      });
-      return;
-    }
+    const actor = (req as any).currentUser as User;
+    const actorRole = rankRole(actor?.role);
+    const isSelf = isSameStaffPerson(actor, currentStaff);
+    const targetRoleNow = currentStaffRole(currentStaff);
 
     // Role & Designation sanitization
-    const payload = { ...req.body };
+    const payload: Record<string, any> = { ...req.body };
+    for (const key of STAFF_WRITE_BLOCKED_FIELDS) delete payload[key];
+    delete payload.id;
+    const inchargeErr = validateClassIncharge(payload, currentStaff as any);
+    if (inchargeErr) {
+      res.status(400).json({ success: false, error: inchargeErr });
+      return;
+    }
     if (payload.portalRole && ALLOWED_STAFF_PORTAL_ROLES.includes(payload.portalRole)) {
       payload.systemRole = payload.portalRole;
       payload.role = payload.portalRole;
     } else if (payload.systemRole && ALLOWED_STAFF_PORTAL_ROLES.includes(payload.systemRole)) {
       payload.portalRole = payload.systemRole;
       payload.role = payload.systemRole;
+    } else {
+      // Unknown role values are ignored rather than stored.
+      delete payload.portalRole;
+      delete payload.systemRole;
+      delete payload.role;
     }
     if (payload.designation && /head of department|\bhod\b/i.test(payload.designation)) {
       payload.designation = 'PGT Teacher';
+    }
+
+    // Only payroll roles may change salary and bank details. Other roles never receive these fields, so
+    // anything they send for them is a stale or default value and must not overwrite the real record.
+    const canEditFinancial = isStaffPayrollTier(actor?.role) || ['SUPER_ADMIN', 'SCHOOL_ADMIN'].includes(actorRole);
+    if (!canEditFinancial) {
+      for (const key of [...STAFF_FINANCIAL_FIELDS, 'payrollInformation']) delete payload[key];
+    }
+
+    const fieldError = validateStaffFields(payload, { isCreate: false, existing: currentStaff });
+    if (fieldError) {
+      return res.status(400).json({ success: false, error: fieldError });
+    }
+
+    // Security-sensitive changes: role, account status, portal access, login ID and email (credential channel).
+    const newRole = (payload.systemRole || payload.portalRole) as UserRole | undefined;
+    const roleChanging = !!newRole && newRole !== targetRoleNow;
+    const statusChanging =
+      (payload.status !== undefined && payload.status !== currentStaff.status) ||
+      (payload.accountStatus !== undefined && payload.accountStatus !== currentStaff.accountStatus) ||
+      (payload.loginEnabled !== undefined && payload.loginEnabled !== currentStaff.loginEnabled);
+    const employeeIdChanging = payload.employeeId !== undefined && String(payload.employeeId).trim() !== String(currentStaff.employeeId || '');
+    const emailChanging = payload.email !== undefined && String(payload.email || '').trim().toLowerCase() !== String(currentStaff.email || '').trim().toLowerCase();
+
+    if (isSelf && (roleChanging || statusChanging || employeeIdChanging)) {
+      return res.status(403).json({ success: false, error: 'You cannot change your own role, account status or employee ID.' });
+    }
+    if (!isSelf && (roleChanging || statusChanging || employeeIdChanging || emailChanging)) {
+      const manageCheck = canManageUserAccount(actorRole, targetRoleNow);
+      if (!manageCheck.allowed) {
+        return res.status(403).json({ success: false, error: manageCheck.reason || 'You cannot change this account.' });
+      }
+    }
+    if (roleChanging) {
+      const assignCheck = canAssignRole(actorRole, newRole!);
+      if (!assignCheck.allowed) {
+        return res.status(403).json({ success: false, error: assignCheck.reason || 'You cannot assign this role.' });
+      }
+    }
+    if (employeeIdChanging) {
+      const nextEmp = String(payload.employeeId || '').trim();
+      if (!nextEmp) {
+        return res.status(400).json({ success: false, error: 'Employee ID cannot be empty.' });
+      }
+      if (staff.some((s) => s.id !== currentStaff.id && s.employeeId?.toLowerCase() === nextEmp.toLowerCase()) || adminAccounts.some((a) => a.username?.toLowerCase() === nextEmp.toLowerCase())) {
+        return res.status(409).json({ success: false, error: `Employee ID ${nextEmp} is already in use.`, code: 'EMPLOYEE_ID_IN_USE' });
+      }
+      payload.employeeId = nextEmp;
     }
 
     // Photo & fileKey sanitization
@@ -10023,7 +10614,15 @@ async function startServer() {
       payload.photo = `/api/files/content?key=${encodeURIComponent(payload.photoFileKey)}`;
     }
 
-    staff[index] = { ...staff[index], ...payload };
+    const previousRecord = staff[index];
+    const updatedRecord = { ...staff[index], ...payload } as TeacherStaff;
+    if (mongoService.isConnected()) {
+      const saved = await mongoService.updateStaff(id, updatedRecord);
+      if (!saved) {
+        return res.status(500).json({ success: false, error: 'Could not save changes. Please try again.' });
+      }
+    }
+    staff[index] = updatedRecord;
     persistentStorage.saveStaffToDisk(staff);
 
     // Synchronize staff details (UAN, name, employeeId, department, designation) with staffPayroll records
@@ -10058,26 +10657,48 @@ async function startServer() {
     if (payrollUpdated) {
       persistentStorage.saveStaffPayrollToDisk(staffPayroll);
     }
+    // Keep the login account (users collection) in step: login checks read status and loginEnabled from it.
+    const accountBlocked =
+      staff[index].loginEnabled === false ||
+      BLOCKED_STAFF_ACCOUNT_STATUSES.includes(String(staff[index].accountStatus || '').toUpperCase()) ||
+      BLOCKED_STAFF_ACCOUNT_STATUSES.includes(String(staff[index].status || '').toUpperCase());
     if (mongoService.isConnected()) {
-      await mongoService.updateStaff(id, staff[index]);
       const avatarUrl = staff[index].photo || (staff[index].photoFileKey ? `/api/files/content?key=${encodeURIComponent(staff[index].photoFileKey)}` : '');
-      if (staff[index].email || staff[index].name || staff[index].systemRole || staff[index].role || avatarUrl !== undefined) {
-        await mongoService.updateUser(id, {
-          name: staff[index].name,
-          email: staff[index].email || '',
-          phone: staff[index].phone || '',
-          role: (staff[index].systemRole || staff[index].role || 'TEACHER') as UserRole,
-          avatar: avatarUrl,
-        });
+      const userUpdates: Record<string, any> = {
+        name: staff[index].name,
+        email: staff[index].email || '',
+        phone: staff[index].phone || '',
+        role: (staff[index].systemRole || staff[index].role || 'TEACHER') as UserRole,
+        avatar: avatarUrl,
+        status: accountBlocked ? 'INACTIVE' : 'ACTIVE',
+        loginEnabled: !accountBlocked,
+      };
+      if (employeeIdChanging && staff[index].employeeId) {
+        userUpdates.employeeId = staff[index].employeeId.toUpperCase();
+        userUpdates.username = staff[index].employeeId.toLowerCase();
       }
+      const userSaved = await mongoService.updateUser(id, userUpdates);
+      if (!userSaved && (statusChanging || employeeIdChanging || roleChanging)) {
+        console.warn(`[Staff] Login account for staff ${id} was not updated; access changes may not apply until it is.`);
+      }
+    }
+    if (accountBlocked || roleChanging || employeeIdChanging) {
+      revokeUserSessions(staff[index].id);
+      if (previousRecord.employeeId) revokeUserSessions(previousRecord.employeeId);
     }
     // Synchronize class teacher assignment with classes collection
     await syncTeacherClassAssignment(staff[index]);
 
-    logAudit('HR Officer', 'HR_STAFF', 'STAFF_UPDATE', 'TeacherStaff', id, `Updated staff profile for ${staff[index].name}`);
-    broadcastRealtimeEvent('TEACHER', 'UPDATE', staff[index], { description: `Updated staff profile for ${staff[index].name}` });
-    broadcastRealtimeEvent('STAFF', 'UPDATE', staff[index], { description: `Updated staff profile for ${staff[index].name}` });
-    res.json(staff[index]);
+    const changeNotes = [
+      roleChanging ? `role ${targetRoleNow} → ${newRole}` : '',
+      statusChanging ? `access ${accountBlocked ? 'disabled' : 'enabled'}` : '',
+      employeeIdChanging ? `employee ID ${previousRecord.employeeId} → ${staff[index].employeeId}` : '',
+    ].filter(Boolean).join('; ');
+    logAudit(actor?.name || 'Administrator', (actor?.role as UserRole) || 'HR_STAFF', 'STAFF_UPDATE', 'TeacherStaff', id, `Updated staff profile for ${staff[index].name}${changeNotes ? ` (${changeNotes})` : ''}`);
+    const publicStaff = sanitizeStaffRecord(staff[index], { includeFinancial: true });
+    broadcastRealtimeEvent('TEACHER', 'UPDATE', publicStaff, { description: `Updated staff profile for ${staff[index].name}` });
+    broadcastRealtimeEvent('STAFF', 'UPDATE', publicStaff, { description: `Updated staff profile for ${staff[index].name}` });
+    res.json(sanitizeStaffRecord(staff[index], { includeFinancial: isStaffPayrollTier(actor?.role) || ['SUPER_ADMIN', 'SCHOOL_ADMIN'].includes(actorRole) }));
   });
 
   app.delete(
@@ -10091,38 +10712,45 @@ async function startServer() {
       return;
     }
 
-    const { user, session } = getAuthContext(req);
-    const requesterRole = session?.role || user?.role;
+    const actor = (req as any).currentUser as User;
+    const actorRole = rankRole(actor?.role);
+    const targetRole = currentStaffRole(target);
 
-    // RBAC: Root Super Admin cannot be deleted; School Admin cannot delete any Super Admin
-    const isRootSuperAdmin =
-      target.systemRole === 'SUPER_ADMIN' ||
-      target.portalRole === 'SUPER_ADMIN' ||
-      target.role === 'SUPER_ADMIN' ||
-      target.email?.toLowerCase() === 'superadmin@pdsschool.edu.in' ||
-      target.email?.toLowerCase() === 'webwraptechnology@gmail.com';
-
-    if (isRootSuperAdmin) {
-      res.status(403).json({
-        error: 'Security Violation: The Root Super Administrator account cannot be deleted from the single-school ERP.',
+    if (isSameStaffPerson(actor, target)) {
+      return res.status(403).json({ success: false, error: 'You cannot delete your own staff record.' });
+    }
+    if (targetRole === 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: 'Super Administrator accounts cannot be deleted.' });
+    }
+    const manageCheck = canManageUserAccount(actorRole, targetRole);
+    if (!manageCheck.allowed) {
+      return res.status(403).json({ success: false, error: manageCheck.reason || 'You cannot delete this account.' });
+    }
+    // Staff with salary payments or attendance are part of the payroll and attendance history; deleting
+    // the profile would orphan those records. Such staff must be deactivated instead.
+    const empUpper = String(target.employeeId || '').toUpperCase();
+    const hasPaidSalary = staffPayroll.some((p) => (p.staffId === target.id || (!!empUpper && String(p.employeeId || '').toUpperCase() === empUpper)) && p.paymentStatus === 'PAID');
+    const hasAttendance = staffAttendance.some((a) => a.staffId === target.id || (!!empUpper && String(a.employeeId || '').toUpperCase() === empUpper));
+    if (hasPaidSalary || hasAttendance) {
+      return res.status(409).json({
+        success: false,
+        code: 'STAFF_HAS_RECORDS',
+        error: `${target.name} has ${[hasPaidSalary ? 'salary payments' : '', hasAttendance ? 'attendance' : ''].filter(Boolean).join(' and ')} on record and cannot be deleted. Set the status to Inactive instead.`,
       });
-      return;
     }
 
-    if (requesterRole === 'SCHOOL_ADMIN' && (target.systemRole === 'SUPER_ADMIN' || target.portalRole === 'SUPER_ADMIN')) {
-      res.status(403).json({
-        error: 'Access Denied: School Administrators are not permitted to delete Super Administrator accounts.',
-      });
-      return;
-    }
-
-    staff = staff.filter((s) => s.id !== id);
-    persistentStorage.saveStaffToDisk(staff);
     if (mongoService.isConnected()) {
-      await mongoService.deleteStaff(id);
+      const removed = await mongoService.deleteStaff(id);
+      if (!removed) {
+        return res.status(500).json({ success: false, error: 'Could not delete the staff member. Please try again.' });
+      }
       await mongoService.deleteUser(id);
     }
-    logAudit('HR Officer', 'HR_STAFF', 'STAFF_DELETE', 'TeacherStaff', id, `Removed staff member ${target.name}`);
+    staff = staff.filter((s) => s.id !== id);
+    persistentStorage.saveStaffToDisk(staff);
+    revokeUserSessions(target.id);
+    if (target.employeeId) revokeUserSessions(target.employeeId);
+    logAudit(actor?.name || 'Administrator', (actor?.role as UserRole) || 'HR_STAFF', 'STAFF_DELETE', 'TeacherStaff', id, `Removed staff member ${target.name} (${target.employeeId || 'no employee ID'})`);
     broadcastRealtimeEvent('TEACHER', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
     broadcastRealtimeEvent('STAFF', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
     res.json({ success: true, message: 'Staff member removed' });
@@ -10831,47 +11459,85 @@ async function startServer() {
     }
   });
 
-  app.post(
-    '/api/subjects',
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
-    (req: Request, res: Response) => {
+  const SUBJECT_ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR'];
+
+  /** Returns a message when the subject payload is not acceptable (null = fine). */
+  const validateSubjectPayload = (body: any, selfId?: string): string | null => {
+    const name = String(body?.name ?? '').trim();
+    const code = String(body?.code ?? '').trim();
+    if (!name) return 'Subject name is required.';
+    if (!code) return 'Subject code is required.';
+    const maxMarks = Number(body?.maxMarks ?? 100);
+    const passMarks = Number(body?.passMarks ?? 33);
+    if (!(maxMarks > 0)) return 'Maximum marks must be greater than 0.';
+    if (!(passMarks >= 0) || passMarks > maxMarks) return 'Pass marks must be between 0 and maximum marks.';
+    if (body?.theoryMarks !== undefined && body?.practicalMarks !== undefined && Number(body.theoryMarks) + Number(body.practicalMarks) !== maxMarks) {
+      return 'Theory marks plus practical marks must equal maximum marks.';
+    }
+    const session = body?.academicSession;
+    const clash = subjects.find(
+      (s) => s.id !== selfId && String(s.code || '').trim().toLowerCase() === code.toLowerCase() && (!session || !s.academicSession || s.academicSession === session)
+    );
+    if (clash) return `Subject code ${code.toUpperCase()} is already used by ${clash.name}.`;
+    return null;
+  };
+
+  /** Where a subject is referenced by saved records; a non-empty result blocks deletion. */
+  const getSubjectUsage = (id: string, name: string) => {
+    const sameName = (v?: string) => !!v && v.trim().toLowerCase() === name.trim().toLowerCase();
+    const usage: Record<string, number> = {
+      'exam marks': examMarks.filter((m) => m.subjectId === id).length,
+      'exam schedules': exams.reduce((n, e) => n + (Array.isArray(e.schedule) ? e.schedule.filter((p) => p.subjectId === id).length : 0), 0),
+      'timetable slots': timetable.filter((t) => t.subjectId === id || sameName(t.subjectName)).length,
+      homework: homework.filter((h: any) => h.subjectId === id || sameName(h.subjectName)).length,
+    };
+    return Object.entries(usage).filter(([, n]) => n > 0);
+  };
+
+  app.post('/api/subjects', requireRole(SUBJECT_ADMIN_ROLES), (req: Request, res: Response) => {
+    const problem = validateSubjectPayload(req.body);
+    if (problem) return res.status(400).json({ success: false, error: problem });
     const newSub = {
       ...req.body,
+      name: String(req.body.name).trim(),
+      code: String(req.body.code).trim().toUpperCase(),
       id: req.body.id || `s-${Date.now()}`,
     };
+    if (subjects.some((s) => s.id === newSub.id)) return res.status(409).json({ success: false, error: 'A subject with this id already exists.' });
     subjects.push(newSub);
     persistentStorage.saveSubjectsToDisk(subjects);
     broadcastRealtimeEvent('SUBJECT', 'CREATE', newSub, { description: `Added subject ${newSub.name}` });
     res.status(201).json(newSub);
   });
 
-  app.put(
-    '/api/subjects/:id',
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
-    (req: Request, res: Response) => {
+  app.put('/api/subjects/:id', requireRole(SUBJECT_ADMIN_ROLES), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = subjects.findIndex((s) => s.id === id);
-    if (idx !== -1) {
-      subjects[idx] = { ...subjects[idx], ...req.body };
-      persistentStorage.saveSubjectsToDisk(subjects);
-      broadcastRealtimeEvent('SUBJECT', 'UPDATE', subjects[idx], { description: `Updated subject ${subjects[idx].name}` });
-      return res.json(subjects[idx]);
-    }
-    res.status(404).json({ error: 'Subject not found' });
+    if (idx === -1) return res.status(404).json({ success: false, error: 'Subject not found' });
+    const merged = { ...subjects[idx], ...req.body, id };
+    const problem = validateSubjectPayload(merged, id);
+    if (problem) return res.status(400).json({ success: false, error: problem });
+    subjects[idx] = { ...merged, name: String(merged.name).trim(), code: String(merged.code).trim().toUpperCase() };
+    persistentStorage.saveSubjectsToDisk(subjects);
+    broadcastRealtimeEvent('SUBJECT', 'UPDATE', subjects[idx], { description: `Updated subject ${subjects[idx].name}` });
+    return res.json(subjects[idx]);
   });
 
-  app.delete(
-    '/api/subjects/:id',
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
-    (req: Request, res: Response) => {
+  app.delete('/api/subjects/:id', requireRole(SUBJECT_ADMIN_ROLES), async (req: Request, res: Response) => {
     const { id } = req.params;
     const targetSubject = subjects.find((s) => s.id === id);
+    if (!targetSubject) return res.status(404).json({ success: false, error: 'Subject not found' });
+    const used = getSubjectUsage(id, targetSubject.name);
+    if (used.length > 0) {
+      return res.status(409).json({
+        success: false,
+        error: `${targetSubject.name} is used by ${used.map(([k, n]) => `${n} ${k}`).join(', ')} and cannot be deleted. Mark it Inactive instead.`,
+      });
+    }
     subjects = subjects.filter((s) => s.id !== id);
-    timetable = timetable.filter((t) => t.subjectId !== id);
+    await persistentStorage.deleteSubject(id);
     persistentStorage.saveSubjectsToDisk(subjects);
-    persistentStorage.saveTimetableToDisk(timetable);
-    broadcastRealtimeEvent('SUBJECT', 'DELETE', { id }, { description: `Deleted subject ${targetSubject?.name || id}` });
-    broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { subjectId: id });
+    broadcastRealtimeEvent('SUBJECT', 'DELETE', { id }, { description: `Deleted subject ${targetSubject.name}` });
     res.json({ success: true, message: `Subject ${id} deleted` });
   });
 
@@ -10911,13 +11577,45 @@ async function startServer() {
   });
 
   // Timetable Periods
+  // Only administrators change the master timetable; teachers get read-only access.
+  const TIMETABLE_WRITE_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'];
+
+  /** Returns an error message when the period list is unusable (null = fine). Times are "HH:MM AM/PM" or 24h. */
+  function validateTimetablePeriods(periods: any[]): string | null {
+    const toMin = (v: any) => {
+      const m = String(v ?? '').trim().match(/^(\d{1,2}):(\d{2})\s*([AaPp][Mm])?$/);
+      if (!m) return null;
+      let h = Number(m[1]);
+      const mer = m[3]?.toLowerCase();
+      if (mer) { if (h < 1 || h > 12) return null; if (mer === 'pm' && h !== 12) h += 12; if (mer === 'am' && h === 12) h = 0; }
+      else if (h > 23) return null;
+      return Number(m[2]) > 59 ? null : h * 60 + Number(m[2]);
+    };
+    const spans: { label: string; start: number; end: number }[] = [];
+    for (const [i, p] of periods.entries()) {
+      const label = p?.name || p?.label || `Period ${i + 1}`;
+      const start = toMin(p?.startTime);
+      const end = toMin(p?.endTime);
+      if (start === null || end === null) return `${label}: enter start and end time like 08:00 AM.`;
+      if (end <= start) return `${label}: end time must be after the start time.`;
+      spans.push({ label, start, end });
+    }
+    const sorted = [...spans].sort((a, b) => a.start - b.start);
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i].start < sorted[i - 1].end) return `${sorted[i].label} overlaps ${sorted[i - 1].label}.`;
+    }
+    return null;
+  }
+
   app.get('/api/timetables/periods', (req: Request, res: Response) => {
     res.json(timetablePeriods);
   });
 
-  app.post('/api/timetables/periods', (req: Request, res: Response) => {
+  app.post('/api/timetables/periods', requireRole(TIMETABLE_WRITE_ROLES), (req: Request, res: Response) => {
     const { periods } = req.body;
     if (Array.isArray(periods)) {
+      const periodProblem = validateTimetablePeriods(periods);
+      if (periodProblem) return res.status(400).json({ success: false, error: periodProblem });
       const seenNums = new Set<number>();
       timetablePeriods = periods
         .filter((p) => p && typeof p === 'object')
@@ -10957,8 +11655,12 @@ async function startServer() {
     });
   });
 
-  app.post(['/api/timetables/config', '/api/timetable/config'], (req: Request, res: Response) => {
+  app.post(['/api/timetables/config', '/api/timetable/config'], requireRole(TIMETABLE_WRITE_ROLES), (req: Request, res: Response) => {
     const { workingDays, periods, schoolTiming } = req.body;
+    if (Array.isArray(periods)) {
+      const periodProblem = validateTimetablePeriods(periods);
+      if (periodProblem) return res.status(400).json({ success: false, error: periodProblem });
+    }
     if (Array.isArray(workingDays)) {
       schoolSettings.workingDays = workingDays;
     }
@@ -11033,6 +11735,35 @@ async function startServer() {
       sunday: 'Sunday',
     };
     return map[clean] || (day.charAt(0).toUpperCase() + day.slice(1).toLowerCase());
+  }
+
+  /** First clash a slot would create: the same class-section already has a period there, or the teacher is already teaching elsewhere. */
+  function findTimetableSlotConflict(candidate: any, selfId?: string) {
+    const day = normalizeDayOfWeek(candidate.dayOfWeek || candidate.day || 'Monday').toLowerCase();
+    const period = Number(candidate.periodNumber !== undefined ? candidate.periodNumber : candidate.period || 1);
+    const session = candidate.academicSession || schoolSettings.currentAcademicSession || '2026-2027';
+    const sameCell = (t: any) =>
+      t.id !== selfId &&
+      isSameAcademicSession(t.academicSession, session) &&
+      normalizeDayOfWeek(t.dayOfWeek || t.day).toLowerCase() === day &&
+      Number(t.periodNumber || t.period) === period;
+    const classClash = candidate.classId
+      ? timetable.find((t) => sameCell(t) && t.classId === candidate.classId && String(t.section || '') === String(candidate.section || ''))
+      : undefined;
+    if (classClash) {
+      return {
+        error: 'INTRA_CLASS_CONFLICT',
+        message: `${classClash.className} (${classClash.section}) already has ${classClash.subjectName} on ${classClash.dayOfWeek} in Period ${classClash.periodNumber}.`,
+      };
+    }
+    const teacherClash = candidate.teacherId ? timetable.find((t) => sameCell(t) && t.teacherId === candidate.teacherId) : undefined;
+    if (teacherClash) {
+      return {
+        error: 'TIMETABLE_CONFLICT',
+        message: `Teacher ${teacherClash.teacherName} is already assigned to ${teacherClash.className} (${teacherClash.section}) on ${teacherClash.dayOfWeek} during Period ${teacherClash.periodNumber}.`,
+      };
+    }
+    return null;
   }
 
   // Timetable with Conflict Prevention & Full Persistence
@@ -11118,7 +11849,7 @@ async function startServer() {
 
   app.post(
     ['/api/timetables', '/api/timetable'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const newSlot = req.body;
@@ -11126,22 +11857,8 @@ async function startServer() {
       const periodNum = Number(newSlot.periodNumber !== undefined ? newSlot.periodNumber : newSlot.period || 1);
       const slotSession = newSlot.academicSession || schoolSettings.currentAcademicSession || '2026-2027';
 
-      // Check teacher clash: Teacher cannot teach two classes during the same period & day
-      const teacherConflict = timetable.find(
-        (t) =>
-          isSameAcademicSession(t.academicSession, slotSession) &&
-          normalizeDayOfWeek(t.dayOfWeek || t.day).toLowerCase() === normDay.toLowerCase() &&
-          Number(t.periodNumber || t.period) === periodNum &&
-          t.teacherId === newSlot.teacherId &&
-          (!newSlot.id || t.id !== newSlot.id)
-      );
-
-      if (teacherConflict) {
-        return res.status(409).json({
-          error: 'TIMETABLE_CONFLICT',
-          message: `Teacher ${teacherConflict.teacherName} is already assigned to ${teacherConflict.className} (${teacherConflict.section}) on ${teacherConflict.dayOfWeek} during Period ${teacherConflict.periodNumber}.`,
-        });
-      }
+      const clash = findTimetableSlotConflict({ ...newSlot, dayOfWeek: normDay, periodNumber: periodNum, academicSession: slotSession }, newSlot.id);
+      if (clash) return res.status(409).json(clash);
 
       const slot = {
         ...newSlot,
@@ -11172,7 +11889,7 @@ async function startServer() {
 
   app.put(
     ['/api/timetables/:id', '/api/timetable/:id'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
@@ -11181,6 +11898,9 @@ async function startServer() {
         const normDay = req.body.dayOfWeek || req.body.day ? normalizeDayOfWeek(req.body.dayOfWeek || req.body.day) : timetable[idx].dayOfWeek;
         const periodNum = req.body.periodNumber !== undefined || req.body.period !== undefined ? Number(req.body.periodNumber !== undefined ? req.body.periodNumber : req.body.period) : timetable[idx].periodNumber;
         const targetSession = req.body.academicSession || timetable[idx].academicSession || '2026-2027';
+
+        const clash = findTimetableSlotConflict({ ...timetable[idx], ...req.body, dayOfWeek: normDay, periodNumber: periodNum, academicSession: targetSession }, id);
+        if (clash) return res.status(409).json(clash);
 
         timetable[idx] = {
           ...timetable[idx],
@@ -11212,7 +11932,7 @@ async function startServer() {
 
   app.delete(
     ['/api/timetables/:id', '/api/timetable/:id'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
@@ -11237,7 +11957,7 @@ async function startServer() {
 
   app.put(
     ['/api/timetables/:classId/:section', '/api/timetable/:classId/:section'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { classId, section } = req.params;
@@ -11334,7 +12054,7 @@ async function startServer() {
 
   app.post(
     ['/api/timetables/bulk', '/api/timetable/bulk'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { slots, classId, section, session } = req.body;
@@ -11559,7 +12279,10 @@ async function startServer() {
     // 2. Class / section level classTeacherId
     for (const c of classes) {
       if ((c.status || 'ACTIVE') === 'INACTIVE') continue;
-      if (c.classTeacherId === teacher.id || c.classTeacherId === teacher.employeeId) {
+      // A class-level incharge covers every section only when no section has its own incharge recorded;
+      // otherwise only the sections explicitly assigned to this teacher count.
+      const sectionLevelAssigned = Array.isArray(c.detailedSections) && c.detailedSections.some((ds) => !!ds.classTeacherId);
+      if (!sectionLevelAssigned && (c.classTeacherId === teacher.id || c.classTeacherId === teacher.employeeId)) {
         (c.sections || ['A']).forEach((sec) => ensureEntry(c.id, c.name, sec, true));
       }
       if (Array.isArray(c.detailedSections)) {
@@ -11756,6 +12479,28 @@ async function startServer() {
     }));
   }
 
+  /** Class + section pairs where this teacher is the Class Incharge (the only ones they may mark attendance for). */
+  function getTeacherInchargeAssignments(teacher: TeacherStaff): { classId: string; className: string; section: string }[] {
+    return getTeacherTeachingAssignmentsDetailed(teacher)
+      .filter((a) => a.isClassTeacher)
+      .filter((a) => {
+        const cls = classes.find((c) => c.id === a.classId);
+        return !cls || (cls.status || 'ACTIVE') !== 'INACTIVE';
+      })
+      .map((a) => ({ classId: a.classId, className: a.className, section: a.section }));
+  }
+
+  function isTeacherClassIncharge(teacher: TeacherStaff, classId: string, section?: string): boolean {
+    const matchedClass = classes.find(
+      (c) => c.id === classId || c.name.toLowerCase() === (classId || '').toLowerCase()
+    );
+    const targetClassId = (matchedClass ? matchedClass.id : classId || '').toLowerCase();
+    const targetSec = (section || '').trim().toUpperCase();
+    return getTeacherInchargeAssignments(teacher).some(
+      (a) => a.classId.toLowerCase() === targetClassId && (!targetSec || a.section.toUpperCase() === targetSec)
+    );
+  }
+
   function isClassAndSectionAssignedToTeacher(teacher: TeacherStaff, classId: string, section?: string): boolean {
     const detailed = getTeacherTeachingAssignmentsDetailed(teacher);
     const matchedClass = classes.find(
@@ -11856,7 +12601,14 @@ async function startServer() {
       if (!currentTeacher) {
         return res.status(404).json({ error: 'Teacher profile record not found.' });
       }
-      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+      const inchargeOnly = String(req.query.scope || '').toLowerCase() === 'incharge';
+      const assigned = inchargeOnly
+        ? getTeacherInchargeAssignments(currentTeacher).reduce((acc: { classId: string; className: string; sections: string[] }[], a) => {
+            const x = acc.find((y) => y.classId === a.classId);
+            if (x) { if (!x.sections.includes(a.section)) x.sections.push(a.section); } else acc.push({ classId: a.classId, className: a.className, sections: [a.section] });
+            return acc;
+          }, [])
+        : getTeacherAssignedClassesAndSections(currentTeacher);
       let defaultClassId = '';
       let defaultSection = 'A';
 
@@ -12629,7 +13381,7 @@ async function startServer() {
         return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
       }
 
-      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+      const assigned = getTeacherInchargeAssignments(currentTeacher).reduce((acc: { classId: string; className: string; sections: string[] }[], a) => { const x = acc.find((y) => y.classId === a.classId); if (x) x.sections.push(a.section); else acc.push({ classId: a.classId, className: a.className, sections: [a.section] }); return acc; }, []);
       if (classId) {
         const targetCls = classes.find(
           (c) => c.id === classId || c.name.toLowerCase() === (classId as string).toLowerCase()
@@ -12640,10 +13392,10 @@ async function startServer() {
           (a) => a.classId === canonId || a.className.toLowerCase() === canonName
         );
         if (!isClassAssigned) {
-          return res.status(403).json({ error: 'Forbidden: You cannot access attendance records for an unassigned class.' });
+          return res.status(403).json({ error: 'Forbidden: Attendance is available only for your Class Incharge class and section.' });
         }
         if (section) {
-          const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, classId as string, section as string);
+          const isPermitted = isTeacherClassIncharge(currentTeacher, classId as string, section as string);
           if (!isPermitted) {
             return res.status(403).json({ error: 'Forbidden: You cannot access attendance records for an unassigned class/section.' });
           }
@@ -12661,7 +13413,7 @@ async function startServer() {
       if (studentId) {
         const targetStu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
         if (targetStu) {
-          const isStuPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, targetStu.classId, targetStu.section || 'A');
+          const isStuPermitted = isTeacherClassIncharge(currentTeacher, targetStu.classId, targetStu.section || 'A');
           if (!isStuPermitted) {
             return res.status(403).json({ error: 'Forbidden: You cannot access attendance records for an unassigned student.' });
           }
@@ -12788,9 +13540,21 @@ async function startServer() {
     });
   });
 
+  // Attendance is only ever recorded for an explicit status. Entries without one
+  // (unmarked / NOT_MARKED / blank) are dropped here and never defaulted to Present.
+  const ATTENDANCE_MARK_STATUSES = new Set(['PRESENT', 'ABSENT', 'LEAVE', 'LATE', 'HALF_DAY', 'HOLIDAY']);
+  const keepMarkedAttendance = (list: any): any[] =>
+    (Array.isArray(list) ? list : [])
+      .filter((r: any) => r && ATTENDANCE_MARK_STATUSES.has(String(r.status || '').trim().toUpperCase()))
+      .map((r: any) => ({ ...r, status: String(r.status).trim().toUpperCase() }));
+
   app.post('/api/attendance', async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
-    const { records, date, classId, section } = req.body; // array of { studentId, status, remarks }
+    const { date, classId, section } = req.body; // records: array of { studentId, status, remarks }
+    const records = keepMarkedAttendance(req.body?.records);
+    if (Array.isArray(req.body?.records) && req.body.records.length > 0 && records.length === 0) {
+      return res.status(400).json({ success: false, error: 'Mark at least one student as Present, Absent, Leave or Late before saving.' });
+    }
 
     if (!session) {
       return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
@@ -12817,11 +13581,11 @@ async function startServer() {
         return res.status(403).json({ success: false, error: 'Forbidden: Teacher record not resolved.' });
       }
 
-      const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, classId, section);
+      const isPermitted = isTeacherClassIncharge(currentTeacher, classId, section);
       if (!isPermitted) {
         return res.status(403).json({
           success: false,
-          error: 'Forbidden: You are only authorized to mark attendance for your assigned classes and sections.',
+          error: 'Forbidden: You can mark attendance only for the class and section where you are the Class Incharge. Other classes need an authorized administrator.',
         });
       }
     }
@@ -12881,7 +13645,7 @@ async function startServer() {
     );
     const isCorrection = existingForDay.some((ex) => {
       const sub = submittedByStudent.get(ex.studentId);
-      return !sub || (sub.status || 'PRESENT') !== ex.status || String(sub.remarks || '') !== String(ex.remarks || '');
+      return !sub || sub.status !== ex.status || String(sub.remarks || '') !== String(ex.remarks || '');
     });
 
     // Strict correction authorization check: only authorized roles/permissions can modify existing records
@@ -12945,7 +13709,7 @@ async function startServer() {
         studentId: r.studentId,
         studentName: stu ? stu.name : r.studentName,
         rollNumber: stu ? stu.rollNumber : r.rollNumber,
-        status: r.status || 'PRESENT',
+        status: r.status,
         remarks: r.remarks || '',
         markedBy: user?.name || (session as any).name || session.role || 'Teacher',
         markedAt: new Date().toISOString(),
@@ -13021,7 +13785,8 @@ async function startServer() {
 
   app.post('/api/staff-attendance', async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
-    const { records, date } = req.body;
+    const { date } = req.body;
+    const records = keepMarkedAttendance(req.body?.records);
 
     if (!session) {
       return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
@@ -13034,6 +13799,10 @@ async function startServer() {
         success: false,
         error: 'Forbidden: Only administrators, principal, and HR staff can manage staff attendance.',
       });
+    }
+
+    if (Array.isArray(req.body?.records) && req.body.records.length > 0 && records.length === 0) {
+      return res.status(400).json({ success: false, error: 'Mark at least one staff member as Present, Absent, Leave or Late before saving.' });
     }
 
     staffAttendance = staffAttendance.filter((a) => a.date !== date);
@@ -13052,7 +13821,7 @@ async function startServer() {
         staffName: st ? st.name : r.staffName,
         employeeId: st ? st.employeeId : r.employeeId,
         department: st?.department || r.department || 'ACADEMICS',
-        status: r.status || 'PRESENT',
+        status: r.status,
         remarks: r.remarks || '',
         checkInTime: r.checkInTime,
         checkOutTime: r.checkOutTime,
@@ -13194,8 +13963,8 @@ async function startServer() {
       }
       if (role === 'TEACHER') {
         const teacher = findStaffForUser(user || undefined, session);
-        if (!teacher || !isTeacherAuthorizedForStudent(teacher, student)) {
-          return fail(403, 'NOT_YOUR_CLASS', `${student.name} (${person.className}${person.section ? ` ${person.section}` : ''}) is not in your assigned classes.`, { kind: 'STUDENT', person });
+        if (!teacher || !isTeacherClassIncharge(teacher, student.classId || student.className || '', student.section || 'A')) {
+          return fail(403, 'NOT_YOUR_CLASS', `${student.name} (${person.className}${person.section ? ` ${person.section}` : ''}) is not in the class where you are Class Incharge.`, { kind: 'STUDENT', person });
         }
       }
 
@@ -13632,10 +14401,21 @@ async function startServer() {
     targetYear?: number;
     targetMonthIndex?: number;
     force?: boolean;
-  }): Promise<{ newlyGenerated: StaffPayrollRecord[]; updated: number; skipped: number }> {
+    generatedBy?: string;
+  }): Promise<{
+    newlyGenerated: StaffPayrollRecord[];
+    updated: number;
+    skipped: number;
+    paidLocked: number;
+    notConfigured: Array<{ staffId: string; employeeId?: string; name: string }>;
+    changedRecords: StaffPayrollRecord[];
+  }> {
     const newlyGenerated: StaffPayrollRecord[] = [];
+    const changedRecords: StaffPayrollRecord[] = [];
+    const notConfigured: Array<{ staffId: string; employeeId?: string; name: string }> = [];
     let updated = 0;
     let skipped = 0;
+    let paidLocked = 0;
 
     try {
       const ist = getNowInAsiaKolkata();
@@ -13661,20 +14441,24 @@ async function startServer() {
       }
 
       if (monthsToProcess.length === 0) {
-        return { newlyGenerated: [], updated: 0, skipped: 0 };
+        return { newlyGenerated: [], updated: 0, skipped: 0, paidLocked: 0, notConfigured: [], changedRecords: [] };
       }
 
       for (const target of monthsToProcess) {
         const { monthName, payrollMonth, endDate } = getMonthPeriodMeta(target.year, target.monthIndex);
 
         for (const st of staff) {
-          const stStatus = (st.status || st.accountStatus || 'ACTIVE').toUpperCase();
-          if (stStatus === 'INACTIVE' || stStatus === 'TERMINATED' || stStatus === 'LEFT_SCHOOL') {
-            const joining = st.joiningDate ? String(st.joiningDate).split('T')[0] : '';
-            if (!joining || joining > endDate) {
-              skipped++;
-              continue;
+          const joining = st.joiningDate ? String(st.joiningDate).split('T')[0] : '';
+          if (joining && joining > endDate) {
+            skipped++;
+            continue;
+          }
+          if (getConfiguredMonthlySalary(st) <= 0) {
+            if (!isStaffInactive(st) && !notConfigured.some((n) => n.staffId === st.id)) {
+              notConfigured.push({ staffId: st.id, employeeId: st.employeeId, name: st.name });
             }
+            skipped++;
+            continue;
           }
 
           // Check if payroll record already exists for this staff member and month
@@ -13688,6 +14472,7 @@ async function startServer() {
             const existingRecord = staffPayroll[existingIdx];
             // If already marked as PAID, never overwrite paid salaries!
             if (existingRecord.paymentStatus === 'PAID') {
+              paidLocked++;
               skipped++;
               continue;
             }
@@ -13705,6 +14490,7 @@ async function startServer() {
             attendanceRecords: staffAttendance,
             leaves: staffLeaves,
             holidays,
+            generatedBy: options?.generatedBy,
           });
 
           if (!record) {
@@ -13722,11 +14508,17 @@ async function startServer() {
               paymentMethod: existingRecord.paymentMethod,
               transactionReference: existingRecord.transactionReference,
               remarks: existingRecord.remarks || record.remarks,
+              auditLog: [
+                ...(existingRecord.auditLog || []),
+                ...(record.auditLog || []).map((e) => ({ ...e, action: 'PAYROLL_RECALCULATED' })),
+              ],
             };
+            changedRecords.push(staffPayroll[existingIdx]);
             updated++;
           } else {
             staffPayroll.unshift(record);
             newlyGenerated.push(record);
+            changedRecords.push(record);
           }
         }
       }
@@ -13753,7 +14545,7 @@ async function startServer() {
       console.error('[Payroll Engine] Error in automated monthly salary generation:', err?.message || err);
     }
 
-    return { newlyGenerated, updated, skipped };
+    return { newlyGenerated, updated, skipped, paidLocked, notConfigured, changedRecords };
   }
 
   // Staff Payroll Management (Confidential - Requires explicit payroll permissions or self-access)
@@ -13809,10 +14601,9 @@ async function startServer() {
     const hasGlobalPayrollPerm = user ? hasPermission(user, 'payroll.view') : false;
     const currentTeacher = findStaffForUser(user, session);
 
-    if (!hasGlobalPayrollPerm) {
-      if (!currentTeacher && session.role !== 'TEACHER') {
-        return res.status(403).json({ error: 'Forbidden: Insufficient permissions to view payroll records.' });
-      }
+    if (!hasGlobalPayrollPerm && !currentTeacher) {
+      // Without payroll permission a user sees only their own salary records, which needs a staff record.
+      return res.status(403).json({ error: 'Forbidden: Insufficient permissions to view payroll records.' });
     }
 
     const { staffId, employeeId, month, year, department, designation, paymentStatus, search, summary } = req.query;
@@ -13833,10 +14624,14 @@ async function startServer() {
     }
     if (month) {
       const mStr = String(month).trim().toLowerCase();
+      const ym = mStr.match(/^(\d{4})-(\d{1,2})$/);
+      const ymKey = ym ? `${ym[1]}-${ym[2].padStart(2, '0')}` : '';
       result = result.filter((p) => {
         const pm = (p.payrollMonth || '').toLowerCase();
         const m = (p.month || '').toLowerCase();
-        return pm === mStr || m === mStr || pm.includes(mStr) || m.includes(mStr);
+        // "2026-1" must not match "2026-10"; a month key is compared exactly.
+        if (ymKey) return pm === ymKey || (!pm && m === `${MONTH_NAMES[Number(ym![2]) - 1].toLowerCase()} ${ym![1]}`);
+        return pm === mStr || m === mStr || m.includes(mStr);
       });
     }
     if (year) {
@@ -13903,43 +14698,95 @@ async function startServer() {
     res.json(result);
   });
 
+  // Saves only the given payroll records and waits for MongoDB to confirm.
+  async function persistPayrollRecords(records: StaffPayrollRecord[]): Promise<boolean> {
+    persistentStorage.saveJsonData('staffPayroll.json', staffPayroll);
+    if (!mongoService.isConnected() || records.length === 0) return true;
+    try {
+      const ops = records.map((r) => {
+        const { _id, ...clean } = r as any;
+        return { updateOne: { filter: { id: clean.id }, update: { $set: clean }, upsert: true } };
+      });
+      const result = await StaffPayrollModel.bulkWrite(ops as any, { ordered: false });
+      return (result.matchedCount || 0) + (result.upsertedCount || 0) >= records.length;
+    } catch (err: any) {
+      console.error('[StaffPayroll] Could not save payroll records:', err?.message || err);
+      return false;
+    }
+  }
+
   // Manual / On-Demand Payroll Generation Endpoint
+  // Payroll is generated only for months that have ended (Asia/Kolkata), using each staff member's
+  // configured salary and the attendance, leave and holiday records. Paid records are never changed.
   app.post('/api/staff-payroll/generate', requirePermission('payroll.manage'), async (req: Request, res: Response) => {
     try {
-      const { month, year, force } = req.body;
-      let targetYear = year ? Number(year) : undefined;
+      const actor = (req as any).currentUser as User;
+      const { month, year, force } = req.body || {};
+      const ist = getNowInAsiaKolkata();
+      let targetYear: number | undefined;
       let targetMonthIndex: number | undefined;
 
       if (month) {
         const mStr = String(month).trim();
-        // Check if YYYY-MM
         const ymMatch = mStr.match(/^(\d{4})-(\d{1,2})$/);
         if (ymMatch) {
           targetYear = Number(ymMatch[1]);
           targetMonthIndex = Number(ymMatch[2]);
         } else {
-          // Check if Month Name
           const monthIdx = MONTH_NAMES.findIndex((mn) => mStr.toLowerCase().includes(mn.toLowerCase()));
           if (monthIdx !== -1) {
             targetMonthIndex = monthIdx + 1;
+            targetYear = year ? Number(year) : undefined;
           }
         }
+        if (!targetYear || !targetMonthIndex || targetMonthIndex < 1 || targetMonthIndex > 12 || targetYear < 2000 || targetYear > 2100) {
+          return res.status(400).json({ success: false, error: 'Please choose a valid payroll month.' });
+        }
+      } else {
+        // Default: the previous (most recently completed) month.
+        targetYear = ist.month === 1 ? ist.year - 1 : ist.year;
+        targetMonthIndex = ist.month === 1 ? 12 : ist.month - 1;
       }
 
-      if (!targetYear || !targetMonthIndex) {
-        const ist = getNowInAsiaKolkata();
-        targetYear = ist.year;
-        targetMonthIndex = ist.month > 1 ? ist.month - 1 : 12;
-        if (ist.month === 1) targetYear -= 1;
+      const { monthName } = getMonthPeriodMeta(targetYear, targetMonthIndex);
+      if (targetYear * 12 + targetMonthIndex >= ist.year * 12 + ist.month) {
+        return res.status(400).json({
+          success: false,
+          error: `${monthName} has not ended yet. Payroll can be generated once the month is complete.`,
+        });
       }
 
       const outcome = await runAutomatedMonthlySalaryGeneration({
         targetYear,
         targetMonthIndex,
         force: Boolean(force),
+        generatedBy: actor?.name || actor?.id,
       });
 
-      const { monthName } = getMonthPeriodMeta(targetYear, targetMonthIndex);
+      const saved = await persistPayrollRecords(outcome.changedRecords);
+      if (!saved) {
+        return res.status(500).json({ success: false, error: 'Payroll was calculated but could not be saved. Please try again.' });
+      }
+
+      logAudit(
+        actor?.name || 'Administrator',
+        (actor?.role as UserRole) || 'SUPER_ADMIN',
+        'STAFF_PAYROLL_GENERATED',
+        'StaffPayroll',
+        `batch-${targetYear}-${String(targetMonthIndex).padStart(2, '0')}`,
+        `Generated payroll for ${monthName}: ${outcome.newlyGenerated.length} new, ${outcome.updated} recalculated, ${outcome.paidLocked} paid (unchanged), ${outcome.notConfigured.length} without a configured salary`
+      );
+
+      const parts = [
+        `${outcome.newlyGenerated.length} new record${outcome.newlyGenerated.length === 1 ? '' : 's'}`,
+        `${outcome.updated} recalculated`,
+      ];
+      if (outcome.paidLocked) parts.push(`${outcome.paidLocked} already paid (not changed)`);
+      let message = `Payroll for ${monthName}: ${parts.join(', ')}.`;
+      if (outcome.notConfigured.length) {
+        message += ` ${outcome.notConfigured.length} staff member${outcome.notConfigured.length === 1 ? ' has' : 's have'} no salary configured and ${outcome.notConfigured.length === 1 ? 'was' : 'were'} skipped.`;
+      }
+
       res.json({
         success: true,
         month: monthName,
@@ -13947,72 +14794,125 @@ async function startServer() {
         generatedCount: outcome.newlyGenerated.length,
         updatedCount: outcome.updated,
         skippedCount: outcome.skipped,
-        message: `Successfully generated payroll for ${monthName}. ${outcome.newlyGenerated.length} new records created, ${outcome.updated} updated.`,
+        paidLockedCount: outcome.paidLocked,
+        notConfigured: outcome.notConfigured,
+        message,
       });
     } catch (err: any) {
       console.error('[StaffPayroll Generate] Error:', err);
-      res.status(500).json({ success: false, error: err?.message || 'Failed to generate payroll' });
+      res.status(500).json({ success: false, error: 'Could not generate payroll. Please try again.' });
     }
   });
 
   // Mark Salary as Paid Endpoint
+  // Records a payment that was made outside the ERP (no money moves here). A record can be paid once;
+  // the database update is conditional on the record not already being PAID, so double clicks and
+  // parallel requests cannot record two payments.
+  const SALARY_PAYMENT_METHODS = ['BANK_TRANSFER', 'UPI', 'CHEQUE', 'CASH'];
   app.post('/api/staff-payroll/:id/pay', requirePermission('payroll.manage'), async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
-      const { user } = getAuthContext(req);
-      const currentUser = user || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+      const currentUser = (req as any).currentUser as User;
 
       const existingIdx = staffPayroll.findIndex((p) => p.id === id);
       if (existingIdx === -1) {
         return res.status(404).json({ success: false, error: 'Salary record not found' });
       }
-
       const record = staffPayroll[existingIdx];
-      const paymentDate = req.body.paymentDate || new Date().toISOString().split('T')[0];
-      const paymentMethod = req.body.paymentMethod || 'BANK_TRANSFER';
-      const transactionReference =
-        req.body.transactionReference || `TXN-PDS-${Date.now().toString().slice(-6)}`;
-      const remarks = req.body.remarks !== undefined ? req.body.remarks : record.remarks;
+      if (record.paymentStatus === 'PAID') {
+        return res.status(409).json({
+          success: false,
+          code: 'ALREADY_PAID',
+          error: `This salary was already recorded as paid on ${record.paymentDate || 'an earlier date'}${record.transactionReference ? ` (ref ${record.transactionReference})` : ''}.`,
+          record,
+        });
+      }
+      if (!(Number(record.netSalary) >= 0)) {
+        return res.status(400).json({ success: false, error: 'This salary record has no valid net amount.' });
+      }
+
+      const paymentMethod = String(req.body?.paymentMethod || 'BANK_TRANSFER').trim().toUpperCase();
+      if (!SALARY_PAYMENT_METHODS.includes(paymentMethod)) {
+        return res.status(400).json({ success: false, error: 'Payment method must be Bank Transfer, UPI, Cheque or Cash.' });
+      }
+      const istToday = getNowInAsiaKolkata().isoDate;
+      const paymentDate = req.body?.paymentDate ? String(req.body.paymentDate).substring(0, 10) : istToday;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate) || Number.isNaN(Date.parse(`${paymentDate}T00:00:00Z`))) {
+        return res.status(400).json({ success: false, error: 'Payment date is not a valid date.' });
+      }
+      if (paymentDate > istToday) {
+        return res.status(400).json({ success: false, error: 'Payment date cannot be in the future.' });
+      }
+      if (record.salaryPeriodStart && paymentDate < record.salaryPeriodStart) {
+        return res.status(400).json({ success: false, error: 'Payment date cannot be before the salary period starts.' });
+      }
+      // Only the reference the user entered is stored; none is invented. Non-cash payments need one.
+      const transactionReference = String(req.body?.transactionReference || '').trim().slice(0, 100);
+      if (paymentMethod !== 'CASH' && !transactionReference) {
+        return res.status(400).json({ success: false, error: 'Enter the UTR / transaction or cheque number for this payment.' });
+      }
+      const remarks = req.body?.remarks !== undefined ? String(req.body.remarks).slice(0, 500) : record.remarks;
 
       const auditEntry = {
         action: 'SALARY_PAID',
-        performedBy: currentUser.name,
+        performedBy: currentUser?.name || currentUser?.id || 'Administrator',
         timestamp: new Date().toISOString(),
-        details: `Disbursed ₹${record.netSalary.toLocaleString('en-IN')} via ${paymentMethod} (Ref: ${transactionReference})`,
+        details: `Recorded payment of ₹${Number(record.netSalary).toLocaleString('en-IN')} via ${paymentMethod}${transactionReference ? ` (Ref: ${transactionReference})` : ''}`,
       };
 
       const updatedRecord: StaffPayrollRecord = {
         ...record,
         paymentStatus: 'PAID',
         paymentDate,
-        paymentMethod,
-        transactionReference,
-        paidBy: currentUser.id,
-        paidByName: currentUser.name,
+        paymentMethod: paymentMethod as StaffPayrollRecord['paymentMethod'],
+        transactionReference: transactionReference || undefined,
+        paidBy: currentUser?.id,
+        paidByName: currentUser?.name,
         remarks,
         auditLog: [...(record.auditLog || []), auditEntry],
       };
 
+      if (mongoService.isConnected()) {
+        const { _id, ...clean } = updatedRecord as any;
+        const dbResult = await StaffPayrollModel.updateOne(
+          { id, paymentStatus: { $ne: 'PAID' } },
+          { $set: clean },
+          { upsert: false }
+        );
+        if (dbResult.matchedCount === 0) {
+          const inDb: any = await StaffPayrollModel.findOne({ id }).lean();
+          if (inDb && inDb.paymentStatus === 'PAID') {
+            return res.status(409).json({ success: false, code: 'ALREADY_PAID', error: 'This salary was already recorded as paid.' });
+          }
+          // Record exists only in memory (not yet saved): insert it now, still refusing a PAID duplicate.
+          if (!inDb) {
+            await StaffPayrollModel.create(clean);
+          } else {
+            return res.status(500).json({ success: false, error: 'Could not record the payment. Please try again.' });
+          }
+        }
+      }
+
       staffPayroll[existingIdx] = updatedRecord;
-      persistentStorage.saveStaffPayrollToDisk(staffPayroll);
+      persistentStorage.saveJsonData('staffPayroll.json', staffPayroll);
 
       logAudit(
-        currentUser.name,
-        currentUser.role as UserRole,
+        currentUser?.name || 'Administrator',
+        (currentUser?.role as UserRole) || 'SUPER_ADMIN',
         'STAFF_SALARY_PAID',
         'StaffPayroll',
         record.id,
-        `Recorded successful salary payment of ₹${record.netSalary} for ${record.staffName} (${record.month}) via ${paymentMethod}`
+        `Recorded salary payment of ₹${record.netSalary} for ${record.staffName} (${record.month}) via ${paymentMethod}${transactionReference ? `, ref ${transactionReference}` : ''}`
       );
 
       broadcastRealtimeEvent('STAFF_PAYROLL', 'UPDATE', updatedRecord, {
-        description: `Disbursed ₹${record.netSalary} salary to ${record.staffName}`,
+        description: `Recorded salary payment for ${record.staffName}`,
       });
 
-      res.json({ success: true, record: updatedRecord, message: 'Salary marked as paid successfully' });
+      res.json({ success: true, record: updatedRecord, message: 'Salary payment recorded.' });
     } catch (err: any) {
       console.error('[StaffPayroll Pay] Error:', err);
-      res.status(500).json({ success: false, error: err?.message || 'Failed to record payment' });
+      res.status(500).json({ success: false, error: 'Could not record the payment. Please try again.' });
     }
   });
 
@@ -14042,6 +14942,73 @@ async function startServer() {
       .filter((p) => p.staffId === staffId || p.employeeId === staffId)
       .sort((a, b) => (b.salaryPeriodEnd || b.month).localeCompare(a.salaryPeriodEnd || a.month));
     res.json(history);
+  });
+
+  // ---- Payslip PDF (one document for web and mobile) --------------------------------------------
+  // Only a PAID record has a payslip. The owner (staff member) or payroll viewers may download it.
+  const canAccessPayslip = (currentUser: User | undefined, record: any): boolean => {
+    if (!currentUser || !record) return false;
+    const isSelf =
+      currentUser.id === record.staffId ||
+      (!!currentUser.employeeId && !!record.employeeId && currentUser.employeeId.toUpperCase() === String(record.employeeId).toUpperCase());
+    const isPrivileged =
+      currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'SCHOOL_ADMIN' || (currentUser.role as any) === 'ADMIN' ||
+      hasPermission(currentUser, 'payroll.view');
+    return isSelf || isPrivileged;
+  };
+  const sendPayslipPdf = (res: Response, record: any) => {
+    const pdf = buildPayslipPdf(record, {
+      schoolName: schoolSettings.schoolName,
+      schoolAddress: schoolSettings.schoolAddress,
+      affiliationNumber: schoolSettings.affiliationNumber,
+      affiliatedBoard: schoolSettings.affiliatedBoard,
+      phone: (schoolSettings as any).contactNumber,
+      email: schoolSettings.email,
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${payslipFileName(record)}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(pdf);
+  };
+
+  app.get('/api/staff-payroll/:id/payslip', requireAuth, (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const record = staffPayroll.find((p) => p.id === req.params.id);
+    if (!record) return res.status(404).json({ success: false, error: 'Salary record not found' });
+    if (!canAccessPayslip(currentUser, record)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You can only download your own payslip.' });
+    }
+    if (record.paymentStatus !== 'PAID') {
+      return res.status(409).json({ success: false, error: 'The payslip is available after the salary has been paid.' });
+    }
+    return sendPayslipPdf(res, record);
+  });
+
+  // Short-lived link so the mobile app can hand the download to the phone's browser (no auth header there).
+  app.post('/api/staff-payroll/:id/payslip-link', requireAuth, (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const record = staffPayroll.find((p) => p.id === req.params.id);
+    if (!record) return res.status(404).json({ success: false, error: 'Salary record not found' });
+    if (!canAccessPayslip(currentUser, record)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You can only download your own payslip.' });
+    }
+    if (record.paymentStatus !== 'PAID') {
+      return res.status(409).json({ success: false, error: 'The payslip is available after the salary has been paid.' });
+    }
+    const token = jwt.sign({ typ: 'payslip', rid: record.id, uid: currentUser.id }, JWT_SECRET, { expiresIn: '5m' });
+    res.json({ success: true, url: `/api/payslips/download?token=${encodeURIComponent(token)}`, expiresInSeconds: 300, fileName: payslipFileName(record) });
+  });
+
+  app.get('/api/payslips/download', (req: Request, res: Response) => {
+    try {
+      const decoded = jwt.verify(String(req.query.token || ''), JWT_SECRET) as { typ?: string; rid?: string };
+      if (decoded.typ !== 'payslip' || !decoded.rid) throw new Error('bad token');
+      const record = staffPayroll.find((p) => p.id === decoded.rid);
+      if (!record || record.paymentStatus !== 'PAID') return res.status(404).json({ success: false, error: 'Payslip not available.' });
+      return sendPayslipPdf(res, record);
+    } catch {
+      return res.status(401).json({ success: false, error: 'This download link has expired. Open the payslip again from the app.' });
+    }
   });
 
   // Get Single Staff Payroll Record Details
@@ -14074,81 +15041,120 @@ async function startServer() {
     res.json(record);
   });
 
-  // Backward-compatible Manual Record POST
-  app.post('/api/staff-payroll', requirePermission('payroll.manage'), (req: Request, res: Response) => {
-    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
-    const payData = req.body;
+  // Backward-compatible Manual Record POST (not used by the web app).
+  // Creates or updates an unpaid record only. Paid records are never overwritten, a staff member has at
+  // most one record per month, and payments must be recorded through POST /api/staff-payroll/:id/pay.
+  app.post('/api/staff-payroll', requirePermission('payroll.manage'), async (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const payData = req.body || {};
     if (!payData.staffId || !payData.month) {
       return res.status(400).json({ success: false, error: 'staffId and month are required' });
     }
-
     const st = staff.find((s) => s.id === payData.staffId);
-    const basicSalary = Number(payData.basicSalary) || (st?.salary ? Number(st.salary) : 0);
+    if (!st) {
+      return res.status(400).json({ success: false, error: 'Staff member not found.' });
+    }
+    const existingById = payData.id ? staffPayroll.find((p) => p.id === payData.id) : undefined;
+    if (existingById && existingById.paymentStatus === 'PAID') {
+      return res.status(409).json({ success: false, code: 'ALREADY_PAID', error: 'This salary has already been paid and cannot be changed.' });
+    }
+    if (payData.paymentStatus && String(payData.paymentStatus).toUpperCase() === 'PAID') {
+      return res.status(400).json({ success: false, error: 'Record the payment with "Mark as paid" on an existing salary record.' });
+    }
+    const monthMeta = String(payData.payrollMonth || '').match(/^(\d{4})-(\d{2})$/);
+    const monthNameIdx = MONTH_NAMES.findIndex((mn) => String(payData.month).toLowerCase().includes(mn.toLowerCase()));
+    const yearInMonth = String(payData.month).match(/\b(20\d{2})\b/);
+    const yearNum = monthMeta ? Number(monthMeta[1]) : Number(payData.year || (yearInMonth ? yearInMonth[1] : 0));
+    const monthIdx = monthMeta ? Number(monthMeta[2]) : monthNameIdx + 1;
+    if (!yearNum || !monthIdx || monthIdx < 1 || monthIdx > 12) {
+      return res.status(400).json({ success: false, error: 'Please give a valid payroll month and year.' });
+    }
+    const meta = getMonthPeriodMeta(yearNum, monthIdx);
+
+    const sameMonth = staffPayroll.find((p) => p.staffId === st.id && (p.payrollMonth === meta.payrollMonth || p.month === meta.monthName));
+    const sameId = payData.id ? staffPayroll.find((p) => p.id === payData.id) : undefined;
+    const target = sameId || sameMonth;
+    if (target && target.paymentStatus === 'PAID') {
+      return res.status(409).json({ success: false, code: 'ALREADY_PAID', error: 'This salary has already been paid and cannot be changed.' });
+    }
+    if (sameId && sameMonth && sameId.id !== sameMonth.id) {
+      return res.status(409).json({ success: false, error: `${st.name} already has a salary record for ${meta.monthName}.` });
+    }
+
+    const monthlySalary = Number(payData.monthlySalary ?? payData.basicSalary ?? getConfiguredMonthlySalary(st));
+    if (!(monthlySalary > 0)) {
+      return res.status(400).json({ success: false, error: `${st.name} has no salary configured.` });
+    }
     const allowances = payData.allowances || {};
     const deductions = payData.deductions || {};
-
-    const totalAllowances: number =
-      payData.totalAllowances !== undefined
-        ? Number(payData.totalAllowances)
-        : (Object.values(allowances) as any[]).reduce((sum: number, val: any) => sum + (Number(val) || 0), 0);
-
-    const totalDeductions: number =
-      payData.totalDeductions !== undefined
-        ? Number(payData.totalDeductions)
-        : (Object.values(deductions) as any[]).reduce((sum: number, val: any) => sum + (Number(val) || 0), 0);
-
-    const netSalary: number =
-      payData.netSalary !== undefined
-        ? Number(payData.netSalary)
-        : basicSalary + totalAllowances - totalDeductions;
+    const sumValues = (o: any) => (Object.values(o || {}) as any[]).reduce((sum: number, v: any) => sum + (Number(v) || 0), 0);
+    const totalAllowances = payData.totalAllowances !== undefined ? Number(payData.totalAllowances) : sumValues(allowances);
+    const totalDeductions = payData.totalDeductions !== undefined ? Number(payData.totalDeductions) : sumValues(deductions);
+    const basicSalary = Number(payData.basicSalary) || monthlySalary;
+    const netSalary = payData.netSalary !== undefined ? Number(payData.netSalary) : basicSalary + totalAllowances - totalDeductions;
+    if (![totalAllowances, totalDeductions, netSalary].every((n) => Number.isFinite(n)) || netSalary < 0) {
+      return res.status(400).json({ success: false, error: 'Salary amounts are not valid.' });
+    }
 
     const newRecord: StaffPayrollRecord = {
-      id: payData.id || `pay-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      staffId: payData.staffId,
-      staffName: st ? st.name : (payData.staffName || 'Staff Member'),
-      employeeId: st ? st.employeeId : (payData.employeeId || 'PDS0000'),
-      uanNumber: st?.uanNumber || payData.uanNumber,
-      department: st?.department || payData.department,
-      designation: st?.designation || payData.designation,
-      month: payData.month,
-      payrollMonth: payData.payrollMonth || `${payData.year || new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`,
-      year: Number(payData.year) || new Date().getFullYear(),
-      monthlySalary: Number(payData.monthlySalary || basicSalary),
-      dailySalary: calculateDailySalary(Number(payData.monthlySalary || basicSalary)),
+      ...(target || {}),
+      id: target?.id || `pay-${st.id}-${meta.payrollMonth}`,
+      staffId: st.id,
+      staffName: st.name,
+      employeeId: st.employeeId,
+      uanNumber: st.uanNumber,
+      department: st.department,
+      designation: st.designation,
+      month: meta.monthName,
+      payrollMonth: meta.payrollMonth,
+      year: yearNum,
+      salaryPeriodStart: meta.startDate,
+      salaryPeriodEnd: meta.endDate,
+      monthlySalary,
+      dailySalary: calculateDailySalary(monthlySalary),
       basicSalary,
       allowances,
       deductions,
       totalAllowances,
       totalDeductions,
-      netSalary,
-      paymentStatus: payData.paymentStatus || 'PENDING',
-      paymentDate: payData.paymentDate,
-      paymentMethod: payData.paymentMethod || 'BANK_TRANSFER',
-      transactionReference: payData.transactionReference || `TXN-PDS-${Date.now().toString().slice(-6)}`,
-      salarySlipNumber: payData.salarySlipNumber || `SLIP-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`,
-      remarks: payData.remarks,
-    };
+      netSalary: Math.round(netSalary * 100) / 100,
+      paymentStatus: 'PENDING',
+      salarySlipNumber: target?.salarySlipNumber || `SLIP-${yearNum}-${String(monthIdx).padStart(2, '0')}-${st.employeeId || st.id}`,
+      remarks: payData.remarks !== undefined ? String(payData.remarks).slice(0, 500) : target?.remarks,
+      auditLog: [
+        ...(target?.auditLog || []),
+        { action: target ? 'PAYROLL_EDITED' : 'PAYROLL_CREATED_MANUALLY', performedBy: currentUser?.name || 'Administrator', timestamp: new Date().toISOString(), details: `Net ₹${netSalary}` },
+      ],
+    } as StaffPayrollRecord;
 
+    if (mongoService.isConnected()) {
+      try {
+        const { _id, ...clean } = newRecord as any;
+        await StaffPayrollModel.updateOne({ id: newRecord.id, paymentStatus: { $ne: 'PAID' } }, { $set: clean }, { upsert: true });
+      } catch (err: any) {
+        console.error('[StaffPayroll Manual] Could not save record:', err?.message || err);
+        return res.status(500).json({ success: false, error: 'Could not save the salary record. Please try again.' });
+      }
+    }
     const existingIdx = staffPayroll.findIndex((p) => p.id === newRecord.id);
     if (existingIdx !== -1) {
       staffPayroll[existingIdx] = newRecord;
     } else {
       staffPayroll.unshift(newRecord);
     }
-
-    persistentStorage.saveStaffPayrollToDisk(staffPayroll);
+    persistentStorage.saveJsonData('staffPayroll.json', staffPayroll);
     logAudit(
-      currentUser.name,
-      currentUser.role as UserRole,
+      currentUser?.name || 'Administrator',
+      (currentUser?.role as UserRole) || 'SUPER_ADMIN',
       'STAFF_SALARY_RECORDED',
       'StaffPayroll',
       newRecord.id,
-      `Recorded ${newRecord.paymentStatus} salary ₹${newRecord.netSalary} for ${newRecord.staffName} (${newRecord.month})`
+      `${target ? 'Updated' : 'Created'} unpaid salary record ₹${newRecord.netSalary} for ${newRecord.staffName} (${newRecord.month})`
     );
-    broadcastRealtimeEvent('STAFF_PAYROLL', 'CREATE', newRecord, {
+    broadcastRealtimeEvent('STAFF_PAYROLL', target ? 'UPDATE' : 'CREATE', newRecord, {
       description: `Recorded salary record for ${newRecord.staffName}`,
     });
-    res.status(201).json({ success: true, record: newRecord });
+    res.status(target ? 200 : 201).json({ success: true, record: newRecord });
   });
 
   // Fees Management
@@ -14390,7 +15396,7 @@ async function startServer() {
     const paymentData = req.body;
     const student = students.find((s) => s.id === paymentData.studentId);
 
-    const receiptNumber = paymentData.receiptNumber || `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
+    const receiptNumber = paymentData.receiptNumber || allocateReceiptNumber();
     const newPayment = {
       ...paymentData,
       id: paymentData.id || `fp-${Date.now()}`,
@@ -14737,6 +15743,82 @@ async function startServer() {
     return false;
   }
 
+  // ---- Facility fee heads (transport / hostel / mess) --------------------------------------------
+  // A facility fee must appear on an invoice once. It can come from the student's fee profile (the heads the
+  // office picked at admission) or, when the profile does not carry it, from the student's facility settings.
+  type FacilityKindServer = 'transport' | 'hostel' | 'mess';
+  function facilityKindOfHeadServer(head: string): FacilityKindServer | null {
+    const h = String(head || '').toLowerCase();
+    if (/late fee|fine/.test(h)) return null;
+    if (/\bmess\b|dining|meal/.test(h)) return 'mess';
+    if (/hostel|residen|accommodation|boarding/.test(h)) return 'hostel';
+    if (/transport|\bbus\b|\bvan\b|vehicle/.test(h)) return 'transport';
+    return null;
+  }
+  // Heads that the system itself adds from the facility settings (never typed by the office).
+  function isAutoFacilityHeadServer(head: string): boolean {
+    return /^(Transport Fee \(|Hostel Accommodation \(|Mess & Dining Charges$)/i.test(String(head || '').trim());
+  }
+  function addFacilityChargesOnceServer(
+    breakdown: { head: string; amount: number; isOneTime?: boolean }[],
+    student: Student,
+    targetSession: string
+  ): void {
+    const covered = new Set<FacilityKindServer>();
+    for (const b of breakdown) {
+      const k = facilityKindOfHeadServer(b.head);
+      if (k) covered.add(k);
+    }
+    // The fee profile decides: if it lists a facility head at all (even one the office switched off),
+    // the facility settings must not add that facility a second time.
+    for (const h of student.feeProfile?.feeHeads || []) {
+      const k = facilityKindOfHeadServer(h.head);
+      if (k) covered.add(k);
+    }
+
+    if (student.transportRequired && !covered.has('transport')) {
+      let transportAmt = Number(student.transportMonthlyFee || 0);
+      if (!transportAmt) {
+        const slab = transportSlabs.find((sl) => sl.id === student.transportSlabId || sl.id === student.transportRouteId);
+        transportAmt = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
+      }
+      if (transportAmt > 0) {
+        breakdown.push({ head: `Transport Fee (${student.transportStopName || 'Bus Route'})`, amount: transportAmt });
+      }
+    }
+
+    if (student.hostelRequired) {
+      const config = getEffectiveFeeConfigServer(student.classId, student.section, targetSession, student.category);
+      if (!covered.has('hostel')) {
+        const hostelAmt = Number(student.hostelMonthlyFee ?? config?.hostelFee ?? 0);
+        if (hostelAmt > 0) breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
+      }
+      if (!covered.has('mess')) {
+        const messAmt = Number(student.messMonthlyFee ?? config?.messFee ?? 0);
+        if (messAmt > 0) breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
+      }
+    }
+  }
+  // Removes system-added facility heads that repeat a facility the same invoice already carries.
+  function dedupeFacilityHeadsServer<T extends { head: string; amount: number }>(breakdown: T[]): { list: T[]; removed: number } {
+    const seen = new Set<FacilityKindServer>();
+    for (const b of breakdown) {
+      const k = facilityKindOfHeadServer(b.head);
+      if (k && !isAutoFacilityHeadServer(b.head)) seen.add(k);
+    }
+    const list: T[] = [];
+    let removed = 0;
+    for (const b of breakdown) {
+      const k = facilityKindOfHeadServer(b.head);
+      if (k && isAutoFacilityHeadServer(b.head)) {
+        if (seen.has(k)) { removed++; continue; }
+        seen.add(k); // keep the first system-added one, drop any further repeats
+      }
+      list.push(b);
+    }
+    return { list, removed };
+  }
+
   function calculateStudentMonthlyBreakdownServer(
     student: Student,
     targetSession: string
@@ -14790,33 +15872,8 @@ async function startServer() {
         });
     }
 
-    // 3. Transport Fee
-    if (student.transportRequired) {
-      let transportAmt = Number(student.transportMonthlyFee || 0);
-      if (!transportAmt) {
-        const slab = transportSlabs.find((s) => s.id === student.transportSlabId || s.id === student.transportRouteId);
-        transportAmt = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
-      }
-      if (transportAmt > 0) {
-        breakdown.push({
-          head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
-          amount: transportAmt,
-        });
-      }
-    }
-
-    // 4. Hostel & Mess Fee
-    if (student.hostelRequired) {
-      const config = getEffectiveFeeConfigServer(student.classId, student.section, targetSession, student.category);
-      const hostelAmt = Number(student.hostelMonthlyFee ?? config?.hostelFee ?? 0);
-      const messAmt = Number(student.messMonthlyFee ?? config?.messFee ?? 0);
-      if (hostelAmt > 0) {
-        breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
-      }
-      if (messAmt > 0) {
-        breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
-      }
-    }
+    // 3. Transport / hostel / mess — added only when the fee profile above has not already carried them
+    addFacilityChargesOnceServer(breakdown, student, targetSession);
 
     if (breakdown.length === 0) {
       breakdown.push({ head: 'Monthly Tuition Fee', amount: 2500 });
@@ -15227,6 +16284,26 @@ async function startServer() {
           addedAdmissionCount++;
         }
       }
+    }
+
+    // 2b. Invoices created before the duplicate guard can carry a facility twice (for example the fee profile's
+    // "Transport Fee" plus the system's "Transport Fee (stop)"). Take the repeat off, but never when money has
+    // already been collected against it that would then exceed the corrected total.
+    for (const ledger of validLedgers) {
+      if (!Array.isArray(ledger.breakdown) || ledger.breakdown.length < 2) continue;
+      const { list, removed } = dedupeFacilityHeadsServer(ledger.breakdown);
+      if (!removed) continue;
+      const sumHeads = (arr: { head: string; amount: number }[]) =>
+        arr.filter((b) => !/late fee|fine/i.test(b.head)).reduce((t, b) => t + (Number(b.amount) || 0), 0);
+      const removedAmount = sumHeads(ledger.breakdown) - sumHeads(list);
+      const newBase = Math.max(0, Number(ledger.amount ?? ledger.total ?? 0) - removedAmount);
+      const newTotal = Math.max(0, newBase - Number(ledger.discount || 0) + Number(ledger.fine || 0));
+      if (Number(ledger.paidAmount || 0) > newTotal) continue;
+      ledger.breakdown = list;
+      ledger.amount = newBase;
+      ledger.updatedAt = new Date().toISOString();
+      correctedCount++;
+      console.log(`[Fee Audit] Removed ${removed} repeated facility head(s) from invoice ${ledger.invoiceNumber} (-₹${removedAmount}).`);
     }
 
     // 3. Reconcile totals, balance, and overdue status on all valid ledgers
@@ -15751,9 +16828,9 @@ async function startServer() {
       }
 
       const ledger = feeLedgers[ledgerIdx];
-      const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
+      const receiptNumber = allocateReceiptNumber();
       const pDate = paymentDate || new Date().toISOString().substring(0, 10);
-      const collector = collectedBy || 'Vikram Sethi (Accounts)';
+      const collector = collectedBy || (((req as any).currentUser as User)?.name) || 'Accounts Office';
 
       const numPaid = Number(paidAmount ?? amountPaid ?? req.body.amount) || 0;
       const numDiscount = Math.max(0, Number(discount) || 0);
@@ -15838,8 +16915,10 @@ async function startServer() {
 
       // Atomically persist to MongoDB Atlas
       try {
-        await persistentStorage.saveFeeLedgers([feeLedgers[ledgerIdx]]);
-        await persistentStorage.saveFeePayments([paymentRecord]);
+        await persistentStorage.saveFeeLedgers([feeLedgers[ledgerIdx]], false);
+        await persistentStorage.saveFeePayments([paymentRecord], false);
+        persistentStorage.saveJsonData('feeLedgers.json', feeLedgers);
+        persistentStorage.saveJsonData('feePayments.json', feePayments);
       } catch (saveErr) {
         console.error('[FeeCollection] Error saving payment to MongoDB Atlas:', saveErr);
         persistentStorage.saveFeeLedgersToDisk(feeLedgers);
@@ -16003,6 +17082,127 @@ async function startServer() {
     });
 
     res.json({ success: true, message: `Fee waiver of ₹${amt} granted successfully`, ledger });
+  });
+
+  // Edit a student's invoice (fee heads, amounts, discount, late fee, due date) — Super Admin only.
+  // Money already collected is never changed: the new total can not fall below what was paid.
+  app.put('/api/fee-ledgers/:id', requireRole(['SUPER_ADMIN']), async (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const ledger = feeLedgers.find((l) => l.id === req.params.id || l.invoiceNumber === req.params.id);
+    if (!ledger) {
+      return res.status(404).json({ success: false, error: 'Fee invoice not found' });
+    }
+
+    const { breakdown, discount, fine, dueDate, reason } = req.body || {};
+    const why = String(reason || '').trim();
+    if (why.length < 3) {
+      return res.status(400).json({ success: false, error: 'Please write the reason for this change (at least 3 letters).' });
+    }
+    if (!Array.isArray(breakdown) || breakdown.length === 0 || breakdown.length > 40) {
+      return res.status(400).json({ success: false, error: 'An invoice needs at least one fee head.' });
+    }
+
+    const heads: { head: string; amount: number; isOneTime?: boolean }[] = [];
+    const seenNames = new Set<string>();
+    for (const raw of breakdown) {
+      const head = String(raw?.head || '').trim().replace(/\s+/g, ' ');
+      const amount = Number(raw?.amount);
+      if (!head || head.length > 80) {
+        return res.status(400).json({ success: false, error: 'Every fee head needs a name (up to 80 letters).' });
+      }
+      if (/late fee|fine/i.test(head)) continue; // the late fee is edited through its own field
+      if (!Number.isFinite(amount) || amount < 0 || amount > 10000000) {
+        return res.status(400).json({ success: false, error: `Amount for "${head}" must be a number from 0 to 1,00,00,000.` });
+      }
+      const key = head.toLowerCase();
+      if (seenNames.has(key)) {
+        return res.status(400).json({ success: false, error: `"${head}" is listed twice. Keep one line for each fee head.` });
+      }
+      seenNames.add(key);
+      heads.push({ head, amount: Math.round(amount * 100) / 100, ...(raw?.isOneTime ? { isOneTime: true } : {}) });
+    }
+    if (heads.length === 0) {
+      return res.status(400).json({ success: false, error: 'An invoice needs at least one fee head.' });
+    }
+
+    // A facility (transport / hostel / mess) may appear once only
+    const facilityCount = new Map<string, number>();
+    for (const h of heads) {
+      const k = facilityKindOfHeadServer(h.head);
+      if (k) facilityCount.set(k, (facilityCount.get(k) || 0) + 1);
+    }
+    for (const [k, n] of facilityCount) {
+      if (n > 1) {
+        return res.status(400).json({ success: false, error: `${k.charAt(0).toUpperCase() + k.slice(1)} fee is added more than once. Keep one line for it.` });
+      }
+    }
+
+    const base = Math.round(heads.reduce((t, h) => t + h.amount, 0) * 100) / 100;
+    const newDiscount = discount === undefined || discount === '' ? Number(ledger.discount || 0) : Number(discount);
+    const newFine = fine === undefined || fine === '' ? Number(ledger.fine || 0) : Number(fine);
+    if (!Number.isFinite(newDiscount) || newDiscount < 0 || newDiscount > base) {
+      return res.status(400).json({ success: false, error: 'Discount must be a number between 0 and the total of the fee heads.' });
+    }
+    if (!Number.isFinite(newFine) || newFine < 0 || newFine > 1000000) {
+      return res.status(400).json({ success: false, error: 'Late fee must be a number from 0 to 10,00,000.' });
+    }
+    let newDue = ledger.dueDate;
+    if (dueDate !== undefined && dueDate !== '') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dueDate)) || Number.isNaN(Date.parse(String(dueDate)))) {
+        return res.status(400).json({ success: false, error: 'Due date must be a valid date.' });
+      }
+      newDue = String(dueDate);
+    }
+
+    const paid = Number(ledger.paidAmount || 0);
+    const newTotal = Math.max(0, Math.round((base - newDiscount + newFine) * 100) / 100);
+    if (paid > newTotal) {
+      return res.status(409).json({
+        success: false,
+        error: `₹${paid.toLocaleString('en-IN')} is already collected on this invoice, which is more than the new total ₹${newTotal.toLocaleString('en-IN')}. Refund the extra amount first.`,
+      });
+    }
+
+    const before = { amount: Number(ledger.amount || 0), discount: Number(ledger.discount || 0), fine: Number(ledger.fine || 0), total: Number(ledger.total || 0), dueDate: ledger.dueDate };
+    const pending = Math.max(0, Math.round((newTotal - paid) * 100) / 100);
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+    ledger.breakdown = newFine > 0 ? [...heads, { head: 'Late Fee / Fine', amount: newFine, isOneTime: true }] : heads;
+    ledger.amount = base;
+    ledger.discount = newDiscount;
+    ledger.fine = newFine;
+    ledger.lateFeeApplied = true; // a hand-set late fee (even zero) is final: the engine must not add another
+    ledger.total = newTotal;
+    ledger.totalAmount = newTotal;
+    ledger.pendingAmount = pending;
+    ledger.dueDate = newDue;
+    ledger.status = pending <= 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : newDue < today ? 'OVERDUE' : 'PENDING';
+    ledger.remarks = `${ledger.remarks || ''} | Edited by ${currentUser.name}: ${why}`.replace(/^ \| /, '');
+    ledger.updatedAt = new Date().toISOString();
+
+    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+    if (mongoService.isConnected()) {
+      const saved = await mongoService.updateFeeLedger(ledger.id, ledger);
+      if (!saved) {
+        console.error('[Fee Edit] MongoDB did not confirm the save for', ledger.id);
+        return res.status(500).json({ success: false, error: 'The change could not be saved. Please try again.' });
+      }
+    }
+
+    logAudit(
+      currentUser.name,
+      currentUser.role,
+      'FEE_INVOICE_EDITED',
+      'FeeLedger',
+      ledger.id,
+      `Edited invoice ${ledger.invoiceNumber || ledger.id} for ${ledger.studentName}: total ₹${before.total} → ₹${newTotal}, discount ₹${before.discount} → ₹${newDiscount}, late fee ₹${before.fine} → ₹${newFine}, due ${before.dueDate} → ${newDue}. Reason: ${why}`
+    );
+    broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', ledger, {
+      studentId: ledger.studentId,
+      description: `Invoice ${ledger.invoiceNumber || ledger.id} edited for ${ledger.studentName}`,
+    });
+
+    res.json({ success: true, message: 'Invoice updated', ledger });
   });
 
   // Add New Custom Bill / Invoice for a Student (Exam, Uniform, Books, ID Card, etc.)
@@ -16189,58 +17389,8 @@ async function startServer() {
       });
     }
 
-    // Find class fee configuration via priority resolution (Section override > Class default > Category)
-    const config = getEffectiveFeeConfigServer(student.classId, student.section, targetSession, student.category);
-    const monthlySchoolFee = config ? Number(config.monthlySchoolFee || config.monthlyTuitionFee || 0) : 0;
-    const monthlyTuitionFee = config ? Number(config.monthlyTuitionFee || 0) : 0;
-    const computerFee = config ? Number(config.computerFee || 0) : 0;
-    const sportsFee = config ? Number(config.sportsFee || 0) : 0;
-
-    const breakdown: { head: string; amount: number; isOneTime?: boolean }[] = [];
-    if (monthlySchoolFee > 0) {
-      breakdown.push({ head: 'Monthly School Fee', amount: monthlySchoolFee });
-    }
-    if (monthlyTuitionFee > 0 && monthlyTuitionFee !== monthlySchoolFee) {
-      breakdown.push({ head: 'Tuition Fee', amount: monthlyTuitionFee });
-    }
-    if (computerFee > 0) {
-      breakdown.push({ head: 'Computer / Smart Class Fee', amount: computerFee });
-    }
-    if (sportsFee > 0) {
-      breakdown.push({ head: 'Sports & Fitness Fee', amount: sportsFee });
-    }
-
-    // Dynamic custom monthly items configured in fee setup
-    (config?.items || [])
-      .filter((it) => it.category === 'MONTHLY' && it.active)
-      .forEach((it) => {
-        breakdown.push({ head: it.name, amount: Number(it.amount) || 0 });
-      });
-
-    if (student.transportRequired) {
-      let transportAmt = Number(student.transportMonthlyFee || 0);
-      if (!transportAmt) {
-        const slab = transportSlabs.find((s) => s.id === student.transportSlabId || s.id === student.transportRouteId);
-        transportAmt = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
-      }
-      if (transportAmt > 0) {
-        breakdown.push({
-          head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
-          amount: transportAmt,
-        });
-      }
-    }
-
-    if (student.hostelRequired) {
-      const hostelAmt = Number(student.hostelMonthlyFee ?? config?.hostelFee ?? 0);
-      const messAmt = Number(student.messMonthlyFee ?? config?.messFee ?? 0);
-      if (hostelAmt > 0) {
-        breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
-      }
-      if (messAmt > 0) {
-        breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
-      }
-    }
+    // One shared calculation for every way an invoice can be created (automatic, bulk and single-student)
+    const { breakdown } = calculateStudentMonthlyBreakdownServer(student, targetSession);
 
     const totalAmount = breakdown.reduce((sum, item) => sum + item.amount, 0);
     const invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
@@ -16411,8 +17561,8 @@ async function startServer() {
       const actualAmountToPay = !isNaN(inputAmount) && inputAmount > 0 ? Math.min(inputAmount, totalPayable) : totalPayable;
 
       const pDate = paymentDate || new Date().toISOString().substring(0, 10);
-      const collector = collectedBy || 'Vikram Sethi (Accounts)';
-      const masterReceiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
+      const collector = collectedBy || (((req as any).currentUser as User)?.name) || 'Accounts Office';
+      const masterReceiptNumber = allocateReceiptNumber();
       const effectiveTxnRef = transactionReference || (paymentMethod === 'CASH' ? 'CASH-COUNTER' : `TXN-FULL-${Date.now()}`);
 
       let remainingToAllocate = actualAmountToPay;
@@ -17489,6 +18639,11 @@ async function startServer() {
       result = result.filter((e) => e.status !== 'DRAFT');
     }
 
+    // Teachers see released exams only; drafts belong to the exam administrators.
+    if (session?.role === 'TEACHER') {
+      result = result.filter((e) => e.status !== 'DRAFT');
+    }
+
     // Explicit studentId query filter or session-based student filter
     const effectiveStudentId = (studentId as string) || (session?.role === 'STUDENT' ? (session.studentId || session.userId) : undefined);
     if (effectiveStudentId) {
@@ -17651,6 +18806,10 @@ async function startServer() {
 
   app.post('/api/exams', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const examName = req.body.name || req.body.title || 'Examination';
+    if (Array.isArray(req.body.schedule)) {
+      const scheduleErrors = validateExamSchedule(req.body.schedule, { startDate: req.body.startDate, endDate: req.body.endDate });
+      if (scheduleErrors.length > 0) return res.status(400).json({ error: scheduleErrors.slice(0, 5).join(' ') });
+    }
     const newExam = {
       ...req.body,
       id: req.body.id || `ex-${Date.now()}`,
@@ -17679,6 +18838,13 @@ async function startServer() {
     const { id } = req.params;
     const idx = exams.findIndex((e) => e.id === id);
     if (idx !== -1) {
+      if (Array.isArray(req.body.schedule)) {
+        const scheduleErrors = validateExamSchedule(req.body.schedule, {
+          startDate: req.body.startDate ?? exams[idx].startDate,
+          endDate: req.body.endDate ?? exams[idx].endDate,
+        });
+        if (scheduleErrors.length > 0) return res.status(400).json({ error: scheduleErrors.slice(0, 5).join(' ') });
+      }
       const examName = req.body.name || req.body.title || exams[idx].name || exams[idx].title;
       exams[idx] = {
         ...exams[idx],
@@ -18155,59 +19321,312 @@ async function startServer() {
   app.post('/api/exam-marks', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), handlePostMarksList);
   app.post('/api/exams/marks', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), handlePostMarksList);
 
-  // Homework
-  app.get('/api/homework', (req: Request, res: Response) => {
-    const { classId } = req.query;
-    if (classId) {
-      res.json(homework.filter((h) => h.classId === classId));
-      return;
+  // ==========================================
+  // Homework (teacher-managed, class/section scoped)
+  // Reads and writes are authorised on the server; clients only mirror it.
+  //  - Admin-tier roles: every class.
+  //  - Teachers: only the classes, sections and subjects they are assigned to.
+  //  - Students / parents: only the class and section of their own (linked) children.
+  // ==========================================
+  const HOMEWORK_ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'];
+  const HOMEWORK_WRITE_ROLES = [...HOMEWORK_ADMIN_ROLES, 'TEACHER'];
+  const HW_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+  const todayIST = () => new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().substring(0, 10);
+  const isValidHomeworkDate = (s: any) => {
+    if (typeof s !== 'string' || !HW_DATE_RE.test(s)) return false;
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().substring(0, 10) === s;
+  };
+  const findClassByIdOrName = (v: any) => {
+    const t = String(v ?? '').trim().toLowerCase();
+    return t ? classes.find((c) => c.id.toLowerCase() === t || c.name.toLowerCase() === t) : undefined;
+  };
+  const activeSectionNames = (c: any): string[] =>
+    (c.detailedSections && c.detailedSections.length > 0
+      ? c.detailedSections.filter((ds: any) => (ds.status || 'ACTIVE') !== 'INACTIVE').map((ds: any) => ds.name)
+      : c.sections || ['A']
+    ).map((s: any) => String(s).trim().toUpperCase());
+  const homeworkClassKeys = (v: any): string[] => {
+    const c = findClassByIdOrName(v);
+    const raw = String(v ?? '').trim().toLowerCase();
+    return Array.from(new Set([raw, ...(c ? [c.id.toLowerCase(), c.name.toLowerCase()] : [])].filter(Boolean)));
+  };
+  const homeworkItem = (h: any) => {
+    const { _id, ...rest } = h || {};
+    return { ...rest, instructions: rest.instructions ?? rest.description ?? '' };
+  };
+
+  /** Homework the caller may manage (edit / delete). */
+  function canManageHomework(user: User | null, session: ServerSession | null, hw: any): boolean {
+    if (!session) return false;
+    if (HOMEWORK_ADMIN_ROLES.includes(session.role)) return true;
+    if (session.role !== 'TEACHER') return false;
+    const teacher = findStaffForUser(user || undefined, session);
+    if (!teacher) return false;
+    const own = hw.teacherId
+      ? hw.teacherId === teacher.id
+      : !!hw.teacherName && String(hw.teacherName).trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase();
+    return own && isClassAndSectionAssignedToTeacher(teacher, hw.classId, hw.section);
+  }
+
+  /** The class -> section -> subject choices the caller may create homework for. */
+  function homeworkOptionsFor(user: User | null, session: ServerSession | null) {
+    const activeClasses = classes.filter((c) => (c.status || 'ACTIVE') === 'ACTIVE');
+    const activeSubjects = subjects.filter((s) => (s.status || 'ACTIVE') === 'ACTIVE');
+    if (session && session.role === 'TEACHER') {
+      const teacher = findStaffForUser(user || undefined, session);
+      if (!teacher) return null;
+      const byClass = new Map<string, { classId: string; className: string; sections: Map<string, Map<string, string>> }>();
+      for (const a of getTeacherTeachingAssignmentsDetailed(teacher)) {
+        const sec = String(a.section).trim().toUpperCase();
+        if (!byClass.has(a.classId)) byClass.set(a.classId, { classId: a.classId, className: a.className, sections: new Map() });
+        const secMap = byClass.get(a.classId)!.sections;
+        if (!secMap.has(sec)) secMap.set(sec, new Map());
+        for (const s of a.subjects) secMap.get(sec)!.set(s.id, s.name);
+      }
+      return Array.from(byClass.values()).map((c) => ({
+        classId: c.classId,
+        className: c.className,
+        sections: Array.from(c.sections.entries()).map(([name, subs]) => ({
+          name,
+          subjects: Array.from(subs.entries()).map(([id, sname]) => ({ id, name: sname })),
+        })),
+      }));
     }
-    res.json(homework);
+    return activeClasses.map((c) => ({
+      classId: c.id,
+      className: c.name,
+      sections: activeSectionNames(c).map((name) => ({
+        name,
+        subjects: activeSubjects.filter((s) => Array.isArray(s.classIds) && s.classIds.includes(c.id)).map((s) => ({ id: s.id, name: s.name })),
+      })),
+    }));
+  }
+
+  type HomeworkCheck = { ok: true; record: any } | { ok: false; status: number; error: string };
+
+  function buildHomeworkRecord(input: any, existing: any | null, user: User | null, session: ServerSession): HomeworkCheck {
+    const bad = (error: string, status = 400): HomeworkCheck => ({ ok: false, status, error });
+    const pick = (k: string, fallback: any) => (input && Object.prototype.hasOwnProperty.call(input, k) ? input[k] : fallback);
+
+    const cls = findClassByIdOrName(pick('classId', existing?.classId));
+    if (!cls || (cls.status || 'ACTIVE') === 'INACTIVE') return bad('Select a valid class.');
+    const section = String(pick('section', existing?.section) ?? '').trim().toUpperCase();
+    if (!section || !activeSectionNames(cls).includes(section)) return bad(`Select a valid section of ${cls.name}.`);
+
+    const subjectRef = String(pick('subjectId', existing?.subjectId) ?? pick('subjectName', existing?.subjectName) ?? '').trim().toLowerCase();
+    const sub = subjects.find(
+      (s) =>
+        (s.status || 'ACTIVE') === 'ACTIVE' &&
+        (s.id.toLowerCase() === subjectRef || s.name.toLowerCase() === subjectRef) &&
+        Array.isArray(s.classIds) &&
+        s.classIds.includes(cls.id)
+    );
+    if (!sub) return bad(`Select a subject that is taught in ${cls.name}.`);
+
+    const title = String(pick('title', existing?.title) ?? '').trim();
+    if (title.length < 3 || title.length > 150) return bad('Title must be between 3 and 150 characters.');
+    const instructions = String(
+      pick('instructions', undefined) ?? pick('description', undefined) ?? existing?.instructions ?? existing?.description ?? ''
+    ).trim();
+    if (!instructions) return bad('Instructions are required.');
+    if (instructions.length > 5000) return bad('Instructions must be 5000 characters or fewer.');
+
+    const assignedDate = String(pick('assignedDate', existing?.assignedDate) || todayIST());
+    const dueDate = String(pick('dueDate', existing?.dueDate) ?? '');
+    if (!isValidHomeworkDate(assignedDate)) return bad('Assigned date is not a valid date.');
+    if (!isValidHomeworkDate(dueDate)) return bad('Due date is required and must be a valid date.');
+    if (dueDate < assignedDate) return bad('Due date cannot be before the assigned date.');
+
+    let attachmentFileKey = existing?.attachmentFileKey as string | undefined;
+    let attachmentName = existing?.attachmentName as string | undefined;
+    let attachmentSize = existing?.attachmentSize as number | undefined;
+    if (input && Object.prototype.hasOwnProperty.call(input, 'attachmentFileKey')) {
+      const key = input.attachmentFileKey;
+      if (key === null || key === '') {
+        attachmentFileKey = undefined;
+        attachmentName = undefined;
+        attachmentSize = undefined;
+      } else {
+        const k = String(key).replace(/^\/+/, '');
+        if (k.length > 300 || !k.startsWith('school/') || k.includes('..') || k.includes('\\')) return bad('Attachment reference is not valid.');
+        attachmentFileKey = k;
+        const nm = String(input.attachmentName ?? '').trim();
+        if (nm.length > 200) return bad('Attachment name is too long.');
+        attachmentName = nm || k.split('/').pop();
+        const sz = Number(input.attachmentSize);
+        attachmentSize = Number.isFinite(sz) && sz >= 0 && sz <= 50 * 1024 * 1024 ? sz : undefined;
+      }
+    }
+
+    let teacherId = existing?.teacherId as string | undefined;
+    let teacherName = existing?.teacherName as string | undefined;
+    if (session.role === 'TEACHER') {
+      const teacher = findStaffForUser(user || undefined, session);
+      if (!teacher) return bad('Forbidden: Teacher record not resolved.', 403);
+      if (!isTeacherAuthorizedForSubject(teacher, cls.id, section, sub.id)) {
+        return bad('Forbidden: You can only assign homework for the classes, sections and subjects assigned to you.', 403);
+      }
+      if (!existing) {
+        teacherId = teacher.id;
+        teacherName = teacher.name;
+      }
+    } else if (!existing) {
+      const own = findStaffForUser(user || undefined, session);
+      teacherId = own?.id || user?.id || session.userId;
+      teacherName = own?.name || user?.name || session.role;
+    }
+
+    const record: any = {
+      id: existing?.id || `hw-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      classId: cls.id,
+      className: cls.name,
+      section,
+      subjectId: sub.id,
+      subjectName: sub.name,
+      title,
+      instructions,
+      description: instructions,
+      assignedDate,
+      dueDate,
+      teacherId: teacherId || '',
+      teacherName: teacherName || '',
+      status: existing?.status || 'ASSIGNED',
+      academicSession: existing?.academicSession || schoolSettings.currentAcademicSession,
+    };
+    if (attachmentFileKey) {
+      record.attachmentFileKey = attachmentFileKey;
+      record.attachmentName = attachmentName;
+      if (attachmentSize !== undefined) record.attachmentSize = attachmentSize;
+    }
+    return { ok: true, record };
+  }
+
+  app.get('/api/homework/options', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session || !HOMEWORK_WRITE_ROLES.includes(session.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Your role cannot assign homework.' });
+    }
+    const options = homeworkOptionsFor(user, session);
+    if (!options) return res.status(404).json({ success: false, error: 'Teacher profile record not found.' });
+    res.json({ success: true, classes: options });
   });
 
-  app.post('/api/homework', (req: Request, res: Response) => {
-    const hw = {
-      ...req.body,
-      id: req.body.id || `hw-${Date.now()}`,
-      assignedDate: req.body.assignedDate || new Date().toISOString().substring(0, 10),
-    };
+  app.get('/api/homework', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session) return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
+    const role = session.role;
+    let visible: any[];
+
+    if (HOMEWORK_ADMIN_ROLES.includes(role)) {
+      visible = homework;
+    } else if (role === 'TEACHER') {
+      const teacher = findStaffForUser(user || undefined, session);
+      if (!teacher) return res.status(403).json({ success: false, error: 'Forbidden: Teacher record not resolved.' });
+      visible = homework.filter((h) => isClassAndSectionAssignedToTeacher(teacher, h.classId, h.section) || canManageHomework(user, session, h));
+    } else if (role === 'STUDENT' || role === 'PARENT') {
+      const mine = students.filter((s) => studentIdCardAccessError(user, session, s) === null);
+      const targets = mine.map((s) => ({
+        keys: new Set([...homeworkClassKeys(s.classId), ...homeworkClassKeys(s.className)]),
+        section: String(s.section || 'A').trim().toUpperCase(),
+      }));
+      visible = homework.filter((h) => {
+        const hk = [...homeworkClassKeys(h.classId), ...homeworkClassKeys(h.className)];
+        const hs = String(h.section || 'A').trim().toUpperCase();
+        return targets.some((t) => t.section === hs && hk.some((k) => t.keys.has(k)));
+      });
+    } else {
+      return res.status(403).json({ success: false, error: 'Forbidden: Your role cannot view homework.' });
+    }
+
+    const q = req.query;
+    if (q.classId) {
+      const keys = homeworkClassKeys(q.classId);
+      visible = visible.filter((h) => keys.includes(String(h.classId).toLowerCase()) || keys.includes(String(h.className || '').toLowerCase()));
+    }
+    if (q.section) visible = visible.filter((h) => String(h.section).toUpperCase() === String(q.section).toUpperCase());
+    if (q.subjectId) visible = visible.filter((h) => h.subjectId === q.subjectId || String(h.subjectName).toLowerCase() === String(q.subjectId).toLowerCase());
+
+    const staffView = HOMEWORK_WRITE_ROLES.includes(role);
+    res.json(
+      visible
+        .map((h) => (staffView ? { ...homeworkItem(h), canManage: canManageHomework(user, session, h) } : homeworkItem(h)))
+        .sort((a, b) => String(b.assignedDate).localeCompare(String(a.assignedDate)) || String(b.dueDate).localeCompare(String(a.dueDate)))
+    );
+  });
+
+  app.post('/api/homework', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session || !HOMEWORK_WRITE_ROLES.includes(session.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Only teachers and school administrators can assign homework.' });
+    }
+    const built = buildHomeworkRecord(req.body || {}, null, user, session);
+    if (built.ok === false) return res.status(built.status).json({ success: false, error: built.error });
+    const hw = built.record;
     homework.unshift(hw);
     persistentStorage.saveHomeworkToDisk(homework);
-    broadcastRealtimeEvent('HOMEWORK', 'CREATE', hw, {
+    logAudit(user?.name || session.role, session.role, 'HOMEWORK_ASSIGNED', 'Homework', hw.id, `Assigned ${hw.subjectName} homework to ${hw.className} ${hw.section}: ${hw.title}`);
+    broadcastRealtimeEvent('HOMEWORK', 'CREATE', { id: hw.id }, {
       classId: hw.classId,
       section: hw.section,
-      description: `Assigned homework for ${hw.className || hw.classId}: ${hw.title}`,
+      description: `Assigned homework for ${hw.className} ${hw.section}: ${hw.title}`,
     });
-    res.status(201).json(hw);
+    res.status(201).json({ ...homeworkItem(hw), canManage: true });
   });
 
-  app.put('/api/homework/:id', (req: Request, res: Response) => {
-    const { id } = req.params;
-    const idx = homework.findIndex((h) => h.id === id);
-    if (idx !== -1) {
-      homework[idx] = { ...homework[idx], ...req.body };
-      persistentStorage.saveHomeworkToDisk(homework);
-      broadcastRealtimeEvent('HOMEWORK', 'UPDATE', homework[idx], {
-        classId: homework[idx].classId,
-        section: homework[idx].section,
-        description: `Updated homework: ${homework[idx].title}`,
-      });
-      return res.json(homework[idx]);
+  app.put('/api/homework/:id', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session || !HOMEWORK_WRITE_ROLES.includes(session.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Only teachers and school administrators can edit homework.' });
     }
-    res.status(404).json({ error: 'Homework not found' });
+    const idx = homework.findIndex((h) => h.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ success: false, error: 'Homework not found' });
+    const existing = homework[idx];
+    if (!canManageHomework(user, session, existing)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You can only edit homework you assigned to your own classes.' });
+    }
+    const built = buildHomeworkRecord(req.body || {}, existing, user, session);
+    if (built.ok === false) return res.status(built.status).json({ success: false, error: built.error });
+    homework[idx] = built.record;
+    persistentStorage.saveHomeworkToDisk(homework);
+    // A removed attachment must also leave the stored document (upsert uses $set).
+    if (!built.record.attachmentFileKey && existing.attachmentFileKey && mongoService.isConnected()) {
+      HomeworkModel.updateOne({ id: existing.id }, { $unset: { attachmentFileKey: '', attachmentName: '', attachmentSize: '' } }).catch(() => {});
+    }
+    logAudit(user?.name || session.role, session.role, 'HOMEWORK_UPDATED', 'Homework', existing.id, `Updated homework: ${built.record.title}`);
+    broadcastRealtimeEvent('HOMEWORK', 'UPDATE', { id: existing.id }, {
+      classId: built.record.classId,
+      section: built.record.section,
+      description: `Updated homework: ${built.record.title}`,
+    });
+    res.json({ ...homeworkItem(built.record), canManage: true });
   });
 
-  app.delete('/api/homework/:id', (req: Request, res: Response) => {
-    const { id } = req.params;
-    const targetHw = homework.find((h) => h.id === id);
-    homework = homework.filter((h) => h.id !== id);
+  app.delete('/api/homework/:id', requireAuth, async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session || !HOMEWORK_WRITE_ROLES.includes(session.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Only teachers and school administrators can delete homework.' });
+    }
+    const target = homework.find((h) => h.id === req.params.id);
+    if (!target) return res.status(404).json({ success: false, error: 'Homework not found' });
+    if (!canManageHomework(user, session, target)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You can only delete homework you assigned to your own classes.' });
+    }
+    homework = homework.filter((h) => h.id !== target.id);
     persistentStorage.saveHomeworkToDisk(homework);
-    broadcastRealtimeEvent('HOMEWORK', 'DELETE', { id }, {
-      classId: targetHw?.classId,
-      section: targetHw?.section,
-      description: `Deleted homework ${targetHw?.title || id}`,
+    try {
+      if (mongoService.isConnected()) await HomeworkModel.deleteOne({ id: target.id });
+    } catch (e: any) {
+      console.warn('[Homework] MongoDB delete notice:', e?.message);
+    }
+    logAudit(user?.name || session.role, session.role, 'HOMEWORK_DELETED', 'Homework', target.id, `Deleted homework: ${target.title}`);
+    broadcastRealtimeEvent('HOMEWORK', 'DELETE', { id: target.id }, {
+      classId: target.classId,
+      section: target.section,
+      description: `Deleted homework ${target.title}`,
     });
-    res.json({ success: true, message: `Homework ${id} deleted` });
+    res.json({ success: true, message: `Homework ${target.id} deleted` });
   });
 
   // Study Materials / Curriculum & School Documents
@@ -18249,6 +19668,36 @@ async function startServer() {
   // Campus Hostel Management & Dynamic Allocations
   // ==========================================
 
+  /** Number of beds in a room: its bed list when it has one, otherwise the stored capacity. */
+  const roomBedCount = (r: any): number =>
+    Array.isArray(r?.beds) && r.beds.length > 0 ? r.beds.length : Number(r?.capacity || r?.capacityBeds) || 0;
+  /** Occupied beds are counted from the beds themselves, never from a stored counter. */
+  const roomOccupiedCount = (r: any): number =>
+    Array.isArray(r?.beds) ? r.beds.filter((b: any) => Boolean(b?.allocatedStudentId)).length : Number(r?.occupiedBeds) || 0;
+  /** Every bed (in any room) currently holding this student. */
+  const bedsHeldBy = (studentId: string) => {
+    const found: { room: any; bed: any }[] = [];
+    for (const room of hostelRooms) for (const bed of room.beds || []) if (bed.allocatedStudentId === studentId) found.push({ room, bed });
+    return found;
+  };
+  const clearBed = (room: any, bed: any) => {
+    bed.allocatedStudentId = undefined;
+    bed.allocatedStudentName = undefined;
+    bed.allocatedAdmissionNo = undefined;
+    bed.allocationDate = undefined;
+    bed.status = 'AVAILABLE';
+    room.occupiedBeds = roomOccupiedCount(room);
+    if (room.status === 'FULL') room.status = 'AVAILABLE';
+  };
+  const HOSTEL_EDIT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN', 'ADMIN', 'VICE_PRINCIPAL'];
+  const hostelGenderMismatch = (hostel: any, student: any): string | null => {
+    const g = String(student?.gender || '').toUpperCase();
+    if (!hostel || !g) return null;
+    if (hostel.type === 'BOYS' && g === 'FEMALE') return `${student.name} cannot be placed in ${hostel.name}: it is set as a Boys hostel. If this hostel is for girls, edit its type first.`;
+    if (hostel.type === 'GIRLS' && g === 'MALE') return `${student.name} cannot be placed in ${hostel.name}: it is set as a Girls hostel. If this hostel is for boys, edit its type first.`;
+    return null;
+  };
+
   function calculateHostelStatistics(hostelsList: Hostel[], roomsList: HostelRoom[]) {
     const totalHostels = hostelsList.length;
     const uniqueFloors = new Set<string>();
@@ -18262,8 +19711,8 @@ async function startServer() {
       let hOccupied = 0;
       const hFloors = new Set<number>(Array.isArray(h.floors) ? h.floors : []);
       for (const r of hRooms) {
-        const cap = r.capacity || r.capacityBeds || (r.beds?.length ?? 2);
-        const occ = r.occupiedBeds ?? (r.beds?.filter((b) => Boolean(b.allocatedStudentId)).length ?? 0);
+        const cap = roomBedCount(r);
+        const occ = roomOccupiedCount(r);
         hBeds += cap;
         hOccupied += occ;
         hFloors.add(Number(r.floor) || 1);
@@ -18289,8 +19738,8 @@ async function startServer() {
 
     for (const r of roomsList) {
       totalRooms++;
-      const cap = r.capacity || r.capacityBeds || (r.beds?.length ?? 2);
-      const occ = r.occupiedBeds ?? (r.beds?.filter((b) => Boolean(b.allocatedStudentId)).length ?? 0);
+      const cap = roomBedCount(r);
+      const occ = roomOccupiedCount(r);
       totalBeds += cap;
       occupiedBeds += occ;
     }
@@ -18303,8 +19752,8 @@ async function startServer() {
     for (const r of roomsList) {
       const flNum = Number(r.floor) || 1;
       const existing = floorMap.get(flNum) || { floor: flNum, rooms: 0, beds: 0, occupied: 0 };
-      const cap = r.capacity || r.capacityBeds || (r.beds?.length ?? 2);
-      const occ = r.occupiedBeds ?? (r.beds?.filter((b) => Boolean(b.allocatedStudentId)).length ?? 0);
+      const cap = roomBedCount(r);
+      const occ = roomOccupiedCount(r);
       existing.rooms++;
       existing.beds += cap;
       existing.occupied += occ;
@@ -18333,6 +19782,18 @@ async function startServer() {
 
   // 1. Get Hostels, Rooms, Allocations, and live statistics
   app.get('/api/hostels', (req: Request, res: Response) => {
+    // Keep each room's stored counters equal to its beds before they are shown.
+    for (const r of hostelRooms) {
+      const beds = roomBedCount(r);
+      const occ = roomOccupiedCount(r);
+      r.occupiedBeds = occ;
+      if (Array.isArray(r.beds) && r.beds.length > 0) {
+        r.capacity = beds;
+        r.capacityBeds = beds;
+      }
+      if (r.status === 'FULL' && occ < beds) r.status = 'AVAILABLE';
+      else if (r.status === 'AVAILABLE' && beds > 0 && occ >= beds) r.status = 'FULL';
+    }
     const stats = calculateHostelStatistics(hostels, hostelRooms);
     res.json({
       hostels,
@@ -18405,7 +19866,7 @@ async function startServer() {
   });
 
   // 3. Update Hostel
-  app.put('/api/hostels/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), (req: Request, res: Response) => {
+  app.put('/api/hostels/:id', requireRole(HOSTEL_EDIT_ROLES), (req: Request, res: Response) => {
     const { id } = req.params;
     const hIdx = hostels.findIndex((h) => h.id === id);
     if (hIdx === -1) {
@@ -18426,9 +19887,35 @@ async function startServer() {
       status,
     } = req.body;
 
+    if (name !== undefined) {
+      const cleanName = String(name).trim();
+      if (!cleanName) return res.status(400).json({ error: 'Hostel name is required.' });
+      if (hostels.some((h) => h.id !== id && h.name.toLowerCase() === cleanName.toLowerCase())) {
+        return res.status(409).json({ error: `A hostel named "${cleanName}" already exists.` });
+      }
+    }
+    if (type !== undefined && !['BOYS', 'GIRLS', 'CO_ED'].includes(type)) {
+      return res.status(400).json({ error: 'Hostel type must be Boys, Girls or Co-ed.' });
+    }
+    if (wardenName !== undefined && !String(wardenName).trim()) return res.status(400).json({ error: 'Chief warden name is required.' });
+    if (wardenPhone !== undefined && !String(wardenPhone).trim()) return res.status(400).json({ error: 'Warden phone number is required.' });
+    if (type !== undefined && type !== prev.type && type !== 'CO_ED') {
+      const clash = hostelRooms
+        .filter((r) => r.hostelId === id)
+        .flatMap((r) => r.beds || [])
+        .map((b) => students.find((st) => st.id === b.allocatedStudentId))
+        .find((st) => st && hostelGenderMismatch({ ...prev, type }, st));
+      if (clash) return res.status(400).json({ error: `Cannot change the type: ${clash.name} lives in this hostel. Move them first.` });
+    }
+
     const parsedFloors: number[] = Array.isArray(floors) && floors.length > 0
       ? Array.from(new Set(floors.map((f: any) => Number(f)).filter((f: number) => !isNaN(f) && f > 0))).sort((a, b) => a - b)
       : prev.floors || [1];
+    const floorsInUse = new Set(hostelRooms.filter((r) => r.hostelId === id).map((r) => Number(r.floor) || 1));
+    const droppedInUse = Array.from(floorsInUse).filter((f) => !parsedFloors.includes(f));
+    if (droppedInUse.length > 0) {
+      return res.status(400).json({ error: `Floor ${droppedInUse.join(', ')} still has rooms. Delete or move those rooms first.` });
+    }
 
     const updatedHostel: Hostel = {
       ...prev,
@@ -18463,12 +19950,13 @@ async function startServer() {
     }
 
     persistentStorage.saveHostelsToDisk(hostels);
+    logAudit(getAuthContext(req).user?.name || 'Hostel Office', getAuthContext(req).user?.role || 'HOSTEL_WARDEN', 'HOSTEL_UPDATED', 'Hostel', id, `Updated hostel ${updatedHostel.name}`);
     broadcastRealtimeEvent('HOSTEL', 'UPDATE', updatedHostel, { description: `Updated hostel ${updatedHostel.name}` });
     res.json(updatedHostel);
   });
 
   // 4. Delete Hostel (only if no occupied rooms)
-  app.delete('/api/hostels/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), async (req: Request, res: Response) => {
+  app.delete('/api/hostels/:id', requireRole(HOSTEL_EDIT_ROLES), async (req: Request, res: Response) => {
     const { id } = req.params;
     const hostel = hostels.find((h) => h.id === id);
     if (!hostel) {
@@ -18636,7 +20124,7 @@ async function startServer() {
   });
 
   // 7. Update Room
-  app.put('/api/hostels/rooms/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), (req: Request, res: Response) => {
+  app.put('/api/hostels/rooms/:id', requireRole(HOSTEL_EDIT_ROLES), (req: Request, res: Response) => {
     const { id } = req.params;
     const rIdx = hostelRooms.findIndex((r) => r.id === id);
     if (rIdx === -1) {
@@ -18654,8 +20142,48 @@ async function startServer() {
       amenities,
     } = req.body;
 
+    if (roomNumber !== undefined) {
+      const cleanNo = String(roomNumber).trim();
+      if (!cleanNo) return res.status(400).json({ error: 'Room number is required.' });
+      if (hostelRooms.some((r) => r.id !== id && r.hostelId === prevRoom.hostelId && r.roomNumber.toLowerCase() === cleanNo.toLowerCase())) {
+        return res.status(409).json({ error: `Room ${cleanNo} already exists in this hostel.` });
+      }
+    }
+    if (floor !== undefined && (!Number.isInteger(Number(floor)) || Number(floor) <= 0)) {
+      return res.status(400).json({ error: 'Floor must be a positive whole number.' });
+    }
+    if (capacity !== undefined && (!Number.isInteger(Number(capacity)) || Number(capacity) < 1 || Number(capacity) > 10)) {
+      return res.status(400).json({ error: 'Beds per room must be between 1 and 10.' });
+    }
+    if (monthlyFee !== undefined && (isNaN(Number(monthlyFee)) || Number(monthlyFee) < 0)) {
+      return res.status(400).json({ error: 'Monthly rent must be zero or more.' });
+    }
+
+    // Remove one chosen bed (it must be empty) or add one bed with a new, unused name.
+    const { removeBedNumber, addBed } = req.body;
+    let workingBeds = [...(prevRoom.beds || [])];
+    if (removeBedNumber !== undefined) {
+      const target = workingBeds.find((b) => String(b.bedNumber) === String(removeBedNumber));
+      if (!target) return res.status(404).json({ error: `${removeBedNumber} is not in Room ${prevRoom.roomNumber}.` });
+      if (target.allocatedStudentId) return res.status(400).json({ error: `${removeBedNumber} is occupied by ${target.allocatedStudentName || 'a student'}. Vacate it first.` });
+      if (workingBeds.length <= 1) return res.status(400).json({ error: 'A room needs at least one bed.' });
+      workingBeds = workingBeds.filter((b) => b !== target);
+    }
+    const nextBedName = (list: any[]) => {
+      const used = new Set(list.map((b) => String(b.bedNumber)));
+      for (let i = 0; i < 26; i++) {
+        const n = `Bed ${String.fromCharCode(65 + i)}`;
+        if (!used.has(n)) return n;
+      }
+      return `Bed ${list.length + 1}`;
+    };
+    if (addBed) {
+      if (workingBeds.length >= 10) return res.status(400).json({ error: 'A room can have at most 10 beds.' });
+      workingBeds.push({ bedNumber: nextBedName(workingBeds), status: 'AVAILABLE' });
+    }
+
     const currentOccupied = (prevRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
-    const newCap = capacity !== undefined ? Math.max(1, Number(capacity)) : prevRoom.capacity || prevRoom.capacityBeds || 2;
+    const newCap = removeBedNumber !== undefined || addBed ? workingBeds.length : capacity !== undefined ? Number(capacity) : roomBedCount(prevRoom) || 2;
 
     if (newCap < currentOccupied) {
       return res.status(400).json({
@@ -18663,12 +20191,11 @@ async function startServer() {
       });
     }
 
-    let updatedBeds = [...(prevRoom.beds || [])];
+    let updatedBeds = workingBeds;
     if (newCap > updatedBeds.length) {
-      const startIdx = updatedBeds.length;
-      for (let i = startIdx; i < newCap; i++) {
+      while (updatedBeds.length < newCap) {
         updatedBeds.push({
-          bedNumber: `Bed ${String.fromCharCode(65 + i)}`,
+          bedNumber: nextBedName(updatedBeds),
           status: 'AVAILABLE',
         });
       }
@@ -18707,14 +20234,31 @@ async function startServer() {
     };
 
     hostelRooms[rIdx] = updatedRoom;
+
+    // Room number or floor changed: keep student records and active allocations in step.
+    if (updatedRoom.roomNumber !== prevRoom.roomNumber || updatedRoom.floor !== prevRoom.floor) {
+      for (const a of hostelAllocations.filter((x) => x.roomId === id && x.status === 'ACTIVE')) {
+        a.roomNumber = updatedRoom.roomNumber;
+        a.floor = updatedRoom.floor;
+      }
+      for (const st of students.filter((x) => x.hostelRoomId === id)) st.hostelFloor = updatedRoom.floor;
+      const h = hostels.find((x) => x.id === updatedRoom.hostelId);
+      if (h && !(h.floors || []).includes(updatedRoom.floor)) {
+        h.floors = [...(h.floors || []), updatedRoom.floor].sort((a, b) => a - b);
+        persistentStorage.saveHostelsToDisk(hostels);
+      }
+      persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+      persistentStorage.saveStudentsToDisk(students);
+    }
     persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+    logAudit(getAuthContext(req).user?.name || 'Hostel Office', getAuthContext(req).user?.role || 'HOSTEL_WARDEN', 'HOSTEL_ROOM_UPDATED', 'HostelRoom', id, `Updated Room ${updatedRoom.roomNumber}`);
 
     broadcastRealtimeEvent('HOSTEL', 'UPDATE', { room: updatedRoom }, { description: `Updated Room ${updatedRoom.roomNumber}` });
     res.json(updatedRoom);
   });
 
   // 8. Delete Room
-  app.delete('/api/hostels/rooms/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), async (req: Request, res: Response) => {
+  app.delete('/api/hostels/rooms/:id', requireRole(HOSTEL_EDIT_ROLES), async (req: Request, res: Response) => {
     const { id } = req.params;
     const room = hostelRooms.find((r) => r.id === id);
     if (!room) {
@@ -18780,8 +20324,28 @@ async function startServer() {
     if (!student) {
       return res.status(404).json({ error: 'Student not found.' });
     }
+    if (student.status && student.status !== 'ACTIVE') {
+      return res.status(400).json({ error: `${student.name} is not an active student (${student.status}).` });
+    }
+    if (['MAINTENANCE', 'INACTIVE', 'BLOCKED'].includes(String(room.status || '').toUpperCase())) {
+      return res.status(400).json({ error: `Room ${room.roomNumber} is not open for allocation (${room.status}).` });
+    }
 
     const hostel = hostels.find((h) => h.id === room.hostelId);
+    const mismatch = hostelGenderMismatch(hostel, student);
+    if (mismatch) {
+      return res.status(400).json({ error: mismatch });
+    }
+
+    // A student holds one bed: free any other bed still recorded for them.
+    for (const held of bedsHeldBy(student.id)) {
+      if (held.room.id === roomId && String(held.bed.bedNumber) === String(bedNumber)) continue;
+      clearBed(held.room, held.bed);
+      for (const a of hostelAllocations.filter((x) => x.studentId === student.id && x.status === 'ACTIVE' && x.roomId === held.room.id)) {
+        a.status = 'TRANSFERRED';
+        a.vacateDate = new Date().toISOString().substring(0, 10);
+      }
+    }
 
     // If student was previously allocated to another bed, vacate the previous bed first
     if (student.hostelRoomId && student.hostelBedNumber && (student.hostelRoomId !== roomId || student.hostelBedNumber !== bedNumber)) {
@@ -18897,12 +20461,19 @@ async function startServer() {
     let vacatedRoomNumber = '';
     let vacatedBedNumber = student.hostelBedNumber || '';
 
+    // Free every bed recorded for this student (normally one), even if the student record is out of date.
+    for (const held of bedsHeldBy(student.id)) {
+      if (held.room.id === student.hostelRoomId) continue;
+      vacatedRoomNumber = vacatedRoomNumber || held.room.roomNumber;
+      clearBed(held.room, held.bed);
+    }
+
     // Free bed in hostelRooms
     if (student.hostelRoomId) {
       const room = hostelRooms.find((r) => r.id === student.hostelRoomId);
       if (room) {
         vacatedRoomNumber = room.roomNumber;
-        const bed = room.beds?.find((b) => b.allocatedStudentId === student.id || String(b.bedNumber) === String(student.hostelBedNumber));
+        const bed = room.beds?.find((b) => b.allocatedStudentId === student.id || (!b.allocatedStudentId && String(b.bedNumber) === String(student.hostelBedNumber)));
         if (bed) {
           vacatedBedNumber = bed.bedNumber;
           bed.allocatedStudentId = undefined;
@@ -19003,11 +20574,24 @@ async function startServer() {
       });
     }
 
+    if (['MAINTENANCE', 'INACTIVE', 'BLOCKED'].includes(String(targetRoom.status || '').toUpperCase())) {
+      return res.status(400).json({ error: `Room ${targetRoom.roomNumber} is not open for allocation (${targetRoom.status}).` });
+    }
+    const targetHostelForCheck = hostels.find((h) => h.id === targetRoom.hostelId);
+    const changeMismatch = hostelGenderMismatch(targetHostelForCheck, student);
+    if (changeMismatch) {
+      return res.status(400).json({ error: changeMismatch });
+    }
+    for (const held of bedsHeldBy(student.id)) {
+      if (held.room.id === student.hostelRoomId || (held.room.id === targetRoom.id && String(held.bed.bedNumber) === String(targetBedNumber))) continue;
+      clearBed(held.room, held.bed);
+    }
+
     // Vacate current bed if any
     if (student.hostelRoomId) {
       const oldRoom = hostelRooms.find((r) => r.id === student.hostelRoomId);
       if (oldRoom) {
-        const oldBed = oldRoom.beds?.find((b) => b.allocatedStudentId === student.id || String(b.bedNumber) === String(student.hostelBedNumber));
+        const oldBed = oldRoom.beds?.find((b) => b.allocatedStudentId === student.id || (!b.allocatedStudentId && String(b.bedNumber) === String(student.hostelBedNumber)));
         if (oldBed) {
           oldBed.allocatedStudentId = undefined;
           oldBed.allocatedStudentName = undefined;
@@ -19118,6 +20702,52 @@ async function startServer() {
   });
 
   // Transport Management & Bus Fleet
+  const vehicleNo = (v: any): string => String(v?.vehicleNumber || v?.registrationNumber || '').trim().toUpperCase();
+  /** Active students allocated to this route (by route id, or the older records that stored the route name). */
+  const studentsOnRoute = (r: any) =>
+    students.filter((s) => s.status === 'ACTIVE' && s.transportRequired && (s.transportRouteId === r.id || (r.routeName && s.transportRouteId === r.routeName)));
+  /** Active students riding a vehicle, through any route it serves. */
+  const studentsOnVehicle = (v: any) => {
+    const routeIds = new Set(transportRoutes.filter((r) => r.vehicleId === v.id).map((r) => r.id));
+    return students.filter((s) => s.status === 'ACTIVE' && s.transportRequired && routeIds.has(s.transportRouteId || ''));
+  };
+  /** Stops in travel order, numbered 1..n with no gaps or repeats. Returns true when anything changed. */
+  const normalizeStopOrder = (route: any): boolean => {
+    const list = Array.isArray(route.stops) ? route.stops : [];
+    const sorted = list
+      .map((st: any, i: number) => ({ st, i }))
+      .sort((a: any, b: any) => (Number(a.st.stopOrder) || 9999) - (Number(b.st.stopOrder) || 9999) || a.i - b.i)
+      .map((x: any) => x.st);
+    let changed = sorted.some((st: any, i: number) => st !== list[i]);
+    sorted.forEach((st: any, i: number) => {
+      if (st.stopOrder !== i + 1) {
+        st.stopOrder = i + 1;
+        changed = true;
+      }
+    });
+    route.stops = sorted;
+    return changed;
+  };
+  const isTime = (v: any) => /^([01]?\d|2[0-3]):[0-5]\d(\s?(AM|PM))?$/i.test(String(v || '').trim());
+  const isIsoDay = (v: any) => v === '' || v === null || /^\d{4}-\d{2}-\d{2}$/.test(String(v));
+  /** Copy a route's bus and driver onto the students who ride it. */
+  const syncRouteStudents = (route: any) => {
+    const v = transportVehicles.find((x) => x.id === route.vehicleId);
+    let changed = false;
+    for (const st of studentsOnRoute(route)) {
+      const num = v ? vehicleNo(v) : '';
+      const dn = v?.driverName || route.driverName || '';
+      const dp = v?.driverPhone || route.driverPhone || '';
+      if (st.vehicleNumber !== num || st.driverName !== dn || st.driverContact !== dp) {
+        st.vehicleNumber = num;
+        st.driverName = dn;
+        st.driverContact = dp;
+        changed = true;
+      }
+    }
+    return changed;
+  };
+
   const calculateTransportStats = () => {
     const activeVehicles = transportVehicles.filter((v) => v.status === 'ACTIVE');
     const activeRoutesList = transportRoutes.filter((r) => (r.status || 'ACTIVE') === 'ACTIVE');
@@ -19125,17 +20755,23 @@ async function startServer() {
     activeRoutesList.forEach((r) => {
       totalStopsCount += (r.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false).length;
     });
-    const studentsUsingTransport = students.filter(
-      (s) => s.status === 'ACTIVE' && s.transportRequired
-    ).length;
+    const routeIds = new Set(transportRoutes.map((r) => r.id));
+    const routeNames = new Set(transportRoutes.map((r) => r.routeName).filter(Boolean));
+    const wantTransport = students.filter((s) => s.status === 'ACTIVE' && s.transportRequired);
+    // Only students placed on a route that exists count as passengers.
+    const allocated = wantTransport.filter((s) => routeIds.has(s.transportRouteId || '') || routeNames.has(s.transportRouteId || ''));
+    const studentsUsingTransport = allocated.length;
     const totalCapacity = activeVehicles.reduce((acc, v) => acc + (Number(v.capacity) || 0), 0);
-    const availableCapacity = Math.max(0, totalCapacity - studentsUsingTransport);
+    const seatsTaken = activeVehicles.reduce((acc, v) => acc + Math.min(Number(v.capacity) || 0, studentsOnVehicle(v).length), 0);
+    const availableCapacity = Math.max(0, totalCapacity - seatsTaken);
 
     return {
       activeBuses: activeVehicles.length,
       activeRoutes: activeRoutesList.length,
       totalStops: totalStopsCount,
       studentsUsingTransport,
+      /** Marked as needing transport but not on any existing route. */
+      unassignedTransportStudents: wantTransport.length - allocated.length,
       availableCapacity,
       totalCapacity,
       totalVehicles: transportVehicles.length,
@@ -19145,9 +20781,7 @@ async function startServer() {
 
   const syncRouteStudentCounts = () => {
     transportRoutes.forEach((r) => {
-      r.assignedStudentsCount = students.filter(
-        (s) => s.status === 'ACTIVE' && s.transportRequired && (s.transportRouteId === r.id || s.transportRouteId === r.routeName)
-      ).length;
+      r.assignedStudentsCount = studentsOnRoute(r).length;
     });
   };
 
@@ -19164,6 +20798,8 @@ async function startServer() {
     } catch (e: any) {
       console.warn('[Transport] Error loading from MongoDB Atlas, using cache:', e?.message);
     }
+    const renumbered = transportRoutes.filter((r) => normalizeStopOrder(r));
+    for (const r of renumbered) await persistentStorage.saveRoute(r).catch(() => {});
     syncRouteStudentCounts();
     const stats = calculateTransportStats();
     res.json({ success: true, vehicles: transportVehicles, routes: transportRoutes, stats });
@@ -19275,9 +20911,21 @@ async function startServer() {
       vehicle.registrationNumber = cleanNum;
     }
 
-    if (capacity !== undefined && Number(capacity) > 0) {
-      vehicle.capacity = Number(capacity);
+    if (capacity !== undefined) {
+      const cap = Number(capacity);
+      if (!Number.isInteger(cap) || cap <= 0) return res.status(400).json({ error: 'Seating capacity must be a whole number above 0.' });
+      const riding = studentsOnVehicle(vehicle).length;
+      if (cap < riding) return res.status(400).json({ error: `${riding} students ride this vehicle. Capacity cannot be less than ${riding}.` });
+      vehicle.capacity = cap;
     }
+    for (const k of ['insuranceExpiry', 'fitnessExpiry', 'permitExpiry', 'pollutionExpiry']) {
+      if (req.body[k] !== undefined && !isIsoDay(req.body[k])) return res.status(400).json({ error: 'Certificate dates must be valid dates.' });
+    }
+    if (req.body.status !== undefined && !['ACTIVE', 'INACTIVE', 'MAINTENANCE'].includes(req.body.status)) {
+      return res.status(400).json({ error: 'Vehicle status must be Active, Inactive or Maintenance.' });
+    }
+    if (driverName !== undefined && !String(driverName).trim()) return res.status(400).json({ error: 'Driver name is required.' });
+    if (driverPhone !== undefined && !String(driverPhone).trim()) return res.status(400).json({ error: 'Driver phone number is required.' });
     if (driverName !== undefined) vehicle.driverName = String(driverName).trim();
     if (driverPhone !== undefined) {
       vehicle.driverPhone = String(driverPhone).trim();
@@ -19312,6 +20960,11 @@ async function startServer() {
         routesUpdated = true;
       }
     });
+    let vStudentsChanged = false;
+    transportRoutes.filter((r) => r.vehicleId === id).forEach((r) => {
+      if (syncRouteStudents(r)) vStudentsChanged = true;
+    });
+    if (vStudentsChanged) persistentStorage.saveStudentsToDisk(students);
 
     await persistentStorage.saveVehicle(vehicle);
     persistentStorage.saveVehiclesToDisk(transportVehicles);
@@ -19338,6 +20991,10 @@ async function startServer() {
       return res.status(404).json({ error: 'Vehicle not found.' });
     }
 
+    const riders = studentsOnVehicle(transportVehicles[idx]).length;
+    if (riders > 0) {
+      return res.status(409).json({ error: `${riders} student${riders === 1 ? '' : 's'} ride this vehicle. Assign another vehicle to its route first, or remove the students.` });
+    }
     const [removed] = transportVehicles.splice(idx, 1);
 
     // Unassign from routes
@@ -19459,6 +21116,16 @@ async function startServer() {
       route.status = status;
     }
 
+    if (vehicleId) {
+      const target = transportVehicles.find((v) => v.id === vehicleId);
+      if (!target) return res.status(404).json({ error: 'The selected vehicle no longer exists. Refresh and choose again.' });
+      if (target.id !== route.vehicleId) {
+        const needed = studentsOnVehicle(target).length + studentsOnRoute(route).length;
+        if (needed > (Number(target.capacity) || 0)) {
+          return res.status(409).json({ error: `${vehicleNo(target)} has ${target.capacity} seats but would carry ${needed} students. Choose a bigger vehicle.` });
+        }
+      }
+    }
     if (vehicleId !== undefined) {
       if (vehicleId) {
         const vehicle = transportVehicles.find((v) => v.id === vehicleId);
@@ -19489,6 +21156,7 @@ async function startServer() {
     route.updatedAt = new Date().toISOString();
 
     await persistentStorage.saveRoute(route);
+    if (syncRouteStudents(route)) persistentStorage.saveStudentsToDisk(students);
 
     logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'ROUTE_UPDATED', 'TransportRoute', id, `Updated route ${route.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
@@ -19562,9 +21230,23 @@ async function startServer() {
       return res.status(400).json({ error: 'Drop Time is required.' });
     }
 
-    const effectiveFare = Number(monthlyFare ?? fare ?? fee) || 0;
+    if (!isTime(pickupTime) || !isTime(dropTime)) {
+      return res.status(400).json({ error: 'Pickup and drop times must be valid times, for example 07:15.' });
+    }
+    const rawFare = monthlyFare ?? fare ?? fee;
+    if (rawFare !== undefined && rawFare !== '' && (isNaN(Number(rawFare)) || Number(rawFare) < 0)) {
+      return res.status(400).json({ error: 'Monthly fare must be zero or more.' });
+    }
+    const effectiveFare = Number(rawFare) || 0;
     const existingStops = route.stops || [];
-    const effectiveOrder = Number(stopOrder) || existingStops.length + 1;
+    if (existingStops.some((x) => String(x.stopName || x.name || '').trim().toLowerCase() === String(stopName).trim().toLowerCase())) {
+      return res.status(409).json({ error: `This route already has a stop named "${String(stopName).trim()}".` });
+    }
+    normalizeStopOrder(route);
+    // New stop goes at the requested position (1 = first) or at the end; later stops move down.
+    const wanted = Math.round(Number(stopOrder));
+    const effectiveOrder = Number.isFinite(wanted) && wanted >= 1 && wanted <= existingStops.length ? wanted : existingStops.length + 1;
+    for (const x of existingStops) if ((x.stopOrder || 0) >= effectiveOrder) x.stopOrder = (x.stopOrder || 0) + 1;
 
     const newStop: RouteStop = {
       id: req.body.id || `stp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -19584,8 +21266,8 @@ async function startServer() {
     };
 
     existingStops.push(newStop);
-    existingStops.sort((a, b) => (a.stopOrder || 0) - (b.stopOrder || 0));
     route.stops = existingStops;
+    normalizeStopOrder(route);
     route.updatedAt = new Date().toISOString();
 
     await persistentStorage.saveRoute(route);
@@ -19610,8 +21292,19 @@ async function startServer() {
       return res.status(404).json({ error: 'Stop not found in this route.' });
     }
 
-    const oldStopName = stop.stopName;
+    const oldStopName = stop.stopName || (stop as any).name || '';
     const { stopName, landmark, pickupTime, dropTime, monthlyFare, fare, fee, stopOrder, status } = req.body;
+    if (stopName !== undefined && !String(stopName).trim()) return res.status(400).json({ error: 'Stop name is required.' });
+    if (stopName !== undefined && (route.stops || []).some((x) => x.id !== stopId && String(x.stopName || x.name || '').trim().toLowerCase() === String(stopName).trim().toLowerCase())) {
+      return res.status(409).json({ error: `This route already has a stop named "${String(stopName).trim()}".` });
+    }
+    if ((pickupTime !== undefined && !isTime(pickupTime)) || (dropTime !== undefined && !isTime(dropTime))) {
+      return res.status(400).json({ error: 'Pickup and drop times must be valid times, for example 07:15.' });
+    }
+    const fareIn = monthlyFare ?? fare ?? fee;
+    if (fareIn !== undefined && fareIn !== '' && (isNaN(Number(fareIn)) || Number(fareIn) < 0)) {
+      return res.status(400).json({ error: 'Monthly fare must be zero or more.' });
+    }
     if (stopName !== undefined && String(stopName).trim()) {
       stop.stopName = String(stopName).trim();
       stop.name = String(stopName).trim();
@@ -19627,21 +21320,26 @@ async function startServer() {
       stop.fee = effectiveFare;
     }
 
-    if (stopOrder !== undefined && Number(stopOrder) > 0) {
-      stop.stopOrder = Number(stopOrder);
-    }
     if (status !== undefined) {
       stop.status = status;
       stop.active = status !== 'INACTIVE';
     }
-
-    (route.stops || []).sort((a, b) => (a.stopOrder || 0) - (b.stopOrder || 0));
+    normalizeStopOrder(route);
+    // Moving a stop: take it out and put it back at the requested position.
+    const moveTo = Math.round(Number(stopOrder));
+    if (stopOrder !== undefined && Number.isFinite(moveTo) && moveTo >= 1 && moveTo !== stop.stopOrder) {
+      const others = (route.stops || []).filter((x) => x.id !== stopId);
+      others.splice(Math.min(moveTo, others.length + 1) - 1, 0, stop);
+      others.forEach((x, i) => (x.stopOrder = i + 1));
+      route.stops = others;
+    }
     route.updatedAt = new Date().toISOString();
 
     // Synchronize students who use this stop
     let studentsUpdated = false;
     students.forEach((s) => {
-      if (s.transportRouteId === route.id && (s.transportStopId === stopId || s.transportStopName === oldStopName)) {
+      // Students on this stop only: by stop id, or by name for older records that have no stop id.
+      if (s.transportRouteId === route.id && (s.transportStopId === stopId || (!s.transportStopId && oldStopName && s.transportStopName === oldStopName))) {
         s.transportStopName = stop.stopName;
         s.transportMonthlyFee = stop.monthlyFare;
         if (s.feeProfile?.feeHeads) {
@@ -19678,6 +21376,13 @@ async function startServer() {
     const idx = (route.stops || []).findIndex((s) => s.id === stopId);
     if (idx === -1) {
       return res.status(404).json({ error: 'Stop not found.' });
+    }
+    const stopToRemove = (route.stops || [])[idx];
+    const usingStop = studentsOnRoute(route).filter(
+      (st) => st.transportStopId === stopId || (!st.transportStopId && st.transportStopName && st.transportStopName === (stopToRemove.stopName || (stopToRemove as any).name))
+    ).length;
+    if (usingStop > 0) {
+      return res.status(409).json({ error: `${usingStop} student${usingStop === 1 ? '' : 's'} use this stop. Move them to another stop first.` });
     }
 
     const [removedStop] = (route.stops || []).splice(idx, 1);
@@ -19753,6 +21458,9 @@ async function startServer() {
     if (!student) {
       return res.status(404).json({ error: 'Student not found.' });
     }
+    if (student.status && student.status !== 'ACTIVE') {
+      return res.status(400).json({ error: `${student.name} is not an active student (${student.status}).` });
+    }
 
     const route = transportRoutes.find((r) => r.id === routeId || r.routeName === routeId);
     if (!route) {
@@ -19763,7 +21471,11 @@ async function startServer() {
     }
 
     const stops = route.stops || [];
-    const stop = stops.find((s) => s.id === stopId || s.stopName === stopName || s.name === stopName);
+    // Match by id; fall back to the stop name only when a name was actually sent.
+    const wantedName = String(stopName || '').trim().toLowerCase();
+    const stop =
+      (stopId ? stops.find((s) => s.id === stopId) : undefined) ||
+      (wantedName ? stops.find((s) => String(s.stopName || s.name || '').trim().toLowerCase() === wantedName) : undefined);
     if (!stop) {
       return res.status(404).json({ error: 'Designated stop not found on the selected route.' });
     }
@@ -19777,14 +21489,15 @@ async function startServer() {
       if (vehicle.status === 'INACTIVE') {
         return res.status(400).json({ error: `Cannot allocate: Bus ${vehicle.vehicleNumber} is marked INACTIVE.` });
       }
-      const currentlyAllocated = students.filter(
-        (s) => s.id !== student.id && s.status === 'ACTIVE' && s.transportRequired && (s.transportRouteId === route.id || s.vehicleNumber === vehicle.vehicleNumber)
-      ).length;
-
-      if (currentlyAllocated >= vehicle.capacity) {
+      if (vehicle.status === 'MAINTENANCE') {
+        return res.status(400).json({ error: `Cannot allocate: ${vehicleNo(vehicle)} is under maintenance.` });
+      }
+      // Seats are counted per vehicle across every route it serves.
+      const currentlyAllocated = studentsOnVehicle(vehicle).filter((s) => s.id !== student.id).length;
+      if (currentlyAllocated >= (Number(vehicle.capacity) || 0)) {
         return res.status(409).json({
-          error: 'BUS_FULL',
-          message: `Bus ${vehicle.vehicleNumber} has reached full capacity (${vehicle.capacity} passenger seats). Cannot allocate additional students.`,
+          error: `${vehicleNo(vehicle)} is full (${vehicle.capacity} seats). Free a seat or move the route to a bigger vehicle.`,
+          code: 'BUS_FULL',
         });
       }
     }
@@ -19796,7 +21509,7 @@ async function startServer() {
     student.transportStopName = stop.stopName;
     student.transportStopId = stop.id;
     student.transportMonthlyFee = monthlyFare;
-    student.vehicleNumber = route.vehicleNumber || vehicle?.vehicleNumber || '';
+    student.vehicleNumber = vehicle ? vehicleNo(vehicle) : route.vehicleNumber || '';
     student.driverName = route.driverName || vehicle?.driverName || '';
     student.driverContact = route.driverPhone || vehicle?.driverPhone || '';
 
@@ -19943,15 +21656,59 @@ async function startServer() {
   // =========================================================================
 
   // Helper to evaluate dynamic status based on expiryDate
+  /** Today's date in India (YYYY-MM-DD); notices expire by the school's calendar day, not UTC. */
+  const noticeToday = (): string => new Date(Date.now() + 330 * 60000).toISOString().substring(0, 10);
+
+  /**
+   * DRAFT stays DRAFT. Anything else is PUBLISHED until its expiry date has passed, then EXPIRED.
+   * EXPIRED is derived each time, so moving or clearing the expiry date publishes the notice again.
+   */
   function evaluateNoticeStatus(notice: any): 'DRAFT' | 'PUBLISHED' | 'EXPIRED' {
-    if (notice.status === 'DRAFT') return 'DRAFT';
-    if (notice.expiryDate && typeof notice.expiryDate === 'string' && notice.expiryDate.trim()) {
-      const todayStr = new Date().toISOString().substring(0, 10);
-      if (notice.expiryDate.trim() < todayStr) {
-        return 'EXPIRED';
-      }
-    }
-    return notice.status || 'PUBLISHED';
+    if (String(notice.status || '').toUpperCase() === 'DRAFT') return 'DRAFT';
+    const exp = typeof notice.expiryDate === 'string' ? notice.expiryDate.trim() : '';
+    if (exp && exp < noticeToday()) return 'EXPIRED';
+    return 'PUBLISHED';
+  }
+
+  const NOTICE_MANAGER_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'];
+  const NOTICE_TYPES = ['GENERAL', 'ACADEMIC', 'EXAM', 'RESULT', 'HOLIDAY', 'EVENT', 'FEE', 'FEE_REMINDER', 'ADMISSION', 'EMERGENCY'];
+  const NOTICE_AUDIENCES = ['ALL', 'STUDENTS', 'PARENTS', 'STAFF', 'CLASS', 'INDIVIDUAL', 'PUBLIC'];
+  const NOTICE_PRIORITIES = ['NORMAL', 'IMPORTANT', 'URGENT'];
+  const isIsoDate = (v: any) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+  /** Admins manage every notice; a teacher manages only the notices they wrote. */
+  function canManageNotice(user: any, notice: any): boolean {
+    if (!user) return false;
+    if (NOTICE_MANAGER_ROLES.includes(user.role)) return true;
+    return user.role === 'TEACHER' && Boolean(notice?.authorId) && notice.authorId === user.id;
+  }
+
+  /** Returns an error message for an invalid notice, or null. */
+  /** opts.checkType / opts.checkAudience: on edit, only fields being changed are checked, so older notices stay editable. */
+  function validateNoticeInput(n: any, opts: { checkType?: boolean; checkAudience?: boolean } = {}): string | null {
+    const checkType = opts.checkType !== false;
+    const checkAudience = opts.checkAudience !== false;
+    const title = String(n.title || '').trim();
+    const content = String(n.content || '').trim();
+    if (!title) return 'Notice title is required.';
+    if (title.length > 200) return 'Notice title must be 200 characters or fewer.';
+    if (!content) return 'Notice content is required.';
+    if (content.length > 10000) return 'Notice content must be 10,000 characters or fewer.';
+    const type = String(n.noticeType || n.category || 'GENERAL').toUpperCase();
+    if (checkType && !NOTICE_TYPES.includes(type)) return `Unknown notice category "${type}".`;
+    const aud = String(n.targetAudience || 'ALL').toUpperCase();
+    if (checkAudience && !NOTICE_AUDIENCES.includes(aud)) return `Unknown audience "${aud}".`;
+    if (checkAudience && aud === 'CLASS' && !String(n.targetClass || n.targetClassId || '').trim()) return 'Choose the class this notice is for.';
+    if (checkAudience && aud === 'INDIVIDUAL' && !(Array.isArray(n.targetStudentIds) && n.targetStudentIds.length > 0)) return 'Choose at least one student for this notice.';
+    if (!NOTICE_PRIORITIES.includes(String(n.priority || 'NORMAL').toUpperCase())) return 'Priority must be Normal, Important or Urgent.';
+    const st = String(n.status || 'PUBLISHED').toUpperCase();
+    if (!['DRAFT', 'PUBLISHED', 'EXPIRED'].includes(st)) return 'Status must be Draft or Published.';
+    const pub = n.publishDate || '';
+    if (pub && !isIsoDate(pub)) return 'Publish date must be a valid date.';
+    const exp = typeof n.expiryDate === 'string' ? n.expiryDate.trim() : '';
+    if (exp && !isIsoDate(exp)) return 'Expiry date must be a valid date.';
+    if (exp && pub && exp < pub) return 'Expiry date cannot be before the publish date.';
+    return null;
   }
 
   // Helper to match notices targeted to student, class, section, or individual
@@ -20114,6 +21871,7 @@ async function startServer() {
     } else if (['TEACHER', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACCOUNTANT'].includes(user.role)) {
       // Staff view: published notices for staff, all, public
       filtered = filtered.filter((n) => {
+        if (n.authorId && n.authorId === user.id) return true; // their own notices, including drafts
         if (n.status !== 'PUBLISHED') return false;
         const aud = String(n.targetAudience || 'ALL').toUpperCase();
         if (aud === 'ALL' || aud === 'STAFF' || aud === 'PUBLIC') return true;
@@ -20420,25 +22178,26 @@ async function startServer() {
           sendSmsBroadcast = false,
         } = req.body;
 
-        if (!title || !String(title).trim()) {
-          return res.status(400).json({ success: false, error: 'Notice title is required.' });
+        const effectivePublishDate = publishDate || req.body.publishedDate || noticeToday();
+        const invalid = validateNoticeInput({ ...req.body, noticeType, category, targetAudience, targetClass, targetClassId, targetStudentIds, priority, status, publishDate: effectivePublishDate, expiryDate });
+        if (invalid) {
+          return res.status(400).json({ success: false, error: invalid });
         }
-        if (!content || !String(content).trim()) {
-          return res.status(400).json({ success: false, error: 'Notice content is required.' });
-        }
-
-        const effectivePublishDate =
-          publishDate || req.body.publishedDate || new Date().toISOString().substring(0, 10);
         const cleanTitle = String(title).trim();
 
-        // Prevent rapid duplicate creations with identical title on the same day
+        // Same title on the same publish date is treated as an accidental double submit.
         const duplicateCheck = notices.find(
           (n) =>
-            n.title.toLowerCase() === cleanTitle.toLowerCase() &&
+            String(n.title || '').trim().toLowerCase() === cleanTitle.toLowerCase() &&
             (n.publishDate === effectivePublishDate || n.publishedDate === effectivePublishDate)
         );
         if (duplicateCheck && req.body.force !== true) {
-          return res.status(200).json(duplicateCheck);
+          return res.status(409).json({
+            success: false,
+            code: 'DUPLICATE_NOTICE',
+            existingId: duplicateCheck.id,
+            error: `A notice titled "${duplicateCheck.title}" already exists for ${effectivePublishDate}. Edit that notice or use a different title.`,
+          });
         }
 
         const noticeId = req.body.id || `nt-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
@@ -20448,9 +22207,9 @@ async function startServer() {
           id: noticeId,
           title: cleanTitle,
           content: String(content).trim(),
-          noticeType: (noticeType as any) || (category as any) || 'GENERAL',
-          category: (category as any) || (noticeType as any) || 'GENERAL',
-          targetAudience: (targetAudience as any) || 'ALL',
+          noticeType: (String(noticeType || category || 'GENERAL').toUpperCase() as any),
+          category: (String(noticeType || category || 'GENERAL').toUpperCase() as any),
+          targetAudience: (String(targetAudience || 'ALL').toUpperCase() as any),
           targetClass: String(targetClass || ''),
           targetClassId: String(targetClassId || ''),
           targetSection: String(targetSection || ''),
@@ -20459,10 +22218,10 @@ async function startServer() {
           publishedDate: effectivePublishDate,
           date: effectivePublishDate,
           expiryDate: String(expiryDate || ''),
-          priority: (priority as any) || (isUrgent ? 'URGENT' : 'NORMAL'),
+          priority: (String(priority || (isUrgent ? 'URGENT' : 'NORMAL')).toUpperCase() as any),
           status: effectiveStatus,
-          isUrgent: isUrgent || priority === 'URGENT',
-          isImportant: isImportant || priority === 'IMPORTANT',
+          isUrgent: String(priority).toUpperCase() === 'URGENT' || (priority === undefined && Boolean(isUrgent)),
+          isImportant: String(priority).toUpperCase() === 'IMPORTANT',
           isPinned: Boolean(isPinned),
           isPublic: isPublic !== false,
           showOnHomepage: showOnHomepage !== false,
@@ -20492,10 +22251,10 @@ async function startServer() {
         logAudit(
           currentUser?.name || 'Principal Secretariat',
           currentUser?.role || 'PRINCIPAL',
-          'NOTICE_PUBLISHED',
+          effectiveStatus === 'DRAFT' ? 'NOTICE_DRAFT_SAVED' : 'NOTICE_PUBLISHED',
           'Notice',
           newNotice.id,
-          `Published notice: ${newNotice.title} (Audience: ${newNotice.targetAudience})`
+          `${effectiveStatus === 'DRAFT' ? 'Saved draft' : 'Published notice'}: ${newNotice.title} (Audience: ${newNotice.targetAudience})`
         );
 
         broadcastRealtimeEvent('NOTICE', 'CREATE', newNotice, {
@@ -20504,7 +22263,12 @@ async function startServer() {
 
         // Optional Automatic SMS Broadcast to applicable audience
         let smsDispatchSummary: any = null;
-        if (sendSmsBroadcast && effectiveStatus === 'PUBLISHED') {
+        const smsAudience = String(newNotice.targetAudience).toUpperCase();
+        if (sendSmsBroadcast && effectiveStatus === 'PUBLISHED' && (smsAudience === 'STAFF' || smsAudience === 'PUBLIC')) {
+          smsDispatchSummary = { skipped: true, reason: 'SMS goes to parents, so it is not sent for staff-only or public notices.' };
+        } else if (sendSmsBroadcast && effectiveStatus === 'PUBLISHED' && !smsService.isConfigured()) {
+          smsDispatchSummary = { skipped: true, reason: smsService.notConfiguredMessage() };
+        } else if (sendSmsBroadcast && effectiveStatus === 'PUBLISHED') {
           try {
             let recipients: { phone: string; name: string; studentId?: string; studentName?: string }[] = [];
             const aud = String(newNotice.targetAudience).toUpperCase();
@@ -20513,8 +22277,9 @@ async function startServer() {
             if (aud === 'CLASS' && (newNotice.targetClass || newNotice.targetClassId)) {
               targetStudents = targetStudents.filter(
                 (s) =>
-                  (newNotice.targetClass && s.className?.toLowerCase() === newNotice.targetClass.toLowerCase()) ||
-                  (newNotice.targetClassId && s.classId === newNotice.targetClassId)
+                  ((newNotice.targetClass && s.className?.toLowerCase() === newNotice.targetClass.toLowerCase()) ||
+                    (newNotice.targetClassId && s.classId === newNotice.targetClassId)) &&
+                  (!newNotice.targetSection || String(s.section || '').toUpperCase() === String(newNotice.targetSection).toUpperCase())
               );
             }
             if (aud === 'INDIVIDUAL' && newNotice.targetStudentIds?.length) {
@@ -20573,33 +22338,60 @@ async function startServer() {
     async (req: Request, res: Response) => {
       try {
         const { id } = req.params;
+        const { user: currentUser } = getAuthContext(req);
         const idx = notices.findIndex((n) => n.id === id);
         if (idx === -1) {
           return res.status(404).json({ success: false, error: 'Notice not found.' });
         }
+        if (!canManageNotice(currentUser, notices[idx])) {
+          return res.status(403).json({ success: false, error: 'You can edit only the notices you created.' });
+        }
+
+        // Only these fields can be changed; id, author and creation details stay as they are.
+        const EDITABLE = [
+          'title', 'content', 'noticeType', 'category', 'targetAudience', 'targetClass', 'targetClassId', 'targetSection',
+          'targetStudentIds', 'publishDate', 'expiryDate', 'priority', 'status', 'isPinned', 'isPublic', 'showOnHomepage',
+          'showInTicker', 'attachmentUrl', 'attachmentFileKey', 'attachmentName',
+        ];
+        const changes: any = {};
+        for (const k of EDITABLE) if (req.body[k] !== undefined) changes[k] = req.body[k];
+        if (changes.title !== undefined) changes.title = String(changes.title).trim();
+        if (changes.content !== undefined) changes.content = String(changes.content).trim();
+        if (changes.noticeType !== undefined || changes.category !== undefined) {
+          const t = String(changes.noticeType || changes.category).toUpperCase();
+          changes.noticeType = t;
+          changes.category = t;
+        }
+        if (changes.targetAudience !== undefined) changes.targetAudience = String(changes.targetAudience).toUpperCase();
+        if (changes.priority !== undefined) {
+          changes.priority = String(changes.priority).toUpperCase();
+          changes.isUrgent = changes.priority === 'URGENT';
+          changes.isImportant = changes.priority === 'IMPORTANT';
+        }
+        if (changes.status !== undefined) changes.status = String(changes.status).toUpperCase();
+        if (changes.expiryDate !== undefined) changes.expiryDate = String(changes.expiryDate || '').trim();
+        if (changes.publishDate !== undefined) {
+          changes.publishedDate = changes.publishDate;
+          changes.date = changes.publishDate;
+        }
+
+        const merged = { ...notices[idx], ...changes };
+        const invalid = validateNoticeInput(merged, {
+          checkType: changes.noticeType !== undefined,
+          checkAudience: ['targetAudience', 'targetClass', 'targetClassId', 'targetStudentIds'].some((k) => changes[k] !== undefined),
+        });
+        if (invalid) {
+          return res.status(400).json({ success: false, error: invalid });
+        }
 
         const oldAtt = notices[idx].attachmentFileKey || notices[idx].attachmentUrl;
-        const newAtt = req.body.attachmentFileKey || req.body.attachmentUrl;
+        const newAtt = changes.attachmentFileKey || changes.attachmentUrl;
         if (oldAtt && newAtt && oldAtt !== newAtt) {
           await persistentStorage.deleteFile(oldAtt.replace(/^\/+/, '')).catch(() => {});
         }
 
-        const updatedFields = {
-          ...req.body,
-          updatedAt: new Date().toISOString(),
-        };
-
-        if (updatedFields.expiryDate !== undefined || updatedFields.status !== undefined) {
-          updatedFields.status = evaluateNoticeStatus({
-            ...notices[idx],
-            ...updatedFields,
-          });
-        }
-
-        notices[idx] = {
-          ...notices[idx],
-          ...updatedFields,
-        };
+        const previousStatus = notices[idx].status;
+        notices[idx] = { ...merged, status: evaluateNoticeStatus(merged), updatedAt: new Date().toISOString() };
 
         await persistentStorage.saveNotices(notices);
         if (mongoService.isConnected()) {
@@ -20610,6 +22402,14 @@ async function startServer() {
           }
         }
 
+        logAudit(
+          currentUser?.name || 'Administration',
+          currentUser?.role || 'ADMIN',
+          previousStatus !== notices[idx].status ? `NOTICE_${notices[idx].status}` : 'NOTICE_UPDATED',
+          'Notice',
+          id,
+          `${previousStatus !== notices[idx].status ? `Status ${previousStatus} -> ${notices[idx].status}` : 'Edited'}: ${notices[idx].title}`
+        );
         broadcastRealtimeEvent('NOTICE', 'UPDATE', notices[idx], {
           description: `Updated notice: ${notices[idx].title}`,
         });
@@ -20628,9 +22428,13 @@ async function startServer() {
     async (req: Request, res: Response) => {
       try {
         const { id } = req.params;
+        const { user: currentUser } = getAuthContext(req);
         const targetNotice = notices.find((n) => n.id === id);
         if (!targetNotice) {
           return res.status(404).json({ success: false, error: 'Notice not found.' });
+        }
+        if (!canManageNotice(currentUser, targetNotice)) {
+          return res.status(403).json({ success: false, error: 'You can delete only the notices you created.' });
         }
 
         const att = targetNotice.attachmentFileKey || targetNotice.attachmentUrl;
@@ -20642,6 +22446,7 @@ async function startServer() {
         await persistentStorage.deleteNotice(id);
         await persistentStorage.saveNotices(notices);
 
+        logAudit(currentUser?.name || 'Administration', currentUser?.role || 'ADMIN', 'NOTICE_DELETED', 'Notice', id, `Deleted notice: ${targetNotice.title || id}`);
         broadcastRealtimeEvent('NOTICE', 'DELETE', { id }, {
           description: `Deleted circular: ${targetNotice.title || id}`,
         });
@@ -20659,14 +22464,47 @@ async function startServer() {
     requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']),
     async (req: Request, res: Response) => {
       try {
-        const removedDb = await persistentStorage.deduplicateNoticesInDb();
-        const fresh = await persistentStorage.loadNotices();
-        if (Array.isArray(fresh)) {
-          notices = fresh;
+        try {
+          const fresh = await persistentStorage.loadNotices();
+          if (Array.isArray(fresh)) notices = fresh;
+        } catch {
+          /* keep the in-memory list */
         }
+        // A duplicate is a notice whose title, text, date and audience all match an earlier one.
+        // Notices that only share a title (for example two "Holiday Notice" circulars) are kept.
+        const norm = (v: any) => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        const keyOf = (n: any) =>
+          [norm(n.title), norm(n.content), n.publishDate || n.publishedDate || n.date || '', norm(n.targetAudience || 'ALL'), norm(n.targetClass), norm(n.targetSection)].join('|');
+        const ordered = [...notices].sort((a, b) => String(a.createdAt || a.publishDate || '').localeCompare(String(b.createdAt || b.publishDate || '')));
+        const firstByKey = new Map<string, any>();
+        const duplicates: { id: string; title: string; publishDate: string; keptId: string }[] = [];
+        for (const n of ordered) {
+          const k = keyOf(n);
+          const kept = firstByKey.get(k);
+          if (kept) duplicates.push({ id: n.id, title: n.title, publishDate: n.publishDate || n.date || '', keptId: kept.id });
+          else firstByKey.set(k, n);
+        }
+
+        if (req.body?.dryRun) {
+          return res.json({ success: true, dryRun: true, count: duplicates.length, duplicates });
+        }
+        if (duplicates.length === 0) {
+          return res.json({ success: true, removed: 0, message: 'No duplicate notices found.', remainingCount: notices.length });
+        }
+
+        const removeIds = new Set(duplicates.map((d) => d.id));
+        notices = notices.filter((n) => !removeIds.has(n.id));
+        for (const d of duplicates) {
+          await persistentStorage.deleteNotice(d.id).catch(() => {});
+        }
+        await persistentStorage.saveNotices(notices);
+        const { user: currentUser } = getAuthContext(req);
+        logAudit(currentUser?.name || 'Administration', currentUser?.role || 'ADMIN', 'NOTICE_DUPLICATES_REMOVED', 'Notice', 'bulk', `Removed ${duplicates.length} exact duplicate notice(s).`);
+        broadcastRealtimeEvent('NOTICE', 'DELETE', { ids: Array.from(removeIds) }, { description: `Removed ${duplicates.length} duplicate notices` });
         res.json({
           success: true,
-          message: `Deduplicated notices successfully. Removed ${removedDb} duplicate/test entries.`,
+          removed: duplicates.length,
+          message: `Removed ${duplicates.length} duplicate notice${duplicates.length === 1 ? '' : 's'}.`,
           remainingCount: notices.length,
         });
       } catch (err: any) {
@@ -20685,12 +22523,13 @@ async function startServer() {
         res.json({
           success: true,
           ...stats,
-          gatewayStatus: 'OPERATIONAL',
+          gatewayStatus: stats.configured ? 'OPERATIONAL' : 'NOT_CONFIGURED',
           senderId: schoolSettings.schoolCode || 'PDSSHR',
           schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
         });
       } catch (err: any) {
-        res.status(500).json({ success: false, error: err?.message || 'Failed to get SMS stats.' });
+        console.error('[SmsStats]', err?.message);
+        res.status(500).json({ success: false, error: 'SMS figures could not be loaded. Please try again.' });
       }
     }
   );
@@ -20701,6 +22540,9 @@ async function startServer() {
     requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'TEACHER', 'ACCOUNTANT']),
     async (req: Request, res: Response) => {
       try {
+        if (!mongoService.isConnected()) {
+          return res.status(503).json({ success: false, error: 'SMS history is not available right now. Please try again in a moment.' });
+        }
         const { triggerType, status, search, date, page = 1, limit = 20 } = req.query;
         const p = Math.max(1, parseInt(String(page), 10) || 1);
         const l = Math.max(1, Math.min(100, parseInt(String(limit), 10) || 20));
@@ -20715,8 +22557,9 @@ async function startServer() {
         if (date) {
           filter.date = String(date);
         }
-        if (search) {
-          const q = String(search).trim();
+        if (search && String(search).trim()) {
+          // Escape the text so characters such as "(" or "+" are searched literally.
+          const q = String(search).trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
           filter.$or = [
             { recipientPhone: new RegExp(q, 'i') },
             { recipientName: new RegExp(q, 'i') },
@@ -20744,7 +22587,8 @@ async function startServer() {
           totalPages: Math.ceil(total / l),
         });
       } catch (err: any) {
-        res.status(500).json({ success: false, error: err?.message || 'Failed to retrieve SMS history.' });
+        console.error('[SmsHistory]', err?.message);
+        res.status(500).json({ success: false, error: 'SMS history could not be loaded. Please try again.' });
       }
     }
   );
@@ -21017,6 +22861,9 @@ async function startServer() {
       try {
         const { user: currentUser } = getAuthContext(req);
         const { triggerType, classId, section, examId, customMessage } = req.body;
+        if (!smsService.isConfigured()) {
+          return res.status(503).json({ success: false, code: 'SMS_NOT_CONFIGURED', error: smsService.notConfiguredMessage() });
+        }
         const type = String(triggerType).toUpperCase();
         const todayStr = new Date().toISOString().substring(0, 10);
         const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
@@ -21263,11 +23110,31 @@ async function startServer() {
         if (!message || !String(message).trim()) {
           return res.status(400).json({ success: false, error: 'SMS message text cannot be empty.' });
         }
+        if (String(message).trim().length > 1000) {
+          return res.status(400).json({ success: false, error: 'SMS message must be 1,000 characters or fewer.' });
+        }
+        if (recipients.length > 500) {
+          return res.status(400).json({ success: false, error: 'Send to at most 500 recipients at a time.' });
+        }
+        if (!smsService.isConfigured()) {
+          return res.status(503).json({ success: false, code: 'SMS_NOT_CONFIGURED', error: smsService.notConfiguredMessage() });
+        }
+        // One message per phone number in a single send.
+        const seenPhones = new Set<string>();
+        const uniqueRecipients = recipients.filter((r: any) => {
+          const p = smsService.normalizePhone(r?.phone);
+          if (!p || seenPhones.has(p)) return false;
+          seenPhones.add(p);
+          return true;
+        });
+        if (uniqueRecipients.length === 0) {
+          return res.status(400).json({ success: false, error: 'None of the recipients has a valid mobile number.' });
+        }
 
         const cleanMsg = String(message).trim();
         const dateStr = new Date().toISOString().substring(0, 10);
 
-        const optionsList = recipients.map((r: any) => {
+        const optionsList = uniqueRecipients.map((r: any) => {
           const cleanPhone = smsService.normalizePhone(r.phone);
           const baseKey = r.idempotencyKey || `custom-${cleanPhone}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
           return {

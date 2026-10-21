@@ -26,7 +26,8 @@ import {
 } from 'lucide-react';
 import type { AcademicClass, TeacherStaff, TimetableSlot, User as UserType, UserRole } from '../../types';
 import { api } from '../../services/api';
-import { downloadTimetablePDF } from '../../utils/timetablePdf';
+import { createTimetablePdf } from '../../utils/timetablePdf';
+import { printPdfBlob } from '../../utils/attendanceRegisterPdf';
 import { PeriodConfigModal } from '../academics/ClassSectionModals';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 
@@ -594,12 +595,12 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
 
       setNotification({
         type: 'success',
-        message: `Weekly timetable for ${selectedClass?.name || 'Class'} Section ${selectedSection} successfully saved and confirmed in MongoDB! (${slotsToDisplay.length} assigned periods active)`,
+        message: `Weekly timetable for ${selectedClass?.name || 'Class'} Section ${selectedSection} saved. (${slotsToDisplay.length} assigned periods active)`,
       });
     } catch (err: any) {
       setNotification({
         type: 'error',
-        message: err?.message || 'Unexpected error while persisting timetable to MongoDB.',
+        message: err?.message || 'The timetable could not be saved.',
       });
     } finally {
       setIsSaving(false);
@@ -659,35 +660,70 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
     });
   };
 
-  // Action: PRINT TIMETABLE
-  const handlePrintTimetable = () => {
-    window.print();
-  };
-
-  // Action: DOWNLOAD HD PDF (Vector-based)
-  const handleDownloadPDF = () => {
-    try {
-      downloadTimetablePDF({
-        schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-        academicSession,
-        className: selectedClass?.name || 'Class',
-        section: selectedSection,
+  // One A4 landscape document drives both Download and Print so they always match.
+  const buildTimetableDoc = () => {
+    const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
+    if (viewPerspective === 'CLASS') {
+      return createTimetablePdf({
+        schoolName,
+        heading: `${selectedClass?.name || 'Class'} - Section ${selectedSection} Weekly Timetable`,
+        meta: [`Session ${academicSession}`, hasUnsavedChanges ? 'Includes unsaved changes' : ''],
         workingDays,
         periods,
         slots: currentSlots,
-        staffList: staff,
+        cellLines: (slot) => [
+          slot.subjectName,
+          slot.teacherName || staff.find((st) => st.id === slot.teacherId)?.name || '',
+          slot.roomNumber ? `Room ${String(slot.roomNumber).replace(/^room\s*/i, '')}` : '',
+        ],
       });
+    }
+    return createTimetablePdf({
+      schoolName,
+      heading: `Teaching Timetable - ${activeTeacher?.name || 'Teacher'}`,
+      meta: [`Session ${academicSession}`, activeTeacher?.designation || ''],
+      workingDays,
+      periods,
+      slots: teacherTimetableSlots,
+      cellLines: (slot) => [
+        slot.subjectName,
+        `${slot.className}${slot.section ? ` - ${slot.section}` : ''}`,
+        slot.roomNumber ? `Room ${String(slot.roomNumber).replace(/^room\s*/i, '')}` : '',
+      ],
+    });
+  };
 
-      setNotification({
-        type: 'success',
-        message: 'High-definition vector PDF generated and downloaded successfully!',
-      });
+  const timetableHasSlots = () => (viewPerspective === 'CLASS' ? currentSlots : teacherTimetableSlots).length > 0;
+
+  // Action: PRINT TIMETABLE (A4 landscape PDF opened in the print dialog)
+  const handlePrintTimetable = async () => {
+    if (!timetableHasSlots()) {
+      setNotification({ type: 'warning', message: 'There are no timetable slots to print for this selection.' });
+      return;
+    }
+    try {
+      await printPdfBlob(buildTimetableDoc().output('blob'));
+    } catch (err: any) {
+      setNotification({ type: 'error', message: err?.message || 'Could not open the print dialog. Allow pop-ups or use Download PDF.' });
+    }
+  };
+
+  // Action: DOWNLOAD PDF
+  const handleDownloadPDF = () => {
+    if (!timetableHasSlots()) {
+      setNotification({ type: 'warning', message: 'There are no timetable slots to export for this selection.' });
+      return;
+    }
+    try {
+      const name =
+        viewPerspective === 'CLASS'
+          ? `Timetable_${selectedClass?.name || 'Class'}_Sec${selectedSection}_${academicSession}.pdf`
+          : `Timetable_${activeTeacher?.name || 'Teacher'}_${academicSession}.pdf`;
+      buildTimetableDoc().save(name.replace(/\s+/g, '_'));
+      setNotification({ type: 'success', message: 'Timetable PDF downloaded.' });
     } catch (err: any) {
       console.error('PDF generation error:', err);
-      setNotification({
-        type: 'error',
-        message: 'Failed to generate PDF. Please check your browser settings.',
-      });
+      setNotification({ type: 'error', message: err?.message || 'Failed to generate the PDF.' });
     }
   };
 
@@ -702,32 +738,27 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
       return;
     }
 
+    const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const headers = ['Day', 'Period', 'Start Time', 'End Time', 'Subject', 'Teacher', 'Room', 'Class', 'Section', 'Session'];
-    const rows = slotsToExport.map((slot) => [
-      `"${slot.dayOfWeek}"`,
-      `"${slot.periodNumber}"`,
-      `"${slot.startTime}"`,
-      `"${slot.endTime}"`,
-      `"${slot.subjectName}"`,
-      `"${slot.teacherName || ''}"`,
-      `"${slot.roomNumber || ''}"`,
-      `"${slot.className}"`,
-      `"${slot.section}"`,
-      `"${slot.academicSession || academicSession}"`,
-    ]);
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const rows = slotsToExport.map((slot) =>
+      [slot.dayOfWeek, slot.periodNumber, slot.startTime, slot.endTime, slot.subjectName, slot.teacherName || '', slot.roomNumber || '', slot.className, slot.section, slot.academicSession || academicSession]
+        .map(cell)
+        .join(',')
+    );
+    // BOM keeps accents/₹ readable in Excel; a Blob avoids the "#" and "&" truncation of data: URIs.
+    const blob = new Blob(['\uFEFF' + [headers.map(cell).join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.href = url;
     const filename =
       viewPerspective === 'CLASS'
         ? `Timetable_Grade_${selectedClass?.name || 'Class'}_Sec_${selectedSection}_${academicSession}.csv`
         : `Timetable_Faculty_${activeTeacher?.name || 'Teacher'}_${academicSession}.csv`;
-    link.setAttribute('download', filename.replace(/\s+/g, '_'));
+    link.download = filename.replace(/\s+/g, '_');
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 
     setNotification({
       type: 'success',
@@ -859,9 +890,6 @@ export const TimetableView: React.FC<TimetableViewProps> = ({ currentUser, userR
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500 mt-1 font-medium">
-            {schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'} • Dynamic academic schedule planner with automated conflict validation.
-          </p>
         </div>
 
         {/* Action Toolbar */}

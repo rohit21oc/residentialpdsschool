@@ -78,6 +78,13 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [admittedStudent, setAdmittedStudent] = useState<Student | null>(null);
+  const [portalSetupResult, setPortalSetupResult] = useState<{
+    studentEnabled: boolean;
+    parentEnabled: boolean;
+    studentPassword?: string;
+    parentPassword?: string;
+    warnings: string[];
+  } | null>(null);
 
   const initialFormData: AdmissionFormData = {
     // Step 1: Personal
@@ -252,6 +259,18 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     setPreviewData(numbers);
   };
 
+  // The class list can arrive after this page opens. Keep the chosen class a real one, so the class shown in
+  // the dropdown is always the class that gets saved.
+  useEffect(() => {
+    if (classes.length === 0) return;
+    if (classes.some((c) => c.id === formData.classId)) return;
+    setFormData((prev) =>
+      classes.some((c) => c.id === prev.classId)
+        ? prev
+        : { ...prev, classId: classes[0].id, className: classes[0].name }
+    );
+  }, [classes, formData.classId]);
+
   // Dynamic preview of auto-generated identifiers
   useEffect(() => {
     const numbers = api.getNextStudentNumbers(formData.classId, formData.section);
@@ -288,6 +307,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
   const [photoProgress, setPhotoProgress] = useState(0);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [isPhotoDragOver, setIsPhotoDragOver] = useState(false);
+  const [docUploaderKey, setDocUploaderKey] = useState(0);
 
   const handlePhotoFile = async (file: File) => {
     setPhotoError(null);
@@ -659,10 +679,9 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     try {
       const effectiveName =
         formData.name ||
-        [formData.firstName, formData.middleName, formData.lastName].filter(Boolean).join(' ') ||
-        'Unnamed Student';
+        [formData.firstName, formData.middleName, formData.lastName].filter(Boolean).join(' ');
       const effectiveParentName =
-        formData.fatherName || formData.parentName || formData.motherName || formData.guardianName || 'Parent';
+        formData.fatherName || formData.parentName || formData.motherName || formData.guardianName || '';
       const effectivePhone =
         formData.fatherMobile?.trim() || formData.parentPhone?.trim() || formData.motherMobile?.trim() || formData.mobile?.trim() || '';
       const currentClass = classes.find((c) => c.id === formData.classId);
@@ -670,12 +689,12 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
       const effectiveReligion =
         formData.religion === 'Other' && formData.otherReligion.trim()
           ? formData.otherReligion.trim()
-          : formData.religion || 'Hindu';
+          : formData.religion || '';
 
       const effectiveFatherOccupation =
         formData.fatherOccupation === 'Other' && formData.otherFatherOccupation.trim()
           ? formData.otherFatherOccupation.trim()
-          : formData.fatherOccupation || 'Business';
+          : formData.fatherOccupation || '';
 
       const student = await api.admitStudentAsync({
         ...formData,
@@ -683,9 +702,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         enrollmentDate: formData.enrollmentDate || formData.admissionDate,
         feeStartDate: formData.feeStartDate || formData.enrollmentDate || formData.admissionDate,
         portalEntryDate: formData.portalEntryDate || new Date().toISOString().substring(0, 10),
-        admissionNumber: previewData.admissionNumber,
-        registrationNumber: previewData.registrationNumber,
-        rollNumber: previewData.rollNumber,
+        // Admission, registration and roll numbers are allocated by the server; the banner shows a preview only.
         name: effectiveName,
         fatherName: formData.fatherName || effectiveParentName,
         parentName: effectiveParentName,
@@ -700,25 +717,37 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         accountStatus: enableStudentPortal ? 'ACTIVE' : 'INACTIVE',
       });
 
-      // Automatically create and activate Student Portal account if enabled
+      // The student is saved. Portal logins are set up next; any step that fails is reported on the
+      // success screen instead of being shown as activated.
+      const portalWarnings: string[] = [];
       const effectiveStudentPassword = studentInitialPassword || formData.dob;
       if (enableStudentPortal) {
         await api.updateStudentPortalStatus(student.id, { loginEnabled: true, accountStatus: 'ACTIVE' });
         if (effectiveStudentPassword) {
-          await api.resetStudentPassword(student.id, effectiveStudentPassword);
+          const r: any = await api.resetStudentPassword(student.id, effectiveStudentPassword);
+          if (!r?.success) portalWarnings.push(`Student portal password was not set: ${r?.error || r?.message || 'please set it from the student profile.'}`);
         }
       } else {
         await api.updateStudentPortalStatus(student.id, { loginEnabled: false, accountStatus: 'INACTIVE' });
       }
 
-      // Automatically create and activate Parent Portal account if enabled
       const effectiveParentPassword = parentInitialPassword || 'PDS123';
       if (enableParentPortal && effectivePhone) {
-        await api.updateParentPortalStatus(effectivePhone, { loginEnabled: true, accountStatus: 'ACTIVE' });
-        await api.resetParentPassword(effectivePhone, effectiveParentPassword);
+        const p1: any = await api.updateParentPortalStatus(effectivePhone, { loginEnabled: true, accountStatus: 'ACTIVE' });
+        const p2: any = await api.resetParentPassword(effectivePhone, effectiveParentPassword);
+        if (p1?.success === false || !p2?.success) portalWarnings.push(`Parent portal login was not fully set up: ${(p2 && !p2.success && (p2.error || p2.message)) || p1?.error || 'please set it from the student profile.'}`);
+      } else if (enableParentPortal && !effectivePhone) {
+        portalWarnings.push('Parent portal was not set up because no parent mobile number was entered.');
       } else if (!enableParentPortal && effectivePhone) {
         await api.updateParentPortalStatus(effectivePhone, { loginEnabled: false, accountStatus: 'INACTIVE' });
       }
+      setPortalSetupResult({
+        studentEnabled: enableStudentPortal,
+        parentEnabled: enableParentPortal && !!effectivePhone,
+        studentPassword: enableStudentPortal ? effectiveStudentPassword : undefined,
+        parentPassword: enableParentPortal && effectivePhone ? effectiveParentPassword : undefined,
+        warnings: portalWarnings,
+      });
 
       if (student.photoFileKey) {
         await fileUploadService.confirmFileAssociation(student.photoFileKey, {
@@ -743,9 +772,9 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
       clearDraftFromStorage();
       setViewMode('success');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (err) {
+    } catch (err: any) {
       console.error('Admission creation failed:', err);
-      setValidationError('Failed to complete admission. Please try again.');
+      setValidationError(err?.message || 'The admission could not be saved. Please try again.');
       setShowConfirmModal(false);
     } finally {
       setIsSubmitting(false);
@@ -902,6 +931,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-6 lg:p-8">
           <AdmissionSuccessPage
             student={admittedStudent}
+            portalSetup={portalSetupResult || undefined}
             onViewProfile={handleFinishViewProfile}
             onGoToList={handleFinishGoToList}
             onAdmitAnother={handleAdmitAnother}
@@ -1098,7 +1128,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                         <div className="w-28 h-32 rounded-xl bg-slate-200 border-2 border-white shadow-md flex items-center justify-center overflow-hidden">
                           {formData.photo ? (
                             <img
-                              src={formData.photo}
+                              src={fileUploadService.getFileUrl(formData.photo)}
                               alt="Student Preview"
                               className="w-full h-full object-cover"
                             />
@@ -1717,28 +1747,37 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                 </div>
 
                 <FileUploadComponent
-                  folder="students/documents"
-                  category="Student Document"
-                  allowMultiple={true}
-                  acceptedTypes={['PDF', 'IMAGE']}
+                  key={docUploaderKey}
+                  uploadType="student-document"
+                  label="Attach a verification document (PDF, JPG or PNG)"
+                  hint="Add one file at a time, up to 15 MB each. Use the same box again for the next document."
+                  acceptedFileTypes=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"
                   maxSizeMB={15}
-                  onFilesUploaded={(files) => {
-                    const newDocs: AttachedDocument[] = files.map((f) => ({
-                      documentType: f.originalFileName.includes('Birth')
+                  onUploadComplete={(res) => {
+                    const name = (res.originalFileName || '').toLowerCase();
+                    const newDoc: AttachedDocument = {
+                      id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                      title: res.originalFileName || 'Admission document',
+                      documentType: name.includes('birth')
                         ? 'BIRTH_CERTIFICATE'
-                        : f.originalFileName.includes('TC') || f.originalFileName.includes('Transfer')
+                        : name.includes('aadhaar') || name.includes('aadhar')
+                        ? 'AADHAAR'
+                        : name.includes('tc') || name.includes('transfer')
                         ? 'TRANSFER_CERTIFICATE'
                         : 'OTHER',
-                      originalFileName: f.originalFileName,
-                      fileKey: f.fileKey,
-                      fileSize: f.fileSize,
-                      mimeType: f.mimeType,
-                      uploadedAt: new Date().toISOString(),
-                    }));
+                      originalFileName: res.originalFileName,
+                      fileKey: res.fileKey,
+                      fileSize: res.fileSize,
+                      contentType: res.contentType,
+                      uploadedAt: res.uploadedAt || new Date().toISOString(),
+                      verificationStatus: 'PENDING',
+                    };
                     setFormData((prev) => ({
                       ...prev,
-                      documents: [...(prev.documents || []), ...newDocs],
+                      documents: [...(prev.documents || []), newDoc],
                     }));
+                    // Reset the upload box so the next document can be added.
+                    window.setTimeout(() => setDocUploaderKey((k) => k + 1), 900);
                   }}
                 />
 
@@ -1763,7 +1802,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                                 {doc.originalFileName}
                               </span>
                               <span className="text-[10px] text-slate-400">
-                                {(doc.fileSize / 1024).toFixed(1)} KB • {doc.documentType.replace('_', ' ')}
+                                {(doc.fileSize / 1024).toFixed(1)} KB • {String(doc.documentType || 'OTHER').replace(/_/g, ' ')}
                               </span>
                             </div>
                           </div>

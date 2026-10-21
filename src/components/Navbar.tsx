@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import {
   Bell,
+  Banknote,
   ChevronDown,
   Code2,
   ExternalLink,
   Globe,
   GraduationCap,
+  IdCard,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -25,7 +27,7 @@ interface NavbarProps {
   settings: SchoolSettings;
   onOpenApiDocs?: () => void;
   onNavigate: (module: string) => void;
-  onOpenProfile?: () => void;
+  onOpenProfile?: (section?: 'PAYROLL' | 'ID_CARD') => void;
   onOpenSettings?: () => void;
   onLogout?: () => void;
   onGoToWebsite?: () => void;
@@ -50,7 +52,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
-  const { isConnected, isPollingFallback, activeClients } = useRealtimeStatus();
+  const { isConnected, isPollingFallback } = useRealtimeStatus();
 
   // Compute clean role-specific subtitle strictly for the logged-in user
   let identitySubtitle = user.role.replace(/_/g, ' ');
@@ -66,14 +68,15 @@ export const Navbar: React.FC<NavbarProps> = ({
     identitySubtitle = 'Parent Portal';
   }
 
-  const handleProfileClick = () => {
+  const handleProfileClick = (section?: 'PAYROLL' | 'ID_CARD') => {
     setShowProfileMenu(false);
     if (onOpenProfile) {
-      onOpenProfile();
+      onOpenProfile(section);
     } else {
       onNavigate('profile');
     }
   };
+  const isStaffUser = user.role !== 'STUDENT' && user.role !== 'PARENT';
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-2xs print:hidden w-full max-w-full shrink-0">
@@ -184,11 +187,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 : 'bg-slate-50 border-slate-200 text-slate-500'
             }`}
             title={
-              isConnected
-                ? `Real-time Live Sync Active (${activeClients} connected client${activeClients > 1 ? 's' : ''})`
-                : isPollingFallback
-                ? 'Real-time fallback polling active'
-                : 'Connecting to live data stream...'
+              isConnected || isPollingFallback
+                ? 'Changes made by others appear automatically'
+                : 'Connecting…'
             }
           >
             <span
@@ -201,7 +202,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             />
             <span className="whitespace-nowrap">
-              {isConnected ? 'Live Sync' : isPollingFallback ? 'Live (Poll)' : 'Connecting'}
+              {isConnected || isPollingFallback ? 'Live' : 'Connecting'}
             </span>
           </div>
 
@@ -339,12 +340,35 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <button
                     type="button"
                     id="dropdown-my-profile-btn"
-                    onClick={handleProfileClick}
+                    onClick={() => handleProfileClick()}
                     className="w-full text-left px-4 py-2.5 text-xs flex items-center gap-2.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 transition-colors font-semibold"
                   >
                     <UserIcon className="w-4 h-4 text-blue-600" />
                     <span>My Profile</span>
                   </button>
+
+                  {isStaffUser && (
+                    <>
+                      <button
+                        type="button"
+                        id="dropdown-my-payroll-btn"
+                        onClick={() => handleProfileClick('PAYROLL')}
+                        className="w-full text-left px-4 py-2.5 text-xs flex items-center gap-2.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 transition-colors font-medium"
+                      >
+                        <Banknote className="w-4 h-4 text-emerald-600" />
+                        <span>My Payroll &amp; Payslips</span>
+                      </button>
+                      <button
+                        type="button"
+                        id="dropdown-my-id-card-btn"
+                        onClick={() => handleProfileClick('ID_CARD')}
+                        className="w-full text-left px-4 py-2.5 text-xs flex items-center gap-2.5 text-slate-700 hover:bg-slate-50 hover:text-blue-700 transition-colors font-medium"
+                      >
+                        <IdCard className="w-4 h-4 text-indigo-600" />
+                        <span>My ID Card</span>
+                      </button>
+                    </>
+                  )}
 
                   {onOpenSettings && (user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'PRINCIPAL') && (
                     <button

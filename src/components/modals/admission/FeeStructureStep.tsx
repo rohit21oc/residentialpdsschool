@@ -926,7 +926,7 @@ export const FeeStructureStep: React.FC<FeeStructureStepProps> = ({
               {activeHostels.length === 0 ? (
                 <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>No active hostels configured in database. Please configure hostels in Hostel module first.</span>
+                  <span>No active hostels are set up. Please add hostels in the Hostel module first.</span>
                 </div>
               ) : (
                 <>

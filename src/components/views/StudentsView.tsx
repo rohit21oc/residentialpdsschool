@@ -108,6 +108,20 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [selectedYear, setSelectedYear] = useState('ALL');
 
+  // Load the list from the server when the page opens (for every role). Until it arrives the table
+  // shows a loading state, not "no students found".
+  const [listLoadState, setListLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const loadStudentList = React.useCallback(() => {
+    setListLoadState('loading');
+    api.loadStudentsFromServer().then(({ ok, students: list }) => {
+      setStudents([...list]);
+      setListLoadState(ok ? 'ready' : 'error');
+    });
+  }, []);
+  React.useEffect(() => {
+    loadStudentList();
+  }, [loadStudentList]);
+
   React.useEffect(() => {
     if (isTeacher) {
       api.getTeacherAuthorizedAssignments().then((res) => {
@@ -117,9 +131,6 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
         });
         setAssignedSubjects(res.subjects);
         setDetailedAssignments(res.detailedAssignments);
-      });
-      api.syncStudents().then((res) => {
-        setStudents([...res]);
       });
     }
   }, [isTeacher]);
@@ -400,11 +411,17 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
     setTimeout(() => setToastMessage(null), 4000);
   };
 
-  const handleQuickStatusChange = (studentId: string, newStatus: StudentStatus) => {
+  const handleQuickStatusChange = async (studentId: string, newStatus: StudentStatus) => {
     if (isTeacher || !canEditStudents) return;
-    const updated = api.changeStudentStatus(studentId, newStatus);
-    handleStudentUpdated(updated);
     setActiveStatusMenuId(null);
+    try {
+      const updated = await api.changeStudentStatusAsync(studentId, newStatus);
+      handleStudentUpdated(updated);
+    } catch (err: any) {
+      setStudents(api.getStudents());
+      setToastMessage({ type: 'error', text: err?.message || 'Could not change the status. Please try again.' });
+      setTimeout(() => setToastMessage(null), 5000);
+    }
   };
 
   const handleDeleteConfirm = async () => {
@@ -640,6 +657,130 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
       </div>
     );
   }
+
+  // Row actions, shared by the desktop table and the phone cards.
+  const renderStudentActions = (s: Student, touch: boolean) => {
+    const iconBtn = touch ? 'inline-flex items-center justify-center w-10 h-10' : 'p-1.5';
+    return (
+                      <div className={`flex items-center gap-1 ${touch ? "flex-wrap justify-start" : "justify-end"}`}>
+                        {/* View Profile */}
+                        <button
+                          onClick={() => setSelectedStudentForProfile(s)}
+                          className={`${iconBtn} text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors`}
+                          title="View Complete Student Profile"
+                          aria-label="View Complete Student Profile"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+
+                        {/* Edit Student (Admin only) */}
+                        {canEditStudents && !isTeacher && (
+                          <button
+                            onClick={() => setStudentToEdit(s)}
+                            className={`${iconBtn} text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-md transition-colors`}
+                            title="Edit Student Information"
+                          aria-label="Edit Student Information"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                        )}
+
+                        {/* ID Card (Authorized students) */}
+                        <button
+                          onClick={() => setSelectedStudentForId(s)}
+                          className={`${iconBtn} text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors`}
+                          title="Generate Student ID Card"
+                          aria-label="Generate Student ID Card"
+                        >
+                          <QrCode className="w-4 h-4" />
+                        </button>
+
+                        {/* Admission Letter (Admin only) */}
+                        {!isTeacher && (
+                          <button
+                            onClick={() => setSelectedStudentForLetter(s)}
+                            className={`${iconBtn} text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors`}
+                            title="Print Official Admission Letter & Fee Schedule"
+                          aria-label="Print Official Admission Letter & Fee Schedule"
+                          >
+                            <FileText className="w-4 h-4" />
+                          </button>
+                        )}
+
+                        {/* Certificate Dropdown (Admin only) */}
+                        {!isTeacher && (
+                          <div className="relative inline-block">
+                            <button
+                              onClick={() => setActiveCertMenuId(activeCertMenuId === s.id ? null : s.id)}
+                              className={`${iconBtn} text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors`}
+                              title="Issue Official Certificate"
+                          aria-label="Issue Official Certificate"
+                            >
+                              <Award className="w-4 h-4" />
+                            </button>
+                            {activeCertMenuId === s.id && (
+                              <div className="absolute right-0 z-20 mt-1 w-48 bg-white rounded-lg shadow-xl border border-slate-200 p-1 text-left text-xs">
+                                <span className="text-[10px] font-bold text-slate-400 px-2 py-1 block uppercase">
+                                  Issue Certificate
+                                </span>
+                                <button
+                                  onClick={() => {
+                                    setCertificateData({ student: s, type: 'BONAFIDE' });
+                                    setActiveCertMenuId(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700"
+                                >
+                                  Bonafide Study Cert
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setCertificateData({ student: s, type: 'CHARACTER' });
+                                    setActiveCertMenuId(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700"
+                                >
+                                  Character Certificate
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setCertificateData({ student: s, type: 'TC' });
+                                    setActiveCertMenuId(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700 text-rose-700"
+                                >
+                                  Transfer Certificate (TC)
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Report Card (Only if permitted) */}
+                        {canViewReportCard && (
+                          <button
+                            onClick={() => setSelectedStudentForReport(s)}
+                            className={`${iconBtn} text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-md transition-colors`}
+                            title="Generate Exam Report Card"
+                          aria-label="Generate Exam Report Card"
+                          >
+                            <FileCheck className="w-4 h-4" />
+                          </button>
+                        )}
+
+                        {/* Delete Student (Admin only) */}
+                        {canDeleteStudents && !isTeacher && (
+                          <button
+                            onClick={() => setStudentToDelete(s)}
+                            className={`${iconBtn} text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors`}
+                            title="Delete Student Record"
+                          aria-label="Delete Student Record"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+    );
+  };
 
   return (
     <div className="space-y-5">
@@ -918,7 +1059,56 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
       {/* 2. Students Data Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Phone layout: one card per student (the table below is used on tablets and desktops) */}
+        <ul className="md:hidden divide-y divide-slate-100" aria-label="Students">
+          {filteredStudents.length > 0 ? (
+            filteredStudents.map((s) => (
+              <li key={`card-${s.id}`} className="p-4 space-y-2.5">
+                <div className="flex items-start gap-3">
+                  <div className="w-11 h-11 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center overflow-hidden shrink-0 font-bold text-blue-900 text-sm">
+                    {s.photo && fileUploadService.getFileUrl(s.photo) ? (
+                      <img src={fileUploadService.getFileUrl(s.photo)} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : (
+                      <span>{s.name.charAt(0)}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <button type="button" onClick={() => setSelectedStudentForProfile(s)} className="text-left text-sm font-bold text-slate-900 hover:text-blue-700 break-words">
+                      {s.name}
+                    </button>
+                    <div className="text-xs text-slate-600">
+                      {s.className}{s.section ? ` – ${s.section}` : ''}{s.rollNumber ? ` • Roll ${s.rollNumber}` : ''}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-mono font-bold text-blue-900">{s.admissionNumber}</span>
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${getStatusBadge(s.status)}`}>{s.status}</span>
+                    </div>
+                    {(s.parentName || s.parentPhone) && (
+                      <div className="mt-1 text-xs text-slate-600 break-words">
+                        {s.parentName}{s.parentPhone ? (
+                          <a href={`tel:${s.parentPhone}`} className="ml-1 font-mono text-slate-700">{s.parentPhone}</a>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {renderStudentActions(s, true)}
+              </li>
+            ))
+          ) : (
+            <li className="py-10 px-4 text-center text-sm text-slate-500" role={listLoadState === 'loading' ? 'status' : undefined}>
+              {listLoadState === 'loading'
+                ? 'Loading students…'
+                : listLoadState === 'error' && students.length === 0
+                ? 'Unable to load students. Please try again.'
+                : students.length === 0
+                ? 'No students have been admitted yet.'
+                : 'No students found matching your criteria.'}
+            </li>
+          )}
+        </ul>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold uppercase tracking-wider text-[11px]">
               <tr>
@@ -1075,125 +1265,35 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
                     {/* Actions */}
                     <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {/* View Profile */}
-                        <button
-                          onClick={() => setSelectedStudentForProfile(s)}
-                          className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors"
-                          title="View Complete Student Profile"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-
-                        {/* Edit Student (Admin only) */}
-                        {canEditStudents && !isTeacher && (
-                          <button
-                            onClick={() => setStudentToEdit(s)}
-                            className="p-1.5 text-slate-600 hover:text-amber-700 hover:bg-amber-50 rounded-md transition-colors"
-                            title="Edit Student Information"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
-                        )}
-
-                        {/* ID Card (Authorized students) */}
-                        <button
-                          onClick={() => setSelectedStudentForId(s)}
-                          className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-md transition-colors"
-                          title="Generate Student ID Card"
-                        >
-                          <QrCode className="w-4 h-4" />
-                        </button>
-
-                        {/* Admission Letter (Admin only) */}
-                        {!isTeacher && (
-                          <button
-                            onClick={() => setSelectedStudentForLetter(s)}
-                            className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
-                            title="Print Official Admission Letter & Fee Schedule"
-                          >
-                            <FileText className="w-4 h-4" />
-                          </button>
-                        )}
-
-                        {/* Certificate Dropdown (Admin only) */}
-                        {!isTeacher && (
-                          <div className="relative inline-block">
-                            <button
-                              onClick={() => setActiveCertMenuId(activeCertMenuId === s.id ? null : s.id)}
-                              className="p-1.5 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
-                              title="Issue Official Certificate"
-                            >
-                              <Award className="w-4 h-4" />
-                            </button>
-                            {activeCertMenuId === s.id && (
-                              <div className="absolute right-0 z-20 mt-1 w-48 bg-white rounded-lg shadow-xl border border-slate-200 p-1 text-left text-xs">
-                                <span className="text-[10px] font-bold text-slate-400 px-2 py-1 block uppercase">
-                                  Issue Certificate
-                                </span>
-                                <button
-                                  onClick={() => {
-                                    setCertificateData({ student: s, type: 'BONAFIDE' });
-                                    setActiveCertMenuId(null);
-                                  }}
-                                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700"
-                                >
-                                  Bonafide Study Cert
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setCertificateData({ student: s, type: 'CHARACTER' });
-                                    setActiveCertMenuId(null);
-                                  }}
-                                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700"
-                                >
-                                  Character Certificate
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setCertificateData({ student: s, type: 'TC' });
-                                    setActiveCertMenuId(null);
-                                  }}
-                                  className="w-full text-left px-2.5 py-1.5 rounded hover:bg-slate-100 font-medium text-slate-700 text-rose-700"
-                                >
-                                  Transfer Certificate (TC)
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Report Card (Only if permitted) */}
-                        {canViewReportCard && (
-                          <button
-                            onClick={() => setSelectedStudentForReport(s)}
-                            className="p-1.5 text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-md transition-colors"
-                            title="Generate Exam Report Card"
-                          >
-                            <FileCheck className="w-4 h-4" />
-                          </button>
-                        )}
-
-                        {/* Delete Student (Admin only) */}
-                        {canDeleteStudents && !isTeacher && (
-                          <button
-                            onClick={() => setStudentToDelete(s)}
-                            className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors"
-                            title="Delete Student Record"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
+                      {renderStudentActions(s, false)}
                     </td>
                   </tr>
                 ))
+              ) : listLoadState === 'loading' ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-slate-500 text-sm" role="status">
+                    Loading students…
+                  </td>
+                </tr>
+              ) : listLoadState === 'error' && students.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center" role="alert">
+                    <p className="font-semibold text-slate-700 text-sm">Unable to load students. Please try again.</p>
+                    <button
+                      type="button"
+                      onClick={loadStudentList}
+                      className="mt-3 px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100"
+                    >
+                      Try again
+                    </button>
+                  </td>
+                </tr>
               ) : (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center">
                       <Users className="w-10 h-10 text-slate-300 mb-2" />
-                      <p className="font-semibold text-slate-700 text-sm">No students found matching your criteria</p>
+                      <p className="font-semibold text-slate-700 text-sm">{students.length === 0 ? 'No students have been admitted yet.' : 'No students found matching your criteria'}</p>
                       <p className="text-xs text-slate-400 mt-0.5">Try resetting search keywords or filter dropdowns.</p>
                       {isFiltered && (
                         <button
@@ -1234,7 +1334,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
               </div>
               <div>
                 <h3 className="text-base font-bold text-slate-900">Delete Student Record?</h3>
-                <p className="text-xs text-slate-500">This action will remove all student data permanently from MongoDB.</p>
+                <p className="text-xs text-slate-500">This permanently removes the student record. Students with fee payments, attendance or exam marks cannot be deleted — change their status to Withdrawn instead.</p>
               </div>
             </div>
 
@@ -1246,7 +1346,7 @@ export const StudentsView: React.FC<StudentsViewProps> = ({
 
             {deleteError && (
               <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-800">
-                <strong>Error:</strong> {deleteError}
+                {deleteError}
               </div>
             )}
 

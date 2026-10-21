@@ -538,6 +538,7 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
   const [status, setStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [session, setSession] = useState(currentSession);
   const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (editingSubject) {
@@ -593,8 +594,9 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     if (!name.trim()) {
       setError('Please provide a subject name.');
       return;
@@ -609,8 +611,10 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
     }
 
     try {
+      setIsSaving(true);
+      setError(null);
       if (editingSubject) {
-        const updated = api.updateSubject(editingSubject.id, {
+        const updated = await api.updateSubject(editingSubject.id, {
           name: name.trim(),
           code: code.trim().toUpperCase(),
           type,
@@ -625,7 +629,7 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
         });
         onSaved(updated);
       } else {
-        const created = api.addSubject({
+        const created = await api.addSubject({
           name: name.trim(),
           code: code.trim().toUpperCase(),
           type,
@@ -643,6 +647,8 @@ export const SubjectModal: React.FC<SubjectModalProps> = ({
       onClose();
     } catch (err: any) {
       setError(err?.message || 'Failed to save subject.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -1031,7 +1037,6 @@ export const TimetableSlotModal: React.FC<TimetableSlotModalProps> = ({
               <h3 className="text-sm font-bold text-slate-900">
                 {editingSlot ? 'Edit Timetable Slot' : 'Assign Timetable Slot'}
               </h3>
-              <p className="text-xs text-slate-500">Period schedule with active conflict prevention</p>
             </div>
           </div>
           <button
@@ -1970,17 +1975,17 @@ export const DeleteSubjectModal: React.FC<DeleteSubjectModalProps> = ({
 
   if (!isOpen || !subjectToDelete) return null;
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     try {
       setIsDeleting(true);
       setError(null);
-      api.deleteSubject(subjectToDelete.id);
-      setIsDeleting(false);
+      await api.deleteSubject(subjectToDelete.id);
       onDeleted();
       onClose();
     } catch (err: any) {
-      setIsDeleting(false);
       setError(err?.message || 'Failed to delete subject.');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -1994,7 +1999,7 @@ export const DeleteSubjectModal: React.FC<DeleteSubjectModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900">Delete Subject</h3>
-              <p className="text-xs text-red-700 font-medium">Remove from curriculum and schedule</p>
+              
             </div>
           </div>
           <button
@@ -2030,7 +2035,7 @@ export const DeleteSubjectModal: React.FC<DeleteSubjectModalProps> = ({
           </div>
 
           <p className="text-xs text-slate-600 leading-relaxed">
-            Are you sure you want to delete <strong>{subjectToDelete.name} ({subjectToDelete.code})</strong>? Any timetable slots and syllabus entries associated with this subject will also be cleaned up.
+            Delete <strong>{subjectToDelete.name} ({subjectToDelete.code})</strong>? This cannot be undone. A subject already used in timetable, exams, marks or homework cannot be deleted; mark it Inactive instead.
           </p>
 
           <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">

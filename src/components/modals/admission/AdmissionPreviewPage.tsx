@@ -173,7 +173,7 @@ export const AdmissionPreviewPage: React.FC<AdmissionPreviewPageProps> = ({
               Complete Admission Review & Verification
             </h4>
             <p className="text-[11px] text-amber-800 mt-0.5 leading-relaxed">
-              Please inspect all student, family, academic, and residence particulars. No database record is created
+              Please inspect all student, family, academic, and residence particulars. Nothing is saved
               until you click <strong>Confirm & Submit Admission</strong> below.
             </p>
           </div>

@@ -67,9 +67,12 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
   useEffect(() => {
     const fetchClasses = async () => {
       try {
-        const res = await loadScopedPickers(user);
+        const res = await loadScopedPickers(user, false, true);
         if (!res.ok) {
           setFeedback({ type: 'error', message: res.error || 'Could not load your classes. Please try again.' });
+        }
+        if (res.ok && res.classes.length === 0 && user.role === 'TEACHER') {
+          setFeedback({ type: 'error', message: 'You are not assigned as Class Incharge of any class, so attendance cannot be marked. Please contact the administrator.' });
         }
         if (res.ok && res.classes.length > 0) {
           setClasses(res.classes);
@@ -112,10 +115,6 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
           return matchClass && matchSec;
         });
 
-        // Fallback: If filter by section yields 0, show students matching class
-        if (enrolled.length === 0) {
-          enrolled = studentsRes.data.filter((s) => s.classId === selectedClassId || s.className === selectedClassId);
-        }
       }
 
       // Fetch existing attendance records
@@ -179,12 +178,6 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     setAttendanceMap(updated);
   };
 
-  // Back to "no status selected" for every student.
-  const handleResetAll = () => {
-    setAttendanceMap({});
-    setFeedback(null);
-  };
-
   const handleSaveAttendance = async () => {
     if (students.length === 0) {
       Alert.alert('No Students', 'No students enrolled in this class to record attendance for.');
@@ -194,7 +187,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
       setFeedback({ type: 'error', message: 'Saved attendance could not be loaded. Pull down to retry before saving.' });
       return;
     }
-    const built = buildAttendanceSubmission(students, attendanceMap);
+    const built = buildAttendanceSubmission<Student>(students, attendanceMap);
     if (!built.ok) {
       setFeedback({
         type: 'error',
@@ -370,13 +363,6 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
               activeOpacity={0.7}
             >
               <Text style={styles.batchBtnText}>✓ Mark All Present</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.batchBtn, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}
-              onPress={handleResetAll}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.batchBtnText, { color: '#991B1B' }]}>✕ Reset All</Text>
             </TouchableOpacity>
           </View>
         )}

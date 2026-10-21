@@ -739,6 +739,21 @@ class PersistentStorageManager {
     }
   }
 
+  /** Removes one subject from Mongo as well as the JSON mirror; saveSubjects only upserts, so without this a deleted subject comes back. */
+  public async deleteSubject(id: string): Promise<void> {
+    try {
+      const current = this.loadJsonData<Subject[]>('subjects.json', []);
+      this.saveJsonData('subjects.json', current.filter((s) => s.id !== id));
+    } catch {}
+    if (mongoose.connection.readyState === 1) {
+      try {
+        await SubjectModel.deleteOne({ id });
+      } catch (e) {
+        console.warn('[PersistentStorage] Error deleting subject from MongoDB:', e);
+      }
+    }
+  }
+
   public saveSubjectsToDisk(subjectsList: Subject[]): void {
     this.saveJsonData('subjects.json', subjectsList);
     this.saveSubjects(subjectsList).catch((err) => {
@@ -1321,9 +1336,9 @@ class PersistentStorageManager {
     return this.loadJsonData<FeePayment[]>('feePayments.json', []);
   }
 
-  public async saveFeePayments(payments: FeePayment[]): Promise<void> {
+  public async saveFeePayments(payments: FeePayment[], writeLocalCopy = true): Promise<void> {
     if (!Array.isArray(payments) || payments.length === 0) return;
-    this.saveJsonData('feePayments.json', payments);
+    if (writeLocalCopy) this.saveJsonData('feePayments.json', payments);
     if (mongoose.connection.readyState === 1) {
       try {
         const ops = payments.map((p) => {
@@ -1338,7 +1353,7 @@ class PersistentStorageManager {
         });
         await FeePaymentModel.bulkWrite(ops, { ordered: false });
       } catch (err: any) {
-        console.warn('[PersistentStorage] Notice saving fee payments to MongoDB:', err?.message);
+        console.error('[PersistentStorage] Fee payment NOT saved to MongoDB:', err?.message);
       }
     }
   }
@@ -1450,9 +1465,9 @@ class PersistentStorageManager {
     return this.loadJsonData<FeeLedgerEntry[]>('feeLedgers.json', []);
   }
 
-  public async saveFeeLedgers(ledgers: FeeLedgerEntry[]): Promise<void> {
+  public async saveFeeLedgers(ledgers: FeeLedgerEntry[], writeLocalCopy = true): Promise<void> {
     if (!Array.isArray(ledgers) || ledgers.length === 0) return;
-    this.saveJsonData('feeLedgers.json', ledgers);
+    if (writeLocalCopy) this.saveJsonData('feeLedgers.json', ledgers);
     if (mongoose.connection.readyState === 1) {
       try {
         const ops = ledgers.map((l) => {
@@ -1467,7 +1482,7 @@ class PersistentStorageManager {
         });
         await FeeLedgerModel.bulkWrite(ops, { ordered: false });
       } catch (err: any) {
-        console.warn('[PersistentStorage] Notice saving fee ledgers to MongoDB:', err?.message);
+        console.error('[PersistentStorage] Fee ledger NOT saved to MongoDB:', err?.message);
       }
     }
   }

@@ -76,7 +76,6 @@ export const GradingSystemModal: React.FC<GradingSystemModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900">Grading System & Thresholds</h3>
-              <p className="text-xs text-slate-500">Configure institutional grading criteria and grade points</p>
             </div>
           </div>
           <button

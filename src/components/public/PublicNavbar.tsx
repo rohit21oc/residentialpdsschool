@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Menu,
   X,
@@ -77,6 +77,21 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
     };
   }, [mobileMenuOpen]);
 
+  // The hero is pulled up under this floating bar. Measure the bar so the pull-up equals its real height
+  // (a fixed value overlapped the top contact strip and clipped it on phones, where the strip wraps).
+  const navRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const measure = () => {
+      const el = navRef.current;
+      if (!el) return;
+      if (window.scrollY > 8 && document.documentElement.style.getPropertyValue('--lp-nav-h')) return;
+      document.documentElement.style.setProperty('--lp-nav-h', `${el.offsetHeight}px`);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+
   const handleLinkClick = (id: string) => {
     setMobileMenuOpen(false);
     setAboutDropdownOpen(false);
@@ -89,13 +104,14 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
   return (
     <>
       <header
-        className={`sticky top-0 z-40 w-full transition-all duration-300 ease-in-out ${
-          isScrolled
-            ? 'bg-white/98 shadow-md border-b border-slate-200/80 backdrop-blur-md py-1.5 sm:py-2'
-            : 'bg-white border-b border-slate-200 py-2 sm:py-3'
-        }`}
+        ref={navRef}
+        className="lp-nav sticky top-0 z-40 w-full px-2 sm:px-4 pt-2 sm:pt-3"
       >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+        <div
+          className={`lp-nav__bar max-w-7xl mx-auto px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 rounded-[28px] border transition-all duration-300 ease-in-out ${
+            isScrolled ? 'is-scrolled py-1.5' : 'py-2'
+          }`}
+        >
           {/* Left: School Crest & Responsive School Title */}
           <div
             onClick={() => handleLinkClick('home')}
@@ -135,11 +151,11 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
               </h1>
 
               {/* Mobile stacked typography: RESIDENTIAL PDS / PUBLIC SCHOOL / SHEOHAR */}
-              <div className="sm:hidden flex flex-col leading-none text-left">
-                <span className="text-[11px] font-extrabold tracking-tight text-[#0B1F4B]">
+              <div className="sm:hidden flex flex-col leading-none text-left min-w-0">
+                <span className="text-[11px] font-extrabold tracking-tight text-[#0B1F4B] truncate">
                   RESIDENTIAL PDS
                 </span>
-                <span className="text-[10px] font-bold tracking-tight text-[#123B8C] mt-0.5">
+                <span className="text-[9px] font-bold tracking-tight text-[#123B8C] mt-0.5 truncate">
                   PUBLIC SCHOOL, SHEOHAR
                 </span>
               </div>
@@ -420,7 +436,7 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
             <button
               type="button"
               onClick={onOpenEnquiryModal}
-              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-[#D9A441] to-[#D9A441] hover:from-[#F3D27A] hover:to-[#D9A441] text-[#0B1F4B] text-xs font-bold shadow-xs hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 whitespace-nowrap cursor-pointer"
+              className="hidden min-[480px]:inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-[#D9A441] to-[#D9A441] hover:from-[#F3D27A] hover:to-[#D9A441] text-[#0B1F4B] text-xs font-bold shadow-xs hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 whitespace-nowrap cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-[#0B1F4B]" />
               <span className="tracking-wide uppercase text-[11px] sm:text-xs">Enquiry Now</span>

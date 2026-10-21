@@ -71,10 +71,6 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         {/* Header */}
         <div className="text-center max-w-3xl mx-auto mb-12 space-y-3">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-bold uppercase tracking-wider">
-            <Building className="w-3.5 h-3.5 text-emerald-700" />
-            <span>Infrastructure & Campus Life</span>
-          </div>
           <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
             World-Class Campus Facilities & Residential Care
           </h2>
@@ -139,7 +135,6 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
                           <Icon className="w-6 h-6 text-[#F3D27A]" />
                         </div>
                         <p className="text-xs font-bold text-white tracking-wide line-clamp-1">{fac.title}</p>
-                        <p className="text-[10px] text-slate-300 mt-0.5">RESIDENTIAL PDS PUBLIC SCHOOL</p>
                       </div>
                     )}
                     <span className="absolute top-3 left-3 px-2.5 py-1 rounded-md text-[11px] font-bold uppercase tracking-wider bg-slate-900/80 text-white backdrop-blur-xs shadow-sm">

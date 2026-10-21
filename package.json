@@ -13,7 +13,19 @@
     "mobile:test": "tsx mobile/test/verify-mobile-auth.ts",
     "mobile:lint": "tsc --project mobile/tsconfig.json --noEmit",
     "verify:id-card-scan": "tsx scripts/verify-id-card-scan.ts",
-    "verify:parent-portal": "tsx scripts/verify-parent-portal-rules.ts && tsx scripts/verify-parent-portal-security.ts"
+    "verify:parent-portal": "tsx scripts/verify-parent-portal-rules.ts && tsx scripts/verify-parent-portal-security.ts",
+    "verify:payroll-calc": "tsx scripts/verify-payroll-calculations.ts",
+    "verify:admission-letter": "tsx scripts/verify-admission-letter-pdf.ts",
+    "verify:attendance-register": "tsx scripts/verify-attendance-register-pdf.ts",
+    "verify:homework-api": "node scripts/verify-homework-api.mjs",
+    "verify:attendance-api": "node scripts/verify-attendance-unmarked-api.mjs",
+    "verify:teacher-scope-api": "node scripts/verify-teacher-scope-api.mjs",
+    "verify:exam-schedule": "tsx scripts/verify-exam-schedule.ts",
+    "verify:academic-timetable-api": "node scripts/verify-academic-timetable-api.mjs",
+    "verify:email-payload": "tsx scripts/verify-email-attachment-payload.ts",
+    "verify:erp-core": "tsx scripts/verify-erp-core-audit.ts",
+    "verify:responsive-ui": "tsx scripts/verify-responsive-ui.ts",
+    "verify:operations": "tsx scripts/verify-operations-modules.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1131.0",

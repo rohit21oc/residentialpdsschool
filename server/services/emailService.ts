@@ -1,11 +1,19 @@
 import 'dotenv/config';
 
+export interface EmailAttachment {
+  /** File name shown to the recipient, e.g. "Admission-Letter-64010012.pdf". */
+  name: string;
+  /** File content, base64 encoded. */
+  contentBase64: string;
+}
+
 export interface EmailSendOptions {
   to: string;
   subject: string;
   html: string;
   text?: string;
   recipientName?: string;
+  attachments?: EmailAttachment[];
 }
 
 export interface EmailDispatchResult {
@@ -178,6 +186,9 @@ class EmailService {
     } else {
       payload.textContent = options.text || 'Notification from school portal';
     }
+    if (Array.isArray(options.attachments) && options.attachments.length > 0) {
+      payload.attachment = options.attachments.map((a) => ({ name: a.name, content: a.contentBase64 }));
+    }
 
     try {
       console.log(`[EmailService] Dispatching transactional email via Brevo API to ${options.to.replace(/(.{2})(.*)(@.*)/, '$1***$3')} (Sender: "${this.senderName}" <${this.senderEmail}>)...`);
@@ -201,8 +212,9 @@ class EmailService {
       const responseData = await response.json().catch(() => ({}));
 
       if (response.ok && (response.status === 201 || response.status === 200)) {
-        const messageId = responseData.messageId || `brevo-${Date.now()}`;
-        console.log(`[EmailService] Email successfully dispatched via Brevo (Message ID: ${messageId})`);
+        // Brevo returns a messageId when it accepts a message; none is invented if it is missing.
+        const messageId = responseData.messageId || undefined;
+        console.log(`[EmailService] Email accepted by Brevo for delivery (Message ID: ${messageId || 'not provided'})`);
         return {
           success: true,
           provider: 'Brevo Transactional Email API',

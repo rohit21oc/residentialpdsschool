@@ -100,11 +100,11 @@ export const NAV_ITEMS: NavItem[] = [
     permission: 'timetable.view',
   },
   {
-    // Parent portal: homework for the active child (read-only).
+    // Teachers and administrators assign and manage homework; students and parents see their class's homework.
     id: 'homework',
     label: 'Homework',
     icon: BookOpen,
-    roles: ['PARENT'],
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'STUDENT', 'PARENT'],
   },
   {
     id: 'attendance',
@@ -239,6 +239,20 @@ export const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+function isNavItemAllowed(item: NavItem, user: User, role: UserRole): boolean {
+  if (role === 'SUPER_ADMIN') return true;
+  if (!item.roles.includes(role)) return false;
+  if (item.permission && !hasPermission(user, item.permission)) return false;
+  return true;
+}
+
+/** Same rule as the sidebar: whether the signed-in user may open a module (used by dashboard shortcuts). */
+export function canOpenModule(user: User, moduleId: string): boolean {
+  const item = NAV_ITEMS.find((n) => n.id === moduleId);
+  if (!item) return false;
+  return isNavItemAllowed(item, user, user.role);
+}
+
 interface SidebarProps {
   activeModule: string;
   onSelectModule: (id: string) => void;
@@ -262,12 +276,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isMobileOpen = false,
   onCloseMobile,
 }) => {
-  const allowedItems = NAV_ITEMS.filter((item) => {
-    if (userRole === 'SUPER_ADMIN') return true;
-    if (!item.roles.includes(userRole)) return false;
-    if (item.permission && !hasPermission(user, item.permission)) return false;
-    return true;
-  });
+  const allowedItems = NAV_ITEMS.filter((item) => isNavItemAllowed(item, user, userRole));
 
   const roleFormatted = user.role.replace(/_/g, ' ');
 

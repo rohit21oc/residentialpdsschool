@@ -174,7 +174,7 @@ export const PERMISSION_MODULE_GROUPS: PermissionModuleGroup[] = [
       {
         key: 'exams.edit',
         label: 'Edit Exams',
-        description: 'Edit exam details, schedule timings, and syllabus info',
+        description: 'Edit exam details and schedule timings',
         module: 'exams',
       },
       {

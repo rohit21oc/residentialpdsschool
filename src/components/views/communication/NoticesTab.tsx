@@ -1,461 +1,374 @@
-import React, { useState, useEffect } from 'react';
-import {
-  Bell,
-  Search,
-  Filter,
-  PlusCircle,
-  RefreshCw,
-  Trash2,
-  AlertCircle,
-  CheckCircle2,
-  Clock,
-  Layers,
-  Sparkles,
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-} from 'lucide-react';
-import { Notice, UserRole, AcademicClass } from '../../../types';
+import React, { useMemo, useState } from 'react';
+import { Bell, ChevronLeft, ChevronRight, CopyX, RefreshCw, Search } from 'lucide-react';
+import { Notice, UserRole } from '../../../types';
 import { api } from '../../../services/api';
 import { NoticeRow } from './NoticeRow';
 import { NoticeComposerModal } from './NoticeComposerModal';
 import { NoticeDetailsModal } from './NoticeDetailsModal';
+import { ConfirmDialog } from '../../common/ConfirmDialog';
+import { NOTICE_CATEGORIES, canCleanupNotices, canManageNotice, canPublishNotices } from '../../../utils/communicationAccess';
 
 interface NoticesTabProps {
   userRole: UserRole;
   notices: Notice[];
+  loaded?: boolean;
   onRefresh: () => void;
   onOpenComposer: () => void;
 }
 
-export const NoticesTab: React.FC<NoticesTabProps> = ({
-  userRole,
-  notices,
-  onRefresh,
-  onOpenComposer,
-}) => {
+type StatusFilter = 'ALL' | 'PUBLISHED' | 'DRAFT' | 'EXPIRED';
+type Pending =
+  | { kind: 'delete'; notice: Notice }
+  | { kind: 'unpublish'; notice: Notice }
+  | { kind: 'cleanup'; ids: string[]; titles: string[] };
+
+const PAGE_SIZE = 10;
+
+export const NoticesTab: React.FC<NoticesTabProps> = ({ userRole, notices, loaded = true, onRefresh, onOpenComposer }) => {
+  const me = api.getCurrentUser();
   const isStaff = userRole !== 'STUDENT' && userRole !== 'PARENT';
+  const mayPublish = canPublishNotices(userRole);
 
-  // View state: 'COMPACT_DASHBOARD' vs 'VIEW_ALL'
-  const [viewMode, setViewMode] = useState<'DASHBOARD' | 'ALL'>('DASHBOARD');
-
-  // Selected Notice for viewing details
   const [selectedNotice, setSelectedNotice] = useState<Notice | null>(null);
-
-  // Notice for editing
   const [editingNotice, setEditingNotice] = useState<Notice | null>(null);
-
-  // Filters for 'VIEW_ALL'
+  const [status, setStatus] = useState<StatusFilter>('ALL');
   const [search, setSearch] = useState('');
-  const [audienceFilter, setAudienceFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [typeFilter, setTypeFilter] = useState('ALL');
-  const [classFilter, setClassFilter] = useState('ALL');
-  const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 10;
+  const [category, setCategory] = useState('ALL');
+  const [audience, setAudience] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [checkingDupes, setCheckingDupes] = useState(false);
 
-  // Cleanup action
-  const [cleanupSuccessMsg, setCleanupSuccessMsg] = useState<string | null>(null);
-  const [isCleaning, setIsCleaning] = useState(false);
+  const flash = (tone: 'ok' | 'error', text: string) => {
+    setToast({ tone, text });
+    window.setTimeout(() => setToast(null), 4500);
+  };
 
-  const [classes, setClasses] = useState<AcademicClass[]>(() => api.getClasses());
+  const counts = useMemo(() => {
+    const c = { ALL: notices.length, PUBLISHED: 0, DRAFT: 0, EXPIRED: 0 } as Record<StatusFilter, number>;
+    for (const n of notices) {
+      const st = (n.status || 'PUBLISHED') as StatusFilter;
+      if (st in c) c[st]++;
+    }
+    return c;
+  }, [notices]);
 
-  useEffect(() => {
-    setClasses(api.getClasses());
-  }, []);
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return notices.filter((n) => {
+      if (status !== 'ALL' && (n.status || 'PUBLISHED') !== status) return false;
+      if (category !== 'ALL' && String(n.noticeType || n.category || 'GENERAL').toUpperCase() !== category) return false;
+      if (audience !== 'ALL' && String(n.targetAudience || 'ALL').toUpperCase() !== (audience === 'EVERYONE' ? 'ALL' : audience)) return false;
+      if (q && !`${n.title} ${n.content} ${n.publishedBy || ''}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [notices, status, category, audience, search]);
 
-  const handleTogglePublish = async (n: Notice) => {
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const filtersOn = status !== 'ALL' || category !== 'ALL' || audience !== 'ALL' || search.trim() !== '';
+
+  const publish = async (n: Notice) => {
     try {
-      const nextStatus = n.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED';
-      await api.updateNotice(n.id, { status: nextStatus });
+      await api.updateNotice(n.id, { status: 'PUBLISHED' });
+      flash('ok', `"${n.title}" is published.`);
       onRefresh();
     } catch (err: any) {
-      alert(err?.message || 'Failed to toggle notice status');
+      flash('error', err?.message || 'The notice could not be published.');
     }
   };
 
-  const handleDelete = async (n: Notice) => {
-    if (!window.confirm(`Are you sure you want to permanently delete the circular "${n.title}"?`)) {
-      return;
-    }
+  const runPending = async () => {
+    if (!pending) return;
+    setBusy(true);
+    setActionError(null);
     try {
-      await api.deleteNotice(n.id);
+      if (pending.kind === 'delete') {
+        await api.deleteNotice(pending.notice.id);
+        flash('ok', `"${pending.notice.title}" was deleted.`);
+      } else if (pending.kind === 'unpublish') {
+        await api.updateNotice(pending.notice.id, { status: 'DRAFT' });
+        flash('ok', `"${pending.notice.title}" is now a draft and hidden from students and parents.`);
+      } else {
+        const res = await api.cleanupDuplicateNotices(false);
+        flash('ok', res.message || 'Duplicates removed.');
+      }
+      setPending(null);
       onRefresh();
     } catch (err: any) {
-      alert(err?.message || 'Failed to delete notice');
-    }
-  };
-
-  const handleCleanupDuplicates = async () => {
-    try {
-      setIsCleaning(true);
-      const res = await api.cleanupDuplicateNotices();
-      setCleanupSuccessMsg(res.message);
-      onRefresh();
-      setTimeout(() => setCleanupSuccessMsg(null), 5000);
-    } catch (err: any) {
-      alert(err?.message || 'Failed to clean duplicates');
+      setActionError(err?.message || 'That did not work. Please try again.');
     } finally {
-      setIsCleaning(false);
+      setBusy(false);
     }
   };
 
-  // Filtered list for VIEW_ALL
-  const filteredNotices = notices.filter((n) => {
-    // For students and parents, backend already strips drafts and non-target notices.
-    if (audienceFilter !== 'ALL') {
-      if (String(n.targetAudience || '').toUpperCase() !== audienceFilter) return false;
+  const checkDuplicates = async () => {
+    setCheckingDupes(true);
+    try {
+      const res = await api.cleanupDuplicateNotices(true);
+      const list = res.duplicates || [];
+      if (list.length === 0) flash('ok', 'No duplicate notices found.');
+      else setPending({ kind: 'cleanup', ids: list.map((d) => d.id), titles: list.map((d) => d.title) });
+    } catch (err: any) {
+      flash('error', err?.message || 'Duplicates could not be checked.');
+    } finally {
+      setCheckingDupes(false);
     }
-    if (statusFilter !== 'ALL') {
-      const st = n.status || 'PUBLISHED';
-      if (st !== statusFilter) return false;
-    }
-    if (typeFilter !== 'ALL') {
-      const tp = String(n.noticeType || n.category || '').toUpperCase();
-      if (tp !== typeFilter) return false;
-    }
-    if (classFilter !== 'ALL') {
-      if (n.targetClass !== classFilter) return false;
-    }
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const match =
-        (n.title || '').toLowerCase().includes(q) ||
-        (n.content || '').toLowerCase().includes(q) ||
-        (n.publishedBy || '').toLowerCase().includes(q);
-      if (!match) return false;
-    }
-    return true;
-  });
+  };
 
-  const totalFiltered = filteredNotices.length;
-  const totalPages = Math.max(1, Math.ceil(totalFiltered / itemsPerPage));
-  const paginatedNotices = filteredNotices.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  );
-
-  // Compact dashboard list: Latest 4-5 notices
-  const dashboardNotices = notices.slice(0, 5);
-
-  // Stats
-  const publishedCount = notices.filter((n) => (n.status || 'PUBLISHED') === 'PUBLISHED').length;
-  const draftCount = notices.filter((n) => n.status === 'DRAFT').length;
-  const urgentCount = notices.filter((n) => n.priority === 'URGENT' || n.isUrgent).length;
+  const chips: { id: StatusFilter; label: string; show: boolean }[] = [
+    { id: 'ALL', label: 'All', show: true },
+    { id: 'PUBLISHED', label: 'Published', show: true },
+    { id: 'DRAFT', label: 'Drafts', show: isStaff },
+    { id: 'EXPIRED', label: 'Expired', show: isStaff },
+  ];
 
   return (
-    <div className="space-y-4">
-      {/* Top Banner & Quick Stats */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-2xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm sm:text-base font-bold text-slate-900">
-              Notices & Circulars
-            </h3>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800">
-              {notices.length} Total
-            </span>
-          </div>
+    <div className="space-y-3">
+      <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+        <div className="flex gap-1.5 overflow-x-auto" role="group" aria-label="Filter by status">
+          {chips
+            .filter((c) => c.show)
+            .map((c) => (
+              <button
+                key={c.id}
+                onClick={() => {
+                  setStatus(c.id);
+                  setPage(1);
+                }}
+                aria-pressed={status === c.id}
+                className={`h-9 px-3 rounded-full text-sm font-medium whitespace-nowrap border ${
+                  status === c.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                {c.label} <span className="tabular-nums opacity-70">{counts[c.id]}</span>
+              </button>
+            ))}
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isStaff && (
-            <>
-              <button
-                onClick={handleCleanupDuplicates}
-                disabled={isCleaning}
-                title="Remove duplicate / test verification entries"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors"
-              >
-                <Sparkles className={`w-3.5 h-3.5 text-amber-600 ${isCleaning ? 'animate-spin' : ''}`} />
-                <span>Cleanup Duplicates</span>
-              </button>
-
-              <button
-                onClick={onOpenComposer}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-2xs transition-colors"
-              >
-                <PlusCircle className="w-3.5 h-3.5" />
-                <span>Publish Notice</span>
-              </button>
-            </>
-          )}
-
-          <button
-            onClick={onRefresh}
-            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
-            title="Refresh Circulars"
+        <div className="flex flex-1 flex-wrap gap-2 lg:justify-end">
+          <label className="relative flex-1 min-w-[180px] lg:max-w-xs">
+            <span className="sr-only">Search notices</span>
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search notices"
+              className="w-full h-9 pl-9 pr-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600/30"
+            />
+          </label>
+          <select
+            aria-label="Category"
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              setPage(1);
+            }}
+            className="h-9 px-3 rounded-xl border border-slate-300 bg-white text-sm"
           >
+            <option value="ALL">All categories</option>
+            {NOTICE_CATEGORIES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+          {isStaff && (
+            <select
+              aria-label="Audience"
+              value={audience}
+              onChange={(e) => {
+                setAudience(e.target.value);
+                setPage(1);
+              }}
+              className="h-9 px-3 rounded-xl border border-slate-300 bg-white text-sm"
+            >
+              <option value="ALL">Any audience</option>
+              <option value="EVERYONE">Everyone</option>
+              <option value="STUDENTS">Students</option>
+              <option value="PARENTS">Parents</option>
+              <option value="STAFF">Staff</option>
+              <option value="CLASS">One class</option>
+              <option value="INDIVIDUAL">Selected students</option>
+            </select>
+          )}
+          {canCleanupNotices(userRole) && (
+            <button
+              onClick={checkDuplicates}
+              disabled={checkingDupes}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-300 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              title="Find notices with the same title, text, date and audience"
+            >
+              <CopyX className="w-4 h-4" aria-hidden="true" />
+              {checkingDupes ? 'Checking…' : 'Find duplicates'}
+            </button>
+          )}
+          <button onClick={onRefresh} className="h-9 w-9 inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100" aria-label="Refresh notices">
             <RefreshCw className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {cleanupSuccessMsg && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{cleanupSuccessMsg}</span>
-        </div>
-      )}
-
-      {/* Metrics Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div className="p-3 bg-white border border-slate-200 rounded-xl shadow-2xs">
-          <span className="text-[10px] text-slate-400 font-semibold uppercase block">Published Circulars</span>
-          <span className="text-base font-bold text-emerald-700">{publishedCount}</span>
-        </div>
-        <div className="p-3 bg-white border border-slate-200 rounded-xl shadow-2xs">
-          <span className="text-[10px] text-slate-400 font-semibold uppercase block">Urgent Priority</span>
-          <span className="text-base font-bold text-rose-700">{urgentCount}</span>
-        </div>
-        {isStaff && (
-          <div className="p-3 bg-white border border-slate-200 rounded-xl shadow-2xs">
-            <span className="text-[10px] text-slate-400 font-semibold uppercase block">Drafts (Unpublished)</span>
-            <span className="text-base font-bold text-slate-700">{draftCount}</span>
-          </div>
+      <div aria-live="polite">
+        {toast && (
+          <p
+            className={`text-sm rounded-xl px-3 py-2 border ${
+              toast.tone === 'ok' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}
+          >
+            {toast.text}
+          </p>
         )}
-        <div className="p-3 bg-white border border-slate-200 rounded-xl shadow-2xs">
-          <span className="text-[10px] text-slate-400 font-semibold uppercase block">Audience Targeting</span>
-          <span className="text-xs font-bold text-blue-700">Dynamic RBAC</span>
-        </div>
       </div>
 
-      {/* DASHBOARD MODE: Latest 4-5 Compact Rows */}
-      {viewMode === 'DASHBOARD' ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-            <div>
-              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                Latest Circulars
-              </h4>
-            </div>
+      {!loaded && notices.length === 0 ? (
+        <div className="space-y-2" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-20 rounded-xl bg-slate-100 animate-pulse motion-reduce:animate-none" />
+          ))}
+        </div>
+      ) : pageItems.length === 0 ? (
+        <div className="py-12 text-center bg-white border border-slate-200 rounded-xl">
+          <Bell className="w-8 h-8 mx-auto text-slate-300" aria-hidden="true" />
+          <p className="mt-2 text-sm font-medium text-slate-700">{filtersOn ? 'No notices match these filters.' : 'No notices yet.'}</p>
+          {filtersOn ? (
             <button
               onClick={() => {
-                setViewMode('ALL');
-                setCurrentPage(1);
+                setStatus('ALL');
+                setCategory('ALL');
+                setAudience('ALL');
+                setSearch('');
               }}
-              className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg transition-colors"
+              className="mt-2 text-sm font-medium text-blue-700 hover:underline"
             >
-              <span>View All ({notices.length})</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              Clear filters
             </button>
-          </div>
-
-          {dashboardNotices.length === 0 ? (
-            <div className="py-10 text-center text-slate-400 space-y-1">
-              <Bell className="w-8 h-8 mx-auto text-slate-300" />
-              <p className="text-xs font-semibold text-slate-600">No circulars published at this moment.</p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {dashboardNotices.map((n) => (
-                <NoticeRow
-                  key={n.id}
-                  notice={n}
-                  userRole={userRole}
-                  onView={(notice) => setSelectedNotice(notice)}
-                  onEdit={(notice) => setEditingNotice(notice)}
-                  onDelete={handleDelete}
-                  onTogglePublish={handleTogglePublish}
-                />
-              ))}
-            </div>
-          )}
-
-          {notices.length > 5 && (
-            <div className="pt-2 text-center">
-              <button
-                onClick={() => setViewMode('ALL')}
-                className="text-xs font-bold text-blue-700 hover:underline"
-              >
-                + See all {notices.length} circulars with filters and search
-              </button>
-            </div>
-          )}
+          ) : mayPublish ? (
+            <button onClick={onOpenComposer} className="mt-2 text-sm font-medium text-blue-700 hover:underline">
+              Write the first notice
+            </button>
+          ) : null}
         </div>
       ) : (
-        /* VIEW ALL MODE with Search, Filters, and Pagination */
-        <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
-            <div>
-              <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                All Circulars
-              </h4>
-            </div>
+        <ul className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+          {pageItems.map((n) => {
+            const manage = canManageNotice(userRole, me?.id, n);
+            return (
+              <NoticeRow
+                key={n.id}
+                notice={n}
+                canManage={manage}
+                onView={setSelectedNotice}
+                onEdit={setEditingNotice}
+                onDelete={(x) => {
+                  setActionError(null);
+                  setPending({ kind: 'delete', notice: x });
+                }}
+                onPublish={publish}
+                onUnpublish={(x) => {
+                  setActionError(null);
+                  setPending({ kind: 'unpublish', notice: x });
+                }}
+              />
+            );
+          })}
+        </ul>
+      )}
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between text-sm text-slate-600">
+          <span className="tabular-nums">
+            {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length}
+          </span>
+          <div className="flex items-center gap-1">
             <button
-              onClick={() => setViewMode('DASHBOARD')}
-              className="self-start sm:self-auto inline-flex items-center gap-1 text-xs font-bold text-slate-700 hover:bg-slate-100 border border-slate-300 px-3 py-1.5 rounded-lg transition-colors"
+              disabled={safePage <= 1}
+              onClick={() => setPage(safePage - 1)}
+              className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-slate-300 disabled:opacity-40"
+              aria-label="Previous page"
             >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              <span>Back to Overview</span>
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="px-2 tabular-nums">
+              {safePage} / {totalPages}
+            </span>
+            <button
+              disabled={safePage >= totalPages}
+              onClick={() => setPage(safePage + 1)}
+              className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-slate-300 disabled:opacity-40"
+              aria-label="Next page"
+            >
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
-
-          {/* Filter Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs">
-            {/* Search */}
-            <div className="sm:col-span-2 relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-              <input
-                type="text"
-                placeholder="Search title, content, or author..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white text-xs"
-              />
-            </div>
-
-            {/* Audience Filter */}
-            <div>
-              <select
-                value={audienceFilter}
-                onChange={(e) => {
-                  setAudienceFilter(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white text-xs"
-              >
-                <option value="ALL">All Audiences</option>
-                <option value="ALL">Entire School (ALL)</option>
-                <option value="STUDENTS">Students Only</option>
-                <option value="PARENTS">Parents Only</option>
-                <option value="STAFF">Staff Only</option>
-                <option value="CLASS">Class Specific</option>
-                <option value="INDIVIDUAL">Individual</option>
-              </select>
-            </div>
-
-            {/* Type Filter */}
-            <div>
-              <select
-                value={typeFilter}
-                onChange={(e) => {
-                  setTypeFilter(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white text-xs"
-              >
-                <option value="ALL">All Categories</option>
-                <option value="GENERAL">General</option>
-                <option value="ACADEMIC">Academic</option>
-                <option value="EXAM">Examination</option>
-                <option value="RESULT">Results</option>
-                <option value="HOLIDAY">Holiday</option>
-                <option value="EVENT">Event</option>
-                <option value="FEE">Fee Notice</option>
-                <option value="ADMISSION">Admission</option>
-                <option value="EMERGENCY">Emergency</option>
-              </select>
-            </div>
-
-            {/* Status Filter */}
-            <div>
-              <select
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white text-xs"
-              >
-                <option value="ALL">All Statuses</option>
-                <option value="PUBLISHED">Published</option>
-                {isStaff && <option value="DRAFT">Draft</option>}
-                <option value="EXPIRED">Expired</option>
-              </select>
-            </div>
-          </div>
-
-          {/* List of Notices */}
-          {paginatedNotices.length === 0 ? (
-            <div className="py-12 text-center text-slate-400 space-y-1">
-              <AlertCircle className="w-8 h-8 mx-auto text-slate-300" />
-              <p className="text-xs font-semibold text-slate-600">No circulars match your active filters.</p>
-              <button
-                onClick={() => {
-                  setSearch('');
-                  setAudienceFilter('ALL');
-                  setStatusFilter('ALL');
-                  setTypeFilter('ALL');
-                  setClassFilter('ALL');
-                }}
-                className="text-xs text-blue-700 underline font-semibold mt-1"
-              >
-                Reset Filters
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {paginatedNotices.map((n) => (
-                <NoticeRow
-                  key={n.id}
-                  notice={n}
-                  userRole={userRole}
-                  onView={(notice) => setSelectedNotice(notice)}
-                  onEdit={(notice) => setEditingNotice(notice)}
-                  onDelete={handleDelete}
-                  onTogglePublish={handleTogglePublish}
-                />
-              ))}
-            </div>
-          )}
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between pt-3 border-t border-slate-100 text-xs">
-              <span className="text-slate-500">
-                Showing {(currentPage - 1) * itemsPerPage + 1} to{' '}
-                {Math.min(currentPage * itemsPerPage, totalFiltered)} of {totalFiltered} notices
-              </span>
-
-              <div className="flex items-center gap-1">
-                <button
-                  disabled={currentPage <= 1}
-                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="p-1.5 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <span className="px-3 py-1 font-bold text-slate-800">
-                  Page {currentPage} of {totalPages}
-                </span>
-                <button
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  className="p-1.5 border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
-      {/* Details Modal */}
       {selectedNotice && (
         <NoticeDetailsModal
           notice={selectedNotice}
-          canEdit={isStaff}
-          onEdit={(notice) => setEditingNotice(notice)}
+          canEdit={canManageNotice(userRole, me?.id, selectedNotice)}
+          onEdit={(n) => {
+            setSelectedNotice(null);
+            setEditingNotice(n);
+          }}
           onClose={() => setSelectedNotice(null)}
         />
       )}
-
-      {/* Edit Notice Modal */}
       {editingNotice && (
         <NoticeComposerModal
           initialNotice={editingNotice}
           onClose={() => setEditingNotice(null)}
           onSaved={() => {
             setEditingNotice(null);
+            flash('ok', 'Notice saved.');
             onRefresh();
           }}
         />
       )}
+
+      <ConfirmDialog
+        open={Boolean(pending)}
+        tone={pending?.kind === 'unpublish' ? 'primary' : 'danger'}
+        busy={busy}
+        error={actionError}
+        title={
+          pending?.kind === 'delete'
+            ? 'Delete this notice?'
+            : pending?.kind === 'unpublish'
+            ? 'Move this notice to drafts?'
+            : `Remove ${pending?.kind === 'cleanup' ? pending.ids.length : 0} duplicate notice${pending?.kind === 'cleanup' && pending.ids.length === 1 ? '' : 's'}?`
+        }
+        message={
+          pending?.kind === 'delete' ? (
+            <>
+              “{pending.notice.title}” will be removed for everyone. This cannot be undone.
+            </>
+          ) : pending?.kind === 'unpublish' ? (
+            <>Students and parents will no longer see “{pending.notice.title}”. You can publish it again later.</>
+          ) : pending?.kind === 'cleanup' ? (
+            <>
+              These are exact copies (same title, text, date and audience). The first copy of each is kept.
+              <ul className="mt-2 list-disc pl-5 max-h-40 overflow-y-auto">
+                {pending.titles.slice(0, 10).map((t, i) => (
+                  <li key={i}>{t}</li>
+                ))}
+                {pending.titles.length > 10 && <li>and {pending.titles.length - 10} more</li>}
+              </ul>
+            </>
+          ) : null
+        }
+        confirmLabel={pending?.kind === 'delete' ? 'Delete' : pending?.kind === 'unpublish' ? 'Move to drafts' : 'Remove duplicates'}
+        onConfirm={runPending}
+        onCancel={() => setPending(null)}
+      />
     </div>
   );
 };

@@ -543,7 +543,16 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
     if (!selectedExamId || examMarks.length === 0) return statsMap;
 
     filteredStudents.forEach((st) => {
-      const stMarks = examMarks.filter((m) => m.studentId === st.id);
+      // One entry per subject, and only subjects that apply to the student's class (when known),
+      // so duplicate or orphan rows never inflate the totals.
+      const classSubjectIds = new Set(
+        (api.getActiveSubjects(st.classId) || []).filter((sub) => Array.isArray(sub.classIds) && sub.classIds.includes(st.classId)).map((sub) => sub.id)
+      );
+      const latestBySubject = new Map<string, ExamMark>();
+      examMarks.filter((m) => m.studentId === st.id).forEach((m) => {
+        if (classSubjectIds.size === 0 || classSubjectIds.has(m.subjectId)) latestBySubject.set(m.subjectId, m);
+      });
+      const stMarks = Array.from(latestBySubject.values());
       if (stMarks.length === 0) {
         statsMap.set(st.id, {
           hasMarks: false,

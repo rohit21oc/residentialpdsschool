@@ -309,6 +309,16 @@ export interface Student {
   mobile: string;
   email?: string;
   admissionDate: string;
+  admittedBy?: string;
+  /** Last admission-letter email. ACCEPTED = taken by the email service for delivery (not proof of delivery). */
+  admissionLetterEmail?: {
+    status: 'ACCEPTED' | 'FAILED';
+    at: string;
+    recipient: string; // masked address
+    messageId?: string;
+    by?: string;
+    error?: string;
+  };
   enrollmentDate?: string; // Controlling date for fee billing
   feeStartDate?: string; // Fee Start Date = Enrollment Date automatically
   portalEntryDate?: string; // Date student record was entered into ERP portal
@@ -1073,12 +1083,17 @@ export interface Homework {
   classId: string;
   className: string;
   section: string;
+  subjectId?: string;
   subjectName: string;
   title: string;
   instructions: string;
   assignedDate: string;
   dueDate: string;
+  teacherId?: string;
   teacherName: string;
+  academicSession?: string;
+  /** Set by the server for staff views: whether the caller may edit or delete this item. */
+  canManage?: boolean;
   attachmentName?: string;
   attachmentFileKey?: string;
   attachmentSize?: number;

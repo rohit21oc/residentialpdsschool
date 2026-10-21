@@ -72,7 +72,7 @@ async function run() {
     assert('Parent CANNOT access My Payroll', !parentModuleIds.includes('my-payroll'));
 
     const teacherGrid = getDoMoreGridModules(teacherUser).map((m) => m.id);
-    assert('Teacher 3x3 Do More Grid includes My Payroll', teacherGrid.includes('my-payroll'));
+    assert('Teacher grid no longer lists My Payroll (moved to profile menu)', !teacherGrid.includes('my-payroll'));
   }
 
   // --- 2. My Payroll Data Isolation ---

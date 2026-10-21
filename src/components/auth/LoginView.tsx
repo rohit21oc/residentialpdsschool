@@ -1,3 +1,4 @@
+import { formatDobAsTyped, dobSecretForSubmit } from '../../utils/dobInput';
 import React, { useState, useEffect } from 'react';
 import {
   AlertCircle,
@@ -239,18 +240,31 @@ export const LoginView: React.FC<LoginViewProps> = ({
       dobParam = cleanDob;
     }
 
+    // A half-typed date that is really a numeric password is sent without the display dashes.
+    let dobAlternate: string | undefined;
+    if (activeTab === 'student' || activeTab === 'parent') {
+      const secret = dobSecretForSubmit(dobParam);
+      dobParam = secret.primary;
+      dobAlternate = secret.alternate;
+    }
+
     setIsLoading(true);
 
     try {
       // Role is determined securely by the backend after authentication.
       // Frontend passes activeTab ('staff' maps to 'STAFF_ADMIN', 'student', 'parent')
-      const result = await authService.login(
+      let result = await authService.login(
         identifierParam,
         passwordParam,
         rememberMe,
         activeTab,
         dobParam
       );
+      // An 8-digit numeric password looks like a date once the dashes are added; try it as typed.
+      if (!(result.success && result.user) && dobAlternate) {
+        const retry = await authService.login(identifierParam, passwordParam, rememberMe, activeTab, dobAlternate);
+        if (retry.success && retry.user) result = retry;
+      }
 
       if (result.success && result.user) {
         onLoginSuccess(result.user);
@@ -597,7 +611,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           id="student-dob-input"
                           type="text"
                           value={studentDob}
-                          onChange={(e) => setStudentDob(e.target.value)}
+                          onChange={(e) => setStudentDob((prev) => formatDobAsTyped(e.target.value, prev))}
+                          autoComplete="off"
+                          maxLength={40}
                           placeholder="DD-MM-YYYY (e.g. 20-04-2015)"
                           disabled={isLoading}
                           className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all font-mono"
@@ -650,7 +666,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
                           id="parent-dob-input"
                           type="text"
                           value={parentChildDob}
-                          onChange={(e) => setParentChildDob(e.target.value)}
+                          onChange={(e) => setParentChildDob((prev) => formatDobAsTyped(e.target.value, prev))}
+                          autoComplete="off"
+                          maxLength={40}
                           placeholder="DD-MM-YYYY (e.g. 20-04-2015)"
                           disabled={isLoading}
                           className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all font-mono"

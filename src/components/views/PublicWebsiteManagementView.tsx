@@ -242,21 +242,33 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
 
   // --- Handlers for Notices ---
   const handleSaveNotice = async (notice: Partial<Notice>) => {
-    const created = await api.createNotice(notice as any);
-    setNotices((prev) => [created, ...prev]);
-    showToast('success', 'Circular notice published to website!');
+    try {
+      const created = await api.createNotice(notice as any);
+      setNotices((prev) => [created, ...prev.filter((n) => n.id !== created.id)]);
+      showToast('success', created.status === 'DRAFT' ? 'Notice saved as draft.' : 'Notice published.');
+    } catch (err: any) {
+      showToast('error', err?.message || 'The notice could not be saved.');
+    }
   };
 
   const handleUpdateNotice = async (id: string, updates: Partial<Notice>) => {
-    const updated = await api.updateNotice(id, updates);
-    setNotices((prev) => prev.map((n) => (n.id === id ? updated : n)));
-    showToast('success', 'Notice updated successfully.');
+    try {
+      const updated = await api.updateNotice(id, updates);
+      setNotices((prev) => prev.map((n) => (n.id === id ? updated : n)));
+      showToast('success', 'Notice updated.');
+    } catch (err: any) {
+      showToast('error', err?.message || 'The notice could not be updated.');
+    }
   };
 
   const handleDeleteNotice = async (id: string) => {
-    await api.deleteNotice(id);
-    setNotices((prev) => prev.filter((n) => n.id !== id));
-    showToast('success', 'Notice deleted.');
+    try {
+      await api.deleteNotice(id);
+      setNotices((prev) => prev.filter((n) => n.id !== id));
+      showToast('success', 'Notice deleted.');
+    } catch (err: any) {
+      showToast('error', err?.message || 'The notice could not be deleted.');
+    }
   };
 
   // --- Handlers for Enquiries ---

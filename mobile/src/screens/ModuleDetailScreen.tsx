@@ -33,7 +33,6 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
   const [events, setEvents] = useState<any[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
-  const [syllabusList, setSyllabusList] = useState<any[]>([]);
   const [settings, setSettings] = useState<SchoolSettings | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isAccessDenied, setIsAccessDenied] = useState(false);
@@ -109,14 +108,6 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
           setExams([]);
         } else {
           setExams(res.data);
-        }
-      } else if (module.id === 'exam-syllabus') {
-        const res = await apiService.getStudyMaterials('SYLLABUS');
-        if (!res.ok) {
-          setErrorMessage(res.error || 'Could not load syllabus records from server.');
-          setSyllabusList([]);
-        } else {
-          setSyllabusList(res.data);
         }
       } else if (module.id === 'settings') {
         const res = await apiService.getSchoolSettings();
@@ -438,12 +429,24 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
                         </Text>
                       </View>
                     </View>
-                    <View style={styles.itemDetailsRow}>
-                      <Text style={styles.detailText}>Max Marks: {exam.maxMarks || 100}</Text>
-                      <Text style={styles.detailText}>
-                        Marks Entry: {exam.isMarksEntryOpen ? 'OPEN' : 'CLOSED'}
-                      </Text>
-                    </View>
+                    {[...(exam.schedule || [])]
+                      .sort((a, b) => `${a.date} ${a.startTime || ''}`.localeCompare(`${b.date} ${b.startTime || ''}`))
+                      .map((paper, pIdx) => (
+                        <View key={paper.id || `${exam.id}-${pIdx}`} style={styles.itemDetailsRow}>
+                          <Text style={[styles.detailText, { flex: 1 }]}>
+                            {paper.date} • {paper.subjectName}
+                            {paper.className ? ` (${paper.className}${paper.section && paper.section !== 'ALL' ? `-${paper.section}` : ''})` : ''}
+                          </Text>
+                          <Text style={styles.detailText}>
+                            {paper.startTime ? `${paper.startTime}${paper.endTime ? `–${paper.endTime}` : ''}` : ''}
+                            {paper.maxMarks ? ` • ${paper.maxMarks} marks` : ''}
+                            {paper.roomNumber ? ` • Room ${paper.roomNumber}` : ''}
+                          </Text>
+                        </View>
+                      ))}
+                    {(!exam.schedule || exam.schedule.length === 0) && (
+                      <Text style={styles.detailText}>Paper-wise timetable not released yet.</Text>
+                    )}
                   </View>
                 ))}
                 {exams.length === 0 && (
@@ -457,36 +460,7 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
               </View>
             )}
 
-            {/* 8. Exam Syllabus Module */}
-            {module.id === 'exam-syllabus' && (
-              <View>
-                <Text style={styles.listCountText}>Curriculum Guidelines & Syllabi ({syllabusList.length})</Text>
-                {syllabusList.map((item, idx) => (
-                  <View key={item.id || idx} style={styles.itemCard}>
-                    <Text style={styles.itemName}>{item.title}</Text>
-                    <Text style={styles.itemMeta}>
-                      Class: {item.className || 'All Classes'} • Category: {item.category || 'Syllabus'}
-                    </Text>
-                    {item.description && <Text style={styles.noticeBody}>{item.description}</Text>}
-                    <View style={styles.itemDetailsRow}>
-                      <Text style={styles.detailText}>Academic Session: {SCHOOL_INFO.currentSession}</Text>
-                      <Text style={styles.detailText}>Pattern: CBSE Pattern</Text>
-                    </View>
-                  </View>
-                ))}
-                {syllabusList.length === 0 && (
-                  <View style={styles.emptyCard}>
-                    <Text style={styles.emptyTitle}>No Syllabus Records Available</Text>
-                    <Text style={styles.emptySubtitle}>
-                      Academic curriculum units and term exam syllabi will be published here.
-                    </Text>
-                  </View>
-                )}
-              </View>
-            )}
-
-            {/* Fallback for other modules */}
-            {!['students', 'teachers', 'communication', 'settings', 'live-events', 'assignments', 'assignment', 'exam-schedule', 'exam-syllabus', 'report-card', 'academic-performance'].includes(module.id) && (
+            {!['students', 'teachers', 'communication', 'settings', 'live-events', 'assignments', 'assignment', 'exam-schedule', 'report-card', 'academic-performance'].includes(module.id) && (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>{module.title}</Text>
                 <Text style={styles.emptySubtitle}>

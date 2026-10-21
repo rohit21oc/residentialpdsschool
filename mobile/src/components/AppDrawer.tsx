@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { User, MobileModule } from '../types';
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
-import { getAuthorizedModulesForUser, getModuleTitleForUser, formatRoleLabel } from '../utils/rbac';
+import { getDrawerModulesForUser, getModuleTitleForUser, formatRoleLabel } from '../utils/rbac';
 
 interface AppDrawerProps {
   visible: boolean;
@@ -30,10 +30,9 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
   onNavigate,
   onLogout,
 }) => {
-  const logoUri = resolveFileUrl(SCHOOL_INFO.canonicalLogoKey);
   const avatarUri = user.avatar ? resolveFileUrl(user.avatar) : null;
   const roleName = formatRoleLabel(user.role);
-  const authorizedModules = getAuthorizedModulesForUser(user);
+  const authorizedModules = getDrawerModulesForUser(user);
 
   const initials = (user.name || 'User')
     .split(' ')
@@ -66,7 +65,7 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
             <View style={styles.drawerHeader}>
               <View style={styles.headerTop}>
                 <View style={styles.schoolBadge}>
-                  <Image source={{ uri: logoUri }} style={styles.schoolLogo} resizeMode="contain" />
+                  <Image source={require('../../assets/school-logo.png')} style={styles.schoolLogo} resizeMode="contain" />
                 </View>
                 <TouchableOpacity
                   style={styles.closeButton}
@@ -123,6 +122,9 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
                     style={[styles.menuItem, isActive && styles.menuItemActive]}
                     onPress={() => handleItemPress(module.id)}
                     activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={title}
+                    accessibilityState={{ selected: isActive }}
                   >
                     <View
                       style={[
@@ -138,11 +140,9 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
                           styles.menuTitle,
                           isActive && styles.menuTitleActive,
                         ]}
+                        numberOfLines={1}
                       >
                         {title}
-                      </Text>
-                      <Text style={styles.menuDesc} numberOfLines={1}>
-                        {module.description}
                       </Text>
                     </View>
                     {isActive && (
@@ -336,7 +336,8 @@ const styles = StyleSheet.create({
   menuItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    minHeight: 48,
+    paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 10,
     marginBottom: 4,
@@ -362,17 +363,12 @@ const styles = StyleSheet.create({
   },
   menuTitle: {
     color: '#E2E8F0',
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
   },
   menuTitleActive: {
     color: '#FFFFFF',
     fontWeight: '800',
-  },
-  menuDesc: {
-    color: '#94A3B8',
-    fontSize: 10,
-    marginTop: 1,
   },
   activeDot: {
     width: 6,

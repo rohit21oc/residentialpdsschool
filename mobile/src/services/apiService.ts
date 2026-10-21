@@ -525,6 +525,35 @@ class ApiService {
     };
   }
 
+  // --- Homework (server enforces role, class/section/subject scope and ownership) ---
+  public async getHomework(): Promise<{ ok: boolean; data: any[]; error?: string; status: number }> {
+    const res = await this.request<any>('/api/homework', 'GET', undefined, { skipCache: true });
+    const list = res.ok && Array.isArray(res.data) ? res.data : res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+    return { ok: res.ok, status: res.status, data: list, error: res.data?.error || res.error };
+  }
+
+  public async getHomeworkOptions(): Promise<{ ok: boolean; classes: any[]; error?: string }> {
+    const res = await this.request<any>('/api/homework/options', 'GET', undefined, { skipCache: true });
+    return {
+      ok: res.ok,
+      classes: res.ok && Array.isArray(res.data?.classes) ? res.data.classes : [],
+      error: res.data?.error || res.error,
+    };
+  }
+
+  public async saveHomework(
+    payload: Record<string, any>,
+    id?: string
+  ): Promise<{ ok: boolean; success: boolean; data?: any; error?: string }> {
+    const res = await this.request<any>(id ? `/api/homework/${encodeURIComponent(id)}` : '/api/homework', id ? 'PUT' : 'POST', payload);
+    return { ok: res.ok, success: res.ok && res.data?.success !== false, data: res.data, error: res.data?.error || res.error };
+  }
+
+  public async deleteHomework(id: string): Promise<{ ok: boolean; success: boolean; error?: string }> {
+    const res = await this.request<any>(`/api/homework/${encodeURIComponent(id)}`, 'DELETE');
+    return { ok: res.ok, success: res.ok && res.data?.success !== false, error: res.data?.error || res.error };
+  }
+
   public async getAssignments(classId?: string): Promise<{ ok: boolean; data: any[]; error?: string; status: number }> {
     const q = classId ? `?classId=${encodeURIComponent(classId)}` : '';
     const res = await this.request<any>(`/api/homework${q}`);
@@ -564,6 +593,42 @@ class ApiService {
       data: list,
       error: res.error,
     };
+  }
+
+  // ---- Notices & SMS (staff) -------------------------------------------------
+  // The server decides visibility and permissions; these calls return its answer and its error text.
+
+  /** All notices this staff member may see (drafts included for their authors and admins). */
+  public async getStaffNotices(o: { fresh?: boolean } = {}): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>('/api/notices', 'GET', undefined, { cacheTtlMs: 30000, skipCache: o.fresh });
+    const list = Array.isArray(res.data) ? res.data : Array.isArray(res.data?.notices) ? res.data.notices : [];
+    return { ok: res.ok, status: res.status, data: res.ok ? list : [], error: res.ok ? undefined : res.data?.error || res.error || 'Notices could not be loaded.' };
+  }
+
+  public async saveNotice(input: Record<string, any>, id?: string): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
+    const res = await this.request<any>(id ? `/api/notices/${encodeURIComponent(id)}` : '/api/notices', id ? 'PUT' : 'POST', input);
+    if (res.ok) this.clearCache();
+    return { ok: res.ok, status: res.status, data: res.ok ? res.data : undefined, error: res.ok ? undefined : res.data?.error || res.error || 'The notice could not be saved.' };
+  }
+
+  public async deleteNotice(id: string): Promise<{ ok: boolean; status: number; error?: string }> {
+    const res = await this.request<any>(`/api/notices/${encodeURIComponent(id)}`, 'DELETE');
+    if (res.ok) this.clearCache();
+    return { ok: res.ok, status: res.status, error: res.ok ? undefined : res.data?.error || res.error || 'The notice could not be deleted.' };
+  }
+
+  public async getSmsStats(): Promise<{ ok: boolean; status: number; data?: { todaySent: number | null; todayFailed: number | null; totalSent: number | null; configured: boolean }; error?: string }> {
+    const res = await this.request<any>('/api/sms/stats');
+    if (!res.ok) return { ok: false, status: res.status, error: res.data?.error || res.error || 'SMS figures could not be loaded.' };
+    const d = res.data || {};
+    const known = d.countsAvailable !== false;
+    return { ok: true, status: res.status, data: { todaySent: known ? Number(d.todaySent) || 0 : null, todayFailed: known ? Number(d.todayFailed) || 0 : null, totalSent: known ? Number(d.totalSent) || 0 : null, configured: d.configured === true } };
+  }
+
+  public async getSmsHistory(page = 1, limit = 20): Promise<{ ok: boolean; status: number; data: any[]; total: number; totalPages: number; error?: string }> {
+    const res = await this.request<any>(`/api/sms/history?page=${page}&limit=${limit}`);
+    if (!res.ok) return { ok: false, status: res.status, data: [], total: 0, totalPages: 0, error: res.data?.error || res.error || 'SMS history could not be loaded.' };
+    return { ok: true, status: res.status, data: Array.isArray(res.data?.logs) ? res.data.logs : [], total: Number(res.data?.total) || 0, totalPages: Number(res.data?.totalPages) || 1 };
   }
 
   public async getClasses(): Promise<{ ok: boolean; data: ClassItem[]; error?: string; status: number }> {
@@ -838,6 +903,13 @@ class ApiService {
     return { ok: res.ok, status: res.status, data: list, error: res.error };
   }
 
+  /** Short-lived link to the server-generated payslip PDF (PAID salary records only). */
+  public async getPayslipDownloadUrl(recordId: string): Promise<{ ok: boolean; url?: string; error?: string }> {
+    const res = await this.request<any>(`/api/staff-payroll/${encodeURIComponent(recordId)}/payslip-link`, 'POST', {});
+    if (!res.ok || !res.data?.url) return { ok: false, error: res.data?.error || res.error || 'Could not prepare the payslip.' };
+    return { ok: true, url: `${this.getBaseUrl()}${res.data.url}` };
+  }
+
   public async getStaffIdCard(staffId: string): Promise<{
     ok: boolean;
     staff?: Staff;
@@ -901,6 +973,13 @@ class ApiService {
     const raw: any[] = res.ok && res.data && Array.isArray(res.data.weeklySlots) ? res.data.weeklySlots : [];
     const list: TimetableSlot[] = raw.map((s) => ({ ...s, dayOfWeek: s.dayOfWeek || s.day || '' }));
     return { ok: res.ok, status: res.status, data: res.ok ? list : [], error: res.error };
+  }
+
+  /** Classes/sections where the signed-in teacher is Class Incharge (the only ones they may mark attendance for). */
+  public async getInchargeClasses(): Promise<{ ok: boolean; status: number; classes: { classId: string; className: string; sections: string[] }[]; error?: string }> {
+    const res = await this.request<any>('/api/attendance/assigned-classes?scope=incharge', 'GET', undefined, { cacheTtlMs: 15000 });
+    const classes = res.ok && res.data && Array.isArray(res.data.classes) ? res.data.classes : [];
+    return { ok: res.ok, status: res.status, classes, error: res.error };
   }
 
   /**
