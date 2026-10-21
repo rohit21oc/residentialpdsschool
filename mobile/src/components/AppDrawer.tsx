@@ -30,7 +30,6 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
   onNavigate,
   onLogout,
 }) => {
-  const logoUri = resolveFileUrl(SCHOOL_INFO.canonicalLogoKey);
   const avatarUri = user.avatar ? resolveFileUrl(user.avatar) : null;
   const roleName = formatRoleLabel(user.role);
   const authorizedModules = getDrawerModulesForUser(user);
@@ -66,7 +65,7 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
             <View style={styles.drawerHeader}>
               <View style={styles.headerTop}>
                 <View style={styles.schoolBadge}>
-                  <Image source={{ uri: logoUri }} style={styles.schoolLogo} resizeMode="contain" />
+                  <Image source={require('../../assets/school-logo.png')} style={styles.schoolLogo} resizeMode="contain" />
                 </View>
                 <TouchableOpacity
                   style={styles.closeButton}

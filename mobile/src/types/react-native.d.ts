@@ -94,6 +94,7 @@ declare module 'react-native' {
   };
 
   export interface ViewProps {
+    onLayout?: (e: { nativeEvent: { layout: { x: number; y: number; width: number; height: number } } }) => void;
     style?: StyleProp<ViewStyle>;
     children?: React.ReactNode;
     key?: React.Key;
@@ -137,6 +138,8 @@ declare module 'react-native' {
     multiline?: boolean;
     returnKeyType?: 'done' | 'go' | 'next' | 'search' | 'send';
     onSubmitEditing?: () => void;
+    onFocus?: () => void;
+    onBlur?: () => void;
     accessibilityLabel?: string;
   }
   export const TextInput: React.FC<TextInputProps>;
@@ -152,6 +155,8 @@ declare module 'react-native' {
   export const FlatList: <T>(props: FlatListProps<T>) => React.ReactElement;
 
   export interface TouchableOpacityProps extends ViewProps {
+    onPressIn?: () => void;
+    onPressOut?: () => void;
     onPress?: () => void;
     activeOpacity?: number;
     disabled?: boolean;
@@ -253,10 +258,18 @@ declare module 'react-native' {
     }
     function timing(
       value: Value,
-      config: { toValue: number; duration: number; useNativeDriver: boolean }
+      config: { toValue: number; duration: number; useNativeDriver: boolean; delay?: number; easing?: (t: number) => number }
     ): { start(callback?: () => void): void };
+    function spring(
+      value: Value,
+      config: { toValue: number; useNativeDriver: boolean; friction?: number; tension?: number }
+    ): { start(callback?: () => void): void };
+    function parallel(anims: Array<{ start(callback?: () => void): void }>): { start(callback?: () => void): void };
+    function sequence(anims: Array<{ start(callback?: () => void): void }>): { start(callback?: () => void): void };
     const View: React.FC<any>;
   }
+
+  export const Easing: { out(fn: (t: number) => number): (t: number) => number; cubic: (t: number) => number; ease: (t: number) => number };
 
   export const Dimensions: {
     get(dim: 'window' | 'screen'): { width: number; height: number; scale: number; fontScale: number };
