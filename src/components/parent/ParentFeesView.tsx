@@ -46,6 +46,7 @@ import { exportReceiptToPdf } from '../../utils/receiptPdfExporter';
 import { fileUploadService } from '../../services/fileUploadService';
 import { summarizeStudentFees } from '../../utils/parentFeeSummary';
 import { classLabel, classSectionLabel } from '../../utils/classLabel';
+import { useRazorpay } from '../../hooks/useRazorpay';
 
 interface ParentFeesViewProps {
   currentUser?: User;
@@ -82,6 +83,21 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
   const [selectedReceiptForModal, setSelectedReceiptForModal] = useState<FeePayment | null>(null);
   const [selectedLedgerForModal, setSelectedLedgerForModal] = useState<FeeLedgerEntry | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState<string | null>(null);
+
+  // Razorpay online payment
+  const razorpay = useRazorpay();
+  const [payingLedgerId, setPayingLedgerId] = useState<string | null>(null);
+
+  const handlePayOnline = async (ledger: FeeLedgerEntry) => {
+    if (payingLedgerId) return;
+    setPayingLedgerId(ledger.id);
+    const result = await razorpay.payLedger(ledger.id, activeChildId);
+    setPayingLedgerId(null);
+    if (result.success) {
+      // Refresh financial data
+      loadChildFinancials(activeChildId, true);
+    }
+  };
 
   // Real-time listener for financial records
   useRealtimeListener(['FEE_PAYMENT', 'FEE_LEDGER', 'STUDENT', 'FEE_CONFIG', 'SESSION'], () => {
@@ -639,8 +655,8 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                     {financialSummary.overdue > 0
                       ? `Includes ₹${financialSummary.overdue.toLocaleString(
                           'en-IN'
-                        )} in overdue charges. Please pay at the school accounts counter or via official school bank transfer.`
-                      : 'Student has current fee invoices pending settlement at the school office.'}
+                        )} in overdue charges. ${razorpay.enabled ? 'Pay online below or at the school accounts counter.' : 'Please pay at the school accounts counter or via official school bank transfer.'}`
+                      : `${razorpay.enabled ? 'Pay online below or visit the school office.' : 'Student has current fee invoices pending settlement at the school office.'}`}
                   </p>
                 </div>
               </div>
@@ -653,6 +669,34 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                   Review Invoices
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Online Payment Result Toast */}
+          {razorpay.paymentResult && (
+            <div
+              className={`p-4 rounded-2xl border flex items-center justify-between gap-3 shadow-xs ${
+                razorpay.paymentResult.success
+                  ? 'bg-emerald-50 border-emerald-200'
+                  : 'bg-red-50 border-red-200'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                {razorpay.paymentResult.success ? (
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+                )}
+                <span className={`text-sm font-semibold ${razorpay.paymentResult.success ? 'text-emerald-800' : 'text-red-800'}`}>
+                  {razorpay.paymentResult.message}
+                </span>
+              </div>
+              <button
+                onClick={razorpay.clearResult}
+                className="text-xs font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
+              >
+                Dismiss
+              </button>
             </div>
           )}
 
@@ -1035,13 +1079,25 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                                 )}
                               </td>
                               <td className="py-3 px-4 text-right">
-                                <button
-                                  onClick={() => setSelectedLedgerForModal(l)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
-                                >
-                                  <Eye className="w-3 h-3 text-slate-500" />
-                                  <span>View Bill</span>
-                                </button>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {razorpay.enabled && pendingAmt > 0 && (
+                                    <button
+                                      onClick={() => handlePayOnline(l)}
+                                      disabled={payingLedgerId === l.id || razorpay.paying}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-xs font-semibold transition-colors cursor-pointer disabled:cursor-wait"
+                                    >
+                                      <CreditCard className="w-3 h-3" />
+                                      <span>{payingLedgerId === l.id ? 'Processing…' : 'Pay Now'}</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => setSelectedLedgerForModal(l)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+                                  >
+                                    <Eye className="w-3 h-3 text-slate-500" />
+                                    <span>View Bill</span>
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );

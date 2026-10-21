@@ -1135,6 +1135,35 @@ class ApiService {
     const res = await this.request<any>(`/api/marks?${q.toString()}`, 'GET', undefined, { skipCache: true });
     return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data, ['data', 'marks']) : [], error: res.error };
   }
+
+  // ---------------------------------------------------------------------------
+  // Razorpay Online Payment
+  // ---------------------------------------------------------------------------
+
+  public async getRazorpayConfig(): Promise<{ ok: boolean; enabled: boolean; keyId?: string; schoolName?: string }> {
+    const res = await this.request<any>('/api/payments/razorpay/config', 'GET', undefined, { cacheTtlMs: 60_000 });
+    if (!res.ok) return { ok: false, enabled: false };
+    return { ok: true, enabled: !!res.data?.enabled, keyId: res.data?.keyId, schoolName: res.data?.schoolName };
+  }
+
+  public async createRazorpayOrder(ledgerId: string, studentId: string): Promise<{
+    ok: boolean; orderId?: string; amountPaise?: number; amount?: number;
+    currency?: string; feeMonth?: string; studentName?: string;
+    studentEmail?: string; studentPhone?: string; error?: string;
+  }> {
+    const res = await this.request<any>('/api/payments/razorpay/create-order', 'POST', { ledgerId, studentId });
+    if (!res.ok || !res.data?.success) return { ok: false, error: res.data?.error || res.error || 'Could not create payment order.' };
+    return { ok: true, ...res.data };
+  }
+
+  public async verifyRazorpayPayment(params: {
+    razorpay_order_id: string; razorpay_payment_id: string;
+    razorpay_signature: string; ledgerId: string; studentId: string;
+  }): Promise<{ ok: boolean; receiptNumber?: string; error?: string }> {
+    const res = await this.request<any>('/api/payments/razorpay/verify', 'POST', params);
+    if (!res.ok || !res.data?.success) return { ok: false, error: res.data?.error || res.error || 'Payment verification failed.' };
+    return { ok: true, receiptNumber: res.data.receiptNumber };
+  }
 }
 
 export const apiService = new ApiService();

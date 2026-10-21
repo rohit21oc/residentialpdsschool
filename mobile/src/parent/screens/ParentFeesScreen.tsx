@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { View, TouchableOpacity, Modal, ScrollView, StyleSheet } from 'react-native';
+import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { View, TouchableOpacity, Modal, ScrollView, StyleSheet, Linking, Alert, AppState } from 'react-native';
 import { TH, FONT } from '../../theme/teacherHome';
 import { T } from '../../components/teacher-home/T';
 import { Icon } from '../../components/teacher-home/Icon';
 import { Card, CardMessage } from '../../components/teacher-home/ListParts';
 import { apiService } from '../../services/apiService';
+import { authStorage } from '../../services/authStorage';
 import { useChildData, useParentChildren, NoActiveChild } from '../ParentChildContext';
 import { Banner, Figure, ParentHeader, Pill, Screen, Segmented, SkeletonList, SPACE, StateBlock, Tone } from '../ui';
 import { formatDisplayDate, formatRupees, ledgerPending, ledgerState, ledgerTotal, LedgerState, summarizeFees } from '../../utils/parentRules';
@@ -23,6 +24,87 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void }> = ({ onO
   const [tab, setTab] = useState<'invoices' | 'payments'>('invoices');
   const [openLedger, setOpenLedger] = useState<any | null>(null);
   const [openPayment, setOpenPayment] = useState<any | null>(null);
+
+  // Razorpay state
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+  const [razorpayKey, setRazorpayKey] = useState('');
+  const [razorpaySchoolName, setRazorpaySchoolName] = useState('');
+  const [payingLedgerId, setPayingLedgerId] = useState<string | null>(null);
+  const [payResult, setPayResult] = useState<{ success: boolean; message: string } | null>(null);
+  const pendingOrderRef = useRef<{ orderId: string; ledgerId: string } | null>(null);
+
+  // Fetch Razorpay config
+  useEffect(() => {
+    apiService.getRazorpayConfig().then((cfg) => {
+      setRazorpayEnabled(cfg.enabled);
+      if (cfg.keyId) setRazorpayKey(cfg.keyId);
+      if (cfg.schoolName) setRazorpaySchoolName(cfg.schoolName);
+    });
+  }, []);
+
+  // When app comes back to foreground after checkout, poll order status
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', async (state) => {
+      if (state === 'active' && pendingOrderRef.current) {
+        const { orderId, ledgerId } = pendingOrderRef.current;
+        pendingOrderRef.current = null;
+        setPayingLedgerId(null);
+        try {
+          // Give webhook a moment to process
+          await new Promise((r) => setTimeout(r, 2000));
+          const statusRes = await apiService.request<any>(`/api/payments/razorpay/status/${encodeURIComponent(orderId)}`);
+          if (statusRes.ok && statusRes.data?.status === 'paid') {
+            setPayResult({ success: true, message: 'Payment successful! Receipt will appear in your payment history.' });
+            fees.refresh();
+          } else if (statusRes.ok && statusRes.data?.status === 'attempted') {
+            setPayResult({ success: false, message: 'Payment may still be processing. Please check back in a few minutes.' });
+          } else {
+            // Order still 'created' — user likely cancelled
+            setPayResult({ success: false, message: 'Payment was not completed. You can try again.' });
+          }
+        } catch {
+          setPayResult({ success: false, message: 'Could not check payment status. Please pull to refresh.' });
+        }
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  const handlePayOnline = useCallback(async (ledger: any) => {
+    if (!activeChild || payingLedgerId) return;
+    setPayingLedgerId(ledger.id);
+    setPayResult(null);
+    try {
+      const orderRes = await apiService.createRazorpayOrder(ledger.id, activeChild.id);
+      if (!orderRes.ok || !orderRes.orderId) {
+        setPayingLedgerId(null);
+        Alert.alert('Error', orderRes.error || 'Could not create payment order.');
+        return;
+      }
+      // Build checkout URL
+      const baseUrl = apiService.getBaseUrl();
+      const token = authStorage.getToken() || '';
+      const params = new URLSearchParams({
+        orderId: orderRes.orderId,
+        key: razorpayKey,
+        amount: String(orderRes.amountPaise || 0),
+        name: razorpaySchoolName || 'School Fee Payment',
+        description: `Fee: ${orderRes.feeMonth || 'School Fee'} — ₹${orderRes.amount || 0}`,
+        prefillName: orderRes.studentName || '',
+        prefillEmail: orderRes.studentEmail || '',
+        prefillContact: orderRes.studentPhone || '',
+        ledgerId: ledger.id,
+        studentId: activeChild.id,
+        token,
+      });
+      const checkoutUrl = `${baseUrl}/api/payments/razorpay/checkout-page?${params.toString()}`;
+      pendingOrderRef.current = { orderId: orderRes.orderId, ledgerId: ledger.id };
+      await Linking.openURL(checkoutUrl);
+    } catch (err: any) {
+      setPayingLedgerId(null);
+      Alert.alert('Error', err.message || 'An error occurred.');
+    }
+  }, [activeChild, payingLedgerId, razorpayKey, razorpaySchoolName]);
 
   const fees = useChildData(async (c, o) => {
     const [l, p] = await Promise.all([apiService.getChildFeeLedgers(c.id, o), apiService.getChildPayments(c.id, o)]);
@@ -72,7 +154,26 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void }> = ({ onO
                 <Figure label="Total billed" value={formatRupees(summary.totalBilled)} />
                 <Figure label="Paid" value={formatRupees(summary.totalPaid)} tone="success" />
               </View>
-              {summary.totalPending > 0 && <T style={styles.payNote}>Please pay at the school accounts office or by official school bank transfer.</T>}
+              {summary.totalPending > 0 && (
+                <T style={styles.payNote}>
+                  {razorpayEnabled
+                    ? 'Pay online below or visit the school accounts office.'
+                    : 'Please pay at the school accounts office or by official school bank transfer.'}
+                </T>
+              )}
+            </Card>
+          )}
+
+          {/* Payment result banner */}
+          {payResult && (
+            <Card gap={SPACE.sm}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACE.sm }}>
+                <Icon name={payResult.success ? 'check' : 'circle-alert'} size={20} color={payResult.success ? '#16803C' : '#B42318'} />
+                <T style={[styles.payNote, { color: payResult.success ? '#065F46' : '#991B1B', flex: 1 }]}>{payResult.message}</T>
+                <TouchableOpacity onPress={() => setPayResult(null)} style={{ padding: 8 }}>
+                  <Icon name="x" size={16} color={TH.muted} />
+                </TouchableOpacity>
+              </View>
             </Card>
           )}
 
@@ -93,25 +194,41 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void }> = ({ onO
                 ledgers.map((l: any, i: number) => {
                   const st = ledgerState(l);
                   return (
-                    <TouchableOpacity
-                      key={l.id || i}
-                      style={[styles.row, i > 0 && styles.rowBorder]}
-                      onPress={() => setOpenLedger(l)}
-                      activeOpacity={0.7}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${l.feeType || l.feeMonth || 'Bill'}, ${formatRupees(ledgerTotal(l))}, ${LEDGER_UI[st].label}`}
-                    >
-                      <View style={styles.rowText}>
-                        <T style={styles.rowTitle} numberOfLines={2}>
-                          {l.feeType || l.feeMonth || 'Fee bill'}
-                        </T>
-                        <T style={styles.rowSub}>{l.dueDate ? `Due ${formatDisplayDate(l.dueDate)}` : 'No due date'}</T>
-                      </View>
-                      <View style={styles.rowRight}>
-                        <T style={styles.amount}>{formatRupees(ledgerTotal(l))}</T>
-                        <Pill label={LEDGER_UI[st].label} tone={LEDGER_UI[st].tone} />
-                      </View>
-                    </TouchableOpacity>
+                    <View key={l.id || i} style={[i > 0 && styles.rowBorder]}>
+                      <TouchableOpacity
+                        style={styles.row}
+                        onPress={() => setOpenLedger(l)}
+                        activeOpacity={0.7}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${l.feeType || l.feeMonth || 'Bill'}, ${formatRupees(ledgerTotal(l))}, ${LEDGER_UI[st].label}`}
+                      >
+                        <View style={styles.rowText}>
+                          <T style={styles.rowTitle} numberOfLines={2}>
+                            {l.feeType || l.feeMonth || 'Fee bill'}
+                          </T>
+                          <T style={styles.rowSub}>{l.dueDate ? `Due ${formatDisplayDate(l.dueDate)}` : 'No due date'}</T>
+                        </View>
+                        <View style={styles.rowRight}>
+                          <T style={styles.amount}>{formatRupees(ledgerTotal(l))}</T>
+                          <Pill label={LEDGER_UI[st].label} tone={LEDGER_UI[st].tone} />
+                        </View>
+                      </TouchableOpacity>
+                      {razorpayEnabled && ledgerPending(l) > 0 && (
+                        <TouchableOpacity
+                          style={styles.payBtn}
+                          onPress={() => handlePayOnline(l)}
+                          disabled={payingLedgerId === l.id}
+                          activeOpacity={0.7}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Pay ${formatRupees(ledgerPending(l))} online`}
+                        >
+                          <Icon name="wallet" size={14} color="#fff" />
+                          <T style={styles.payBtnText}>
+                            {payingLedgerId === l.id ? 'Opening payment...' : `Pay ₹${ledgerPending(l).toLocaleString('en-IN')} Online`}
+                          </T>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                   );
                 })
               )}
@@ -241,4 +358,11 @@ const styles = StyleSheet.create({
   lineLabel: { flex: 1, fontFamily: FONT.regular, fontSize: 14, color: TH.muted },
   lineValue: { fontFamily: FONT.medium, fontSize: 14, color: TH.ink, textAlign: 'right' },
   lineStrong: { fontFamily: FONT.bold, color: TH.ink },
+  payBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    marginTop: 2, marginBottom: SPACE.sm, marginHorizontal: SPACE.xs,
+    paddingVertical: 10, paddingHorizontal: 16,
+    backgroundColor: '#1e40af', borderRadius: 10,
+  },
+  payBtnText: { fontFamily: FONT.semibold, fontSize: 13, color: '#fff' },
 });
