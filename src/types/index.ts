@@ -1081,12 +1081,17 @@ export interface Homework {
   classId: string;
   className: string;
   section: string;
+  subjectId?: string;
   subjectName: string;
   title: string;
   instructions: string;
   assignedDate: string;
   dueDate: string;
+  teacherId?: string;
   teacherName: string;
+  academicSession?: string;
+  /** Set by the server for staff views: whether the caller may edit or delete this item. */
+  canManage?: boolean;
   attachmentName?: string;
   attachmentFileKey?: string;
   attachmentSize?: number;

@@ -50,3 +50,38 @@ export function buildAttendanceSubmission<T extends { id: string }>(
   if (unmarked.length > 0) return { ok: false, unmarkedCount: unmarked.length, records: [] };
   return { ok: true, unmarkedCount: 0, records: students.map((s) => ({ student: s, status: map[s.id] })) };
 }
+
+/**
+ * Staff register. Staff with no saved record stay "unmarked" (no status is ever preselected)
+ * and only explicitly marked staff are submitted.
+ */
+export type StaffAttendanceStatus = 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'HALF_DAY';
+export type StaffAttendanceMap = Record<string, StaffAttendanceStatus>;
+const STAFF_VALID: StaffAttendanceStatus[] = ['PRESENT', 'ABSENT', 'LEAVE', 'LATE', 'HALF_DAY'];
+export const isStaffAttendanceStatus = (v: unknown): v is StaffAttendanceStatus =>
+  typeof v === 'string' && (STAFF_VALID as string[]).includes(v);
+
+export const staffKey = (s: { id?: string; employeeId?: string }): string => String(s.id || s.employeeId || '');
+
+export function buildStaffAttendanceMap(
+  savedRecords: Array<{ staffId?: string; employeeId?: string; status?: string }>
+): StaffAttendanceMap {
+  const map: StaffAttendanceMap = {};
+  for (const rec of savedRecords || []) {
+    const key = rec.staffId || rec.employeeId;
+    if (key && isStaffAttendanceStatus(rec.status)) map[key] = rec.status;
+  }
+  return map;
+}
+
+export function buildStaffSubmission<T extends { id?: string; employeeId?: string }>(
+  staff: T[],
+  map: StaffAttendanceMap
+): Array<{ member: T; status: StaffAttendanceStatus }> {
+  return staff
+    .filter((s) => isStaffAttendanceStatus(map[staffKey(s)]))
+    .map((s) => ({ member: s, status: map[staffKey(s)] }));
+}
+
+export const countUnmarkedStaff = (staff: Array<{ id?: string; employeeId?: string }>, map: StaffAttendanceMap): number =>
+  staff.filter((s) => !isStaffAttendanceStatus(map[staffKey(s)])).length;

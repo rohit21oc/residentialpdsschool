@@ -8,7 +8,7 @@
  */
 /** Entities whose payload is school-level information and safe for any viewer. */
 export const PUBLIC_REALTIME_ENTITIES = new Set<string>([
-  'WEBSITE', 'CLASS', 'SUBJECT', 'TIMETABLE', 'FEE_STRUCTURE', 'EXAM', 'HOLIDAY', 'HOMEWORK', 'STUDY_MATERIAL',
+  'WEBSITE', 'CLASS', 'SUBJECT', 'TIMETABLE', 'FEE_STRUCTURE', 'EXAM', 'HOLIDAY', 'STUDY_MATERIAL',
 ]);
 
 export function toBroadcastSafePayload(

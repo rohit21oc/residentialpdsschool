@@ -10,6 +10,7 @@ import { AcademicsView } from './components/views/AcademicsView';
 import { TimetableView } from './components/views/TimetableView';
 import { ParentTimetableView } from './components/parent/ParentTimetableView';
 import { ParentHomeworkView } from './components/parent/ParentHomeworkView';
+import { HomeworkView } from './components/views/HomeworkView';
 import { AttendanceView } from './components/views/AttendanceView';
 import { FeesView } from './components/views/FeesView';
 import { ExamsView } from './components/views/ExamsView';
@@ -466,8 +467,12 @@ export default function App() {
               )
             )}
 
-            {isModuleAuthorized && activeModule === 'homework' && effectiveUser.role === 'PARENT' && (
-              <ParentHomeworkView currentUser={effectiveUser} />
+            {isModuleAuthorized && activeModule === 'homework' && (
+              effectiveUser.role === 'PARENT' ? (
+                <ParentHomeworkView currentUser={effectiveUser} />
+              ) : (
+                <HomeworkView currentUser={effectiveUser} />
+              )
             )}
 
             {isModuleAuthorized && activeModule === 'attendance' && (

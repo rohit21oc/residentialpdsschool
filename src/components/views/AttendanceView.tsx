@@ -23,6 +23,7 @@ import {
   FileText,
   FileCheck,
   Printer,
+  Download,
   Sparkles,
   Info,
   CheckSquare,
@@ -48,6 +49,13 @@ import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { getFileContentUrl } from '../../services/apiConfig';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
+import {
+  buildAttendanceRegisterModel,
+  createAttendanceRegisterPdf,
+  attendanceRegisterFileName,
+  printPdfBlob,
+} from '../../utils/attendanceRegisterPdf';
+import { getLogoBase64Async } from '../../utils/receiptPdfExporter';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { hasPermission } from '../../utils/rbac';
@@ -308,7 +316,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   }, [selectedClassId, selectedSection, selectedDate, enrolledStudents.length, refreshTrigger]);
 
   // Bulk Actions
-  const handleBulkStatus = (targetStatus: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'NOT_MARKED') => {
+  const handleBulkStatus = (targetStatus: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE') => {
     if (currentHoliday) {
       setAlertMessage({
         type: 'warning',
@@ -348,7 +356,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     setStudentStatusMap((prev) => ({
       ...prev,
       [studentId]: {
-        status: prev[studentId]?.status || 'PRESENT',
+        status: prev[studentId]?.status || 'NOT_MARKED',
         remarks,
       },
     }));
@@ -367,7 +375,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     if (r.kind === 'STAFF' && r.date === staffDate && !r.alreadyMarked) {
       setStaffStatusMap((prev) => ({
         ...prev,
-        [pid]: { ...(prev[pid] || { outTime: '02:30 PM' }), status: String(r.status || 'PRESENT'), remarks: `ID card scan at ${r.time || ''}`.trim(), inTime: r.time || prev[pid]?.inTime || '' },
+        [pid]: { ...(prev[pid] || { outTime: '' }), status: String(r.status || 'PRESENT'), remarks: `ID card scan at ${r.time || ''}`.trim(), inTime: r.time || prev[pid]?.inTime || '' },
       }));
     }
   };
@@ -398,18 +406,29 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     setIsSavingAttendance(true);
     setAlertMessage(null);
 
-    const payloadRecords = enrolledStudents.map((st) => {
-      const entry = studentStatusMap[st.id];
-      const statusToSave = entry?.status && entry.status !== 'NOT_MARKED' ? entry.status : 'PRESENT';
-      return {
-        id: entry?.id || undefined,
-        studentId: st.id,
-        studentName: st.name,
-        rollNumber: st.rollNumber,
-        status: statusToSave,
-        remarks: entry?.remarks || '',
-      };
-    });
+    // Only explicitly marked students are saved. Unmarked students stay unmarked.
+    const payloadRecords = enrolledStudents
+      .filter((st) => {
+        const s = studentStatusMap[st.id]?.status;
+        return s === 'PRESENT' || s === 'ABSENT' || s === 'LEAVE' || s === 'LATE';
+      })
+      .map((st) => {
+        const entry = studentStatusMap[st.id];
+        return {
+          id: entry?.id || undefined,
+          studentId: st.id,
+          studentName: st.name,
+          rollNumber: st.rollNumber,
+          status: entry.status,
+          remarks: entry?.remarks || '',
+        };
+      });
+
+    if (payloadRecords.length === 0) {
+      setIsSavingAttendance(false);
+      setAlertMessage({ type: 'error', text: 'Mark at least one student as Present, Absent, Leave or Late before saving.' });
+      return;
+    }
 
     const res = await api.saveAttendanceAsync({
       classId: selectedClassId,
@@ -481,17 +500,6 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     year: 'numeric',
   });
 
-  const handlePrintRegister = () => {
-    document.body.classList.add('attendance-register-print-active');
-    const cleanup = () => {
-      document.body.classList.remove('attendance-register-print-active');
-      window.removeEventListener('afterprint', cleanup);
-    };
-    window.addEventListener('afterprint', cleanup);
-    window.print();
-    setTimeout(cleanup, 2500);
-  };
-
   const [registerMonth, setRegisterMonth] = useState<number>(new Date().getMonth());
   const [registerYear, setRegisterYear] = useState<number>(new Date().getFullYear());
   const monthNames = [
@@ -542,7 +550,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     });
 
     const markedTotal = totalP + totalA + totalL;
-    const overallPercentage = markedTotal > 0 ? `${Math.round((totalP / markedTotal) * 100)}%` : '100%';
+    const overallPercentage = markedTotal > 0 ? `${Math.round((totalP / markedTotal) * 100)}%` : '—';
 
     return {
       totalStudents: enrolledStudents.length,
@@ -558,6 +566,60 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   const dayColWidth = useMemo(() => {
     return ((69) / daysInRegisterMonth).toFixed(3);
   }, [daysInRegisterMonth]);
+
+  // Download and Print share one A4 landscape PDF, so both always look the same.
+  const [isPreparingRegister, setIsPreparingRegister] = useState<'' | 'download' | 'print'>('');
+  const buildRegisterPdf = async () => {
+    const model = buildAttendanceRegisterModel(
+      enrolledStudents.map((s) => ({ id: s.id, name: s.name, rollNumber: s.rollNumber })),
+      monthlyClassAttendance.map((r) => ({ studentId: r.studentId, date: r.date, status: String(r.status) })),
+      holidaysList.map((h) => ({ date: h.date, endDate: h.endDate })),
+      registerYear,
+      registerMonth
+    );
+    let logoBase64: string | null = null;
+    try {
+      logoBase64 = await getLogoBase64Async(activeSchoolSettings as any);
+    } catch {
+      logoBase64 = null;
+    }
+    const meta = {
+      schoolName,
+      schoolAddress,
+      affiliationLine: affiliationNumber ? `Affiliation No: ${affiliationNumber} (${affiliatedBoard})` : '',
+      className: currentClassName,
+      section: selectedSection,
+      printDate,
+      logoBase64,
+    };
+    return { doc: createAttendanceRegisterPdf(model, meta), fileName: attendanceRegisterFileName(meta, model) };
+  };
+  const handleDownloadRegister = async () => {
+    if (isPreparingRegister) return;
+    setIsPreparingRegister('download');
+    try {
+      const { doc, fileName } = await buildRegisterPdf();
+      doc.save(fileName);
+    } catch (err) {
+      console.error('[Attendance] Register PDF failed:', err);
+      setAlertMessage({ type: 'error', text: 'Could not generate the attendance register PDF. Please try again.' });
+    } finally {
+      setIsPreparingRegister('');
+    }
+  };
+  const handlePrintRegister = async () => {
+    if (isPreparingRegister) return;
+    setIsPreparingRegister('print');
+    try {
+      const { doc } = await buildRegisterPdf();
+      await printPdfBlob(doc.output('blob'));
+    } catch (err) {
+      console.error('[Attendance] Register print failed:', err);
+      setAlertMessage({ type: 'error', text: 'Could not prepare the attendance register for printing. Please try again.' });
+    } finally {
+      setIsPreparingRegister('');
+    }
+  };
 
   // =========================================================================
   // STUDENT LEDGER TAB STATE
@@ -601,15 +663,16 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
           map[st.id] = {
             status: found.status,
             remarks: found.remarks || '',
-            inTime: found.checkInTime || '08:00 AM',
-            outTime: found.checkOutTime || '02:30 PM',
+            inTime: found.checkInTime || '',
+            outTime: found.checkOutTime || '',
           };
         } else {
+          // Never preselect: staff stay Unmarked until explicitly marked.
           map[st.id] = {
-            status: 'PRESENT',
+            status: 'NOT_MARKED',
             remarks: '',
-            inTime: '08:00 AM',
-            outTime: '02:30 PM',
+            inTime: '',
+            outTime: '',
           };
         }
       });
@@ -629,8 +692,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     setIsSavingStaffAtt(true);
     setAlertMessage(null);
 
-    const payload = staffList.map((st) => {
-      const entry = staffStatusMap[st.id] || { status: 'PRESENT', inTime: '08:00 AM', outTime: '02:30 PM', remarks: '' };
+    const isMarked = (s?: string) => s === 'PRESENT' || s === 'ABSENT' || s === 'LEAVE' || s === 'LATE';
+    const payload = staffList
+      .filter((st) => isMarked(staffStatusMap[st.id]?.status))
+      .map((st) => {
+      const entry = staffStatusMap[st.id];
       return {
         staffId: st.id,
         staffName: st.name,
@@ -642,6 +708,12 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
         checkOutTime: entry.outTime,
       };
     });
+
+    if (payload.length === 0) {
+      setIsSavingStaffAtt(false);
+      setAlertMessage({ type: 'error', text: 'Mark at least one staff member as Present, Absent, Leave or Late before saving.' });
+      return;
+    }
 
     const res = await api.saveStaffAttendanceAsync({
       date: staffDate,
@@ -1040,15 +1112,6 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
 
               <button
                 type="button"
-                onClick={() => handleBulkStatus('NOT_MARKED')}
-                disabled={Boolean(currentHoliday) || isLoadingAttendance}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-700 font-bold hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
-              >
-                Clear All
-              </button>
-
-              <button
-                type="button"
                 onClick={handleSaveAttendance}
                 disabled={isSavingAttendance || isLoadingAttendance || Boolean(currentHoliday) || (changesSavedRecord && !canEditAttendance)}
                 className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
@@ -1269,64 +1332,6 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       {/* ========================================================================= */}
       {activeTab === 'REGISTER' && (
         <div className="space-y-4">
-          {/* Print-Only CSS Styles for Landscape A4 Register */}
-          <style>{`
-            @media print {
-              @page {
-                size: A4 landscape;
-                margin: 6mm 6mm 8mm 6mm;
-              }
-              body * {
-                visibility: hidden !important;
-              }
-              #printable-monthly-register,
-              #printable-monthly-register * {
-                visibility: visible !important;
-              }
-              #printable-monthly-register {
-                position: absolute !important;
-                left: 0 !important;
-                top: 0 !important;
-                width: 100% !important;
-                max-width: 100% !important;
-                margin: 0 !important;
-                padding: 0 !important;
-                background: #ffffff !important;
-                display: block !important;
-                overflow: visible !important;
-              }
-              #printable-monthly-register .overflow-x-auto {
-                overflow: visible !important;
-              }
-              #printable-monthly-register th,
-              #printable-monthly-register td {
-                position: static !important;
-                -webkit-print-color-adjust: exact !important;
-                print-color-adjust: exact !important;
-              }
-              #printable-monthly-register table {
-                page-break-inside: auto !important;
-                break-inside: auto !important;
-                border-collapse: collapse !important;
-                width: 100% !important;
-                table-layout: fixed !important;
-              }
-              #printable-monthly-register thead {
-                display: table-header-group !important;
-              }
-              #printable-monthly-register tfoot {
-                display: table-footer-group !important;
-              }
-              #printable-monthly-register tr {
-                break-inside: avoid !important;
-                page-break-inside: avoid !important;
-              }
-              .print\\:hidden {
-                display: none !important;
-              }
-            }
-          `}</style>
-
           {/* Screen Controls Bar */}
           <div className="print:hidden bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
@@ -1394,14 +1399,26 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handlePrintRegister}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
-            >
-              <Printer className="w-4 h-4 text-white" />
-              <span>Print Register</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadRegister}
+                disabled={Boolean(isPreparingRegister) || enrolledStudents.length === 0}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isPreparingRegister === 'download' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                <span>Download PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintRegister}
+                disabled={Boolean(isPreparingRegister) || enrolledStudents.length === 0}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isPreparingRegister === 'print' ? <Loader2 className="w-4 h-4 animate-spin text-white" /> : <Printer className="w-4 h-4 text-white" />}
+                <span>Print Register</span>
+              </button>
+            </div>
           </div>
 
           {/* Attendance Summary Banner (Screen View) */}
@@ -1667,7 +1684,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                             {nm}
                           </td>
                           <td className="p-1.5 text-center font-black text-blue-900 bg-blue-50 font-mono print:p-0.5 print:border print:border-slate-300 print:bg-blue-100 print:text-blue-950 print:text-[7pt]">
-                            {p + a + l > 0 ? `${Math.round((p / (p + a + l)) * 100)}%` : '100%'}
+                            {p + a + l > 0 ? `${Math.round((p / (p + a + l)) * 100)}%` : '—'}
                           </td>
                         </tr>
                       );
@@ -1928,7 +1945,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {staffList.map((st) => {
-                      const entry = staffStatusMap[st.id] || { status: 'PRESENT', inTime: '08:00 AM', outTime: '02:30 PM', remarks: '' };
+                      const entry = staffStatusMap[st.id] || { status: 'NOT_MARKED', inTime: '', outTime: '', remarks: '' };
                       return (
                         <tr key={st.id} className="hover:bg-slate-50">
                           <td className="p-3 font-mono font-bold text-blue-900">{st.employeeId}</td>
@@ -1969,10 +1986,12 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                                   ? 'bg-rose-100 text-rose-800 border-rose-200'
                                   : entry.status === 'LEAVE'
                                   ? 'bg-amber-100 text-amber-800 border-amber-200'
+                                  : entry.status === 'NOT_MARKED'
+                                  ? 'bg-slate-100 text-slate-600 border-slate-200'
                                   : 'bg-blue-100 text-blue-800 border-blue-200'
                               }`}
                             >
-                              {entry.status}
+                              {entry.status === 'NOT_MARKED' ? 'UNMARKED' : entry.status}
                             </span>
                           </td>
                           <td className="p-3 text-right">
@@ -1984,7 +2003,12 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                                   onClick={() =>
                                     setStaffStatusMap({
                                       ...staffStatusMap,
-                                      [st.id]: { ...entry, status: stt },
+                                      [st.id]: {
+                                        ...entry,
+                                        status: stt,
+                                        inTime: entry.inTime || (stt === 'PRESENT' || stt === 'LATE' ? '08:00 AM' : ''),
+                                        outTime: entry.outTime || (stt === 'PRESENT' || stt === 'LATE' ? '02:30 PM' : ''),
+                                      },
                                     })
                                   }
                                   className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${

@@ -13365,9 +13365,21 @@ async function startServer() {
     });
   });
 
+  // Attendance is only ever recorded for an explicit status. Entries without one
+  // (unmarked / NOT_MARKED / blank) are dropped here and never defaulted to Present.
+  const ATTENDANCE_MARK_STATUSES = new Set(['PRESENT', 'ABSENT', 'LEAVE', 'LATE', 'HALF_DAY', 'HOLIDAY']);
+  const keepMarkedAttendance = (list: any): any[] =>
+    (Array.isArray(list) ? list : [])
+      .filter((r: any) => r && ATTENDANCE_MARK_STATUSES.has(String(r.status || '').trim().toUpperCase()))
+      .map((r: any) => ({ ...r, status: String(r.status).trim().toUpperCase() }));
+
   app.post('/api/attendance', async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
-    const { records, date, classId, section } = req.body; // array of { studentId, status, remarks }
+    const { date, classId, section } = req.body; // records: array of { studentId, status, remarks }
+    const records = keepMarkedAttendance(req.body?.records);
+    if (Array.isArray(req.body?.records) && req.body.records.length > 0 && records.length === 0) {
+      return res.status(400).json({ success: false, error: 'Mark at least one student as Present, Absent, Leave or Late before saving.' });
+    }
 
     if (!session) {
       return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
@@ -13458,7 +13470,7 @@ async function startServer() {
     );
     const isCorrection = existingForDay.some((ex) => {
       const sub = submittedByStudent.get(ex.studentId);
-      return !sub || (sub.status || 'PRESENT') !== ex.status || String(sub.remarks || '') !== String(ex.remarks || '');
+      return !sub || sub.status !== ex.status || String(sub.remarks || '') !== String(ex.remarks || '');
     });
 
     // Strict correction authorization check: only authorized roles/permissions can modify existing records
@@ -13522,7 +13534,7 @@ async function startServer() {
         studentId: r.studentId,
         studentName: stu ? stu.name : r.studentName,
         rollNumber: stu ? stu.rollNumber : r.rollNumber,
-        status: r.status || 'PRESENT',
+        status: r.status,
         remarks: r.remarks || '',
         markedBy: user?.name || (session as any).name || session.role || 'Teacher',
         markedAt: new Date().toISOString(),
@@ -13598,7 +13610,8 @@ async function startServer() {
 
   app.post('/api/staff-attendance', async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
-    const { records, date } = req.body;
+    const { date } = req.body;
+    const records = keepMarkedAttendance(req.body?.records);
 
     if (!session) {
       return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
@@ -13611,6 +13624,10 @@ async function startServer() {
         success: false,
         error: 'Forbidden: Only administrators, principal, and HR staff can manage staff attendance.',
       });
+    }
+
+    if (Array.isArray(req.body?.records) && req.body.records.length > 0 && records.length === 0) {
+      return res.status(400).json({ success: false, error: 'Mark at least one staff member as Present, Absent, Leave or Late before saving.' });
     }
 
     staffAttendance = staffAttendance.filter((a) => a.date !== date);
@@ -13629,7 +13646,7 @@ async function startServer() {
         staffName: st ? st.name : r.staffName,
         employeeId: st ? st.employeeId : r.employeeId,
         department: st?.department || r.department || 'ACADEMICS',
-        status: r.status || 'PRESENT',
+        status: r.status,
         remarks: r.remarks || '',
         checkInTime: r.checkInTime,
         checkOutTime: r.checkOutTime,
@@ -18308,59 +18325,312 @@ async function startServer() {
   app.post('/api/exam-marks', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), handlePostMarksList);
   app.post('/api/exams/marks', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'TEACHER']), handlePostMarksList);
 
-  // Homework
-  app.get('/api/homework', (req: Request, res: Response) => {
-    const { classId } = req.query;
-    if (classId) {
-      res.json(homework.filter((h) => h.classId === classId));
-      return;
+  // ==========================================
+  // Homework (teacher-managed, class/section scoped)
+  // Reads and writes are authorised on the server; clients only mirror it.
+  //  - Admin-tier roles: every class.
+  //  - Teachers: only the classes, sections and subjects they are assigned to.
+  //  - Students / parents: only the class and section of their own (linked) children.
+  // ==========================================
+  const HOMEWORK_ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'];
+  const HOMEWORK_WRITE_ROLES = [...HOMEWORK_ADMIN_ROLES, 'TEACHER'];
+  const HW_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+  const todayIST = () => new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().substring(0, 10);
+  const isValidHomeworkDate = (s: any) => {
+    if (typeof s !== 'string' || !HW_DATE_RE.test(s)) return false;
+    const d = new Date(`${s}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().substring(0, 10) === s;
+  };
+  const findClassByIdOrName = (v: any) => {
+    const t = String(v ?? '').trim().toLowerCase();
+    return t ? classes.find((c) => c.id.toLowerCase() === t || c.name.toLowerCase() === t) : undefined;
+  };
+  const activeSectionNames = (c: any): string[] =>
+    (c.detailedSections && c.detailedSections.length > 0
+      ? c.detailedSections.filter((ds: any) => (ds.status || 'ACTIVE') !== 'INACTIVE').map((ds: any) => ds.name)
+      : c.sections || ['A']
+    ).map((s: any) => String(s).trim().toUpperCase());
+  const homeworkClassKeys = (v: any): string[] => {
+    const c = findClassByIdOrName(v);
+    const raw = String(v ?? '').trim().toLowerCase();
+    return Array.from(new Set([raw, ...(c ? [c.id.toLowerCase(), c.name.toLowerCase()] : [])].filter(Boolean)));
+  };
+  const homeworkItem = (h: any) => {
+    const { _id, ...rest } = h || {};
+    return { ...rest, instructions: rest.instructions ?? rest.description ?? '' };
+  };
+
+  /** Homework the caller may manage (edit / delete). */
+  function canManageHomework(user: User | null, session: ServerSession | null, hw: any): boolean {
+    if (!session) return false;
+    if (HOMEWORK_ADMIN_ROLES.includes(session.role)) return true;
+    if (session.role !== 'TEACHER') return false;
+    const teacher = findStaffForUser(user || undefined, session);
+    if (!teacher) return false;
+    const own = hw.teacherId
+      ? hw.teacherId === teacher.id
+      : !!hw.teacherName && String(hw.teacherName).trim().toLowerCase() === String(teacher.name || '').trim().toLowerCase();
+    return own && isClassAndSectionAssignedToTeacher(teacher, hw.classId, hw.section);
+  }
+
+  /** The class -> section -> subject choices the caller may create homework for. */
+  function homeworkOptionsFor(user: User | null, session: ServerSession | null) {
+    const activeClasses = classes.filter((c) => (c.status || 'ACTIVE') === 'ACTIVE');
+    const activeSubjects = subjects.filter((s) => (s.status || 'ACTIVE') === 'ACTIVE');
+    if (session && session.role === 'TEACHER') {
+      const teacher = findStaffForUser(user || undefined, session);
+      if (!teacher) return null;
+      const byClass = new Map<string, { classId: string; className: string; sections: Map<string, Map<string, string>> }>();
+      for (const a of getTeacherTeachingAssignmentsDetailed(teacher)) {
+        const sec = String(a.section).trim().toUpperCase();
+        if (!byClass.has(a.classId)) byClass.set(a.classId, { classId: a.classId, className: a.className, sections: new Map() });
+        const secMap = byClass.get(a.classId)!.sections;
+        if (!secMap.has(sec)) secMap.set(sec, new Map());
+        for (const s of a.subjects) secMap.get(sec)!.set(s.id, s.name);
+      }
+      return Array.from(byClass.values()).map((c) => ({
+        classId: c.classId,
+        className: c.className,
+        sections: Array.from(c.sections.entries()).map(([name, subs]) => ({
+          name,
+          subjects: Array.from(subs.entries()).map(([id, sname]) => ({ id, name: sname })),
+        })),
+      }));
     }
-    res.json(homework);
+    return activeClasses.map((c) => ({
+      classId: c.id,
+      className: c.name,
+      sections: activeSectionNames(c).map((name) => ({
+        name,
+        subjects: activeSubjects.filter((s) => Array.isArray(s.classIds) && s.classIds.includes(c.id)).map((s) => ({ id: s.id, name: s.name })),
+      })),
+    }));
+  }
+
+  type HomeworkCheck = { ok: true; record: any } | { ok: false; status: number; error: string };
+
+  function buildHomeworkRecord(input: any, existing: any | null, user: User | null, session: ServerSession): HomeworkCheck {
+    const bad = (error: string, status = 400): HomeworkCheck => ({ ok: false, status, error });
+    const pick = (k: string, fallback: any) => (input && Object.prototype.hasOwnProperty.call(input, k) ? input[k] : fallback);
+
+    const cls = findClassByIdOrName(pick('classId', existing?.classId));
+    if (!cls || (cls.status || 'ACTIVE') === 'INACTIVE') return bad('Select a valid class.');
+    const section = String(pick('section', existing?.section) ?? '').trim().toUpperCase();
+    if (!section || !activeSectionNames(cls).includes(section)) return bad(`Select a valid section of ${cls.name}.`);
+
+    const subjectRef = String(pick('subjectId', existing?.subjectId) ?? pick('subjectName', existing?.subjectName) ?? '').trim().toLowerCase();
+    const sub = subjects.find(
+      (s) =>
+        (s.status || 'ACTIVE') === 'ACTIVE' &&
+        (s.id.toLowerCase() === subjectRef || s.name.toLowerCase() === subjectRef) &&
+        Array.isArray(s.classIds) &&
+        s.classIds.includes(cls.id)
+    );
+    if (!sub) return bad(`Select a subject that is taught in ${cls.name}.`);
+
+    const title = String(pick('title', existing?.title) ?? '').trim();
+    if (title.length < 3 || title.length > 150) return bad('Title must be between 3 and 150 characters.');
+    const instructions = String(
+      pick('instructions', undefined) ?? pick('description', undefined) ?? existing?.instructions ?? existing?.description ?? ''
+    ).trim();
+    if (!instructions) return bad('Instructions are required.');
+    if (instructions.length > 5000) return bad('Instructions must be 5000 characters or fewer.');
+
+    const assignedDate = String(pick('assignedDate', existing?.assignedDate) || todayIST());
+    const dueDate = String(pick('dueDate', existing?.dueDate) ?? '');
+    if (!isValidHomeworkDate(assignedDate)) return bad('Assigned date is not a valid date.');
+    if (!isValidHomeworkDate(dueDate)) return bad('Due date is required and must be a valid date.');
+    if (dueDate < assignedDate) return bad('Due date cannot be before the assigned date.');
+
+    let attachmentFileKey = existing?.attachmentFileKey as string | undefined;
+    let attachmentName = existing?.attachmentName as string | undefined;
+    let attachmentSize = existing?.attachmentSize as number | undefined;
+    if (input && Object.prototype.hasOwnProperty.call(input, 'attachmentFileKey')) {
+      const key = input.attachmentFileKey;
+      if (key === null || key === '') {
+        attachmentFileKey = undefined;
+        attachmentName = undefined;
+        attachmentSize = undefined;
+      } else {
+        const k = String(key).replace(/^\/+/, '');
+        if (k.length > 300 || !k.startsWith('school/') || k.includes('..') || k.includes('\\')) return bad('Attachment reference is not valid.');
+        attachmentFileKey = k;
+        const nm = String(input.attachmentName ?? '').trim();
+        if (nm.length > 200) return bad('Attachment name is too long.');
+        attachmentName = nm || k.split('/').pop();
+        const sz = Number(input.attachmentSize);
+        attachmentSize = Number.isFinite(sz) && sz >= 0 && sz <= 50 * 1024 * 1024 ? sz : undefined;
+      }
+    }
+
+    let teacherId = existing?.teacherId as string | undefined;
+    let teacherName = existing?.teacherName as string | undefined;
+    if (session.role === 'TEACHER') {
+      const teacher = findStaffForUser(user || undefined, session);
+      if (!teacher) return bad('Forbidden: Teacher record not resolved.', 403);
+      if (!isTeacherAuthorizedForSubject(teacher, cls.id, section, sub.id)) {
+        return bad('Forbidden: You can only assign homework for the classes, sections and subjects assigned to you.', 403);
+      }
+      if (!existing) {
+        teacherId = teacher.id;
+        teacherName = teacher.name;
+      }
+    } else if (!existing) {
+      const own = findStaffForUser(user || undefined, session);
+      teacherId = own?.id || user?.id || session.userId;
+      teacherName = own?.name || user?.name || session.role;
+    }
+
+    const record: any = {
+      id: existing?.id || `hw-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      classId: cls.id,
+      className: cls.name,
+      section,
+      subjectId: sub.id,
+      subjectName: sub.name,
+      title,
+      instructions,
+      description: instructions,
+      assignedDate,
+      dueDate,
+      teacherId: teacherId || '',
+      teacherName: teacherName || '',
+      status: existing?.status || 'ASSIGNED',
+      academicSession: existing?.academicSession || schoolSettings.currentAcademicSession,
+    };
+    if (attachmentFileKey) {
+      record.attachmentFileKey = attachmentFileKey;
+      record.attachmentName = attachmentName;
+      if (attachmentSize !== undefined) record.attachmentSize = attachmentSize;
+    }
+    return { ok: true, record };
+  }
+
+  app.get('/api/homework/options', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session || !HOMEWORK_WRITE_ROLES.includes(session.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Your role cannot assign homework.' });
+    }
+    const options = homeworkOptionsFor(user, session);
+    if (!options) return res.status(404).json({ success: false, error: 'Teacher profile record not found.' });
+    res.json({ success: true, classes: options });
   });
 
-  app.post('/api/homework', (req: Request, res: Response) => {
-    const hw = {
-      ...req.body,
-      id: req.body.id || `hw-${Date.now()}`,
-      assignedDate: req.body.assignedDate || new Date().toISOString().substring(0, 10),
-    };
+  app.get('/api/homework', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session) return res.status(401).json({ success: false, error: 'Unauthorized: Authentication required.' });
+    const role = session.role;
+    let visible: any[];
+
+    if (HOMEWORK_ADMIN_ROLES.includes(role)) {
+      visible = homework;
+    } else if (role === 'TEACHER') {
+      const teacher = findStaffForUser(user || undefined, session);
+      if (!teacher) return res.status(403).json({ success: false, error: 'Forbidden: Teacher record not resolved.' });
+      visible = homework.filter((h) => isClassAndSectionAssignedToTeacher(teacher, h.classId, h.section) || canManageHomework(user, session, h));
+    } else if (role === 'STUDENT' || role === 'PARENT') {
+      const mine = students.filter((s) => studentIdCardAccessError(user, session, s) === null);
+      const targets = mine.map((s) => ({
+        keys: new Set([...homeworkClassKeys(s.classId), ...homeworkClassKeys(s.className)]),
+        section: String(s.section || 'A').trim().toUpperCase(),
+      }));
+      visible = homework.filter((h) => {
+        const hk = [...homeworkClassKeys(h.classId), ...homeworkClassKeys(h.className)];
+        const hs = String(h.section || 'A').trim().toUpperCase();
+        return targets.some((t) => t.section === hs && hk.some((k) => t.keys.has(k)));
+      });
+    } else {
+      return res.status(403).json({ success: false, error: 'Forbidden: Your role cannot view homework.' });
+    }
+
+    const q = req.query;
+    if (q.classId) {
+      const keys = homeworkClassKeys(q.classId);
+      visible = visible.filter((h) => keys.includes(String(h.classId).toLowerCase()) || keys.includes(String(h.className || '').toLowerCase()));
+    }
+    if (q.section) visible = visible.filter((h) => String(h.section).toUpperCase() === String(q.section).toUpperCase());
+    if (q.subjectId) visible = visible.filter((h) => h.subjectId === q.subjectId || String(h.subjectName).toLowerCase() === String(q.subjectId).toLowerCase());
+
+    const staffView = HOMEWORK_WRITE_ROLES.includes(role);
+    res.json(
+      visible
+        .map((h) => (staffView ? { ...homeworkItem(h), canManage: canManageHomework(user, session, h) } : homeworkItem(h)))
+        .sort((a, b) => String(b.assignedDate).localeCompare(String(a.assignedDate)) || String(b.dueDate).localeCompare(String(a.dueDate)))
+    );
+  });
+
+  app.post('/api/homework', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session || !HOMEWORK_WRITE_ROLES.includes(session.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Only teachers and school administrators can assign homework.' });
+    }
+    const built = buildHomeworkRecord(req.body || {}, null, user, session);
+    if (built.ok === false) return res.status(built.status).json({ success: false, error: built.error });
+    const hw = built.record;
     homework.unshift(hw);
     persistentStorage.saveHomeworkToDisk(homework);
-    broadcastRealtimeEvent('HOMEWORK', 'CREATE', hw, {
+    logAudit(user?.name || session.role, session.role, 'HOMEWORK_ASSIGNED', 'Homework', hw.id, `Assigned ${hw.subjectName} homework to ${hw.className} ${hw.section}: ${hw.title}`);
+    broadcastRealtimeEvent('HOMEWORK', 'CREATE', { id: hw.id }, {
       classId: hw.classId,
       section: hw.section,
-      description: `Assigned homework for ${hw.className || hw.classId}: ${hw.title}`,
+      description: `Assigned homework for ${hw.className} ${hw.section}: ${hw.title}`,
     });
-    res.status(201).json(hw);
+    res.status(201).json({ ...homeworkItem(hw), canManage: true });
   });
 
-  app.put('/api/homework/:id', (req: Request, res: Response) => {
-    const { id } = req.params;
-    const idx = homework.findIndex((h) => h.id === id);
-    if (idx !== -1) {
-      homework[idx] = { ...homework[idx], ...req.body };
-      persistentStorage.saveHomeworkToDisk(homework);
-      broadcastRealtimeEvent('HOMEWORK', 'UPDATE', homework[idx], {
-        classId: homework[idx].classId,
-        section: homework[idx].section,
-        description: `Updated homework: ${homework[idx].title}`,
-      });
-      return res.json(homework[idx]);
+  app.put('/api/homework/:id', requireAuth, (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session || !HOMEWORK_WRITE_ROLES.includes(session.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Only teachers and school administrators can edit homework.' });
     }
-    res.status(404).json({ error: 'Homework not found' });
+    const idx = homework.findIndex((h) => h.id === req.params.id);
+    if (idx === -1) return res.status(404).json({ success: false, error: 'Homework not found' });
+    const existing = homework[idx];
+    if (!canManageHomework(user, session, existing)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You can only edit homework you assigned to your own classes.' });
+    }
+    const built = buildHomeworkRecord(req.body || {}, existing, user, session);
+    if (built.ok === false) return res.status(built.status).json({ success: false, error: built.error });
+    homework[idx] = built.record;
+    persistentStorage.saveHomeworkToDisk(homework);
+    // A removed attachment must also leave the stored document (upsert uses $set).
+    if (!built.record.attachmentFileKey && existing.attachmentFileKey && mongoService.isConnected()) {
+      HomeworkModel.updateOne({ id: existing.id }, { $unset: { attachmentFileKey: '', attachmentName: '', attachmentSize: '' } }).catch(() => {});
+    }
+    logAudit(user?.name || session.role, session.role, 'HOMEWORK_UPDATED', 'Homework', existing.id, `Updated homework: ${built.record.title}`);
+    broadcastRealtimeEvent('HOMEWORK', 'UPDATE', { id: existing.id }, {
+      classId: built.record.classId,
+      section: built.record.section,
+      description: `Updated homework: ${built.record.title}`,
+    });
+    res.json({ ...homeworkItem(built.record), canManage: true });
   });
 
-  app.delete('/api/homework/:id', (req: Request, res: Response) => {
-    const { id } = req.params;
-    const targetHw = homework.find((h) => h.id === id);
-    homework = homework.filter((h) => h.id !== id);
+  app.delete('/api/homework/:id', requireAuth, async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session || !HOMEWORK_WRITE_ROLES.includes(session.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: Only teachers and school administrators can delete homework.' });
+    }
+    const target = homework.find((h) => h.id === req.params.id);
+    if (!target) return res.status(404).json({ success: false, error: 'Homework not found' });
+    if (!canManageHomework(user, session, target)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You can only delete homework you assigned to your own classes.' });
+    }
+    homework = homework.filter((h) => h.id !== target.id);
     persistentStorage.saveHomeworkToDisk(homework);
-    broadcastRealtimeEvent('HOMEWORK', 'DELETE', { id }, {
-      classId: targetHw?.classId,
-      section: targetHw?.section,
-      description: `Deleted homework ${targetHw?.title || id}`,
+    try {
+      if (mongoService.isConnected()) await HomeworkModel.deleteOne({ id: target.id });
+    } catch (e: any) {
+      console.warn('[Homework] MongoDB delete notice:', e?.message);
+    }
+    logAudit(user?.name || session.role, session.role, 'HOMEWORK_DELETED', 'Homework', target.id, `Deleted homework: ${target.title}`);
+    broadcastRealtimeEvent('HOMEWORK', 'DELETE', { id: target.id }, {
+      classId: target.classId,
+      section: target.section,
+      description: `Deleted homework ${target.title}`,
     });
-    res.json({ success: true, message: `Homework ${id} deleted` });
+    res.json({ success: true, message: `Homework ${target.id} deleted` });
   });
 
   // Study Materials / Curriculum & School Documents

@@ -525,6 +525,35 @@ class ApiService {
     };
   }
 
+  // --- Homework (server enforces role, class/section/subject scope and ownership) ---
+  public async getHomework(): Promise<{ ok: boolean; data: any[]; error?: string; status: number }> {
+    const res = await this.request<any>('/api/homework', 'GET', undefined, { skipCache: true });
+    const list = res.ok && Array.isArray(res.data) ? res.data : res.ok && Array.isArray(res.data?.data) ? res.data.data : [];
+    return { ok: res.ok, status: res.status, data: list, error: res.data?.error || res.error };
+  }
+
+  public async getHomeworkOptions(): Promise<{ ok: boolean; classes: any[]; error?: string }> {
+    const res = await this.request<any>('/api/homework/options', 'GET', undefined, { skipCache: true });
+    return {
+      ok: res.ok,
+      classes: res.ok && Array.isArray(res.data?.classes) ? res.data.classes : [],
+      error: res.data?.error || res.error,
+    };
+  }
+
+  public async saveHomework(
+    payload: Record<string, any>,
+    id?: string
+  ): Promise<{ ok: boolean; success: boolean; data?: any; error?: string }> {
+    const res = await this.request<any>(id ? `/api/homework/${encodeURIComponent(id)}` : '/api/homework', id ? 'PUT' : 'POST', payload);
+    return { ok: res.ok, success: res.ok && res.data?.success !== false, data: res.data, error: res.data?.error || res.error };
+  }
+
+  public async deleteHomework(id: string): Promise<{ ok: boolean; success: boolean; error?: string }> {
+    const res = await this.request<any>(`/api/homework/${encodeURIComponent(id)}`, 'DELETE');
+    return { ok: res.ok, success: res.ok && res.data?.success !== false, error: res.data?.error || res.error };
+  }
+
   public async getAssignments(classId?: string): Promise<{ ok: boolean; data: any[]; error?: string; status: number }> {
     const q = classId ? `?classId=${encodeURIComponent(classId)}` : '';
     const res = await this.request<any>(`/api/homework${q}`);

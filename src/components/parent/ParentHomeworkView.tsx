@@ -3,6 +3,7 @@ import { BookOpen, RefreshCw, Paperclip } from 'lucide-react';
 import { Homework, User } from '../../types';
 import { api } from '../../services/api';
 import { apiFetch } from '../../services/apiConfig';
+import { fileUploadService } from '../../services/fileUploadService';
 import { useParentChildren } from '../../hooks/useParentChildren';
 import { formatDisplayDate, homeworkForChild, HomeworkDueStatus } from '../../utils/parentPortalRules';
 import { classSectionLabel } from '../../utils/classLabel';
@@ -153,12 +154,23 @@ export const ParentHomeworkView: React.FC<Props> = ({ currentUser }) => {
                       )}
                       {h.assignedDate && <span>Assigned: {formatDisplayDate(h.assignedDate)}</span>}
                       {h.teacherName && <span>By {h.teacherName}</span>}
-                      {h.attachmentName && (
-                        <span className="inline-flex items-center gap-1">
-                          <Paperclip className="w-3 h-3" />
-                          {h.attachmentName}
-                        </span>
-                      )}
+                      {h.attachmentName &&
+                        (h.attachmentFileKey ? (
+                          <a
+                            href={fileUploadService.getFileUrl(h.attachmentFileKey)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+                          >
+                            <Paperclip className="w-3 h-3" />
+                            {h.attachmentName}
+                          </a>
+                        ) : (
+                          <span className="inline-flex items-center gap-1">
+                            <Paperclip className="w-3 h-3" />
+                            {h.attachmentName}
+                          </span>
+                        ))}
                     </div>
                   </li>
                 );

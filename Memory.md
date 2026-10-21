@@ -1947,3 +1947,19 @@ Full findings, fixes and results: `Phases.md` → Phase 26. Invariants establish
 * **Sessions:** `revokeUserSessions()` / `revokeToken()` must be used to end sessions (deleting from `activeSessions` alone does not stop a valid JWT). `getAuthContext()` re-checks that the staff/admin/student account is still active on every request.
 * **Report success only after MongoDB confirms** (admission, staff create/edit/delete, student status, salary payment). Email results are "accepted by the email service", never "delivered".
 * **Local verification without Atlas:** a real `mongod` (conda-forge `mongodb` 8.3.7 `.conda` package, extracted) runs in the cloud sandbox; seed with `npm run migrate`, run the server from a copy of the repo (it writes `data/*.json`), then `JWT_SECRET=… MONGODB_URI=mongodb://127.0.0.1:27017/ npm run verify:erp-core`. FerretDB/SQLite deadlocked under this app's whole-collection bulk writes. Use a `MONGODB_URI` without a database path: `server/db/mongo.ts` uses the path name while Mongoose always uses `pds_school_erp`.
+
+
+### Follow-up: Admission uploads, 401s and DOB sign-in (2026-10-21)
+* **Admission documents step** used props `FileUploadComponent` does not have (`onFilesUploaded`, `folder`), so every document upload ended with "onUploadComplete is not a function". It now uses `uploadType="student-document"` + `onUploadComplete`, and the saved document has `id`, `title`, `contentType`.
+* **Uploaded photos/files are stored as storage keys** (`school/...`). Anything shown in `<img src>` must go through `fileUploadService.getFileUrl()` / `getSchoolLogoSrc()` — a raw key resolves against the current page URL and 404s. `getFileContentUrl()` also repairs stored `https://<host>/school/...` addresses.
+* **No protected request while signed out:** `runFullSync` skips login-only lists without a token; the realtime refreshers (`syncAuditLogs`, `syncAdminAccounts`, `syncFees`) send the auth header and skip for parent/student sessions.
+* **Admission class:** the form re-picks a real class when the class list arrives after the page opens (previously the fallback `c-10` was saved while the dropdown showed another class → "selected class does not exist").
+* **DOB sign-in boxes** (student/parent) add the dashes while typing digits (`src/utils/dobInput.ts`); text that is clearly a password is untouched, and a numeric password is sent as typed.
+* Open item for the school: `AdmissionSuccessPage.tsx` still holds a built-in fallback bank account/UPI block used only when Settings → Payment Options is empty. Fill Settings so the fallback is never shown.
+
+### Session: Attendance, register PDF, drawer, Homework (2026-10-21)
+Details: `Phases.md` → Phase 28. Invariants:
+* **Never default an attendance status.** Unmarked means no record. The server drops entries without Present/Absent/Leave/Late and refuses an empty submission; no UI offers Clear/Reset.
+* **One register document.** Monthly register Download and Print both come from `buildAttendanceRegisterPdf` (`src/utils/attendanceRegisterPdf.ts`); change layout there only.
+* **Homework scope is decided on the server.** Use `/api/homework/options` for the class/section/subject pickers on every client; students/parents only get their child's class+section; edit/delete = owner or admin. Mobile never sends attachment fields, so editing there keeps web-added attachments.
+* **Self-hosting test suites** (`verify:parent-portal`, `staff-security`, `id-card-scan`) start their own server on port 3000 — stop any local dev server first or every call returns 401.
