@@ -191,9 +191,8 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
   if (!isOpen || studentList.length === 0) return null;
 
   // Print action
-  const handlePrint = () => {
-    window.print();
-  };
+  // Print the same A4 PDF that Download produces so the two always match.
+  const handlePrint = () => handleDownloadPdf('print');
 
   // Helper: Get strictly active subjects assigned to a student's class
   const getStudentClassSubjects = (st: Student): Subject[] => {
@@ -247,7 +246,12 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
   };
 
   // PDF Export Action
-  const handleDownloadPdf = async () => {
+  const recordedAttendance = (id: string): number | undefined => {
+    const a = api.getStudentAttendanceSummary(id);
+    return a.total > 0 ? a.percentage : undefined;
+  };
+
+  const handleDownloadPdf = async (action: 'download' | 'print' = 'download') => {
     setIsExportingPdf(true);
     try {
       if (viewMode === 'ALL' && studentList.length > 1) {
@@ -261,7 +265,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
           photosMap,
           logoBase64,
           sigBase64,
-        });
+        }, action);
       } else {
         const studentPhoto = photosMap.get(currentStudent.id) || photosMap.get(currentStudent.admissionNumber) || null;
         await exportReportCardToPdf({
@@ -270,11 +274,11 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
           student: currentStudent,
           subjects: getStudentClassSubjects(currentStudent),
           marksList: allExamMarks,
-          attendancePercentage: api.getStudentAttendanceSummary(currentStudent.id)?.percentage || 100,
+          attendancePercentage: recordedAttendance(currentStudent.id),
           photoBase64: studentPhoto,
           logoBase64,
           sigBase64,
-        });
+        }, action);
       }
     } finally {
       setIsExportingPdf(false);
@@ -400,7 +404,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
             )}
             <div>
               <span className="text-slate-500">Attendance:</span>{' '}
-              <strong className="text-emerald-700 font-bold">{data.attendance && typeof data.attendance.percentage === 'number' ? `${data.attendance.percentage}%` : '—'}</strong>
+              <strong className="text-emerald-700 font-bold">{data.attendance && data.attendance.total > 0 ? `${data.attendance.percentage}%` : '—'}</strong>
             </div>
           </div>
         </div>
@@ -597,7 +601,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
               {/* Download PDF Button */}
               <button
                 type="button"
-                onClick={handleDownloadPdf}
+                onClick={() => handleDownloadPdf()}
                 disabled={isExportingPdf}
                 className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-slate-100 font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                 title="Download High-Resolution A4 Marksheet PDF"

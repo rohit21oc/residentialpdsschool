@@ -1,3 +1,4 @@
+import { printPdfBlob } from './attendanceRegisterPdf';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Exam, ExamScheduleItem, SchoolSettings, Student } from '../types';
@@ -115,30 +116,33 @@ async function buildSingleAdmitCardPage(
 
   // School Details (Centered between logo and right badge)
   doc.setFont('times', 'bold');
-  doc.setFontSize(15);
   doc.setTextColor(11, 31, 75);
   const schoolName = (settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR').toUpperCase();
-  doc.text(schoolName, pageWidth / 2 + 5, currentY + 4, { align: 'center' });
+  // Keep the name inside the space between the logo and the badge: shrink until it fits.
+  const nameMaxWidth = pageWidth - margin * 2 - 22 - 40;
+  let nameSize = 15;
+  doc.setFontSize(nameSize);
+  while (nameSize > 9 && doc.getTextWidth(schoolName) > nameMaxWidth) {
+    nameSize -= 0.5;
+    doc.setFontSize(nameSize);
+  }
+  doc.text(schoolName, margin + 22 + nameMaxWidth / 2, currentY + 4, { align: 'center' });
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
-  doc.text(settings.schoolAddress || 'Sheohar, Bihar - 843329', pageWidth / 2 + 5, currentY + 8.5, {
+  doc.text(settings.schoolAddress || 'Sheohar, Bihar - 843329', margin + 22 + nameMaxWidth / 2, currentY + 8.5, {
     align: 'center',
   });
 
-  const affCode = settings.affiliationCode || settings.affiliationNumber || '10030206405';
-  const schCode = settings.schoolCode || 'PDS-7821';
-  const board = settings.affiliatedBoard || 'CBSE, New Delhi';
+  const affCode = settings.affiliationCode || settings.affiliationNumber || '';
+  const schCode = settings.schoolCode || '';
+  const board = settings.affiliatedBoard || '';
   doc.setFontSize(7.5);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(51, 65, 85);
-  doc.text(
-    `Affiliated to ${board} • Affiliation No: ${affCode} • School Code: ${schCode}`,
-    pageWidth / 2 + 5,
-    currentY + 12.5,
-    { align: 'center' }
-  );
+  const affLine = [board ? `Affiliated to ${board}` : '', affCode ? `Affiliation No: ${affCode}` : '', schCode ? `School Code: ${schCode}` : ''].filter(Boolean).join('  |  ');
+  if (affLine) doc.text(affLine, margin + 22 + nameMaxWidth / 2, currentY + 12.5, { align: 'center', maxWidth: nameMaxWidth });
 
   // Top Right Badge
   const session = exam?.academicSession || settings.currentAcademicSession || '2026-2027';
@@ -297,7 +301,10 @@ async function buildSingleAdmitCardPage(
     } else {
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(15, 23, 42);
-      doc.text(demoCol2[i][1], col2X + 34, textY);
+      const valueX = col2X + 34;
+      const valueWidth = pageWidth - margin - 6 - valueX;
+      const fitted = doc.splitTextToSize(String(demoCol2[i][1] ?? ''), valueWidth) as string[];
+      doc.text(fitted.length > 1 ? `${fitted[0].replace(/\s+\S*$/, '')}...` : fitted[0] || '', valueX, textY);
     }
 
     textY += rowSpacing;
@@ -383,12 +390,12 @@ async function buildSingleAdmitCardPage(
     },
     columnStyles: {
       0: { cellWidth: 10, halign: 'center', fontStyle: 'bold' },
-      1: { cellWidth: 34, halign: 'left' },
-      2: { cellWidth: 46, halign: 'left', fontStyle: 'bold' },
-      3: { cellWidth: 32, halign: 'center' },
-      4: { cellWidth: 18, halign: 'center' },
-      5: { cellWidth: 22, halign: 'center' },
-      6: { halign: 'center' }, // Remaining width for invigilator signature
+      1: { cellWidth: 32, halign: 'left' },
+      2: { cellWidth: 38, halign: 'left', fontStyle: 'bold' },
+      3: { cellWidth: 30, halign: 'center' },
+      4: { cellWidth: 15, halign: 'center' },
+      5: { cellWidth: 32, halign: 'center', fontSize: 7 },
+      6: { halign: 'center', cellWidth: 'auto' }, // Remaining width for invigilator signature
     },
   });
 
@@ -479,7 +486,7 @@ async function buildSingleAdmitCardPage(
  * Generates and downloads a single student high-resolution Admit Card PDF.
  * Guaranteed to fit exactly on 1 A4 page with dynamic photo, logo and signatures.
  */
-export async function exportAdmitCardToPdf(options: AdmitCardPdfOptions): Promise<boolean> {
+export async function exportAdmitCardToPdf(options: AdmitCardPdfOptions, action: 'download' | 'print' = 'download'): Promise<boolean> {
   try {
     const doc = new jsPDF({
       orientation: 'portrait',
@@ -521,7 +528,8 @@ export async function exportAdmitCardToPdf(options: AdmitCardPdfOptions): Promis
     const filename = `AdmitCard_${options.student.admissionNumber}_${cleanStudentName}_${examClean}.pdf`;
 
     if (typeof window !== 'undefined') {
-      doc.save(filename);
+      if (action === 'print') await printPdfBlob(doc.output('blob'));
+      else doc.save(filename);
     } else {
       doc.output('arraybuffer');
     }
@@ -535,7 +543,7 @@ export async function exportAdmitCardToPdf(options: AdmitCardPdfOptions): Promis
 /**
  * Generates and downloads a bulk PDF containing exactly 1 A4 page per student.
  */
-export async function exportBulkAdmitCardsToPdf(options: BulkAdmitCardPdfOptions): Promise<boolean> {
+export async function exportBulkAdmitCardsToPdf(options: BulkAdmitCardPdfOptions, action: 'download' | 'print' = 'download'): Promise<boolean> {
   try {
     const { students, exam, settings, getStudentSchedule, photosMap: initialPhotosMap } = options;
     if (!students || students.length === 0) return false;
@@ -608,7 +616,8 @@ export async function exportBulkAdmitCardsToPdf(options: BulkAdmitCardPdfOptions
     const filename = `${schoolClean}_AdmitCards_${examClean}_${uniqueStudents.length}Students.pdf`;
 
     if (typeof window !== 'undefined') {
-      doc.save(filename);
+      if (action === 'print') await printPdfBlob(doc.output('blob'));
+      else doc.save(filename);
     } else {
       doc.output('arraybuffer');
     }

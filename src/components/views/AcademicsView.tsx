@@ -498,19 +498,13 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-slate-900">Academic Structure & Curriculum</h2>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                  Single-School Architecture
-                </span>
+                <h2 className="text-lg font-bold text-slate-900">Academics</h2>
                 {isTeacher && (
                   <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
                     Teacher View (Read-Only)
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Dynamic management for Classes 1–12, Sections, Subject syllabi, Weekly Timetables, and CBSE grading.
-              </p>
             </div>
           </div>
         </div>
@@ -599,7 +593,6 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-600 block">
                   Institutional Grades
                 </span>
-                <span className="text-[11px] text-slate-400">Classes 1 through 12</span>
               </div>
               {canManageAcademics && (
                 <button
@@ -783,9 +776,6 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                       <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
                         Sections & Assigned Class Teachers
                       </h4>
-                      <p className="text-[11px] text-slate-500">
-                        Class teachers manage daily section attendance, diary logs, and report cards.
-                      </p>
                     </div>
                     {canManageAcademics && (
                       <button
@@ -960,9 +950,6 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
             <div>
               <h3 className="text-base font-bold text-slate-900">CBSE Curriculum & Subject Registry</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Configure subject codes, core vs elective streams, theory/practical breakdown, and class associations.
-              </p>
             </div>
 
             {canManageAcademics && (
@@ -1121,9 +1108,6 @@ export const AcademicsView: React.FC<AcademicsViewProps> = ({ userRole = 'SUPER_
                   9-Point Standard
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Evaluation thresholds used to compute report cards, GPA, remarks, and promotional status.
-              </p>
             </div>
 
             {canManageAcademics && (

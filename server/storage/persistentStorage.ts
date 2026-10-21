@@ -739,6 +739,21 @@ class PersistentStorageManager {
     }
   }
 
+  /** Removes one subject from Mongo as well as the JSON mirror; saveSubjects only upserts, so without this a deleted subject comes back. */
+  public async deleteSubject(id: string): Promise<void> {
+    try {
+      const current = this.loadJsonData<Subject[]>('subjects.json', []);
+      this.saveJsonData('subjects.json', current.filter((s) => s.id !== id));
+    } catch {}
+    if (mongoose.connection.readyState === 1) {
+      try {
+        await SubjectModel.deleteOne({ id });
+      } catch (e) {
+        console.warn('[PersistentStorage] Error deleting subject from MongoDB:', e);
+      }
+    }
+  }
+
   public saveSubjectsToDisk(subjectsList: Subject[]): void {
     this.saveJsonData('subjects.json', subjectsList);
     this.saveSubjects(subjectsList).catch((err) => {

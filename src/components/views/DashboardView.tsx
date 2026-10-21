@@ -1871,7 +1871,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="text-center py-7 text-slate-500 text-xs space-y-2">
               <p className="font-semibold text-slate-700">No periods scheduled today</p>
               <p className="text-[11px] text-slate-400">
-                There are no timetable slots mapped for {todayDay} in the database.
+                No timetable slots for {todayDay}.
               </p>
               <button
                 onClick={() => onNavigate('timetable')}

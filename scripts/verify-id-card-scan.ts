@@ -110,7 +110,10 @@ async function main() {
   const otherDayStaffRecords = prepareToday();
   const staffDir: any[] = readJson('staff.json');
   const parents: any[] = readJson('parentAccounts.json');
-  const teacherRec = staffDir.find((s) => s.portalRole === 'TEACHER' && s.status === 'ACTIVE' && s.classTeacherOf);
+  const studentRows: any[] = readJson('students.json');
+  const activeIn = (cto: string) => studentRows.filter((x) => x.status === 'ACTIVE' && `${x.className}-${String(x.section || 'A').toUpperCase()}` === String(cto).trim().toUpperCase().replace(/^CLASS /, 'Class ')).length;
+  // The teacher must be Class Incharge of a class-section that has at least two active students.
+  const teacherRec = staffDir.find((s) => s.portalRole === 'TEACHER' && s.status === 'ACTIVE' && s.classTeacherOf && activeIn(s.classTeacherOf) >= 2);
   const staffCardOwner = staffDir.find((s) => s.status === 'ACTIVE' && s.id !== teacherRec.id && s.portalRole === 'TEACHER') || staffDir.find((s) => s.id !== teacherRec.id);
   const parent = parents.find((p) => (p.studentIds || []).length > 0);
 

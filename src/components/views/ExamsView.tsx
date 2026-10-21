@@ -55,9 +55,8 @@ import { getSchoolLogoSrc } from '../../constants/schoolLogo';
 import {
   generateResultSheetHtml,
   downloadResultSheet,
-  downloadSingleMarksheet,
-  downloadBulkMarksheets,
 } from '../../utils/resultSheetGenerator';
+import { exportReportCardToPdf, exportBulkReportCardsToPdf } from '../../utils/reportCardPdfExporter';
 
 interface ExamsViewProps {
   userRole: UserRole;
@@ -71,6 +70,18 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
   useRealtimeListener(['EXAM', 'EXAM_MARK', 'STUDENT', 'SESSION', 'NOTICE'], () => {
     setRealtimeRevision((prev) => prev + 1);
   });
+
+  // Load exams, marks, classes and subjects from the server when the module opens; the cached copy alone can be
+  // empty on a fresh sign-in or direct link, which showed "No examination schedules" although exams exist.
+  useEffect(() => {
+    let alive = true;
+    Promise.allSettled([api.syncExams(), api.syncClasses(), api.syncSubjects()]).then(() => {
+      if (alive) setRealtimeRevision((prev) => prev + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const currentUser = authService.getCurrentUser();
   const isStudent = userRole === 'STUDENT';
@@ -260,6 +271,20 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       setSelectedSection(availableSections[0] || 'ALL');
     }
   }, [availableSections, selectedSection]);
+
+  // Admit cards and results only make sense for the classes the selected exam is meant for.
+  const examClassOptions = useMemo(() => {
+    const ids = activeExam?.classIds || [];
+    if (ids.length === 0) return teacherAvailableClasses;
+    const scoped = teacherAvailableClasses.filter((c) => ids.includes(c.id));
+    return scoped.length > 0 ? scoped : teacherAvailableClasses;
+  }, [activeExam, teacherAvailableClasses]);
+
+  useEffect(() => {
+    if (examClassOptions.length > 0 && !examClassOptions.some((c) => c.id === selectedClassId)) {
+      setSelectedClassId(examClassOptions[0].id);
+    }
+  }, [examClassOptions, selectedClassId]);
 
   // Synchronize selected class if not valid
   useEffect(() => {
@@ -647,14 +672,14 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
   };
 
   // Download All Marksheets (one student per page)
-  const handleDownloadAllMarksheets = () => {
+  const handleDownloadAllMarksheets = async () => {
     if (!activeExam || !selectedClassId || enrolledStudents.length === 0) {
       setFeedbackMessage({ type: 'error', text: 'No students enrolled in this class' });
       setTimeout(() => setFeedbackMessage(null), 3500);
       return;
     }
 
-    downloadBulkMarksheets({
+    const okAll = await exportBulkReportCardsToPdf({
       settings,
       exam: activeExam,
       students: enrolledStudents,
@@ -679,6 +704,11 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       getStudentAttendance: (id) => api.getStudentAttendanceSummary(id),
     });
 
+    if (!okAll) {
+      setFeedbackMessage({ type: 'error', text: 'Could not generate marksheets PDF.' });
+      setTimeout(() => setFeedbackMessage(null), 3500);
+      return;
+    }
     setFeedbackMessage({ type: 'success', text: `Downloaded marksheets for ${enrolledStudents.length} students!` });
     setTimeout(() => setFeedbackMessage(null), 3500);
   };
@@ -689,7 +719,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
     setIsReportModalOpen(true);
   };
 
-  const handleDownloadSingleMarksheetAction = (st: Student) => {
+  const handleDownloadSingleMarksheetAction = async (st: Student) => {
     if (!activeExam) return;
     const subs = (st.classId === selectedClassId && classAvailableSubjects.length > 0)
       ? classAvailableSubjects
@@ -705,22 +735,18 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       }
     }
 
-    downloadSingleMarksheet({
+    const ok = await exportReportCardToPdf({
       settings,
       exam: activeExam,
       student: st,
       subjects: list,
       marksList,
-      attendancePercentage: api.getStudentAttendanceSummary(st.id)?.percentage || 100,
+      attendancePercentage: (() => { const a = api.getStudentAttendanceSummary(st.id); return a.total > 0 ? a.percentage : undefined; })(),
     });
-  };
-
-  const handlePrintSingleMarksheetAction = (st: Student) => {
-    setReportStudent(st);
-    setIsReportModalOpen(true);
-    setTimeout(() => {
-      window.print();
-    }, 400);
+    if (!ok) {
+      setFeedbackMessage({ type: 'error', text: 'Could not generate report card PDF.' });
+      setTimeout(() => setFeedbackMessage(null), 3500);
+    }
   };
 
   // Delete Exam (Admin RBAC + In-App Modal Confirmation)
@@ -736,7 +762,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       await api.deleteExam(examToDelete.id);
       setFeedbackMessage({
         type: 'success',
-        text: `Examination "${examToDelete.name || examToDelete.title}" and related records deleted from MongoDB.`,
+        text: `Examination "${examToDelete.name || examToDelete.title}" and related records deleted.`,
       });
       setRealtimeRevision((prev) => prev + 1);
       if (selectedExamId === examToDelete.id) {
@@ -796,9 +822,6 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                   Session {settings.currentAcademicSession || '2026-2027'}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Official CBSE examination schedules, hall tickets, and verified scholastic report cards.
-              </p>
             </div>
           </div>
 
@@ -1183,17 +1206,14 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
   return (
     <div className="space-y-5">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+      <div className="flex flex-row items-center justify-between gap-3 bg-white px-4 py-3 sm:px-5 sm:py-4 rounded-2xl border border-slate-200 shadow-xs">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-900">Examinations, Marks & Evaluation Center</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-bold text-slate-900">Exams & Marks</h2>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800">
-              CBSE Pattern • Session {selectedSession}
+              Session {selectedSession}
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Full lifecycle exam scheduling, dynamic marks entry, controlled visibility, class admit cards & official marksheets.
-          </p>
         </div>
 
         {canManageExams && (
@@ -1207,7 +1227,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold shadow-md shadow-blue-700/20 transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Create New Exam</span>
+              <span>New Exam</span>
             </button>
           </div>
         )}
@@ -1239,7 +1259,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       )}
 
       {/* Main Tabs Navigation */}
-      <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-xs overflow-x-auto text-xs">
+      <div className="flex items-center gap-1 bg-white p-1 rounded-xl border border-slate-200 shadow-xs overflow-x-auto text-xs [&>button]:whitespace-nowrap [&>button]:shrink-0">
         <button
           onClick={() => setActiveTab('SCHEDULES')}
           className={`px-4 py-2 rounded-lg font-bold flex items-center gap-2 transition-all cursor-pointer ${
@@ -1249,7 +1269,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
           }`}
         >
           <Calendar className="w-4 h-4" />
-          <span>Examinations & Schedules ({rawExams.length})</span>
+          <span>Schedules ({rawExams.length})</span>
         </button>
 
         <button
@@ -1273,7 +1293,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
           }`}
         >
           <Printer className="w-4 h-4" />
-          <span>Class Admit Cards</span>
+          <span>Admit Cards</span>
         </button>
 
         <button
@@ -1285,7 +1305,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
           }`}
         >
           <Award className="w-4 h-4" />
-          <span>Results & Tabulation</span>
+          <span>Results</span>
         </button>
       </div>
 
@@ -1326,159 +1346,101 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                     key={ex.id}
                     className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden transition-all"
                   >
-                    <div className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm font-bold text-slate-900">{ex.name || ex.title}</h3>
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                            {ex.academicSession || selectedSession}
-                          </span>
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
-                            {ex.examType?.replace('_', ' ') || 'Term'}
-                          </span>
-
-                          {/* Status Badges */}
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              ex.status === 'PUBLISHED'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : ex.status === 'COMPLETED'
-                                ? 'bg-slate-200 text-slate-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            Schedule: {ex.status}
-                          </span>
-
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              ex.admitCardStatus === 'PUBLISHED'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            Admit Cards: {ex.admitCardStatus || 'DRAFT'}
-                          </span>
-
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              ex.resultsStatus === 'PUBLISHED'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            Results: {ex.resultsStatus || 'DRAFT'}
-                          </span>
+                    <div className="p-4 sm:p-5 space-y-3">
+                      {/* Title row */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <h3 className="text-sm sm:text-base font-bold text-slate-900 truncate">{ex.name || ex.title}</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            {(ex.examType || 'Term').replace(/_/g, ' ')} · {ex.academicSession || selectedSession}
+                          </p>
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mt-2">
-                          <span>
-                            Dates: <strong>{ex.startDate}</strong> to <strong>{ex.endDate}</strong>
-                          </span>
-                          <span>
-                            Target Classes:{' '}
-                            <strong className="text-slate-800">
-                              {ex.classIds && ex.classIds.length > 0
-                                ? ex.classIds
-                                    .map((cid) => activeClasses.find((c) => c.id === cid)?.name || cid)
-                                    .join(', ')
-                                : 'All Active Classes'}
-                            </strong>
-                          </span>
-                          <span>
-                            Papers Scheduled: <strong>{scheduleCount} subjects</strong>
-                          </span>
-                          <span>
-                            Venue: <strong>{ex.roomVenue || 'School Center'}</strong>
-                          </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedExamScheduleId(isExpanded ? null : ex.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
+                            title="Show or hide the timetable"
+                          >
+                            <span>Timetable</span>
+                            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                          </button>
+                          {canManageExams && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingExam(ex);
+                                  setIsCreateEditModalOpen(true);
+                                }}
+                                className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 transition-colors cursor-pointer"
+                                title="Edit examination and timetable"
+                                aria-label="Edit examination"
+                              >
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteExam(ex)}
+                                className="p-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 transition-colors cursor-pointer"
+                                title="Delete examination"
+                                aria-label="Delete examination"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
 
-                      {/* Actions */}
-                      <div className="flex flex-wrap items-center gap-2">
-                        {canManageExams && (
-                          <>
-                            {/* Toggle Exam Publish */}
-                            <button
-                              type="button"
-                              onClick={() => handleToggleExamPublish(ex)}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                                ex.status === 'PUBLISHED'
-                                  ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
-                                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                              }`}
-                              title="Toggle public/student portal notice and schedule"
-                            >
-                              {ex.status === 'PUBLISHED' ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
-                              <span>{ex.status === 'PUBLISHED' ? 'Unpublish' : 'Publish Schedule'}</span>
-                            </button>
+                      {/* Facts */}
+                      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-slate-600">
+                        <span>
+                          <strong className="text-slate-800">{formatExamDate(ex.startDate)}</strong> – <strong className="text-slate-800">{formatExamDate(ex.endDate)}</strong>
+                        </span>
+                        <span>
+                          {(() => {
+                            const names = (ex.classIds || [])
+                              .map((cid) => allClasses.find((c) => c.id === cid)?.name)
+                              .filter(Boolean) as string[];
+                            if (names.length === 0) return 'All classes';
+                            return names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3} more` : names.join(', ');
+                          })()}
+                        </span>
+                        <span>{scheduleCount} {scheduleCount === 1 ? 'paper' : 'papers'}</span>
+                        {ex.roomVenue && <span>{ex.roomVenue}</span>}
+                      </div>
 
-                            {/* Toggle Admit Card Publish */}
-                            <button
-                              type="button"
-                              onClick={() => handleToggleAdmitCardPublish(ex)}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                                ex.admitCardStatus === 'PUBLISHED'
-                                  ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300'
-                                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-                              }`}
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                              <span>{ex.admitCardStatus === 'PUBLISHED' ? 'Revoke Admit Cards' : 'Publish Admit Cards'}</span>
-                            </button>
-
-                            {/* Toggle Results Publish */}
-                            <button
-                              type="button"
-                              onClick={() => handleToggleResultsPublish(ex)}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                                ex.resultsStatus === 'PUBLISHED'
-                                  ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300'
-                                  : 'bg-blue-700 hover:bg-blue-800 text-white'
-                              }`}
-                            >
-                              <Award className="w-3.5 h-3.5" />
-                              <span>{ex.resultsStatus === 'PUBLISHED' ? 'Hide Results' : 'Publish Results'}</span>
-                            </button>
-                          </>
-                        )}
-
-                        {/* Expand / View Details (Visible to all staff) */}
-                        <button
-                          type="button"
-                          onClick={() => setExpandedExamScheduleId(isExpanded ? null : ex.id)}
-                          className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 transition-colors cursor-pointer"
-                          title="Toggle Timetable View"
-                        >
-                          <ChevronDown className={`w-4 h-4 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
-                        </button>
-
-                        {canManageExams && (
-                          <>
-                            {/* Edit Exam */}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingExam(ex);
-                                setIsCreateEditModalOpen(true);
-                              }}
-                              className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 transition-colors cursor-pointer"
-                              title="Edit Examination & Timetable"
-                            >
-                              <Edit2 className="w-4 h-4" />
-                            </button>
-
-                            {/* Delete Exam */}
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteExam(ex)}
-                              className="p-1.5 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 transition-colors cursor-pointer"
-                              title="Delete Examination"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </>
-                        )}
+                      {/* Publishing controls */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-3 border-t border-slate-100">
+                        {([
+                          { key: 'schedule', label: 'Schedule', on: ex.status === 'PUBLISHED', icon: Unlock, onLabel: 'Unpublish', offLabel: 'Publish', run: () => handleToggleExamPublish(ex) },
+                          { key: 'admit', label: 'Admit cards', on: ex.admitCardStatus === 'PUBLISHED', icon: Printer, onLabel: 'Revoke', offLabel: 'Publish', run: () => handleToggleAdmitCardPublish(ex) },
+                          { key: 'results', label: 'Results', on: ex.resultsStatus === 'PUBLISHED', icon: Award, onLabel: 'Hide', offLabel: 'Publish', run: () => handleToggleResultsPublish(ex) },
+                        ] as const).map((c) => (
+                          <div key={c.key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className={`w-2 h-2 rounded-full shrink-0 ${c.on ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold text-slate-800 truncate">{c.label}</p>
+                                <p className="text-[11px] text-slate-500">{c.on ? 'Published' : 'Draft'}</p>
+                              </div>
+                            </div>
+                            {canManageExams && (
+                              <button
+                                type="button"
+                                onClick={c.run}
+                                className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                                  c.on
+                                    ? 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-300'
+                                    : 'bg-blue-700 hover:bg-blue-800 text-white'
+                                }`}
+                              >
+                                {c.on ? c.onLabel : c.offLabel}
+                              </button>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     </div>
 
@@ -1981,13 +1943,13 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             </div>
 
             <div>
-              <label className="block font-bold text-slate-600 mb-1">Class (Active Only)</label>
+              <label className="block font-bold text-slate-600 mb-1">Class</label>
               <select
                 value={selectedClassId}
                 onChange={(e) => setSelectedClassId(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-900 bg-white"
               >
-                {activeClasses.map((c) => (
+                {examClassOptions.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
@@ -2003,9 +1965,11 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold text-slate-900 bg-white"
               >
                 <option value="ALL">All Sections</option>
-                <option value="A">Section A</option>
-                <option value="B">Section B</option>
-                <option value="C">Section C</option>
+                {availableSections.map((sec) => (
+                  <option key={sec} value={sec}>
+                    Section {sec}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -2162,13 +2126,13 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
             </div>
 
             <div>
-              <label className="block font-bold text-slate-600 mb-1">Class (Active Only)</label>
+              <label className="block font-bold text-slate-600 mb-1">Class</label>
               <select
                 value={selectedClassId}
                 onChange={(e) => setSelectedClassId(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-900 bg-white"
               >
-                {activeClasses.map((c) => (
+                {examClassOptions.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
@@ -2184,9 +2148,11 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold text-slate-900 bg-white"
               >
                 <option value="ALL">All Sections</option>
-                <option value="A">Section A</option>
-                <option value="B">Section B</option>
-                <option value="C">Section C</option>
+                {availableSections.map((sec) => (
+                  <option key={sec} value={sec}>
+                    Section {sec}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -2208,9 +2174,6 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                   Results: {activeExam?.resultsStatus || 'DRAFT'}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Students and parents can only view marks on their portal once results are published.
-              </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -2381,7 +2344,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                                 type="button"
                                 onClick={() => handleDownloadSingleMarksheetAction(st)}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-600 hover:text-slate-900 transition-colors cursor-pointer text-xs"
-                                title="Download standalone HTML marksheet"
+                                title="Download report card PDF"
                               >
                                 <Download className="w-3.5 h-3.5" />
                               </button>
@@ -2686,7 +2649,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                   className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-red-600/20 transition-all cursor-pointer flex items-center gap-1.5"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>{isDeletingExam ? 'Deleting from MongoDB...' : 'Yes, Delete Examination'}</span>
+                  <span>{isDeletingExam ? 'Deleting...' : 'Yes, Delete Examination'}</span>
                 </button>
               </div>
             </div>

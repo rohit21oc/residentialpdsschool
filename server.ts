@@ -11452,47 +11452,85 @@ async function startServer() {
     }
   });
 
-  app.post(
-    '/api/subjects',
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
-    (req: Request, res: Response) => {
+  const SUBJECT_ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR'];
+
+  /** Returns a message when the subject payload is not acceptable (null = fine). */
+  const validateSubjectPayload = (body: any, selfId?: string): string | null => {
+    const name = String(body?.name ?? '').trim();
+    const code = String(body?.code ?? '').trim();
+    if (!name) return 'Subject name is required.';
+    if (!code) return 'Subject code is required.';
+    const maxMarks = Number(body?.maxMarks ?? 100);
+    const passMarks = Number(body?.passMarks ?? 33);
+    if (!(maxMarks > 0)) return 'Maximum marks must be greater than 0.';
+    if (!(passMarks >= 0) || passMarks > maxMarks) return 'Pass marks must be between 0 and maximum marks.';
+    if (body?.theoryMarks !== undefined && body?.practicalMarks !== undefined && Number(body.theoryMarks) + Number(body.practicalMarks) !== maxMarks) {
+      return 'Theory marks plus practical marks must equal maximum marks.';
+    }
+    const session = body?.academicSession;
+    const clash = subjects.find(
+      (s) => s.id !== selfId && String(s.code || '').trim().toLowerCase() === code.toLowerCase() && (!session || !s.academicSession || s.academicSession === session)
+    );
+    if (clash) return `Subject code ${code.toUpperCase()} is already used by ${clash.name}.`;
+    return null;
+  };
+
+  /** Where a subject is referenced by saved records; a non-empty result blocks deletion. */
+  const getSubjectUsage = (id: string, name: string) => {
+    const sameName = (v?: string) => !!v && v.trim().toLowerCase() === name.trim().toLowerCase();
+    const usage: Record<string, number> = {
+      'exam marks': examMarks.filter((m) => m.subjectId === id).length,
+      'exam schedules': exams.reduce((n, e) => n + (Array.isArray(e.schedule) ? e.schedule.filter((p) => p.subjectId === id).length : 0), 0),
+      'timetable slots': timetable.filter((t) => t.subjectId === id || sameName(t.subjectName)).length,
+      homework: homework.filter((h: any) => h.subjectId === id || sameName(h.subjectName)).length,
+    };
+    return Object.entries(usage).filter(([, n]) => n > 0);
+  };
+
+  app.post('/api/subjects', requireRole(SUBJECT_ADMIN_ROLES), (req: Request, res: Response) => {
+    const problem = validateSubjectPayload(req.body);
+    if (problem) return res.status(400).json({ success: false, error: problem });
     const newSub = {
       ...req.body,
+      name: String(req.body.name).trim(),
+      code: String(req.body.code).trim().toUpperCase(),
       id: req.body.id || `s-${Date.now()}`,
     };
+    if (subjects.some((s) => s.id === newSub.id)) return res.status(409).json({ success: false, error: 'A subject with this id already exists.' });
     subjects.push(newSub);
     persistentStorage.saveSubjectsToDisk(subjects);
     broadcastRealtimeEvent('SUBJECT', 'CREATE', newSub, { description: `Added subject ${newSub.name}` });
     res.status(201).json(newSub);
   });
 
-  app.put(
-    '/api/subjects/:id',
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
-    (req: Request, res: Response) => {
+  app.put('/api/subjects/:id', requireRole(SUBJECT_ADMIN_ROLES), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = subjects.findIndex((s) => s.id === id);
-    if (idx !== -1) {
-      subjects[idx] = { ...subjects[idx], ...req.body };
-      persistentStorage.saveSubjectsToDisk(subjects);
-      broadcastRealtimeEvent('SUBJECT', 'UPDATE', subjects[idx], { description: `Updated subject ${subjects[idx].name}` });
-      return res.json(subjects[idx]);
-    }
-    res.status(404).json({ error: 'Subject not found' });
+    if (idx === -1) return res.status(404).json({ success: false, error: 'Subject not found' });
+    const merged = { ...subjects[idx], ...req.body, id };
+    const problem = validateSubjectPayload(merged, id);
+    if (problem) return res.status(400).json({ success: false, error: problem });
+    subjects[idx] = { ...merged, name: String(merged.name).trim(), code: String(merged.code).trim().toUpperCase() };
+    persistentStorage.saveSubjectsToDisk(subjects);
+    broadcastRealtimeEvent('SUBJECT', 'UPDATE', subjects[idx], { description: `Updated subject ${subjects[idx].name}` });
+    return res.json(subjects[idx]);
   });
 
-  app.delete(
-    '/api/subjects/:id',
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
-    (req: Request, res: Response) => {
+  app.delete('/api/subjects/:id', requireRole(SUBJECT_ADMIN_ROLES), async (req: Request, res: Response) => {
     const { id } = req.params;
     const targetSubject = subjects.find((s) => s.id === id);
+    if (!targetSubject) return res.status(404).json({ success: false, error: 'Subject not found' });
+    const used = getSubjectUsage(id, targetSubject.name);
+    if (used.length > 0) {
+      return res.status(409).json({
+        success: false,
+        error: `${targetSubject.name} is used by ${used.map(([k, n]) => `${n} ${k}`).join(', ')} and cannot be deleted. Mark it Inactive instead.`,
+      });
+    }
     subjects = subjects.filter((s) => s.id !== id);
-    timetable = timetable.filter((t) => t.subjectId !== id);
+    await persistentStorage.deleteSubject(id);
     persistentStorage.saveSubjectsToDisk(subjects);
-    persistentStorage.saveTimetableToDisk(timetable);
-    broadcastRealtimeEvent('SUBJECT', 'DELETE', { id }, { description: `Deleted subject ${targetSubject?.name || id}` });
-    broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { subjectId: id });
+    broadcastRealtimeEvent('SUBJECT', 'DELETE', { id }, { description: `Deleted subject ${targetSubject.name}` });
     res.json({ success: true, message: `Subject ${id} deleted` });
   });
 
@@ -11532,13 +11570,45 @@ async function startServer() {
   });
 
   // Timetable Periods
+  // Only administrators change the master timetable; teachers get read-only access.
+  const TIMETABLE_WRITE_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'];
+
+  /** Returns an error message when the period list is unusable (null = fine). Times are "HH:MM AM/PM" or 24h. */
+  function validateTimetablePeriods(periods: any[]): string | null {
+    const toMin = (v: any) => {
+      const m = String(v ?? '').trim().match(/^(\d{1,2}):(\d{2})\s*([AaPp][Mm])?$/);
+      if (!m) return null;
+      let h = Number(m[1]);
+      const mer = m[3]?.toLowerCase();
+      if (mer) { if (h < 1 || h > 12) return null; if (mer === 'pm' && h !== 12) h += 12; if (mer === 'am' && h === 12) h = 0; }
+      else if (h > 23) return null;
+      return Number(m[2]) > 59 ? null : h * 60 + Number(m[2]);
+    };
+    const spans: { label: string; start: number; end: number }[] = [];
+    for (const [i, p] of periods.entries()) {
+      const label = p?.name || p?.label || `Period ${i + 1}`;
+      const start = toMin(p?.startTime);
+      const end = toMin(p?.endTime);
+      if (start === null || end === null) return `${label}: enter start and end time like 08:00 AM.`;
+      if (end <= start) return `${label}: end time must be after the start time.`;
+      spans.push({ label, start, end });
+    }
+    const sorted = [...spans].sort((a, b) => a.start - b.start);
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i].start < sorted[i - 1].end) return `${sorted[i].label} overlaps ${sorted[i - 1].label}.`;
+    }
+    return null;
+  }
+
   app.get('/api/timetables/periods', (req: Request, res: Response) => {
     res.json(timetablePeriods);
   });
 
-  app.post('/api/timetables/periods', (req: Request, res: Response) => {
+  app.post('/api/timetables/periods', requireRole(TIMETABLE_WRITE_ROLES), (req: Request, res: Response) => {
     const { periods } = req.body;
     if (Array.isArray(periods)) {
+      const periodProblem = validateTimetablePeriods(periods);
+      if (periodProblem) return res.status(400).json({ success: false, error: periodProblem });
       const seenNums = new Set<number>();
       timetablePeriods = periods
         .filter((p) => p && typeof p === 'object')
@@ -11578,8 +11648,12 @@ async function startServer() {
     });
   });
 
-  app.post(['/api/timetables/config', '/api/timetable/config'], (req: Request, res: Response) => {
+  app.post(['/api/timetables/config', '/api/timetable/config'], requireRole(TIMETABLE_WRITE_ROLES), (req: Request, res: Response) => {
     const { workingDays, periods, schoolTiming } = req.body;
+    if (Array.isArray(periods)) {
+      const periodProblem = validateTimetablePeriods(periods);
+      if (periodProblem) return res.status(400).json({ success: false, error: periodProblem });
+    }
     if (Array.isArray(workingDays)) {
       schoolSettings.workingDays = workingDays;
     }
@@ -11654,6 +11728,35 @@ async function startServer() {
       sunday: 'Sunday',
     };
     return map[clean] || (day.charAt(0).toUpperCase() + day.slice(1).toLowerCase());
+  }
+
+  /** First clash a slot would create: the same class-section already has a period there, or the teacher is already teaching elsewhere. */
+  function findTimetableSlotConflict(candidate: any, selfId?: string) {
+    const day = normalizeDayOfWeek(candidate.dayOfWeek || candidate.day || 'Monday').toLowerCase();
+    const period = Number(candidate.periodNumber !== undefined ? candidate.periodNumber : candidate.period || 1);
+    const session = candidate.academicSession || schoolSettings.currentAcademicSession || '2026-2027';
+    const sameCell = (t: any) =>
+      t.id !== selfId &&
+      isSameAcademicSession(t.academicSession, session) &&
+      normalizeDayOfWeek(t.dayOfWeek || t.day).toLowerCase() === day &&
+      Number(t.periodNumber || t.period) === period;
+    const classClash = candidate.classId
+      ? timetable.find((t) => sameCell(t) && t.classId === candidate.classId && String(t.section || '') === String(candidate.section || ''))
+      : undefined;
+    if (classClash) {
+      return {
+        error: 'INTRA_CLASS_CONFLICT',
+        message: `${classClash.className} (${classClash.section}) already has ${classClash.subjectName} on ${classClash.dayOfWeek} in Period ${classClash.periodNumber}.`,
+      };
+    }
+    const teacherClash = candidate.teacherId ? timetable.find((t) => sameCell(t) && t.teacherId === candidate.teacherId) : undefined;
+    if (teacherClash) {
+      return {
+        error: 'TIMETABLE_CONFLICT',
+        message: `Teacher ${teacherClash.teacherName} is already assigned to ${teacherClash.className} (${teacherClash.section}) on ${teacherClash.dayOfWeek} during Period ${teacherClash.periodNumber}.`,
+      };
+    }
+    return null;
   }
 
   // Timetable with Conflict Prevention & Full Persistence
@@ -11739,7 +11842,7 @@ async function startServer() {
 
   app.post(
     ['/api/timetables', '/api/timetable'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const newSlot = req.body;
@@ -11747,22 +11850,8 @@ async function startServer() {
       const periodNum = Number(newSlot.periodNumber !== undefined ? newSlot.periodNumber : newSlot.period || 1);
       const slotSession = newSlot.academicSession || schoolSettings.currentAcademicSession || '2026-2027';
 
-      // Check teacher clash: Teacher cannot teach two classes during the same period & day
-      const teacherConflict = timetable.find(
-        (t) =>
-          isSameAcademicSession(t.academicSession, slotSession) &&
-          normalizeDayOfWeek(t.dayOfWeek || t.day).toLowerCase() === normDay.toLowerCase() &&
-          Number(t.periodNumber || t.period) === periodNum &&
-          t.teacherId === newSlot.teacherId &&
-          (!newSlot.id || t.id !== newSlot.id)
-      );
-
-      if (teacherConflict) {
-        return res.status(409).json({
-          error: 'TIMETABLE_CONFLICT',
-          message: `Teacher ${teacherConflict.teacherName} is already assigned to ${teacherConflict.className} (${teacherConflict.section}) on ${teacherConflict.dayOfWeek} during Period ${teacherConflict.periodNumber}.`,
-        });
-      }
+      const clash = findTimetableSlotConflict({ ...newSlot, dayOfWeek: normDay, periodNumber: periodNum, academicSession: slotSession }, newSlot.id);
+      if (clash) return res.status(409).json(clash);
 
       const slot = {
         ...newSlot,
@@ -11793,7 +11882,7 @@ async function startServer() {
 
   app.put(
     ['/api/timetables/:id', '/api/timetable/:id'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
@@ -11802,6 +11891,9 @@ async function startServer() {
         const normDay = req.body.dayOfWeek || req.body.day ? normalizeDayOfWeek(req.body.dayOfWeek || req.body.day) : timetable[idx].dayOfWeek;
         const periodNum = req.body.periodNumber !== undefined || req.body.period !== undefined ? Number(req.body.periodNumber !== undefined ? req.body.periodNumber : req.body.period) : timetable[idx].periodNumber;
         const targetSession = req.body.academicSession || timetable[idx].academicSession || '2026-2027';
+
+        const clash = findTimetableSlotConflict({ ...timetable[idx], ...req.body, dayOfWeek: normDay, periodNumber: periodNum, academicSession: targetSession }, id);
+        if (clash) return res.status(409).json(clash);
 
         timetable[idx] = {
           ...timetable[idx],
@@ -11833,7 +11925,7 @@ async function startServer() {
 
   app.delete(
     ['/api/timetables/:id', '/api/timetable/:id'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
@@ -11858,7 +11950,7 @@ async function startServer() {
 
   app.put(
     ['/api/timetables/:classId/:section', '/api/timetable/:classId/:section'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { classId, section } = req.params;
@@ -11955,7 +12047,7 @@ async function startServer() {
 
   app.post(
     ['/api/timetables/bulk', '/api/timetable/bulk'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { slots, classId, section, session } = req.body;

@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Exam, ExamMark, SchoolSettings, Student, Subject } from '../types';
 import { buildMarksheet } from './marksheetModel';
+import { printPdfBlob } from './attendanceRegisterPdf';
 import {
   getDocumentImageBase64Async,
   preloadDocumentAssets,
@@ -353,7 +354,7 @@ async function buildSingleReportCardPage(
  * Generates and downloads a single student high-resolution Report Card PDF.
  * Strictly enforced to fit on exactly 1 A4 page.
  */
-export async function exportReportCardToPdf(options: ReportCardPdfOptions): Promise<boolean> {
+export async function exportReportCardToPdf(options: ReportCardPdfOptions, action: 'download' | 'print' = 'download'): Promise<boolean> {
   try {
     const doc = new jsPDF({
       orientation: 'portrait',
@@ -395,7 +396,8 @@ export async function exportReportCardToPdf(options: ReportCardPdfOptions): Prom
     const filename = `ReportCard_${options.student.admissionNumber}_${cleanStudentName}_${examClean}.pdf`;
 
     if (typeof window !== 'undefined') {
-      doc.save(filename);
+      if (action === 'print') await printPdfBlob(doc.output('blob'));
+      else doc.save(filename);
     } else {
       doc.output('arraybuffer');
     }
@@ -409,7 +411,7 @@ export async function exportReportCardToPdf(options: ReportCardPdfOptions): Prom
 /**
  * Generates and downloads a bulk PDF containing 1 page per student for all selected students.
  */
-export async function exportBulkReportCardsToPdf(options: BulkReportCardPdfOptions): Promise<boolean> {
+export async function exportBulkReportCardsToPdf(options: BulkReportCardPdfOptions, action: 'download' | 'print' = 'download'): Promise<boolean> {
   try {
     const { students, exam, settings, marksList, getStudentSubjects, getStudentAttendance } = options;
 
@@ -470,7 +472,8 @@ export async function exportBulkReportCardsToPdf(options: BulkReportCardPdfOptio
     const filename = `${schoolClean}_Class_ReportCards_${examClean}_${uniqueStudents.length}Students.pdf`;
 
     if (typeof window !== 'undefined') {
-      doc.save(filename);
+      if (action === 'print') await printPdfBlob(doc.output('blob'));
+      else doc.save(filename);
     } else {
       doc.output('arraybuffer');
     }
