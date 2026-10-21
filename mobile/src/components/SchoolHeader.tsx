@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, Image, TouchableOpacity, Alert } from 'react-native';
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { User } from '../types';
+import { SchoolLogo } from './SchoolLogo';
 
 interface SchoolHeaderProps {
   user?: User;
@@ -30,7 +31,6 @@ export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
   subtitle,
   compact = false,
 }) => {
-  const logoUri = resolveFileUrl(SCHOOL_INFO.canonicalLogoKey);
   const avatarUri = user?.avatar ? resolveFileUrl(user.avatar) : null;
   const initials = (user?.name || 'User')
     .split(' ')
@@ -81,11 +81,9 @@ export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
           >
             <Text style={styles.menuIcon}>☰</Text>
           </TouchableOpacity>
-        ) : !showBack ? (
-          <View style={styles.logoBadge}>
-            <Image source={{ uri: logoUri }} style={styles.logoImage} resizeMode="contain" />
-          </View>
         ) : null}
+        {/* The crest is always shown, including next to the menu / back button on staff screens. */}
+        <SchoolLogo size={34} />
       </View>
 
       {/* Center: School Branding or Screen Title */}

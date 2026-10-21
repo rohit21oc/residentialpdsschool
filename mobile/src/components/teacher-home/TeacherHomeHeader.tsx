@@ -3,6 +3,7 @@ import { View, Image, TouchableOpacity, StyleSheet } from 'react-native';
 import { TH, FONT } from '../../theme/teacherHome';
 import { T } from './T';
 import { Icon } from './Icon';
+import { SchoolLogo } from '../SchoolLogo';
 
 interface TeacherHomeHeaderProps {
   schoolName: string;
@@ -42,9 +43,7 @@ export const TeacherHomeHeader: React.FC<TeacherHomeHeaderProps> = ({
         >
           <T style={styles.hamburgerIcon}>☰</T>
         </TouchableOpacity>
-        <View style={styles.monogram} accessible={false}>
-          <T style={styles.monogramText}>PDS</T>
-        </View>
+        <SchoolLogo size={40} />
         <T style={styles.schoolName} numberOfLines={2}>
           {schoolName}
         </T>

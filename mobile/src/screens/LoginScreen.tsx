@@ -1,15 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  SafeAreaView,
-  TouchableOpacity,
-} from 'react-native';
-import { SchoolHeader } from '../components/SchoolHeader';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, Text, ScrollView, KeyboardAvoidingView, Platform, StyleSheet, SafeAreaView, Animated, Easing } from 'react-native';
+import { SchoolLogo } from '../components/SchoolLogo';
 import { LoginTabSelector } from '../components/LoginTabSelector';
 import { StaffLoginForm } from '../components/StaffLoginForm';
 import { StudentLoginForm } from '../components/StudentLoginForm';
@@ -25,104 +16,60 @@ interface LoginScreenProps {
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const [activeTab, setActiveTab] = useState<LoginTabType>('staff');
   const [isWakingUp, setIsWakingUp] = useState(false);
-  const [serverOnline, setServerOnline] = useState<boolean | null>(null);
+
+  // Entrance: crest scales in, name fades up, then the form card rises.
+  const logoIn = useRef(new Animated.Value(0)).current;
+  const nameIn = useRef(new Animated.Value(0)).current;
+  const cardIn = useRef(new Animated.Value(0)).current;
+  // Form swap: fade/slide each time the tab changes.
+  const formIn = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    // Subscribe to cold start alerts
-    const unsubscribe = apiService.subscribeColdStart((waking) => {
-      setIsWakingUp(waking);
-    });
+    const ease = Easing.out(Easing.cubic);
+    Animated.parallel([
+      Animated.timing(logoIn, { toValue: 1, duration: 450, useNativeDriver: true, easing: ease }),
+      Animated.timing(nameIn, { toValue: 1, duration: 450, delay: 150, useNativeDriver: true, easing: ease }),
+      Animated.timing(cardIn, { toValue: 1, duration: 500, delay: 250, useNativeDriver: true, easing: ease }),
+    ]).start();
+  }, [logoIn, nameIn, cardIn]);
 
-    // Check server status in background
-    apiService
-      .request('/api/health', 'GET', undefined, { timeoutMs: 8000, retries: 0 })
-      .then((res) => {
-        setServerOnline(res.ok);
-      })
-      .catch(() => {
-        setServerOnline(false);
-      });
-
-    return () => {
-      unsubscribe();
-    };
+  useEffect(() => {
+    const unsubscribe = apiService.subscribeColdStart((waking) => setIsWakingUp(waking));
+    // Wake the free-tier server early so sign-in is quicker; the result is not shown.
+    apiService.request('/api/health', 'GET', undefined, { timeoutMs: 8000, retries: 0 }).catch(() => undefined);
+    return () => unsubscribe();
   }, []);
+
+  const selectTab = (tab: LoginTabType) => {
+    if (tab === activeTab) return;
+    formIn.setValue(0);
+    setActiveTab(tab);
+    Animated.timing(formIn, { toValue: 1, duration: 220, useNativeDriver: true, easing: Easing.out(Easing.cubic) }).start();
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
-        style={styles.keyboardView}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Header with School Branding */}
-          <SchoolHeader subtitle="Digital Campus Mobile App" />
-
-
-          {/* Server Status Pill */}
-          <View style={styles.statusRow}>
-            <View
-              style={[
-                styles.serverStatusDot,
-                serverOnline === true && styles.serverStatusOnline,
-                serverOnline === false && styles.serverStatusOffline,
-              ]}
-            />
-            <Text style={styles.serverStatusText}>
-              {serverOnline === true
-                ? 'Connected to school server'
-                : serverOnline === false
-                ? 'Server is waking up, please wait…'
-                : 'Connecting to school server…'}
-            </Text>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <View style={styles.hero}>
+            <Animated.View style={{ opacity: logoIn, transform: [{ scale: logoIn.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] }) }] }}>
+              <View style={styles.logoRing}>
+                <SchoolLogo size={84} framed={false} />
+              </View>
+            </Animated.View>
+            <Animated.View style={{ opacity: nameIn, transform: [{ translateY: nameIn.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }}>
+              <Text style={styles.schoolName}>{SCHOOL_INFO.name}</Text>
+            </Animated.View>
           </View>
 
-
-          {/* Three dedicated login tabs */}
-          <LoginTabSelector
-            activeTab={activeTab}
-            onSelectTab={(tab) => setActiveTab(tab)}
-          />
-
-          {/* Active Tab Form */}
-          <View style={styles.formContainer}>
-            {activeTab === 'staff' && (
-              <StaffLoginForm
-                onLoginSuccess={onLoginSuccess}
-                isWakingUp={isWakingUp}
-              />
-            )}
-            {activeTab === 'student' && (
-              <StudentLoginForm
-                onLoginSuccess={onLoginSuccess}
-                isWakingUp={isWakingUp}
-              />
-            )}
-            {activeTab === 'parent' && (
-              <ParentLoginForm
-                onLoginSuccess={onLoginSuccess}
-                isWakingUp={isWakingUp}
-              />
-            )}
-          </View>
-
-          {/* Institutional Footer */}
-          <View style={styles.footer}>
-            <Text style={styles.footerSchool}>{SCHOOL_INFO.name}</Text>
-            <Text style={styles.footerDetails}>
-              {SCHOOL_INFO.address}
-            </Text>
-            <Text style={styles.footerContacts}>
-              Helpline: {SCHOOL_INFO.phone} | {SCHOOL_INFO.email}
-            </Text>
-            <Text style={styles.footerCopyright}>
-              Academic Session {SCHOOL_INFO.currentSession}
-            </Text>
-          </View>
+          <Animated.View style={[styles.card, { opacity: cardIn, transform: [{ translateY: cardIn.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }] }]}>
+            <LoginTabSelector activeTab={activeTab} onSelectTab={selectTab} />
+            <Animated.View style={{ opacity: formIn, transform: [{ translateY: formIn.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }] }}>
+              {activeTab === 'staff' && <StaffLoginForm onLoginSuccess={onLoginSuccess} isWakingUp={isWakingUp} />}
+              {activeTab === 'student' && <StudentLoginForm onLoginSuccess={onLoginSuccess} isWakingUp={isWakingUp} />}
+              {activeTab === 'parent' && <ParentLoginForm onLoginSuccess={onLoginSuccess} isWakingUp={isWakingUp} />}
+            </Animated.View>
+          </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -130,81 +77,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    paddingBottom: 24,
-  },
-  statusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 10,
-    marginBottom: 4,
-  },
-  serverStatusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: '#94A3B8',
-    marginRight: 6,
-  },
-  serverStatusOnline: {
-    backgroundColor: '#10B981',
-  },
-  serverStatusOffline: {
-    backgroundColor: '#F59E0B',
-  },
-  serverStatusText: {
-    fontSize: 10,
-    color: '#64748B',
-    fontWeight: '500',
-  },
-  formContainer: {
-    backgroundColor: '#FFFFFF',
-    marginHorizontal: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
-    overflow: 'hidden',
-  },
-  footer: {
-    alignItems: 'center',
-    marginTop: 24,
-    paddingHorizontal: 20,
-  },
-  footerSchool: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#334155',
-    textAlign: 'center',
-  },
-  footerDetails: {
-    fontSize: 10,
-    color: '#64748B',
-    textAlign: 'center',
-    marginTop: 2,
-  },
-  footerContacts: {
-    fontSize: 10,
-    color: '#64748B',
-    textAlign: 'center',
-    marginTop: 2,
-  },
-  footerCopyright: {
-    fontSize: 9,
-    color: '#94A3B8',
-    marginTop: 6,
-  },
+  safeArea: { flex: 1, backgroundColor: BRAND_COLORS.primary },
+  flex: { flex: 1 },
+  scroll: { flexGrow: 1 },
+  hero: { alignItems: 'center', paddingTop: 36, paddingBottom: 32, paddingHorizontal: 24 },
+  logoRing: { width: 108, height: 108, borderRadius: 54, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: BRAND_COLORS.accentGold },
+  schoolName: { marginTop: 16, color: '#FFFFFF', fontSize: 17, fontWeight: '800', textAlign: 'center', lineHeight: 23 },
+  card: { flex: 1, backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 24, paddingBottom: 32, minHeight: 380 },
 });
