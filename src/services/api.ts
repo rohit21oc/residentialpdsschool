@@ -7093,6 +7093,38 @@ class SchoolApiService {
     };
   }
 
+  /** Super Admin only: edit the fee heads, discount, late fee and due date of one invoice. */
+  public async updateFeeLedgerAsync(
+    ledgerId: string,
+    payload: {
+      breakdown: { head: string; amount: number; isOneTime?: boolean }[];
+      discount?: number;
+      fine?: number;
+      dueDate?: string;
+      reason: string;
+    }
+  ): Promise<{ success: boolean; ledger?: FeeLedgerEntry; error?: string }> {
+    try {
+      const res = await apiFetch(`/api/fee-ledgers/${encodeURIComponent(ledgerId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.ledger) {
+        return { success: false, error: data?.error || 'The invoice could not be changed. Please try again.' };
+      }
+      const idx = (this.cache.feeLedgers || []).findIndex((l) => l.id === data.ledger.id);
+      if (idx !== -1) this.cache.feeLedgers[idx] = data.ledger;
+      else this.cache.feeLedgers = [data.ledger, ...(this.cache.feeLedgers || [])];
+      this.persist();
+      this.getFeeLedgers().catch(() => {});
+      return { success: true, ledger: data.ledger };
+    } catch (e) {
+      return { success: false, error: 'Could not reach the server. Please check the internet and try again.' };
+    }
+  }
+
   public async collectFeeLedgerPayment(
     ledgerId: string,
     payload: {
@@ -7543,13 +7575,12 @@ class SchoolApiService {
     const config = (this.cache.feeConfigurations || []).find(
       (c) => c.classId === student.classId || c.className === student.className
     );
-    const monthlySchoolFee = config ? config.monthlySchoolFee : 2200;
+    const monthlySchoolFee = config ? Number(config.monthlySchoolFee || 0) : 0;
     const monthlyTuitionFee = config?.monthlyTuitionFee || 0;
     const computerFee = config?.computerFee || 0;
 
-    const breakdown: { head: string; amount: number; isOneTime?: boolean }[] = [
-      { head: 'Monthly School Fee', amount: monthlySchoolFee },
-    ];
+    const breakdown: { head: string; amount: number; isOneTime?: boolean }[] = [];
+    if (monthlySchoolFee > 0) breakdown.push({ head: 'Monthly School Fee', amount: monthlySchoolFee });
     if (monthlyTuitionFee > 0) breakdown.push({ head: 'Tuition Fee', amount: monthlyTuitionFee });
     if (computerFee > 0)
       breakdown.push({ head: 'Computer / Smart Class Fee', amount: computerFee });
@@ -7558,22 +7589,26 @@ class SchoolApiService {
       let transportAmt = student.transportMonthlyFee;
       if (!transportAmt) {
         const slab = (this.cache.transportSlabs || []).find((s) => s.id === student.transportSlabId);
-        transportAmt = slab ? slab.monthlyFee : 1800;
+        transportAmt = slab ? Number(slab.monthlyFee || 0) : 0;
       }
-      breakdown.push({
-        head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
-        amount: transportAmt,
-      });
+      if (transportAmt > 0) {
+        breakdown.push({
+          head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
+          amount: transportAmt,
+        });
+      }
     }
 
     if (student.hostelRequired) {
-      const hostelAmt = student.hostelMonthlyFee || config?.hostelFee || 6000;
-      const messAmt = student.messMonthlyFee || config?.messFee || 3200;
-      breakdown.push({
-        head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`,
-        amount: hostelAmt,
-      });
-      breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
+      const hostelAmt = Number(student.hostelMonthlyFee || config?.hostelFee || 0);
+      const messAmt = Number(student.messMonthlyFee || config?.messFee || 0);
+      if (hostelAmt > 0) {
+        breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
+      }
+      if (messAmt > 0) breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
+    }
+    if (breakdown.length === 0) {
+      return { success: false, error: 'No fee is set up for this student, so there is nothing to bill. Set the class fee first.' };
     }
 
     const totalAmount = breakdown.reduce((sum, item) => sum + item.amount, 0);

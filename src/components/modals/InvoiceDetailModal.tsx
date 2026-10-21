@@ -1,5 +1,7 @@
-import React from 'react';
-import { X, Printer, Calendar, FileText, CheckCircle2, AlertTriangle, Clock, GraduationCap } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, Printer, Calendar, FileText, CheckCircle2, AlertTriangle, Clock, GraduationCap, Pencil, Plus, Trash2, Loader2 } from 'lucide-react';
+import { api } from '../../services/api';
+import { getStoredUser } from '../../services/apiConfig';
 import { FeeLedgerEntry, FeePayment, SchoolSettings, Student } from '../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { numberToIndianWords } from './PrintableReceiptModal';
@@ -17,13 +19,82 @@ interface InvoiceDetailModalProps {
 export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
   isOpen,
   onClose,
-  ledger,
+  ledger: ledgerProp,
   student,
   settings,
   payments = [],
   onCollectPayment,
 }) => {
+  // Edit state (Super Admin only)
+  const [savedLedger, setSavedLedger] = useState<FeeLedgerEntry | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [draftHeads, setDraftHeads] = useState<{ head: string; amount: string }[]>([]);
+  const [draftDiscount, setDraftDiscount] = useState('0');
+  const [draftFine, setDraftFine] = useState('0');
+  const [draftDue, setDraftDue] = useState('');
+  const [draftReason, setDraftReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEditing(false);
+    setSavedLedger(null);
+    setEditError(null);
+  }, [ledgerProp?.id, isOpen]);
+
+  // Show the edited copy until the parent hands us a newer one
+  const ledger =
+    savedLedger && ledgerProp && savedLedger.id === ledgerProp.id ? savedLedger : ledgerProp;
+  const canEdit = String(getStoredUser()?.role || '').toUpperCase() === 'SUPER_ADMIN';
+
   if (!isOpen || !ledger) return null;
+
+  const isLateHead = (h: string) => /late fee|fine/i.test(h);
+  const startEdit = () => {
+    setDraftHeads(
+      (ledger.breakdown && ledger.breakdown.length > 0
+        ? ledger.breakdown
+        : [{ head: ledger.feeType || 'Fee', amount: Number(ledger.amount) || 0 }]
+      )
+        .filter((b) => !isLateHead(b.head))
+        .map((b) => ({ head: b.head, amount: String(b.amount ?? 0) }))
+    );
+    setDraftDiscount(String(Number(ledger.discount || 0)));
+    setDraftFine(String(Number(ledger.fine || 0)));
+    setDraftDue(ledger.dueDate || '');
+    setDraftReason('');
+    setEditError(null);
+    setEditing(true);
+  };
+  const draftBase = draftHeads.reduce((t, h) => t + (Number(h.amount) || 0), 0);
+  const draftTotal = Math.max(0, draftBase - (Number(draftDiscount) || 0) + (Number(draftFine) || 0));
+  const saveEdit = async () => {
+    setEditError(null);
+    const cleaned = draftHeads.map((h) => ({ head: h.head.trim(), amount: Number(h.amount) }));
+    if (cleaned.length === 0 || cleaned.some((h) => !h.head || !Number.isFinite(h.amount) || h.amount < 0)) {
+      setEditError('Every fee head needs a name and an amount of 0 or more.');
+      return;
+    }
+    if (draftReason.trim().length < 3) {
+      setEditError('Please write the reason for this change.');
+      return;
+    }
+    setSaving(true);
+    const res = await api.updateFeeLedgerAsync(ledger.id, {
+      breakdown: cleaned,
+      discount: Number(draftDiscount) || 0,
+      fine: Number(draftFine) || 0,
+      dueDate: draftDue || undefined,
+      reason: draftReason.trim(),
+    });
+    setSaving(false);
+    if (!res.success || !res.ledger) {
+      setEditError(res.error || 'The invoice could not be changed.');
+      return;
+    }
+    setSavedLedger(res.ledger);
+    setEditing(false);
+  };
 
   const handlePrint = () => {
     window.print();
@@ -59,6 +130,15 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {canEdit && !editing && (
+              <button
+                onClick={startEdit}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-xs transition-colors"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit Invoice</span>
+              </button>
+            )}
             <button
               onClick={handlePrint}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-xs transition-colors"
@@ -96,14 +176,18 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                 )}
                 <div>
                   <h1 className="text-lg font-black text-slate-900 tracking-tight">
-                    {settings.schoolName || 'DELHI PUBLIC ACADEMY'}
+                    {settings.schoolName || ''}
                   </h1>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    {settings.address || 'Knowledge City, Sector 18, Expressway'},{' '}
-                    {settings.city || 'New Delhi'} - {settings.pincode || '110001'}
-                  </p>
+                  {settings.schoolAddress && (
+                    <p className="text-xs text-slate-600 mt-0.5">{settings.schoolAddress}</p>
+                  )}
                   <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                    Affiliation No: {settings.affiliationNumber || 'CBSE-AFF-2026/89412'} • Ph: {settings.phone || '+91 11 4982 0000'}
+                    {[
+                      settings.affiliationNumber ? `Affiliation No: ${settings.affiliationNumber}` : '',
+                      settings.contactNumber ? `Ph: ${settings.contactNumber}` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' • ')}
                   </p>
                 </div>
               </div>
@@ -188,6 +272,77 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
               <span>Fee Breakdown Heads</span>
               <span>Amount (₹)</span>
             </div>
+            {editing ? (
+              <div className="p-4 space-y-3 text-xs print:hidden">
+                <div className="space-y-2">
+                  {draftHeads.map((h, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <input
+                        value={h.head}
+                        onChange={(e) => setDraftHeads((d) => d.map((x, j) => (j === i ? { ...x, head: e.target.value } : x)))}
+                        placeholder="Fee head"
+                        className="flex-1 min-w-0 px-2.5 py-2 border border-slate-300 rounded-lg"
+                      />
+                      <span className="text-slate-500">₹</span>
+                      <input
+                        value={h.amount}
+                        inputMode="decimal"
+                        onChange={(e) => setDraftHeads((d) => d.map((x, j) => (j === i ? { ...x, amount: e.target.value.replace(/[^0-9.]/g, '') } : x)))}
+                        className="w-24 px-2.5 py-2 border border-slate-300 rounded-lg font-mono text-right"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setDraftHeads((d) => d.filter((_, j) => j !== i))}
+                        className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50"
+                        title="Remove this fee head"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setDraftHeads((d) => [...d, { head: '', amount: '0' }])}
+                    className="inline-flex items-center gap-1 text-blue-700 font-semibold hover:underline"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add fee head
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <label className="space-y-1">
+                    <span className="block font-semibold text-slate-600">Discount (₹)</span>
+                    <input value={draftDiscount} inputMode="decimal" onChange={(e) => setDraftDiscount(e.target.value.replace(/[^0-9.]/g, ''))} className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-mono" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block font-semibold text-slate-600">Late fee (₹)</span>
+                    <input value={draftFine} inputMode="decimal" onChange={(e) => setDraftFine(e.target.value.replace(/[^0-9.]/g, ''))} className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-mono" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="block font-semibold text-slate-600">Due date</span>
+                    <input type="date" value={draftDue} onChange={(e) => setDraftDue(e.target.value)} className="w-full px-2.5 py-2 border border-slate-300 rounded-lg" />
+                  </label>
+                </div>
+                <label className="block space-y-1">
+                  <span className="block font-semibold text-slate-600">Reason for this change *</span>
+                  <input value={draftReason} onChange={(e) => setDraftReason(e.target.value)} placeholder="e.g. Transport fee was added twice" className="w-full px-2.5 py-2 border border-slate-300 rounded-lg" />
+                </label>
+                <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 font-bold text-slate-900">
+                  <span>New total</span>
+                  <span className="font-mono">₹{draftTotal.toLocaleString('en-IN')}</span>
+                </div>
+                {Number(ledger.paidAmount || 0) > 0 && (
+                  <p className="text-slate-500">₹{Number(ledger.paidAmount).toLocaleString('en-IN')} is already collected. The new total can not be lower than that.</p>
+                )}
+                {editError && <p className="text-red-700 font-semibold bg-red-50 border border-red-200 rounded-lg px-3 py-2">{editError}</p>}
+                <div className="flex justify-end gap-2">
+                  <button type="button" disabled={saving} onClick={() => setEditing(false)} className="px-3.5 py-2 rounded-lg border border-slate-300 font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+                  <button type="button" disabled={saving} onClick={saveEdit} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-500 disabled:opacity-60">
+                    {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    Save changes
+                  </button>
+                </div>
+              </div>
+            ) : (
             <div className="divide-y divide-slate-100 text-xs">
               {ledger.breakdown && ledger.breakdown.length > 0 ? (
                 ledger.breakdown.map((item, idx) => (
@@ -214,7 +369,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                   <span className="font-mono font-semibold">-₹{Number(ledger.discount).toLocaleString('en-IN')}</span>
                 </div>
               )}
-              {Number(ledger.fine || 0) > 0 && (
+              {Number(ledger.fine || 0) > 0 && !(ledger.breakdown || []).some((b) => isLateHead(b.head)) && (
                 <div className="flex items-center justify-between px-4 py-2 bg-rose-50/40 text-rose-800">
                   <span>Late Fee / Fine</span>
                   <span className="font-mono font-semibold">+₹{Number(ledger.fine).toLocaleString('en-IN')}</span>
@@ -241,6 +396,7 @@ export const InvoiceDetailModal: React.FC<InvoiceDetailModalProps> = ({
                 </span>
               </div>
             </div>
+            )}
           </div>
 
           {/* Amount In Words */}
