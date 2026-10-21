@@ -1948,6 +1948,7 @@ Full findings, fixes and results: `Phases.md` → Phase 26. Invariants establish
 * **Report success only after MongoDB confirms** (admission, staff create/edit/delete, student status, salary payment). Email results are "accepted by the email service", never "delivered".
 * **Local verification without Atlas:** a real `mongod` (conda-forge `mongodb` 8.3.7 `.conda` package, extracted) runs in the cloud sandbox; seed with `npm run migrate`, run the server from a copy of the repo (it writes `data/*.json`), then `JWT_SECRET=… MONGODB_URI=mongodb://127.0.0.1:27017/ npm run verify:erp-core`. FerretDB/SQLite deadlocked under this app's whole-collection bulk writes. Use a `MONGODB_URI` without a database path: `server/db/mongo.ts` uses the path name while Mongoose always uses `pds_school_erp`.
 
+
 ### Follow-up: Admission uploads, 401s and DOB sign-in (2026-10-21)
 * **Admission documents step** used props `FileUploadComponent` does not have (`onFilesUploaded`, `folder`), so every document upload ended with "onUploadComplete is not a function". It now uses `uploadType="student-document"` + `onUploadComplete`, and the saved document has `id`, `title`, `contentType`.
 * **Uploaded photos/files are stored as storage keys** (`school/...`). Anything shown in `<img src>` must go through `fileUploadService.getFileUrl()` / `getSchoolLogoSrc()` — a raw key resolves against the current page URL and 404s. `getFileContentUrl()` also repairs stored `https://<host>/school/...` addresses.

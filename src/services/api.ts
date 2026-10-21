@@ -437,8 +437,10 @@ class SchoolApiService {
       const familyRole = ['PARENT', 'STUDENT'].includes(String(getStoredUser()?.role || ''));
       // Nothing that needs a login is requested while signed out (login page, public website).
       const signedIn = !!getAuthToken();
+
       // Only roles that can see homework ask for it (others would just be refused).
       const homeworkRole = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'STUDENT', 'PARENT'].includes(String(getStoredUser()?.role || ''));
+
       const staffOnly = (path: string, init?: RequestInit) =>
         familyRole || !signedIn ? Promise.resolve(null) : fetch(getApiUrl(path), init).then(async (r) => (r.ok ? r.json() : null));
       const authed = (path: string) =>

@@ -16,9 +16,11 @@
     "verify:parent-portal": "tsx scripts/verify-parent-portal-rules.ts && tsx scripts/verify-parent-portal-security.ts",
     "verify:payroll-calc": "tsx scripts/verify-payroll-calculations.ts",
     "verify:admission-letter": "tsx scripts/verify-admission-letter-pdf.ts",
+
     "verify:attendance-register": "tsx scripts/verify-attendance-register-pdf.ts",
     "verify:homework-api": "node scripts/verify-homework-api.mjs",
     "verify:attendance-api": "node scripts/verify-attendance-unmarked-api.mjs",
+
     "verify:email-payload": "tsx scripts/verify-email-attachment-payload.ts",
     "verify:erp-core": "tsx scripts/verify-erp-core-audit.ts",
     "verify:responsive-ui": "tsx scripts/verify-responsive-ui.ts"
