@@ -142,7 +142,7 @@ export const FrontHeader: React.FC<{ school: SchoolIdentity; title: string }> = 
     <div
       className="absolute flex items-center justify-center uppercase"
       style={{
-        top: 108,
+        top: 96,
         left: 22,
         right: 22,
         height: 26,

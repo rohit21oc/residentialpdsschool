@@ -1,6 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Modal, Pressable, StyleSheet, ActivityIndicator, Vibration, Linking, ScrollView, Image } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+
+// The camera is a native module. An app installed before it was added cannot load it, so it is
+// loaded defensively and the screen explains that the app needs updating instead of crashing.
+let Camera: typeof import('expo-camera') | null = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  Camera = require('expo-camera');
+} catch {
+  Camera = null;
+}
+const noPermissionHook = (): [null, () => Promise<null>] => [null, async () => null];
+const useCameraPermissions: () => [any, () => Promise<any>] = (Camera?.useCameraPermissions as any) || noPermissionHook;
 import { T } from './teacher-home/T';
 import { FONT, TH } from '../theme/teacherHome';
 import { apiService, AttendanceScanResult } from '../services/apiService';
@@ -59,6 +70,18 @@ export const ScanAttendanceModal: React.FC<Props> = ({ visible, kind, onClose, o
     }
   }, [visible]);
   useEffect(() => setPhotoFailed(false), [feedback?.result.person?.id]);
+  // Ask for the camera as soon as the scanner opens (only shows the system prompt when not decided yet).
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!visible) {
+      asked.current = false;
+      return;
+    }
+    if (permission && !permission.granted && permission.canAskAgain && !asked.current) {
+      asked.current = true;
+      requestPermission().catch(() => undefined);
+    }
+  }, [visible, permission, requestPermission]);
 
   const send = useCallback(
     async (code: string, opts: { status?: 'PRESENT' | 'LATE'; override?: boolean } = {}) => {
@@ -117,7 +140,15 @@ export const ScanAttendanceModal: React.FC<Props> = ({ visible, kind, onClose, o
   const toneColor = tone === 'success' ? GREEN : tone === 'confirm' ? AMBER : tone === 'error' ? RED : TH.royal;
 
   let cameraArea: React.ReactNode;
-  if (!permission) {
+  const CameraView = Camera?.CameraView;
+  if (!Camera || !CameraView) {
+    cameraArea = (
+      <View style={s.center}>
+        <T style={s.permTitle}>Update the app to scan cards</T>
+        <T style={s.permText}>This installed version of the app does not include the camera scanner. Install the latest version of the school app, then open the scanner again.</T>
+      </View>
+    );
+  } else if (!permission) {
     cameraArea = (
       <View style={s.center}>
         <ActivityIndicator color="#FFFFFF" />
