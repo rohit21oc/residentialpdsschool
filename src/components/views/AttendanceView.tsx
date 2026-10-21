@@ -141,7 +141,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   // Load teacher assigned classes dynamically from backend
   useEffect(() => {
     let isMounted = true;
-    api.getAssignedClassesForAttendance().then((res) => {
+    api.getAssignedClassesForAttendance('incharge').then((res) => {
       if (!isMounted) return;
       setAssignedClassesData(res);
       if (res.classes.length > 0) {
@@ -876,6 +876,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
 
   return (
     <div className="space-y-5 text-xs text-slate-700">
+      {isTeacher && assignedClassesData.classes.length === 0 && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
+          You are not assigned as Class Incharge of any class, so you cannot mark attendance. Please contact the administrator.
+        </div>
+      )}
       {/* Top Banner Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>

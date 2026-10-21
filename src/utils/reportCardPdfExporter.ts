@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Exam, ExamMark, SchoolSettings, Student, Subject } from '../types';
-import { calculateEvaluation, getPromotionalStatus } from './grading';
+import { buildMarksheet } from './marksheetModel';
 import {
   getDocumentImageBase64Async,
   preloadDocumentAssets,
@@ -99,20 +99,18 @@ async function buildSingleReportCardPage(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
-  doc.text(settings.schoolAddress || 'Sheohar, Bihar - 843329', pageWidth / 2 + 5, currentY + 8.5, { align: 'center' });
+  doc.text(settings.schoolAddress || '', pageWidth / 2 + 5, currentY + 8.5, { align: 'center' });
 
-  // Affiliation Line
-  const affCode = settings.affiliationCode || settings.affiliationNumber || '10030206405';
-  const schCode = settings.schoolCode || 'PDS-7821';
-  const board = settings.affiliatedBoard || 'CBSE, New Delhi';
+  // Affiliation Line (only what the school has actually configured)
+  const affCode = settings.affiliationCode || settings.affiliationNumber || '';
+  const affLine = [
+    settings.affiliatedBoard ? `Affiliated to ${settings.affiliatedBoard}` : '',
+    affCode ? `Affiliation No: ${affCode}` : '',
+    settings.schoolCode ? `School Code: ${settings.schoolCode}` : '',
+  ].filter(Boolean).join(' • ');
   doc.setFontSize(7.5);
   doc.setTextColor(51, 65, 85);
-  doc.text(
-    `Affiliated to ${board} • Affiliation Code: ${affCode} • School Code: ${schCode}`,
-    pageWidth / 2 + 5,
-    currentY + 12.5,
-    { align: 'center' }
-  );
+  if (affLine) doc.text(affLine, pageWidth / 2 + 5, currentY + 12.5, { align: 'center' });
 
   currentY += 18;
 
@@ -183,8 +181,8 @@ async function buildSingleReportCardPage(
   let textY = particularsBoxY + 6;
   const lineSpacing = 4.8;
 
-  const father = student.fatherName || student.parentName || 'Father';
-  const mother = student.motherName || 'Verified Guardian';
+  const father = student.fatherName || student.parentName || '';
+  const mother = student.motherName || '';
   const regNo = student.registrationNumber || `PDS${student.admissionNumber}`;
 
   const particularsLeft: [string, string][] = [
@@ -198,8 +196,8 @@ async function buildSingleReportCardPage(
   const particularsRight: [string, string][] = [
     ['Date of Birth', student.dob || '—'],
     ['Gender', student.gender || '—'],
-    ["Father's Name", father],
-    ["Mother's Name", mother],
+    ["Father's Name", father || '—'],
+    ["Mother's Name", mother || '—'],
     ['Attendance', typeof attendancePercentage === 'number' ? `${attendancePercentage}%` : 'Not recorded'],
   ];
 
@@ -233,52 +231,30 @@ async function buildSingleReportCardPage(
   doc.text(`SCHOLASTIC PERFORMANCE (${examTitle.toUpperCase()})`, margin + 4, currentY);
   currentY += 2;
 
-  // Prepare marks data
-  const stMarks = marksList.filter((m) => m.examId === exam.id && m.studentId === student.id);
-  let totalMax = 0;
-  let totalObtained = 0;
+  // Marks, totals and result come from the same model as the on-screen marksheet
+  const sheet = buildMarksheet(subjects, marksList.filter((m) => m.examId === exam.id && m.studentId === student.id));
+  const RESULT_LABEL: Record<string, string> = { PASS: 'Pass', FAIL: 'Fail', ABSENT: 'Absent', PENDING: 'Pending' };
 
-  const tableBody = subjects.map((sub) => {
-    const markEntry = stMarks.find((m) => m.subjectId === sub.id);
-    const maxMarks = markEntry?.maxMarks || sub.maxMarks || 100;
-    const isRecorded = Boolean(markEntry);
-    const isAbsent = markEntry?.isAbsent || false;
-    const marksObtained = isRecorded ? (isAbsent ? 0 : markEntry?.marksObtained || 0) : null;
-    const evalRes = marksObtained !== null ? calculateEvaluation(marksObtained, maxMarks) : null;
-
-    if (isRecorded) {
-      totalMax += maxMarks;
-      totalObtained += isAbsent ? 0 : marksObtained || 0;
-    }
-
-    return [
-      sub.name,
-      String(maxMarks),
-      isRecorded ? (isAbsent ? 'AB' : String(marksObtained)) : '—',
-      evalRes?.grade || '—',
-      isAbsent ? 'Absent' : evalRes?.remark || 'Pending',
-    ];
-  });
-
-  const overallEval =
-    totalMax > 0
-      ? calculateEvaluation(totalObtained, totalMax)
-      : { grade: 'N/A', gradePoint: 0, status: 'N/A' as const, percentage: 0, remark: 'No marks recorded' };
-
-  // Add Grand Total row
+  const tableBody = sheet.rows.map((r) => [
+    r.subjectName,
+    String(r.maxMarks),
+    r.result === 'PENDING' ? '—' : r.isAbsent ? 'AB' : String(r.obtained),
+    r.grade,
+    RESULT_LABEL[r.result],
+  ]);
   tableBody.push([
-    'GRAND TOTAL / OVERALL',
-    String(totalMax),
-    String(totalObtained),
-    overallEval.grade,
-    `${overallEval.percentage.toFixed(1)}% (${overallEval.status})`,
+    'TOTAL',
+    String(sheet.totalMax),
+    String(sheet.totalObtained),
+    sheet.grade,
+    sheet.totalMax > 0 ? `${sheet.percentage.toFixed(1)}%` : '—',
   ]);
 
   // Render Table with autoTable
   autoTable(doc, {
     startY: currentY,
     margin: { left: margin + 4, right: margin + 4, top: 0, bottom: 0 },
-    head: [['Subject', 'Max Marks', 'Marks Obtained', 'Grade', 'Performance']],
+    head: [['Subject', 'Max Marks', 'Marks Obtained', 'Grade', 'Result']],
     body: tableBody,
     theme: 'grid',
     pageBreak: 'avoid',
@@ -306,13 +282,12 @@ async function buildSingleReportCardPage(
       4: { halign: 'center' },
     },
     didParseCell: (data) => {
-      // Highlight Grand Total row
       if (data.row.index === tableBody.length - 1) {
         data.cell.styles.fillColor = [241, 245, 249];
         data.cell.styles.fontStyle = 'bold';
-        if (data.column.index === 3 || data.column.index === 4) {
-          data.cell.styles.textColor = overallEval.status === 'PASS' ? [22, 101, 52] : [185, 28, 28];
-        }
+      } else if (data.section === 'body' && data.column.index === 4) {
+        const v = String(data.cell.raw);
+        data.cell.styles.textColor = v === 'Pass' ? [22, 101, 52] : v === 'Pending' ? [100, 116, 139] : [185, 28, 28];
       }
     },
   });
@@ -320,50 +295,22 @@ async function buildSingleReportCardPage(
   const finalTableY = (doc as any).lastAutoTable?.finalY || currentY + 50;
   currentY = finalTableY + 4;
 
-  // Remarks Section
-  const promoStatus =
-    totalMax > 0
-      ? getPromotionalStatus(totalObtained, totalMax)
-      : { statusText: 'PENDING EVALUATION', badgeText: 'PENDING', remark: 'Evaluation pending' };
-
-  const remarkBoxWidth = (pageWidth - (margin + 4) * 2 - 4) / 2;
-  const remarkBoxHeight = 15;
-
-  // Box 1: Class Teacher Remarks
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(203, 213, 225);
+  // Result strip
+  const resultText =
+    sheet.result === 'INCOMPLETE'
+      ? `Incomplete - marks pending for ${sheet.pendingCount} subject${sheet.pendingCount === 1 ? '' : 's'}`
+      : sheet.result === 'NO MARKS'
+      ? 'Marks not yet published'
+      : sheet.result;
+  doc.setDrawColor(15, 23, 42);
   doc.setLineWidth(0.3);
-  doc.rect(margin + 4, currentY, remarkBoxWidth, remarkBoxHeight, 'FD');
-
+  doc.rect(margin + 4, currentY, pageWidth - (margin + 4) * 2, 8, 'S');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
+  doc.setFontSize(8);
   doc.setTextColor(51, 65, 85);
-  doc.text("Class Teacher's Remarks:", margin + 7, currentY + 4);
-
-  doc.setFont('helvetica', 'italic');
-  doc.setFontSize(6.5);
-  doc.setTextColor(15, 23, 42);
-  const teacherRemark =
-    overallEval.status === 'PASS'
-      ? '"Displays commendable academic diligence, active classroom participation, and disciplined conduct."'
-      : '"Essential repeat required. Needs focused remedial guidance and academic re-assessment."';
-  const splitRemark = doc.splitTextToSize(teacherRemark, remarkBoxWidth - 6);
-  doc.text(splitRemark[0], margin + 7, currentY + 8);
-
-  // Box 2: Promotional Status Remarks
-  const box2X = margin + 4 + remarkBoxWidth + 4;
-  doc.rect(box2X, currentY, remarkBoxWidth, remarkBoxHeight, 'FD');
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
-  doc.setTextColor(51, 65, 85);
-  doc.text('Promotional Status & Remarks:', box2X + 3, currentY + 4);
-
-  doc.setFont('helvetica', 'italic');
-  doc.setFontSize(7);
-  doc.setTextColor(15, 23, 42);
-  const promoRemark = `${promoStatus.remark} (${promoStatus.badgeText})`;
-  doc.text(promoRemark, box2X + 3, currentY + 8.5);
+  doc.text('RESULT', margin + 7, currentY + 5.2);
+  doc.setTextColor(...(sheet.result === 'PASS' ? ([22, 101, 52] as [number, number, number]) : sheet.result === 'FAIL' ? ([185, 28, 28] as [number, number, number]) : ([180, 83, 9] as [number, number, number])));
+  doc.text(resultText.toUpperCase(), pageWidth - margin - 7, currentY + 5.2, { align: 'right' });
 
   // Signatures at bottom
   const sigY = pageHeight - margin - 18;

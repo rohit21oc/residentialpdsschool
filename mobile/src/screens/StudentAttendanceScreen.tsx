@@ -67,9 +67,12 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
   useEffect(() => {
     const fetchClasses = async () => {
       try {
-        const res = await loadScopedPickers(user);
+        const res = await loadScopedPickers(user, false, true);
         if (!res.ok) {
           setFeedback({ type: 'error', message: res.error || 'Could not load your classes. Please try again.' });
+        }
+        if (res.ok && res.classes.length === 0 && user.role === 'TEACHER') {
+          setFeedback({ type: 'error', message: 'You are not assigned as Class Incharge of any class, so attendance cannot be marked. Please contact the administrator.' });
         }
         if (res.ok && res.classes.length > 0) {
           setClasses(res.classes);
@@ -112,10 +115,6 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
           return matchClass && matchSec;
         });
 
-        // Fallback: If filter by section yields 0, show students matching class
-        if (enrolled.length === 0) {
-          enrolled = studentsRes.data.filter((s) => s.classId === selectedClassId || s.className === selectedClassId);
-        }
       }
 
       // Fetch existing attendance records

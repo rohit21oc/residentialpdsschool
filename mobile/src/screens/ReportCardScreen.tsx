@@ -9,7 +9,8 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
-import { User, Exam, ExamMark, Student, ClassItem } from '../types';
+import { User, Exam, ExamMark, Student, ClassItem, SubjectItem } from '../types';
+import { StudentPicker } from '../components/StudentPicker';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
@@ -22,7 +23,7 @@ interface ReportCardScreenProps {
   onOpenProfile?: () => void;
 }
 
-import { computeCbseEvaluation } from '../utils/reportCardRules';
+import { buildMarksheet } from '../utils/reportCardRules';
 
 export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
   user,
@@ -44,6 +45,7 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
   const [selectedExamId, setSelectedExamId] = useState<string>('');
   const [marks, setMarks] = useState<ExamMark[]>([]);
   const [subjectsMap, setSubjectsMap] = useState<Record<string, string>>({});
+  const [allSubjects, setAllSubjects] = useState<SubjectItem[]>([]);
 
   // Parent child selection
   const linkedChildrenIds = useMemo(() => {
@@ -86,6 +88,7 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
             map[s.id] = s.name;
           });
           setSubjectsMap(map);
+          setAllSubjects(subRes.data);
         }
 
         // If parent: load student profiles for linked children
@@ -265,66 +268,62 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
     return exams.find((e) => e.id === selectedExamId) || null;
   }, [exams, selectedExamId]);
 
-  // Computed Evaluation: Aggregate Total, Percentage, Overall Grade, Result
-  const evaluation = useMemo(() => {
-    if (marks.length === 0) {
-      return {
-        hasMarks: false,
-        totalObtained: 0,
-        totalMax: 0,
-        percentage: 0,
-        overallGrade: 'N/A',
-        resultStatus: 'PENDING',
-        evalRows: [],
-      };
+  // Class of the student whose marksheet is on screen (drives which subjects must appear)
+  const targetClassId = useMemo(() => {
+    if (isStudent) return user.classId || '';
+    if (isParent) {
+      const child = childrenList.find((c) => c.id === activeStudentTargetId || c.admissionNumber === activeStudentTargetId);
+      return child?.classId || '';
     }
+    return classStudents.find((s) => s.id === activeStudentTargetId)?.classId || selectedClassId || '';
+  }, [isStudent, isParent, user, childrenList, classStudents, activeStudentTargetId, selectedClassId]);
 
-    let totalObt = 0;
-    let totalMx = 0;
-    let hasAnyFail = false;
-
-    const evalRows = marks.map((m, idx) => {
-      const max = m.maxMarks || currentExam?.maxMarks || 100;
-      const isAbsent = Boolean(m.isAbsent || (m as any).status === 'ABSENT');
-      const obt = isAbsent ? 0 : Number(m.marksObtained || 0);
-
-      totalMx += max;
-      if (!isAbsent) {
-        totalObt += obt;
-      }
-
-      const evalRes = computeCbseEvaluation(obt, max);
-      if (evalRes.status === 'FAIL' || isAbsent) {
-        hasAnyFail = true;
-      }
-
-      const subjectName = (m as any).subjectName || subjectsMap[m.subjectId] || `Subject ${idx + 1}`;
-
-      return {
-        ...m,
-        subjectName,
-        maxMarks: max,
-        passMarks: Math.round(max * 0.33),
-        marksObtained: isAbsent ? 'ABSENT' : obt,
-        isAbsent,
-        grade: isAbsent ? 'AB' : m.grade || evalRes.grade,
-        status: isAbsent ? 'ABSENT' : evalRes.status,
-      };
-    });
-
-    const overall = computeCbseEvaluation(totalObt, totalMx);
-    const resultStatus = hasAnyFail ? (overall.percentage >= 33 ? 'COMPARTMENT' : 'FAIL') : 'PASS';
-
+  // Computed Evaluation: every subject of the class (pending when no marks yet) + totals and result
+  const evaluation = useMemo(() => {
+    const classSubjects = allSubjects.filter(
+      (sub) =>
+        (sub.status || 'ACTIVE') !== 'INACTIVE' &&
+        (!Array.isArray(sub.classIds) || sub.classIds.length === 0 || !targetClassId || sub.classIds.includes(targetClassId))
+    );
+    // Subjects that have marks but are missing from the class list (e.g. legacy rows) are still shown.
+    const known = new Set(classSubjects.map((sub) => sub.id));
+    const extra = marks
+      .filter((m) => m.subjectId && !known.has(m.subjectId))
+      .map((m) => ({ id: m.subjectId, name: (m as any).subjectName || subjectsMap[m.subjectId] || 'Subject' }));
+    const subjectList = [
+      ...classSubjects.map((sub) => ({ id: sub.id, name: sub.name, maxMarks: sub.maxMarks })),
+      ...extra,
+    ];
+    const sheet = buildMarksheet(
+      subjectList,
+      marks.map((m) => ({
+        subjectId: m.subjectId,
+        maxMarks: m.maxMarks || currentExam?.maxMarks || undefined,
+        marksObtained: m.marksObtained,
+        isAbsent: Boolean(m.isAbsent),
+        status: (m as any).status,
+      })),
+      currentExam?.maxMarks || 100
+    );
     return {
-      hasMarks: true,
-      totalObtained: totalObt,
-      totalMax: totalMx,
-      percentage: overall.percentage,
-      overallGrade: overall.grade,
-      resultStatus,
-      evalRows,
+      hasMarks: sheet.rows.length > 0 && sheet.totalMax > 0,
+      totalObtained: sheet.totalObtained,
+      totalMax: sheet.totalMax,
+      percentage: sheet.percentage,
+      overallGrade: sheet.grade,
+      resultStatus: sheet.result,
+      pendingCount: sheet.pendingCount,
+      evalRows: sheet.rows.map((r) => ({
+        id: r.subjectId,
+        subjectName: r.subjectName,
+        maxMarks: r.maxMarks,
+        marksObtained: r.result === 'PENDING' ? '—' : r.isAbsent ? 'ABSENT' : r.obtained,
+        isAbsent: r.isAbsent,
+        grade: r.grade,
+        status: r.result,
+      })),
     };
-  }, [marks, currentExam, subjectsMap]);
+  }, [marks, currentExam, subjectsMap, allSubjects, targetClassId]);
 
   // Target Student Display Name & Info
   const targetStudentInfo = useMemo(() => {
@@ -449,25 +448,11 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
               })}
             </ScrollView>
 
-            {/* Student Chips */}
+            {/* Searchable student dropdown */}
             {classStudents.length > 0 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRowMargin}>
-                {classStudents.map((st) => {
-                  const isSelected = st.id === selectedStudentId;
-                  return (
-                    <TouchableOpacity
-                      key={st.id}
-                      style={[styles.studentChip, isSelected && styles.studentChipActive]}
-                      onPress={() => setSelectedStudentId(st.id)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={[styles.studentChipText, isSelected && styles.studentChipTextActive]}>
-                        {st.name} ({st.admissionNumber})
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
+              <View style={styles.chipRowMargin}>
+                <StudentPicker students={classStudents} selectedId={selectedStudentId} onSelect={setSelectedStudentId} />
+              </View>
             )}
           </View>
         )}
@@ -545,7 +530,7 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
                     styles.resultBadge,
                     evaluation.resultStatus === 'PASS'
                       ? styles.resultBadgePass
-                      : evaluation.resultStatus === 'COMPARTMENT'
+                      : evaluation.resultStatus === 'INCOMPLETE'
                       ? styles.resultBadgeCompartment
                       : styles.resultBadgeFail,
                   ]}
@@ -555,7 +540,7 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
                       styles.resultBadgeText,
                       evaluation.resultStatus === 'PASS'
                         ? styles.resultPassText
-                        : evaluation.resultStatus === 'COMPARTMENT'
+                        : evaluation.resultStatus === 'INCOMPLETE'
                         ? styles.resultCompartmentText
                         : styles.resultFailText,
                     ]}

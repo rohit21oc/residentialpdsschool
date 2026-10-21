@@ -60,6 +60,9 @@ interface MyProfilePageViewProps {
   settings: SchoolSettings;
   onUpdateUser?: (user: User) => void;
   onBackToDashboard: () => void;
+  /** Opens a section straight from the top-bar profile menu. */
+  initialSection?: 'PAYROLL' | 'ID_CARD' | null;
+  onSectionHandled?: () => void;
 }
 
 export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
@@ -67,6 +70,8 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
   settings,
   onUpdateUser,
   onBackToDashboard,
+  initialSection,
+  onSectionHandled,
 }) => {
   // Navigation Tabs
   const [activeTab, setActiveTab] = useState<
@@ -320,6 +325,18 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
       setIsLoadingAttendance(false);
     }
   };
+
+  useEffect(() => {
+    if (!initialSection) return;
+    if (initialSection === 'PAYROLL') {
+      setActiveTab('PAYROLL');
+    } else if (initialSection === 'ID_CARD') {
+      setActiveTab('OVERVIEW');
+      void handleOpenMyIdCard();
+    }
+    onSectionHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSection]);
 
   useEffect(() => {
     loadDynamicProfile();
@@ -2168,11 +2185,16 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                         {latestSlip && (
                           <button
                             type="button"
-                            onClick={() => setSelectedPrintRecord(latestSlip)}
-                            className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-2xs cursor-pointer"
+                            disabled={latestSlip.paymentStatus !== 'PAID'}
+                            title={latestSlip.paymentStatus === 'PAID' ? 'Download payslip (PDF)' : 'Available after the salary is paid'}
+                            onClick={async () => {
+                              const r = await api.downloadPayslip(latestSlip.id);
+                              setProfileStatus(r.ok ? { type: 'success', message: 'Payslip downloaded.' } : { type: 'error', message: r.error || 'Could not download the payslip.' });
+                            }}
+                            className="px-3 py-1 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-2xs cursor-pointer"
                           >
-                            <Printer className="w-3.5 h-3.5" />
-                            <span>Salary Slip</span>
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download Payslip</span>
                           </button>
                         )}
                       </div>

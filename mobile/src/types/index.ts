@@ -233,6 +233,22 @@ export interface Exam {
   status?: string;
   isMarksEntryOpen?: boolean;
   maxMarks?: number;
+  schedule?: ExamPaper[];
+}
+
+/** One scheduled paper of an exam (subject, date, time, class). */
+export interface ExamPaper {
+  id?: string;
+  classId?: string;
+  className?: string;
+  section?: string;
+  subjectName: string;
+  date: string;
+  startTime?: string;
+  endTime?: string;
+  maxMarks?: number;
+  roomNumber?: string;
+  instructions?: string;
 }
 
 export interface ExamMark {
@@ -290,4 +306,7 @@ export interface SubjectItem {
   name: string;
   code?: string;
   type?: string;
+  status?: string;
+  classIds?: string[];
+  maxMarks?: number;
 }

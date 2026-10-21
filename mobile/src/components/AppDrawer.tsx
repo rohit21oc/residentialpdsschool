@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { User, MobileModule } from '../types';
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
-import { getAuthorizedModulesForUser, getModuleTitleForUser, formatRoleLabel } from '../utils/rbac';
+import { getDrawerModulesForUser, getModuleTitleForUser, formatRoleLabel } from '../utils/rbac';
 
 interface AppDrawerProps {
   visible: boolean;
@@ -33,7 +33,7 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
   const logoUri = resolveFileUrl(SCHOOL_INFO.canonicalLogoKey);
   const avatarUri = user.avatar ? resolveFileUrl(user.avatar) : null;
   const roleName = formatRoleLabel(user.role);
-  const authorizedModules = getAuthorizedModulesForUser(user);
+  const authorizedModules = getDrawerModulesForUser(user);
 
   const initials = (user.name || 'User')
     .split(' ')

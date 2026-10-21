@@ -141,7 +141,9 @@ export default function App() {
     });
   };
 
-  const handleOpenProfile = () => {
+  const [profileSection, setProfileSection] = useState<'PAYROLL' | 'ID_CARD' | null>(null);
+  const handleOpenProfile = (section?: 'PAYROLL' | 'ID_CARD') => {
+    setProfileSection(section === 'PAYROLL' || section === 'ID_CARD' ? section : null);
     handleNavigate('profile');
     setIsMobileSidebarOpen(false);
   };
@@ -387,7 +389,7 @@ export default function App() {
           onSelectModule={(id) => handleNavigate(id)}
           userRole={effectiveUser.role}
           user={effectiveUser}
-          onOpenProfile={handleOpenProfile}
+          onOpenProfile={() => handleOpenProfile()}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={handleToggleSidebarCollapse}
           isMobileOpen={isMobileSidebarOpen}
@@ -557,6 +559,8 @@ export default function App() {
                 settings={settings}
                 onUpdateUser={(updated) => setCurrentUser(updated)}
                 onBackToDashboard={() => handleNavigate('dashboard')}
+                initialSection={profileSection}
+                onSectionHandled={() => setProfileSection(null)}
               />
             )}
 

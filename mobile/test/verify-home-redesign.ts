@@ -29,17 +29,17 @@ console.log(`   Total Grid Modules: ${teacherModules.length} (3x3 grid)`);
 teacherModules.forEach((m, idx) => console.log(`     ${idx + 1}. [${m.id}] ${m.title}`));
 
 const requiredTeacherModules = [
-  'profile',
   'timetable',
   'student-attendance',
   'marks-entry',
 
-  'my-payroll',
-  'exam-syllabus',
   'exam-schedule',
-  'my-id-card',
   'students',
 ];
+// Profile, payroll and ID card live in the top-bar profile menu, not the teacher grid.
+for (const gone of ['profile', 'my-payroll', 'my-id-card']) {
+  if (teacherModules.some(m => m.id === gone)) throw new Error(`Teacher grid must not list ${gone}`);
+}
 for (const req of requiredTeacherModules) {
   if (!teacherModules.some(m => m.id === req)) {
     throw new Error(`Teacher missing required module: ${req}`);

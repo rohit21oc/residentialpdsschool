@@ -4045,6 +4045,32 @@ class SchoolApiService {
     }
   }
 
+  /** Downloads the server-generated payslip PDF of a PAID payroll record (same file the mobile app gets). */
+  async downloadPayslip(recordId: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await fetch(getApiUrl(`/api/staff-payroll/${encodeURIComponent(recordId)}/payslip`), { headers: getAuthHeaders() });
+      if (!res.ok) {
+        let message = 'Could not download the payslip.';
+        try { message = (await res.json())?.error || message; } catch { /* keep default */ }
+        return { ok: false, error: message };
+      }
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const fileName = /filename="?([^";]+)"?/i.exec(disposition)?.[1] || 'Payslip.pdf';
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      return { ok: true };
+    } catch (e: any) {
+      return { ok: false, error: e?.message || 'Network error while downloading the payslip.' };
+    }
+  }
+
   async fetchStaffIdCard(staffId: string): Promise<{
     success: boolean;
     staff?: TeacherStaff;
@@ -6118,7 +6144,7 @@ class SchoolApiService {
 
   // --- Dynamic Attendance Helpers ---
 
-  async getAssignedClassesForAttendance(): Promise<{
+  async getAssignedClassesForAttendance(scope?: 'incharge'): Promise<{
     allAccess: boolean;
     classes: { classId: string; className: string; sections: string[] }[];
     defaultClassId?: string;
@@ -6130,7 +6156,7 @@ class SchoolApiService {
     detailedAssignments?: any[];
   }> {
     try {
-      const res = await fetch(getApiUrl('/api/attendance/assigned-classes'), {
+      const res = await fetch(getApiUrl(`/api/attendance/assigned-classes${scope ? `?scope=${scope}` : ''}`), {
         headers: getAuthHeaders(),
       });
       if (res.ok) {

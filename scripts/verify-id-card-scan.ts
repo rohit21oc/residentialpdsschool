@@ -110,7 +110,7 @@ async function main() {
   const otherDayStaffRecords = prepareToday();
   const staffDir: any[] = readJson('staff.json');
   const parents: any[] = readJson('parentAccounts.json');
-  const teacherRec = staffDir.find((s) => s.portalRole === 'TEACHER' && s.status === 'ACTIVE' && (s.classTeacherOf || (s.assignedClasses || []).length));
+  const teacherRec = staffDir.find((s) => s.portalRole === 'TEACHER' && s.status === 'ACTIVE' && s.classTeacherOf);
   const staffCardOwner = staffDir.find((s) => s.status === 'ACTIVE' && s.id !== teacherRec.id && s.portalRole === 'TEACHER') || staffDir.find((s) => s.id !== teacherRec.id);
   const parent = parents.find((p) => (p.studentIds || []).length > 0);
 
@@ -132,7 +132,7 @@ async function main() {
     if (!(await waitForHealth())) throw new Error(`Backend did not become healthy on port ${PORT}.`);
 
     // Fixtures from the live API: the teacher's classes and the students in them.
-    const assigned = await call('GET', '/api/attendance/assigned-classes', teacher);
+    const assigned = await call('GET', '/api/attendance/assigned-classes?scope=incharge', teacher);
     const classes: any[] = assigned.json?.classes || [];
     const allStudents = rows((await call('GET', '/api/students?limit=2000', admin)).json);
     const inClass = (s: any) => classes.some((c) => (c.classId === s.classId || c.className === s.className) && (c.sections || []).map((x: string) => x.toUpperCase()).includes(String(s.section || 'A').toUpperCase()));

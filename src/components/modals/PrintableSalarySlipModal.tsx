@@ -2,6 +2,7 @@ import React from 'react';
 import { X, Printer, Download, CheckCircle2, Clock, AlertTriangle, ShieldCheck, Banknote } from 'lucide-react';
 import { StaffPayrollRecord, SchoolSettings, TeacherStaff } from '../../types';
 import { numberToWords } from '../../utils/numberToWords';
+import { api } from '../../services/api';
 
 interface PrintableSalarySlipModalProps {
   isOpen: boolean;
@@ -18,6 +19,7 @@ export const PrintableSalarySlipModal: React.FC<PrintableSalarySlipModalProps> =
   staff,
   settings,
 }) => {
+  const [downloadError, setDownloadError] = React.useState<string | null>(null);
   if (!isOpen || !record) return null;
 
   const schoolName = settings?.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
@@ -43,11 +45,13 @@ export const PrintableSalarySlipModal: React.FC<PrintableSalarySlipModalProps> =
   const uanNumber = record.uanNumber || staff?.uanNumber || 'Not provided';
   const panNumber = staff?.panNumber || 'Not provided';
   const bankAccount = staff?.bankAccountNo || 'Protected (CMS)';
-  const bankName = staff?.bankName || 'State Bank of India';
-  const ifscCode = staff?.ifscCode || 'SBIN0001234';
+  const bankName = staff?.bankName || 'Not provided';
+  const ifscCode = staff?.ifscCode || 'Not provided';
 
-  const handlePrint = () => {
-    window.print();
+  const handleDownload = async () => {
+    setDownloadError(null);
+    const res = await api.downloadPayslip(record.id);
+    if (!res.ok) setDownloadError(res.error || 'Could not download the payslip.');
   };
 
   const netWords = numberToWords(Math.round(netPayable));
@@ -71,12 +75,15 @@ export const PrintableSalarySlipModal: React.FC<PrintableSalarySlipModalProps> =
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={handlePrint}
-              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors shadow-xs"
+              onClick={handleDownload}
+              disabled={record.paymentStatus !== 'PAID'}
+              title={record.paymentStatus === 'PAID' ? 'Download payslip (PDF)' : 'Available after the salary is paid'}
+              className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors shadow-xs"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print Slip</span>
+              <Download className="w-3.5 h-3.5" />
+              <span>Download Payslip</span>
             </button>
+            {downloadError && <span className="text-[11px] text-red-600 font-semibold">{downloadError}</span>}
             <button
               type="button"
               onClick={onClose}

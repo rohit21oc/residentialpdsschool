@@ -46,6 +46,7 @@ import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
 import { PrintableAdmitCardModal } from '../modals/PrintableAdmitCardModal';
+import { papersForStudent, sortExamSchedule, formatExamDate } from '../../utils/examSchedule';
 import { ExamCreateEditModal } from '../modals/ExamCreateEditModal';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { calculateEvaluation } from '../../utils/grading';
@@ -765,6 +766,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
     });
 
     const currentStudentExam = studentExams.find((e) => e.id === selectedExamId) || studentExams[0] || null;
+    const studentPapers = papersForStudent(currentStudentExam?.schedule, targetStudent?.classId, targetStudent?.section);
 
     // Student's marks for selected published exam
     const studentMarksForExam = currentStudentExam && currentStudentExam.resultsStatus === 'PUBLISHED'
@@ -941,15 +943,11 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {currentStudentExam.schedule && currentStudentExam.schedule.length > 0 ? (
-                        currentStudentExam.schedule
-                          .filter(
-                            (s) => !s.classId || s.classId === targetStudent?.classId
-                          )
-                          .map((paper, idx) => (
+                      {studentPapers.length > 0 ? (
+                        studentPapers.map((paper, idx) => (
                             <tr key={paper.id || idx} className="hover:bg-slate-50">
                               <td className="p-3 text-center font-bold text-slate-500">{idx + 1}</td>
-                              <td className="p-3 font-semibold text-slate-900">{paper.date}</td>
+                              <td className="p-3 font-semibold text-slate-900">{formatExamDate(paper.date)}</td>
                               <td className="p-3 font-bold text-blue-900">{paper.subjectName}</td>
                               <td className="p-3 text-center font-medium text-slate-700">
                                 {paper.startTime} - {paper.endTime}
@@ -1501,7 +1499,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                         ) : (
                           <div className="space-y-4">
                             {Array.from(new Set(ex.schedule.map((p) => p.classId || 'default'))).map((classId) => {
-                              const classPapers = ex.schedule.filter((p) => (p.classId || 'default') === classId);
+                              const classPapers = sortExamSchedule<ExamScheduleItem>(ex.schedule.filter((p) => (p.classId || 'default') === classId));
                               const className =
                                 classPapers[0]?.className ||
                                 activeClasses.find((c) => c.id === classId)?.name ||
@@ -1534,7 +1532,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                                           <tr key={paper.id || pIdx} className="hover:bg-slate-50">
                                             <td className="p-2.5 font-bold text-blue-900">{paper.subjectName}</td>
                                             <td className="p-2.5">{paper.section || 'ALL'}</td>
-                                            <td className="p-2.5 font-medium text-slate-700">{paper.date}</td>
+                                            <td className="p-2.5 font-medium text-slate-700">{formatExamDate(paper.date)}</td>
                                             <td className="p-2.5 text-slate-600">{paper.startTime}</td>
                                             <td className="p-2.5 text-slate-600">{paper.endTime}</td>
                                             <td className="p-2.5 text-center font-bold text-slate-800">{paper.maxMarks || 100}</td>
