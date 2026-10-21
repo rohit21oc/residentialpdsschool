@@ -310,11 +310,16 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   );
 
   // 4. Payroll
-  const initialMonthlySalary =
-    typeof staff.salary === 'object'
-      ? staff.salary?.net || staff.salary?.basic || 50000
-      : staff.salary || 50000;
-  const [monthlySalary, setMonthlySalary] = useState<number>(Number(initialMonthlySalary));
+  // The configured salary payroll uses is monthlySalary; older records may only have salary.net/basic.
+  // Nothing is assumed when no salary is on record (and roles without payroll access never receive it).
+  const initialMonthlySalary: number | '' =
+    Number(staff.monthlySalary) > 0
+      ? Number(staff.monthlySalary)
+      : typeof staff.salary === 'object'
+        ? Number(staff.salary?.net || staff.salary?.basic) || ''
+        : Number(staff.salary) || '';
+  const [monthlySalary, setMonthlySalary] = useState<number | ''>(initialMonthlySalary);
+  const salaryChanged = monthlySalary !== initialMonthlySalary;
   const [bankAccountNo, setBankAccountNo] = useState(staff.bankAccountNo || '');
   const [ifscCode, setIfscCode] = useState(staff.ifscCode || '');
   const [bankName, setBankName] = useState(staff.bankName || '');
@@ -576,14 +581,18 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         transportResponsibility: transportResponsibility.trim() || undefined,
         administrativeResponsibilities: administrativeResponsibilities.trim() || undefined,
 
-        // Payroll
-        monthlySalary: Number(monthlySalary) || 0,
-        salary: {
-          basic: Math.round(Number(monthlySalary || 0) * 0.6),
-          allowances: Math.round(Number(monthlySalary || 0) * 0.4),
-          deductions: 0,
-          net: Number(monthlySalary || 0),
-        },
+        // Payroll: sent only when the salary was actually changed on this form.
+        ...(salaryChanged && Number(monthlySalary) > 0
+          ? {
+              monthlySalary: Number(monthlySalary),
+              salary: {
+                basic: Math.round(Number(monthlySalary) * 0.6),
+                allowances: Math.round(Number(monthlySalary) * 0.4),
+                deductions: 0,
+                net: Number(monthlySalary),
+              },
+            }
+          : {}),
         bankAccountNo: bankAccountNo.trim() || undefined,
         ifscCode: ifscCode.trim() || undefined,
         bankName: bankName.trim() || undefined,
@@ -1273,7 +1282,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               <input
                 type="number"
                 value={monthlySalary}
-                onChange={(e) => setMonthlySalary(Number(e.target.value))}
+                onChange={(e) => setMonthlySalary(e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0))}
                 className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono font-bold"
               />
             </div>

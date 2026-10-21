@@ -27,6 +27,14 @@ interface AdmissionSuccessPageProps {
   onViewProfile: () => void;
   onGoToList: () => void;
   onAdmitAnother?: () => void;
+  /** What actually happened when portal logins were set up at admission (shown only on this screen). */
+  portalSetup?: {
+    studentEnabled: boolean;
+    parentEnabled: boolean;
+    studentPassword?: string;
+    parentPassword?: string;
+    warnings: string[];
+  };
 }
 
 export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
@@ -34,6 +42,7 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
   onViewProfile,
   onGoToList,
   onAdmitAnother,
+  portalSetup,
 }) => {
   const settings = api.getSettings();
   const printAreaRef = useRef<HTMLDivElement>(null);
@@ -234,10 +243,19 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
                 <ShieldCheck className="w-4 h-4 text-emerald-600" />
                 Active Portal Login Credentials
               </span>
-              <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded">
-                ACTIVATED
-              </span>
+              {portalSetup && portalSetup.warnings.length === 0 && (portalSetup.studentEnabled || portalSetup.parentEnabled) && (
+                <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded">
+                  ACTIVATED
+                </span>
+              )}
             </div>
+            {portalSetup && portalSetup.warnings.length > 0 && (
+              <div role="alert" className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 space-y-0.5">
+                {portalSetup.warnings.map((w) => (
+                  <div key={w}>{w}</div>
+                ))}
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
               <div className="bg-white/80 p-2.5 rounded-lg border border-blue-100">
                 <span className="text-[10px] font-bold text-blue-900 block">Student Portal Login:</span>
@@ -245,7 +263,9 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
                   ID: <strong className="text-blue-700 font-black">{student.admissionNumber}</strong> / {student.registrationNumber}
                 </div>
                 <div className="font-mono text-[11px] text-slate-600">
-                  Password: <strong className="text-slate-800">{student.dob}</strong> (DOB)
+                  {portalSetup && !portalSetup.studentEnabled
+                    ? 'Portal login not enabled'
+                    : <>Password: <strong className="text-slate-800">{portalSetup?.studentPassword || 'set at admission'}</strong></>}
                 </div>
               </div>
               <div className="bg-white/80 p-2.5 rounded-lg border border-purple-100">
@@ -254,14 +274,16 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
                   ID: <strong className="text-purple-700 font-black">{student.parentPhone || student.fatherMobile || student.mobile || 'Registered Mobile'}</strong>
                 </div>
                 <div className="font-mono text-[11px] text-slate-600">
-                  Password: <strong className="text-purple-800">PDS123</strong>
+                  {portalSetup && !portalSetup.parentEnabled
+                    ? 'Portal login not enabled'
+                    : <>Password: <strong className="text-purple-800">{portalSetup?.parentPassword || 'set at admission'}</strong></>}
                 </div>
               </div>
             </div>
           </div>
 
           <div className="pt-1 text-[11px] text-slate-500 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <span>Father / Guardian: <strong className="text-slate-700">{student.parentName || student.fatherName || 'Parent'}</strong></span>
+            <span>Father / Guardian: <strong className="text-slate-700">{student.parentName || student.fatherName || '—'}</strong></span>
             <span>Registration Code: <strong className="font-mono text-slate-700">{student.registrationNumber}</strong></span>
           </div>
         </div>

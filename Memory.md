@@ -1936,3 +1936,14 @@ The Communication Center provides institutional circular management, audience ta
   - Metro Android Bundle Export: `expo export --platform android` succeeded cleanly! 616 modules bundled in 21.8s into Hermes bytecode (`.hbc`, 1.88 MB) + all 15 assets.
   - Container Environment Android Build Check: JDK 17, Android SDK (`$ANDROID_HOME`), and Gradle are absent in the cloud container (`which java -> none`, `which javac -> none`, `which gradle -> none`). Native compilation (`./gradlew assembleRelease` or `expo run:android`) requires a workstation with Android SDK or EAS Cloud Build.
   - Web ERP Integrity: `compile_applet` **succeeded** (Production Vite + esbuild compilation clean).
+
+---
+
+### Session Record: Dashboard / Students / Staff / Payroll Audit (2026-10-21)
+Full findings, fixes and results: `Phases.md` → Phase 26. Invariants established in this session:
+* **Never assume money values.** No default salary on the server or in the Add/Edit Staff forms; staff without `monthlySalary` are skipped by payroll and listed in `notConfigured`. Fee amounts on the admission letter come only from the student's `feeProfile` or the class fee configuration; bank/UPI details only from `schoolSettings.paymentOptions`.
+* **Payroll:** only completed months (Asia/Kolkata) are generated; PAID records are never recalculated or overwritten; a record is paid once (conditional DB update, 409 otherwise); non-cash payments need the real UTR/cheque number; only APPROVED leave changes pay and a worked day is never deducted.
+* **Identifiers are server-allocated:** admission numbers (`6401xxxx`), registration and roll numbers on `POST /api/students`; employee IDs on `POST /api/teachers` when none is entered. A reused number returns 409 — never renumber or overwrite silently. `POST /api/students` never updates an existing record.
+* **Sessions:** `revokeUserSessions()` / `revokeToken()` must be used to end sessions (deleting from `activeSessions` alone does not stop a valid JWT). `getAuthContext()` re-checks that the staff/admin/student account is still active on every request.
+* **Report success only after MongoDB confirms** (admission, staff create/edit/delete, student status, salary payment). Email results are "accepted by the email service", never "delivered".
+* **Local verification without Atlas:** a real `mongod` (conda-forge `mongodb` 8.3.7 `.conda` package, extracted) runs in the cloud sandbox; seed with `npm run migrate`, run the server from a copy of the repo (it writes `data/*.json`), then `JWT_SECRET=… MONGODB_URI=mongodb://127.0.0.1:27017/ npm run verify:erp-core`. FerretDB/SQLite deadlocked under this app's whole-collection bulk writes. Use a `MONGODB_URI` without a database path: `server/db/mongo.ts` uses the path name while Mongoose always uses `pds_school_erp`.

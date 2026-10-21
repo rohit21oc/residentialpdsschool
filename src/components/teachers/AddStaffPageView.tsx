@@ -204,7 +204,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [administrativeResponsibilities, setAdministrativeResponsibilities] = useState('');
 
   // 4. Payroll & Bank Details
-  const [monthlySalary, setMonthlySalary] = useState<number>(45000);
+  // Empty until entered: a salary is never assumed.
+  const [monthlySalary, setMonthlySalary] = useState<number | ''>('');
   const [bankAccountNo, setBankAccountNo] = useState('');
   const [ifscCode, setIfscCode] = useState('');
   const [bankName, setBankName] = useState('');
@@ -391,6 +392,10 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         return;
       }
     }
+    if (isPayrollAuthorized && !(Number(monthlySalary) > 0)) {
+      setErrorMessage('Please enter the monthly salary. Payroll is not generated for staff without a salary.');
+      return;
+    }
     if (highestQualification === 'Other' && !customQualification.trim()) {
       setErrorMessage('Please specify your custom Highest Academic Qualification.');
       return;
@@ -440,7 +445,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
 
       const staffData: Partial<TeacherStaff> & any = {
         name: fullName.trim(),
-        employeeId: employeeId || api.getNextStaffEmployeeId(),
+        // The employee ID shown on this page is a preview; the server allocates the final one.
+        employeeId: undefined,
         photo: photo || undefined,
         photoFileKey: photoFileKey || undefined,
         documents: documents.length > 0 ? documents : undefined,
@@ -577,7 +583,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               }
             : undefined,
         payrollInformation: {
-          monthlyGrossSalary: Number(monthlySalary) || 0,
+          monthlyGrossSalary: Number(monthlySalary) > 0 ? Number(monthlySalary) : undefined,
           bankAccountNo: bankAccountNo.trim() || undefined,
           ifscCode: ifscCode.trim() || undefined,
           bankName: bankName.trim() || undefined,
@@ -596,13 +602,16 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
             : undefined,
 
         // Payroll
-        monthlySalary: Number(monthlySalary) || 0,
-        salary: {
-          basic: Math.round(Number(monthlySalary || 0) * 0.6),
-          allowances: Math.round(Number(monthlySalary || 0) * 0.4),
-          deductions: 0,
-          net: Number(monthlySalary || 0),
-        },
+        monthlySalary: Number(monthlySalary) > 0 ? Number(monthlySalary) : undefined,
+        salary:
+          Number(monthlySalary) > 0
+            ? {
+                basic: Math.round(Number(monthlySalary) * 0.6),
+                allowances: Math.round(Number(monthlySalary) * 0.4),
+                deductions: 0,
+                net: Number(monthlySalary),
+              }
+            : undefined,
         bankAccountNo: bankAccountNo.trim() || undefined,
         ifscCode: ifscCode.trim() || undefined,
         bankName: bankName.trim() || undefined,
@@ -654,10 +663,10 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
       const res = await api.resendStaffCredentials(registrationSummary.staff.id);
       if (res.success && res.emailDispatched) {
         setResendStatusMessage(
-          `Credentials successfully sent to ${res.email || registrationSummary.email || 'registered email address'}!`
+          `Login details email accepted for delivery to ${res.email || registrationSummary.email || 'the registered email address'}.`
         );
         setRegistrationSummary((prev) =>
-          prev ? { ...prev, emailStatus: 'SENT', message: 'Credentials email sent successfully.' } : null
+          prev ? { ...prev, emailStatus: 'SENT', message: 'Login details email accepted for delivery.' } : null
         );
       } else {
         setResendStatusMessage(
@@ -738,7 +747,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
                 <div className="flex items-center justify-between text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 p-3 rounded-xl">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>Login credentials emailed to <strong>{email}</strong></span>
+                    <span>Login details email accepted for delivery to <strong>{email}</strong></span>
                   </div>
                   <button
                     type="button"
@@ -1797,7 +1806,7 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Monthly Gross Salary (₹) <span className="text-rose-600">*</span>
+                Monthly Gross Salary (₹) {isPayrollAuthorized && <span className="text-rose-600">*</span>}
               </label>
               <input
                 type="number"
@@ -1805,7 +1814,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
                 min={0}
                 step={500}
                 value={monthlySalary}
-                onChange={(e) => setMonthlySalary(Number(e.target.value) || 0)}
+                placeholder={isPayrollAuthorized ? 'e.g. 25000' : 'Set by payroll staff'}
+                onChange={(e) => setMonthlySalary(e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0))}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-900 focus:ring-2 focus:ring-blue-600 focus:outline-hidden disabled:bg-slate-100"
               />
             </div>

@@ -78,6 +78,13 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
   const [showConfirmModal, setShowConfirmModal] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [admittedStudent, setAdmittedStudent] = useState<Student | null>(null);
+  const [portalSetupResult, setPortalSetupResult] = useState<{
+    studentEnabled: boolean;
+    parentEnabled: boolean;
+    studentPassword?: string;
+    parentPassword?: string;
+    warnings: string[];
+  } | null>(null);
 
   const initialFormData: AdmissionFormData = {
     // Step 1: Personal
@@ -659,10 +666,9 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     try {
       const effectiveName =
         formData.name ||
-        [formData.firstName, formData.middleName, formData.lastName].filter(Boolean).join(' ') ||
-        'Unnamed Student';
+        [formData.firstName, formData.middleName, formData.lastName].filter(Boolean).join(' ');
       const effectiveParentName =
-        formData.fatherName || formData.parentName || formData.motherName || formData.guardianName || 'Parent';
+        formData.fatherName || formData.parentName || formData.motherName || formData.guardianName || '';
       const effectivePhone =
         formData.fatherMobile?.trim() || formData.parentPhone?.trim() || formData.motherMobile?.trim() || formData.mobile?.trim() || '';
       const currentClass = classes.find((c) => c.id === formData.classId);
@@ -670,12 +676,12 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
       const effectiveReligion =
         formData.religion === 'Other' && formData.otherReligion.trim()
           ? formData.otherReligion.trim()
-          : formData.religion || 'Hindu';
+          : formData.religion || '';
 
       const effectiveFatherOccupation =
         formData.fatherOccupation === 'Other' && formData.otherFatherOccupation.trim()
           ? formData.otherFatherOccupation.trim()
-          : formData.fatherOccupation || 'Business';
+          : formData.fatherOccupation || '';
 
       const student = await api.admitStudentAsync({
         ...formData,
@@ -683,9 +689,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         enrollmentDate: formData.enrollmentDate || formData.admissionDate,
         feeStartDate: formData.feeStartDate || formData.enrollmentDate || formData.admissionDate,
         portalEntryDate: formData.portalEntryDate || new Date().toISOString().substring(0, 10),
-        admissionNumber: previewData.admissionNumber,
-        registrationNumber: previewData.registrationNumber,
-        rollNumber: previewData.rollNumber,
+        // Admission, registration and roll numbers are allocated by the server; the banner shows a preview only.
         name: effectiveName,
         fatherName: formData.fatherName || effectiveParentName,
         parentName: effectiveParentName,
@@ -700,25 +704,37 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         accountStatus: enableStudentPortal ? 'ACTIVE' : 'INACTIVE',
       });
 
-      // Automatically create and activate Student Portal account if enabled
+      // The student is saved. Portal logins are set up next; any step that fails is reported on the
+      // success screen instead of being shown as activated.
+      const portalWarnings: string[] = [];
       const effectiveStudentPassword = studentInitialPassword || formData.dob;
       if (enableStudentPortal) {
         await api.updateStudentPortalStatus(student.id, { loginEnabled: true, accountStatus: 'ACTIVE' });
         if (effectiveStudentPassword) {
-          await api.resetStudentPassword(student.id, effectiveStudentPassword);
+          const r: any = await api.resetStudentPassword(student.id, effectiveStudentPassword);
+          if (!r?.success) portalWarnings.push(`Student portal password was not set: ${r?.error || r?.message || 'please set it from the student profile.'}`);
         }
       } else {
         await api.updateStudentPortalStatus(student.id, { loginEnabled: false, accountStatus: 'INACTIVE' });
       }
 
-      // Automatically create and activate Parent Portal account if enabled
       const effectiveParentPassword = parentInitialPassword || 'PDS123';
       if (enableParentPortal && effectivePhone) {
-        await api.updateParentPortalStatus(effectivePhone, { loginEnabled: true, accountStatus: 'ACTIVE' });
-        await api.resetParentPassword(effectivePhone, effectiveParentPassword);
+        const p1: any = await api.updateParentPortalStatus(effectivePhone, { loginEnabled: true, accountStatus: 'ACTIVE' });
+        const p2: any = await api.resetParentPassword(effectivePhone, effectiveParentPassword);
+        if (p1?.success === false || !p2?.success) portalWarnings.push(`Parent portal login was not fully set up: ${(p2 && !p2.success && (p2.error || p2.message)) || p1?.error || 'please set it from the student profile.'}`);
+      } else if (enableParentPortal && !effectivePhone) {
+        portalWarnings.push('Parent portal was not set up because no parent mobile number was entered.');
       } else if (!enableParentPortal && effectivePhone) {
         await api.updateParentPortalStatus(effectivePhone, { loginEnabled: false, accountStatus: 'INACTIVE' });
       }
+      setPortalSetupResult({
+        studentEnabled: enableStudentPortal,
+        parentEnabled: enableParentPortal && !!effectivePhone,
+        studentPassword: enableStudentPortal ? effectiveStudentPassword : undefined,
+        parentPassword: enableParentPortal && effectivePhone ? effectiveParentPassword : undefined,
+        warnings: portalWarnings,
+      });
 
       if (student.photoFileKey) {
         await fileUploadService.confirmFileAssociation(student.photoFileKey, {
@@ -743,9 +759,9 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
       clearDraftFromStorage();
       setViewMode('success');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (err) {
+    } catch (err: any) {
       console.error('Admission creation failed:', err);
-      setValidationError('Failed to complete admission. Please try again.');
+      setValidationError(err?.message || 'The admission could not be saved. Please try again.');
       setShowConfirmModal(false);
     } finally {
       setIsSubmitting(false);
@@ -902,6 +918,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-6 lg:p-8">
           <AdmissionSuccessPage
             student={admittedStudent}
+            portalSetup={portalSetupResult || undefined}
             onViewProfile={handleFinishViewProfile}
             onGoToList={handleFinishGoToList}
             onAdmitAnother={handleAdmitAnother}

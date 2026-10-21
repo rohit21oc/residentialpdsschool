@@ -16,20 +16,28 @@ export const MarkSalaryPaidModal: React.FC<MarkSalaryPaidModalProps> = ({
   record,
   onSuccess,
 }) => {
-  if (!isOpen || !record) return null;
+  // Today in the school's timezone; a payment cannot be dated in the future.
+  const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
 
-  const todayStr = new Date().toISOString().split('T')[0];
-  const defaultTxnRef = `CMS-PDS-${Date.now().toString().slice(-6)}`;
-
+  // Hooks run before any early return (React requires the same hooks on every render).
   const [paymentMethod, setPaymentMethod] = useState<'BANK_TRANSFER' | 'CHEQUE' | 'UPI' | 'CASH'>('BANK_TRANSFER');
   const [paymentDate, setPaymentDate] = useState(todayStr);
-  const [transactionReference, setTransactionReference] = useState(defaultTxnRef);
+  // Left empty: only the reference of the real transfer/cheque is recorded, never a generated one.
+  const [transactionReference, setTransactionReference] = useState('');
   const [remarks, setRemarks] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  if (!isOpen || !record) return null;
+  const referenceRequired = paymentMethod !== 'CASH';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    if (referenceRequired && !transactionReference.trim()) {
+      setErrorMessage('Enter the UTR / transaction or cheque number for this payment.');
+      return;
+    }
     setIsSubmitting(true);
     setErrorMessage(null);
 
@@ -37,7 +45,7 @@ export const MarkSalaryPaidModal: React.FC<MarkSalaryPaidModalProps> = ({
       const res = await api.markSalaryAsPaidAsync(record.id, {
         paymentMethod,
         paymentDate,
-        transactionReference: transactionReference.trim() || defaultTxnRef,
+        transactionReference: transactionReference.trim() || undefined,
         remarks: remarks.trim() || undefined,
       });
 
@@ -122,6 +130,8 @@ export const MarkSalaryPaidModal: React.FC<MarkSalaryPaidModalProps> = ({
             <input
               type="date"
               required
+              max={todayStr}
+              min={record.salaryPeriodStart || undefined}
               value={paymentDate}
               onChange={(e) => setPaymentDate(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-medium"
@@ -130,12 +140,14 @@ export const MarkSalaryPaidModal: React.FC<MarkSalaryPaidModalProps> = ({
 
           <div>
             <label className="block font-bold text-slate-700 mb-1">
-              Transaction Reference / Voucher ID <span className="text-rose-600">*</span>
+              {referenceRequired ? 'Transaction Reference (UTR / Cheque No.)' : 'Cash Voucher No. (optional)'}{' '}
+              {referenceRequired && <span className="text-rose-600">*</span>}
             </label>
             <input
               type="text"
-              required
-              placeholder="e.g. UTR / NEFT / Ref number"
+              required={referenceRequired}
+              maxLength={100}
+              placeholder={referenceRequired ? 'e.g. UTR / NEFT / cheque number' : 'Optional'}
               value={transactionReference}
               onChange={(e) => setTransactionReference(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-mono"

@@ -1,21 +1,19 @@
-import React, { useRef, useState, useEffect } from 'react';
-import {
-  Printer,
-  X,
-  Download,
-  School,
-  Building2,
-  CheckCircle2,
-  CreditCard,
-  QrCode,
-  ShieldCheck,
-  Calendar,
-  Landmark,
-} from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Printer, X, Download, Mail, Loader2, CheckCircle2, AlertCircle, School } from 'lucide-react';
 import QRCode from 'qrcode';
-import { Student, SchoolSettings, StudentFeeProfileData } from '../../types';
+import { Student, SchoolSettings } from '../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { api } from '../../services/api';
+import { getStoredUser } from '../../services/apiConfig';
+import { fileUploadService } from '../../services/fileUploadService';
+import {
+  AdmissionLetterFeeRow,
+  AdmissionLetterPdfImages,
+  admissionLetterFileName,
+  buildAdmissionLetterModel,
+  formatRupees,
+  generateAdmissionLetterPdf,
+} from '../../utils/admissionLetter';
 
 interface PrintableAdmissionLetterModalProps {
   isOpen: boolean;
@@ -24,6 +22,52 @@ interface PrintableAdmissionLetterModalProps {
   settings?: SchoolSettings;
 }
 
+// Roles allowed to email admission letters (same list as the server).
+const EMAIL_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT'];
+
+async function urlToDataUrl(url?: string, maxPx = 320): Promise<string | null> {
+  if (!url) return null;
+  if (url.startsWith('data:')) return url;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    if (!/^image\/(png|jpe?g|webp)$/i.test(blob.type)) return null;
+    return await downscaleImage(blob, maxPx);
+  } catch {
+    return null;
+  }
+}
+
+// Shrinks an image so the PDF stays small enough to email (the originals can be several MB).
+async function downscaleImage(blob: Blob, maxPx: number): Promise<string | null> {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = objectUrl;
+    });
+    const scale = Math.min(1, maxPx / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+const maskEmail = (v: string) => v.replace(/^(.{2})[^@]*(@.*)$/, '$1***$2');
+
+type Notice = { tone: 'success' | 'error' | 'info'; text: string } | null;
+
 export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterModalProps> = ({
   isOpen,
   onClose,
@@ -31,494 +75,424 @@ export const PrintableAdmissionLetterModal: React.FC<PrintableAdmissionLetterMod
   settings: propSettings,
 }) => {
   const settings = propSettings || api.getSettings();
-  const printAreaRef = useRef<HTMLDivElement>(null);
-  const [generatedUpiQr, setGeneratedUpiQr] = useState<string>('');
+  const [images, setImages] = useState<AdmissionLetterPdfImages>({});
+  const [busy, setBusy] = useState<'download' | 'print' | 'email' | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [confirmResend, setConfirmResend] = useState<string | null>(null);
+  const [lastEmail, setLastEmail] = useState(student.admissionLetterEmail);
+  const printFrameRef = useRef<HTMLIFrameElement | null>(null);
 
-  const payment = settings.paymentOptions || {
-    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
-    bankName: 'State Bank of India (SBI)',
-    accountNumber: '38947291054',
-    ifsc: 'SBIN0002124',
-    branch: 'Sheohar Main Branch, Collectorate Road, Sheohar',
-    upiId: 'residentialpdspublicschool@sbi',
-    instructions: 'Please mention Student Admission Number in the payment narration. Send payment receipt or UTR screenshot on WhatsApp 9507595491.',
-  };
+  const model = useMemo(() => {
+    const cfg = student.feeProfile?.feeHeads?.length
+      ? null
+      : api.getEffectiveFeeConfig(student.classId, student.section, student.academicSession, student.category);
+    return buildAdmissionLetterModel(student, settings, cfg);
+  }, [student, settings]);
 
-  // Generate dynamic QR code if upiQrCode image isn't explicitly uploaded
+  const parentEmail = [student.parentEmail, student.fatherEmail, student.motherEmail].map((v) => String(v || '').trim()).find(Boolean) || '';
+  const role = String(getStoredUser()?.role || '').toUpperCase();
+  const canEmail = EMAIL_ROLES.includes(role);
+
+  // Images for the PDF (logo, principal's signature, UPI QR). All optional.
   useEffect(() => {
-    if (payment.upiQrCode) {
-      setGeneratedUpiQr(payment.upiQrCode);
-    } else if (payment.upiId) {
-      const schoolName = settings.schoolName || 'Residential PDS Public School';
-      const upiUrl = `upi://pay?pa=${payment.upiId}&pn=${encodeURIComponent(schoolName)}&cu=INR&tn=Admission%20Fee%20${student.admissionNumber}`;
-      QRCode.toDataURL(upiUrl, { width: 180, margin: 1 })
-        .then((url) => setGeneratedUpiQr(url))
-        .catch(() => setGeneratedUpiQr(''));
-    }
-  }, [payment.upiId, payment.upiQrCode, settings.schoolName, student.admissionNumber]);
+    if (!isOpen) return;
+    let cancelled = false;
+    (async () => {
+      const pay: any = settings.paymentOptions || {};
+      const [logoDataUrl, signatureDataUrl, uploadedQr] = await Promise.all([
+        urlToDataUrl(getSchoolLogoSrc(settings.schoolLogo)),
+        settings.principalSignature ? urlToDataUrl(getSchoolLogoSrc(settings.principalSignature), 400) : Promise.resolve(null),
+        pay.upiQrCode ? urlToDataUrl(fileUploadService.getFileUrl(pay.upiQrCode), 360) : Promise.resolve(null),
+      ]);
+      let upiQrDataUrl = uploadedQr;
+      if (!upiQrDataUrl && pay.upiId) {
+        const upiUrl = `upi://pay?pa=${encodeURIComponent(pay.upiId)}&pn=${encodeURIComponent(settings.schoolName || '')}&cu=INR&tn=${encodeURIComponent(`Admission Fee ${student.admissionNumber}`)}`;
+        upiQrDataUrl = await QRCode.toDataURL(upiUrl, { width: 240, margin: 1 }).catch(() => null);
+      }
+      if (!cancelled) setImages({ logoDataUrl, signatureDataUrl, upiQrDataUrl });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, settings, student.admissionNumber]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, busy, onClose]);
+
+  useEffect(() => () => {
+    printFrameRef.current?.remove();
+  }, []);
 
   if (!isOpen) return null;
 
-  // Retrieve fee profile from student record or synthesize from effective class config
-  const feeProfile: StudentFeeProfileData = student.feeProfile || (() => {
-    const cfg = api.getEffectiveFeeConfig(student.classId, student.section, student.academicSession, student.category);
-    const admFee = Number(cfg?.admissionFee ?? 5000);
-    const monthlySchool = Number(cfg?.monthlySchoolFee ?? 1800);
-    const tuition = Number(cfg?.monthlyTuitionFee ?? 0);
-    const exam = Number(cfg?.examFee ?? 1000);
-    const comp = Number(cfg?.computerFee ?? 250);
-    const sports = Number(cfg?.sportsFee ?? 150);
-    const uniform = Number(cfg?.dressCodeFee ?? 2200);
-    const books = Number(cfg?.booksFee ?? 1500);
-    const idCard = Number(cfg?.idCardFee ?? 200);
-    const medical = Number(cfg?.medicalFee ?? 100);
-    const transport = student.transportRequired ? Number(student.transportMonthlyFee || 800) : 0;
-    const hostel = student.hostelRequired ? Number(student.hostelMonthlyFee || cfg?.hostelFee || 5500) : 0;
-    const mess = student.hostelRequired ? Number(student.messMonthlyFee || cfg?.messFee || 3000) : 0;
+  const buildPdf = () => generateAdmissionLetterPdf(model, images);
 
-    const heads = [
-      { head: 'Admission Fee', category: 'ONE_TIME' as const, frequency: 'One Time' as const, amount: admFee, selected: true },
-      { head: 'School Fee', category: 'MONTHLY' as const, frequency: 'Monthly' as const, amount: monthlySchool, selected: true },
-      ...(tuition > 0 ? [{ head: 'Tuition Fee', category: 'MONTHLY' as const, frequency: 'Monthly' as const, amount: tuition, selected: true }] : []),
-      { head: 'Exam Fee', category: 'EXAMINATION' as const, frequency: 'Yearly' as const, amount: exam, selected: true },
-      { head: 'Computer / Smart Class', category: 'MONTHLY' as const, frequency: 'Monthly' as const, amount: comp, selected: true },
-      { head: 'Sports Fee', category: 'YEARLY' as const, frequency: 'Yearly' as const, amount: sports, selected: true },
-      { head: 'Uniform / Dress Code', category: 'ONE_TIME' as const, frequency: 'One Time' as const, amount: uniform, selected: true },
-      { head: 'Books & Stationery', category: 'ONE_TIME' as const, frequency: 'One Time' as const, amount: books, selected: true },
-      { head: 'ID Card Fee', category: 'ONE_TIME' as const, frequency: 'One Time' as const, amount: idCard, selected: true },
-      { head: 'Medical / Health Care', category: 'YEARLY' as const, frequency: 'Yearly' as const, amount: medical, selected: true },
-      ...(student.transportRequired ? [{ head: 'Transport Fee', category: 'FACILITY' as const, frequency: 'Monthly' as const, amount: transport, selected: true }] : []),
-      ...(student.hostelRequired ? [
-        { head: 'Hostel Residency Fee', category: 'FACILITY' as const, frequency: 'Monthly' as const, amount: hostel, selected: true },
-        { head: 'Hostel Mess Fee', category: 'FACILITY' as const, frequency: 'Monthly' as const, amount: mess, selected: true },
-      ] : []),
-    ];
-
-    const oneTime = admFee + uniform + books + idCard;
-    const monthly = monthlySchool + tuition + comp + transport + hostel + mess;
-    const yearly = exam + sports + medical;
-
-    return {
-      className: student.className,
-      section: student.section,
-      academicSession: student.academicSession,
-      feeHeads: heads,
-      totalOneTimeFee: oneTime,
-      totalMonthlyFee: monthly,
-      totalYearlyFee: yearly,
-      monthlyPayableAmount: monthly,
-      totalApplicableFee: oneTime + monthly * 12 + yearly,
-    };
-  })();
-
-  const activeHeads = feeProfile.feeHeads.filter((h) => h.selected);
-  const oneTimeHeads = activeHeads.filter((h) => h.category === 'ONE_TIME' || h.frequency === 'One Time');
-  const monthlyHeads = activeHeads.filter(
-    (h) => h.category === 'MONTHLY' || h.frequency === 'Monthly'
-  );
-  const yearlyHeads = activeHeads.filter(
-    (h) => !oneTimeHeads.includes(h) && !monthlyHeads.includes(h)
-  );
-
-  const handlePrint = () => {
-    window.print();
+  const handleDownload = () => {
+    setBusy('download');
+    setNotice(null);
+    try {
+      buildPdf().save(admissionLetterFileName(student));
+    } catch (err) {
+      console.error('[AdmissionLetter] PDF download failed:', err);
+      setNotice({ tone: 'error', text: 'The PDF could not be created. Please try again.' });
+    } finally {
+      setBusy(null);
+    }
   };
 
+  // Prints the generated PDF itself, so the printout matches the download exactly (no app screens).
+  const handlePrint = () => {
+    setBusy('print');
+    setNotice(null);
+    try {
+      const url = URL.createObjectURL(buildPdf().output('blob'));
+      const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+      if (isTouch) {
+        // Mobile browsers cannot print an embedded PDF; open it so the system viewer can print or share it.
+        const win = window.open(url, '_blank');
+        if (!win) setNotice({ tone: 'info', text: 'Allow pop-ups to open the letter for printing, or use Download PDF.' });
+        setBusy(null);
+        return;
+      }
+      printFrameRef.current?.remove();
+      const frame = document.createElement('iframe');
+      frame.style.position = 'fixed';
+      frame.style.right = '0';
+      frame.style.bottom = '0';
+      frame.style.width = '0';
+      frame.style.height = '0';
+      frame.style.border = '0';
+      frame.src = url;
+      frame.onload = () => {
+        try {
+          frame.contentWindow?.focus();
+          frame.contentWindow?.print();
+        } catch {
+          window.open(url, '_blank');
+        }
+        setBusy(null);
+      };
+      document.body.appendChild(frame);
+      printFrameRef.current = frame;
+    } catch (err) {
+      console.error('[AdmissionLetter] Print failed:', err);
+      setNotice({ tone: 'error', text: 'The letter could not be prepared for printing. Use Download PDF instead.' });
+      setBusy(null);
+    }
+  };
+
+  const handleEmail = async (resend = false) => {
+    setBusy('email');
+    setNotice(null);
+    setConfirmResend(null);
+    try {
+      const dataUri = buildPdf().output('datauristring');
+      const base64 = dataUri.substring(dataUri.indexOf(',') + 1);
+      const result = await api.emailAdmissionLetter(student.id, base64, resend);
+      if (result.ok) {
+        setLastEmail(result.record);
+        setNotice({ tone: 'success', text: result.message });
+      } else if (result.code === 'RECENTLY_SENT') {
+        setConfirmResend(result.message);
+      } else {
+        setNotice({ tone: 'error', text: result.message });
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const feeGroup = (title: string, rows: AdmissionLetterFeeRow[]) =>
+    rows.length === 0 ? null : (
+      <React.Fragment key={title}>
+        <tr className="bg-slate-100">
+          <td colSpan={3} className="px-2 py-1.5 font-semibold text-slate-800">{title}</td>
+        </tr>
+        {rows.map((r) => (
+          <tr key={`${title}-${r.head}`} className="border-t border-slate-200">
+            <td className="px-2 py-1.5">{r.head}</td>
+            <td className="px-2 py-1.5 text-slate-600 whitespace-nowrap">{r.frequency || '—'}</td>
+            <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">{formatRupees(r.amount)}</td>
+          </tr>
+        ))}
+      </React.Fragment>
+    );
+
+  const st = model.student;
+  const detailRows: Array<[string, string]> = [
+    ['Admission No.', st.admissionNumber],
+    ['Registration No.', st.registrationNumber],
+    ['Student Name', st.name],
+    ['Class & Section', st.classSection],
+    ['Roll No.', st.rollNumber],
+    ['Date of Admission', st.admissionDate],
+    ['Date of Birth', st.dob],
+    ['Gender', st.gender],
+    ['Category', st.category],
+    ['Blood Group', st.bloodGroup],
+    ['Father / Guardian', st.fatherLine],
+    ['Mother', st.motherLine],
+    ['Registered Mobile', st.mobile],
+    ['Academic Session', st.academicSession],
+    ['Address', st.addressLine],
+    ['Transport', st.transportLine],
+    ['Residence', st.hostelLine],
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-4xl overflow-hidden flex flex-col max-h-[96vh]">
-        {/* Top Action Header (Hidden during print) */}
-        <div className="p-4 bg-slate-900 text-white flex items-center justify-between print:hidden">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-blue-600 rounded-lg">
-              <School className="w-5 h-5 text-white" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold tracking-tight">Official Student Admission Letter</h3>
-              <p className="text-[11px] text-slate-300">
-                Candidate: <strong className="text-white">{student.name}</strong> • Admission No: <strong className="font-mono text-amber-300">{student.admissionNumber}</strong>
+    <div
+      className="fixed inset-0 z-50 bg-black/60 flex items-stretch sm:items-center justify-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="admission-letter-title"
+    >
+      <div className="bg-white w-full sm:max-w-4xl sm:rounded-2xl shadow-2xl flex flex-col max-h-full sm:max-h-[94vh] overflow-hidden">
+        {/* Actions */}
+        <div className="px-4 py-3 border-b border-slate-200 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 id="admission-letter-title" className="text-sm font-bold text-slate-900">Admission Letter</h3>
+              <p className="text-xs text-slate-500 truncate">
+                {student.name} • Admission No. <span className="font-mono">{student.admissionNumber}</span>
               </p>
             </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition-all cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Print Admission Letter</span>
-            </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+              disabled={!!busy}
+              aria-label="Close"
+              className="sm:hidden p-2 -m-1 rounded-lg text-slate-500 hover:bg-slate-100"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownload}
+              disabled={!!busy}
+              className="inline-flex items-center justify-center gap-1.5 min-h-10 px-3.5 rounded-xl bg-[#123B8C] hover:bg-[#0B1F4B] text-white text-xs font-semibold disabled:opacity-60"
+            >
+              {busy === 'download' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              Download PDF
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              disabled={!!busy}
+              className="inline-flex items-center justify-center gap-1.5 min-h-10 px-3.5 rounded-xl border border-slate-300 text-slate-800 hover:bg-slate-50 text-xs font-semibold disabled:opacity-60"
+            >
+              {busy === 'print' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
+              Print
+            </button>
+            {canEmail && (
+              <button
+                type="button"
+                onClick={() => handleEmail(false)}
+                disabled={!!busy || !parentEmail}
+                title={parentEmail ? `Send to ${maskEmail(parentEmail)}` : 'No parent email address is saved for this student'}
+                className="inline-flex items-center justify-center gap-1.5 min-h-10 px-3.5 rounded-xl border border-slate-300 text-slate-800 hover:bg-slate-50 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {busy === 'email' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
+                {busy === 'email' ? 'Sending…' : 'Email to Parent'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={!!busy}
+              aria-label="Close"
+              className="hidden sm:inline-flex p-2 rounded-lg text-slate-500 hover:bg-slate-100"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Printable Paper Canvas Area (A4 Layout) */}
-        <div className="overflow-y-auto p-6 sm:p-8 bg-slate-100/50 print:bg-white print:p-0 print:overflow-visible">
-          <div
-            ref={printAreaRef}
-            className="bg-white text-slate-900 p-8 sm:p-10 max-w-[210mm] mx-auto shadow-lg print:shadow-none border border-slate-200 print:border-none rounded-xl print:rounded-none font-sans"
-            style={{ minHeight: '297mm' }}
-          >
-            {/* School Master Header */}
-            <div className="flex items-center gap-5 pb-5 border-b-2 border-slate-900">
+        {/* Status */}
+        {(notice || confirmResend || (canEmail && !parentEmail) || lastEmail) && (
+          <div className="px-4 pt-3 space-y-2 text-xs">
+            {canEmail && !parentEmail && (
+              <div className="flex items-start gap-2 p-2.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-900">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>No parent email address is saved for this student. Add it in the student's profile to email the letter, or download it and share it another way.</span>
+              </div>
+            )}
+            {confirmResend && (
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-2.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-900">
+                <span className="flex-1">{confirmResend}</span>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => handleEmail(true)} className="px-3 py-1.5 rounded-lg bg-[#123B8C] text-white font-semibold">
+                    Send again
+                  </button>
+                  <button type="button" onClick={() => setConfirmResend(null)} className="px-3 py-1.5 rounded-lg border border-blue-300 font-semibold">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            {notice && (
+              <div
+                role={notice.tone === 'error' ? 'alert' : 'status'}
+                className={`flex items-start gap-2 p-2.5 rounded-lg border ${
+                  notice.tone === 'success'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                    : notice.tone === 'error'
+                      ? 'border-rose-200 bg-rose-50 text-rose-900'
+                      : 'border-slate-200 bg-slate-50 text-slate-800'
+                }`}
+              >
+                {notice.tone === 'success' ? <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" /> : <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />}
+                <span>{notice.text}</span>
+              </div>
+            )}
+            {!notice && lastEmail && (
+              <p className="text-slate-500">
+                Last emailed {new Date(lastEmail.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })} to {lastEmail.recipient} —{' '}
+                {lastEmail.status === 'ACCEPTED' ? 'accepted by the email service for delivery' : 'not sent'}.
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Letter preview (same content as the PDF) */}
+        <div className="overflow-y-auto p-3 sm:p-6 bg-slate-100/60">
+          <article className="bg-white max-w-[210mm] mx-auto border border-slate-200 rounded-xl p-4 sm:p-8 text-slate-900 text-[13px] sm:text-xs">
+            <header className="flex items-start gap-4 pb-3 border-b-2 border-[#0B1F4B]">
               {getSchoolLogoSrc(settings.schoolLogo) ? (
                 <img
                   src={getSchoolLogoSrc(settings.schoolLogo)}
-                  alt="School Emblem"
-                  className="w-20 h-20 object-contain shrink-0"
+                  alt=""
+                  className="w-14 h-14 sm:w-16 sm:h-16 object-contain shrink-0"
                   onError={handleLogoError}
                 />
               ) : (
-                <div className="w-20 h-20 rounded-xl bg-blue-900 text-amber-300 flex items-center justify-center shrink-0">
-                  <School className="w-10 h-10 text-amber-400" />
-                </div>
+                <School className="w-12 h-12 text-[#0B1F4B] shrink-0" />
               )}
-
-              <div className="flex-1 text-center">
-                <h1 className="text-2xl font-black uppercase tracking-tight text-slate-950 font-serif">
-                  {settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL'}
-                </h1>
-                <p className="text-xs text-slate-700 font-semibold mt-0.5">
-                  Affiliated to {settings.affiliatedBoard || 'CBSE'}, New Delhi • Affiliation No:{' '}
-                  {settings.affiliationNumber || settings.affiliationCode || '10030206405'} • School Code: {settings.schoolCode || 'PDS-SHR-6405'}
-                </p>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  {settings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329'}
-                </p>
-                <p className="text-[10px] text-slate-500 font-mono mt-0.5">
-                  Phone: {(settings.headerContacts && settings.headerContacts.join(', ')) || settings.contactNumber || '9507595491, 8271676713'} • Email:{' '}
-                  {settings.email || 'residentialpdspublicschool@gmail.com'} • Web: {settings.website || 'https://residentialpdspublicschool.com'}
-                </p>
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-bold uppercase text-[#0B1F4B] leading-tight break-words">{model.school.name}</h2>
+                {model.school.boardLine && <p className="text-[11px] text-slate-600 mt-0.5">{model.school.boardLine}</p>}
+                {model.school.address !== '—' && <p className="text-[11px] text-slate-600">{model.school.address}</p>}
+                {model.school.contactLine && <p className="text-[11px] text-slate-600 break-words">{model.school.contactLine}</p>}
               </div>
+            </header>
+
+            <div className="text-center mt-4 mb-2">
+              <h3 className="text-sm font-bold tracking-wide text-[#0B1F4B]">ADMISSION LETTER</h3>
             </div>
-
-            {/* Letter Title Banner */}
-            <div className="text-center py-2.5 bg-slate-900 text-white my-4 rounded-lg">
-              <h2 className="text-sm font-black uppercase tracking-widest text-amber-300">
-                OFFICIAL ADMISSION CONFIRMATION LETTER & FEE DOSSIER
-              </h2>
-              <span className="text-[10px] text-slate-300 font-medium">
-                Academic Session: {student.academicSession} • Ref No: PDS/ADM/{student.admissionNumber}
-              </span>
+            <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500 mb-3">
+              <span>Ref. No.: {model.referenceNo}</span>
+              <span>Date: {model.letterDate}</span>
             </div>
+            <p>Dear {model.parentSalutation},</p>
+            <p className="mt-2 leading-relaxed">
+              We are pleased to confirm the admission of <strong>{st.name}</strong> to <strong>{st.classSection}</strong> for the academic
+              session <strong>{st.academicSession}</strong>. The admission details and the applicable fees are given below.
+            </p>
 
-            {/* Formal Greeting */}
-            <div className="text-xs text-slate-700 leading-relaxed mb-4">
-              <p>
-                To,
-                <br />
-                <strong>Parent / Guardian of {student.name}</strong>,
-                <br />
-                {student.address}, {student.city}, {student.state} - {student.pincode}
-              </p>
-              <p className="mt-2 text-justify">
-                We take immense pleasure in confirming the admission of your ward,{' '}
-                <strong className="text-slate-950 uppercase">{student.name}</strong>, into{' '}
-                <strong className="text-slate-950 font-bold">{student.className} (Section {student.section})</strong> for the Academic Session{' '}
-                <strong className="text-slate-950 font-bold">{student.academicSession}</strong>. Your ward has been assigned permanent institutional
-                admission credentials. Below are the verified candidate records, applicable class fee blueprint, and authorized payment channels.
-              </p>
-            </div>
-
-            {/* Candidate & Enrolment Particulars Table */}
-            <div className="mb-5">
-              <div className="bg-slate-100 px-3 py-1.5 rounded-t-md border-t border-x border-slate-300 font-bold text-[11px] text-slate-900 uppercase">
-                Section A: Candidate Enrolment Particulars
-              </div>
-              <table className="w-full text-xs border-collapse border border-slate-300">
-                <tbody>
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 font-bold bg-slate-50 w-1/4 border-r border-slate-300">Official Admission No.</td>
-                    <td className="p-2 font-mono font-black text-blue-900 text-sm">{student.admissionNumber}</td>
-                    <td className="p-2 font-bold bg-slate-50 w-1/4 border-r border-slate-300 border-l">Registration Code</td>
-                    <td className="p-2 font-mono font-bold text-slate-900">{student.registrationNumber}</td>
-                  </tr>
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Candidate Full Name</td>
-                    <td className="p-2 font-bold uppercase text-slate-950">{student.name}</td>
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Class & Section</td>
-                    <td className="p-2 font-bold">{student.className} — Section {student.section} (Roll #{student.rollNumber})</td>
-                  </tr>
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Date of Birth & Gender</td>
-                    <td className="p-2">{student.dob} • {student.gender}</td>
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Social Category & Blood</td>
-                    <td className="p-2">{student.category || 'GENERAL'} • {student.bloodGroup || 'B+'}</td>
-                  </tr>
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Father / Guardian</td>
-                    <td className="p-2">{student.fatherName || student.parentName} ({student.fatherOccupation || student.parentOccupation || 'Business'})</td>
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Mother's Name</td>
-                    <td className="p-2">{student.motherName || 'N/A'} ({student.motherOccupation || 'Homemaker'})</td>
-                  </tr>
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Registered Mobile</td>
-                    <td className="p-2 font-mono font-bold">{student.parentPhone || student.fatherMobile || student.mobile}</td>
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300 border-l">Date of Admission</td>
-                    <td className="p-2 font-bold">{student.admissionDate}</td>
-                  </tr>
-                  <tr>
-                    <td className="p-2 font-bold bg-slate-50 border-r border-slate-300">Transport & Boarding</td>
-                    <td colSpan={3} className="p-2">
-                      {student.transportRequired
-                        ? `School Bus: Route ${student.transportRouteId} (${student.transportStopName})`
-                        : 'Day Scholar (No Bus)'}{' '}
-                      •{' '}
-                      {student.hostelRequired
-                        ? `Hostel Residency: ${student.hostelName} (Room ${student.hostelRoomId}, Bed ${student.hostelBedNumber})`
-                        : 'Resides at Home'}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            {/* Applicable Fee Structure & Schedule Table */}
-            <div className="mb-5">
-              <div className="bg-slate-100 px-3 py-1.5 rounded-t-md border-t border-x border-slate-300 font-bold text-[11px] text-slate-900 uppercase flex items-center justify-between">
-                <span>Section B: Applicable Fee Structure & Payment Breakdown</span>
-                <span className="text-[10px] text-slate-500 font-medium lowercase">session {student.academicSession}</span>
-              </div>
-              <table className="w-full text-xs border-collapse border border-slate-300">
-                <thead className="bg-slate-50 text-slate-700 font-bold uppercase text-[9px]">
-                  <tr className="border-b border-slate-300">
-                    <th className="p-2 text-left border-r border-slate-300 w-12 text-center">S.No.</th>
-                    <th className="p-2 text-left border-r border-slate-300">Fee Head / Description</th>
-                    <th className="p-2 text-left border-r border-slate-300 w-28">Category</th>
-                    <th className="p-2 text-left border-r border-slate-300 w-24">Billing Schedule</th>
-                    <th className="p-2 text-right w-28">Amount (₹)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {/* One-Time Heads */}
-                  {oneTimeHeads.length > 0 && (
-                    <>
-                      <tr className="bg-blue-50/60 font-bold text-blue-900">
-                        <td colSpan={5} className="p-1.5 px-3 uppercase text-[10px]">
-                          1. One-Time Onboarding & Admission Charges (Payable at Admission)
-                        </td>
-                      </tr>
-                      {oneTimeHeads.map((h, i) => (
-                        <tr key={h.head}>
-                          <td className="p-2 text-center border-r border-slate-300 font-mono text-slate-500">{i + 1}</td>
-                          <td className="p-2 font-medium border-r border-slate-300">{h.head}</td>
-                          <td className="p-2 border-r border-slate-300 text-slate-600">{h.category}</td>
-                          <td className="p-2 border-r border-slate-300 text-slate-600">{h.frequency}</td>
-                          <td className="p-2 text-right font-mono font-bold">₹{h.amount.toLocaleString('en-IN')}</td>
-                        </tr>
-                      ))}
-                    </>
-                  )}
-
-                  {/* Monthly Heads */}
-                  {monthlyHeads.length > 0 && (
-                    <>
-                      <tr className="bg-emerald-50/60 font-bold text-emerald-900">
-                        <td colSpan={5} className="p-1.5 px-3 uppercase text-[10px]">
-                          2. Monthly Recurring Tuition & Facility Charges (Payable Monthly by 10th)
-                        </td>
-                      </tr>
-                      {monthlyHeads.map((h, i) => (
-                        <tr key={h.head}>
-                          <td className="p-2 text-center border-r border-slate-300 font-mono text-slate-500">{i + 1}</td>
-                          <td className="p-2 font-medium border-r border-slate-300">{h.head}</td>
-                          <td className="p-2 border-r border-slate-300 text-slate-600">{h.category}</td>
-                          <td className="p-2 border-r border-slate-300 text-slate-600">{h.frequency}</td>
-                          <td className="p-2 text-right font-mono font-bold">₹{h.amount.toLocaleString('en-IN')}</td>
-                        </tr>
-                      ))}
-                    </>
-                  )}
-
-                  {/* Yearly Heads */}
-                  {yearlyHeads.length > 0 && (
-                    <>
-                      <tr className="bg-purple-50/60 font-bold text-purple-900">
-                        <td colSpan={5} className="p-1.5 px-3 uppercase text-[10px]">
-                          3. Annual / Examination & Assessment Charges (Periodic Dues)
-                        </td>
-                      </tr>
-                      {yearlyHeads.map((h, i) => (
-                        <tr key={h.head}>
-                          <td className="p-2 text-center border-r border-slate-300 font-mono text-slate-500">{i + 1}</td>
-                          <td className="p-2 font-medium border-r border-slate-300">{h.head}</td>
-                          <td className="p-2 border-r border-slate-300 text-slate-600">{h.category}</td>
-                          <td className="p-2 border-r border-slate-300 text-slate-600">{h.frequency}</td>
-                          <td className="p-2 text-right font-mono font-bold">₹{h.amount.toLocaleString('en-IN')}</td>
-                        </tr>
-                      ))}
-                    </>
-                  )}
-                </tbody>
-                {/* Summary Totals Footer */}
-                <tfoot className="bg-slate-100 font-bold border-t-2 border-slate-800 text-xs">
-                  <tr className="border-b border-slate-300">
-                    <td colSpan={4} className="p-2 text-right border-r border-slate-300 uppercase">
-                      One-Time Admission Dues:
-                    </td>
-                    <td className="p-2 text-right font-mono text-blue-900 font-black">
-                      ₹{feeProfile.totalOneTimeFee.toLocaleString('en-IN')}
-                    </td>
-                  </tr>
-                  <tr className="border-b border-slate-300 bg-emerald-50">
-                    <td colSpan={4} className="p-2 text-right border-r border-slate-300 uppercase text-emerald-900">
-                      Regular Monthly Payable Amount:
-                    </td>
-                    <td className="p-2 text-right font-mono text-emerald-800 font-black text-sm">
-                      ₹{feeProfile.monthlyPayableAmount.toLocaleString('en-IN')} / mo
-                    </td>
-                  </tr>
-                  <tr className="bg-slate-200">
-                    <td colSpan={4} className="p-2 text-right border-r border-slate-300 uppercase font-black">
-                      Total Applicable Annual Commitment:
-                    </td>
-                    <td className="p-2 text-right font-mono text-slate-950 font-black text-sm">
-                      ₹{feeProfile.totalApplicableFee.toLocaleString('en-IN')}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-
-            {/* Section C: Official School Payment Channels (Bank Details + UPI Details) */}
-            <div className="mb-5 border border-slate-300 rounded-lg overflow-hidden">
-              <div className="bg-slate-900 text-white px-3 py-1.5 font-bold text-[11px] uppercase flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <CreditCard className="w-3.5 h-3.5 text-amber-300" />
-                  Section C: Institutional Fee Payment Details & Remittance Channels
-                </span>
-                <span className="text-[10px] text-amber-300 font-medium">Auto-Fetched from School Settings</span>
-              </div>
-
-              <div className="p-4 bg-slate-50/70 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                {/* Bank Account Details Box */}
-                <div className="md:col-span-2 space-y-2 bg-white p-3.5 rounded-lg border border-slate-300">
-                  <div className="flex items-center gap-1.5 pb-1.5 border-b border-slate-200 font-bold text-slate-900 uppercase text-[11px]">
-                    <Landmark className="w-4 h-4 text-blue-700" />
-                    <span>Bank Transfer (NEFT / RTGS / IMPS)</span>
+            <section className="mt-4">
+              <h4 className="bg-[#0B1F4B] text-white font-semibold px-2 py-1.5 rounded-t-md">A. Student Details</h4>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 border border-t-0 border-slate-200 rounded-b-md">
+                {detailRows.map(([label, value]) => (
+                  <div key={label} className="flex border-t border-slate-200 first:border-t-0 sm:[&:nth-child(2)]:border-t-0">
+                    <dt className="w-36 shrink-0 bg-slate-50 px-2 py-1.5 font-semibold text-slate-700">{label}</dt>
+                    <dd className="px-2 py-1.5 min-w-0 break-words">{value}</dd>
                   </div>
+                ))}
+              </dl>
+            </section>
 
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px]">
-                    <div>
-                      <span className="text-slate-500 block">Account Holder:</span>
-                      <strong className="text-slate-950 font-bold uppercase">{payment.accountHolderName}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block">Bank Name:</span>
-                      <strong className="text-slate-950 font-bold">{payment.bankName}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block">Account Number:</span>
-                      <strong className="font-mono text-sm text-blue-900 font-black">{payment.accountNumber}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block">IFSC Code:</span>
-                      <strong className="font-mono text-sm text-slate-950 font-black">{payment.ifsc}</strong>
-                    </div>
-                    <div className="col-span-2">
-                      <span className="text-slate-500 block">Branch Name:</span>
-                      <strong className="text-slate-800">{payment.branch || 'Sheohar Main Branch'}</strong>
-                    </div>
-                  </div>
-
-                  {payment.instructions && (
-                    <div className="mt-2 pt-2 border-t border-slate-100 text-[10px] text-slate-600 italic">
-                      Note: {payment.instructions}
-                    </div>
-                  )}
-                </div>
-
-                {/* UPI QR Code Box */}
-                <div className="bg-white p-3.5 rounded-lg border border-slate-300 flex flex-col items-center justify-center text-center">
-                  <span className="font-bold text-[11px] text-slate-900 uppercase block mb-1">
-                    Instant UPI Scan & Pay
-                  </span>
-
-                  {generatedUpiQr ? (
-                    <img
-                      src={generatedUpiQr}
-                      alt="UPI QR Code"
-                      className="w-28 h-28 object-contain border border-slate-200 rounded p-1 bg-white shadow-2xs"
-                    />
-                  ) : (
-                    <div className="w-28 h-28 border border-dashed border-slate-300 rounded flex items-center justify-center bg-slate-50">
-                      <QrCode className="w-12 h-12 text-slate-400" />
-                    </div>
-                  )}
-
-                  <div className="mt-2 font-mono text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 truncate max-w-full">
-                    {payment.upiId}
-                  </div>
-                  <span className="text-[9px] text-slate-500 mt-1">
-                    Google Pay • PhonePe • Paytm • BHIM
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Portal Login Credentials Box */}
-            <div className="p-3 bg-slate-50 border border-slate-300 rounded-lg text-xs mb-6 grid grid-cols-2 gap-4">
-              <div>
-                <span className="font-bold text-slate-900 block text-[11px] uppercase">
-                  Student Portal Access:
-                </span>
-                <span className="text-slate-600 block text-[10px]">
-                  User ID: <strong className="font-mono text-blue-900">{student.admissionNumber}</strong> | Password:{' '}
-                  <strong className="font-mono text-slate-800">{student.dob}</strong> (DOB)
-                </span>
-              </div>
-              <div>
-                <span className="font-bold text-slate-900 block text-[11px] uppercase">
-                  Parent Portal Access:
-                </span>
-                <span className="text-slate-600 block text-[10px]">
-                  User ID: <strong className="font-mono text-purple-900">{student.parentPhone || student.fatherMobile}</strong> | Password:{' '}
-                  <strong className="font-mono text-slate-800">PDS123</strong>
-                </span>
-              </div>
-            </div>
-
-            {/* Signatures & Seal */}
-            <div className="pt-8 grid grid-cols-3 gap-6 text-center text-xs">
-              <div>
-                <div className="border-t border-slate-500 pt-1 font-bold text-slate-900">
-                  Parent / Guardian Signature
-                </div>
-                <span className="text-[10px] text-slate-500">I accept the institutional rules & fee schedule</span>
-              </div>
-
-              <div>
-                <div className="border-t border-slate-500 pt-1 font-bold text-slate-900">
-                  Accounts & Admission Incharge
-                </div>
-                <span className="text-[10px] text-slate-500">Fees Desk Verification</span>
-              </div>
-
-              <div className="flex flex-col items-center">
-                {settings.principalSignature ? (
-                  <img
-                    src={getSchoolLogoSrc(settings.principalSignature)}
-                    alt="Principal Signature"
-                    className="h-10 object-contain mb-1"
-                  />
+            <section className="mt-4">
+              <h4 className="bg-[#0B1F4B] text-white font-semibold px-2 py-1.5 rounded-t-md">B. Fee Details</h4>
+              <div className="border border-t-0 border-slate-200 rounded-b-md overflow-x-auto">
+                {model.fees.configured ? (
+                  <table className="w-full min-w-[320px]">
+                    <thead>
+                      <tr className="text-left text-slate-600">
+                        <th className="px-2 py-1.5 font-semibold">Fee head</th>
+                        <th className="px-2 py-1.5 font-semibold">Schedule</th>
+                        <th className="px-2 py-1.5 font-semibold text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {feeGroup('One-time charges (payable at admission)', model.fees.oneTime)}
+                      {feeGroup('Monthly charges (payable from the 1st to the 10th of each month)', model.fees.monthly)}
+                      {feeGroup('Yearly / periodic charges', model.fees.periodic)}
+                    </tbody>
+                    <tfoot className="font-semibold border-t-2 border-slate-300">
+                      <tr>
+                        <td className="px-2 py-1.5" colSpan={2}>Total one-time charges</td>
+                        <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">{formatRupees(model.fees.totalOneTime)}</td>
+                      </tr>
+                      <tr>
+                        <td className="px-2 py-1.5" colSpan={2}>Total monthly charges</td>
+                        <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">{formatRupees(model.fees.totalMonthly)} / month</td>
+                      </tr>
+                      {model.fees.totalPeriodic > 0 && (
+                        <tr>
+                          <td className="px-2 py-1.5" colSpan={2}>Total yearly / periodic charges</td>
+                          <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">{formatRupees(model.fees.totalPeriodic)}</td>
+                        </tr>
+                      )}
+                    </tfoot>
+                  </table>
                 ) : (
-                  <div className="h-10" />
+                  <p className="p-3 text-amber-800 bg-amber-50">The fee structure for this class has not been set up yet. Please contact the accounts office.</p>
                 )}
-                <div className="w-full border-t border-slate-500 pt-1 font-bold text-slate-900">
-                  Principal / Head of Institution
-                </div>
-                <span className="text-[10px] text-slate-500">Residential PDS Public School</span>
               </div>
+            </section>
+
+            {model.payment.configured && (
+              <section className="mt-4">
+                <h4 className="bg-[#0B1F4B] text-white font-semibold px-2 py-1.5 rounded-t-md">C. Fee Payment Details</h4>
+                <div className="border border-t-0 border-slate-200 rounded-b-md p-3 flex flex-col sm:flex-row gap-3">
+                  <dl className="flex-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                    {model.payment.accountNumber !== '—' && (
+                      <>
+                        <dt className="font-semibold text-slate-700">Account Holder</dt>
+                        <dd className="break-words">{model.payment.accountHolderName}</dd>
+                        <dt className="font-semibold text-slate-700">Bank</dt>
+                        <dd className="break-words">{model.payment.bankName}</dd>
+                        <dt className="font-semibold text-slate-700">Account No.</dt>
+                        <dd className="font-mono">{model.payment.accountNumber}</dd>
+                        <dt className="font-semibold text-slate-700">IFSC</dt>
+                        <dd className="font-mono">{model.payment.ifsc}</dd>
+                        <dt className="font-semibold text-slate-700">Branch</dt>
+                        <dd className="break-words">{model.payment.branch}</dd>
+                      </>
+                    )}
+                    {model.payment.upiId && (
+                      <>
+                        <dt className="font-semibold text-slate-700">UPI ID</dt>
+                        <dd className="font-mono break-all">{model.payment.upiId}</dd>
+                      </>
+                    )}
+                  </dl>
+                  {images.upiQrDataUrl && (
+                    <img src={images.upiQrDataUrl} alt="UPI payment QR code" className="w-28 h-28 self-center object-contain border border-slate-200 rounded" />
+                  )}
+                </div>
+                {model.payment.instructions && <p className="mt-1 text-[11px] text-slate-600">Note: {model.payment.instructions}</p>}
+              </section>
+            )}
+
+            <p className="mt-4 text-[11px] text-slate-700">
+              <strong>Portal access:</strong> Student login ID {model.portal.studentLoginId} • Parent login ID {model.portal.parentLoginId} •
+              Passwords are shared separately by the school office; please change them after the first login.
+            </p>
+
+            <div className="mt-10 grid grid-cols-3 gap-3 text-center text-[11px]">
+              {['Parent / Guardian', 'Admissions Office', model.principalName ? `Principal (${model.principalName})` : 'Principal'].map((label) => (
+                <div key={label} className="border-t border-slate-400 pt-1">{label}</div>
+              ))}
             </div>
-          </div>
+          </article>
         </div>
       </div>
     </div>
