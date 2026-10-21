@@ -89,13 +89,13 @@ export const PublicNavbar: React.FC<PublicNavbarProps> = ({
   return (
     <>
       <header
-        className={`sticky top-0 z-40 w-full transition-all duration-300 ease-in-out ${
-          isScrolled
-            ? 'bg-white/98 shadow-md border-b border-slate-200/80 backdrop-blur-md py-1.5 sm:py-2'
-            : 'bg-white border-b border-slate-200 py-2 sm:py-3'
-        }`}
+        className="lp-nav sticky top-0 z-40 w-full px-2 sm:px-4 pt-2 sm:pt-3"
       >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
+        <div
+          className={`lp-nav__bar max-w-7xl mx-auto px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4 rounded-[28px] border transition-all duration-300 ease-in-out ${
+            isScrolled ? 'is-scrolled py-1.5' : 'py-2'
+          }`}
+        >
           {/* Left: School Crest & Responsive School Title */}
           <div
             onClick={() => handleLinkClick('home')}

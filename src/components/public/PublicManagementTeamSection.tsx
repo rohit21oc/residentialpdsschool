@@ -341,10 +341,6 @@ export const PublicManagementTeamSection: React.FC<PublicManagementTeamSectionPr
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-2">
           <div className="space-y-3 max-w-2xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-900 text-xs font-bold tracking-wide">
-              <Users className="w-3.5 h-3.5 text-blue-700" />
-              <span>LEADERSHIP & GOVERNANCE</span>
-            </div>
             <h2 className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">
               Our Management Team
             </h2>

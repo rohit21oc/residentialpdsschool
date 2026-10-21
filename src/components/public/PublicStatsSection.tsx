@@ -91,9 +91,6 @@ export const PublicStatsSection: React.FC = () => {
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6">
         <div className="text-center max-w-2xl mx-auto mb-12 space-y-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-amber-400 bg-amber-400/10 px-3 py-1 rounded-full border border-amber-400/20">
-            Institutional Benchmarks
-          </span>
           <h3 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
             Excellence by the Numbers
           </h3>

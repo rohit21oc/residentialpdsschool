@@ -189,10 +189,6 @@ export const PublicNoticeBoard: React.FC<PublicNoticeBoardProps> = ({
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-900 uppercase tracking-wider mb-2">
-              <Pin className="w-3.5 h-3.5 text-blue-700" />
-              <span>Official Circulars</span>
-            </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-[#101828] tracking-tight font-heading">
               School Notice Board & Circulars
             </h2>
@@ -359,12 +355,7 @@ export const PublicNoticeBoard: React.FC<PublicNoticeBoardProps> = ({
         )}
 
         {/* Section Bottom CTA: View All Notices */}
-        <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 p-4 sm:p-5 rounded-xl bg-slate-50 border border-[#E4E7EC]">
-          <div className="text-xs sm:text-sm text-slate-600 text-center sm:text-left">
-            Showing latest <strong>{latestNotices.length}</strong> circulars. Total{' '}
-            <strong>{allSortedNotices.length}</strong> official notices published in the archives.
-          </div>
-
+        <div className="mt-8 flex justify-center">
           <button
             type="button"
             onClick={handleOpenAllNotices}
