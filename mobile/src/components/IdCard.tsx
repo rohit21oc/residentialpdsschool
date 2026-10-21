@@ -223,7 +223,7 @@ function makeStyles(k: number) {
     schoolName: { fontFamily: FONT.bold, fontSize: f(15), lineHeight: f(18), color: '#FFFFFF', textTransform: 'uppercase' },
     affiliation: { fontFamily: FONT.bold, fontSize: f(9), color: GOLD, marginTop: n(3) },
     address: { fontFamily: FONT.regular, fontSize: f(8.5), color: '#CBD5E1', marginTop: n(2) },
-    ribbon: { position: 'absolute', top: n(108), left: n(22), right: n(22), height: n(26), borderRadius: n(7), backgroundColor: GOLD, alignItems: 'center', justifyContent: 'center' },
+    ribbon: { position: 'absolute', top: n(96), left: n(22), right: n(22), height: n(26), borderRadius: n(7), backgroundColor: GOLD, alignItems: 'center', justifyContent: 'center' },
     ribbonText: { fontFamily: FONT.bold, fontSize: f(12), color: NAVY, letterSpacing: 0.4 },
     waveBlock: { position: 'absolute', width: n(66), height: n(132), borderBottomLeftRadius: n(40), borderBottomRightRadius: n(40) },
     waveBlockThin: { position: 'absolute', width: n(28), height: n(92), borderBottomLeftRadius: n(20), borderBottomRightRadius: n(20) },

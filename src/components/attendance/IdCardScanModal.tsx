@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import jsQR from 'jsqr';
-import { AlertTriangle, CameraOff, CheckCircle2, Clock, ImageUp, Loader2, ScanLine, X, XCircle } from 'lucide-react';
+import { AlertTriangle, CameraOff, CheckCircle2, Clock, ImageUp, Loader2, ScanLine, SwitchCamera, X, XCircle } from 'lucide-react';
 import { IdCardKind, ScanResult, submitAttendanceScan } from '../../services/idCardQrService';
 import { getFileContentUrl } from '../../services/apiConfig';
 
@@ -31,6 +31,36 @@ type Feedback =
   | { tone: 'confirm'; result: ScanResult; message: string; code: string; status: 'PRESENT' | 'LATE' };
 
 const REPEAT_WINDOW_MS = 4000;
+const CAMERA_KEY = 'pds.idScan.cameraId';
+
+function readSavedCamera(): string {
+  try {
+    return window.localStorage.getItem(CAMERA_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+function saveCamera(id: string) {
+  try {
+    if (id) window.localStorage.setItem(CAMERA_KEY, id);
+    else window.localStorage.removeItem(CAMERA_KEY);
+  } catch {
+    /* storage not available */
+  }
+}
+
+/** A native detector is used only when the browser really supports QR codes (Chrome on Windows exposes the API but reads nothing). */
+async function createNativeDetector(): Promise<any> {
+  const BD = (window as any).BarcodeDetector;
+  if (!BD) return null;
+  try {
+    const formats: string[] = typeof BD.getSupportedFormats === 'function' ? await BD.getSupportedFormats() : [];
+    if (!Array.isArray(formats) || !formats.includes('qr_code')) return null;
+    return new BD({ formats: ['qr_code'] });
+  } catch {
+    return null;
+  }
+}
 
 function statusLabel(s?: string) {
   return String(s || '').replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
@@ -54,6 +84,9 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const [camera, setCamera] = useState<'starting' | 'on' | 'denied' | 'missing' | 'error'>('starting');
+  const [cameras, setCameras] = useState<{ id: string; label: string }[]>([]);
+  const [cameraId, setCameraId] = useState<string>(() => readSavedCamera());
+  const [blank, setBlank] = useState(false);
   const [markLate, setMarkLate] = useState(false);
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -112,68 +145,120 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
   const handleDecodedRef = useRef(handleDecoded);
   handleDecodedRef.current = handleDecoded;
 
+  const frameRef = useRef(0);
   const decodeFrom = useCallback(async (source: HTMLVideoElement | HTMLImageElement, w: number, h: number): Promise<string> => {
     if (detectorRef.current) {
       try {
         const found = await detectorRef.current.detect(source);
         if (found && found[0]?.rawValue) return String(found[0].rawValue);
-        return '';
       } catch {
         detectorRef.current = null; // fall back to jsQR
       }
     }
     const canvas = canvasRef.current;
     if (!canvas || !w || !h) return '';
-    const scale = Math.min(1, 720 / Math.max(w, h));
-    canvas.width = Math.round(w * scale);
-    canvas.height = Math.round(h * scale);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return '';
-    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    // Alternate between the whole picture and the centre square (where the frame is), so small
+    // QR codes held far from a laptop camera are still read.
+    const crop = frameRef.current++ % 2 === 1;
+    const side = Math.min(w, h) * 0.7;
+    const sx = crop ? (w - side) / 2 : 0;
+    const sy = crop ? (h - side) / 2 : 0;
+    const sw = crop ? side : w;
+    const sh = crop ? side : h;
+    const scale = Math.min(1, 800 / Math.max(sw, sh));
+    canvas.width = Math.max(1, Math.round(sw * scale));
+    canvas.height = Math.max(1, Math.round(sh * scale));
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
     const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const res = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    const res = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
     return res?.data || '';
   }, []);
 
-  // Start / stop the camera with the dialog.
+  /** True when the camera sends a flat picture (lens cover, disconnected virtual camera). */
+  const isBlankFrame = useCallback((v: HTMLVideoElement): boolean => {
+    const c = document.createElement('canvas');
+    c.width = 32;
+    c.height = 24;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.drawImage(v, 0, 0, 32, 24);
+    const d = ctx.getImageData(0, 0, 32, 24).data;
+    let sum = 0;
+    let sq = 0;
+    const n = d.length / 4;
+    for (let i = 0; i < d.length; i += 4) {
+      const y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      sum += y;
+      sq += y * y;
+    }
+    const mean = sum / n;
+    return Math.sqrt(Math.max(0, sq / n - mean * mean)) < 6;
+  }, []);
+
+  // Start / stop the camera with the dialog, and again when another camera is chosen.
   useEffect(() => {
     if (!open) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let flatFrames = 0;
+    let ticks = 0;
     setFeedback(null);
     setCamera('starting');
+    setBlank(false);
     lastRef.current = { code: '', at: 0 };
-
-    const BD = (window as any).BarcodeDetector;
-    detectorRef.current = null;
-    if (BD) {
-      try {
-        detectorRef.current = new BD({ formats: ['qr_code'] });
-      } catch {
-        detectorRef.current = null;
-      }
-    }
 
     const loop = async () => {
       if (stopped) return;
       const v = videoRef.current;
-      if (v && v.readyState >= 2 && !busyRef.current) {
-        const code = await decodeFrom(v, v.videoWidth, v.videoHeight);
-        if (code && !stopped) handleDecodedRef.current(code);
+      if (v && v.readyState >= 2 && v.videoWidth) {
+        if (ticks++ % 5 === 0) {
+          flatFrames = isBlankFrame(v) ? flatFrames + 1 : 0;
+          setBlank(flatFrames >= 3);
+        }
+        if (!busyRef.current) {
+          const code = await decodeFrom(v, v.videoWidth, v.videoHeight);
+          if (code && !stopped) handleDecodedRef.current(code);
+        }
       }
-      timer = setTimeout(loop, 220);
+      if (!stopped) timer = setTimeout(loop, 200);
+    };
+
+    const listCameras = async () => {
+      try {
+        const all = await navigator.mediaDevices.enumerateDevices();
+        const vids = all.filter((d) => d.kind === 'videoinput');
+        if (!stopped) setCameras(vids.map((d, i) => ({ id: d.deviceId, label: d.label || `Camera ${i + 1}` })));
+      } catch {
+        /* list not available */
+      }
+    };
+
+    const openStream = async (deviceId: string): Promise<MediaStream> => {
+      const video: MediaTrackConstraints = deviceId
+        ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        : { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } };
+      return navigator.mediaDevices.getUserMedia({ video, audio: false });
     };
 
     (async () => {
-      if (!navigator.mediaDevices?.getUserMedia) {
+      detectorRef.current = await createNativeDetector();
+      if (stopped) return;
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
         setCamera('missing');
         return;
       }
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-          audio: false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await openStream(cameraId);
+        } catch (err: any) {
+          // A saved camera that is no longer connected: forget it and use the default one.
+          if (!cameraId || (err?.name !== 'OverconstrainedError' && err?.name !== 'NotFoundError' && err?.name !== 'NotReadableError')) throw err;
+          saveCamera('');
+          stream = await openStream('');
+        }
         if (stopped) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -185,10 +270,12 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
           await v.play().catch(() => undefined);
         }
         setCamera('on');
+        listCameras();
         loop();
       } catch (err: any) {
         const name = err?.name || '';
         setCamera(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : name === 'NotFoundError' || name === 'OverconstrainedError' ? 'missing' : 'error');
+        listCameras();
       }
     })();
 
@@ -197,8 +284,20 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
       if (timer) clearTimeout(timer);
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
+      if (videoRef.current) videoRef.current.srcObject = null;
     };
-  }, [open, decodeFrom]);
+  }, [open, cameraId, decodeFrom, isBlankFrame]);
+
+  const activeCameraId = (streamRef.current?.getVideoTracks()[0]?.getSettings?.().deviceId as string | undefined) || cameraId;
+  const chooseCamera = (id: string) => {
+    saveCamera(id);
+    setCameraId(id);
+  };
+  const nextCamera = () => {
+    if (cameras.length < 2) return;
+    const i = cameras.findIndex((c) => c.id === activeCameraId);
+    chooseCamera(cameras[(i + 1) % cameras.length].id);
+  };
 
   // Escape closes the dialog.
   useEffect(() => {
@@ -268,11 +367,16 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
                   {camera === 'starting'
                     ? 'Starting camera…'
                     : camera === 'denied'
-                    ? 'Camera permission was refused. Allow camera access for this site in the browser settings, or choose a photo of the card below.'
+                    ? 'Camera permission was refused. Click the camera icon in the address bar, choose Allow, then close and open the scanner again. You can also choose a photo of the card below.'
                     : camera === 'missing'
-                    ? 'No camera was found on this device. Choose a photo of the card below.'
+                    ? 'No camera was found (the camera needs an https page). Choose a photo of the card below.'
                     : 'The camera could not be started. Close other apps using the camera, or choose a photo of the card below.'}
                 </p>
+              </div>
+            )}
+            {camera === 'on' && blank && (
+              <div className="absolute inset-x-3 bottom-3 rounded-xl bg-white/95 px-3 py-2 text-xs leading-5 text-slate-800 shadow">
+                This camera shows a blank picture. {cameras.length > 1 ? 'Choose another camera below, remove any lens cover, or close other apps that use the camera.' : 'Remove any lens cover, or close other apps that use the camera.'}
               </div>
             )}
             {sending && (
@@ -282,6 +386,35 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
             )}
           </div>
           <canvas ref={canvasRef} className="hidden" />
+
+          {cameras.length > 1 && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="id-scan-camera" className="text-sm font-medium text-slate-700 shrink-0">
+                Camera
+              </label>
+              <select
+                id="id-scan-camera"
+                value={cameras.some((c) => c.id === activeCameraId) ? activeCameraId : ''}
+                onChange={(e) => chooseCamera(e.target.value)}
+                className="min-w-0 flex-1 h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-800"
+              >
+                {!cameras.some((c) => c.id === activeCameraId) && <option value="">Default camera</option>}
+                {cameras.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={nextCamera}
+                className="shrink-0 inline-flex items-center gap-1.5 h-10 px-3 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                aria-label="Switch to the next camera"
+              >
+                <SwitchCamera className="w-4 h-4" aria-hidden="true" /> Switch
+              </button>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none min-h-[44px]">
