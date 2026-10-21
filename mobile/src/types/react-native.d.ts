@@ -167,6 +167,7 @@ declare module 'react-native' {
   };
   export const Vibration: { vibrate(pattern?: number | number[]): void };
   export const Linking: { openSettings(): Promise<void>; openURL(url: string): Promise<void> };
+  export const AppState: { currentState: string; addEventListener(type: 'change', listener: (state: string) => void): { remove(): void } };
 
   export interface ScrollViewProps extends ViewProps {
     contentContainerStyle?: StyleProp<ViewStyle>;

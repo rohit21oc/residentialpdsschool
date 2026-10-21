@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Modal, Pressable, StyleSheet, ActivityIndicator, Vibration, Linking, ScrollView, Image } from 'react-native';
+import { View, Modal, Pressable, StyleSheet, ActivityIndicator, Vibration, Linking, ScrollView, Image, AppState } from 'react-native';
 
 // The camera is a native module. An app installed before it was added cannot load it, so it is
 // loaded defensively and the screen explains that the app needs updating instead of crashing.
@@ -10,8 +10,8 @@ try {
 } catch {
   Camera = null;
 }
-const noPermissionHook = (): [null, () => Promise<null>] => [null, async () => null];
-const useCameraPermissions: () => [any, () => Promise<any>] = (Camera?.useCameraPermissions as any) || noPermissionHook;
+const noPermissionHook = (): [null, () => Promise<null>, () => Promise<null>] => [null, async () => null, async () => null];
+const useCameraPermissions: () => [any, () => Promise<any>, () => Promise<any>] = (Camera?.useCameraPermissions as any) || noPermissionHook;
 import { T } from './teacher-home/T';
 import { FONT, TH } from '../theme/teacherHome';
 import { apiService, AttendanceScanResult } from '../services/apiService';
@@ -50,7 +50,7 @@ function detailLine(r: AttendanceScanResult): string {
 }
 
 export const ScanAttendanceModal: React.FC<Props> = ({ visible, kind, onClose, onMarked }) => {
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
   const [late, setLate] = useState(false);
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -70,18 +70,39 @@ export const ScanAttendanceModal: React.FC<Props> = ({ visible, kind, onClose, o
     }
   }, [visible]);
   useEffect(() => setPhotoFailed(false), [feedback?.result.person?.id]);
-  // Ask for the camera as soon as the scanner opens (only shows the system prompt when not decided yet).
-  const asked = useRef(false);
+  // The modal stays mounted with its screen, so the camera permission is read again each time the
+  // scanner opens and whenever the app comes back to the front (for example from Android settings).
+  const [checking, setChecking] = useState(false);
+  const refreshPermission = useCallback(async () => {
+    try {
+      const p = await getPermission();
+      // Not decided yet: show the system prompt straight away.
+      if (p && !p.granted && p.canAskAgain && p.status === 'undetermined') await requestPermission();
+    } catch {
+      /* permission state stays as it was */
+    }
+  }, [getPermission, requestPermission]);
   useEffect(() => {
-    if (!visible) {
-      asked.current = false;
-      return;
+    if (!visible) return;
+    refreshPermission();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshPermission();
+    });
+    return () => sub.remove();
+  }, [visible, refreshPermission]);
+
+  /** Ask again; Android settings open only when the system no longer shows the prompt. */
+  const allowCamera = useCallback(async () => {
+    setChecking(true);
+    try {
+      const p = await requestPermission();
+      if (!p?.granted && p && !p.canAskAgain) await Linking.openSettings();
+    } catch {
+      Linking.openSettings().catch(() => undefined);
+    } finally {
+      setChecking(false);
     }
-    if (permission && !permission.granted && permission.canAskAgain && !asked.current) {
-      asked.current = true;
-      requestPermission().catch(() => undefined);
-    }
-  }, [visible, permission, requestPermission]);
+  }, [requestPermission]);
 
   const send = useCallback(
     async (code: string, opts: { status?: 'PRESENT' | 'LATE'; override?: boolean } = {}) => {
@@ -159,15 +180,12 @@ export const ScanAttendanceModal: React.FC<Props> = ({ visible, kind, onClose, o
       <View style={s.center}>
         <T style={s.permTitle}>Camera access is needed</T>
         <T style={s.permText}>The camera is used only to read the QR code on the back of ID cards.</T>
-        {permission.canAskAgain ? (
-          <Pressable style={s.primaryBtn} onPress={() => requestPermission()} accessibilityRole="button">
-            <T style={s.primaryBtnText}>Allow camera</T>
-          </Pressable>
-        ) : (
-          <Pressable style={s.primaryBtn} onPress={() => Linking.openSettings()} accessibilityRole="button">
-            <T style={s.primaryBtnText}>Open settings</T>
-          </Pressable>
-        )}
+        <Pressable style={s.primaryBtn} onPress={allowCamera} disabled={checking} accessibilityRole="button">
+          {checking ? <ActivityIndicator color="#FFFFFF" /> : <T style={s.primaryBtnText}>Allow camera</T>}
+        </Pressable>
+        {!permission.canAskAgain ? (
+          <T style={s.permText}>If no prompt appears, open the app settings, choose Permissions, then Camera, then Allow. Come back here and the camera starts.</T>
+        ) : null}
       </View>
     );
   } else {
