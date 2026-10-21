@@ -100,11 +100,11 @@ export const NAV_ITEMS: NavItem[] = [
     permission: 'timetable.view',
   },
   {
-    // Parent portal: homework for the active child (read-only).
+    // Teachers and administrators assign and manage homework; students and parents see their class's homework.
     id: 'homework',
     label: 'Homework',
     icon: BookOpen,
-    roles: ['PARENT'],
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'STUDENT', 'PARENT'],
   },
   {
     id: 'attendance',

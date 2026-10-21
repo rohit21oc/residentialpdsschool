@@ -16,6 +16,7 @@ import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, resolveFileUrl } from '../utils/branding';
 import { apiService, AttendanceScanResult } from '../services/apiService';
 import { ScanAttendanceModal } from '../components/ScanAttendanceModal';
+import { buildStaffAttendanceMap, buildStaffSubmission, countUnmarkedStaff } from '../utils/attendanceRules';
 
 interface StaffAttendanceScreenProps {
   user: User;
@@ -65,27 +66,8 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
       if (staffRes.ok && staffRes.data) {
         setStaffList(staffRes.data);
 
-        const initialMap: Record<string, 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'HALF_DAY'> = {};
-
-        // Seed from existing attendance records
-        if (attRes.ok && attRes.data) {
-          attRes.data.forEach((rec) => {
-            const key = rec.staffId || rec.employeeId;
-            if (key && ['PRESENT', 'ABSENT', 'LEAVE', 'LATE', 'HALF_DAY'].includes(rec.status)) {
-              initialMap[key] = rec.status as any;
-            }
-          });
-        }
-
-        // Default unmarked staff to PRESENT
-        staffRes.data.forEach((st) => {
-          const key = st.id || st.employeeId;
-          if (!initialMap[key]) {
-            initialMap[key] = 'PRESENT';
-          }
-        });
-
-        setAttendanceMap(initialMap);
+        // Only saved records are shown. Staff without one stay Unmarked: nothing is ever preselected.
+        setAttendanceMap(buildStaffAttendanceMap(attRes.ok && attRes.data ? attRes.data : []));
       } else {
         setFeedback({ type: 'error', message: staffRes.error || 'Failed to load staff roster.' });
       }
@@ -116,7 +98,7 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
     }));
   };
 
-  const handleMarkAll = (status: 'PRESENT' | 'ABSENT') => {
+  const handleMarkAll = (status: 'PRESENT') => {
     const updated: Record<string, 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'HALF_DAY'> = {};
     staffList.forEach((st) => {
       const key = st.id || st.employeeId;
@@ -129,18 +111,22 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
     setSaving(true);
     setFeedback(null);
 
-    const records = staffList.map((st) => {
-      const key = st.id || st.employeeId;
-      return {
-        staffId: st.id,
-        employeeId: st.employeeId,
-        staffName: st.name,
-        department: st.department,
-        designation: st.designation,
-        status: attendanceMap[key] || 'PRESENT',
-        remarks: '',
-      };
-    });
+    // Only explicitly marked staff are saved; unmarked staff are left unmarked.
+    const records = buildStaffSubmission<Staff>(staffList, attendanceMap).map(({ member: st, status }) => ({
+      staffId: st.id,
+      employeeId: st.employeeId,
+      staffName: st.name,
+      department: st.department,
+      designation: st.designation,
+      status,
+      remarks: '',
+    }));
+
+    if (records.length === 0) {
+      setSaving(false);
+      setFeedback({ type: 'error', message: 'Mark at least one staff member as Present, Absent, Leave or Late before saving.' });
+      return;
+    }
 
     try {
       const res = await apiService.saveStaffAttendance({
@@ -188,6 +174,7 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
   const absentCount = Object.values(attendanceMap).filter((s) => s === 'ABSENT').length;
   const leaveCount = Object.values(attendanceMap).filter((s) => s === 'LEAVE').length;
   const lateCount = Object.values(attendanceMap).filter((s) => s === 'LATE' || s === 'HALF_DAY').length;
+  const unmarkedCount = countUnmarkedStaff(staffList, attendanceMap);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -257,13 +244,6 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
           >
             <Text style={styles.batchBtnText}>✓ Mark All Present</Text>
           </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.batchBtn, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}
-            onPress={() => handleMarkAll('ABSENT')}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.batchBtnText, { color: '#991B1B' }]}>✕ Clear / Reset</Text>
-          </TouchableOpacity>
         </View>
 
         {/* Feedback Message */}
@@ -298,10 +278,13 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
         {!loading && (
           <View style={styles.staffContainer}>
             <Text style={styles.listHeaderTitle}>Active Staff Members ({staffList.length})</Text>
+            {unmarkedCount > 0 && (
+              <Text style={styles.scanHint}>{unmarkedCount} unmarked. Choose Present, Absent, Leave or Late for each.</Text>
+            )}
 
             {staffList.map((st) => {
               const key = st.id || st.employeeId;
-              const currentStatus = attendanceMap[key] || 'PRESENT';
+              const currentStatus = attendanceMap[key];
               const photoUri = st.photo ? resolveFileUrl(st.photo) : null;
               const initials = (st.name || 'Staff')
                 .split(' ')
@@ -447,7 +430,7 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
         onMarked={(r) => {
           const id = r.person?.id;
           if (id && r.kind === 'STAFF' && r.date === selectedDate && !r.alreadyMarked) {
-            setAttendanceMap((prev) => ({ ...prev, [id]: (r.markedStatus as any) || 'PRESENT' }));
+            if (r.markedStatus) setAttendanceMap((prev) => ({ ...prev, [id]: r.markedStatus as any }));
           }
         }}
       />

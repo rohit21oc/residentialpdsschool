@@ -105,6 +105,25 @@ import {
 } from '../types';
 import { getApiUrl, getAuthHeaders, getAuthToken, getFileContentUrl, getStoredUser, apiFetch } from './apiConfig';
 
+export interface HomeworkClassOption {
+  classId: string;
+  className: string;
+  sections: { name: string; subjects: { id: string; name: string }[] }[];
+}
+export interface HomeworkInput {
+  classId: string;
+  section: string;
+  subjectId: string;
+  title: string;
+  instructions: string;
+  assignedDate?: string;
+  dueDate: string;
+  /** Send '' to remove an existing attachment; omit to leave it unchanged. */
+  attachmentFileKey?: string;
+  attachmentName?: string;
+  attachmentSize?: number;
+}
+
 class SchoolApiService {
   private cache: {
     settings: SchoolSettings;
@@ -418,6 +437,10 @@ class SchoolApiService {
       const familyRole = ['PARENT', 'STUDENT'].includes(String(getStoredUser()?.role || ''));
       // Nothing that needs a login is requested while signed out (login page, public website).
       const signedIn = !!getAuthToken();
+
+      // Only roles that can see homework ask for it (others would just be refused).
+      const homeworkRole = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'STUDENT', 'PARENT'].includes(String(getStoredUser()?.role || ''));
+
       const staffOnly = (path: string, init?: RequestInit) =>
         familyRole || !signedIn ? Promise.resolve(null) : fetch(getApiUrl(path), init).then(async (r) => (r.ok ? r.json() : null));
       const authed = (path: string) =>
@@ -450,7 +473,7 @@ class SchoolApiService {
         // 13. Exam Marks
         authed('/api/marks'),
         // 14. Homework
-        fetch(getApiUrl('/api/homework')).then(async (r) => (r.ok ? r.json() : null)),
+        homeworkRole ? authed('/api/homework') : Promise.resolve(null),
         // 15. Notices
         authed('/api/notices'),
         // 16. Study Materials
@@ -958,7 +981,8 @@ class SchoolApiService {
 
   public async syncHomework(): Promise<Homework[]> {
     try {
-      const res = await fetch(getApiUrl('/api/homework'));
+      if (!getAuthToken()) return this.cache.homework;
+      const res = await fetch(getApiUrl('/api/homework'), { headers: getAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -8253,23 +8277,50 @@ class SchoolApiService {
     return this.cache.homework;
   }
 
-  addHomework(data: Omit<Homework, 'id' | 'assignedDate'>): Homework {
-    const hw: Homework = {
-      ...data,
-      id: `hw-${Date.now()}`,
-      assignedDate: new Date().toISOString().substring(0, 10),
-    };
-    this.cache.homework.unshift(hw);
-    this.addAudit('HOMEWORK_ASSIGNED', 'Homework', hw.id, `Assigned homework: ${hw.title}`);
-    this.persist();
+  /** Fields a teacher or admin sends when creating or editing homework. */
+  async fetchHomeworkOptions(): Promise<{ ok: boolean; classes: HomeworkClassOption[]; error?: string }> {
+    try {
+      const res = await apiFetch('/api/homework/options');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, classes: [], error: data?.error || `Could not load your classes (HTTP ${res.status}).` };
+      return { ok: true, classes: Array.isArray(data?.classes) ? data.classes : [] };
+    } catch (e: any) {
+      return { ok: false, classes: [], error: e?.message || 'Network error loading your classes.' };
+    }
+  }
 
-    fetch(getApiUrl('/api/homework'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(hw),
-    }).catch(() => {});
+  async saveHomeworkAsync(
+    input: HomeworkInput,
+    id?: string
+  ): Promise<{ success: boolean; homework?: Homework; error?: string }> {
+    try {
+      const res = await apiFetch(id ? `/api/homework/${encodeURIComponent(id)}` : '/api/homework', {
+        method: id ? 'PUT' : 'POST',
+        body: JSON.stringify(input),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: data?.error || `Could not save homework (HTTP ${res.status}).` };
+      const saved = data as Homework;
+      const list = (this.cache.homework || []).filter((h) => h.id !== saved.id);
+      this.cache.homework = [saved, ...list];
+      this.persist();
+      return { success: true, homework: saved };
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Network error saving homework.' };
+    }
+  }
 
-    return hw;
+  async deleteHomeworkAsync(id: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const res = await apiFetch(`/api/homework/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { success: false, error: data?.error || `Could not delete homework (HTTP ${res.status}).` };
+      this.cache.homework = (this.cache.homework || []).filter((h) => h.id !== id);
+      this.persist();
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Network error deleting homework.' };
+    }
   }
 
   // Study Materials & Cloudflare R2 School Documents

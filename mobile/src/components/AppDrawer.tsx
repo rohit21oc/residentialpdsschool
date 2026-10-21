@@ -123,6 +123,9 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
                     style={[styles.menuItem, isActive && styles.menuItemActive]}
                     onPress={() => handleItemPress(module.id)}
                     activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={title}
+                    accessibilityState={{ selected: isActive }}
                   >
                     <View
                       style={[
@@ -138,11 +141,9 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
                           styles.menuTitle,
                           isActive && styles.menuTitleActive,
                         ]}
+                        numberOfLines={1}
                       >
                         {title}
-                      </Text>
-                      <Text style={styles.menuDesc} numberOfLines={1}>
-                        {module.description}
                       </Text>
                     </View>
                     {isActive && (
@@ -336,7 +337,8 @@ const styles = StyleSheet.create({
   menuItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    minHeight: 48,
+    paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 10,
     marginBottom: 4,
@@ -362,17 +364,12 @@ const styles = StyleSheet.create({
   },
   menuTitle: {
     color: '#E2E8F0',
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '600',
   },
   menuTitleActive: {
     color: '#FFFFFF',
     fontWeight: '800',
-  },
-  menuDesc: {
-    color: '#94A3B8',
-    fontSize: 10,
-    marginTop: 1,
   },
   activeDot: {
     width: 6,
