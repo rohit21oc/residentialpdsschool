@@ -867,6 +867,13 @@ class ApiService {
     return { ok: res.ok, status: res.status, data: list, error: res.error };
   }
 
+  /** Short-lived link to the server-generated payslip PDF (PAID salary records only). */
+  public async getPayslipDownloadUrl(recordId: string): Promise<{ ok: boolean; url?: string; error?: string }> {
+    const res = await this.request<any>(`/api/staff-payroll/${encodeURIComponent(recordId)}/payslip-link`, 'POST', {});
+    if (!res.ok || !res.data?.url) return { ok: false, error: res.data?.error || res.error || 'Could not prepare the payslip.' };
+    return { ok: true, url: `${this.getBaseUrl()}${res.data.url}` };
+  }
+
   public async getStaffIdCard(staffId: string): Promise<{
     ok: boolean;
     staff?: Staff;
@@ -930,6 +937,13 @@ class ApiService {
     const raw: any[] = res.ok && res.data && Array.isArray(res.data.weeklySlots) ? res.data.weeklySlots : [];
     const list: TimetableSlot[] = raw.map((s) => ({ ...s, dayOfWeek: s.dayOfWeek || s.day || '' }));
     return { ok: res.ok, status: res.status, data: res.ok ? list : [], error: res.error };
+  }
+
+  /** Classes/sections where the signed-in teacher is Class Incharge (the only ones they may mark attendance for). */
+  public async getInchargeClasses(): Promise<{ ok: boolean; status: number; classes: { classId: string; className: string; sections: string[] }[]; error?: string }> {
+    const res = await this.request<any>('/api/attendance/assigned-classes?scope=incharge', 'GET', undefined, { cacheTtlMs: 15000 });
+    const classes = res.ok && res.data && Array.isArray(res.data.classes) ? res.data.classes : [];
+    return { ok: res.ok, status: res.status, classes, error: res.error };
   }
 
   /**

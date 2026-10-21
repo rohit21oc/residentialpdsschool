@@ -211,16 +211,28 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
           <DetailRow label="Subjects" value={subjects.length ? subjects.join(', ') : NOT_RECORDED} />
         </SectionCard>
 
-        {permittedModuleIds.has('my-id-card') && (
-          <TouchableOpacity
-            style={styles.linkButton}
-            onPress={() => onNavigateModule('my-id-card')}
-            accessibilityRole="button"
-            accessibilityLabel="Open my ID card"
-          >
-            <Text style={styles.linkButtonText}>View my ID card</Text>
-          </TouchableOpacity>
-        )}
+        <SectionCard title="Payroll & ID card" subtitle="Your own salary slips and staff ID card">
+          {permittedModuleIds.has('my-payroll') && (
+            <TouchableOpacity
+              style={styles.linkButton}
+              onPress={() => onNavigateModule('my-payroll')}
+              accessibilityRole="button"
+              accessibilityLabel="Open my payroll and payslips"
+            >
+              <Text style={styles.linkButtonText}>My Payroll & Payslips</Text>
+            </TouchableOpacity>
+          )}
+          {permittedModuleIds.has('my-id-card') && (
+            <TouchableOpacity
+              style={styles.linkButton}
+              onPress={() => onNavigateModule('my-id-card')}
+              accessibilityRole="button"
+              accessibilityLabel="Open my ID card"
+            >
+              <Text style={styles.linkButtonText}>My ID Card</Text>
+            </TouchableOpacity>
+          )}
+        </SectionCard>
 
         <SectionCard
           title="My attendance"

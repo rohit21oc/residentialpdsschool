@@ -5,7 +5,7 @@ import { SchoolSettings, Student, Subject, Exam, ExamMark } from '../../types';
 import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
-import { calculateEvaluation, getPromotionalStatus } from '../../utils/grading';
+import { buildMarksheet } from '../../utils/marksheetModel';
 import { exportReportCardToPdf, exportBulkReportCardsToPdf } from '../../utils/reportCardPdfExporter';
 import { getDocumentImageBase64Async, preloadDocumentAssets } from '../../utils/documentImageHelper';
 
@@ -237,63 +237,13 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
     return list;
   };
 
-  // Helper: Compute student marks & evaluation
+  // Helper: marks, totals and result for one student (shared with the PDF export)
   const getStudentEvaluationData = (st: Student) => {
-    const classSubs = getStudentClassSubjects(st);
-    const stMarks = allExamMarks.filter((m) => m.studentId === st.id);
-
-    const subjectsRows = classSubs.map((sub) => {
-      const markEntry = stMarks.find((m) => m.subjectId === sub.id);
-      const maxMarks = markEntry?.maxMarks || sub.maxMarks || 100;
-      const isRecorded = Boolean(markEntry);
-      const isAbsent = markEntry?.isAbsent || false;
-      const marksObtained = isRecorded ? (isAbsent ? 0 : markEntry?.marksObtained || 0) : null;
-      const evalRes = marksObtained !== null ? calculateEvaluation(marksObtained, maxMarks) : null;
-
-      return {
-        subject: sub,
-        isRecorded,
-        isAbsent,
-        maxMarks,
-        marksObtained,
-        grade: evalRes?.grade || '—',
-        gradePoint: evalRes?.gradePoint || 0,
-        status: evalRes?.status || 'N/A',
-        remark: isAbsent ? 'Absent' : evalRes?.remark || 'Pending',
-      };
-    });
-
-    let totalMax = 0;
-    let totalObtained = 0;
-    subjectsRows.forEach((r) => {
-      if (r.isRecorded) {
-        totalMax += r.maxMarks;
-        totalObtained += r.isAbsent ? 0 : r.marksObtained || 0;
-      }
-    });
-
-    const overallEval =
-      totalMax > 0
-        ? calculateEvaluation(totalObtained, totalMax)
-        : { grade: 'N/A', gradePoint: 0, status: 'N/A' as const, percentage: 0, remark: 'Pending' };
-
-    const promoStatus =
-      totalMax > 0
-        ? getPromotionalStatus(totalObtained, totalMax)
-        : { statusText: 'PENDING EVALUATION', badgeText: 'PENDING', remark: 'Evaluation pending' };
-
-    const percentage = overallEval.percentage.toFixed(1);
-    const attendance = api.getStudentAttendanceSummary(st.id);
-
-    return {
-      subjectsRows,
-      totalMax,
-      totalObtained,
-      overallEval,
-      promoStatus,
-      percentage,
-      attendance,
-    };
+    const sheet = buildMarksheet(
+      getStudentClassSubjects(st),
+      allExamMarks.filter((m) => m.studentId === st.id)
+    );
+    return { sheet, attendance: api.getStudentAttendanceSummary(st.id) };
   };
 
   // PDF Export Action
@@ -336,8 +286,8 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
     const data = getStudentEvaluationData(st);
     const examTitle = currentExam?.name || currentExam?.title || 'Academic Assessment';
     const session = currentExam?.academicSession || st.academicSession || activeSettings.currentAcademicSession || '2026-2027';
-    const father = st.fatherName || st.parentName || 'Father';
-    const mother = st.motherName || 'Verified Mother';
+    const father = st.fatherName || st.parentName || '';
+    const mother = st.motherName || '';
     const regNo = st.registrationNumber || `PDS${st.admissionNumber}`;
 
     const photoSrc =
@@ -380,7 +330,11 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
               </h2>
               <p className="text-xs font-sans text-slate-600">{activeSettings.schoolAddress}</p>
               <p className="text-[10px] font-sans font-semibold text-slate-700">
-                Affiliated to {activeSettings.affiliatedBoard || 'CBSE'} • Affiliation Code: {activeSettings.affiliationCode || activeSettings.affiliationNumber || '10030206405'} • School Code: {activeSettings.schoolCode || 'PDS-7821'}
+                {[
+                  activeSettings.affiliatedBoard ? `Affiliated to ${activeSettings.affiliatedBoard}` : '',
+                  activeSettings.affiliationCode || activeSettings.affiliationNumber ? `Affiliation No: ${activeSettings.affiliationCode || activeSettings.affiliationNumber}` : '',
+                  activeSettings.schoolCode ? `School Code: ${activeSettings.schoolCode}` : '',
+                ].filter(Boolean).join(' • ')}
               </p>
             </div>
           </div>
@@ -430,19 +384,23 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
             </div>
             <div>
               <span className="text-slate-500">Gender:</span>{' '}
-              <strong className="text-slate-950">{st.gender || 'MALE'}</strong>
+              <strong className="text-slate-950">{st.gender || '—'}</strong>
             </div>
-            <div>
-              <span className="text-slate-500">Father&apos;s Name:</span>{' '}
-              <strong className="text-slate-950">{father}</strong>
-            </div>
-            <div>
-              <span className="text-slate-500">Mother&apos;s Name:</span>{' '}
-              <strong className="text-slate-950">{mother}</strong>
-            </div>
+            {father && (
+              <div>
+                <span className="text-slate-500">Father&apos;s Name:</span>{' '}
+                <strong className="text-slate-950">{father}</strong>
+              </div>
+            )}
+            {mother && (
+              <div>
+                <span className="text-slate-500">Mother&apos;s Name:</span>{' '}
+                <strong className="text-slate-950">{mother}</strong>
+              </div>
+            )}
             <div>
               <span className="text-slate-500">Attendance:</span>{' '}
-              <strong className="text-emerald-700 font-bold">{data.attendance.percentage}%</strong>
+              <strong className="text-emerald-700 font-bold">{data.attendance && typeof data.attendance.percentage === 'number' ? `${data.attendance.percentage}%` : '—'}</strong>
             </div>
           </div>
         </div>
@@ -459,79 +417,60 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
                 <th className="border border-slate-900 py-1.5 px-2 text-center w-20">Max Marks</th>
                 <th className="border border-slate-900 py-1.5 px-2 text-center w-24">Marks Obtained</th>
                 <th className="border border-slate-900 py-1.5 px-2 text-center w-16">Grade</th>
-                <th className="border border-slate-900 py-1.5 px-2 text-center w-24">Performance</th>
+                <th className="border border-slate-900 py-1.5 px-2 text-center w-24">Result</th>
               </tr>
             </thead>
             <tbody>
-              {data.subjectsRows.length === 0 ? (
+              {data.sheet.rows.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="border border-slate-900 p-4 text-center text-slate-500 italic">
-                    No subjects assigned
+                    No subjects are assigned to this class
                   </td>
                 </tr>
               ) : (
-                data.subjectsRows.map((row) => {
-                  const isPass = row.status === 'PASS';
-                  return (
-                    <tr key={row.subject.id} className="border-b border-slate-300">
-                      <td className="border border-slate-900 py-1 px-2 font-semibold text-slate-900">
-                        {row.subject.name}
-                      </td>
-                      <td className="border border-slate-900 py-1 px-2 text-center text-slate-700">
-                        {row.maxMarks}
-                      </td>
-                      <td className="border border-slate-900 py-1 px-2 text-center font-bold text-slate-900">
-                        {row.isRecorded ? (
-                          row.isAbsent ? (
-                            <span className="text-red-600 font-bold">AB</span>
-                          ) : (
-                            row.marksObtained
-                          )
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-                      <td className={`border border-slate-900 py-1 px-2 text-center font-bold ${isPass ? 'text-blue-900' : 'text-red-700'}`}>
-                        {row.grade}
-                      </td>
-                      <td className="border border-slate-900 py-1 px-2 text-center text-slate-700">
-                        {row.remark}
-                      </td>
-                    </tr>
-                  );
-                })
+                data.sheet.rows.map((row) => (
+                  <tr key={row.subjectId} className="border-b border-slate-300">
+                    <td className="border border-slate-900 py-1 px-2 font-semibold text-slate-900">{row.subjectName}</td>
+                    <td className="border border-slate-900 py-1 px-2 text-center text-slate-700">{row.maxMarks}</td>
+                    <td className="border border-slate-900 py-1 px-2 text-center font-bold text-slate-900">
+                      {row.result === 'PENDING' ? <span className="text-slate-400">—</span> : row.isAbsent ? <span className="text-red-600 font-bold">AB</span> : row.obtained}
+                    </td>
+                    <td className={`border border-slate-900 py-1 px-2 text-center font-bold ${row.result === 'FAIL' || row.result === 'ABSENT' ? 'text-red-700' : 'text-blue-900'}`}>
+                      {row.grade}
+                    </td>
+                    <td className={`border border-slate-900 py-1 px-2 text-center font-semibold ${row.result === 'PASS' ? 'text-emerald-800' : row.result === 'PENDING' ? 'text-slate-500' : 'text-red-700'}`}>
+                      {row.result === 'PENDING' ? 'Pending' : row.result === 'ABSENT' ? 'Absent' : row.result === 'PASS' ? 'Pass' : 'Fail'}
+                    </td>
+                  </tr>
+                ))
               )}
               <tr className="bg-slate-100 font-bold border-t-2 border-slate-900">
-                <td className="border border-slate-900 py-1.5 px-2 uppercase">Grand Total / Overall</td>
-                <td className="border border-slate-900 py-1.5 px-2 text-center">{data.totalMax}</td>
-                <td className="border border-slate-900 py-1.5 px-2 text-center text-slate-900">{data.totalObtained}</td>
-                <td className={`border border-slate-900 py-1.5 px-2 text-center font-bold ${data.overallEval.status === 'PASS' ? 'text-emerald-800' : 'text-red-700'}`}>
-                  {data.overallEval.grade}
-                </td>
-                <td className={`border border-slate-900 py-1.5 px-2 text-center font-bold ${data.overallEval.status === 'PASS' ? 'text-emerald-800' : 'text-red-700'}`}>
-                  {data.percentage}% ({data.overallEval.status})
+                <td className="border border-slate-900 py-1.5 px-2 uppercase">Total</td>
+                <td className="border border-slate-900 py-1.5 px-2 text-center">{data.sheet.totalMax}</td>
+                <td className="border border-slate-900 py-1.5 px-2 text-center text-slate-900">{data.sheet.totalObtained}</td>
+                <td className="border border-slate-900 py-1.5 px-2 text-center">{data.sheet.grade}</td>
+                <td className="border border-slate-900 py-1.5 px-2 text-center">
+                  {data.sheet.totalMax > 0 ? `${data.sheet.percentage.toFixed(1)}%` : '—'}
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
 
-        {/* Remarks Section */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-sans mb-3.5">
-          <div className="border border-slate-300 p-2 rounded bg-slate-50/40">
-            <span className="font-bold text-slate-700 block mb-0.5 text-[11px]">Class Teacher&apos;s Remarks:</span>
-            <p className="italic text-slate-800 text-[10.5px]">
-              {data.overallEval.status === 'PASS'
-                ? '"Displays commendable academic diligence, active class participation, and disciplined conduct."'
-                : '"Essential repeat required. Needs focused remedial guidance and academic re-assessment."'}
-            </p>
-          </div>
-          <div className="border border-slate-300 p-2 rounded bg-slate-50/40">
-            <span className="font-bold text-slate-700 block mb-0.5 text-[11px]">Promotional Status & Remarks:</span>
-            <p className="italic text-slate-800 text-[10.5px]">
-              {data.promoStatus.remark} ({data.promoStatus.badgeText})
-            </p>
-          </div>
+        {/* Result */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-slate-900 px-3 py-2 mb-3.5 text-xs font-sans">
+          <span className="font-bold uppercase tracking-wide text-slate-700">Result</span>
+          <span
+            className={`font-bold uppercase tracking-wide ${
+              data.sheet.result === 'PASS' ? 'text-emerald-800' : data.sheet.result === 'FAIL' ? 'text-red-700' : 'text-amber-700'
+            }`}
+          >
+            {data.sheet.result === 'INCOMPLETE'
+              ? `Incomplete — marks pending for ${data.sheet.pendingCount} subject${data.sheet.pendingCount === 1 ? '' : 's'}`
+              : data.sheet.result === 'NO MARKS'
+              ? 'Marks not yet published'
+              : data.sheet.result}
+          </span>
         </div>
 
         {/* Signatures */}
