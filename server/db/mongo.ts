@@ -686,6 +686,9 @@ class MongoService {
       const collection = this.db.collection('staff');
       const { _id, ...cleanUpdates } = updates;
       const cleanId = String(id || '').trim();
+      // Exact id first: the broader match below can hit another record that shares an email or employee ID.
+      const exact = await collection.updateOne({ id: cleanId }, { $set: cleanUpdates });
+      if (exact.matchedCount > 0) return true;
       const strippedId = cleanId.replace(/^user-staff-/, '');
       const filterConditions: any[] = [{ id: cleanId }];
       if (strippedId && strippedId !== cleanId) {

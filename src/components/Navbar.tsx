@@ -50,7 +50,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
-  const { isConnected, isPollingFallback, activeClients } = useRealtimeStatus();
+  const { isConnected, isPollingFallback } = useRealtimeStatus();
 
   // Compute clean role-specific subtitle strictly for the logged-in user
   let identitySubtitle = user.role.replace(/_/g, ' ');
@@ -184,11 +184,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 : 'bg-slate-50 border-slate-200 text-slate-500'
             }`}
             title={
-              isConnected
-                ? `Real-time Live Sync Active (${activeClients} connected client${activeClients > 1 ? 's' : ''})`
-                : isPollingFallback
-                ? 'Real-time fallback polling active'
-                : 'Connecting to live data stream...'
+              isConnected || isPollingFallback
+                ? 'Changes made by others appear automatically'
+                : 'Connecting…'
             }
           >
             <span
@@ -201,7 +199,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             />
             <span className="whitespace-nowrap">
-              {isConnected ? 'Live Sync' : isPollingFallback ? 'Live (Poll)' : 'Connecting'}
+              {isConnected || isPollingFallback ? 'Live' : 'Connecting'}
             </span>
           </div>
 

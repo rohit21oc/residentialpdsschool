@@ -694,6 +694,23 @@ class SchoolApiService {
   /**
    * Granular Real-time Invalidation & Authoritative Fetch Methods
    */
+  /** Loads the student list from the server and reports whether that worked (the cache is kept on failure). */
+  public async loadStudentsFromServer(): Promise<{ ok: boolean; students: Student[] }> {
+    try {
+      const res = await fetch(getApiUrl('/api/students?limit=2000'), { headers: getAuthHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        const serverStudents: Student[] = Array.isArray(data) ? data : (data.data || []);
+        this.cache.students = serverStudents;
+        this.persist();
+        return { ok: true, students: serverStudents };
+      }
+    } catch (err) {
+      console.warn('[API] Could not load students:', err);
+    }
+    return { ok: false, students: this.cache.students };
+  }
+
   public async syncStudents(): Promise<Student[]> {
     try {
       const res = await fetch(getApiUrl('/api/students?limit=2000'), { headers: getAuthHeaders() });
@@ -2050,10 +2067,12 @@ class SchoolApiService {
       if (res.ok) {
         return await res.json();
       }
+      console.warn(`[API] Dashboard summary request failed (HTTP ${res.status}).`);
     } catch (err) {
-      console.warn('[API] Could not fetch /api/dashboard/summary, falling back to cache:', err);
+      console.warn('[API] Could not fetch the dashboard summary:', err);
     }
-    return this.getDashboardMetrics();
+    // null tells the dashboard the live figures could not be loaded, so it can say so.
+    return null;
   }
 
   getDashboardMetrics() {
@@ -2062,7 +2081,7 @@ class SchoolApiService {
 
     // Active classes strictly excluding inactive classes like ELP
     const activeClasses = this.cache.classes
-      .filter((c) => c.status === 'ACTIVE' && (c as any).isActive !== false && c.name !== 'ELP')
+      .filter((c) => (c.status || 'ACTIVE') === 'ACTIVE' && (c as any).isActive !== false)
       .sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
 
     const classDistribution = activeClasses.map((c) => {
@@ -3070,16 +3089,16 @@ class SchoolApiService {
       photo: cleanPhoto,
       photoFileKey: cleanPhotoKey,
       documents: Array.isArray(data.documents) ? data.documents : [],
-      dob: data.dob || '2012-05-15',
-      gender: data.gender || 'MALE',
-      bloodGroup: data.bloodGroup || 'B+',
+      dob: data.dob || '',
+      gender: data.gender as any,
+      bloodGroup: data.bloodGroup || '',
       aadhaarNumber: data.aadhaarNumber,
-      category: data.category || 'GENERAL',
-      religion: data.religion || 'Hindu',
-      address: data.address || 'BRC Near Shahpur Road',
-      city: data.city || 'Sheohar',
-      state: data.state || 'Bihar',
-      pincode: data.pincode || '843329',
+      category: data.category as Student['category'],
+      religion: data.religion || '',
+      address: data.address || '',
+      city: data.city || '',
+      state: data.state || '',
+      pincode: data.pincode || '',
       mobile: data.mobile || '',
       email: data.email || '',
       admissionDate: data.admissionDate || new Date().toISOString().substring(0, 10),
@@ -3087,10 +3106,10 @@ class SchoolApiService {
       feeStartDate: data.feeStartDate || data.enrollmentDate || data.admissionDate || new Date().toISOString().substring(0, 10),
       portalEntryDate: data.portalEntryDate || new Date().toISOString().substring(0, 10),
       feeProfile: data.feeProfile,
-      classId: currentClass ? currentClass.id : data.classId || 'c-10',
-      className: currentClass ? currentClass.name : data.className || 'Class 10',
-      section: data.section || 'A',
-      parentName: data.parentName || data.fatherName || 'Parent',
+      classId: currentClass ? currentClass.id : data.classId || '',
+      className: currentClass ? currentClass.name : data.className || '',
+      section: data.section || '',
+      parentName: data.parentName || data.fatherName || '',
       fatherName: data.fatherName || data.parentName || '',
       motherName: data.motherName || '',
       guardianName: data.guardianName || '',
@@ -3107,7 +3126,7 @@ class SchoolApiService {
       guardianRelationship: data.guardianRelationship || '',
       emergencyContact: data.emergencyContact || data.parentPhone || '',
       emergencyContactName: data.emergencyContactName || data.parentName || '',
-      emergencyRelationship: data.emergencyRelationship || 'Father',
+      emergencyRelationship: data.emergencyRelationship || '',
       secondaryEmergencyContact: data.secondaryEmergencyContact || '',
       secondaryEmergencyName: data.secondaryEmergencyName || '',
       previousSchool: data.previousSchool || '',
@@ -3169,35 +3188,125 @@ class SchoolApiService {
   }
 
   async admitStudentAsync(data: Partial<Student>): Promise<Student> {
-    const local = this.admitStudent(data, true);
+    // Send only what was entered. The server validates the admission and allocates the admission,
+    // registration and roll numbers; nothing is invented for empty fields and nothing is cached
+    // until the server has saved the student.
+    const payload: Record<string, any> = {};
+    for (const [key, value] of Object.entries(data)) {
+      if (value === undefined || value === null) continue;
+      if (typeof value === 'string' && value.trim() === '') continue;
+      payload[key] = value;
+    }
+    delete payload.admissionNumber;
+    delete payload.registrationNumber;
+    delete payload.rollNumber;
+    if (!payload.name) {
+      payload.name = [data.firstName, data.middleName, data.lastName].filter(Boolean).join(' ');
+    }
+    if (payload.photo && (String(payload.photo).startsWith('blob:') || String(payload.photo).startsWith('data:'))) {
+      payload.photo = payload.photoFileKey || undefined;
+    }
+
+    let res: Response;
     try {
-      const res = await fetch(getApiUrl('/api/students'), {
+      res = await fetch(getApiUrl('/api/students'), {
         method: 'POST',
         headers: getAuthHeaders(),
-        body: JSON.stringify(local),
+        body: JSON.stringify(payload),
       });
-      if (res.ok) {
-        const serverSaved: Student = await res.json();
-        const idx = this.cache.students.findIndex((s) => s.id === serverSaved.id);
-        if (idx !== -1) {
-          this.cache.students[idx] = { ...this.cache.students[idx], ...serverSaved };
-        } else {
-          this.cache.students.unshift(serverSaved);
-        }
-        this.persist();
-        return serverSaved;
-      } else {
-        const errJson = await res.json().catch(() => ({}));
-        console.error('[API] Student admission rejected by server:', res.status, errJson);
-        throw new Error(errJson.error || `Server rejected admission with status ${res.status}`);
-      }
-    } catch (err: any) {
-      console.warn('[API] Server sync error during admission:', err);
+    } catch {
+      throw new Error('Could not reach the school server. The admission was not saved.');
+    }
+    const body: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err: any = new Error(body?.error || `The admission could not be saved (HTTP ${res.status}).`);
+      err.code = body?.code;
+      err.status = res.status;
       throw err;
+    }
+    const serverSaved: Student = body;
+    const idx = this.cache.students.findIndex((s) => s.id === serverSaved.id);
+    if (idx !== -1) {
+      this.cache.students[idx] = { ...this.cache.students[idx], ...serverSaved };
+    } else {
+      this.cache.students.unshift(serverSaved);
+    }
+    this.addAudit('STUDENT_ADMISSION', 'Student', serverSaved.id, `Admitted ${serverSaved.name} (Adm No: ${serverSaved.admissionNumber})`);
+    this.persist();
+    return serverSaved;
+  }
+
+  /** Changes a student's status and waits for the server to save it. Throws with the server's message on failure. */
+  async changeStudentStatusAsync(id: string, status: StudentStatus, reason?: string, effectiveDate?: string): Promise<Student> {
+    const student = this.getStudentById(id);
+    if (!student) throw new Error('Student not found');
+    const previousStatus = student.status;
+    const dateStr = effectiveDate || new Date().toISOString().substring(0, 10);
+    const newActivity = {
+      id: `act-${Date.now()}`,
+      timestamp: dateStr,
+      title: `Status Changed to ${status}`,
+      description: reason
+        ? `Status changed from ${previousStatus} to ${status}. Reason: ${reason}`
+        : `Status changed from ${previousStatus} to ${status}`,
+      category: 'STATUS' as const,
+      performedBy: getStoredUser()?.name || 'Administration',
+    };
+    let res: Response;
+    try {
+      res = await fetch(getApiUrl(`/api/students/${encodeURIComponent(student.id)}/status`), {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ status }),
+      });
+    } catch {
+      throw new Error('Could not reach the school server. The status was not changed.');
+    }
+    const body: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body?.error || `Could not change the status (HTTP ${res.status}).`);
+    }
+    // Status is saved; record the history entry on the profile.
+    return this.updateStudentAsync(student.id, {
+      status,
+      activityHistory: [newActivity, ...(student.activityHistory || [])],
+    });
+  }
+
+  /**
+   * Emails the admission letter PDF to the parent email saved on the student's record.
+   * Resolves with the server's verdict; `status` is ACCEPTED only when the email service accepted the message.
+   */
+  async emailAdmissionLetter(studentId: string, pdfBase64: string, resend = false): Promise<{
+    ok: boolean;
+    status?: 'ACCEPTED' | 'FAILED';
+    code?: string;
+    message: string;
+    recipient?: string;
+    record?: Student['admissionLetterEmail'];
+  }> {
+    try {
+      const res = await fetch(getApiUrl(`/api/students/${encodeURIComponent(studentId)}/admission-letter/email`), {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ pdfBase64, resend }),
+      });
+      const body: any = await res.json().catch(() => ({}));
+      if (res.ok && body?.status === 'ACCEPTED') {
+        const idx = this.cache.students.findIndex((s) => s.id === studentId);
+        if (idx !== -1 && body.admissionLetterEmail) {
+          this.cache.students[idx] = { ...this.cache.students[idx], admissionLetterEmail: body.admissionLetterEmail };
+          this.persist();
+        }
+        return { ok: true, status: 'ACCEPTED', message: body.message, recipient: body.recipient, record: body.admissionLetterEmail };
+      }
+      return { ok: false, status: body?.status, code: body?.code, message: body?.error || `The email was not sent (HTTP ${res.status}).` };
+    } catch {
+      return { ok: false, message: 'Could not reach the school server. The email was not sent.' };
     }
   }
 
-  updateStudent(id: string, updates: Partial<Student>): Student {
+  updateStudent(id: string, updates: Partial<Student>, skipServerSync = false): Student {
     const idx = this.cache.students.findIndex((s) => s.id === id);
     if (idx !== -1) {
       const existing = this.cache.students[idx];
@@ -3247,13 +3356,15 @@ class SchoolApiService {
       this.persist();
 
       // Async sync with server
-      fetch(getApiUrl(`/api/students/${encodeURIComponent(id)}`), {
-        method: 'PUT',
-        headers: getAuthHeaders(),
-        body: JSON.stringify(merged),
-      }).catch((err) => {
-        console.warn('[API] updateStudent background sync error:', err);
-      });
+      if (!skipServerSync) {
+        fetch(getApiUrl(`/api/students/${encodeURIComponent(id)}`), {
+          method: 'PUT',
+          headers: getAuthHeaders(),
+          body: JSON.stringify(merged),
+        }).catch((err) => {
+          console.warn('[API] updateStudent background sync error:', err);
+        });
+      }
 
       return this.cache.students[idx];
     }
@@ -3261,7 +3372,17 @@ class SchoolApiService {
   }
 
   async updateStudentAsync(id: string, updates: Partial<Student>): Promise<Student> {
-    const local = this.updateStudent(id, updates);
+    const previous = this.cache.students.find((s) => s.id === id);
+    const snapshot = previous ? { ...previous } : null;
+    const local = this.updateStudent(id, updates, true);
+    const restore = () => {
+      if (!snapshot) return;
+      const i = this.cache.students.findIndex((s) => s.id === id);
+      if (i !== -1) {
+        this.cache.students[i] = snapshot;
+        this.persist();
+      }
+    };
     try {
       const res = await fetch(getApiUrl(`/api/students/${encodeURIComponent(id)}`), {
         method: 'PUT',
@@ -3291,10 +3412,15 @@ class SchoolApiService {
         return serverUpdated;
       } else {
         const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || `Server update failed with HTTP ${res.status}`);
+        restore();
+        throw new Error(errJson.error || `Could not save changes (HTTP ${res.status}).`);
       }
     } catch (err: any) {
       console.warn('[API] Server sync error during student update:', err);
+      if (err instanceof TypeError) {
+        restore();
+        throw new Error('Could not reach the school server. Your changes were not saved.');
+      }
       throw err;
     }
   }
@@ -3794,7 +3920,7 @@ class SchoolApiService {
     // Async sync with server
     fetch(getApiUrl('/api/teachers'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(newStaff),
     }).catch(() => {});
 
@@ -3811,162 +3937,53 @@ class SchoolApiService {
     emailError?: string;
     message: string;
   }> {
-    const employeeId = data.employeeId || this.getNextStaffEmployeeId();
-
-    let dept = data.department;
-    if (!dept) {
-      const des = (data.designation || '').toLowerCase();
-      if (des.includes('accountant') || des.includes('cashier')) dept = 'ACCOUNTS';
-      else if (des.includes('hostel') || des.includes('warden')) dept = 'HOSTEL';
-      else if (des.includes('transport')) dept = 'TRANSPORT';
-      else if (des.includes('admin') || des.includes('hr') || des.includes('principal')) dept = 'ADMINISTRATION';
-      else dept = 'ACADEMICS';
+    // Only what the user entered is sent; the server allocates the employee ID and never receives
+    // invented values (salary, date of birth, blood group, address...) for empty fields.
+    const payload: Record<string, any> = {};
+    for (const [key, value] of Object.entries(data)) {
+      if (value === undefined || value === null) continue;
+      if (typeof value === 'string' && value.trim() === '') continue;
+      payload[key] = typeof value === 'string' ? value.trim() : value;
     }
+    if (!(Number(payload.monthlySalary) > 0)) delete payload.monthlySalary;
+    if (payload.photo && (String(payload.photo).startsWith('blob:') || String(payload.photo).startsWith('data:'))) delete payload.photo;
+    if (payload.photoFileKey && (String(payload.photoFileKey).startsWith('blob:') || String(payload.photoFileKey).startsWith('data:'))) delete payload.photoFileKey;
+    if (payload.photoFileKey) payload.photoFileKey = String(payload.photoFileKey).replace(/^\/+/, '');
+    if (payload.photoFileKey && !payload.photo) payload.photo = `/api/files/content?key=${encodeURIComponent(payload.photoFileKey)}`;
 
-    const totalExp = data.totalExperience || (data.experienceYears ? `${data.experienceYears} Years` : '0 Years');
-    const expNum = data.experienceYears ?? (parseInt(totalExp, 10) || 0);
-
-    const monthlySal = Number(data.monthlySalary) || (typeof data.salary === 'number' ? data.salary : (data.salary as any)?.net) || 45000;
-    const salaryObj = (data.salary && typeof data.salary === 'object' && 'net' in data.salary)
-      ? data.salary
-      : {
-          basic: Math.round(monthlySal * 0.7),
-          allowances: Math.round(monthlySal * 0.3),
-          deductions: 0,
-          net: monthlySal,
-        };
-
-    const subjects = data.subjectExpertise || data.specializationSubjects || [];
-
-    // Sanitize photo and photoFileKey to prevent transient blob URLs from persisting
-    let cleanPhotoFileKey = data.photoFileKey && !data.photoFileKey.startsWith('blob:') && !data.photoFileKey.startsWith('data:')
-      ? data.photoFileKey.trim().replace(/^\/+/, '')
-      : undefined;
-    let cleanPhoto = data.photo && !data.photo.startsWith('blob:') && !data.photo.startsWith('data:')
-      ? data.photo.trim()
-      : undefined;
-
-    if (cleanPhotoFileKey && !cleanPhoto) {
-      cleanPhoto = `/api/files/content?key=${encodeURIComponent(cleanPhotoFileKey)}`;
-    }
-    if (!cleanPhotoFileKey && cleanPhoto && cleanPhoto.includes('/api/files/content')) {
-      const match = cleanPhoto.match(/[?&]key=([^&]+)/);
-      if (match && match[1]) {
-        cleanPhotoFileKey = decodeURIComponent(match[1]);
-      }
-    }
-
-    const newStaff: TeacherStaff = {
-      id: `t-${Date.now()}`,
-      employeeId,
-      name: data.name.trim(),
-      photo: cleanPhoto,
-      photoFileKey: cleanPhotoFileKey,
-      documents: data.documents || [],
-      gender: data.gender || 'MALE',
-      dob: data.dob || '1990-01-01',
-      phone: data.phone.trim(),
-      email: data.email?.trim() || '',
-      alternatePhone: data.alternatePhone,
-      address: data.address || data.permanentAddress || 'Sheohar, Bihar, India',
-      city: data.city || data.permanentCity || 'Sheohar',
-      state: data.state || data.permanentState || 'Bihar',
-      pincode: data.pincode || data.permanentPincode || '843329',
-      permanentAddress: data.permanentAddress || data.address || '',
-      permanentCity: data.permanentCity || data.city || 'Sheohar',
-      permanentState: data.permanentState || data.state || 'Bihar',
-      permanentPincode: data.permanentPincode || data.pincode || '843329',
-      currentAddress: data.currentAddress || data.permanentAddress || data.address || '',
-      currentCity: data.currentCity || data.permanentCity || data.city || 'Sheohar',
-      currentState: data.currentState || data.permanentState || data.state || 'Bihar',
-      currentPincode: data.currentPincode || data.permanentPincode || data.pincode || '843329',
-      sameAsPermanentAddress: data.sameAsPermanentAddress !== undefined ? data.sameAsPermanentAddress : false,
-      fatherName: data.fatherName,
-      motherName: data.motherName,
-      fatherOrMotherName: data.fatherOrMotherName || data.fatherName || data.motherName,
-      bloodGroup: data.bloodGroup || 'B+',
-      emergencyContact: data.emergencyContact,
-      previousSchool: data.previousSchool,
-      employmentType: data.employmentType || 'Full Time',
-      qualification: data.qualification || 'Graduate',
-      customQualification: data.customQualification,
-      experienceYears: expNum,
-      totalExperience: totalExp,
-      joiningDate: data.joiningDate || new Date().toISOString().substring(0, 10),
-      designation: data.designation || 'TGT Teacher',
-      department: dept as any,
-      customDepartment: data.customDepartment,
-      academicDepartment: data.academicDepartment || (dept as any),
-      subjectExpertise: subjects,
-      specializationSubjects: subjects,
-      classesQualifiedToTeach: data.classesQualifiedToTeach,
-      qualifiedClasses: data.qualifiedClasses,
-      certifications: data.certifications,
-      certificationsList: data.certificationsList,
-      customCertification: data.customCertification,
-      assignedClasses: data.assignedClasses || [],
-      assignedSubjects: data.assignedSubjects || [],
-      classTeacherOf: data.classTeacherOf,
-      houseClubResponsibility: data.houseClubResponsibility,
-      houseClubResponsibilities: data.houseClubResponsibilities,
-      customHouseClub: data.customHouseClub,
-      teachingWorkload: data.teachingWorkload,
-      assignedPrimarySubject: data.assignedPrimarySubject,
-      alsoPerformsTeaching: Boolean(data.alsoPerformsTeaching),
-      salary: salaryObj,
-      monthlySalary: monthlySal,
-      bankAccountNo: data.bankAccountNo,
-      ifscCode: data.ifscCode,
-      bankName: data.bankName,
-      bankBranch: data.bankBranch,
-      panNumber: data.panNumber,
-      uanNumber: data.uanNumber,
-      status: (data.accountStatus === 'RESIGNED' || data.accountStatus === 'LEFT_SCHOOL') ? 'RESIGNED' : 'ACTIVE',
-      loginEnabled: data.loginEnabled !== false,
-      systemRole: data.systemRole || (dept === 'ACCOUNTS' ? 'ACCOUNTANT' : dept === 'HOSTEL' ? 'HOSTEL_WARDEN' : dept === 'TRANSPORT' ? 'TRANSPORT_MANAGER' : (data.designation || '').toLowerCase().includes('principal') ? 'PRINCIPAL' : 'TEACHER'),
-      accountStatus: data.accountStatus || 'ACTIVE',
-      leaves: [],
-      payrollHistory: [],
-    };
-
-    let serverResult: any = null;
+    let response: Response;
     try {
-      const response = await fetch(getApiUrl('/api/teachers'), {
+      response = await fetch(getApiUrl('/api/teachers'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newStaff),
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload),
       });
-      if (response.ok) {
-        serverResult = await response.json();
-        if (serverResult.staff) {
-          Object.assign(newStaff, serverResult.staff);
-        }
-      }
-    } catch (err) {
-      console.warn('[API] Could not reach backend to register staff, falling back to local storage:', err);
+    } catch {
+      throw new Error('Could not reach the school server. Check your connection and try again.');
+    }
+    const serverResult: any = await response.json().catch(() => ({}));
+    if (!response.ok || !serverResult?.staff) {
+      throw new Error(serverResult?.error || `Could not save the staff member (HTTP ${response.status}).`);
     }
 
-    // Update local cache
-    const existingIdx = this.cache.staff.findIndex((s) => s.id === newStaff.id);
+    const saved: TeacherStaff = serverResult.staff;
+    const existingIdx = this.cache.staff.findIndex((s) => s.id === saved.id);
     if (existingIdx !== -1) {
-      this.cache.staff[existingIdx] = newStaff;
+      this.cache.staff[existingIdx] = saved;
     } else {
-      this.cache.staff.unshift(newStaff);
+      this.cache.staff.unshift(saved);
     }
-    this.addAudit('STAFF_ADDED', 'TeacherStaff', newStaff.id, `Created staff profile for ${newStaff.name} (ID: ${newStaff.employeeId})`);
     this.persist();
 
     return {
       success: true,
-      staff: newStaff,
-      employeeId: newStaff.employeeId,
-      portalUserId: newStaff.employeeId,
-      email: newStaff.email || null,
-      emailStatus: serverResult?.emailStatus || (newStaff.email ? 'SENT' : 'SKIPPED_NO_EMAIL'),
-      emailError: serverResult?.emailError,
-      message: serverResult?.message || (newStaff.email
-        ? `Staff registered successfully. Employee ID: ${newStaff.employeeId}. Login credentials have been sent to the registered email address.`
-        : `Staff registered successfully. Employee ID: ${newStaff.employeeId}. No email was provided, so login credentials were not sent by email.`),
+      staff: saved,
+      employeeId: serverResult.employeeId || saved.employeeId,
+      portalUserId: serverResult.portalUserId || saved.employeeId,
+      email: serverResult.email ?? (saved.email || null),
+      emailStatus: serverResult.emailStatus || 'SKIPPED_NO_EMAIL',
+      emailError: serverResult.emailError,
+      message: serverResult.message || `Staff registered. Employee ID: ${saved.employeeId}.`,
     };
   }
 
@@ -4043,7 +4060,7 @@ class SchoolApiService {
 
       fetch(getApiUrl(`/api/teachers/${id}`), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(this.cache.staff[idx]),
       }).catch(() => {});
 
@@ -4054,40 +4071,60 @@ class SchoolApiService {
 
   async updateStaffAsync(id: string, updates: Partial<TeacherStaff>): Promise<TeacherStaff> {
     const idx = this.cache.staff.findIndex((s) => s.id === id);
-    if (idx !== -1) {
-      const sanitizedUpdates = { ...updates };
-      if (sanitizedUpdates.photo && (sanitizedUpdates.photo.startsWith('blob:') || sanitizedUpdates.photo.startsWith('data:'))) {
-        delete sanitizedUpdates.photo;
-      }
-      if (sanitizedUpdates.photoFileKey && (sanitizedUpdates.photoFileKey.startsWith('blob:') || sanitizedUpdates.photoFileKey.startsWith('data:'))) {
-        delete sanitizedUpdates.photoFileKey;
-      }
-      if (sanitizedUpdates.photoFileKey && !sanitizedUpdates.photo) {
-        sanitizedUpdates.photo = `/api/files/content?key=${encodeURIComponent(sanitizedUpdates.photoFileKey)}`;
-      }
-
-      this.cache.staff[idx] = { ...this.cache.staff[idx], ...sanitizedUpdates };
-      this.addAudit('STAFF_UPDATED', 'TeacherStaff', id, `Updated staff profile for ${this.cache.staff[idx].name}`);
-      this.persist();
-
-      try {
-        const res = await fetch(getApiUrl(`/api/teachers/${id}`), {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(this.cache.staff[idx]),
-        });
-        if (res.ok) {
-          const updated = await res.json();
-          this.cache.staff[idx] = { ...this.cache.staff[idx], ...updated };
-          this.persist();
-        }
-      } catch (err) {
-        console.warn('[API] Could not sync staff update to backend, saved to local cache:', err);
-      }
-
-      return this.cache.staff[idx];
+    if (idx === -1) throw new Error('Staff member not found');
+    const sanitizedUpdates = { ...updates };
+    if (sanitizedUpdates.photo && (sanitizedUpdates.photo.startsWith('blob:') || sanitizedUpdates.photo.startsWith('data:'))) {
+      delete sanitizedUpdates.photo;
     }
-    throw new Error('Staff member not found');
+    if (sanitizedUpdates.photoFileKey && (sanitizedUpdates.photoFileKey.startsWith('blob:') || sanitizedUpdates.photoFileKey.startsWith('data:'))) {
+      delete sanitizedUpdates.photoFileKey;
+    }
+    if (sanitizedUpdates.photoFileKey && !sanitizedUpdates.photo) {
+      sanitizedUpdates.photo = `/api/files/content?key=${encodeURIComponent(sanitizedUpdates.photoFileKey)}`;
+    }
+
+    const previous = this.cache.staff[idx];
+    const merged = { ...previous, ...sanitizedUpdates };
+    let res: Response;
+    try {
+      res = await fetch(getApiUrl(`/api/teachers/${encodeURIComponent(id)}`), {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(merged),
+      });
+    } catch {
+      throw new Error('Could not reach the school server. Your changes were not saved.');
+    }
+    const body: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body?.error || `Could not save changes (HTTP ${res.status}).`);
+    }
+    const current = this.cache.staff.findIndex((s) => s.id === id);
+    const saved = { ...merged, ...body } as TeacherStaff;
+    if (current !== -1) this.cache.staff[current] = saved;
+    this.addAudit('STAFF_UPDATED', 'TeacherStaff', id, `Updated staff profile for ${saved.name}`);
+    this.persist();
+    return saved;
+  }
+
+  async deleteStaffAsync(id: string): Promise<void> {
+    let res: Response;
+    try {
+      res = await fetch(getApiUrl(`/api/teachers/${encodeURIComponent(id)}`), {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      });
+    } catch {
+      throw new Error('Could not reach the school server. Nothing was deleted.');
+    }
+    const body: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body?.error || `Could not delete the staff member (HTTP ${res.status}).`);
+    }
+    const target = this.cache.staff.find((s) => s.id === id);
+    this.cache.staff = this.cache.staff.filter((s) => s.id !== id);
+    if (target) this.addAudit('STAFF_DELETED', 'TeacherStaff', id, `Removed staff member ${target.name}`);
+    this.persist();
   }
 
   deleteStaff(id: string): boolean {
@@ -4099,6 +4136,7 @@ class SchoolApiService {
 
       fetch(getApiUrl(`/api/teachers/${id}`), {
         method: 'DELETE',
+        headers: getAuthHeaders(),
       }).catch(() => {});
 
       return true;
@@ -4116,7 +4154,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/teachers/${staffId}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(staffMember),
     }).catch(() => {});
 
@@ -4132,7 +4170,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/teachers/${staffId}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(staffMember),
     }).catch(() => {});
 
@@ -4152,7 +4190,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/teachers/${id}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(staff),
     }).catch(() => {});
 
@@ -4174,7 +4212,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/teachers/${teacherId}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(teacher),
     }).catch(() => {});
 
@@ -4199,7 +4237,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/teachers/${teacherId}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(teacher),
     }).catch(() => {});
 
@@ -4452,23 +4490,37 @@ class SchoolApiService {
     return { records: fallback };
   }
 
-  async generateStaffPayrollAsync(month?: string, year?: number, force = false): Promise<{ success: boolean; generatedCount: number; message: string }> {
+  async generateStaffPayrollAsync(month?: string, year?: number, force = false): Promise<{
+    success: boolean;
+    generatedCount: number;
+    updatedCount?: number;
+    paidLockedCount?: number;
+    notConfigured?: Array<{ staffId: string; employeeId?: string; name: string }>;
+    message: string;
+  }> {
     try {
       const res = await fetch(getApiUrl('/api/staff-payroll/generate'), {
         method: 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify({ month, year, force }),
       });
-      const data = await res.json();
-      if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         // Re-sync payroll records
         await this.syncWithServer({ force: true });
-        return { success: true, generatedCount: data.generatedCount || 0, message: data.message || 'Payroll generated successfully' };
+        return {
+          success: true,
+          generatedCount: data.generatedCount || 0,
+          updatedCount: data.updatedCount || 0,
+          paidLockedCount: data.paidLockedCount || 0,
+          notConfigured: Array.isArray(data.notConfigured) ? data.notConfigured : [],
+          message: data.message || 'Payroll generated.',
+        };
       }
-      return { success: false, generatedCount: 0, message: data.error || 'Failed to generate payroll' };
+      return { success: false, generatedCount: 0, message: data.error || `Could not generate payroll (HTTP ${res.status}).` };
     } catch (err: any) {
       console.error('[StaffPayroll] Error generating payroll:', err);
-      return { success: false, generatedCount: 0, message: err?.message || 'Network error' };
+      return { success: false, generatedCount: 0, message: 'Could not reach the school server. Payroll was not generated.' };
     }
   }
 
@@ -4493,10 +4545,16 @@ class SchoolApiService {
         this.persist();
         return { success: true, record: data.record };
       }
-      return { success: false, error: data.error || 'Failed to mark salary as paid' };
+      if (res.status === 409 && data.record) {
+        // Already paid elsewhere: show the saved payment instead of recording a second one.
+        const idx = (this.cache.staffPayroll || []).findIndex((p) => p.id === id);
+        if (idx !== -1) this.cache.staffPayroll[idx] = data.record;
+        this.persist();
+      }
+      return { success: false, error: data.error || `Could not record the payment (HTTP ${res.status}).` };
     } catch (err: any) {
       console.error('[StaffPayroll] Error marking salary as paid:', err);
-      return { success: false, error: err?.message || 'Network error' };
+      return { success: false, error: 'Could not reach the school server. The payment was not recorded.' };
     }
   }
 
@@ -8881,9 +8939,9 @@ class SchoolApiService {
       this.persist();
     }
     try {
-      await fetch(getApiUrl(`/api/admin/staff/${staffId}/portal-status`), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      await fetch(getApiUrl(`/api/teachers/${encodeURIComponent(staffId)}/portal-status`), {
+        method: 'PATCH',
+        headers: getAuthHeaders(),
         body: JSON.stringify(updates),
       });
     } catch (e) {
@@ -8909,9 +8967,10 @@ class SchoolApiService {
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify({ newPassword }),
       });
-      return await res.json();
+      const body = await res.json().catch(() => ({}));
+      return res.ok ? body : { success: false, error: body?.error || `Could not reset the password (HTTP ${res.status}).` };
     } catch {
-      return { success: true, message: 'Password reset updated in active instance.' };
+      return { success: false, error: 'Could not reach the school server. The password was not changed.' };
     }
   }
 
@@ -8949,7 +9008,7 @@ class SchoolApiService {
       });
       return await res.json();
     } catch {
-      return { success: true, message: 'Student password reset successfully.' };
+      return { success: false, error: 'Could not reach the school server. The password was not changed.' };
     }
   }
 
@@ -8961,13 +9020,14 @@ class SchoolApiService {
         headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
         body: JSON.stringify(updates),
       });
-      return await res.json();
+      const body = await res.json().catch(() => ({}));
+      return res.ok ? body : { success: false, error: body?.error || `Could not update parent portal access (HTTP ${res.status}).` };
     } catch {
-      return { success: true };
+      return { success: false, error: 'Could not reach the school server. Parent portal access was not changed.' };
     }
   }
 
-  async resetParentPassword(phoneOrStudentId: string, newPassword: string): Promise<{ success: boolean; message?: string }> {
+  async resetParentPassword(phoneOrStudentId: string, newPassword: string): Promise<{ success: boolean; message?: string; error?: string }> {
     const student = this.cache.students.find(
       (s) =>
         s.id === phoneOrStudentId ||
@@ -8988,7 +9048,7 @@ class SchoolApiService {
       });
       return await res.json();
     } catch {
-      return { success: true, message: 'Parent password reset successfully.' };
+      return { success: false, error: 'Could not reach the school server. The password was not changed.' };
     }
   }
 
@@ -9074,7 +9134,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl('/api/admin/send-login-details'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(params),
       });
       const data = await res.json();
@@ -9094,7 +9154,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl('/api/admin/send-reset-link'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(params),
       });
       const data = await res.json();

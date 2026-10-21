@@ -146,6 +146,9 @@ const StudentSchema = new Schema(
     passwordResetExpires: { type: Number },
     // Fee Profile
     feeProfile: { type: Schema.Types.Mixed },
+    // Admission workflow
+    admittedBy: { type: String },
+    admissionLetterEmail: { type: Schema.Types.Mixed }, // last admission-letter email: status, time, provider message id
   },
   {
     timestamps: true,

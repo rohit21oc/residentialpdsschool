@@ -309,6 +309,16 @@ export interface Student {
   mobile: string;
   email?: string;
   admissionDate: string;
+  admittedBy?: string;
+  /** Last admission-letter email. ACCEPTED = taken by the email service for delivery (not proof of delivery). */
+  admissionLetterEmail?: {
+    status: 'ACCEPTED' | 'FAILED';
+    at: string;
+    recipient: string; // masked address
+    messageId?: string;
+    by?: string;
+    error?: string;
+  };
   enrollmentDate?: string; // Controlling date for fee billing
   feeStartDate?: string; // Fee Start Date = Enrollment Date automatically
   portalEntryDate?: string; // Date student record was entered into ERP portal

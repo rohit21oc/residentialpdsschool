@@ -211,7 +211,7 @@ export const StaffDocumentsSection: React.FC<StaffDocumentsSectionProps> = ({
             Uploaded Documents & Certificates ({documents.length})
           </span>
           <p className="text-[11px] text-slate-500">
-            Official employee credentials stored in Cloudflare R2 and synced to MongoDB.
+            Official employee documents on file.
           </p>
         </div>
 
