@@ -25,6 +25,7 @@ import {
 import { Hostel, HostelRoom, HostelBed, HostelAllocation, Student } from '../../types';
 import { api } from '../../services/api';
 import { authService } from '../../services/authService';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 
 export const HostelView: React.FC = () => {
   const [hostels, setHostels] = useState<Hostel[]>(() => api.getHostels());
@@ -69,12 +70,12 @@ export const HostelView: React.FC = () => {
   // Form states for Hostel create/edit
   const [hostelForm, setHostelForm] = useState({
     name: '',
-    type: 'BOYS' as 'BOYS' | 'GIRLS',
+    type: 'BOYS' as 'BOYS' | 'GIRLS' | 'CO_ED',
     wardenName: '',
     wardenPhone: '',
     emergencyPhone: '',
-    monthlyFee: 3500,
-    messFee: 2500,
+    monthlyFee: 0,
+    messFee: 0,
     status: 'ACTIVE' as 'ACTIVE' | 'INACTIVE',
     floorsCount: 3,
   });
@@ -84,15 +85,38 @@ export const HostelView: React.FC = () => {
     hostelId: '',
     floor: 1,
     roomNumber: '',
-    roomType: 'Standard 2-Bed Sharing',
-    monthlyFee: 3500,
+    roomType: 'Standard',
+    monthlyFee: 0,
     bedCount: 2,
     bedIdentifiers: 'Bed A, Bed B',
     status: 'AVAILABLE' as 'AVAILABLE' | 'OCCUPIED' | 'FULL' | 'MAINTENANCE' | 'INACTIVE',
   });
 
   const currentUser = authService.getCurrentUser();
-  const canManage = !currentUser || ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN'].includes(currentUser.role);
+  // Same roles the server accepts for hostel changes.
+  const canManage = Boolean(currentUser) && ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN', 'ADMIN', 'VICE_PRINCIPAL'].includes(currentUser!.role);
+
+  // One confirmation dialog for every destructive action.
+  const [confirmState, setConfirmState] = useState<{ title: string; message: string; confirmLabel: string; run: () => Promise<void> } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const askConfirm = (c: { title: string; message: string; confirmLabel: string; run: () => Promise<void> }) => {
+    setConfirmError(null);
+    setConfirmState(c);
+  };
+  const runConfirm = async () => {
+    if (!confirmState) return;
+    setConfirmBusy(true);
+    setConfirmError(null);
+    try {
+      await confirmState.run();
+      setConfirmState(null);
+    } catch (err: any) {
+      setConfirmError(err?.message || 'That did not work. Please try again.');
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
 
   // Sync data on mount
   const refreshData = async () => {
@@ -273,17 +297,16 @@ export const HostelView: React.FC = () => {
       showError(`Cannot delete ${h.name} because it has students residing in allocated beds.`);
       return;
     }
-    if (!window.confirm(`Are you sure you want to delete hostel "${h.name}" and all its empty rooms?`)) {
-      return;
-    }
-
-    try {
-      await api.deleteHostel(h.id);
-      showSuccess(`Hostel ${h.name} deleted successfully.`);
-      await refreshData();
-    } catch (err: any) {
-      showError(err.message || 'Failed to delete hostel.');
-    }
+    askConfirm({
+      title: `Delete ${h.name}?`,
+      message: 'The hostel and its empty rooms will be removed. This cannot be undone.',
+      confirmLabel: 'Delete hostel',
+      run: async () => {
+        await api.deleteHostel(h.id);
+        showSuccess(`${h.name} was deleted.`);
+        await refreshData();
+      },
+    });
   };
 
   // Add Floor to Hostel
@@ -310,7 +333,7 @@ export const HostelView: React.FC = () => {
         hostelId: roomToEdit.hostelId,
         floor: roomToEdit.floor || 1,
         roomNumber: roomToEdit.roomNumber,
-        roomType: roomToEdit.roomType || 'Standard 2-Bed Sharing',
+        roomType: roomToEdit.roomType || 'Standard',
         monthlyFee: roomToEdit.monthlyFee || activeHostel.monthlyFee || 3500,
         bedCount: (roomToEdit.beds || []).length || roomToEdit.capacity || 2,
         bedIdentifiers: bedNames || 'Bed A, Bed B',
@@ -325,8 +348,8 @@ export const HostelView: React.FC = () => {
         hostelId: activeHostel.id,
         floor: defaultFloor,
         roomNumber: suggestedNum,
-        roomType: 'Standard 2-Bed Sharing',
-        monthlyFee: activeHostel.monthlyFee || 3500,
+        roomType: 'Standard',
+        monthlyFee: activeHostel.monthlyFee || 0,
         bedCount: 2,
         bedIdentifiers: 'Bed A, Bed B',
         status: 'AVAILABLE',
@@ -411,52 +434,33 @@ export const HostelView: React.FC = () => {
 
   // Add Bed to Room
   const handleAddBedToRoom = async (room: HostelRoom) => {
-    const currentBeds = room.beds || [];
-    const nextLetter = String.fromCharCode(65 + currentBeds.length);
-    const newBedName = `Bed ${nextLetter}`;
-    const newBeds: HostelBed[] = [
-      ...currentBeds,
-      {
-        bedNumber: newBedName,
-        status: 'AVAILABLE',
-      },
-    ];
-
     try {
-      await api.updateHostelRoom(room.id, {
-        beds: newBeds,
-        capacity: newBeds.length,
-        capacityBeds: newBeds.length,
-      });
-      showSuccess(`Added ${newBedName} to Room ${room.roomNumber}.`);
+      const updated = await api.updateHostelRoom(room.id, { addBed: true } as any);
+      const added = (updated?.beds || []).find((b) => !(room.beds || []).some((x) => x.bedNumber === b.bedNumber));
+      showSuccess(`Added ${added?.bedNumber || 'a bed'} to Room ${room.roomNumber}.`);
       await refreshData();
     } catch (err: any) {
-      showError(err.message || 'Failed to add bed.');
+      showError(err.message || 'The bed could not be added.');
     }
   };
 
-  // Remove Bed from Room (only if empty)
+  // Remove one chosen empty bed
   const handleRemoveBedFromRoom = async (room: HostelRoom, bedNumber: string) => {
     const targetBed = (room.beds || []).find((b) => b.bedNumber === bedNumber);
     if (targetBed?.allocatedStudentId) {
-      showError(`Cannot remove ${bedNumber} because it is occupied by ${targetBed.allocatedStudentName}. Vacate student first.`);
+      showError(`${bedNumber} is occupied by ${targetBed.allocatedStudentName}. Vacate it first.`);
       return;
     }
-
-    if (!window.confirm(`Remove ${bedNumber} from Room ${room.roomNumber}?`)) return;
-
-    try {
-      const remainingBeds = (room.beds || []).filter((b) => b.bedNumber !== bedNumber);
-      await api.updateHostelRoom(room.id, {
-        beds: remainingBeds,
-        capacity: remainingBeds.length,
-        capacityBeds: remainingBeds.length,
-      });
-      showSuccess(`Removed ${bedNumber} from Room ${room.roomNumber}.`);
-      await refreshData();
-    } catch (err: any) {
-      showError(err.message || 'Failed to remove bed.');
-    }
+    askConfirm({
+      title: `Remove ${bedNumber}?`,
+      message: `${bedNumber} will be removed from Room ${room.roomNumber}.`,
+      confirmLabel: 'Remove bed',
+      run: async () => {
+        await api.updateHostelRoom(room.id, { removeBedNumber: bedNumber } as any);
+        showSuccess(`Removed ${bedNumber} from Room ${room.roomNumber}.`);
+        await refreshData();
+      },
+    });
   };
 
   // Delete Room (only if no students)
@@ -466,23 +470,33 @@ export const HostelView: React.FC = () => {
       showError(`Cannot delete Room ${room.roomNumber} because it has occupied beds.`);
       return;
     }
-    if (!window.confirm(`Delete Room ${room.roomNumber} from Floor ${room.floor}?`)) return;
-
-    try {
-      await api.deleteHostelRoom(room.id);
-      showSuccess(`Room ${room.roomNumber} deleted successfully.`);
-      await refreshData();
-    } catch (err: any) {
-      showError(err.message || 'Failed to delete room.');
-    }
+    askConfirm({
+      title: `Delete Room ${room.roomNumber}?`,
+      message: `Room ${room.roomNumber} on floor ${room.floor} and its beds will be removed.`,
+      confirmLabel: 'Delete room',
+      run: async () => {
+        await api.deleteHostelRoom(room.id);
+        showSuccess(`Room ${room.roomNumber} was deleted.`);
+        await refreshData();
+      },
+    });
   };
+
+  // Students who can be given a bed in the selected hostel: active, and matching its type.
+  const allocatableStudents = students
+    .filter((s) => s.status === 'ACTIVE')
+    .filter((s) => {
+      const g = String((s as any).gender || '').toUpperCase();
+      if (activeHostel?.type === 'BOYS') return g !== 'FEMALE';
+      if (activeHostel?.type === 'GIRLS') return g !== 'MALE';
+      return true;
+    })
+    .sort((a, b) => Number(Boolean(a.hostelRoomId)) - Number(Boolean(b.hostelRoomId)) || a.name.localeCompare(b.name));
 
   // Open Bed Allocation Modal for a specific room & bed
   const handleOpenAllocateModal = (room?: HostelRoom, bed?: HostelBed) => {
-    const nonHostelStudents = students.filter(
-      (s) => !s.hostelRequired || !s.hostelRoomId || s.hostelStatus !== 'ACTIVE'
-    );
-    setAllocateStudentId(nonHostelStudents[0]?.id || students[0]?.id || '');
+    const withoutBed = allocatableStudents.filter((s) => !s.hostelRoomId || s.hostelStatus !== 'ACTIVE');
+    setAllocateStudentId(withoutBed[0]?.id || allocatableStudents[0]?.id || '');
 
     if (room && bed) {
       setAllocateRoomId(room.id);
@@ -495,7 +509,7 @@ export const HostelView: React.FC = () => {
       const availBed = availRoom?.beds?.find((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE');
       setAllocateBedNumber(availBed?.bedNumber || availRoom?.beds?.[0]?.bedNumber || 'Bed A');
     }
-    setAllocateRemarks('Direct room allocation');
+    setAllocateRemarks('');
     setIsAllocateModalOpen(true);
   };
 
@@ -519,7 +533,8 @@ export const HostelView: React.FC = () => {
         return;
       }
 
-      showSuccess(`Bed ${allocateBedNumber} successfully allocated to student!`);
+      const who = students.find((x) => x.id === allocateStudentId)?.name || 'The student';
+      showSuccess(`${who} now has ${allocateBedNumber}.`);
       setIsAllocateModalOpen(false);
       await refreshData();
     } catch (err: any) {
@@ -611,589 +626,346 @@ export const HostelView: React.FC = () => {
     }
   };
 
+  const typeLabel = (t?: string) => (t === 'GIRLS' ? 'Girls' : t === 'CO_ED' ? 'Co-ed' : 'Boys');
+  /** The name says one thing and the type another (e.g. "Girls Hostel" saved as Boys). */
+  const typeLooksWrong = (h: Hostel) => (/girl/i.test(h.name) && h.type === 'BOYS') || (/\bboy/i.test(h.name) && h.type === 'GIRLS');
+  const bedFree = (b: HostelBed) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE';
+
   return (
-    <div className="space-y-5">
-      {/* Top Banner & Quick Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-xl border border-slate-200 shadow-2xs">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-lg font-bold text-slate-900">Campus Hostel Management</h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-stone-100 text-stone-800">
-              {overallOccupancyPct}% Total Occupancy
-            </span>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Dynamic floor, room and bed-level allocations with multi-level anti-double-booking protection.
-          </p>
-        </div>
-
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg sm:text-xl font-semibold text-slate-900">Hostel</h2>
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={refreshData}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer transition-colors"
-            title="Refresh database live state"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Sync</span>
+          <button onClick={refreshData} disabled={loading} className="h-10 w-10 inline-flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100" aria-label="Refresh">
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />
           </button>
-
           {canManage && (
             <>
-              <button
-                onClick={() => handleOpenHostelModal()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs cursor-pointer transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5 text-stone-700" />
-                <span>Add Hostel</span>
+              <button onClick={() => handleOpenHostelModal()} className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-800 hover:bg-slate-50">
+                <Plus className="w-4 h-4" aria-hidden="true" /> Add hostel
               </button>
-
-              {activeHostel && (
-                <>
-                  <button
-                    onClick={() => {
-                      setNewFloorNumber((activeHostelFloors[activeHostelFloors.length - 1] || 0) + 1);
-                      setIsFloorModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs cursor-pointer transition-colors"
-                  >
-                    <Layers className="w-3.5 h-3.5 text-stone-700" />
-                    <span>Add Floor</span>
-                  </button>
-
-                  <button
-                    onClick={() => handleOpenRoomModal()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold shadow-2xs cursor-pointer transition-colors"
-                  >
-                    <DoorOpen className="w-3.5 h-3.5 text-stone-700" />
-                    <span>Add Room</span>
-                  </button>
-                </>
+              {hostels.length > 0 && (
+                <button onClick={() => handleOpenAllocateModal()} className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold">
+                  <UserPlus className="w-4 h-4" aria-hidden="true" /> Allocate bed
+                </button>
               )}
-
-              <button
-                onClick={() => handleOpenAllocateModal()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-stone-800 hover:bg-stone-900 text-white text-xs font-semibold shadow-2xs cursor-pointer transition-colors"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Allocate Bed</span>
-              </button>
             </>
           )}
         </div>
       </div>
 
-      {/* Notifications */}
-      {actionSuccessMsg && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs flex items-center justify-between shadow-2xs">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span className="font-semibold">{actionSuccessMsg}</span>
+      <div aria-live="polite" className="space-y-2">
+        {actionSuccessMsg && (
+          <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-sm flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />{actionSuccessMsg}</span>
+            <button onClick={() => setActionSuccessMsg(null)} aria-label="Dismiss"><X className="w-4 h-4" /></button>
           </div>
-          <button onClick={() => setActionSuccessMsg(null)} className="text-emerald-700 hover:text-emerald-900">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {actionErrorMsg && (
-        <div className="p-3.5 bg-red-50 border border-red-200 text-red-800 rounded-xl text-xs flex items-center justify-between shadow-2xs">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-            <span className="font-semibold">{actionErrorMsg}</span>
+        )}
+        {actionErrorMsg && (
+          <div className="px-3 py-2 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-sm flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />{actionErrorMsg}</span>
+            <button onClick={() => setActionErrorMsg(null)} aria-label="Dismiss"><X className="w-4 h-4" /></button>
           </div>
-          <button onClick={() => setActionErrorMsg(null)} className="text-red-700 hover:text-red-900">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* 6. Dynamic Hostel Dashboard Metrics Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
-        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] font-bold uppercase text-slate-500 block">Total Hostels</span>
-          <div className="text-xl font-bold text-slate-900 mt-1">{totalHostels}</div>
-          <span className="text-[10px] text-slate-400">Campus buildings</span>
-        </div>
-
-        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] font-bold uppercase text-slate-500 block">Total Floors</span>
-          <div className="text-xl font-bold text-slate-900 mt-1">{totalFloors}</div>
-          <span className="text-[10px] text-slate-400">Across all wings</span>
-        </div>
-
-        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] font-bold uppercase text-slate-500 block">Total Rooms</span>
-          <div className="text-xl font-bold text-slate-900 mt-1">{totalRooms}</div>
-          <span className="text-[10px] text-slate-400">Configured rooms</span>
-        </div>
-
-        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] font-bold uppercase text-slate-500 block">Total Beds</span>
-          <div className="text-xl font-bold text-slate-900 mt-1">{totalBeds}</div>
-          <span className="text-[10px] text-slate-400">Bed capacity</span>
-        </div>
-
-        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] font-bold uppercase text-indigo-600 block">Occupied Beds</span>
-          <div className="text-xl font-bold text-indigo-900 mt-1">{occupiedBeds}</div>
-          <span className="text-[10px] text-indigo-600 font-medium">Students residing</span>
-        </div>
-
-        <div className="p-4 bg-white rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[10px] font-bold uppercase text-emerald-600 block">Available Beds</span>
-          <div className="text-xl font-bold text-emerald-700 mt-1">{availableBeds}</div>
-          <span className="text-[10px] text-emerald-600 font-medium">Ready for allocation</span>
-        </div>
-
-        <div className="p-4 bg-stone-900 text-white rounded-xl shadow-2xs">
-          <span className="text-[10px] font-bold uppercase text-amber-300 block">Occupancy Rate</span>
-          <div className="text-xl font-bold text-white mt-1">{overallOccupancyPct}%</div>
-          <div className="w-full bg-stone-700 h-1.5 rounded-full mt-1.5 overflow-hidden">
-            <div
-              className="bg-amber-400 h-full rounded-full transition-all"
-              style={{ width: `${Math.min(100, overallOccupancyPct)}%` }}
-            />
-          </div>
-        </div>
+        )}
       </div>
 
-      {/* 9. Dynamic Data Only: Empty State if no hostels */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        {[
+          { label: 'Beds', value: totalBeds, sub: `${totalRooms} rooms in ${totalHostels} hostel${totalHostels === 1 ? '' : 's'}` },
+          { label: 'Occupied', value: occupiedBeds, sub: 'Students living in' },
+          { label: 'Free', value: availableBeds, sub: 'Ready to allocate' },
+          { label: 'Occupancy', value: `${overallOccupancyPct}%`, bar: overallOccupancyPct },
+        ].map((c) => (
+          <div key={c.label} className="p-3.5 bg-white rounded-xl border border-slate-200">
+            <p className="text-xs text-slate-500">{c.label}</p>
+            <p className="mt-0.5 text-xl font-semibold text-slate-900 tabular-nums">{c.value}</p>
+            {c.bar !== undefined ? (
+              <div className="mt-2 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                <div className="h-full bg-blue-700 rounded-full" style={{ width: `${Math.min(100, c.bar)}%` }} />
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500">{c.sub}</p>
+            )}
+          </div>
+        ))}
+      </div>
+
       {hostels.length === 0 ? (
-        <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500 space-y-3">
-          <Building2 className="w-12 h-12 text-slate-300 mx-auto" />
-          <h3 className="font-bold text-slate-800 text-base">No hostel data available</h3>
-          <p className="text-xs text-slate-400 max-w-md mx-auto">
-            Hostels and residential buildings configured dynamically will appear here. No mock or demo data is hardcoded.
-          </p>
+        <div className="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-2">
+          <Building2 className="w-10 h-10 text-slate-300 mx-auto" aria-hidden="true" />
+          <p className="text-sm font-medium text-slate-800">No hostels yet</p>
           {canManage && (
-            <button
-              onClick={() => handleOpenHostelModal()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-stone-800 hover:bg-stone-900 text-white text-xs font-semibold shadow-xs cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create First Hostel Building</span>
+            <button onClick={() => handleOpenHostelModal()} className="text-sm font-medium text-blue-700 hover:underline">
+              Add the first hostel
             </button>
           )}
         </div>
       ) : (
         <>
-          {/* Hostel Switcher & Overview Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3" role="list" aria-label="Hostels">
             {hostels.map((h) => {
               const isSelected = h.id === selectedHostelId;
               const hRooms = rooms.filter((r) => r.hostelId === h.id);
               const hBeds = hRooms.flatMap((r) => r.beds || []);
-              const hTotalBeds = hBeds.length;
-              const hOccBeds = hBeds.filter((b) => Boolean(b.allocatedStudentId)).length;
-              const hAvailBeds = hBeds.filter((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE').length;
-              const hPct = hTotalBeds > 0 ? Math.round((hOccBeds / hTotalBeds) * 100) : 0;
-
+              const hOcc = hBeds.filter((b) => Boolean(b.allocatedStudentId)).length;
+              const hPct = hBeds.length > 0 ? Math.round((hOcc / hBeds.length) * 100) : 0;
               return (
                 <div
                   key={h.id}
-                  onClick={() => {
-                    setSelectedHostelId(h.id);
-                    setSelectedFloor('ALL');
-                  }}
-                  className={`p-5 rounded-xl border cursor-pointer transition-all relative ${
-                    isSelected
-                      ? 'border-stone-800 bg-stone-50/70 shadow-xs ring-1 ring-stone-800'
-                      : 'border-slate-200 bg-white hover:bg-slate-50'
-                  }`}
+                  role="listitem"
+                  className={`rounded-xl border bg-white p-4 ${isSelected ? 'border-blue-700 ring-1 ring-blue-700' : 'border-slate-200 hover:border-slate-300'}`}
                 >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <Building2 className="w-4 h-4 text-stone-700" />
-                        <h3 className="text-sm font-bold text-slate-900">{h.name}</h3>
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      onClick={() => {
+                        setSelectedHostelId(h.id);
+                        setSelectedFloor('ALL');
+                      }}
+                      className="text-left min-w-0"
+                      aria-pressed={isSelected}
+                    >
+                      <p className="text-sm font-semibold text-slate-900 truncate">{h.name}</p>
+                      <p className="text-xs text-slate-500">
+                        {typeLabel(h.type)} · {hRooms.length} room{hRooms.length === 1 ? '' : 's'} · {(h.floors || [1]).length} floor{(h.floors || [1]).length === 1 ? '' : 's'}
+                        {h.status === 'INACTIVE' ? ' · Inactive' : ''}
+                      </p>
+                    </button>
+                    {canManage && (
+                      <div className="flex shrink-0">
+                        <button onClick={() => handleOpenHostelModal(h)} className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label={`Edit ${h.name}`}>
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button onClick={() => handleDeleteHostel(h)} className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50" aria-label={`Delete ${h.name}`}>
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
-                      <span className="text-[11px] font-semibold text-stone-600 block mt-0.5">
-                        {h.type === 'BOYS' ? 'Boys Residential Block' : 'Girls Residential Block'}
-                        {h.status === 'INACTIVE' && ' • (Inactive)'}
-                      </span>
-                    </div>
-
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-stone-200 text-stone-800">
-                      {hRooms.length} Rooms
-                    </span>
+                    )}
                   </div>
-
-                  {/* Dynamic stats breakdown */}
-                  <div className="grid grid-cols-4 gap-2 mt-4 pt-3 border-t border-slate-200 text-center text-xs">
-                    <div>
-                      <span className="text-[10px] text-slate-400 block">Floors</span>
-                      <strong className="text-slate-800">{h.floors?.length || 1}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-slate-400 block">Beds</span>
-                      <strong className="text-slate-800">{hTotalBeds}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-indigo-600 block">Occupied</span>
-                      <strong className="text-indigo-900">{hOccBeds}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-emerald-600 block">Available</span>
-                      <strong className="text-emerald-700">{hAvailBeds}</strong>
-                    </div>
-                  </div>
-
-                  {/* Occupancy bar */}
-                  <div className="mt-3">
-                    <div className="flex justify-between text-[10px] font-semibold mb-1 text-slate-600">
-                      <span>Occupancy</span>
-                      <span>{hPct}%</span>
-                    </div>
-                    <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                      <div
-                        className="bg-stone-800 h-full rounded-full transition-all"
-                        style={{ width: `${Math.min(100, hPct)}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="mt-3 pt-2 border-t border-slate-200 text-[11px] space-y-1 text-slate-600">
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Chief Warden:</span>
-                      <span className="font-semibold text-slate-800">{h.wardenName}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-400">Emergency Phone:</span>
-                      <span className="font-semibold text-slate-800">{h.emergencyPhone || h.wardenPhone}</span>
-                    </div>
-                  </div>
-
-                  {/* Actions */}
-                  {canManage && (
-                    <div className="mt-3 pt-2 border-t border-slate-200 flex justify-end gap-2" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        onClick={() => handleOpenHostelModal(h)}
-                        className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200"
-                        title="Edit Hostel"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteHostel(h)}
-                        className="p-1 rounded text-red-400 hover:text-red-700 hover:bg-red-50"
-                        title="Delete Hostel"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                  {typeLooksWrong(h) && (
+                    <p className="mt-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                      Saved as a {typeLabel(h.type)} hostel. {canManage ? 'Edit it if that is wrong.' : ''}
+                    </p>
                   )}
+                  <div className="mt-3 flex items-center justify-between text-sm">
+                    <span className="text-slate-600 tabular-nums">
+                      {hOcc} of {hBeds.length} beds taken
+                    </span>
+                    <span className="font-medium text-slate-900 tabular-nums">{hPct}%</span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                    <div className="h-full bg-blue-700 rounded-full" style={{ width: `${Math.min(100, hPct)}%` }} />
+                  </div>
+                  <p className="mt-3 text-xs text-slate-500 flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                    {h.wardenName || 'Warden not recorded'} · {h.emergencyPhone || h.wardenPhone || 'No phone'}
+                  </p>
                 </div>
               );
             })}
           </div>
 
-          {/* 2. Floor-wise Room Management & Matrix */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xs p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
-              <div>
-                <h4 className="text-sm font-bold text-slate-900">
-                  {activeHostel?.name} — Floor & Room Matrix
-                </h4>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Occupancy: <strong>{activeHostelOccupiedBeds}</strong> occupied of <strong>{activeHostelTotalBeds}</strong> beds ({activeHostelAvailableBeds} available)
-                </p>
+          {activeHostel && (
+            <section className="bg-white rounded-xl border border-slate-200" aria-label={`${activeHostel.name} rooms`}>
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 px-4 py-3 border-b border-slate-100">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">{activeHostel.name}</h3>
+                  <p className="text-xs text-slate-500 tabular-nums">
+                    {activeHostelOccupiedBeds} of {activeHostelTotalBeds} beds taken · {activeHostelAvailableBeds} free
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center bg-slate-100 rounded-xl p-0.5 text-sm overflow-x-auto" role="group" aria-label="Floor">
+                    {(['ALL', ...activeHostelFloors] as (number | 'ALL')[]).map((fl) => (
+                      <button
+                        key={String(fl)}
+                        onClick={() => setSelectedFloor(fl)}
+                        aria-pressed={selectedFloor === fl}
+                        className={`h-8 px-3 rounded-lg whitespace-nowrap ${selectedFloor === fl ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                      >
+                        {fl === 'ALL' ? 'All floors' : `Floor ${fl}`}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="relative">
+                    <span className="sr-only">Search room or student</span>
+                    <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Room or student"
+                      className="h-9 pl-8 pr-3 text-sm border border-slate-300 rounded-xl w-44"
+                    />
+                  </label>
+                  {canManage && (
+                    <>
+                      <button
+                        onClick={() => {
+                          setNewFloorNumber((activeHostelFloors[activeHostelFloors.length - 1] || 0) + 1);
+                          setIsFloorModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-300 text-sm text-slate-700 hover:bg-slate-50"
+                      >
+                        <Layers className="w-4 h-4" aria-hidden="true" /> Add floor
+                      </button>
+                      <button onClick={() => handleOpenRoomModal()} className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-slate-300 text-sm text-slate-700 hover:bg-slate-50">
+                        <DoorOpen className="w-4 h-4" aria-hidden="true" /> Add room
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
 
-              {/* Floor Tabs & Search */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <div className="flex items-center bg-slate-100 rounded-lg p-0.5 text-xs font-semibold text-slate-600">
-                  <button
-                    onClick={() => setSelectedFloor('ALL')}
-                    className={`px-3 py-1.5 rounded-md cursor-pointer transition-colors ${
-                      selectedFloor === 'ALL'
-                        ? 'bg-white text-slate-900 shadow-2xs'
-                        : 'hover:text-slate-900'
-                    }`}
-                  >
-                    All Floors
-                  </button>
-                  {activeHostelFloors.map((fl) => (
-                    <button
-                      key={fl}
-                      onClick={() => setSelectedFloor(fl)}
-                      className={`px-3 py-1.5 rounded-md cursor-pointer transition-colors ${
-                        selectedFloor === fl
-                          ? 'bg-white text-slate-900 shadow-2xs'
-                          : 'hover:text-slate-900'
-                      }`}
-                    >
-                      Floor {fl}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search room or student..."
-                    className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-stone-800 w-44"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Floor wise Breakdown Display */}
-            {activeHostelFloors
-              .filter((fl) => selectedFloor === 'ALL' || fl === selectedFloor)
-              .map((floorNum) => {
-                const floorRooms = filteredRooms.filter((r) => r.floor === floorNum);
-                const floorAllBeds = floorRooms.flatMap((r) => r.beds || []);
-                const floorTotalBeds = floorAllBeds.length;
-                const floorOccBeds = floorAllBeds.filter((b) => Boolean(b.allocatedStudentId)).length;
-                const floorAvailBeds = floorAllBeds.filter((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE').length;
-
-                return (
-                  <div key={floorNum} className="space-y-3 pt-2">
-                    <div className="flex items-center justify-between bg-stone-50/80 px-3.5 py-2 rounded-lg border border-stone-200/70">
-                      <div className="flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-stone-700" />
-                        <span className="font-bold text-xs text-stone-900 uppercase tracking-wide">
-                          Floor {floorNum}
-                        </span>
-                        <span className="text-[11px] text-slate-500">
-                          ({floorRooms.length} Rooms • {floorOccBeds}/{floorTotalBeds} Beds Occupied • {floorAvailBeds} Free)
-                        </span>
-                      </div>
-
-                      {canManage && (
-                        <button
-                          onClick={() => {
-                            setRoomForm({
-                              hostelId: activeHostel.id,
-                              floor: floorNum,
-                              roomNumber: `${floorNum}0${floorRooms.length + 1}`,
-                              roomType: 'Standard 2-Bed Sharing',
-                              monthlyFee: activeHostel.monthlyFee || 3500,
-                              bedCount: 2,
-                              bedIdentifiers: 'Bed A, Bed B',
-                              status: 'AVAILABLE',
-                            });
-                            setEditingRoom(null);
-                            setIsRoomModalOpen(true);
-                          }}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-700 hover:text-stone-900 cursor-pointer"
-                        >
-                          <Plus className="w-3 h-3" />
-                          <span>Add Room to Floor {floorNum}</span>
-                        </button>
-                      )}
-                    </div>
-
-                    {floorRooms.length === 0 ? (
-                      <div className="p-6 text-center text-xs text-slate-400 bg-slate-50/40 rounded-lg border border-dashed border-slate-200">
-                        No rooms configured on Floor {floorNum}. Click &quot;Add Room&quot; to configure rooms.
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {floorRooms.map((room) => {
-                          const roomBeds = room.beds || [];
-                          const cap = roomBeds.length || room.capacity || 2;
-                          const occ = roomBeds.filter((b) => Boolean(b.allocatedStudentId)).length;
-                          const isFull = occ >= cap;
-
-                          return (
-                            <div
-                              key={room.id}
-                              className="p-4 border border-slate-200 rounded-xl bg-slate-50/60 hover:bg-slate-50 transition-colors space-y-3 relative group"
+              <div className="p-4 space-y-5">
+                {activeHostelFloors
+                  .filter((fl) => selectedFloor === 'ALL' || fl === selectedFloor)
+                  .map((floorNum) => {
+                    const floorRooms = filteredRooms.filter((r) => r.floor === floorNum);
+                    const fBeds = floorRooms.flatMap((r) => r.beds || []);
+                    const fOcc = fBeds.filter((b) => Boolean(b.allocatedStudentId)).length;
+                    if (searchQuery.trim() && floorRooms.length === 0) return null;
+                    return (
+                      <div key={floorNum} className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <p className="text-sm font-medium text-slate-800">
+                            Floor {floorNum}
+                            <span className="ml-2 font-normal text-slate-500 tabular-nums">
+                              {floorRooms.length} room{floorRooms.length === 1 ? '' : 's'} · {fOcc}/{fBeds.length} beds taken
+                            </span>
+                          </p>
+                          {canManage && (
+                            <button
+                              onClick={() => {
+                                setRoomForm({
+                                  hostelId: activeHostel.id,
+                                  floor: floorNum,
+                                  roomNumber: '',
+                                  roomType: 'Standard',
+                                  monthlyFee: activeHostel.monthlyFee || 0,
+                                  bedCount: 2,
+                                  bedIdentifiers: 'Bed A, Bed B',
+                                  status: 'AVAILABLE',
+                                });
+                                setEditingRoom(null);
+                                setIsRoomModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 text-sm text-blue-700 hover:underline"
                             >
-                              {/* Room Header */}
-                              <div className="flex items-start justify-between">
-                                <div>
-                                  <div className="flex items-center gap-1.5">
-                                    <DoorOpen className="w-4 h-4 text-stone-700" />
-                                    <span className="font-bold text-sm text-slate-900">
-                                      Room {room.roomNumber}
-                                    </span>
-                                  </div>
-                                  <span className="text-[11px] text-slate-500 block">
-                                    {room.roomType || 'Standard'} • Floor {room.floor}
-                                  </span>
-                                </div>
-
-                                <div className="flex items-center gap-1.5">
-                                  <span
-                                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                      room.status === 'MAINTENANCE'
-                                        ? 'bg-amber-100 text-amber-800'
-                                        : room.status === 'INACTIVE'
-                                        ? 'bg-slate-200 text-slate-700'
-                                        : isFull
-                                        ? 'bg-red-100 text-red-800'
-                                        : 'bg-emerald-100 text-emerald-800'
-                                    }`}
-                                  >
-                                    {room.status === 'MAINTENANCE'
-                                      ? 'MAINTENANCE'
-                                      : room.status === 'INACTIVE'
-                                      ? 'INACTIVE'
-                                      : isFull
-                                      ? 'FULL (0 FREE)'
-                                      : `${cap - occ} AVAILABLE`}
-                                  </span>
-
-                                  {canManage && (
-                                    <div className="flex items-center">
-                                      <button
-                                        onClick={() => handleOpenRoomModal(room)}
-                                        className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-200 cursor-pointer"
-                                        title="Edit Room"
-                                      >
-                                        <Edit2 className="w-3 h-3" />
-                                      </button>
-                                      <button
-                                        onClick={() => handleDeleteRoom(room)}
-                                        className="p-1 rounded text-red-400 hover:text-red-700 hover:bg-red-50 cursor-pointer"
-                                        title="Delete Room"
-                                      >
-                                        <Trash2 className="w-3 h-3" />
-                                      </button>
+                              <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Room
+                            </button>
+                          )}
+                        </div>
+                        {floorRooms.length === 0 ? (
+                          <p className="text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl px-4 py-5 text-center">No rooms on this floor yet.</p>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                            {floorRooms.map((room) => {
+                              const roomBeds = room.beds || [];
+                              const cap = roomBeds.length || room.capacity || 0;
+                              const occ = roomBeds.filter((b) => Boolean(b.allocatedStudentId)).length;
+                              const closed = room.status === 'MAINTENANCE' || room.status === 'INACTIVE';
+                              const badge = closed
+                                ? { t: room.status === 'MAINTENANCE' ? 'Maintenance' : 'Closed', c: 'bg-amber-50 text-amber-800 ring-amber-200' }
+                                : occ >= cap
+                                ? { t: 'Full', c: 'bg-slate-100 text-slate-700 ring-slate-300' }
+                                : { t: `${cap - occ} free`, c: 'bg-emerald-50 text-emerald-800 ring-emerald-200' };
+                              return (
+                                <div key={room.id} className="rounded-xl border border-slate-200 p-3">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <p className="text-sm font-semibold text-slate-900">Room {room.roomNumber}</p>
+                                      <p className="text-xs text-slate-500">
+                                        {cap} bed{cap === 1 ? '' : 's'}
+                                        {room.monthlyFee ? ` · ₹${Number(room.monthlyFee).toLocaleString('en-IN')}/month` : ''}
+                                      </p>
                                     </div>
-                                  )}
-                                </div>
-                              </div>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <span className={`px-2 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset ${badge.c}`}>{badge.t}</span>
+                                      {canManage && (
+                                        <>
+                                          <button onClick={() => handleOpenRoomModal(room)} className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label={`Edit room ${room.roomNumber}`}>
+                                            <Edit2 className="w-3.5 h-3.5" />
+                                          </button>
+                                          <button onClick={() => handleDeleteRoom(room)} className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50" aria-label={`Delete room ${room.roomNumber}`}>
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
 
-                              <div className="flex items-center justify-between text-xs text-slate-600 bg-white p-2 rounded-lg border border-slate-200">
-                                <span>Monthly Rent: <strong className="text-slate-800">₹{room.monthlyFee || 0}/mo</strong></span>
-                                <span>Occupancy: <strong className="text-slate-800">{occ}/{cap} Beds</strong></span>
-                              </div>
-
-                              {/* Bed-Level Matrix Display: Floor -> Rooms -> Beds */}
-                              <div className="space-y-1.5 pt-1">
-                                <div className="flex items-center justify-between text-[10px] font-bold uppercase text-slate-400 tracking-wider">
-                                  <span>Beds in Room</span>
-                                  {canManage && (
-                                    <button
-                                      onClick={() => handleAddBedToRoom(room)}
-                                      className="text-stone-700 hover:text-stone-900 inline-flex items-center gap-0.5 lowercase font-medium cursor-pointer"
-                                      title="Add extra bed"
-                                    >
-                                      <Plus className="w-2.5 h-2.5" />
-                                      <span>add bed</span>
+                                  <ul className="mt-2.5 grid grid-cols-2 gap-1.5">
+                                    {roomBeds.map((bed) => {
+                                      const taken = Boolean(bed.allocatedStudentId);
+                                      return (
+                                        <li
+                                          key={bed.bedNumber}
+                                          className={`rounded-lg border px-2 py-1.5 text-xs ${taken ? 'border-blue-200 bg-blue-50/50' : bedFree(bed) ? 'border-slate-200' : 'border-amber-200 bg-amber-50/50'}`}
+                                        >
+                                          <div className="flex items-center justify-between gap-1">
+                                            <span className="font-medium text-slate-700">{bed.bedNumber.replace(/^Bed\s*/i, 'Bed ')}</span>
+                                            {canManage && taken && (
+                                              <span className="flex">
+                                                <button onClick={() => handleOpenChangeBedModal(bed, room)} className="h-6 w-6 inline-flex items-center justify-center rounded text-slate-500 hover:bg-white" aria-label={`Move ${bed.allocatedStudentName}`} title="Move to another bed">
+                                                  <ArrowRightLeft className="w-3.5 h-3.5" />
+                                                </button>
+                                                <button onClick={() => handleOpenVacateModal(bed, room)} className="h-6 w-6 inline-flex items-center justify-center rounded text-slate-500 hover:text-rose-700 hover:bg-white" aria-label={`Vacate ${bed.allocatedStudentName}`} title="Vacate">
+                                                  <LogOut className="w-3.5 h-3.5" />
+                                                </button>
+                                              </span>
+                                            )}
+                                            {canManage && !taken && roomBeds.length > 1 && (
+                                              <button onClick={() => handleRemoveBedFromRoom(room, bed.bedNumber)} className="h-6 w-6 inline-flex items-center justify-center rounded text-slate-400 hover:text-rose-700" aria-label={`Remove ${bed.bedNumber}`} title="Remove bed">
+                                                <X className="w-3.5 h-3.5" />
+                                              </button>
+                                            )}
+                                          </div>
+                                          {taken ? (
+                                            <p className="text-slate-900 truncate" title={`${bed.allocatedStudentName} (${bed.allocatedAdmissionNo || ''})`}>
+                                              {bed.allocatedStudentName}
+                                            </p>
+                                          ) : canManage && bedFree(bed) && !closed ? (
+                                            <button onClick={() => handleOpenAllocateModal(room, bed)} className="text-blue-700 font-medium hover:underline">
+                                              Allocate
+                                            </button>
+                                          ) : (
+                                            <p className="text-slate-500">{bedFree(bed) ? 'Free' : 'Not available'}</p>
+                                          )}
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                  {canManage && cap < 10 && (
+                                    <button onClick={() => handleAddBedToRoom(room)} className="mt-2 text-xs text-slate-600 hover:text-slate-900 inline-flex items-center gap-1">
+                                      <Plus className="w-3 h-3" aria-hidden="true" /> Add bed
                                     </button>
                                   )}
                                 </div>
-
-                                <div className="space-y-1.5">
-                                  {roomBeds.map((bed) => {
-                                    const isOccupied = Boolean(bed.allocatedStudentId);
-
-                                    return (
-                                      <div
-                                        key={bed.bedNumber}
-                                        className={`p-2 rounded-lg border text-xs flex items-center justify-between transition-colors ${
-                                          isOccupied
-                                            ? 'bg-white border-indigo-200'
-                                            : bed.status === 'MAINTENANCE'
-                                            ? 'bg-amber-50/60 border-amber-200 text-amber-800'
-                                            : 'bg-white border-emerald-200'
-                                        }`}
-                                      >
-                                        <div className="flex items-center gap-2">
-                                          <div
-                                            className={`w-7 h-7 rounded flex items-center justify-center shrink-0 ${
-                                              isOccupied
-                                                ? 'bg-indigo-100 text-indigo-800'
-                                                : 'bg-emerald-100 text-emerald-800'
-                                            }`}
-                                          >
-                                            <Bed className="w-3.5 h-3.5" />
-                                          </div>
-                                          <div>
-                                            <div className="flex items-center gap-1.5">
-                                              <span className="font-bold text-slate-900 font-mono">
-                                                {bed.bedNumber}
-                                              </span>
-                                              <span
-                                                className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase ${
-                                                  isOccupied
-                                                    ? 'bg-indigo-100 text-indigo-800'
-                                                    : 'bg-emerald-100 text-emerald-800'
-                                                }`}
-                                              >
-                                                {isOccupied ? 'Occupied' : 'Available'}
-                                              </span>
-                                            </div>
-                                            {isOccupied ? (
-                                              <span className="text-[11px] text-slate-600 block mt-0.5">
-                                                {bed.allocatedStudentName}{' '}
-                                                <span className="text-slate-400">({bed.allocatedAdmissionNo})</span>
-                                              </span>
-                                            ) : (
-                                              <span className="text-[10px] text-emerald-600 block">
-                                                Ready for allocation
-                                              </span>
-                                            )}
-                                          </div>
-                                        </div>
-
-                                        {/* Bed Actions */}
-                                        <div className="flex items-center gap-1">
-                                          {isOccupied ? (
-                                            canManage && (
-                                              <>
-                                                <button
-                                                  onClick={() => handleOpenChangeBedModal(bed, room)}
-                                                  className="p-1 rounded text-blue-600 hover:bg-blue-50 cursor-pointer"
-                                                  title="Change Bed"
-                                                >
-                                                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                                                </button>
-                                                <button
-                                                  onClick={() => handleOpenVacateModal(bed, room)}
-                                                  className="p-1 rounded text-red-600 hover:bg-red-50 cursor-pointer"
-                                                  title="Vacate Bed"
-                                                >
-                                                  <LogOut className="w-3.5 h-3.5" />
-                                                </button>
-                                              </>
-                                            )
-                                          ) : (
-                                            canManage && (
-                                              <>
-                                                <button
-                                                  onClick={() => handleOpenAllocateModal(room, bed)}
-                                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-semibold cursor-pointer shadow-2xs"
-                                                >
-                                                  Allocate
-                                                </button>
-                                                {roomBeds.length > 1 && (
-                                                  <button
-                                                    onClick={() => handleRemoveBedFromRoom(room, bed.bedNumber)}
-                                                    className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
-                                                    title="Remove Bed"
-                                                  >
-                                                    <X className="w-3 h-3" />
-                                                  </button>
-                                                )}
-                                              </>
-                                            )
-                                          )}
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
-          </div>
+                    );
+                  })}
+                {searchQuery.trim() && filteredRooms.length === 0 && <p className="text-sm text-slate-500 text-center py-6">No room or student matches “{searchQuery}”.</p>}
+              </div>
+            </section>
+          )}
         </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        tone="danger"
+        title={confirmState?.title || ''}
+        message={confirmState?.message}
+        confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+        busy={confirmBusy}
+        error={confirmError}
+        onConfirm={runConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
 
       {/* MODAL 1: Create / Edit Hostel */}
       {isHostelModalOpen && (
@@ -1234,8 +1006,9 @@ export const HostelView: React.FC = () => {
                     onChange={(e) => setHostelForm({ ...hostelForm, type: e.target.value as 'BOYS' | 'GIRLS' })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-stone-800"
                   >
-                    <option value="BOYS">Boys Residential Block</option>
-                    <option value="GIRLS">Girls Residential Block</option>
+                    <option value="BOYS">Boys</option>
+                    <option value="GIRLS">Girls</option>
+                    <option value="CO_ED">Co-ed</option>
                   </select>
                 </div>
 
@@ -1530,7 +1303,7 @@ export const HostelView: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md p-6 space-y-4">
             <div className="flex items-start justify-between pb-3 border-b border-slate-200">
-              <h3 className="text-base font-bold text-slate-900">Allocate Hostel Bed</h3>
+              <h3 className="text-base font-bold text-slate-900">Allocate a bed</h3>
               <button
                 onClick={() => setIsAllocateModalOpen(false)}
                 className="text-slate-400 hover:text-slate-600 font-bold"
@@ -1547,19 +1320,21 @@ export const HostelView: React.FC = () => {
                   onChange={(e) => setAllocateStudentId(e.target.value)}
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-hidden focus:ring-1 focus:ring-stone-800 font-medium"
                 >
-                  {students.map((s) => (
+                  {allocatableStudents.length === 0 && <option value="">No eligible students</option>}
+                  {allocatableStudents.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name} ({s.admissionNumber} • {s.className}-{s.section}){' '}
-                      {s.hostelRequired && s.hostelRoomId ? '• [Already in Hostel]' : '• [Day Scholar]'}
+                      {s.name} · {[s.className, s.section].filter(Boolean).join(' ')} · {s.admissionNumber}
+                      {s.hostelRoomId && s.hostelStatus === 'ACTIVE' ? ' (has a bed, will be moved)' : ''}
                     </option>
                   ))}
                 </select>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Active students{activeHostel?.type === 'BOYS' ? ' who are boys' : activeHostel?.type === 'GIRLS' ? ' who are girls' : ''}. A student keeps only one bed.
+                </p>
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Target Room (Available Rooms with Free Beds)
-                </label>
+                <label className="block font-semibold text-slate-700 mb-1">Room</label>
                 <select
                   value={allocateRoomId}
                   onChange={(e) => {
@@ -1577,7 +1352,7 @@ export const HostelView: React.FC = () => {
                       const freeCount = (r.beds || []).filter((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE').length;
                       return (
                         <option key={r.id} value={r.id}>
-                          Room {r.roomNumber} (Floor {r.floor} • {r.roomType || 'Standard'} • {freeCount} free beds)
+                          Room {r.roomNumber} · Floor {r.floor} · {freeCount} free
                         </option>
                       );
                     })}
@@ -1592,9 +1367,7 @@ export const HostelView: React.FC = () => {
 
                 return (
                   <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Available Bed Identifier
-                    </label>
+                    <label className="block font-semibold text-slate-700 mb-1">Bed</label>
                     {freeBeds.length === 0 ? (
                       <p className="text-red-600 font-semibold py-1">No free beds available in this room.</p>
                     ) : (
@@ -1749,7 +1522,7 @@ export const HostelView: React.FC = () => {
                       const freeCount = (r.beds || []).filter((b) => !b.allocatedStudentId && b.status !== 'MAINTENANCE' && b.status !== 'INACTIVE').length;
                       return (
                         <option key={r.id} value={r.id}>
-                          Room {r.roomNumber} (Floor {r.floor} • {r.roomType || 'Standard'} • {freeCount} free beds)
+                          Room {r.roomNumber} · Floor {r.floor} · {freeCount} free
                         </option>
                       );
                     })}

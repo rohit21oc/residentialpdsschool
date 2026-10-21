@@ -9647,36 +9647,50 @@ class SchoolApiService {
   }
 
   // --- Notice Management ---
+  /** Reads the server's error message from a failed response. */
+  private async noticeError(res: Response, fallback: string): Promise<Error> {
+    const body = await res.json().catch(() => ({} as any));
+    if (res.status === 401) return new Error('Your session has ended. Please sign in again.');
+    if (res.status === 403) return new Error(body?.error || 'You do not have permission for this action.');
+    return new Error(body?.error || body?.message || fallback);
+  }
+
+  /** Saves changes on the server first; the local list changes only after the server accepts them. */
   async updateNotice(id: string, updates: Partial<Notice>): Promise<Notice> {
+    let res: Response;
+    try {
+      res = await fetch(getApiUrl(`/api/notices/${id}`), {
+        method: 'PUT',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(updates),
+      });
+    } catch {
+      throw new Error('Could not reach the school server. Check the connection and try again.');
+    }
+    if (!res.ok) throw await this.noticeError(res, 'The notice could not be saved.');
+    const saved: Notice = await res.json();
     const idx = (this.cache.notices || []).findIndex((n) => n.id === id);
     if (idx !== -1) {
-      this.cache.notices[idx] = { ...this.cache.notices[idx], ...updates };
+      this.cache.notices[idx] = saved;
       this.persist();
     }
-    const res = await fetch(getApiUrl(`/api/notices/${id}`), {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(updates),
-    });
-    if (!res.ok) throw new Error('Failed to update notice');
-    return await res.json();
+    return saved;
   }
 
   async deleteNotice(id: string): Promise<boolean> {
-    const idx = (this.cache.notices || []).findIndex((n) => n.id === id);
-    if (idx !== -1) {
-      this.cache.notices.splice(idx, 1);
-      this.persist();
-    }
+    let res: Response;
     try {
-      const res = await fetch(getApiUrl(`/api/notices/${id}`), {
+      res = await fetch(getApiUrl(`/api/notices/${id}`), {
         method: 'DELETE',
         headers: getAuthHeaders(),
       });
-      return res.ok;
     } catch {
-      return false;
+      throw new Error('Could not reach the school server. Check the connection and try again.');
     }
+    if (!res.ok) throw await this.noticeError(res, 'The notice could not be deleted.');
+    this.cache.notices = (this.cache.notices || []).filter((n) => n.id !== id);
+    this.persist();
+    return true;
   }
 
   async createLeadership(profile: Partial<PublicLeadershipProfile>): Promise<PublicLeadershipProfile> {
@@ -9691,72 +9705,47 @@ class SchoolApiService {
     return this.deleteLeadershipProfile(id);
   }
 
-  async createNotice(notice: Partial<Notice> & { sendSmsBroadcast?: boolean }): Promise<Notice> {
-    const effectiveStatus = notice.status || 'PUBLISHED';
-    const effectivePublishDate = notice.publishDate || notice.publishedDate || new Date().toISOString().substring(0, 10);
-    const created: Notice = {
-      id: notice.id || `nt-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+  /**
+   * Creates a notice on the server. Nothing is added to the local list unless
+   * the server saved it; a refusal (validation, duplicate, permission) is thrown
+   * with the server's message.
+   */
+  async createNotice(notice: Partial<Notice> & { sendSmsBroadcast?: boolean }): Promise<Notice & { smsDispatch?: any }> {
+    const body = {
       title: notice.title || '',
-      content: notice.content || (notice as any).description || '',
-      noticeType: notice.noticeType || (notice.category as any) || 'GENERAL',
+      content: notice.content || '',
+      noticeType: notice.noticeType || notice.category || 'GENERAL',
       category: notice.category || notice.noticeType || 'GENERAL',
       targetAudience: notice.targetAudience || 'ALL',
       targetClass: notice.targetClass || '',
       targetClassId: notice.targetClassId || '',
       targetSection: notice.targetSection || '',
       targetStudentIds: Array.isArray(notice.targetStudentIds) ? notice.targetStudentIds : [],
-      publishDate: effectivePublishDate,
-      publishedDate: effectivePublishDate,
-      date: effectivePublishDate,
-      publishedBy: notice.publishedBy || this.cache.currentUser?.name || 'Administration',
-      author: notice.author || this.cache.currentUser?.name || 'Administration',
-      authorId: notice.authorId || this.cache.currentUser?.id || '',
-      authorRole: notice.authorRole || this.cache.currentUser?.role || 'SUPER_ADMIN',
+      publishDate: notice.publishDate || notice.publishedDate || undefined,
       expiryDate: notice.expiryDate || '',
-      priority: notice.priority || (notice.isUrgent ? 'URGENT' : 'NORMAL'),
-      status: effectiveStatus,
-      isUrgent: notice.isUrgent || notice.priority === 'URGENT' || false,
-      isImportant: notice.isImportant || notice.priority === 'IMPORTANT' || false,
+      priority: notice.priority || 'NORMAL',
+      status: notice.status || 'PUBLISHED',
       isPinned: Boolean(notice.isPinned),
       isPublic: notice.isPublic !== false,
+      showOnHomepage: notice.showOnHomepage !== false,
+      showInTicker: Boolean(notice.showInTicker),
       attachmentUrl: notice.attachmentUrl || '',
       attachmentFileKey: notice.attachmentFileKey || '',
       attachmentName: notice.attachmentName || '',
-      showOnHomepage: notice.showOnHomepage !== false,
-      showInTicker: Boolean(notice.showInTicker),
-      isActive: notice.isActive !== false,
-      academicSession: notice.academicSession || this.cache.settings?.currentAcademicSession || '2026-2027',
-      createdAt: notice.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      sendSmsBroadcast: Boolean(notice.sendSmsBroadcast),
     };
-    if (!this.cache.notices) this.cache.notices = [];
-    this.cache.notices = [created, ...this.cache.notices.filter((n) => n.id !== created.id)];
-    this.persist();
+    let res: Response;
     try {
-      const res = await fetch(getApiUrl('/api/notices'), {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({
-          ...created,
-          sendSmsBroadcast: Boolean(notice.sendSmsBroadcast),
-        }),
-      });
-      if (res.ok) {
-        const saved = await res.json();
-        const finalNotice = saved && saved.id ? saved : created;
-        const idx = this.cache.notices.findIndex((n) => n.id === finalNotice.id);
-        if (idx !== -1) {
-          this.cache.notices[idx] = finalNotice;
-        } else {
-          this.cache.notices.unshift(finalNotice);
-        }
-        this.persist();
-        return finalNotice;
-      }
-    } catch (e) {
-      console.warn('Failed to persist notice to server:', e);
+      res = await fetch(getApiUrl('/api/notices'), { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify(body) });
+    } catch {
+      throw new Error('Could not reach the school server. The notice was not saved.');
     }
-    return created;
+    if (!res.ok) throw await this.noticeError(res, 'The notice could not be saved.');
+    const saved = await res.json();
+    if (!this.cache.notices) this.cache.notices = [];
+    this.cache.notices = [saved, ...this.cache.notices.filter((n) => n.id !== saved.id)];
+    this.persist();
+    return saved;
   }
 
   async fetchNotices(params?: {
@@ -9803,15 +9792,17 @@ class SchoolApiService {
     return { notices: local, total: local.length };
   }
 
-  async cleanupDuplicateNotices(): Promise<{ success: boolean; message: string; remainingCount: number }> {
+  /** With dryRun, lists exact duplicates without removing anything. */
+  async cleanupDuplicateNotices(dryRun = false): Promise<{ success: boolean; message?: string; remainingCount?: number; removed?: number; count?: number; duplicates?: { id: string; title: string; publishDate: string; keptId: string }[] }> {
     try {
       const res = await fetch(getApiUrl('/api/notices/cleanup-duplicates'), {
         method: 'POST',
         headers: getAuthHeaders(),
+        body: JSON.stringify({ dryRun }),
       });
       if (res.ok) {
         const result = await res.json();
-        await this.syncNotices();
+        if (!dryRun) await this.syncNotices();
         return result;
       }
       const err = await res.json().catch(() => ({}));
@@ -9831,24 +9822,27 @@ class SchoolApiService {
     activeProvider: string;
     senderId: string;
     schoolName: string;
+    configured?: boolean;
+    loaded?: boolean;
   }> {
     try {
       const res = await fetch(getApiUrl('/api/sms/stats'), {
         headers: getAuthHeaders(),
       });
       if (res.ok) {
-        return await res.json();
+        return { ...(await res.json()), loaded: true };
       }
     } catch (e) {
       console.warn('[api] Failed to get SMS stats:', e);
     }
     return {
       success: false,
+      loaded: false,
       todaySent: 0,
       todayFailed: 0,
       totalSent: 0,
       totalFailed: 0,
-      activeProvider: 'PDS_SMS_GATEWAY',
+      activeProvider: '',
       senderId: 'PDSSHR',
       schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
     };

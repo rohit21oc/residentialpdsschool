@@ -595,6 +595,42 @@ class ApiService {
     };
   }
 
+  // ---- Notices & SMS (staff) -------------------------------------------------
+  // The server decides visibility and permissions; these calls return its answer and its error text.
+
+  /** All notices this staff member may see (drafts included for their authors and admins). */
+  public async getStaffNotices(o: { fresh?: boolean } = {}): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>('/api/notices', 'GET', undefined, { cacheTtlMs: 30000, skipCache: o.fresh });
+    const list = Array.isArray(res.data) ? res.data : Array.isArray(res.data?.notices) ? res.data.notices : [];
+    return { ok: res.ok, status: res.status, data: res.ok ? list : [], error: res.ok ? undefined : res.data?.error || res.error || 'Notices could not be loaded.' };
+  }
+
+  public async saveNotice(input: Record<string, any>, id?: string): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
+    const res = await this.request<any>(id ? `/api/notices/${encodeURIComponent(id)}` : '/api/notices', id ? 'PUT' : 'POST', input);
+    if (res.ok) this.clearCache();
+    return { ok: res.ok, status: res.status, data: res.ok ? res.data : undefined, error: res.ok ? undefined : res.data?.error || res.error || 'The notice could not be saved.' };
+  }
+
+  public async deleteNotice(id: string): Promise<{ ok: boolean; status: number; error?: string }> {
+    const res = await this.request<any>(`/api/notices/${encodeURIComponent(id)}`, 'DELETE');
+    if (res.ok) this.clearCache();
+    return { ok: res.ok, status: res.status, error: res.ok ? undefined : res.data?.error || res.error || 'The notice could not be deleted.' };
+  }
+
+  public async getSmsStats(): Promise<{ ok: boolean; status: number; data?: { todaySent: number | null; todayFailed: number | null; totalSent: number | null; configured: boolean }; error?: string }> {
+    const res = await this.request<any>('/api/sms/stats');
+    if (!res.ok) return { ok: false, status: res.status, error: res.data?.error || res.error || 'SMS figures could not be loaded.' };
+    const d = res.data || {};
+    const known = d.countsAvailable !== false;
+    return { ok: true, status: res.status, data: { todaySent: known ? Number(d.todaySent) || 0 : null, todayFailed: known ? Number(d.todayFailed) || 0 : null, totalSent: known ? Number(d.totalSent) || 0 : null, configured: d.configured === true } };
+  }
+
+  public async getSmsHistory(page = 1, limit = 20): Promise<{ ok: boolean; status: number; data: any[]; total: number; totalPages: number; error?: string }> {
+    const res = await this.request<any>(`/api/sms/history?page=${page}&limit=${limit}`);
+    if (!res.ok) return { ok: false, status: res.status, data: [], total: 0, totalPages: 0, error: res.data?.error || res.error || 'SMS history could not be loaded.' };
+    return { ok: true, status: res.status, data: Array.isArray(res.data?.logs) ? res.data.logs : [], total: Number(res.data?.total) || 0, totalPages: Number(res.data?.totalPages) || 1 };
+  }
+
   public async getClasses(): Promise<{ ok: boolean; data: ClassItem[]; error?: string; status: number }> {
     const res = await this.request<any>('/api/classes');
     let list: ClassItem[] = [];
