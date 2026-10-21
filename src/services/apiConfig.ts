@@ -176,6 +176,14 @@ export function getApiUrl(endpoint: string): string {
 export function getFileContentUrl(fileKeyOrUrl?: string): string {
   if (!fileKeyOrUrl || typeof fileKeyOrUrl !== 'string' || !fileKeyOrUrl.trim()) return '';
   const clean = fileKeyOrUrl.trim();
+  // A stored address like https://<any-host>/school/<folder>/<file> is a storage key that was saved
+  // together with a host (often the website host, which does not serve files). Re-point it at the file API.
+  const storedKeyUrl = /^https?:\/\/[^/]+\/(school\/[^?#]+)$/i.exec(clean);
+  if (storedKeyUrl) {
+    let key = storedKeyUrl[1];
+    try { key = decodeURIComponent(key); } catch { /* keep as is */ }
+    return `${getApiUrl('/api/files/content')}?key=${encodeURIComponent(key)}`;
+  }
   if (
     clean.startsWith('http://') ||
     clean.startsWith('https://') ||
