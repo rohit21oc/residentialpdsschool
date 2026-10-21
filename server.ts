@@ -1327,6 +1327,17 @@ let nextAdmissionCounter = 64010009;
 let nextStaffCounter = 8;
 let nextReceiptCounter = 44;
 
+// Receipt numbers must never repeat: the database refuses a second payment with the same receipt number,
+// which used to drop the payment record after a restart reset the counter.
+function allocateReceiptNumber(): string {
+  const year = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }).slice(0, 4);
+  let candidate = '';
+  do {
+    candidate = `REC-${year}-${String(nextReceiptCounter++).padStart(4, '0')}`;
+  } while (feePayments.some((p) => p.receiptNumber === candidate) || feeLedgers.some((l) => l.receiptNumber === candidate));
+  return candidate;
+}
+
 function logAudit(userName: string, role: string, action: string, entity: string, entityId: string, details: string, ipAddress?: string) {
   const newLog: AuditLog = {
     id: `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
@@ -1887,6 +1898,14 @@ async function startServer() {
       if (!isNaN(num) && num > maxAdm) maxAdm = num;
     }
     nextAdmissionCounter = maxAdm + 1;
+
+    // Continue receipt numbers after the highest one already issued (they used to restart at 44 on every restart)
+    let maxReceipt = 43;
+    for (const row of [...feePayments, ...feeLedgers] as { receiptNumber?: string }[]) {
+      const m = /^REC-\d{4}-(\d+)$/.exec(String(row.receiptNumber || ''));
+      if (m) maxReceipt = Math.max(maxReceipt, parseInt(m[1], 10));
+    }
+    nextReceiptCounter = maxReceipt + 1;
 
     console.log(
       `[School ERP Server] Persistent storage ready. Loaded ${students.length} students, ${staff.length} staff, ${classes.length} classes, ${subjects.length} subjects, ${timetable.length} timetable slots. Next admission counter: ${nextAdmissionCounter}`
@@ -15118,7 +15137,7 @@ async function startServer() {
     const paymentData = req.body;
     const student = students.find((s) => s.id === paymentData.studentId);
 
-    const receiptNumber = paymentData.receiptNumber || `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
+    const receiptNumber = paymentData.receiptNumber || allocateReceiptNumber();
     const newPayment = {
       ...paymentData,
       id: paymentData.id || `fp-${Date.now()}`,
@@ -15465,6 +15484,82 @@ async function startServer() {
     return false;
   }
 
+  // ---- Facility fee heads (transport / hostel / mess) --------------------------------------------
+  // A facility fee must appear on an invoice once. It can come from the student's fee profile (the heads the
+  // office picked at admission) or, when the profile does not carry it, from the student's facility settings.
+  type FacilityKindServer = 'transport' | 'hostel' | 'mess';
+  function facilityKindOfHeadServer(head: string): FacilityKindServer | null {
+    const h = String(head || '').toLowerCase();
+    if (/late fee|fine/.test(h)) return null;
+    if (/\bmess\b|dining|meal/.test(h)) return 'mess';
+    if (/hostel|residen|accommodation|boarding/.test(h)) return 'hostel';
+    if (/transport|\bbus\b|\bvan\b|vehicle/.test(h)) return 'transport';
+    return null;
+  }
+  // Heads that the system itself adds from the facility settings (never typed by the office).
+  function isAutoFacilityHeadServer(head: string): boolean {
+    return /^(Transport Fee \(|Hostel Accommodation \(|Mess & Dining Charges$)/i.test(String(head || '').trim());
+  }
+  function addFacilityChargesOnceServer(
+    breakdown: { head: string; amount: number; isOneTime?: boolean }[],
+    student: Student,
+    targetSession: string
+  ): void {
+    const covered = new Set<FacilityKindServer>();
+    for (const b of breakdown) {
+      const k = facilityKindOfHeadServer(b.head);
+      if (k) covered.add(k);
+    }
+    // The fee profile decides: if it lists a facility head at all (even one the office switched off),
+    // the facility settings must not add that facility a second time.
+    for (const h of student.feeProfile?.feeHeads || []) {
+      const k = facilityKindOfHeadServer(h.head);
+      if (k) covered.add(k);
+    }
+
+    if (student.transportRequired && !covered.has('transport')) {
+      let transportAmt = Number(student.transportMonthlyFee || 0);
+      if (!transportAmt) {
+        const slab = transportSlabs.find((sl) => sl.id === student.transportSlabId || sl.id === student.transportRouteId);
+        transportAmt = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
+      }
+      if (transportAmt > 0) {
+        breakdown.push({ head: `Transport Fee (${student.transportStopName || 'Bus Route'})`, amount: transportAmt });
+      }
+    }
+
+    if (student.hostelRequired) {
+      const config = getEffectiveFeeConfigServer(student.classId, student.section, targetSession, student.category);
+      if (!covered.has('hostel')) {
+        const hostelAmt = Number(student.hostelMonthlyFee ?? config?.hostelFee ?? 0);
+        if (hostelAmt > 0) breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
+      }
+      if (!covered.has('mess')) {
+        const messAmt = Number(student.messMonthlyFee ?? config?.messFee ?? 0);
+        if (messAmt > 0) breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
+      }
+    }
+  }
+  // Removes system-added facility heads that repeat a facility the same invoice already carries.
+  function dedupeFacilityHeadsServer<T extends { head: string; amount: number }>(breakdown: T[]): { list: T[]; removed: number } {
+    const seen = new Set<FacilityKindServer>();
+    for (const b of breakdown) {
+      const k = facilityKindOfHeadServer(b.head);
+      if (k && !isAutoFacilityHeadServer(b.head)) seen.add(k);
+    }
+    const list: T[] = [];
+    let removed = 0;
+    for (const b of breakdown) {
+      const k = facilityKindOfHeadServer(b.head);
+      if (k && isAutoFacilityHeadServer(b.head)) {
+        if (seen.has(k)) { removed++; continue; }
+        seen.add(k); // keep the first system-added one, drop any further repeats
+      }
+      list.push(b);
+    }
+    return { list, removed };
+  }
+
   function calculateStudentMonthlyBreakdownServer(
     student: Student,
     targetSession: string
@@ -15518,33 +15613,8 @@ async function startServer() {
         });
     }
 
-    // 3. Transport Fee
-    if (student.transportRequired) {
-      let transportAmt = Number(student.transportMonthlyFee || 0);
-      if (!transportAmt) {
-        const slab = transportSlabs.find((s) => s.id === student.transportSlabId || s.id === student.transportRouteId);
-        transportAmt = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
-      }
-      if (transportAmt > 0) {
-        breakdown.push({
-          head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
-          amount: transportAmt,
-        });
-      }
-    }
-
-    // 4. Hostel & Mess Fee
-    if (student.hostelRequired) {
-      const config = getEffectiveFeeConfigServer(student.classId, student.section, targetSession, student.category);
-      const hostelAmt = Number(student.hostelMonthlyFee ?? config?.hostelFee ?? 0);
-      const messAmt = Number(student.messMonthlyFee ?? config?.messFee ?? 0);
-      if (hostelAmt > 0) {
-        breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
-      }
-      if (messAmt > 0) {
-        breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
-      }
-    }
+    // 3. Transport / hostel / mess — added only when the fee profile above has not already carried them
+    addFacilityChargesOnceServer(breakdown, student, targetSession);
 
     if (breakdown.length === 0) {
       breakdown.push({ head: 'Monthly Tuition Fee', amount: 2500 });
@@ -15955,6 +16025,26 @@ async function startServer() {
           addedAdmissionCount++;
         }
       }
+    }
+
+    // 2b. Invoices created before the duplicate guard can carry a facility twice (for example the fee profile's
+    // "Transport Fee" plus the system's "Transport Fee (stop)"). Take the repeat off, but never when money has
+    // already been collected against it that would then exceed the corrected total.
+    for (const ledger of validLedgers) {
+      if (!Array.isArray(ledger.breakdown) || ledger.breakdown.length < 2) continue;
+      const { list, removed } = dedupeFacilityHeadsServer(ledger.breakdown);
+      if (!removed) continue;
+      const sumHeads = (arr: { head: string; amount: number }[]) =>
+        arr.filter((b) => !/late fee|fine/i.test(b.head)).reduce((t, b) => t + (Number(b.amount) || 0), 0);
+      const removedAmount = sumHeads(ledger.breakdown) - sumHeads(list);
+      const newBase = Math.max(0, Number(ledger.amount ?? ledger.total ?? 0) - removedAmount);
+      const newTotal = Math.max(0, newBase - Number(ledger.discount || 0) + Number(ledger.fine || 0));
+      if (Number(ledger.paidAmount || 0) > newTotal) continue;
+      ledger.breakdown = list;
+      ledger.amount = newBase;
+      ledger.updatedAt = new Date().toISOString();
+      correctedCount++;
+      console.log(`[Fee Audit] Removed ${removed} repeated facility head(s) from invoice ${ledger.invoiceNumber} (-₹${removedAmount}).`);
     }
 
     // 3. Reconcile totals, balance, and overdue status on all valid ledgers
@@ -16479,9 +16569,9 @@ async function startServer() {
       }
 
       const ledger = feeLedgers[ledgerIdx];
-      const receiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
+      const receiptNumber = allocateReceiptNumber();
       const pDate = paymentDate || new Date().toISOString().substring(0, 10);
-      const collector = collectedBy || 'Vikram Sethi (Accounts)';
+      const collector = collectedBy || (((req as any).currentUser as User)?.name) || 'Accounts Office';
 
       const numPaid = Number(paidAmount ?? amountPaid ?? req.body.amount) || 0;
       const numDiscount = Math.max(0, Number(discount) || 0);
@@ -16566,8 +16656,10 @@ async function startServer() {
 
       // Atomically persist to MongoDB Atlas
       try {
-        await persistentStorage.saveFeeLedgers([feeLedgers[ledgerIdx]]);
-        await persistentStorage.saveFeePayments([paymentRecord]);
+        await persistentStorage.saveFeeLedgers([feeLedgers[ledgerIdx]], false);
+        await persistentStorage.saveFeePayments([paymentRecord], false);
+        persistentStorage.saveJsonData('feeLedgers.json', feeLedgers);
+        persistentStorage.saveJsonData('feePayments.json', feePayments);
       } catch (saveErr) {
         console.error('[FeeCollection] Error saving payment to MongoDB Atlas:', saveErr);
         persistentStorage.saveFeeLedgersToDisk(feeLedgers);
@@ -16731,6 +16823,127 @@ async function startServer() {
     });
 
     res.json({ success: true, message: `Fee waiver of ₹${amt} granted successfully`, ledger });
+  });
+
+  // Edit a student's invoice (fee heads, amounts, discount, late fee, due date) — Super Admin only.
+  // Money already collected is never changed: the new total can not fall below what was paid.
+  app.put('/api/fee-ledgers/:id', requireRole(['SUPER_ADMIN']), async (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const ledger = feeLedgers.find((l) => l.id === req.params.id || l.invoiceNumber === req.params.id);
+    if (!ledger) {
+      return res.status(404).json({ success: false, error: 'Fee invoice not found' });
+    }
+
+    const { breakdown, discount, fine, dueDate, reason } = req.body || {};
+    const why = String(reason || '').trim();
+    if (why.length < 3) {
+      return res.status(400).json({ success: false, error: 'Please write the reason for this change (at least 3 letters).' });
+    }
+    if (!Array.isArray(breakdown) || breakdown.length === 0 || breakdown.length > 40) {
+      return res.status(400).json({ success: false, error: 'An invoice needs at least one fee head.' });
+    }
+
+    const heads: { head: string; amount: number; isOneTime?: boolean }[] = [];
+    const seenNames = new Set<string>();
+    for (const raw of breakdown) {
+      const head = String(raw?.head || '').trim().replace(/\s+/g, ' ');
+      const amount = Number(raw?.amount);
+      if (!head || head.length > 80) {
+        return res.status(400).json({ success: false, error: 'Every fee head needs a name (up to 80 letters).' });
+      }
+      if (/late fee|fine/i.test(head)) continue; // the late fee is edited through its own field
+      if (!Number.isFinite(amount) || amount < 0 || amount > 10000000) {
+        return res.status(400).json({ success: false, error: `Amount for "${head}" must be a number from 0 to 1,00,00,000.` });
+      }
+      const key = head.toLowerCase();
+      if (seenNames.has(key)) {
+        return res.status(400).json({ success: false, error: `"${head}" is listed twice. Keep one line for each fee head.` });
+      }
+      seenNames.add(key);
+      heads.push({ head, amount: Math.round(amount * 100) / 100, ...(raw?.isOneTime ? { isOneTime: true } : {}) });
+    }
+    if (heads.length === 0) {
+      return res.status(400).json({ success: false, error: 'An invoice needs at least one fee head.' });
+    }
+
+    // A facility (transport / hostel / mess) may appear once only
+    const facilityCount = new Map<string, number>();
+    for (const h of heads) {
+      const k = facilityKindOfHeadServer(h.head);
+      if (k) facilityCount.set(k, (facilityCount.get(k) || 0) + 1);
+    }
+    for (const [k, n] of facilityCount) {
+      if (n > 1) {
+        return res.status(400).json({ success: false, error: `${k.charAt(0).toUpperCase() + k.slice(1)} fee is added more than once. Keep one line for it.` });
+      }
+    }
+
+    const base = Math.round(heads.reduce((t, h) => t + h.amount, 0) * 100) / 100;
+    const newDiscount = discount === undefined || discount === '' ? Number(ledger.discount || 0) : Number(discount);
+    const newFine = fine === undefined || fine === '' ? Number(ledger.fine || 0) : Number(fine);
+    if (!Number.isFinite(newDiscount) || newDiscount < 0 || newDiscount > base) {
+      return res.status(400).json({ success: false, error: 'Discount must be a number between 0 and the total of the fee heads.' });
+    }
+    if (!Number.isFinite(newFine) || newFine < 0 || newFine > 1000000) {
+      return res.status(400).json({ success: false, error: 'Late fee must be a number from 0 to 10,00,000.' });
+    }
+    let newDue = ledger.dueDate;
+    if (dueDate !== undefined && dueDate !== '') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dueDate)) || Number.isNaN(Date.parse(String(dueDate)))) {
+        return res.status(400).json({ success: false, error: 'Due date must be a valid date.' });
+      }
+      newDue = String(dueDate);
+    }
+
+    const paid = Number(ledger.paidAmount || 0);
+    const newTotal = Math.max(0, Math.round((base - newDiscount + newFine) * 100) / 100);
+    if (paid > newTotal) {
+      return res.status(409).json({
+        success: false,
+        error: `₹${paid.toLocaleString('en-IN')} is already collected on this invoice, which is more than the new total ₹${newTotal.toLocaleString('en-IN')}. Refund the extra amount first.`,
+      });
+    }
+
+    const before = { amount: Number(ledger.amount || 0), discount: Number(ledger.discount || 0), fine: Number(ledger.fine || 0), total: Number(ledger.total || 0), dueDate: ledger.dueDate };
+    const pending = Math.max(0, Math.round((newTotal - paid) * 100) / 100);
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+    ledger.breakdown = newFine > 0 ? [...heads, { head: 'Late Fee / Fine', amount: newFine, isOneTime: true }] : heads;
+    ledger.amount = base;
+    ledger.discount = newDiscount;
+    ledger.fine = newFine;
+    ledger.lateFeeApplied = true; // a hand-set late fee (even zero) is final: the engine must not add another
+    ledger.total = newTotal;
+    ledger.totalAmount = newTotal;
+    ledger.pendingAmount = pending;
+    ledger.dueDate = newDue;
+    ledger.status = pending <= 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : newDue < today ? 'OVERDUE' : 'PENDING';
+    ledger.remarks = `${ledger.remarks || ''} | Edited by ${currentUser.name}: ${why}`.replace(/^ \| /, '');
+    ledger.updatedAt = new Date().toISOString();
+
+    persistentStorage.saveFeeLedgersToDisk(feeLedgers);
+    if (mongoService.isConnected()) {
+      const saved = await mongoService.updateFeeLedger(ledger.id, ledger);
+      if (!saved) {
+        console.error('[Fee Edit] MongoDB did not confirm the save for', ledger.id);
+        return res.status(500).json({ success: false, error: 'The change could not be saved. Please try again.' });
+      }
+    }
+
+    logAudit(
+      currentUser.name,
+      currentUser.role,
+      'FEE_INVOICE_EDITED',
+      'FeeLedger',
+      ledger.id,
+      `Edited invoice ${ledger.invoiceNumber || ledger.id} for ${ledger.studentName}: total ₹${before.total} → ₹${newTotal}, discount ₹${before.discount} → ₹${newDiscount}, late fee ₹${before.fine} → ₹${newFine}, due ${before.dueDate} → ${newDue}. Reason: ${why}`
+    );
+    broadcastRealtimeEvent('FEE_LEDGER', 'UPDATE', ledger, {
+      studentId: ledger.studentId,
+      description: `Invoice ${ledger.invoiceNumber || ledger.id} edited for ${ledger.studentName}`,
+    });
+
+    res.json({ success: true, message: 'Invoice updated', ledger });
   });
 
   // Add New Custom Bill / Invoice for a Student (Exam, Uniform, Books, ID Card, etc.)
@@ -16917,58 +17130,8 @@ async function startServer() {
       });
     }
 
-    // Find class fee configuration via priority resolution (Section override > Class default > Category)
-    const config = getEffectiveFeeConfigServer(student.classId, student.section, targetSession, student.category);
-    const monthlySchoolFee = config ? Number(config.monthlySchoolFee || config.monthlyTuitionFee || 0) : 0;
-    const monthlyTuitionFee = config ? Number(config.monthlyTuitionFee || 0) : 0;
-    const computerFee = config ? Number(config.computerFee || 0) : 0;
-    const sportsFee = config ? Number(config.sportsFee || 0) : 0;
-
-    const breakdown: { head: string; amount: number; isOneTime?: boolean }[] = [];
-    if (monthlySchoolFee > 0) {
-      breakdown.push({ head: 'Monthly School Fee', amount: monthlySchoolFee });
-    }
-    if (monthlyTuitionFee > 0 && monthlyTuitionFee !== monthlySchoolFee) {
-      breakdown.push({ head: 'Tuition Fee', amount: monthlyTuitionFee });
-    }
-    if (computerFee > 0) {
-      breakdown.push({ head: 'Computer / Smart Class Fee', amount: computerFee });
-    }
-    if (sportsFee > 0) {
-      breakdown.push({ head: 'Sports & Fitness Fee', amount: sportsFee });
-    }
-
-    // Dynamic custom monthly items configured in fee setup
-    (config?.items || [])
-      .filter((it) => it.category === 'MONTHLY' && it.active)
-      .forEach((it) => {
-        breakdown.push({ head: it.name, amount: Number(it.amount) || 0 });
-      });
-
-    if (student.transportRequired) {
-      let transportAmt = Number(student.transportMonthlyFee || 0);
-      if (!transportAmt) {
-        const slab = transportSlabs.find((s) => s.id === student.transportSlabId || s.id === student.transportRouteId);
-        transportAmt = slab ? Number(slab.monthlyFee || slab.monthlyAmount || 0) : 0;
-      }
-      if (transportAmt > 0) {
-        breakdown.push({
-          head: `Transport Fee (${student.transportStopName || 'Bus Route'})`,
-          amount: transportAmt,
-        });
-      }
-    }
-
-    if (student.hostelRequired) {
-      const hostelAmt = Number(student.hostelMonthlyFee ?? config?.hostelFee ?? 0);
-      const messAmt = Number(student.messMonthlyFee ?? config?.messFee ?? 0);
-      if (hostelAmt > 0) {
-        breakdown.push({ head: `Hostel Accommodation (${student.hostelName || 'Hostel'})`, amount: hostelAmt });
-      }
-      if (messAmt > 0) {
-        breakdown.push({ head: 'Mess & Dining Charges', amount: messAmt });
-      }
-    }
+    // One shared calculation for every way an invoice can be created (automatic, bulk and single-student)
+    const { breakdown } = calculateStudentMonthlyBreakdownServer(student, targetSession);
 
     const totalAmount = breakdown.reduce((sum, item) => sum + item.amount, 0);
     const invoiceNumber = `INV-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
@@ -17139,8 +17302,8 @@ async function startServer() {
       const actualAmountToPay = !isNaN(inputAmount) && inputAmount > 0 ? Math.min(inputAmount, totalPayable) : totalPayable;
 
       const pDate = paymentDate || new Date().toISOString().substring(0, 10);
-      const collector = collectedBy || 'Vikram Sethi (Accounts)';
-      const masterReceiptNumber = `REC-2026-${String(nextReceiptCounter++).padStart(4, '0')}`;
+      const collector = collectedBy || (((req as any).currentUser as User)?.name) || 'Accounts Office';
+      const masterReceiptNumber = allocateReceiptNumber();
       const effectiveTxnRef = transactionReference || (paymentMethod === 'CASH' ? 'CASH-COUNTER' : `TXN-FULL-${Date.now()}`);
 
       let remainingToAllocate = actualAmountToPay;
