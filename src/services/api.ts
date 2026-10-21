@@ -4045,6 +4045,32 @@ class SchoolApiService {
     }
   }
 
+  /** Downloads the server-generated payslip PDF of a PAID payroll record (same file the mobile app gets). */
+  async downloadPayslip(recordId: string): Promise<{ ok: boolean; error?: string }> {
+    try {
+      const res = await fetch(getApiUrl(`/api/staff-payroll/${encodeURIComponent(recordId)}/payslip`), { headers: getAuthHeaders() });
+      if (!res.ok) {
+        let message = 'Could not download the payslip.';
+        try { message = (await res.json())?.error || message; } catch { /* keep default */ }
+        return { ok: false, error: message };
+      }
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const fileName = /filename="?([^";]+)"?/i.exec(disposition)?.[1] || 'Payslip.pdf';
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      return { ok: true };
+    } catch (e: any) {
+      return { ok: false, error: e?.message || 'Network error while downloading the payslip.' };
+    }
+  }
+
   async fetchStaffIdCard(staffId: string): Promise<{
     success: boolean;
     staff?: TeacherStaff;
@@ -5119,96 +5145,65 @@ class SchoolApiService {
     return this.getSubjects(classId, session, true);
   }
 
-  toggleSubjectStatus(id: string): Subject {
-    const sub = this.cache.subjects.find((s) => s.id === id);
-    if (!sub) throw new Error('Subject not found');
-    sub.status = sub.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE';
-    this.addAudit('SUBJECT_STATUS_CHANGED', 'Subject', id, `Set status of ${sub.name} to ${sub.status}`);
-    this.persist();
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('pds:subject-status-changed', { detail: sub }));
-      window.dispatchEvent(new StorageEvent('storage', { key: 'pds_school_erp' }));
-    }
-
-    fetch(getApiUrl(`/api/subjects/${id}`), {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(sub),
-    }).catch(() => {});
-
-    return sub;
-  }
-
   getSubjectById(id: string): Subject | undefined {
     return this.cache.subjects.find((s) => s.id === id);
   }
 
-  addSubject(data: Omit<Subject, 'id'>): Subject {
+  /** Sends a subject change to the server and returns the saved record; throws the server's own message on failure. */
+  private async subjectRequest(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<any> {
+    let res: Response;
+    try {
+      res = await fetch(getApiUrl(path), {
+        method,
+        headers: getAuthHeaders(),
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      throw new Error('Could not reach the server. Check your connection and try again.');
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || data?.message || `Request failed (${res.status})`);
+    return data;
+  }
+
+  async addSubject(data: Omit<Subject, 'id'>): Promise<Subject> {
     const session = data.academicSession || this.cache.settings.currentAcademicSession || '2026-2027';
     const maxMarks = Number(data.maxMarks) || 100;
-    const passMarks = Number(data.passMarks) || 33;
-    const theoryMarks = data.theoryMarks !== undefined ? Number(data.theoryMarks) : maxMarks;
-    const practicalMarks = data.practicalMarks !== undefined ? Number(data.practicalMarks) : 0;
-
-    const sub: Subject = {
+    const draft: Subject = {
       ...data,
       id: `s-${Date.now()}`,
       maxMarks,
-      passMarks,
-      theoryMarks,
-      practicalMarks,
+      passMarks: Number(data.passMarks) || 33,
+      theoryMarks: data.theoryMarks !== undefined ? Number(data.theoryMarks) : maxMarks,
+      practicalMarks: data.practicalMarks !== undefined ? Number(data.practicalMarks) : 0,
       credits: Number(data.credits) || 4,
       status: data.status || 'ACTIVE',
       academicSession: session,
     };
-
-    this.cache.subjects.push(sub);
-    this.addAudit('SUBJECT_CREATED', 'Subject', sub.id, `Created subject ${sub.name} (${sub.code})`);
+    const saved: Subject = await this.subjectRequest('POST', '/api/subjects', draft);
+    this.cache.subjects.push(saved);
+    this.addAudit('SUBJECT_CREATED', 'Subject', saved.id, `Created subject ${saved.name} (${saved.code})`);
     this.persist();
-
-    fetch(getApiUrl('/api/subjects'), {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(sub),
-    }).catch(() => {});
-
-    return sub;
+    return saved;
   }
 
-  updateSubject(id: string, updates: Partial<Subject>): Subject {
+  async updateSubject(id: string, updates: Partial<Subject>): Promise<Subject> {
     const idx = this.cache.subjects.findIndex((s) => s.id === id);
     if (idx === -1) throw new Error('Subject not found');
-
-    const updated = { ...this.cache.subjects[idx], ...updates };
-    this.cache.subjects[idx] = updated;
-    this.addAudit('SUBJECT_UPDATED', 'Subject', id, `Updated subject ${updated.name} (${updated.code})`);
+    const saved: Subject = await this.subjectRequest('PUT', `/api/subjects/${id}`, { ...this.cache.subjects[idx], ...updates });
+    this.cache.subjects[idx] = saved;
+    this.addAudit('SUBJECT_UPDATED', 'Subject', id, `Updated subject ${saved.name} (${saved.code})`);
     this.persist();
-
-    fetch(getApiUrl(`/api/subjects/${id}`), {
-      method: 'PUT',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(updated),
-    }).catch(() => {});
-
-    return updated;
+    return saved;
   }
 
-  deleteSubject(id: string): boolean {
+  async deleteSubject(id: string): Promise<void> {
     const target = this.cache.subjects.find((s) => s.id === id);
-    if (!target) return false;
-
+    if (!target) throw new Error('Subject not found');
+    await this.subjectRequest('DELETE', `/api/subjects/${id}`);
     this.cache.subjects = this.cache.subjects.filter((s) => s.id !== id);
-    this.cache.timetable = this.cache.timetable.filter((t) => t.subjectId !== id && t.subjectName !== target.name);
     this.addAudit('SUBJECT_DELETED', 'Subject', id, `Deleted subject ${target.name} (${target.code})`);
     this.persist();
-
-    fetch(getApiUrl(`/api/subjects/${id}`), {
-      method: 'DELETE',
-      headers: getAuthHeaders(),
-    }).catch(() => {});
-
-    return true;
   }
 
   assignSubjectToClass(subjectId: string, classId: string): Subject {
@@ -6118,7 +6113,7 @@ class SchoolApiService {
 
   // --- Dynamic Attendance Helpers ---
 
-  async getAssignedClassesForAttendance(): Promise<{
+  async getAssignedClassesForAttendance(scope?: 'incharge'): Promise<{
     allAccess: boolean;
     classes: { classId: string; className: string; sections: string[] }[];
     defaultClassId?: string;
@@ -6130,7 +6125,7 @@ class SchoolApiService {
     detailedAssignments?: any[];
   }> {
     try {
-      const res = await fetch(getApiUrl('/api/attendance/assigned-classes'), {
+      const res = await fetch(getApiUrl(`/api/attendance/assigned-classes${scope ? `?scope=${scope}` : ''}`), {
         headers: getAuthHeaders(),
       });
       if (res.ok) {

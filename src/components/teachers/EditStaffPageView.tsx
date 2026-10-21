@@ -40,7 +40,7 @@ import {
 } from '../../constants/staffFormConstants';
 import { StaffAddressSection, AddressState } from './form/StaffAddressSection';
 import { StaffCertificationsSelector } from './form/StaffCertificationsSelector';
-import { StaffHouseClubSelector } from './form/StaffHouseClubSelector';
+import { buildInchargeOptions } from '../../utils/classIncharge';
 import { StaffDocumentManager } from './form/StaffDocumentManager';
 import { StaffPhotoUploader } from './form/StaffPhotoUploader';
 
@@ -270,6 +270,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   const [assignedClassId, setAssignedClassId] = useState<string>(initialParsedClass);
   const [assignedSection, setAssignedSection] = useState<string>(initialParsedSection);
   const [isClassTeacher, setIsClassTeacher] = useState<boolean>(initialIsClassTeacher);
+  const [inchargeValue, setInchargeValue] = useState<string>(initialClassTeacherOf);
   const [assignedPrimarySubject, setAssignedPrimarySubject] = useState(
     staff.assignedPrimarySubject || ''
   );
@@ -369,6 +370,18 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
     );
   }, [academicClasses, assignedClassId]);
 
+  // Class Incharge choices: active classes this teacher teaches (assigned class) or is already qualified for.
+  const inchargeOptions = useMemo(
+    () =>
+      buildInchargeOptions(academicClasses, [
+        assignedClassId,
+        selectedClassObj?.name || '',
+        ...classesQualified,
+        initialClassTeacherOf.split(/[-:]/)[0].trim(),
+      ]),
+    [academicClasses, assignedClassId, selectedClassObj, classesQualified, initialClassTeacherOf]
+  );
+
   const availableSections = useMemo(() => {
     if (!selectedClassObj) return ['A'];
     if (selectedClassObj.detailedSections && selectedClassObj.detailedSections.length > 0) {
@@ -457,8 +470,8 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
       setErrorMessage('Please specify your custom Certification.');
       return;
     }
-    if (houseClubResponsibilities.includes('Other') && !customHouseClub.trim()) {
-      setErrorMessage('Please specify your custom House / Club responsibility.');
+    if (isTeachingVisible && isClassTeacher && !inchargeOptions.some((o) => o.value === inchargeValue)) {
+      setErrorMessage('Select a valid Class Incharge class and section, or turn off Assign as Class Incharge.');
       return;
     }
 
@@ -538,10 +551,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
         specializationSubjects: selectedSubjectExpertise,
         classesQualifiedToTeach: classesQualified.join(', '),
         qualifiedClasses: classesQualified,
-        classTeacherOf:
-          isClassTeacher && assignedClassId && selectedClassObj
-            ? `${selectedClassObj.name}-${assignedSection}`
-            : undefined,
+        classTeacherOf: isTeachingVisible && isClassTeacher && inchargeValue ? inchargeValue : undefined,
         assignedClasses:
           assignedClassId && selectedClassObj
             ? [`${selectedClassObj.name}-${assignedSection}`]
@@ -562,7 +572,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
               assignedClassId: assignedClassId || undefined,
               assignedClassName: selectedClassObj?.name || undefined,
               assignedSection: assignedClassId ? assignedSection : undefined,
-              isClassTeacher: Boolean(isClassTeacher && assignedClassId),
+              isClassTeacher: Boolean(isClassTeacher && inchargeValue && inchargeValue === `${selectedClassObj?.name}-${assignedSection}`),
               assignedPrimarySubject: assignedPrimarySubject.trim() || undefined,
               teachingWorkloadPeriods: Number(teachingWorkload) || 0,
               academicDepartment: finalDepartment,
@@ -1111,37 +1121,48 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                 </div>
               </div>
 
-              {/* Class Teacher Designation Toggle */}
-              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
-                <div>
-                  <span className="text-xs font-bold text-emerald-950 block">Designate as Class Teacher</span>
-                  <span className="text-[11px] text-emerald-800">
-                    {assignedClassId && selectedClassObj
-                      ? `Teacher will be designated Section Incharge for ${selectedClassObj.name} - Section ${assignedSection}`
-                      : 'Select an assigned class above to enable class teacher incharge designation.'}
-                  </span>
+              {/* Class Incharge */}
+              <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-bold text-emerald-950 block">Assign as Class Incharge</span>
+                    <span className="text-[11px] text-emerald-800">
+                      The Class Incharge marks attendance for that class and section.
+                    </span>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={isClassTeacher}
+                      onChange={(e) => {
+                        setIsClassTeacher(e.target.checked);
+                        if (!e.target.checked) setInchargeValue('');
+                      }}
+                      disabled={!assignedClassId && inchargeOptions.length === 0}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                  </label>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={isClassTeacher}
-                    onChange={(e) => setIsClassTeacher(e.target.checked)}
-                    disabled={!assignedClassId}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-slate-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
-                </label>
+                {isClassTeacher && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Class Incharge (Class &amp; Section)</label>
+                    <select
+                      value={inchargeValue}
+                      onChange={(e) => setInchargeValue(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-emerald-600 focus:outline-hidden"
+                    >
+                      <option value="">-- Select class &amp; section --</option>
+                      {inchargeOptions.map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
+                    </select>
+                    {inchargeOptions.length === 0 && (
+                      <span className="text-[11px] text-amber-700 mt-1 block">Select an Assigned Class first. Only active classes this teacher teaches are listed.</span>
+                    )}
+                  </div>
+                )}
               </div>
-
-              <div>
-                <StaffHouseClubSelector
-                  selectedResponsibilities={houseClubResponsibilities}
-                  onChange={setHouseClubResponsibilities}
-                  customHouseClub={customHouseClub}
-                  onCustomHouseClubChange={setCustomHouseClub}
-                />
-              </div>
-
               <div className="space-y-2">
                 <label className="block text-xs font-bold text-slate-700">Subject Expertise</label>
                 <div className="flex flex-wrap gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl">
@@ -1162,35 +1183,6 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                       </button>
                     );
                   })}
-                </div>
-              </div>
-
-              {/* Classes Qualified to Teach */}
-              <div className="space-y-2 pt-2 border-t border-slate-100">
-                <label className="block text-xs font-bold text-slate-700">
-                  Classes Qualified to Teach <span className="text-[11px] text-slate-400 font-normal">(CBSE levels permitted)</span>
-                </label>
-                <div className="flex flex-wrap gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl min-h-[48px]">
-                  {academicClasses.map((cls) => {
-                    const isSelected = classesQualified.includes(cls.name);
-                    return (
-                      <button
-                        key={cls.id}
-                        type="button"
-                        onClick={() => toggleQualifiedClass(cls.name)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                          isSelected
-                            ? 'bg-purple-700 text-white shadow-xs'
-                            : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        {cls.name}
-                      </button>
-                    );
-                  })}
-                  {academicClasses.length === 0 && (
-                    <span className="text-xs text-slate-400 italic">Loading active classes...</span>
-                  )}
                 </div>
               </div>
             </div>

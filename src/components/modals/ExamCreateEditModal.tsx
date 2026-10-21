@@ -17,6 +17,7 @@ import {
   Square,
   Tag,
 } from 'lucide-react';
+import { validateExamSchedule } from '../../utils/examSchedule';
 import { AcademicClass, Exam, ExamScheduleItem, SchoolSettings, Subject } from '../../types';
 import { api } from '../../services/api';
 
@@ -596,6 +597,11 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
 
     // Verify all scheduled rows belong to currently selected classes and have valid assigned subjects
     const sanitizedSchedule = schedule.filter((s) => selectedClassIds.includes(s.classId));
+    const scheduleProblems = validateExamSchedule(sanitizedSchedule, { startDate, endDate });
+    if (scheduleProblems.length > 0) {
+      setErrorMessage(scheduleProblems.slice(0, 4).join(' '));
+      return;
+    }
 
     setIsSubmitting(true);
     setErrorMessage(null);

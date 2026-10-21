@@ -31,6 +31,7 @@ mongoose.set('bufferCommands', false);
 mongoose.set('bufferTimeoutMS', 0);
 import { createServer as createViteServer } from 'vite';
 import { OFFICIAL_GRADING_SYSTEM } from './src/utils/grading.ts';
+import { validateExamSchedule } from './src/utils/examSchedule.ts';
 import {
   AttendanceRecord,
   StaffAttendanceRecord,
@@ -76,6 +77,7 @@ import { r2StorageService } from './server/storage/R2StorageService.ts';
 import { mongoService } from './server/db/mongo.ts';
 import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
+import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
 import {
   UserModel,
   StaffModel,
@@ -10097,7 +10099,7 @@ async function startServer() {
           c.name.toLowerCase() === classPart.toLowerCase() ||
           c.id.toLowerCase() === classPart.toLowerCase()
       );
-    } else if (updatedStaff.teachingProfile?.assignedClassId) {
+    } else if (updatedStaff.teachingProfile?.isClassTeacher && updatedStaff.teachingProfile?.assignedClassId) {
       targetClassMatch = classes.find(
         (c) =>
           c.id === updatedStaff.teachingProfile?.assignedClassId ||
@@ -10266,6 +10268,39 @@ async function startServer() {
     'VICE_PRINCIPAL',
   ];
 
+  /**
+   * Class Incharge rule: the class must exist and be ACTIVE, the section must be an active section of it,
+   * and the teacher must teach that class (assigned class) or be qualified for it. A value that is already
+   * saved on the record is left alone so older records can still be edited.
+   */
+  function validateClassIncharge(input: Record<string, any>, existing?: Record<string, any>): string | null {
+    const raw = typeof input.classTeacherOf === 'string' ? input.classTeacherOf.trim() : '';
+    if (!raw) return null;
+    if (existing && String(existing.classTeacherOf || '').trim().toLowerCase() === raw.toLowerCase()) return null;
+    const cut = raw.lastIndexOf('-');
+    const className = (cut > 0 ? raw.slice(0, cut) : raw).trim();
+    const section = (cut > 0 ? raw.slice(cut + 1) : '').trim().toUpperCase();
+    const cls = classes.find((c) => c.name.toLowerCase() === className.toLowerCase() || c.id.toLowerCase() === className.toLowerCase());
+    if (!cls || (cls.status || 'ACTIVE') === 'INACTIVE') return `Class Incharge: "${className}" is not an active class.`;
+    const sectionNames = (Array.isArray(cls.detailedSections) && cls.detailedSections.length > 0
+      ? cls.detailedSections.filter((d) => (d.status || 'ACTIVE') !== 'INACTIVE').map((d) => d.name)
+      : cls.sections || []
+    ).map((x) => String(x).trim().toUpperCase());
+    if (!section || !sectionNames.includes(section)) return `Class Incharge: section ${section || '(none)'} is not an active section of ${cls.name}.`;
+    const tp = input.teachingProfile || existing?.teachingProfile || {};
+    const taught = new Set<string>(
+      [
+        tp.assignedClassId, tp.assignedClassName,
+        ...(Array.isArray(input.assignedClasses) ? input.assignedClasses : existing?.assignedClasses || []).map((x: string) => String(x).split('-')[0]),
+        ...(Array.isArray(input.qualifiedClasses) ? input.qualifiedClasses : existing?.qualifiedClasses || []),
+      ].map((x) => String(x || '').trim().toLowerCase()).filter(Boolean)
+    );
+    if (!taught.has(cls.name.toLowerCase()) && !taught.has(cls.id.toLowerCase())) {
+      return `Class Incharge: the teacher is not assigned or qualified to handle ${cls.name}.`;
+    }
+    return null;
+  }
+
   app.post(
     ['/api/teachers', '/api/staff'],
     requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF']),
@@ -10275,6 +10310,10 @@ async function startServer() {
       const fieldError = validateStaffFields(req.body || {}, { isCreate: true });
       if (fieldError) {
         return res.status(400).json({ success: false, error: fieldError });
+      }
+      const inchargeError = validateClassIncharge(req.body || {});
+      if (inchargeError) {
+        return res.status(400).json({ success: false, error: inchargeError });
       }
 
       // 1. Employee ID: generated when blank; a requested ID that is already taken is rejected (never silently renumbered).
@@ -10488,6 +10527,11 @@ async function startServer() {
     const payload: Record<string, any> = { ...req.body };
     for (const key of STAFF_WRITE_BLOCKED_FIELDS) delete payload[key];
     delete payload.id;
+    const inchargeErr = validateClassIncharge(payload, currentStaff as any);
+    if (inchargeErr) {
+      res.status(400).json({ success: false, error: inchargeErr });
+      return;
+    }
     if (payload.portalRole && ALLOWED_STAFF_PORTAL_ROLES.includes(payload.portalRole)) {
       payload.systemRole = payload.portalRole;
       payload.role = payload.portalRole;
@@ -11408,47 +11452,85 @@ async function startServer() {
     }
   });
 
-  app.post(
-    '/api/subjects',
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
-    (req: Request, res: Response) => {
+  const SUBJECT_ADMIN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR'];
+
+  /** Returns a message when the subject payload is not acceptable (null = fine). */
+  const validateSubjectPayload = (body: any, selfId?: string): string | null => {
+    const name = String(body?.name ?? '').trim();
+    const code = String(body?.code ?? '').trim();
+    if (!name) return 'Subject name is required.';
+    if (!code) return 'Subject code is required.';
+    const maxMarks = Number(body?.maxMarks ?? 100);
+    const passMarks = Number(body?.passMarks ?? 33);
+    if (!(maxMarks > 0)) return 'Maximum marks must be greater than 0.';
+    if (!(passMarks >= 0) || passMarks > maxMarks) return 'Pass marks must be between 0 and maximum marks.';
+    if (body?.theoryMarks !== undefined && body?.practicalMarks !== undefined && Number(body.theoryMarks) + Number(body.practicalMarks) !== maxMarks) {
+      return 'Theory marks plus practical marks must equal maximum marks.';
+    }
+    const session = body?.academicSession;
+    const clash = subjects.find(
+      (s) => s.id !== selfId && String(s.code || '').trim().toLowerCase() === code.toLowerCase() && (!session || !s.academicSession || s.academicSession === session)
+    );
+    if (clash) return `Subject code ${code.toUpperCase()} is already used by ${clash.name}.`;
+    return null;
+  };
+
+  /** Where a subject is referenced by saved records; a non-empty result blocks deletion. */
+  const getSubjectUsage = (id: string, name: string) => {
+    const sameName = (v?: string) => !!v && v.trim().toLowerCase() === name.trim().toLowerCase();
+    const usage: Record<string, number> = {
+      'exam marks': examMarks.filter((m) => m.subjectId === id).length,
+      'exam schedules': exams.reduce((n, e) => n + (Array.isArray(e.schedule) ? e.schedule.filter((p) => p.subjectId === id).length : 0), 0),
+      'timetable slots': timetable.filter((t) => t.subjectId === id || sameName(t.subjectName)).length,
+      homework: homework.filter((h: any) => h.subjectId === id || sameName(h.subjectName)).length,
+    };
+    return Object.entries(usage).filter(([, n]) => n > 0);
+  };
+
+  app.post('/api/subjects', requireRole(SUBJECT_ADMIN_ROLES), (req: Request, res: Response) => {
+    const problem = validateSubjectPayload(req.body);
+    if (problem) return res.status(400).json({ success: false, error: problem });
     const newSub = {
       ...req.body,
+      name: String(req.body.name).trim(),
+      code: String(req.body.code).trim().toUpperCase(),
       id: req.body.id || `s-${Date.now()}`,
     };
+    if (subjects.some((s) => s.id === newSub.id)) return res.status(409).json({ success: false, error: 'A subject with this id already exists.' });
     subjects.push(newSub);
     persistentStorage.saveSubjectsToDisk(subjects);
     broadcastRealtimeEvent('SUBJECT', 'CREATE', newSub, { description: `Added subject ${newSub.name}` });
     res.status(201).json(newSub);
   });
 
-  app.put(
-    '/api/subjects/:id',
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
-    (req: Request, res: Response) => {
+  app.put('/api/subjects/:id', requireRole(SUBJECT_ADMIN_ROLES), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = subjects.findIndex((s) => s.id === id);
-    if (idx !== -1) {
-      subjects[idx] = { ...subjects[idx], ...req.body };
-      persistentStorage.saveSubjectsToDisk(subjects);
-      broadcastRealtimeEvent('SUBJECT', 'UPDATE', subjects[idx], { description: `Updated subject ${subjects[idx].name}` });
-      return res.json(subjects[idx]);
-    }
-    res.status(404).json({ error: 'Subject not found' });
+    if (idx === -1) return res.status(404).json({ success: false, error: 'Subject not found' });
+    const merged = { ...subjects[idx], ...req.body, id };
+    const problem = validateSubjectPayload(merged, id);
+    if (problem) return res.status(400).json({ success: false, error: problem });
+    subjects[idx] = { ...merged, name: String(merged.name).trim(), code: String(merged.code).trim().toUpperCase() };
+    persistentStorage.saveSubjectsToDisk(subjects);
+    broadcastRealtimeEvent('SUBJECT', 'UPDATE', subjects[idx], { description: `Updated subject ${subjects[idx].name}` });
+    return res.json(subjects[idx]);
   });
 
-  app.delete(
-    '/api/subjects/:id',
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR']),
-    (req: Request, res: Response) => {
+  app.delete('/api/subjects/:id', requireRole(SUBJECT_ADMIN_ROLES), async (req: Request, res: Response) => {
     const { id } = req.params;
     const targetSubject = subjects.find((s) => s.id === id);
+    if (!targetSubject) return res.status(404).json({ success: false, error: 'Subject not found' });
+    const used = getSubjectUsage(id, targetSubject.name);
+    if (used.length > 0) {
+      return res.status(409).json({
+        success: false,
+        error: `${targetSubject.name} is used by ${used.map(([k, n]) => `${n} ${k}`).join(', ')} and cannot be deleted. Mark it Inactive instead.`,
+      });
+    }
     subjects = subjects.filter((s) => s.id !== id);
-    timetable = timetable.filter((t) => t.subjectId !== id);
+    await persistentStorage.deleteSubject(id);
     persistentStorage.saveSubjectsToDisk(subjects);
-    persistentStorage.saveTimetableToDisk(timetable);
-    broadcastRealtimeEvent('SUBJECT', 'DELETE', { id }, { description: `Deleted subject ${targetSubject?.name || id}` });
-    broadcastRealtimeEvent('TIMETABLE', 'UPDATE', { subjectId: id });
+    broadcastRealtimeEvent('SUBJECT', 'DELETE', { id }, { description: `Deleted subject ${targetSubject.name}` });
     res.json({ success: true, message: `Subject ${id} deleted` });
   });
 
@@ -11488,13 +11570,45 @@ async function startServer() {
   });
 
   // Timetable Periods
+  // Only administrators change the master timetable; teachers get read-only access.
+  const TIMETABLE_WRITE_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ADMIN'];
+
+  /** Returns an error message when the period list is unusable (null = fine). Times are "HH:MM AM/PM" or 24h. */
+  function validateTimetablePeriods(periods: any[]): string | null {
+    const toMin = (v: any) => {
+      const m = String(v ?? '').trim().match(/^(\d{1,2}):(\d{2})\s*([AaPp][Mm])?$/);
+      if (!m) return null;
+      let h = Number(m[1]);
+      const mer = m[3]?.toLowerCase();
+      if (mer) { if (h < 1 || h > 12) return null; if (mer === 'pm' && h !== 12) h += 12; if (mer === 'am' && h === 12) h = 0; }
+      else if (h > 23) return null;
+      return Number(m[2]) > 59 ? null : h * 60 + Number(m[2]);
+    };
+    const spans: { label: string; start: number; end: number }[] = [];
+    for (const [i, p] of periods.entries()) {
+      const label = p?.name || p?.label || `Period ${i + 1}`;
+      const start = toMin(p?.startTime);
+      const end = toMin(p?.endTime);
+      if (start === null || end === null) return `${label}: enter start and end time like 08:00 AM.`;
+      if (end <= start) return `${label}: end time must be after the start time.`;
+      spans.push({ label, start, end });
+    }
+    const sorted = [...spans].sort((a, b) => a.start - b.start);
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i].start < sorted[i - 1].end) return `${sorted[i].label} overlaps ${sorted[i - 1].label}.`;
+    }
+    return null;
+  }
+
   app.get('/api/timetables/periods', (req: Request, res: Response) => {
     res.json(timetablePeriods);
   });
 
-  app.post('/api/timetables/periods', (req: Request, res: Response) => {
+  app.post('/api/timetables/periods', requireRole(TIMETABLE_WRITE_ROLES), (req: Request, res: Response) => {
     const { periods } = req.body;
     if (Array.isArray(periods)) {
+      const periodProblem = validateTimetablePeriods(periods);
+      if (periodProblem) return res.status(400).json({ success: false, error: periodProblem });
       const seenNums = new Set<number>();
       timetablePeriods = periods
         .filter((p) => p && typeof p === 'object')
@@ -11534,8 +11648,12 @@ async function startServer() {
     });
   });
 
-  app.post(['/api/timetables/config', '/api/timetable/config'], (req: Request, res: Response) => {
+  app.post(['/api/timetables/config', '/api/timetable/config'], requireRole(TIMETABLE_WRITE_ROLES), (req: Request, res: Response) => {
     const { workingDays, periods, schoolTiming } = req.body;
+    if (Array.isArray(periods)) {
+      const periodProblem = validateTimetablePeriods(periods);
+      if (periodProblem) return res.status(400).json({ success: false, error: periodProblem });
+    }
     if (Array.isArray(workingDays)) {
       schoolSettings.workingDays = workingDays;
     }
@@ -11610,6 +11728,35 @@ async function startServer() {
       sunday: 'Sunday',
     };
     return map[clean] || (day.charAt(0).toUpperCase() + day.slice(1).toLowerCase());
+  }
+
+  /** First clash a slot would create: the same class-section already has a period there, or the teacher is already teaching elsewhere. */
+  function findTimetableSlotConflict(candidate: any, selfId?: string) {
+    const day = normalizeDayOfWeek(candidate.dayOfWeek || candidate.day || 'Monday').toLowerCase();
+    const period = Number(candidate.periodNumber !== undefined ? candidate.periodNumber : candidate.period || 1);
+    const session = candidate.academicSession || schoolSettings.currentAcademicSession || '2026-2027';
+    const sameCell = (t: any) =>
+      t.id !== selfId &&
+      isSameAcademicSession(t.academicSession, session) &&
+      normalizeDayOfWeek(t.dayOfWeek || t.day).toLowerCase() === day &&
+      Number(t.periodNumber || t.period) === period;
+    const classClash = candidate.classId
+      ? timetable.find((t) => sameCell(t) && t.classId === candidate.classId && String(t.section || '') === String(candidate.section || ''))
+      : undefined;
+    if (classClash) {
+      return {
+        error: 'INTRA_CLASS_CONFLICT',
+        message: `${classClash.className} (${classClash.section}) already has ${classClash.subjectName} on ${classClash.dayOfWeek} in Period ${classClash.periodNumber}.`,
+      };
+    }
+    const teacherClash = candidate.teacherId ? timetable.find((t) => sameCell(t) && t.teacherId === candidate.teacherId) : undefined;
+    if (teacherClash) {
+      return {
+        error: 'TIMETABLE_CONFLICT',
+        message: `Teacher ${teacherClash.teacherName} is already assigned to ${teacherClash.className} (${teacherClash.section}) on ${teacherClash.dayOfWeek} during Period ${teacherClash.periodNumber}.`,
+      };
+    }
+    return null;
   }
 
   // Timetable with Conflict Prevention & Full Persistence
@@ -11695,7 +11842,7 @@ async function startServer() {
 
   app.post(
     ['/api/timetables', '/api/timetable'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const newSlot = req.body;
@@ -11703,22 +11850,8 @@ async function startServer() {
       const periodNum = Number(newSlot.periodNumber !== undefined ? newSlot.periodNumber : newSlot.period || 1);
       const slotSession = newSlot.academicSession || schoolSettings.currentAcademicSession || '2026-2027';
 
-      // Check teacher clash: Teacher cannot teach two classes during the same period & day
-      const teacherConflict = timetable.find(
-        (t) =>
-          isSameAcademicSession(t.academicSession, slotSession) &&
-          normalizeDayOfWeek(t.dayOfWeek || t.day).toLowerCase() === normDay.toLowerCase() &&
-          Number(t.periodNumber || t.period) === periodNum &&
-          t.teacherId === newSlot.teacherId &&
-          (!newSlot.id || t.id !== newSlot.id)
-      );
-
-      if (teacherConflict) {
-        return res.status(409).json({
-          error: 'TIMETABLE_CONFLICT',
-          message: `Teacher ${teacherConflict.teacherName} is already assigned to ${teacherConflict.className} (${teacherConflict.section}) on ${teacherConflict.dayOfWeek} during Period ${teacherConflict.periodNumber}.`,
-        });
-      }
+      const clash = findTimetableSlotConflict({ ...newSlot, dayOfWeek: normDay, periodNumber: periodNum, academicSession: slotSession }, newSlot.id);
+      if (clash) return res.status(409).json(clash);
 
       const slot = {
         ...newSlot,
@@ -11749,7 +11882,7 @@ async function startServer() {
 
   app.put(
     ['/api/timetables/:id', '/api/timetable/:id'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
@@ -11758,6 +11891,9 @@ async function startServer() {
         const normDay = req.body.dayOfWeek || req.body.day ? normalizeDayOfWeek(req.body.dayOfWeek || req.body.day) : timetable[idx].dayOfWeek;
         const periodNum = req.body.periodNumber !== undefined || req.body.period !== undefined ? Number(req.body.periodNumber !== undefined ? req.body.periodNumber : req.body.period) : timetable[idx].periodNumber;
         const targetSession = req.body.academicSession || timetable[idx].academicSession || '2026-2027';
+
+        const clash = findTimetableSlotConflict({ ...timetable[idx], ...req.body, dayOfWeek: normDay, periodNumber: periodNum, academicSession: targetSession }, id);
+        if (clash) return res.status(409).json(clash);
 
         timetable[idx] = {
           ...timetable[idx],
@@ -11789,7 +11925,7 @@ async function startServer() {
 
   app.delete(
     ['/api/timetables/:id', '/api/timetable/:id'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
@@ -11814,7 +11950,7 @@ async function startServer() {
 
   app.put(
     ['/api/timetables/:classId/:section', '/api/timetable/:classId/:section'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { classId, section } = req.params;
@@ -11911,7 +12047,7 @@ async function startServer() {
 
   app.post(
     ['/api/timetables/bulk', '/api/timetable/bulk'],
-    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'TEACHER', 'ADMIN']),
+    requireRole(TIMETABLE_WRITE_ROLES),
     async (req: Request, res: Response) => {
     try {
       const { slots, classId, section, session } = req.body;
@@ -12136,7 +12272,10 @@ async function startServer() {
     // 2. Class / section level classTeacherId
     for (const c of classes) {
       if ((c.status || 'ACTIVE') === 'INACTIVE') continue;
-      if (c.classTeacherId === teacher.id || c.classTeacherId === teacher.employeeId) {
+      // A class-level incharge covers every section only when no section has its own incharge recorded;
+      // otherwise only the sections explicitly assigned to this teacher count.
+      const sectionLevelAssigned = Array.isArray(c.detailedSections) && c.detailedSections.some((ds) => !!ds.classTeacherId);
+      if (!sectionLevelAssigned && (c.classTeacherId === teacher.id || c.classTeacherId === teacher.employeeId)) {
         (c.sections || ['A']).forEach((sec) => ensureEntry(c.id, c.name, sec, true));
       }
       if (Array.isArray(c.detailedSections)) {
@@ -12333,6 +12472,28 @@ async function startServer() {
     }));
   }
 
+  /** Class + section pairs where this teacher is the Class Incharge (the only ones they may mark attendance for). */
+  function getTeacherInchargeAssignments(teacher: TeacherStaff): { classId: string; className: string; section: string }[] {
+    return getTeacherTeachingAssignmentsDetailed(teacher)
+      .filter((a) => a.isClassTeacher)
+      .filter((a) => {
+        const cls = classes.find((c) => c.id === a.classId);
+        return !cls || (cls.status || 'ACTIVE') !== 'INACTIVE';
+      })
+      .map((a) => ({ classId: a.classId, className: a.className, section: a.section }));
+  }
+
+  function isTeacherClassIncharge(teacher: TeacherStaff, classId: string, section?: string): boolean {
+    const matchedClass = classes.find(
+      (c) => c.id === classId || c.name.toLowerCase() === (classId || '').toLowerCase()
+    );
+    const targetClassId = (matchedClass ? matchedClass.id : classId || '').toLowerCase();
+    const targetSec = (section || '').trim().toUpperCase();
+    return getTeacherInchargeAssignments(teacher).some(
+      (a) => a.classId.toLowerCase() === targetClassId && (!targetSec || a.section.toUpperCase() === targetSec)
+    );
+  }
+
   function isClassAndSectionAssignedToTeacher(teacher: TeacherStaff, classId: string, section?: string): boolean {
     const detailed = getTeacherTeachingAssignmentsDetailed(teacher);
     const matchedClass = classes.find(
@@ -12433,7 +12594,14 @@ async function startServer() {
       if (!currentTeacher) {
         return res.status(404).json({ error: 'Teacher profile record not found.' });
       }
-      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+      const inchargeOnly = String(req.query.scope || '').toLowerCase() === 'incharge';
+      const assigned = inchargeOnly
+        ? getTeacherInchargeAssignments(currentTeacher).reduce((acc: { classId: string; className: string; sections: string[] }[], a) => {
+            const x = acc.find((y) => y.classId === a.classId);
+            if (x) { if (!x.sections.includes(a.section)) x.sections.push(a.section); } else acc.push({ classId: a.classId, className: a.className, sections: [a.section] });
+            return acc;
+          }, [])
+        : getTeacherAssignedClassesAndSections(currentTeacher);
       let defaultClassId = '';
       let defaultSection = 'A';
 
@@ -13206,7 +13374,7 @@ async function startServer() {
         return res.status(403).json({ error: 'Forbidden: Teacher profile not found.' });
       }
 
-      const assigned = getTeacherAssignedClassesAndSections(currentTeacher);
+      const assigned = getTeacherInchargeAssignments(currentTeacher).reduce((acc: { classId: string; className: string; sections: string[] }[], a) => { const x = acc.find((y) => y.classId === a.classId); if (x) x.sections.push(a.section); else acc.push({ classId: a.classId, className: a.className, sections: [a.section] }); return acc; }, []);
       if (classId) {
         const targetCls = classes.find(
           (c) => c.id === classId || c.name.toLowerCase() === (classId as string).toLowerCase()
@@ -13217,10 +13385,10 @@ async function startServer() {
           (a) => a.classId === canonId || a.className.toLowerCase() === canonName
         );
         if (!isClassAssigned) {
-          return res.status(403).json({ error: 'Forbidden: You cannot access attendance records for an unassigned class.' });
+          return res.status(403).json({ error: 'Forbidden: Attendance is available only for your Class Incharge class and section.' });
         }
         if (section) {
-          const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, classId as string, section as string);
+          const isPermitted = isTeacherClassIncharge(currentTeacher, classId as string, section as string);
           if (!isPermitted) {
             return res.status(403).json({ error: 'Forbidden: You cannot access attendance records for an unassigned class/section.' });
           }
@@ -13238,7 +13406,7 @@ async function startServer() {
       if (studentId) {
         const targetStu = students.find((s) => s.id === studentId || s.admissionNumber === studentId);
         if (targetStu) {
-          const isStuPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, targetStu.classId, targetStu.section || 'A');
+          const isStuPermitted = isTeacherClassIncharge(currentTeacher, targetStu.classId, targetStu.section || 'A');
           if (!isStuPermitted) {
             return res.status(403).json({ error: 'Forbidden: You cannot access attendance records for an unassigned student.' });
           }
@@ -13406,11 +13574,11 @@ async function startServer() {
         return res.status(403).json({ success: false, error: 'Forbidden: Teacher record not resolved.' });
       }
 
-      const isPermitted = isClassAndSectionAssignedToTeacher(currentTeacher, classId, section);
+      const isPermitted = isTeacherClassIncharge(currentTeacher, classId, section);
       if (!isPermitted) {
         return res.status(403).json({
           success: false,
-          error: 'Forbidden: You are only authorized to mark attendance for your assigned classes and sections.',
+          error: 'Forbidden: You can mark attendance only for the class and section where you are the Class Incharge. Other classes need an authorized administrator.',
         });
       }
     }
@@ -13788,8 +13956,8 @@ async function startServer() {
       }
       if (role === 'TEACHER') {
         const teacher = findStaffForUser(user || undefined, session);
-        if (!teacher || !isTeacherAuthorizedForStudent(teacher, student)) {
-          return fail(403, 'NOT_YOUR_CLASS', `${student.name} (${person.className}${person.section ? ` ${person.section}` : ''}) is not in your assigned classes.`, { kind: 'STUDENT', person });
+        if (!teacher || !isTeacherClassIncharge(teacher, student.classId || student.className || '', student.section || 'A')) {
+          return fail(403, 'NOT_YOUR_CLASS', `${student.name} (${person.className}${person.section ? ` ${person.section}` : ''}) is not in the class where you are Class Incharge.`, { kind: 'STUDENT', person });
         }
       }
 
@@ -14767,6 +14935,73 @@ async function startServer() {
       .filter((p) => p.staffId === staffId || p.employeeId === staffId)
       .sort((a, b) => (b.salaryPeriodEnd || b.month).localeCompare(a.salaryPeriodEnd || a.month));
     res.json(history);
+  });
+
+  // ---- Payslip PDF (one document for web and mobile) --------------------------------------------
+  // Only a PAID record has a payslip. The owner (staff member) or payroll viewers may download it.
+  const canAccessPayslip = (currentUser: User | undefined, record: any): boolean => {
+    if (!currentUser || !record) return false;
+    const isSelf =
+      currentUser.id === record.staffId ||
+      (!!currentUser.employeeId && !!record.employeeId && currentUser.employeeId.toUpperCase() === String(record.employeeId).toUpperCase());
+    const isPrivileged =
+      currentUser.role === 'SUPER_ADMIN' || currentUser.role === 'SCHOOL_ADMIN' || (currentUser.role as any) === 'ADMIN' ||
+      hasPermission(currentUser, 'payroll.view');
+    return isSelf || isPrivileged;
+  };
+  const sendPayslipPdf = (res: Response, record: any) => {
+    const pdf = buildPayslipPdf(record, {
+      schoolName: schoolSettings.schoolName,
+      schoolAddress: schoolSettings.schoolAddress,
+      affiliationNumber: schoolSettings.affiliationNumber,
+      affiliatedBoard: schoolSettings.affiliatedBoard,
+      phone: (schoolSettings as any).contactNumber,
+      email: schoolSettings.email,
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${payslipFileName(record)}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(pdf);
+  };
+
+  app.get('/api/staff-payroll/:id/payslip', requireAuth, (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const record = staffPayroll.find((p) => p.id === req.params.id);
+    if (!record) return res.status(404).json({ success: false, error: 'Salary record not found' });
+    if (!canAccessPayslip(currentUser, record)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You can only download your own payslip.' });
+    }
+    if (record.paymentStatus !== 'PAID') {
+      return res.status(409).json({ success: false, error: 'The payslip is available after the salary has been paid.' });
+    }
+    return sendPayslipPdf(res, record);
+  });
+
+  // Short-lived link so the mobile app can hand the download to the phone's browser (no auth header there).
+  app.post('/api/staff-payroll/:id/payslip-link', requireAuth, (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const record = staffPayroll.find((p) => p.id === req.params.id);
+    if (!record) return res.status(404).json({ success: false, error: 'Salary record not found' });
+    if (!canAccessPayslip(currentUser, record)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You can only download your own payslip.' });
+    }
+    if (record.paymentStatus !== 'PAID') {
+      return res.status(409).json({ success: false, error: 'The payslip is available after the salary has been paid.' });
+    }
+    const token = jwt.sign({ typ: 'payslip', rid: record.id, uid: currentUser.id }, JWT_SECRET, { expiresIn: '5m' });
+    res.json({ success: true, url: `/api/payslips/download?token=${encodeURIComponent(token)}`, expiresInSeconds: 300, fileName: payslipFileName(record) });
+  });
+
+  app.get('/api/payslips/download', (req: Request, res: Response) => {
+    try {
+      const decoded = jwt.verify(String(req.query.token || ''), JWT_SECRET) as { typ?: string; rid?: string };
+      if (decoded.typ !== 'payslip' || !decoded.rid) throw new Error('bad token');
+      const record = staffPayroll.find((p) => p.id === decoded.rid);
+      if (!record || record.paymentStatus !== 'PAID') return res.status(404).json({ success: false, error: 'Payslip not available.' });
+      return sendPayslipPdf(res, record);
+    } catch {
+      return res.status(401).json({ success: false, error: 'This download link has expired. Open the payslip again from the app.' });
+    }
   });
 
   // Get Single Staff Payroll Record Details
@@ -17659,6 +17894,11 @@ async function startServer() {
       result = result.filter((e) => e.status !== 'DRAFT');
     }
 
+    // Teachers see released exams only; drafts belong to the exam administrators.
+    if (session?.role === 'TEACHER') {
+      result = result.filter((e) => e.status !== 'DRAFT');
+    }
+
     // Explicit studentId query filter or session-based student filter
     const effectiveStudentId = (studentId as string) || (session?.role === 'STUDENT' ? (session.studentId || session.userId) : undefined);
     if (effectiveStudentId) {
@@ -17821,6 +18061,10 @@ async function startServer() {
 
   app.post('/api/exams', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'ACADEMIC_COORDINATOR', 'VICE_PRINCIPAL']), async (req: Request, res: Response) => {
     const examName = req.body.name || req.body.title || 'Examination';
+    if (Array.isArray(req.body.schedule)) {
+      const scheduleErrors = validateExamSchedule(req.body.schedule, { startDate: req.body.startDate, endDate: req.body.endDate });
+      if (scheduleErrors.length > 0) return res.status(400).json({ error: scheduleErrors.slice(0, 5).join(' ') });
+    }
     const newExam = {
       ...req.body,
       id: req.body.id || `ex-${Date.now()}`,
@@ -17849,6 +18093,13 @@ async function startServer() {
     const { id } = req.params;
     const idx = exams.findIndex((e) => e.id === id);
     if (idx !== -1) {
+      if (Array.isArray(req.body.schedule)) {
+        const scheduleErrors = validateExamSchedule(req.body.schedule, {
+          startDate: req.body.startDate ?? exams[idx].startDate,
+          endDate: req.body.endDate ?? exams[idx].endDate,
+        });
+        if (scheduleErrors.length > 0) return res.status(400).json({ error: scheduleErrors.slice(0, 5).join(' ') });
+      }
       const examName = req.body.name || req.body.title || exams[idx].name || exams[idx].title;
       exams[idx] = {
         ...exams[idx],

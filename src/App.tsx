@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ArrowLeft, LayoutDashboard, ShieldAlert } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { Sidebar, NAV_ITEMS } from './components/Sidebar';
@@ -130,6 +130,7 @@ export default function App() {
     }
   });
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const mainScrollRef = useRef<HTMLElement | null>(null);
 
   const handleToggleSidebarCollapse = () => {
     setIsSidebarCollapsed((prev) => {
@@ -141,7 +142,9 @@ export default function App() {
     });
   };
 
-  const handleOpenProfile = () => {
+  const [profileSection, setProfileSection] = useState<'PAYROLL' | 'ID_CARD' | null>(null);
+  const handleOpenProfile = (section?: 'PAYROLL' | 'ID_CARD') => {
+    setProfileSection(section === 'PAYROLL' || section === 'ID_CARD' ? section : null);
     handleNavigate('profile');
     setIsMobileSidebarOpen(false);
   };
@@ -213,6 +216,11 @@ export default function App() {
   }, [currentUser, currentRoute.module, isProfileModalOpen]);
 
   const activeModule = currentRoute.module;
+
+  // A new module always opens at its top; the shared scroll area otherwise keeps the previous module's offset.
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0 });
+  }, [activeModule]);
 
   // Enforce role-based module authorization to prevent unauthorized direct URL access
   const isModuleAuthorized = useMemo(() => {
@@ -332,7 +340,7 @@ export default function App() {
     return (
       <div className="relative">
         {effectiveUser && (
-          <div className="sticky top-0 z-50 bg-blue-900 text-white px-4 py-2 text-xs flex items-center justify-between shadow-md">
+          <div className="relative z-50 bg-blue-900 text-white px-3 sm:px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 shadow-md">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
               <span>
@@ -363,7 +371,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen max-h-screen flex flex-col bg-slate-100/70 text-slate-800 font-sans antialiased overflow-hidden w-full">
+    <div className="h-dvh max-h-dvh flex flex-col bg-slate-100/70 text-slate-800 font-sans antialiased overflow-hidden w-full">
       <Navbar
         user={effectiveUser}
         settings={settings}
@@ -387,7 +395,7 @@ export default function App() {
           onSelectModule={(id) => handleNavigate(id)}
           userRole={effectiveUser.role}
           user={effectiveUser}
-          onOpenProfile={handleOpenProfile}
+          onOpenProfile={() => handleOpenProfile()}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={handleToggleSidebarCollapse}
           isMobileOpen={isMobileSidebarOpen}
@@ -395,7 +403,7 @@ export default function App() {
         />
 
         {/* Dynamic Content Panel */}
-        <main className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden p-3 sm:p-4 md:p-6 lg:p-8">
+        <main ref={mainScrollRef} className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-3 sm:p-4 md:p-6 lg:p-8">
           <div className="max-w-7xl mx-auto w-full min-w-0">
             {/* Access Restricted card for unauthorized modules */}
             {!isModuleAuthorized && VALID_MODULES.has(activeModule) && (
@@ -557,6 +565,8 @@ export default function App() {
                 settings={settings}
                 onUpdateUser={(updated) => setCurrentUser(updated)}
                 onBackToDashboard={() => handleNavigate('dashboard')}
+                initialSection={profileSection}
+                onSectionHandled={() => setProfileSection(null)}
               />
             )}
 

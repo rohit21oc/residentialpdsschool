@@ -278,7 +278,6 @@ export const AppNavigator: React.FC = () => {
 
       case 'communication':
       case 'live-events':
-      case 'exam-syllabus':
       case 'exam-schedule': {
         const mod = MOBILE_MODULES.find((m) => m.id === currentScreenId) || {
           id: currentScreenId,

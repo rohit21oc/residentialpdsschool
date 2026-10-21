@@ -100,11 +100,10 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
     });
   };
 
-  const handlePrint = () => {
-    window.print();
-  };
+  // Print the same A4 PDF that Download produces so the two always match.
+  const handlePrint = () => handleDownloadPdf('print');
 
-  const handleDownloadPdf = async () => {
+  const handleDownloadPdf = async (action: 'download' | 'print' = 'download') => {
     setIsExportingPdf(true);
     try {
       if (isBulkViewAll && studentList.length > 1) {
@@ -126,7 +125,7 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
           photosMap: updatedPhotosMap,
           logoBase64,
           sigBase64,
-        });
+        }, action);
       } else {
         let studentPhoto =
           photosMap.get(currentStudent.id) ||
@@ -159,7 +158,7 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
           photoBase64: studentPhoto,
           logoBase64,
           sigBase64,
-        });
+        }, action);
       }
     } finally {
       setIsExportingPdf(false);
@@ -485,7 +484,7 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
               {/* Download PDF Button */}
               <button
                 type="button"
-                onClick={handleDownloadPdf}
+                onClick={() => handleDownloadPdf()}
                 disabled={isExportingPdf}
                 className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 text-slate-100 font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                 title="Download High-Resolution A4 Admit Card PDF"

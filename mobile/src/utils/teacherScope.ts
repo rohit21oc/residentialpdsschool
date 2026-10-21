@@ -22,7 +22,18 @@ export interface ScopedClassesResult {
 }
 
 /** Loads classes (and optionally subjects) for the user, scoped for teachers. */
-export async function loadScopedPickers(user: User, withSubjects = false): Promise<ScopedClassesResult> {
+export async function loadScopedPickers(user: User, withSubjects = false, inchargeOnly = false): Promise<ScopedClassesResult> {
+  if (user.role === 'TEACHER' && inchargeOnly) {
+    // Attendance: only the Class Incharge class/section (the server enforces the same rule).
+    const [incharge, classRes] = await Promise.all([apiService.getInchargeClasses(), apiService.getClasses()]);
+    if (!incharge.ok) {
+      return { ok: false, classes: [], subjects: [], error: incharge.error || 'Could not verify your Class Incharge assignment. Please try again.' };
+    }
+    const scoped = classRes.ok
+      ? scopeClassesForTeacher(classRes.data, { allAccess: false, classes: incharge.classes, subjects: [] } as unknown as TeacherAuthorizedAssignments)
+      : [];
+    return { ok: classRes.ok, classes: scoped, subjects: [], error: classRes.ok ? undefined : classRes.error };
+  }
   if (user.role !== 'TEACHER') {
     const [c, s] = await Promise.all([
       apiService.getClasses(),

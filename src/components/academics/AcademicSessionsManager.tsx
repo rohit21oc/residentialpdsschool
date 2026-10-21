@@ -294,9 +294,6 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
                 {formatDateString(activeSession?.startDate)} – {formatDateString(activeSession?.endDate)}
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 mt-2.5 pt-2.5 border-t border-slate-100">
-              Directly drives Student Admissions, Attendance, Fee Registers, Timetables, and Examinations.
-            </p>
           </div>
         </div>
 
@@ -314,9 +311,6 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
             <h3 className="text-2xl font-black text-slate-900 tracking-tight">{totalSessions}</h3>
             <p className="text-xs text-slate-500 mt-1 font-medium">
               1 Active Tenure • {inactiveSessions} Inactive / Archived
-            </p>
-            <p className="text-[11px] text-slate-400 mt-2.5 pt-2.5 border-t border-slate-100">
-              Historical student records and marks are archived and safely preserved per session.
             </p>
           </div>
         </div>
@@ -371,9 +365,6 @@ export const AcademicSessionsManager: React.FC<AcademicSessionsManagerProps> = (
                 Single Active Policy Enforced
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Only ONE session is Active at any time. Activating a session automatically propagates to all modules while preserving previous session records.
-            </p>
           </div>
 
           <div className="flex items-center gap-2.5">

@@ -6,6 +6,8 @@ import {
   StyleSheet,
   SafeAreaView,
   TouchableOpacity,
+  Alert,
+  Linking,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
@@ -72,6 +74,23 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
 
   const toggleExpand = (id: string) => {
     setExpandedId((prev) => (prev === id ? null : id));
+  };
+
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const downloadPayslip = async (recordId: string) => {
+    setDownloadingId(recordId);
+    try {
+      const res = await apiService.getPayslipDownloadUrl(recordId);
+      if (!res.ok || !res.url) {
+        Alert.alert('Payslip', res.error || 'Could not prepare the payslip. Please try again.');
+        return;
+      }
+      await Linking.openURL(res.url);
+    } catch {
+      Alert.alert('Payslip', 'Could not open the payslip. Please check your connection and try again.');
+    } finally {
+      setDownloadingId(null);
+    }
   };
 
   return (
@@ -178,6 +197,21 @@ export const MyPayrollScreen: React.FC<MyPayrollScreenProps> = ({
                       <Text style={[styles.summaryValue, { color: '#16803C' }]}>{formatRupees(rec.net)}</Text>
                     </View>
                   </View>
+
+                  {isPaid && (
+                    <TouchableOpacity
+                      style={styles.payslipBtn}
+                      onPress={() => downloadPayslip(rec.id)}
+                      disabled={downloadingId === rec.id}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Download payslip for ${rec.month}`}
+                    >
+                      <Text style={styles.payslipBtnText}>
+                        {downloadingId === rec.id ? 'Preparing payslip…' : 'Download Payslip (PDF)'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
 
                   <TouchableOpacity style={styles.expandPrompt} onPress={() => toggleExpand(rec.id)} activeOpacity={0.6}>
                     <Text style={styles.expandPromptText}>
@@ -325,6 +359,19 @@ const styles = StyleSheet.create({
   retryBtnText: {
     color: '#FFFFFF',
     fontSize: 11,
+    fontWeight: '700',
+  },
+  payslipBtn: {
+    marginHorizontal: 14,
+    marginBottom: 10,
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: '#123B8C',
+    alignItems: 'center',
+  },
+  payslipBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
     fontWeight: '700',
   },
   recordsContainer: {

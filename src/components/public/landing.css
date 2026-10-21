@@ -131,8 +131,8 @@
 /* ---------------- Hero ---------------- */
 .lp-hero {
   background: var(--lp-navy);
-  margin-top: -112px; /* runs under the floating navigation */
-  padding-top: 112px;
+  margin-top: calc(var(--lp-nav-h, 88px) * -1); /* runs under the floating navigation, never over the top strip */
+  padding-top: var(--lp-nav-h, 88px);
 }
 .lp-hero__photo {
   position: absolute;

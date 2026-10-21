@@ -13,6 +13,7 @@ import { User, TimetableSlot } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
+import type { ClassItem } from '../types';
 
 interface TimetableScreenProps {
   user: User;
@@ -42,6 +43,11 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
   const isTeacher = user.role === 'TEACHER';
   const isStudent = user.role === 'STUDENT';
   const isParent = user.role === 'PARENT';
+  // Staff who see the whole school get a class/section filter; others already receive only their own slots.
+  const needsClassFilter = !isTeacher && !isStudent && !isParent;
+  const [classOptions, setClassOptions] = useState<ClassItem[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState('');
+  const [selectedSection, setSelectedSection] = useState('');
   const screenTitle = isTeacher || isStudent || isParent ? 'My Timetable' : 'School Timetable';
 
   const loadTimetable = async () => {
@@ -72,6 +78,20 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
     loadTimetable();
   }, [user.id]);
 
+  useEffect(() => {
+    if (!needsClassFilter) return;
+    let alive = true;
+    apiService.getClasses().then((res) => {
+      if (alive && res.ok && Array.isArray(res.data)) setClassOptions(res.data);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [needsClassFilter]);
+
+  const sectionsOfSelected = (() => {
+    const cls = classOptions.find((c) => c.id === selectedClassId);
+    return (cls?.sections || []).map((sec: any) => (typeof sec === 'string' ? sec : sec?.name)).filter(Boolean) as string[];
+  })();
+
   const handleRefresh = () => {
     setRefreshing(true);
     loadTimetable();
@@ -81,7 +101,10 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
   const currentDaySlots = slots
     .filter((slot) => {
       const slotDay = (slot.dayOfWeek || '').trim().toLowerCase();
-      return slotDay === selectedDay.toLowerCase();
+      if (slotDay !== selectedDay.toLowerCase()) return false;
+      if (needsClassFilter && selectedClassId && slot.classId !== selectedClassId) return false;
+      if (needsClassFilter && selectedSection && String(slot.section || '').toUpperCase() !== selectedSection.toUpperCase()) return false;
+      return true;
     })
     .sort((a, b) => (a.periodNumber || 0) - (b.periodNumber || 0));
 
@@ -108,6 +131,51 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
           />
         }
       >
+        {needsClassFilter && classOptions.length > 0 && (
+          <View style={styles.daySelectorContainer}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayPillsRow}>
+              <TouchableOpacity
+                style={[styles.dayPill, !selectedClassId && styles.dayPillActive]}
+                onPress={() => { setSelectedClassId(''); setSelectedSection(''); }}
+                activeOpacity={0.7}
+              >
+                <Text style={[styles.dayPillText, !selectedClassId && styles.dayPillTextActive]}>All classes</Text>
+              </TouchableOpacity>
+              {classOptions.map((cls) => (
+                <TouchableOpacity
+                  key={cls.id}
+                  style={[styles.dayPill, selectedClassId === cls.id && styles.dayPillActive]}
+                  onPress={() => { setSelectedClassId(cls.id); setSelectedSection(''); }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.dayPillText, selectedClassId === cls.id && styles.dayPillTextActive]}>{cls.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            {selectedClassId !== '' && sectionsOfSelected.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayPillsRow}>
+                <TouchableOpacity
+                  style={[styles.dayPill, !selectedSection && styles.dayPillActive]}
+                  onPress={() => setSelectedSection('')}
+                  activeOpacity={0.7}
+                >
+                  <Text style={[styles.dayPillText, !selectedSection && styles.dayPillTextActive]}>All sections</Text>
+                </TouchableOpacity>
+                {sectionsOfSelected.map((sec) => (
+                  <TouchableOpacity
+                    key={sec}
+                    style={[styles.dayPill, selectedSection === sec && styles.dayPillActive]}
+                    onPress={() => setSelectedSection(sec)}
+                    activeOpacity={0.7}
+                  >
+                    <Text style={[styles.dayPillText, selectedSection === sec && styles.dayPillTextActive]}>Section {sec}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        )}
+
         {/* Day Selector Pill Bar */}
         <View style={styles.daySelectorContainer}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayPillsRow}>
@@ -140,9 +208,6 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
               {currentDaySlots.length} {currentDaySlots.length === 1 ? 'Period' : 'Periods'} Scheduled
             </Text>
           </View>
-          <View style={styles.sessionBadge}>
-            <Text style={styles.sessionBadgeText}>CBSE Curriculum</Text>
-          </View>
         </View>
 
         {/* Loading State */}
@@ -173,14 +238,14 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
                   <Text style={styles.periodLabel}>Period</Text>
                   <Text style={styles.periodNum}>{slot.periodNumber || 1}</Text>
                   <Text style={styles.periodTime}>
-                    {slot.startTime || '09:00'} - {slot.endTime || '09:45'}
+                    {slot.startTime && slot.endTime ? `${slot.startTime} - ${slot.endTime}` : ''}
                   </Text>
                 </View>
 
                 {/* Details Column */}
                 <View style={styles.detailsCol}>
                   <View style={styles.subjectRow}>
-                    <Text style={styles.subjectName}>{slot.subjectName || 'General Instruction'}</Text>
+                    <Text style={styles.subjectName}>{slot.subjectName || 'Subject not set'}</Text>
                     {slot.roomNumber && (
                       <View style={styles.roomBadge}>
                         <Text style={styles.roomText}>Room {slot.roomNumber}</Text>
@@ -193,7 +258,7 @@ export const TimetableScreen: React.FC<TimetableScreenProps> = ({
                       Class: {slot.className || slot.classId} {slot.section ? `(${slot.section})` : ''}
                     </Text>
                     {slot.teacherName && (
-                      <Text style={styles.infoTeacher}>👨‍🏫 {slot.teacherName}</Text>
+                      <Text style={styles.infoTeacher}>{slot.teacherName}</Text>
                     )}
                   </View>
                 </View>
