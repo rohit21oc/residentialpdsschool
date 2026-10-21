@@ -23,8 +23,8 @@ import {
   timetableForChild,
   upcomingCalendar,
   upcomingExamsForChild,
-  studentCardQrPayload,
 } from '../src/utils/parentRules';
+import { buildStudentIdCardModel } from '../src/utils/idCardModel';
 import { parentBackAction } from '../src/parent/routes';
 
 
@@ -179,10 +179,12 @@ check('Home lets the app exit', parentBackAction([], 'home') === 'exit');
 
 console.log('\n-- Student ID card QR privacy');
 {
-  const payload = JSON.parse(studentCardQrPayload({ admissionNumber: 'ADM-1', name: 'Asha', className: 'Class 2', section: 'A', rollNumber: '4', dob: '2015-01-01', fatherMobile: '9999999999', parentPhone: '9999999999' }, 'School'));
-  check('QR has no date of birth (half of the parent login)', !('dob' in payload) && !JSON.stringify(payload).includes('2015-01-01'));
-  check('QR has no phone number (the other half)', !JSON.stringify(payload).includes('9999999999'));
-  check('QR identifies the card', payload.admNo === 'ADM-1' && payload.class === 'Class 2-A');
+  const child = { id: 'st-1', admissionNumber: 'ADM-1', name: 'Asha', className: 'Class 2', section: 'A', rollNumber: '4', dob: '2015-01-01', fatherMobile: '9999999999', parentPhone: '9999999999' };
+  const signed = 'PDS1.S.c3QtMQ.abcdefghijklmnopqrstuv';
+  const m = buildStudentIdCardModel(child, {}, signed);
+  check('QR shows the signed code from the server, nothing else', m.qrToken === signed);
+  check('QR has no date of birth or phone number', !String(m.qrToken).includes('2015') && !String(m.qrToken).includes('9999999999'));
+  check('no server code -> no QR (never a self-made one)', buildStudentIdCardModel(child, {}).qrToken === undefined);
 }
 
 console.log('\n-- UI hygiene (static checks over src/parent)');

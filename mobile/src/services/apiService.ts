@@ -842,6 +842,7 @@ class ApiService {
     ok: boolean;
     staff?: Staff;
     settings?: any;
+    qrToken?: string;
     error?: string;
     status: number;
   }> {
@@ -851,6 +852,7 @@ class ApiService {
       status: res.status,
       staff: res.data?.staff,
       settings: res.data?.settings,
+      qrToken: typeof res.data?.qrToken === 'string' ? res.data.qrToken : undefined,
       error: res.data?.error || res.error,
     };
   }
@@ -981,14 +983,48 @@ class ApiService {
     return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
   }
 
-  public async getChildIdCard(studentId: string): Promise<{ ok: boolean; status: number; student?: Student; settings?: any; error?: string }> {
+  public async getChildIdCard(studentId: string): Promise<{ ok: boolean; status: number; student?: Student; settings?: any; qrToken?: string; error?: string }> {
     const res = await this.request<any>(`/api/students/${encodeURIComponent(studentId)}/id-card`);
     return {
       ok: res.ok && res.data?.success !== false,
       status: res.status,
       student: res.data?.student,
       settings: res.data?.schoolSettings || res.data?.settings,
+      qrToken: typeof res.data?.qrToken === 'string' ? res.data.qrToken : undefined,
       error: res.data?.error || res.error,
+    };
+  }
+
+  /**
+   * Mark today's attendance from a scanned ID card QR. The server checks the
+   * signature, the scanner's role and class, holidays and duplicates; this only
+   * passes its answer on. Safe to retry: a second scan the same day changes nothing.
+   */
+  public async scanAttendance(input: {
+    code: string;
+    expect?: 'STUDENT' | 'STAFF';
+    status?: 'PRESENT' | 'LATE';
+    override?: boolean;
+  }): Promise<AttendanceScanResult> {
+    const res = await this.request<any>('/api/attendance/scan', 'POST', input);
+    const d = res.data || {};
+    if (res.ok && d.success) {
+      // Attendance lists cached before this scan are now out of date.
+      this.clearCache('attendance');
+    }
+    return {
+      ok: res.ok && d.success === true,
+      status: res.status,
+      code: d.code,
+      error: res.ok ? undefined : d.error || res.error || 'Attendance could not be marked. Please try again.',
+      kind: d.kind,
+      person: d.person,
+      markedStatus: d.status,
+      date: d.date,
+      time: d.time || d.checkInTime,
+      alreadyMarked: d.alreadyMarked === true,
+      corrected: d.corrected === true,
+      previousStatus: d.previousStatus,
     };
   }
 
@@ -1023,3 +1059,29 @@ class ApiService {
 }
 
 export const apiService = new ApiService();
+
+export interface AttendanceScanResult {
+  ok: boolean;
+  status: number;
+  /** Server error code, e.g. NOT_YOUR_CLASS, CONFIRM_OVERRIDE, HOLIDAY, INVALID_CODE. */
+  code?: string;
+  error?: string;
+  kind?: 'STUDENT' | 'STAFF';
+  person?: {
+    id: string;
+    name: string;
+    photo?: string;
+    admissionNumber?: string;
+    className?: string;
+    section?: string;
+    rollNumber?: string;
+    employeeId?: string;
+    designation?: string;
+  };
+  markedStatus?: string;
+  date?: string;
+  time?: string;
+  alreadyMarked?: boolean;
+  corrected?: boolean;
+  previousStatus?: string;
+}

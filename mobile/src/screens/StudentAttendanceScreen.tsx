@@ -13,7 +13,8 @@ import {
 import { User, Student, ClassItem, AttendanceRecord } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS } from '../utils/branding';
-import { apiService } from '../services/apiService';
+import { apiService, AttendanceScanResult } from '../services/apiService';
+import { ScanAttendanceModal } from '../components/ScanAttendanceModal';
 import { loadScopedPickers } from '../utils/teacherScope';
 import { createSubmitGuard } from '../utils/submitGuard';
 import {
@@ -52,6 +53,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
   // Students and attendance states
   const [students, setStudents] = useState<Student[]>([]);
   const [attendanceMap, setAttendanceMap] = useState<AttendanceMap>({});
+  const [scanOpen, setScanOpen] = useState(false);
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [savedLoadFailed, setSavedLoadFailed] = useState(false);
   const loadSeq = useRef(0);
@@ -160,6 +162,13 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
       ...prev,
       [studentId]: status,
     }));
+  };
+
+  // A scan was saved on the server: show it in the open register, keeping other unsaved choices.
+  const handleScanMarked = (r: AttendanceScanResult) => {
+    const id = r.person?.id;
+    if (!id || r.kind !== 'STUDENT' || r.date !== selectedDate || !students.some((s) => s.id === id)) return;
+    setAttendanceMap((prev) => ({ ...prev, [id]: (r.markedStatus as any) || 'PRESENT' }));
   };
 
   const handleMarkAll = (status: 'PRESENT' | 'ABSENT') => {
@@ -316,6 +325,15 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
             </View>
           </View>
         </View>
+
+        {!isStudentOrParent && (
+          <>
+            <TouchableOpacity style={styles.scanBtn} onPress={() => setScanOpen(true)} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="Scan student ID card">
+              <Text style={styles.scanBtnText}>Scan ID card</Text>
+            </TouchableOpacity>
+            <Text style={styles.scanHint}>Scanning marks today's attendance straight away. You can mark the rest below.</Text>
+          </>
+        )}
 
         {/* Attendance Summary Banner */}
         {!isStudentOrParent && students.length > 0 && (
@@ -537,6 +555,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
           </View>
         )}
       </ScrollView>
+      <ScanAttendanceModal visible={scanOpen} kind="STUDENT" onClose={() => setScanOpen(false)} onMarked={handleScanMarked} />
     </SafeAreaView>
   );
 };
@@ -550,6 +569,20 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingBottom: 32,
   },
+  scanBtn: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#B2CCFF',
+    backgroundColor: '#EFF4FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  scanBtnText: { fontSize: 15, fontWeight: '700', color: '#123B8C' },
+  scanHint: { marginHorizontal: 16, marginTop: 6, fontSize: 12, color: '#64748B' },
   filterSection: {
     backgroundColor: '#FFFFFF',
     paddingVertical: 12,

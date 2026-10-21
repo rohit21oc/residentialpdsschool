@@ -1,122 +1,140 @@
 /**
- * View model for the staff ID card. It mirrors the website card
- * (src/components/common/TeacherIdCard.tsx) but never invents a person's data:
- * where the website falls back to made-up values ("Graduate", "Permanent",
- * "ACADEMICS", the school phone as a staff phone, a default city), this shows
- * "Not recorded".
+ * View model for the student and staff ID cards on mobile. Same design and
+ * fields as the website cards (src/components/common/StudentIdCard.tsx and
+ * TeacherIdCard.tsx).
+ *
+ * - Only real data: a missing value reads "Not recorded"; optional items
+ *   (blood group, photo, signature) are left out.
+ * - The QR shows the signed code from the server (qrToken). It holds only the
+ *   card type, the record id and a signature: no name, date of birth or phone.
+ *   Without a code from the server the card shows "QR not available".
  */
 import { SCHOOL_INFO } from './branding';
 
 export const NOT_RECORDED = 'Not recorded';
 
-/**
- * The website prints this fixed validity date on every staff card. It is copied here
- * so both cards read the same; it is a school-wide date, not a personal detail.
- */
-export const STAFF_CARD_VALID_TILL = '31 MARCH 2027';
+export type IdCardKind = 'STUDENT' | 'STAFF';
+export type IdCardRow = { label: string; value: string };
 
-export const STAFF_CARD_TERMS = [
-  'This card is institutional property and must be worn visibly at all times on school campus.',
-  'Report loss of this card immediately to the School Administrative Office.',
-  'Card is strictly non-transferable and must be surrendered upon separation from school.',
-];
-
-export interface StaffIdCardModel {
+export interface IdCardModel {
+  kind: IdCardKind;
+  title: string;
   schoolName: string;
   schoolAddress: string;
   affiliationCode: string;
   logoKey?: string;
 
   name: string;
-  initial: string;
-  designation: string;
-  employeeId: string;
-  qualification: string;
-  deptSubject: string;
-  joiningDate: string;
+  initials: string;
+  /** Staff only: "Designation: ..." line under the name. */
+  designation?: string;
   bloodGroup?: string;
   photoKey?: string;
-  validTill: string;
+  frontRows: IdCardRow[];
+  backRows: IdCardRow[];
 
-  principalName?: string;
   signatureKey?: string;
-
-  qrPayload: string;
-  contactPhone: string;
-  address: string;
-
-  footerPhone: string;
-  footerEmail: string;
-  footerWeb: string;
+  qrToken?: string;
 }
 
-const clean = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+const clean = (v: unknown): string => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
+const orNot = (v: unknown): string => clean(v) || NOT_RECORDED;
 
-export function buildStaffIdCardModel(
-  staff: any,
-  settings: any,
-  user: { name?: string }
-): StaffIdCardModel {
-  const schoolName = clean(settings?.schoolName) || SCHOOL_INFO.name;
-  const schoolAddress = clean(settings?.schoolAddress) || SCHOOL_INFO.address;
-  const affiliationCode =
-    clean(settings?.affiliationCode) || clean(settings?.affiliationNumber) || SCHOOL_INFO.affiliationNumber;
+/** "2007-01-31" -> "31/01/2007"; other formats are shown as stored. */
+export function formatCardDate(v: unknown): string {
+  const s = clean(v);
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : orNot(s);
+}
 
-  const name = clean(staff?.name) || clean(user?.name);
-  const employeeId = clean(staff?.employeeId);
-  const designation = clean(staff?.designation);
-  const department = clean(staff?.department);
+/** "ACADEMICS" -> "Academics"; short codes ("IT") and mixed-case text are kept. */
+export function titleCase(v: unknown): string {
+  const s = clean(v);
+  if (!s || s.length <= 3 || s !== s.toUpperCase()) return s;
+  return s.toLowerCase().replace(/_/g, ' ').replace(/\b([a-z])/g, (c) => c.toUpperCase());
+}
 
-  const subjectList: string[] = Array.isArray(staff?.subjectExpertise) && staff.subjectExpertise.length > 0
-    ? staff.subjectExpertise
-    : Array.isArray(staff?.assignedSubjects) ? staff.assignedSubjects : [];
-  const subjects = subjectList.slice(0, 2).map(clean).filter(Boolean).join(', ');
-  const deptSubject = [department, subjects].filter(Boolean).join(' · ') || NOT_RECORDED;
+export function initialsOf(name: string): string {
+  const parts = clean(name).split(/\s+/).filter(Boolean);
+  if (!parts.length) return '';
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
 
-  const address = clean(staff?.address);
-  const city = clean(staff?.city);
+/** Subjects for the staff card: expertise first, then assigned subjects, at most two. */
+export function staffCardSubjects(staff: any): string {
+  const list = [
+    ...(Array.isArray(staff?.subjectExpertise) ? staff.subjectExpertise : []),
+    ...(staff?.assignedPrimarySubject ? [staff.assignedPrimarySubject] : []),
+    ...(Array.isArray(staff?.assignedSubjects) ? staff.assignedSubjects : []),
+  ]
+    .map(clean)
+    .filter(Boolean);
+  return Array.from(new Set(list)).slice(0, 2).join(', ');
+}
 
-  // Same public, non-sensitive fields and key order the website encodes.
-  const qrPayload = JSON.stringify({
-    type: 'OFFICIAL_STAFF_ID',
-    school: schoolName,
-    affiliationCode,
-    empId: employeeId,
-    name,
-    designation,
-    department,
-    joiningDate: clean(staff?.joiningDate),
-    verified: true,
-  });
-
-  const website = clean(settings?.website);
-
+function school(settings: any) {
   return {
-    schoolName,
-    schoolAddress,
-    affiliationCode,
-    logoKey: clean(settings?.schoolLogo) || undefined,
+    schoolName: clean(settings?.schoolName) || SCHOOL_INFO.name,
+    schoolAddress: clean(settings?.schoolAddress) || clean(settings?.address) || SCHOOL_INFO.address,
+    affiliationCode: clean(settings?.affiliationCode) || clean(settings?.affiliationNumber) || SCHOOL_INFO.affiliationNumber,
+    logoKey: clean(settings?.schoolLogo) || clean(settings?.logoFileKey) || undefined,
+    signatureKey: clean(settings?.principalSignature) || clean(settings?.principalSignatureFileKey) || clean(settings?.signatureFileKey) || undefined,
+  };
+}
 
+export function buildStaffIdCardModel(staff: any, settings: any, user: { name?: string }, qrToken?: string): IdCardModel {
+  const s = school(settings);
+  const name = clean(staff?.name) || clean(user?.name);
+  return {
+    kind: 'STAFF',
+    title: 'FACULTY / STAFF IDENTITY CARD',
+    ...s,
     name: name || NOT_RECORDED,
-    initial: (name || 'S').charAt(0).toUpperCase(),
-    designation: designation || NOT_RECORDED,
-    employeeId: employeeId || NOT_RECORDED,
-    qualification: clean(staff?.qualification) || NOT_RECORDED,
-    deptSubject,
-    joiningDate: clean(staff?.joiningDate) || NOT_RECORDED,
+    initials: initialsOf(name),
+    designation: orNot(staff?.designation),
     bloodGroup: clean(staff?.bloodGroup) || undefined,
     photoKey: clean(staff?.photo) || clean(staff?.photoFileKey) || undefined,
-    validTill: STAFF_CARD_VALID_TILL,
+    frontRows: [
+      { label: 'Staff ID', value: orNot(staff?.employeeId) },
+      { label: 'Subject', value: orNot(staffCardSubjects(staff)) },
+      { label: 'DOB', value: formatCardDate(staff?.dob) },
+    ],
+    backRows: [
+      { label: 'School Name', value: s.schoolName },
+      { label: 'Department', value: orNot(titleCase(clean(staff?.customDepartment) || clean(staff?.department))) },
+      { label: 'Mobile', value: orNot(staff?.phone) },
+      { label: 'Email', value: orNot(staff?.email) },
+    ],
+    qrToken: clean(qrToken) || undefined,
+  };
+}
 
-    principalName: clean(settings?.principalName) || undefined,
-    signatureKey: clean(settings?.principalSignature) || undefined,
-
-    qrPayload,
-    contactPhone: clean(staff?.phone) || NOT_RECORDED,
-    address: address ? (city ? `${address}, ${city}` : address) : NOT_RECORDED,
-
-    footerPhone: clean(settings?.contactNumber) || SCHOOL_INFO.phone,
-    footerEmail: clean(settings?.email) || SCHOOL_INFO.email,
-    footerWeb: website ? website.replace(/^https?:\/\//, '') : '',
+export function buildStudentIdCardModel(student: any, settings: any, qrToken?: string): IdCardModel {
+  const s = school(settings);
+  const name = clean(student?.name);
+  const mobile =
+    clean(student?.fatherMobile) || clean(student?.parentPhone) || clean(student?.guardianMobile) || clean(student?.motherMobile) || clean(student?.mobile);
+  return {
+    kind: 'STUDENT',
+    title: 'STUDENT IDENTITY CARD',
+    ...s,
+    name: name || NOT_RECORDED,
+    initials: initialsOf(name),
+    bloodGroup: clean(student?.bloodGroup) || undefined,
+    photoKey: clean(student?.photo) || clean(student?.photoFileKey) || undefined,
+    frontRows: [
+      { label: 'Student ID', value: orNot(student?.admissionNumber) },
+      { label: 'Class', value: orNot(student?.className) },
+      { label: 'Section', value: orNot(student?.section) },
+      { label: 'Roll no', value: orNot(student?.rollNumber) },
+      { label: 'DOB', value: formatCardDate(student?.dob) },
+    ],
+    backRows: [
+      { label: 'School Name', value: s.schoolName },
+      { label: "Father's Name", value: orNot(clean(student?.fatherName) || clean(student?.parentName)) },
+      { label: 'Mobile', value: orNot(mobile) },
+      { label: 'Address', value: orNot(student?.address) },
+    ],
+    qrToken: clean(qrToken) || undefined,
   };
 }

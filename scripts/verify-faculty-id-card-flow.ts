@@ -1,5 +1,6 @@
 import http from 'http';
-import { generateStaffQRCode } from '../src/utils/qrcodeHelper';
+import QRCode from 'qrcode';
+import { configureIdCardQrSecret, createIdCardQrToken, parseIdCardQrToken } from '../server/services/idCardQr';
 import { hasPermission } from '../src/utils/rbac';
 
 const BASE_URL = 'http://127.0.0.1:3000';
@@ -97,43 +98,18 @@ async function runTestSuite() {
   assert('Average direct staff lookup duration is fast (< 25ms)', avgTime < 25, `Average: ${avgTime.toFixed(2)}ms`);
   console.log(`   Average lookup latency: ${avgTime.toFixed(2)}ms`);
 
-  // 4. QR Code generation & Caching & Fallback
-  console.log('\n--- Step 4: Faculty QR Code Generation & Memory Bounds ---');
+  // 4. Signed QR code (holds only the record id and a signature)
+  console.log('\n--- Step 4: Faculty QR Code (signed, no personal data) ---');
   const testStaff = staffList[0];
-  const tQr0 = performance.now();
-  const qrUrl1 = await generateStaffQRCode({
-    id: testStaff.id,
-    employeeId: testStaff.employeeId,
-    name: testStaff.name,
-    designation: testStaff.designation,
-    department: testStaff.department,
-    schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-    affiliationCode: '10030206405',
-  });
-  const tQrFirst = performance.now() - tQr0;
-  assert('Faculty QR Code generated as valid Data URL', qrUrl1.startsWith('data:image/png;base64,'));
-  console.log(`   Initial QR generation took ${tQrFirst.toFixed(2)}ms`);
-
-  // Second call should be instant from in-memory cache
-  const tQrCached0 = performance.now();
-  const qrUrl2 = await generateStaffQRCode({
-    id: testStaff.id,
-    employeeId: testStaff.employeeId,
-    name: testStaff.name,
-    designation: testStaff.designation,
-    department: testStaff.department,
-    schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-    affiliationCode: '10030206405',
-  });
-  const tQrCached = performance.now() - tQrCached0;
-  assert('Subsequent QR retrieval uses cache (< 2ms)', qrUrl1 === qrUrl2 && tQrCached < 2, `Took ${tQrCached.toFixed(2)}ms`);
-
-  // Fallback test: Missing optional employeeId, designation, department
-  const qrFallbackUrl = await generateStaffQRCode({
-    id: 'staff-temp-999',
-    schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-  });
-  assert('QR generation handles missing/partial fields gracefully without throwing', qrFallbackUrl.startsWith('data:image/png;base64,'));
+  configureIdCardQrSecret({ jwtSecret: 'faculty-id-card-flow-local-check' });
+  const qrToken = createIdCardQrToken('STAFF', testStaff.id);
+  const parsedQr = parseIdCardQrToken(qrToken);
+  assert('Faculty QR token verifies and resolves to the staff id', parsedQr.ok === true && (parsedQr as any).id === testStaff.id);
+  assert('Faculty QR token holds no name or phone', !qrToken.includes(testStaff.name || '~') && !qrToken.includes(testStaff.phone || '~'));
+  const qrUrl1 = await QRCode.toDataURL(qrToken, { errorCorrectionLevel: 'M', margin: 1, width: 280 });
+  assert('Faculty QR Code renders as a valid Data URL', qrUrl1.startsWith('data:image/png;base64,'));
+  const tampered = qrToken.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A'));
+  assert('Edited QR token is rejected', parseIdCardQrToken(tampered).ok === false);
 
   // 5. Asset resolution & CORS headers
   console.log('\n--- Step 5: Media Assets & Cross-Origin Accessibility ---');

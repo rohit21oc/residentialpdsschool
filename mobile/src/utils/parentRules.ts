@@ -493,20 +493,3 @@ export function evaluateMarks(marks: MarkLike[] | null | undefined, childId: str
     result: rows.every((r) => r.pass) ? 'PASS' : 'FAIL',
   };
 }
-
-/**
- * QR payload for the mobile student card. It carries only what the printed card
- * already shows. Unlike the website card it does not include date of birth or a
- * contact number: those two values are the parent login credential.
- */
-export function studentCardQrPayload(student: any, schoolName: string): string {
-  return JSON.stringify({
-    type: 'VERIFIED_STUDENT_ID',
-    school: schoolName,
-    admNo: student?.admissionNumber || '',
-    name: student?.name || '',
-    class: [student?.className, student?.section].filter(Boolean).join('-'),
-    roll: student?.rollNumber || '',
-    verified: true,
-  });
-}

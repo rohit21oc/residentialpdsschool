@@ -31,6 +31,7 @@ import {
   Loader2,
   X,
   ShieldCheck,
+  ScanLine,
 } from 'lucide-react';
 import {
   AcademicClass,
@@ -51,6 +52,8 @@ import { useRealtimeListener } from '../../hooks/useRealtime';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { hasPermission } from '../../utils/rbac';
 import { ParentAttendanceView } from '../parent/ParentAttendanceView';
+import { IdCardScanModal } from '../attendance/IdCardScanModal';
+import type { IdCardKind, ScanResult } from '../../services/idCardQrService';
 
 interface AttendanceViewProps {
   currentUser?: User;
@@ -85,6 +88,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   const isAdmin = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'].includes(activeUser.role);
   const canManageStaffAttendance = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'].includes(activeUser.role);
   const canEditAttendance = hasPermission(activeUser, 'attendance.edit') || isAdmin;
+  // Same roles the server accepts for scan-to-mark (it re-checks every scan).
+  const canScanStudents = isTeacher || isAdmin || activeUser.role === 'ACADEMIC_COORDINATOR';
+  const [scanKind, setScanKind] = useState<IdCardKind | null>(null);
 
   const [activeTab, setActiveTab] = useState<AttendanceTab>('DAILY');
 
@@ -234,9 +240,19 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
   const [isSavingAttendance, setIsSavingAttendance] = useState(false);
   const [alertMessage, setAlertMessage] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
 
-  const isExistingAttendanceLoaded = useMemo(() => {
-    return !currentHoliday && Object.values(studentStatusMap).some((e: any) => e?.status !== 'NOT_MARKED' && e?.status !== 'HOLIDAY');
-  }, [currentHoliday, studentStatusMap]);
+  // Records already saved on the server for this class and day (from the register or ID card scans).
+  const [savedStudentRecords, setSavedStudentRecords] = useState<Record<string, { status: string; remarks: string }>>({});
+
+  // Saving is a correction only when it changes an already saved record. Students who are
+  // still unmarked (for example the ones not scanned yet) can be added without correction rights.
+  const changesSavedRecord = useMemo(() => {
+    if (currentHoliday) return false;
+    return (Object.entries(savedStudentRecords) as [string, { status: string; remarks: string }][]).some(([sid, saved]) => {
+      const now = studentStatusMap[sid];
+      if (!now) return false;
+      return now.status !== saved.status || (now.remarks || '') !== (saved.remarks || '');
+    });
+  }, [currentHoliday, savedStudentRecords, studentStatusMap]);
 
   // Sync attendance records from server whenever class, section, or date changes
   useEffect(() => {
@@ -250,6 +266,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       .then((records) => {
         if (isCancelled) return;
         const newMap: Record<string, { id?: string; status: any; remarks: string }> = {};
+        const saved: Record<string, { status: string; remarks: string }> = {};
 
         // If today is a school holiday, default all to HOLIDAY
         const holidayToday = api.isHoliday(selectedDate);
@@ -262,6 +279,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
               status: found.status as any,
               remarks: found.remarks || '',
             };
+            saved[st.id] = { status: String(found.status), remarks: found.remarks || '' };
           } else if (holidayToday) {
             newMap[st.id] = {
               status: 'HOLIDAY',
@@ -275,6 +293,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
           }
         });
         setStudentStatusMap(newMap);
+        setSavedStudentRecords(saved);
       })
       .catch((err) => {
         console.warn('[Attendance] Error fetching attendance:', err);
@@ -335,6 +354,24 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     }));
   };
 
+  // A scan was recorded on the server: show it in the open register without discarding other unsaved edits.
+  const handleScanMarked = (r: ScanResult) => {
+    if (!r.person) return;
+    const pid = r.person.id;
+    if (r.kind === 'STUDENT' && r.date === selectedDate && enrolledStudents.some((st) => st.id === pid)) {
+      setStudentStatusMap((prev) => ({ ...prev, [pid]: { ...prev[pid], status: (r.status as any) || 'PRESENT', remarks: r.alreadyMarked ? prev[pid]?.remarks || '' : `ID card scan at ${r.time || ''}`.trim() } }));
+      if (!r.alreadyMarked) {
+        setSavedStudentRecords((prev) => ({ ...prev, [pid]: { status: String(r.status || 'PRESENT'), remarks: `ID card scan at ${r.time || ''}`.trim() } }));
+      }
+    }
+    if (r.kind === 'STAFF' && r.date === staffDate && !r.alreadyMarked) {
+      setStaffStatusMap((prev) => ({
+        ...prev,
+        [pid]: { ...(prev[pid] || { outTime: '02:30 PM' }), status: String(r.status || 'PRESENT'), remarks: `ID card scan at ${r.time || ''}`.trim(), inTime: r.time || prev[pid]?.inTime || '' },
+      }));
+    }
+  };
+
   // Save Attendance to MongoDB
   const handleSaveAttendance = async () => {
     if (enrolledStudents.length === 0) {
@@ -350,7 +387,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
       return;
     }
 
-    if (isExistingAttendanceLoaded && !canEditAttendance) {
+    if (changesSavedRecord && !canEditAttendance) {
       setAlertMessage({
         type: 'error',
         text: 'Forbidden: You do not have authorization to make attendance corrections.',
@@ -852,6 +889,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
         </div>
       </div>
 
+      <IdCardScanModal
+        open={scanKind !== null}
+        kind={scanKind || 'STUDENT'}
+        onClose={() => setScanKind(null)}
+        onMarked={handleScanMarked}
+      />
+
       {/* Alert Notice */}
       {alertMessage && (
         <div
@@ -943,6 +987,17 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
 
             {/* Bulk Action Buttons & Save */}
             <div className="flex flex-wrap items-center gap-2">
+              {canScanStudents && (
+                <button
+                  type="button"
+                  onClick={() => setScanKind('STUDENT')}
+                  className="px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-800 font-bold hover:bg-blue-100 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                  title="Mark today's attendance by scanning student ID cards"
+                >
+                  <ScanLine className="w-4 h-4" aria-hidden="true" />
+                  Scan ID card
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleBulkStatus('PRESENT')}
@@ -995,9 +1050,9 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
               <button
                 type="button"
                 onClick={handleSaveAttendance}
-                disabled={isSavingAttendance || isLoadingAttendance || Boolean(currentHoliday) || (isExistingAttendanceLoaded && !canEditAttendance)}
+                disabled={isSavingAttendance || isLoadingAttendance || Boolean(currentHoliday) || (changesSavedRecord && !canEditAttendance)}
                 className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                title={isExistingAttendanceLoaded && !canEditAttendance ? 'Attendance correction is not permitted for your role' : 'Save attendance to database'}
+                title={changesSavedRecord && !canEditAttendance ? 'Attendance correction is not permitted for your role' : 'Save attendance to database'}
               >
                 {isSavingAttendance ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 <span>Save Attendance</span>
@@ -1019,7 +1074,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
           )}
 
           {/* Attendance Correction Mode Banner */}
-          {isExistingAttendanceLoaded && (
+          {!currentHoliday && Object.keys(savedStudentRecords).length > 0 && (
             <div className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs ${
               canEditAttendance ? 'bg-amber-50/90 border-amber-200 text-amber-900' : 'bg-rose-50 border-rose-200 text-rose-900'
             }`}>
@@ -1028,11 +1083,11 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                 <span>
                   {canEditAttendance ? (
                     <>
-                      <strong>Existing Attendance Record Loaded:</strong> Attendance for <strong>{selectedDate}</strong> has already been saved. Any modifications will be recorded as authorized corrections in the institutional audit log.
+                      <strong>Saved attendance loaded:</strong> Some or all records for <strong>{selectedDate}</strong> are already saved (from the register or ID card scans). Changing a saved record is logged as a correction.
                     </>
                   ) : (
                     <>
-                      <strong>Read-Only Saved Attendance:</strong> Attendance for <strong>{selectedDate}</strong> is recorded. You do not have authorization to make attendance corrections.
+                      <strong>Saved attendance:</strong> Records already saved for <strong>{selectedDate}</strong> cannot be changed with your role. Students who are not marked yet can still be added.
                     </>
                   )}
                 </span>
@@ -1815,6 +1870,16 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                       className="px-3 py-1.5 border border-slate-300 rounded-xl font-semibold text-xs"
                     />
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setScanKind('STAFF')}
+                    className="px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-800 font-bold hover:bg-blue-100 self-end inline-flex items-center gap-1.5"
+                    title="Mark today's staff attendance by scanning staff ID cards"
+                  >
+                    <ScanLine className="w-4 h-4" aria-hidden="true" />
+                    Scan staff ID card
+                  </button>
 
                   <button
                     type="button"
