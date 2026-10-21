@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import jsQR from 'jsqr';
-import { AlertTriangle, CameraOff, CheckCircle2, Clock, ImageUp, Loader2, ScanLine, SwitchCamera, X, XCircle } from 'lucide-react';
+import { AlertTriangle, CameraOff, CheckCircle2, Clock, ImageUp, Loader2, RotateCcw, ScanLine, SwitchCamera, X, XCircle } from 'lucide-react';
 import { IdCardKind, ScanResult, submitAttendanceScan } from '../../services/idCardQrService';
 import { getFileContentUrl } from '../../services/apiConfig';
 
@@ -87,6 +87,8 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
   const [cameras, setCameras] = useState<{ id: string; label: string }[]>([]);
   const [cameraId, setCameraId] = useState<string>(() => readSavedCamera());
   const [blank, setBlank] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const [markLate, setMarkLate] = useState(false);
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -235,14 +237,44 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
       }
     };
 
-    const openStream = async (deviceId: string): Promise<MediaStream> => {
-      const video: MediaTrackConstraints = deviceId
-        ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        : { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } };
-      return navigator.mediaDevices.getUserMedia({ video, audio: false });
+    const withSize = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    /**
+     * Tries the most specific request first and falls back step by step: some Windows camera
+     * drivers refuse a requested size ("Could not start video source"), and a remembered camera
+     * may be gone. Permission refusal is never retried.
+     */
+    const openStream = async (): Promise<MediaStream> => {
+      const attempts: MediaStreamConstraints[] = [];
+      if (cameraId) attempts.push({ video: { deviceId: { exact: cameraId }, ...withSize } }, { video: { deviceId: { exact: cameraId } } });
+      attempts.push({ video: { facingMode: { ideal: 'environment' }, ...withSize } }, { video: true });
+      let lastErr: any = null;
+      const tryAll = async (list: MediaStreamConstraints[]) => {
+        for (const c of list) {
+          if (stopped) break;
+          try {
+            return await navigator.mediaDevices.getUserMedia({ ...c, audio: false });
+          } catch (err: any) {
+            lastErr = err;
+            if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') throw err;
+          }
+        }
+        return null;
+      };
+      const first = await tryAll(attempts);
+      if (first) return first;
+      // Last resort: every camera the browser knows about, one by one.
+      try {
+        const vids = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput' && d.deviceId);
+        const other = await tryAll(vids.filter((d) => d.deviceId !== cameraId).map((d) => ({ video: { deviceId: { exact: d.deviceId } } })));
+        if (other) return other;
+      } catch (err: any) {
+        if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') throw err;
+      }
+      throw lastErr || new Error('camera');
     };
 
     (async () => {
+      setCameraError('');
       detectorRef.current = await createNativeDetector();
       if (stopped) return;
       if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
@@ -250,15 +282,7 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
         return;
       }
       try {
-        let stream: MediaStream;
-        try {
-          stream = await openStream(cameraId);
-        } catch (err: any) {
-          // A saved camera that is no longer connected: forget it and use the default one.
-          if (!cameraId || (err?.name !== 'OverconstrainedError' && err?.name !== 'NotFoundError' && err?.name !== 'NotReadableError')) throw err;
-          saveCamera('');
-          stream = await openStream('');
-        }
+        const stream = await openStream();
         if (stopped) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -273,7 +297,9 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
         listCameras();
         loop();
       } catch (err: any) {
+        if (stopped) return;
         const name = err?.name || '';
+        setCameraError(name);
         setCamera(name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : name === 'NotFoundError' || name === 'OverconstrainedError' ? 'missing' : 'error');
         listCameras();
       }
@@ -286,7 +312,7 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
       streamRef.current = null;
       if (videoRef.current) videoRef.current.srcObject = null;
     };
-  }, [open, cameraId, decodeFrom, isBlankFrame]);
+  }, [open, cameraId, attempt, decodeFrom, isBlankFrame]);
 
   const activeCameraId = (streamRef.current?.getVideoTracks()[0]?.getSettings?.().deviceId as string | undefined) || cameraId;
   const chooseCamera = (id: string) => {
@@ -370,8 +396,31 @@ export const IdCardScanModal: React.FC<Props> = ({ open, kind, onClose, onMarked
                     ? 'Camera permission was refused. Click the camera icon in the address bar, choose Allow, then close and open the scanner again. You can also choose a photo of the card below.'
                     : camera === 'missing'
                     ? 'No camera was found (the camera needs an https page). Choose a photo of the card below.'
-                    : 'The camera could not be started. Close other apps using the camera, or choose a photo of the card below.'}
+                    : null}
                 </p>
+                {camera === 'error' && (
+                  <div className="max-w-sm text-left text-xs leading-5 text-slate-200">
+                    <p className="text-sm text-center mb-2">The camera is blocked by this computer, so the browser cannot start it.</p>
+                    <ol className="list-decimal pl-4 space-y-0.5">
+                      <li>Close other tabs or apps that use the camera (another scanner tab, Zoom, Teams, Camera app).</li>
+                      <li>Check the camera on/off key or the privacy shutter on the laptop.</li>
+                      <li>
+                        Windows: Settings → Privacy &amp; security → Camera → turn on <span className="font-semibold">Camera access</span> and{' '}
+                        <span className="font-semibold">Let desktop apps access your camera</span>.
+                      </li>
+                    </ol>
+                    {cameraError && <p className="mt-1 text-[11px] text-slate-400 text-center">Browser message: {cameraError}</p>}
+                  </div>
+                )}
+                {camera !== 'starting' && (
+                  <button
+                    type="button"
+                    onClick={() => setAttempt((n) => n + 1)}
+                    className="pointer-events-auto mt-1 inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-white text-slate-900 text-sm font-semibold hover:bg-slate-100"
+                  >
+                    <RotateCcw className="w-4 h-4" aria-hidden="true" /> Try again
+                  </button>
+                )}
               </div>
             )}
             {camera === 'on' && blank && (
