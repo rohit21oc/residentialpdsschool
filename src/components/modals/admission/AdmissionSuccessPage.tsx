@@ -61,7 +61,7 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
 
   useEffect(() => {
     if (payment.upiQrCode) {
-      setGeneratedUpiQr(payment.upiQrCode);
+      setGeneratedUpiQr(fileUploadService.getFileUrl(payment.upiQrCode));
     } else if (payment.upiId) {
       const schoolName = settings.schoolName || 'Residential PDS Public School';
       const upiUrl = `upi://pay?pa=${payment.upiId}&pn=${encodeURIComponent(schoolName)}&cu=INR&tn=Admission%20Fee%20${student.admissionNumber}`;

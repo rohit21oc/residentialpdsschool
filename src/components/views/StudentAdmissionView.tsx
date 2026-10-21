@@ -259,6 +259,18 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
     setPreviewData(numbers);
   };
 
+  // The class list can arrive after this page opens. Keep the chosen class a real one, so the class shown in
+  // the dropdown is always the class that gets saved.
+  useEffect(() => {
+    if (classes.length === 0) return;
+    if (classes.some((c) => c.id === formData.classId)) return;
+    setFormData((prev) =>
+      classes.some((c) => c.id === prev.classId)
+        ? prev
+        : { ...prev, classId: classes[0].id, className: classes[0].name }
+    );
+  }, [classes, formData.classId]);
+
   // Dynamic preview of auto-generated identifiers
   useEffect(() => {
     const numbers = api.getNextStudentNumbers(formData.classId, formData.section);
@@ -295,6 +307,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
   const [photoProgress, setPhotoProgress] = useState(0);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [isPhotoDragOver, setIsPhotoDragOver] = useState(false);
+  const [docUploaderKey, setDocUploaderKey] = useState(0);
 
   const handlePhotoFile = async (file: File) => {
     setPhotoError(null);
@@ -1115,7 +1128,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                         <div className="w-28 h-32 rounded-xl bg-slate-200 border-2 border-white shadow-md flex items-center justify-center overflow-hidden">
                           {formData.photo ? (
                             <img
-                              src={formData.photo}
+                              src={fileUploadService.getFileUrl(formData.photo)}
                               alt="Student Preview"
                               className="w-full h-full object-cover"
                             />
@@ -1734,28 +1747,37 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                 </div>
 
                 <FileUploadComponent
-                  folder="students/documents"
-                  category="Student Document"
-                  allowMultiple={true}
-                  acceptedTypes={['PDF', 'IMAGE']}
+                  key={docUploaderKey}
+                  uploadType="student-document"
+                  label="Attach a verification document (PDF, JPG or PNG)"
+                  hint="Add one file at a time, up to 15 MB each. Use the same box again for the next document."
+                  acceptedFileTypes=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"
                   maxSizeMB={15}
-                  onFilesUploaded={(files) => {
-                    const newDocs: AttachedDocument[] = files.map((f) => ({
-                      documentType: f.originalFileName.includes('Birth')
+                  onUploadComplete={(res) => {
+                    const name = (res.originalFileName || '').toLowerCase();
+                    const newDoc: AttachedDocument = {
+                      id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                      title: res.originalFileName || 'Admission document',
+                      documentType: name.includes('birth')
                         ? 'BIRTH_CERTIFICATE'
-                        : f.originalFileName.includes('TC') || f.originalFileName.includes('Transfer')
+                        : name.includes('aadhaar') || name.includes('aadhar')
+                        ? 'AADHAAR'
+                        : name.includes('tc') || name.includes('transfer')
                         ? 'TRANSFER_CERTIFICATE'
                         : 'OTHER',
-                      originalFileName: f.originalFileName,
-                      fileKey: f.fileKey,
-                      fileSize: f.fileSize,
-                      mimeType: f.mimeType,
-                      uploadedAt: new Date().toISOString(),
-                    }));
+                      originalFileName: res.originalFileName,
+                      fileKey: res.fileKey,
+                      fileSize: res.fileSize,
+                      contentType: res.contentType,
+                      uploadedAt: res.uploadedAt || new Date().toISOString(),
+                      verificationStatus: 'PENDING',
+                    };
                     setFormData((prev) => ({
                       ...prev,
-                      documents: [...(prev.documents || []), ...newDocs],
+                      documents: [...(prev.documents || []), newDoc],
                     }));
+                    // Reset the upload box so the next document can be added.
+                    window.setTimeout(() => setDocUploaderKey((k) => k + 1), 900);
                   }}
                 />
 
@@ -1780,7 +1802,7 @@ export const StudentAdmissionView: React.FC<StudentAdmissionViewProps> = ({
                                 {doc.originalFileName}
                               </span>
                               <span className="text-[10px] text-slate-400">
-                                {(doc.fileSize / 1024).toFixed(1)} KB • {doc.documentType.replace('_', ' ')}
+                                {(doc.fileSize / 1024).toFixed(1)} KB • {String(doc.documentType || 'OTHER').replace(/_/g, ' ')}
                               </span>
                             </div>
                           </div>
