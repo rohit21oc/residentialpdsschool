@@ -15,6 +15,7 @@ import { MyPayrollScreen } from '../screens/MyPayrollScreen';
 import { MyIdCardScreen } from '../screens/MyIdCardScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { ReportCardScreen } from '../screens/ReportCardScreen';
+import { HomeworkScreen } from '../screens/HomeworkScreen';
 import { ModuleDetailScreen } from '../screens/ModuleDetailScreen';
 import { AppDrawer } from '../components/AppDrawer';
 import { ParentPortal } from '../parent/ParentPortal';
@@ -149,6 +150,16 @@ export const AppNavigator: React.FC = () => {
       case 'timetable':
         return (
           <TimetableScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
+      case 'homework':
+        return (
+          <HomeworkScreen
             user={authUser}
             onBack={() => setCurrentScreenId('dashboard')}
             onOpenMenu={() => setIsDrawerOpen(true)}

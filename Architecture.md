@@ -191,7 +191,7 @@ The repository maintains strict Mongoose models in `server/models/index.ts`:
 | `HostelRoomModel` | `Hostel.ts` | `hostel_rooms` | Hostel rooms and bed inventory |
 | `ExamModel` | `Exam.ts` | `exams` | Assessment schedules and terms |
 | `ExamMarkModel` | `Exam.ts` | `exam_marks` | Student marks records |
-| `HomeworkModel` | `Homework.ts` | `homework` | Daily assignments |
+| `HomeworkModel` | `Homework.ts` | `homework` | Class/section/subject assignments (title, instructions, assigned/due date, optional attachment); scoped server-side by teacher assignment and student class |
 | `NoticeModel` | `Notice.ts` | `notices` | Institutional circulars |
 | `SmsLogModel` | `SmsLog.ts` | `sms_logs` | SMS dispatch audit logs & idempotency telemetry |
 | `StudyMaterialModel` | `StudyMaterial.ts` | `study_materials` | Downloadable syllabus & notes |
