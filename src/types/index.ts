@@ -947,7 +947,7 @@ export interface FeeLedgerEntry {
   lateFeeApplied?: boolean;
   paymentDate?: string;
   receiptNumber?: string;
-  paymentMethod?: 'CASH' | 'ONLINE_UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'UPI';
+  paymentMethod?: 'CASH' | 'ONLINE_UPI' | 'BANK_TRANSFER' | 'CHEQUE' | 'UPI' | 'ONLINE';
   transactionReference?: string;
   collectedBy?: string;
   remarks?: string;
@@ -982,6 +982,8 @@ export interface FeePayment {
   billingPeriod?: string;
   remarks?: string;
   breakdown?: { head: string; amount: number }[];
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
 }
 
 export interface ExamScheduleItem {

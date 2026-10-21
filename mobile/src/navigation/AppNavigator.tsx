@@ -17,6 +17,7 @@ import { ProfileScreen } from '../screens/ProfileScreen';
 import { ReportCardScreen } from '../screens/ReportCardScreen';
 import { ModuleDetailScreen } from '../screens/ModuleDetailScreen';
 import { AppDrawer } from '../components/AppDrawer';
+import { ParentPortal } from '../parent/ParentPortal';
 import { BottomNavBar } from '../components/BottomNavBar';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { getAuthorizedModulesForUser, MOBILE_MODULES } from '../utils/rbac';
@@ -59,6 +60,13 @@ export const AppNavigator: React.FC = () => {
 
     bootstrap();
   }, []);
+
+  // An expired or revoked session (any 401) returns to the login screen.
+  useEffect(() => apiService.onSessionExpired(() => {
+    setIsDrawerOpen(false);
+    setAuthUser(null);
+    setCurrentScreenId('dashboard');
+  }), []);
 
   const handleLoginSuccess = (user: User) => {
     setAuthUser(user);
@@ -127,6 +135,12 @@ export const AppNavigator: React.FC = () => {
   // Not logged in -> Show authentication portal
   if (!authUser) {
     return <LoginScreen onLoginSuccess={handleLoginSuccess} />;
+  }
+
+  // Parents get the dedicated parent portal (its own tabs, child selector and back handling).
+  // Other roles keep the existing screens below unchanged.
+  if (authUser.role === 'PARENT') {
+    return <ParentPortal user={authUser} onLogout={handleLogout} />;
   }
 
   // Render the current screen with RBAC enforcement
@@ -254,15 +268,8 @@ export const AppNavigator: React.FC = () => {
       case 'communication':
       case 'live-events':
       case 'exam-syllabus':
-
-      case 'exam-schedule':
-      case 'academic-performance': {
-        const mod = MOBILE_MODULES.find((m) => m.id === currentScreenId) || {
-
       case 'exam-schedule': {
-        const targetId = currentScreenId === 'assignment' ? 'assignments' : currentScreenId;
-        const mod = MOBILE_MODULES.find((m) => m.id === targetId || m.id === currentScreenId) || {
-
+        const mod = MOBILE_MODULES.find((m) => m.id === currentScreenId) || {
           id: currentScreenId,
           title: currentScreenId,
           description: '',

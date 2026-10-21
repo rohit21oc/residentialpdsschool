@@ -12,6 +12,7 @@
     "lint": "tsc --noEmit",
     "mobile:test": "tsx mobile/test/verify-mobile-auth.ts",
     "mobile:lint": "tsc --project mobile/tsconfig.json --noEmit",
+    "verify:id-card-scan": "tsx scripts/verify-id-card-scan.ts",
     "verify:parent-portal": "tsx scripts/verify-parent-portal-rules.ts && tsx scripts/verify-parent-portal-security.ts"
   },
   "dependencies": {
@@ -31,6 +32,7 @@
     "jsonwebtoken": "^9.0.3",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
+    "jsqr": "^1.4.0",
     "lucide-react": "^0.546.0",
     "mongodb": "^7.6.0",
     "mongoose": "^9.10.2",

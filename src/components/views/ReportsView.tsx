@@ -258,6 +258,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         'Amount Paid',
         'Balance Due',
         'Payment Mode',
+        'Transaction Ref',
         'Collected By',
         'Status',
       ];
@@ -278,6 +279,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             p.amountPaid || 0,
             p.balance || 0,
             `"${p.paymentMode || ''}"`,
+            `"${p.razorpayPaymentId || p.transactionReference || ''}"`,
             `"${p.collectedBy || ''}"`,
             `"${p.status || ''}"`,
           ].join(',') + '\n';
@@ -1280,7 +1282,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               Payment Mode Distribution
             </h4>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-              {['CASH', 'UPI', 'BANK_TRANSFER', 'CARD', 'OTHER'].map((mode) => {
+              {['CASH', 'UPI', 'BANK_TRANSFER', 'CARD', 'ONLINE', 'OTHER'].map((mode) => {
                 const item = fees.summary?.paymentModes?.[mode] || { count: 0, total: 0 };
                 return (
                   <div key={mode} className="p-3 bg-slate-50 rounded-lg border border-slate-100">
@@ -1388,6 +1390,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     <th className="p-3">Class</th>
                     <th className="p-3">Fee Type</th>
                     <th className="p-3">Payment Mode</th>
+                    <th className="p-3">Transaction Ref</th>
                     <th className="p-3 text-right">Amount Paid</th>
                     <th className="p-3">Status</th>
                   </tr>
@@ -1402,6 +1405,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <td className="p-3">{p.className}</td>
                       <td className="p-3 text-slate-600">{p.feeType}</td>
                       <td className="p-3 font-semibold">{p.paymentMode}</td>
+                      <td className="p-3 font-mono text-[10px] text-slate-500">{p.razorpayPaymentId || p.transactionReference || '—'}</td>
                       <td className="p-3 text-right font-bold text-emerald-800">{formatINR(p.amountPaid)}</td>
                       <td className="p-3">
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
@@ -1412,7 +1416,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   ))}
                   {filteredPayments.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="p-8 text-center text-slate-400">
+                      <td colSpan={10} className="p-8 text-center text-slate-400">
                         No receipts match the search criteria.
                       </td>
                     </tr>

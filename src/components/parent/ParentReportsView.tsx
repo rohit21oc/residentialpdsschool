@@ -61,7 +61,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
   const [activeTab, setActiveTab] = useState<'STUDENT_ID' | 'MARKSHEET'>('STUDENT_ID');
 
   // ID Card State
-  const [idCardSide, setIdCardSide] = useState<'both' | 'front' | 'back'>('both');
+  const [idCardSide, setIdCardSide] = useState<'flip' | 'both' | 'front' | 'back'>('flip');
   const [isIdCardModalOpen, setIsIdCardModalOpen] = useState<boolean>(false);
   const [isExportingIdCard, setIsExportingIdCard] = useState<boolean>(false);
   const [idCardFeedback, setIdCardFeedback] = useState<string | null>(null);
@@ -393,7 +393,18 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
 
     try {
       const fileName = `StudentID_${selectedChild.admissionNumber}_${selectedChild.name.replace(/\s+/g, '_')}.pdf`;
-      const success = await exportIdCardToPdf('parent-child-id-card-preview', fileName);
+      // The PDF always has both sides, so lay them out side by side for the capture.
+      const wasFlip = idCardSide === 'flip';
+      if (wasFlip) {
+        setIdCardSide('both');
+        await new Promise((r) => setTimeout(r, 350));
+      }
+      let success = false;
+      try {
+        success = await exportIdCardToPdf('parent-child-id-card-preview', fileName);
+      } finally {
+        if (wasFlip) setIdCardSide('flip');
+      }
       if (success) {
         setIdCardFeedback('ID Card downloaded successfully!');
         setTimeout(() => setIdCardFeedback(null), 3000);
@@ -686,6 +697,14 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
               <span className="text-slate-500 font-bold">Display Card Side:</span>
               <div className="flex rounded-xl bg-slate-100 p-0.5 border border-slate-200">
                 <button
+                  onClick={() => setIdCardSide('flip')}
+                  className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                    idCardSide === 'flip' ? 'bg-white text-blue-900 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Flip
+                </button>
+                <button
                   onClick={() => setIdCardSide('both')}
                   className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
                     idCardSide === 'both' ? 'bg-white text-blue-900 shadow-2xs font-bold' : 'text-slate-600 hover:text-slate-900'
@@ -784,7 +803,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
               </div>
 
               <p className="text-[11px] text-slate-400 text-center mt-4">
-                Dynamic QR code encodes verified identity, admission record, and emergency details.
+                The QR code on the back is scanned by teachers to mark attendance. It contains no personal details.
               </p>
             </div>
 
