@@ -21,7 +21,10 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.pds.schoolerp"
+      "bundleIdentifier": "com.pds.schoolerp",
+      "infoPlist": {
+        "NSCameraUsageDescription": "The camera is used to scan student and staff ID cards to mark attendance."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -31,7 +34,8 @@
       "package": "com.pds.schoolerp",
       "permissions": [
         "INTERNET",
-        "ACCESS_NETWORK_STATE"
+        "ACCESS_NETWORK_STATE",
+        "CAMERA"
       ]
     },
     "extra": {
@@ -42,6 +46,15 @@
       "eas": {
         "projectId": "57c1b58e-2ffd-4a9b-9f51-0e118957f254"
       }
-    }
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "The camera is used to scan student and staff ID cards to mark attendance.",
+          "recordAudioAndroid": false
+        }
+      ]
+    ]
   }
 }

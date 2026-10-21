@@ -13,7 +13,7 @@ import {
 import { User, Staff } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS } from '../utils/branding';
-import { StaffIdCard } from '../components/StaffIdCard';
+import { IdCard } from '../components/IdCard';
 import { buildStaffIdCardModel } from '../utils/idCardModel';
 import { apiService } from '../services/apiService';
 import { StateView } from '../components/ui/StateView';
@@ -34,6 +34,7 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
 }) => {
   const [staffRecord, setStaffRecord] = useState<Staff | null>(null);
   const [schoolSettings, setSchoolSettings] = useState<any>(null);
+  const [qrToken, setQrToken] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -55,6 +56,7 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
         if (res.ok && res.staff) {
           setStaffRecord(res.staff);
           setSchoolSettings(res.settings);
+          setQrToken(res.qrToken);
         } else {
           // Show the real failure. Do not fall back to a card built from session data.
           setStaffRecord(null);
@@ -104,7 +106,7 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
     );
   }
 
-  const model = buildStaffIdCardModel(staffRecord, schoolSettings, user);
+  const model = buildStaffIdCardModel(staffRecord, schoolSettings, user, qrToken);
   const toggleSide = () => setSide((prev) => (prev === 'front' ? 'back' : 'front'));
 
   return (
@@ -137,7 +139,7 @@ export const MyIdCardScreen: React.FC<MyIdCardScreenProps> = ({
           </View>
         )}
 
-        <StaffIdCard model={model} side={side} onToggle={toggleSide} />
+        <IdCard model={model} side={side} onToggle={toggleSide} />
 
         <View style={styles.sideSwitch}>
           {(['front', 'back'] as const).map((s) => (

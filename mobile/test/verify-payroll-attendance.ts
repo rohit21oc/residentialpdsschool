@@ -81,7 +81,7 @@ check('teacher keeps marks-entry, student-attendance, my-payroll, my-id-card',
 check('student/parent never see staff payroll', !getAuthorizedModulesForUser(mk('STUDENT')).some((m) => m.id === 'my-payroll'));
 
 console.log('--- ID card: no invented data ---');
-const idSrc = ['src/screens/MyIdCardScreen.tsx', 'src/components/StaffIdCard.tsx', 'src/utils/idCardModel.ts']
+const idSrc = ['src/screens/MyIdCardScreen.tsx', 'src/components/IdCard.tsx', 'src/utils/idCardModel.ts']
   .map((f) => readFileSync(join(__dirname, '..', f), 'utf8')).join('\n');
 check('no hardcoded blood group', !/B\+ \(Verified\)/.test(idSrc));
 check('no hardcoded principal name', !/Ramakant Saxena/.test(idSrc));

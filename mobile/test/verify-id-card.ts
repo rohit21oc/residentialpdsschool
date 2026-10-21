@@ -1,66 +1,69 @@
 import QRCode from 'qrcode';
-import { buildStaffIdCardModel, NOT_RECORDED, STAFF_CARD_TERMS } from '../src/utils/idCardModel';
+import { buildStaffIdCardModel, buildStudentIdCardModel, formatCardDate, NOT_RECORDED, titleCase } from '../src/utils/idCardModel';
 import { buildQrMatrix } from '../src/utils/qrMatrix';
 
 let passed = 0, failed = 0;
 const check = (name: string, ok: boolean, detail = '') => {
   if (ok) { passed++; console.log(`  PASS: ${name}`); } else { failed++; console.log(`  FAIL: ${name} ${detail}`); }
 };
+const row = (rows: { label: string; value: string }[], label: string) => rows.find((r) => r.label === label)?.value;
 
 const settings = {
   schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
   schoolAddress: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
   affiliationCode: '10030206405',
-  contactNumber: '95075 95491',
-  email: 'residentialpdspublicschool@gmail.com',
-  website: 'https://residentialpdssheohar.edu.in',
   principalName: 'Nilam Devi',
   principalSignature: 'school/signature.png',
 };
+const staffToken = 'PDS1.T.dC0z.abcdefghijklmnopqrstuv';
 const rajeev = {
-  name: 'Rajeev Kumar', employeeId: 'PDS0003', designation: 'TGT Science', department: 'Senior Wing',
-  subjectExpertise: ['Social Science', 'Mathematics', 'Hindi'], qualification: 'BEd', joiningDate: '2019-06-01',
-  bloodGroup: 'B+', phone: '9817520759', address: 'WARD NO 06, KANUANI KALYANPUR', city: 'SHEOHAR', photo: 'staff/rajeev.jpg',
-  password: 'secret-hash', bankAccount: '123',
+  id: 't-3', name: 'Rajeev Kumar', employeeId: 'PDS0003', designation: 'TGT Science', department: 'ACADEMICS',
+  subjectExpertise: ['Social Science', 'Mathematics', 'Hindi'], dob: '1988-04-09', email: 'rajeev@example.org',
+  bloodGroup: 'B+', phone: '9817520759', photo: 'staff/rajeev.jpg', password: 'secret-hash', bankAccount: '123',
 };
 
-console.log('--- Card with a complete record (matches the website card) ---');
-const m = buildStaffIdCardModel(rajeev, settings, { name: 'Rajeev Kumar' });
-check('name, id, designation', m.name === 'Rajeev Kumar' && m.employeeId === 'PDS0003' && m.designation === 'TGT Science');
-check('dept / subject joined like the website, max two subjects', m.deptSubject === 'Senior Wing · Social Science, Mathematics');
-check('qualification and joining date', m.qualification === 'BEd' && m.joiningDate === '2019-06-01');
-check('blood group shown when recorded', m.bloodGroup === 'B+');
-check('principal name and signature come from school settings', m.principalName === 'Nilam Devi' && m.signatureKey === 'school/signature.png');
-check('contact and address are the staff member\'s own', m.contactPhone === '9817520759' && m.address === 'WARD NO 06, KANUANI KALYANPUR, SHEOHAR');
-check('footer web has no protocol', m.footerWeb === 'residentialpdssheohar.edu.in');
-check('valid-till is the website date', m.validTill === '31 MARCH 2027');
-check('three terms as on the website', STAFF_CARD_TERMS.length === 3);
+console.log('--- Staff card (same fields as the website card) ---');
+const m = buildStaffIdCardModel(rajeev, settings, { name: 'Rajeev Kumar' }, staffToken);
+check('kind and title', m.kind === 'STAFF' && m.title === 'FACULTY / STAFF IDENTITY CARD');
+check('name, initials, designation', m.name === 'Rajeev Kumar' && m.initials === 'RK' && m.designation === 'TGT Science');
+check('front rows: Staff ID, Subject (max two), DOB', row(m.frontRows, 'Staff ID') === 'PDS0003' && row(m.frontRows, 'Subject') === 'Social Science, Mathematics' && row(m.frontRows, 'DOB') === '09/04/1988');
+check('back rows: School Name, Department, Mobile, Email', m.backRows.map((r) => r.label).join() === 'School Name,Department,Mobile,Email');
+check('department in title case', row(m.backRows, 'Department') === 'Academics');
+check('mobile and email are the staff member\'s own', row(m.backRows, 'Mobile') === '9817520759' && row(m.backRows, 'Email') === 'rajeev@example.org');
+check('blood group and photo when recorded', m.bloodGroup === 'B+' && m.photoKey === 'staff/rajeev.jpg');
+check('signature from school settings', m.signatureKey === 'school/signature.png');
+check('QR is exactly the signed server code', m.qrToken === staffToken);
+check('no secrets or bank data anywhere in the model', !/secret|bank|"123"/i.test(JSON.stringify(m)));
 
 console.log('--- Missing data is never invented ---');
 const bare = buildStaffIdCardModel({ name: 'A Teacher', employeeId: 'PDS0009' }, {}, { name: 'A Teacher' });
-check('qualification -> Not recorded (website says "Graduate")', bare.qualification === NOT_RECORDED);
-check('joining date -> Not recorded (website says "Permanent")', bare.joiningDate === NOT_RECORDED);
-check('dept/subject -> Not recorded (website says "ACADEMICS")', bare.deptSubject === NOT_RECORDED);
 check('designation -> Not recorded', bare.designation === NOT_RECORDED);
-check('staff contact is NOT replaced by the school phone', bare.contactPhone === NOT_RECORDED);
-check('address is NOT given a default city', bare.address === NOT_RECORDED);
-check('no blood group badge without a recorded value', bare.bloodGroup === undefined);
-check('no principal name without settings', bare.principalName === undefined && bare.signatureKey === undefined);
-check('no photo key without a photo', bare.photoKey === undefined);
-check('school identity still falls back to the school constants', bare.schoolName.includes('PDS') && bare.affiliationCode === '10030206405');
-const noCity = buildStaffIdCardModel({ ...rajeev, city: '' }, settings, { name: 'x' });
-check('address without city is not padded', noCity.address === 'WARD NO 06, KANUANI KALYANPUR');
+check('subject, DOB -> Not recorded', row(bare.frontRows, 'Subject') === NOT_RECORDED && row(bare.frontRows, 'DOB') === NOT_RECORDED);
+check('department, mobile, email -> Not recorded', ['Department', 'Mobile', 'Email'].every((l) => row(bare.backRows, l) === NOT_RECORDED));
+check('no blood group, photo or signature without data', bare.bloodGroup === undefined && bare.photoKey === undefined && bare.signatureKey === undefined);
+check('no QR without a server code (never self-made)', bare.qrToken === undefined);
+check('school identity falls back to the school constants', bare.schoolName.includes('PDS') && bare.affiliationCode === '10030206405');
 
-console.log('--- QR payload ---');
-const payload = JSON.parse(m.qrPayload);
-check('same keys and order as the website', Object.keys(payload).join() === 'type,school,affiliationCode,empId,name,designation,department,joiningDate,verified');
-check('type, empId and verified flag', payload.type === 'OFFICIAL_STAFF_ID' && payload.empId === 'PDS0003' && payload.verified === true);
-check('no secrets or financial data in the QR', !/secret|password|bank|123/i.test(m.qrPayload));
-check('department is not invented in the QR', JSON.parse(bare.qrPayload).department === '');
+console.log('--- Student card ---');
+const stu = {
+  id: 'st-3', name: 'Devansh Singhania', admissionNumber: '64010003', className: 'Class 8', section: 'A', rollNumber: 3,
+  dob: '2011-02-19', bloodGroup: 'A+', fatherName: 'Rajeev Singhania', parentPhone: '9822334455', address: 'Station Road, Ward No. 8',
+};
+const s = buildStudentIdCardModel(stu, settings, 'PDS1.S.c3QtMw.abcdefghijklmnopqrstuv');
+check('title', s.kind === 'STUDENT' && s.title === 'STUDENT IDENTITY CARD');
+check('front rows: Student ID, Class, Section, Roll no, DOB', s.frontRows.map((r) => r.value).join('|') === '64010003|Class 8|A|3|19/02/2011');
+check('back rows: School Name, Father\'s Name, Mobile, Address', s.backRows.map((r) => r.label).join() === "School Name,Father's Name,Mobile,Address" && row(s.backRows, 'Mobile') === '9822334455');
+check('no designation line on a student card', s.designation === undefined);
+const sb = buildStudentIdCardModel({ name: 'X' }, {});
+check('student missing values -> Not recorded', [...sb.frontRows, ...sb.backRows.slice(1)].every((r) => r.value === NOT_RECORDED));
+
+console.log('--- Helpers ---');
+check('date format', formatCardDate('2007-01-31') === '31/01/2007' && formatCardDate('31-01-2007') === '31-01-2007' && formatCardDate('') === NOT_RECORDED);
+check('title case keeps short codes and mixed case', titleCase('ACADEMICS') === 'Academics' && titleCase('IT') === 'IT' && titleCase('Senior Wing') === 'Senior Wing');
 
 console.log('--- QR matrix ---');
-const mx = buildQrMatrix(m.qrPayload, 'M');
-const ref = QRCode.create(m.qrPayload, { errorCorrectionLevel: 'M' });
+const mx = buildQrMatrix(staffToken, 'M');
+const ref = QRCode.create(staffToken, { errorCorrectionLevel: 'M' });
 const grid = Array.from({ length: mx.count }, () => Array(mx.count).fill(0));
 for (const r of mx.runs) for (let c = r.start; c < r.start + r.len; c++) grid[r.row][c] = 1;
 let same = true;

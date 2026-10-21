@@ -111,6 +111,7 @@ import {
 } from './server/services/payrollService.ts';
 import { smsService } from './server/services/smsService.ts';
 import { toBroadcastSafePayload } from './server/services/realtimeRedaction.ts';
+import { configureIdCardQrSecret, createIdCardQrToken, parseIdCardQrToken, indiaNow, IdCardKind } from './server/services/idCardQr.ts';
 import {
   PermissionKey,
   ALL_PERMISSION_KEYS,
@@ -684,6 +685,10 @@ export type AuthEntityMatch =
   | { type: 'PARENT'; entity: InternalParentAccount & { passwordResetToken?: string; passwordResetLinkToken?: string; passwordResetExpires?: number }; role: UserRole };
 
 const JWT_SECRET = process.env.JWT_SECRET || 'residential_pds_sheohar_jwt_production_secret_key_2026';
+configureIdCardQrSecret({ qrSecret: process.env.ID_CARD_QR_SECRET, jwtSecret: JWT_SECRET });
+if (!process.env.ID_CARD_QR_SECRET && !process.env.JWT_SECRET) {
+  console.warn('[IdCardQr] Neither ID_CARD_QR_SECRET nor JWT_SECRET is set. Set ID_CARD_QR_SECRET in production so ID card QR codes cannot be forged.');
+}
 
 export function createAuthToken(
   payload: {
@@ -5747,6 +5752,8 @@ async function startServer() {
     res.json({
       success: true,
       staff: sanitizeStaffRecord(staffMember, { includeFinancial: false }),
+      // Signed, data-free code for the card's QR (scanned by admins to mark staff attendance).
+      qrToken: createIdCardQrToken('STAFF', staffMember.id),
       settings: {
         schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
         schoolAddress: schoolSettings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
@@ -11941,6 +11948,59 @@ async function startServer() {
     res.status(403).json({ error: 'Forbidden: Role not authorized.' });
   });
 
+  /**
+   * Who may see a student's ID card (and so its QR code). Returns an error message
+   * when access is refused, or null when it is allowed.
+   * Teachers: students of their assigned classes. Students: only themselves.
+   * Parents: only their linked children. Other staff roles: allowed.
+   */
+  function studentIdCardAccessError(user: User | null | undefined, session: ServerSession | null | undefined, student: Student): string | null {
+    if (!session) return 'Unauthorized: Authentication required.';
+    if (session.role === 'TEACHER') {
+      const currentTeacher = findStaffForUser(user || undefined, session);
+      if (!currentTeacher || !isTeacherAuthorizedForStudent(currentTeacher, student)) {
+        return 'Forbidden: You are only authorized to generate and view ID cards for students in your assigned classes and sections.';
+      }
+      return null;
+    }
+    if (session.role === 'STUDENT') {
+      return session.studentId === student.id || session.studentId === student.admissionNumber
+        ? null
+        : 'Forbidden: You can only view your own student ID card.';
+    }
+    if (session.role === 'PARENT' || user?.role === 'PARENT') {
+      const linked = [
+        ...(Array.isArray(session?.linkedStudentIds) ? session.linkedStudentIds : []),
+        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
+        ...(session?.studentId ? [session.studentId] : []),
+        ...(session?.activeStudentId ? [session.activeStudentId] : []),
+        ...(user?.activeStudentId ? [user.activeStudentId] : []),
+        ...(user?.studentId ? [user.studentId] : []),
+      ];
+      const parentPhone = normalizePhone(user?.phone || user?.username || '');
+      const isLinked =
+        linked.includes(student.id) ||
+        (!!student.admissionNumber && linked.includes(student.admissionNumber)) ||
+        (parentPhone && (
+          normalizePhone(student.parentPhone) === parentPhone ||
+          normalizePhone(student.fatherMobile) === parentPhone ||
+          normalizePhone(student.motherMobile) === parentPhone ||
+          normalizePhone(student.guardianMobile) === parentPhone ||
+          normalizePhone(student.mobile) === parentPhone
+        ));
+      return isLinked ? null : 'Forbidden: You can only view ID cards of your linked children.';
+    }
+    return null;
+  }
+
+  /** Who may see a staff ID card: the staff member themself, or an admin-tier role. */
+  function staffIdCardAccessError(user: User | null | undefined, session: ServerSession | null | undefined, member: TeacherStaff): string | null {
+    if (!session) return 'Unauthorized: Authentication required.';
+    if (isStaffAdminTier(session.role)) return null;
+    const own = findStaffForUser(user || undefined, session);
+    return own && own.id === member.id ? null : 'Forbidden: You are only authorized to view your own staff ID card.';
+  }
+
   // Dedicated Student ID Card Endpoint with Strict Role & Assignment Verification
   app.get('/api/students/:id/id-card', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
@@ -11962,44 +12022,16 @@ async function startServer() {
       return res.status(404).json({ error: 'Student record not found.' });
     }
 
-    // Role-based authorization
-    if (session?.role === 'TEACHER') {
-      const currentTeacher = findStaffForUser(user, session);
-      if (!currentTeacher || !isTeacherAuthorizedForStudent(currentTeacher, student)) {
-        return res.status(403).json({
-          error: 'Forbidden: You are only authorized to generate and view ID cards for students in your assigned classes and sections.',
-        });
-      }
-    } else if (session?.role === 'STUDENT' && session.studentId !== student.id && session.studentId !== student.admissionNumber) {
-      return res.status(403).json({ error: 'Forbidden: You can only view your own student ID card.' });
-    } else if (session?.role === 'PARENT' || user?.role === 'PARENT') {
-      const linked = [
-        ...(Array.isArray(session?.linkedStudentIds) ? session.linkedStudentIds : []),
-        ...(Array.isArray(user?.linkedStudentIds) ? user.linkedStudentIds : []),
-        ...(session?.studentId ? [session.studentId] : []),
-        ...(session?.activeStudentId ? [session.activeStudentId] : []),
-        ...(user?.activeStudentId ? [user.activeStudentId] : []),
-        ...(user?.studentId ? [user.studentId] : []),
-      ];
-      const parentPhone = normalizePhone(user?.phone || user?.username || '');
-      const isLinked =
-        linked.includes(student.id) ||
-        (!!student.admissionNumber && linked.includes(student.admissionNumber)) ||
-        (parentPhone && (
-          normalizePhone(student.parentPhone) === parentPhone ||
-          normalizePhone(student.fatherMobile) === parentPhone ||
-          normalizePhone(student.motherMobile) === parentPhone ||
-          normalizePhone(student.guardianMobile) === parentPhone ||
-          normalizePhone(student.mobile) === parentPhone
-        ));
-      if (!isLinked) {
-        return res.status(403).json({ error: 'Forbidden: You can only view ID cards of your linked children.' });
-      }
+    const denied = studentIdCardAccessError(user, session, student);
+    if (denied) {
+      return res.status(403).json({ error: denied });
     }
 
     res.json({
       success: true,
       student,
+      // Signed, data-free code for the card's QR (scanned by teachers to mark attendance).
+      qrToken: createIdCardQrToken('STUDENT', student.id),
       schoolSettings: {
         schoolName: schoolSettings.schoolName,
         schoolLogo: schoolSettings.schoolLogo,
@@ -12833,7 +12865,17 @@ async function startServer() {
         (a.classId === canonicalClassId || (matchedCls && a.classId === matchedCls.name)) &&
         (a.section || 'A').toUpperCase() === canonicalSection
     );
-    const isCorrection = existingForDay.length > 0;
+    // A correction is a change to a record that already exists: a different status or
+    // remark, or an existing record left out of this submission (it would be removed).
+    // Adding students who are not marked yet (for example after some were marked by
+    // ID card scan) is not a correction.
+    const submittedByStudent = new Map<string, any>(
+      (Array.isArray(records) ? records : []).filter((r: any) => r && r.studentId).map((r: any) => [r.studentId, r])
+    );
+    const isCorrection = existingForDay.some((ex) => {
+      const sub = submittedByStudent.get(ex.studentId);
+      return !sub || (sub.status || 'PRESENT') !== ex.status || String(sub.remarks || '') !== String(ex.remarks || '');
+    });
 
     // Strict correction authorization check: only authorized roles/permissions can modify existing records
     if (isCorrection) {
@@ -13014,11 +13056,245 @@ async function startServer() {
 
     staffAttendance.push(...newlyAdded);
     await persistentStorage.saveStaffAttendance(newlyAdded);
+    // saveStaffAttendance writes only the given records to the JSON file; write the full set back.
+    persistentStorage.saveStaffAttendanceToDisk(staffAttendance);
 
     broadcastRealtimeEvent('STAFF_ATTENDANCE', 'CREATE', newlyAdded, {
       description: `Recorded staff attendance for ${newlyAdded.length} staff on ${date}`,
     });
     res.json({ success: true, count: newlyAdded.length, records: newlyAdded });
+  });
+
+  // =========================================================================
+  // ID CARD QR: tokens for printing and scan-to-mark attendance
+  // =========================================================================
+  const STUDENT_SCAN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'ACADEMIC_COORDINATOR', 'TEACHER'];
+  const STAFF_SCAN_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'HR_STAFF'];
+  const STUDENT_CORRECTION_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL'];
+  const INACTIVE_STAFF_STATES = ['RESIGNED', 'INACTIVE', 'SUSPENDED', 'LEFT_SCHOOL'];
+
+  async function findStudentRecord(id: string): Promise<Student | undefined> {
+    const clean = String(id || '').trim();
+    if (!clean) return undefined;
+    let found = students.find((s) => s.id === clean);
+    if (!found && mongoService.isConnected()) {
+      try {
+        const doc = await StudentModel.findOne({ id: clean }).lean();
+        if (doc) found = doc as any;
+      } catch {}
+    }
+    return found;
+  }
+
+  async function findStaffRecord(id: string): Promise<TeacherStaff | undefined> {
+    const clean = String(id || '').trim();
+    if (!clean) return undefined;
+    let found = staff.find((s) => s.id === clean);
+    if (!found && mongoService.isConnected()) {
+      try {
+        const dbStaff = await mongoService.getStaff();
+        if (Array.isArray(dbStaff)) {
+          staff = dbStaff;
+          found = staff.find((s) => s.id === clean);
+        }
+      } catch {}
+    }
+    return found;
+  }
+
+  // Batch QR tokens for cards on screen (bulk print shows many cards at once).
+  // A token is returned only for cards the caller is allowed to see.
+  app.post('/api/id-cards/qr-tokens', requireAuth, async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 200) : [];
+    const tokens: Record<string, string> = {};
+    for (const item of items) {
+      const kind: IdCardKind | null = item?.kind === 'STUDENT' || item?.kind === 'STAFF' ? item.kind : null;
+      const id = String(item?.id || '').trim();
+      if (!kind || !id) continue;
+      if (kind === 'STUDENT') {
+        const student = await findStudentRecord(id);
+        if (student && !studentIdCardAccessError(user, session, student)) tokens[`STUDENT:${id}`] = createIdCardQrToken('STUDENT', student.id);
+      } else {
+        const member = await findStaffRecord(id);
+        if (member && !staffIdCardAccessError(user, session, member)) tokens[`STAFF:${id}`] = createIdCardQrToken('STAFF', member.id);
+      }
+    }
+    res.json({ success: true, tokens });
+  });
+
+  /**
+   * Mark today's attendance by scanning an ID card QR.
+   * Body: { code, expect?: 'STUDENT' | 'STAFF', status?: 'PRESENT' | 'LATE', override?: boolean }
+   *
+   * - Student cards: teachers (only students of their assigned classes) and admin roles.
+   * - Staff cards: admin roles and HR (the same roles that manage the staff register).
+   * - Only today's date (India time) is marked; holidays are refused.
+   * - Only that one person's record is written; the rest of the register is untouched.
+   * - A second scan on the same day changes nothing.
+   * - Changing an existing Absent/Leave record needs correction rights and an explicit override.
+   */
+  app.post('/api/attendance/scan', requireAuth, async (req: Request, res: Response) => {
+    const { user, session } = getAuthContext(req);
+    if (!session) return res.status(401).json({ success: false, code: 'UNAUTHORIZED', error: 'Please sign in again.' });
+    const role = String(session.role || '').toUpperCase();
+    const body = req.body || {};
+    const markStatus: 'PRESENT' | 'LATE' = body.status === 'LATE' ? 'LATE' : 'PRESENT';
+    const override = body.override === true;
+    const fail = (status: number, code: string, error: string, extra: Record<string, any> = {}) =>
+      res.status(status).json({ success: false, code, error, ...extra });
+
+    if (!STUDENT_SCAN_ROLES.includes(role) && !STAFF_SCAN_ROLES.includes(role)) {
+      return fail(403, 'ROLE', 'Your role cannot mark attendance by scanning.');
+    }
+
+    const parsed = parseIdCardQrToken(body.code);
+    if (!parsed.ok) {
+      if ((parsed as { reason?: string }).reason === 'LEGACY_CARD') {
+        return fail(400, 'LEGACY_CARD', 'This is an old ID card. Please print a new card to use scan attendance.');
+      }
+      return fail(400, 'INVALID_CODE', 'This QR code is not a valid school ID card.');
+    }
+    if (body.expect && body.expect !== parsed.kind) {
+      return fail(400, 'WRONG_CARD_TYPE', parsed.kind === 'STAFF'
+        ? 'This is a staff ID card. Scan it from Staff attendance.'
+        : 'This is a student ID card. Scan it from Student attendance.');
+    }
+
+    const { date, time } = indiaNow();
+    const holiday = isDateSchoolHoliday(date);
+    if (holiday) {
+      return fail(409, 'HOLIDAY', `Today (${date}) is a school holiday: ${holiday.name}. Attendance is not marked on holidays.`);
+    }
+    const markedBy = user?.name || (session as any).name || role;
+    const remark = `ID card scan at ${time}`;
+
+    if (parsed.kind === 'STUDENT') {
+      if (!STUDENT_SCAN_ROLES.includes(role)) return fail(403, 'ROLE', 'Your role cannot mark student attendance.');
+      const student = await findStudentRecord(parsed.id);
+      if (!student) return fail(404, 'NOT_FOUND', 'No student record matches this card.');
+      const person = {
+        id: student.id,
+        name: student.name,
+        admissionNumber: student.admissionNumber || '',
+        className: student.className || '',
+        section: student.section || '',
+        rollNumber: student.rollNumber || '',
+        photo: student.photo || student.photoFileKey || '',
+      };
+      if (student.status && student.status !== 'ACTIVE') {
+        return fail(409, 'INACTIVE', `${student.name} is not an active student (${String(student.status).replace(/_/g, ' ').toLowerCase()}). Attendance was not marked.`, { kind: 'STUDENT', person });
+      }
+      if (role === 'TEACHER') {
+        const teacher = findStaffForUser(user || undefined, session);
+        if (!teacher || !isTeacherAuthorizedForStudent(teacher, student)) {
+          return fail(403, 'NOT_YOUR_CLASS', `${student.name} (${person.className}${person.section ? ` ${person.section}` : ''}) is not in your assigned classes.`, { kind: 'STUDENT', person });
+        }
+      }
+
+      const matchedCls = classes.find(
+        (c) => c.id === student.classId || c.name.toLowerCase() === String(student.className || '').toLowerCase()
+      );
+      const classId = matchedCls ? matchedCls.id : student.classId || student.className || '';
+      const section = String(student.section || 'A').trim().toUpperCase();
+
+      const existing = attendance.find((a) => a.studentId === student.id && a.date === date);
+      if (existing && (existing.status === 'PRESENT' || existing.status === 'LATE')) {
+        return res.json({ success: true, alreadyMarked: true, kind: 'STUDENT', date, status: existing.status, markedBy: existing.markedBy || '', person });
+      }
+      if (existing) {
+        const canCorrect = hasPermission(user as any, 'attendance.edit') || STUDENT_CORRECTION_ROLES.includes(role);
+        if (!canCorrect) {
+          return fail(409, 'ALREADY_MARKED', `${student.name} is already marked ${String(existing.status).toLowerCase()} today. Ask an administrator to correct it.`, { kind: 'STUDENT', person, previousStatus: existing.status });
+        }
+        if (!override) {
+          return fail(409, 'CONFIRM_OVERRIDE', `${student.name} is already marked ${String(existing.status).toLowerCase()} today. Change it to ${markStatus.toLowerCase()}?`, { kind: 'STUDENT', person, previousStatus: existing.status });
+        }
+      }
+
+      const record: AttendanceRecord = existing
+        ? { ...existing, status: markStatus, remarks: remark, markedBy, markedAt: new Date().toISOString() }
+        : {
+            id: `att-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+            date,
+            classId,
+            section,
+            studentId: student.id,
+            studentName: student.name,
+            rollNumber: student.rollNumber,
+            status: markStatus,
+            remarks: remark,
+            markedBy,
+            markedAt: new Date().toISOString(),
+            academicSession: schoolSettings.currentAcademicSession || '2026-2027',
+          };
+      // Update memory before any await so two quick scans cannot both insert.
+      if (existing) attendance = attendance.map((a) => (a === existing ? record : a));
+      else attendance.push(record);
+      await persistentStorage.saveAttendance([record]);
+      persistentStorage.saveAttendanceToDisk(attendance);
+
+      logAudit(markedBy, role, existing ? 'ATTENDANCE_CORRECTED' : 'ATTENDANCE_SCANNED', 'Attendance', `${classId}-${section}-${date}`,
+        existing
+          ? `ID card scan changed ${student.admissionNumber || student.id} from ${existing.status} to ${markStatus} on ${date}`
+          : `ID card scan marked ${student.admissionNumber || student.id} ${markStatus} on ${date}`);
+      broadcastRealtimeEvent('ATTENDANCE', 'UPDATE', [record], { classId, section, description: 'Attendance marked by ID card scan' });
+      return res.json({ success: true, alreadyMarked: false, corrected: !!existing, previousStatus: existing?.status, kind: 'STUDENT', date, time, status: markStatus, person });
+    }
+
+    // STAFF card
+    if (!STAFF_SCAN_ROLES.includes(role)) return fail(403, 'ROLE', 'Only administrators can mark staff attendance.');
+    const member = await findStaffRecord(parsed.id);
+    if (!member) return fail(404, 'NOT_FOUND', 'No staff record matches this card.');
+    const person = {
+      id: member.id,
+      name: member.name,
+      employeeId: member.employeeId || '',
+      designation: member.designation || '',
+      department: member.department || '',
+      photo: member.photo || member.photoFileKey || '',
+    };
+    const memberState = String((member as any).accountStatus || member.status || 'ACTIVE').toUpperCase();
+    if (INACTIVE_STAFF_STATES.includes(memberState)) {
+      return fail(409, 'INACTIVE', `${member.name} is not an active staff member (${memberState.replace(/_/g, ' ').toLowerCase()}). Attendance was not marked.`, { kind: 'STAFF', person });
+    }
+
+    const existingStaff = staffAttendance.find(
+      (a) => a.date === date && (a.staffId === member.id || (!!member.employeeId && a.employeeId === member.employeeId))
+    );
+    if (existingStaff && ['PRESENT', 'LATE', 'HALF_DAY'].includes(existingStaff.status)) {
+      return res.json({ success: true, alreadyMarked: true, kind: 'STAFF', date, status: existingStaff.status, checkInTime: existingStaff.checkInTime || '', markedBy: existingStaff.markedBy || '', person });
+    }
+    if (existingStaff && !override) {
+      return fail(409, 'CONFIRM_OVERRIDE', `${member.name} is already marked ${String(existingStaff.status).replace(/_/g, ' ').toLowerCase()} today. Change it to ${markStatus.toLowerCase()}?`, { kind: 'STAFF', person, previousStatus: existingStaff.status });
+    }
+
+    const staffRecord: StaffAttendanceRecord = existingStaff
+      ? { ...existingStaff, status: markStatus, checkInTime: time, remarks: remark, markedBy }
+      : {
+          id: `sa-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+          date,
+          staffId: member.id,
+          staffName: member.name,
+          employeeId: member.employeeId,
+          department: member.department || 'ACADEMICS',
+          status: markStatus,
+          checkInTime: time,
+          remarks: remark,
+          markedBy,
+          academicSession: schoolSettings.currentAcademicSession || '2026-2027',
+        };
+    if (existingStaff) staffAttendance = staffAttendance.map((a) => (a === existingStaff ? staffRecord : a));
+    else staffAttendance.push(staffRecord);
+    await persistentStorage.saveStaffAttendance([staffRecord]);
+    persistentStorage.saveStaffAttendanceToDisk(staffAttendance);
+
+    logAudit(markedBy, role, existingStaff ? 'STAFF_ATTENDANCE_CORRECTED' : 'STAFF_ATTENDANCE_SCANNED', 'StaffAttendance', `${member.employeeId || member.id}-${date}`,
+      existingStaff
+        ? `ID card scan changed ${member.employeeId || member.id} from ${existingStaff.status} to ${markStatus} on ${date}`
+        : `ID card scan marked ${member.employeeId || member.id} ${markStatus} at ${time} on ${date}`);
+    broadcastRealtimeEvent('STAFF_ATTENDANCE', 'UPDATE', [staffRecord], { description: 'Staff attendance marked by ID card scan' });
+    return res.json({ success: true, alreadyMarked: false, corrected: !!existingStaff, previousStatus: existingStaff?.status, kind: 'STAFF', date, time, status: markStatus, checkInTime: time, person });
   });
 
   // Staff Leaves Management

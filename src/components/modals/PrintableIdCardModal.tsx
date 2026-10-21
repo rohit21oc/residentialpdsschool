@@ -20,6 +20,7 @@ import { api } from '../../services/api';
 import { StudentIdCard } from '../common/StudentIdCard';
 import { TeacherIdCard } from '../common/TeacherIdCard';
 import { exportIdCardToPdf, exportMultipleCardsToPdf } from '../../utils/idCardPdfExporter';
+import type { CardSide } from '../common/idcard/IdCardDesign';
 
 interface PrintableIdCardModalProps {
   student?: Student | null;
@@ -40,7 +41,8 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   settings: initialSettings,
   onBackToProfile,
 }) => {
-  const [activeSide, setActiveSide] = useState<'both' | 'front' | 'back'>('both');
+  // 'flip' shows one card that turns over; print and PDF always use both sides.
+  const [activeSide, setActiveSide] = useState<CardSide>('flip');
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isBulkViewAll, setIsBulkViewAll] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
@@ -178,8 +180,34 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   const effectiveStaff = freshStaff || staff;
   const currentTarget = isStudent ? currentStudent : effectiveStaff;
 
+  // Print and PDF need both faces laid out side by side, not the flip view.
+  const withBothSides = useCallback(
+    async <T,>(fn: () => Promise<T> | T): Promise<T> => {
+      if (activeSide !== 'flip') return fn();
+      setActiveSide('both');
+      await new Promise((r) => setTimeout(r, 350));
+      try {
+        return await fn();
+      } finally {
+        setActiveSide('flip');
+      }
+    },
+    [activeSide]
+  );
+
   const handlePrint = useCallback(() => {
     if (isPrinting) return;
+    if (activeSide === 'flip') {
+      setIsPrinting(true);
+      withBothSides(() => {
+        try {
+          window.print();
+        } catch (err) {
+          console.warn('[IdCardModal] Print error:', err);
+        }
+      }).finally(() => setIsPrinting(false));
+      return;
+    }
     setIsPrinting(true);
     const timer = setTimeout(() => {
       try {
@@ -191,7 +219,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
       }
     }, 50);
     return () => clearTimeout(timer);
-  }, [isPrinting]);
+  }, [isPrinting, activeSide, withBothSides]);
 
   const handleZoomIn = () => {
     setZoom((prev) => Math.min(1.5, +(prev + 0.1).toFixed(2)));
@@ -228,7 +256,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
       const name = (currentTarget.name || 'Member').replace(/\s+/g, '_');
       const filename = isStudent ? `StudentID_${adm}_${name}.pdf` : `Staff_ID_${adm}_${name}.pdf`;
 
-      const exportPromise = exportIdCardToPdf('printable-id-card-view', filename);
+      const exportPromise = withBothSides(() => exportIdCardToPdf('printable-id-card-view', filename));
       const timeoutPromise = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 12000));
       const success = await Promise.race([exportPromise, timeoutPromise]);
 
@@ -325,9 +353,9 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                     : `Staff / Faculty ID Card: ${staff?.name} (${staff?.employeeId})`}
                 </h3>
                 <p className="text-[11px] text-slate-400 truncate">
-                  {isStudent
-                    ? 'CR80 High-HD Standard • Dynamic QR Code & School Directives'
-                    : 'CR80 Standard • Official Faculty Identity & Verification'}
+                  {activeSide === 'flip'
+                    ? 'Tap the card to see the other side. Print and PDF include both sides.'
+                    : 'CR80 card size. The QR code on the back is used for scan attendance.'}
                 </p>
               </div>
             </div>
@@ -337,6 +365,16 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             {/* View Side Selector */}
             <div className="flex rounded-lg bg-slate-800 p-0.5 text-xs font-semibold border border-slate-700">
+              <button
+                type="button"
+                onClick={() => setActiveSide('flip')}
+                className={`px-2.5 sm:px-3 py-1.5 rounded-md transition-colors ${
+                  activeSide === 'flip' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-400 hover:text-white'
+                }`}
+                title="Show one card; tap it to turn it over"
+              >
+                Flip
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveSide('both')}
@@ -521,6 +559,15 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
             <div className="flex rounded-md bg-slate-800 p-0.5 text-[11px] font-semibold border border-slate-700">
               <button
                 type="button"
+                onClick={() => setActiveSide('flip')}
+                className={`px-2 py-1 rounded transition-colors ${
+                  activeSide === 'flip' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-400'
+                }`}
+              >
+                Flip
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveSide('both')}
                 className={`px-2 py-1 rounded transition-colors ${
                   activeSide === 'both' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-400'
@@ -685,7 +732,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                     <StudentIdCard
                       student={stu}
                       settings={activeSettings}
-                      side={activeSide}
+                      side={activeSide === 'flip' ? 'both' : activeSide}
                       idPrefix={`bulk-card-${idx}`}
                     />
                   </div>

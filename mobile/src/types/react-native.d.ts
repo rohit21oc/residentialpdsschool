@@ -90,6 +90,7 @@ declare module 'react-native' {
 
   export const StyleSheet: {
     create<T extends NamedStyles<T> | NamedStyles<any>>(styles: T | NamedStyles<T>): T;
+    absoluteFill: ViewStyle;
   };
 
   export interface ViewProps {
@@ -101,7 +102,8 @@ declare module 'react-native' {
 
     accessible?: boolean;
     importantForAccessibility?: 'auto' | 'yes' | 'no' | 'no-hide-descendants';
-
+    pointerEvents?: 'auto' | 'none' | 'box-none' | 'box-only';
+    accessibilityLiveRegion?: 'none' | 'polite' | 'assertive';
   }
   export const View: React.FC<ViewProps>;
 
@@ -158,6 +160,13 @@ declare module 'react-native' {
     accessibilityState?: { selected?: boolean; disabled?: boolean; expanded?: boolean };
   }
   export const TouchableOpacity: React.FC<TouchableOpacityProps>;
+  export const Pressable: React.FC<TouchableOpacityProps>;
+  export const AccessibilityInfo: {
+    isReduceMotionEnabled(): Promise<boolean>;
+    announceForAccessibility(message: string): void;
+  };
+  export const Vibration: { vibrate(pattern?: number | number[]): void };
+  export const Linking: { openSettings(): Promise<void>; openURL(url: string): Promise<void> };
 
   export interface ScrollViewProps extends ViewProps {
     contentContainerStyle?: StyleProp<ViewStyle>;

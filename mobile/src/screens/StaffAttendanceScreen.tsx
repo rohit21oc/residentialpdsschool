@@ -14,7 +14,8 @@ import {
 import { User, Staff, StaffAttendanceRecord } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, resolveFileUrl } from '../utils/branding';
-import { apiService } from '../services/apiService';
+import { apiService, AttendanceScanResult } from '../services/apiService';
+import { ScanAttendanceModal } from '../components/ScanAttendanceModal';
 
 interface StaffAttendanceScreenProps {
   user: User;
@@ -41,6 +42,7 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
     Record<string, 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'HALF_DAY'>
   >({});
   const [loading, setLoading] = useState(true);
+  const [scanOpen, setScanOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -220,6 +222,11 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
             <Text style={styles.adminBadgeText}>RBAC Admin Control</Text>
           </View>
         </View>
+
+        <TouchableOpacity style={styles.scanBtn} onPress={() => setScanOpen(true)} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="Scan staff ID card">
+          <Text style={styles.scanBtnText}>Scan staff ID card</Text>
+        </TouchableOpacity>
+        <Text style={styles.scanHint}>Scanning marks today's attendance with the check-in time straight away.</Text>
 
         {/* Attendance Metrics */}
         <View style={styles.metricsBar}>
@@ -433,6 +440,17 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
           </View>
         )}
       </ScrollView>
+      <ScanAttendanceModal
+        visible={scanOpen}
+        kind="STAFF"
+        onClose={() => setScanOpen(false)}
+        onMarked={(r) => {
+          const id = r.person?.id;
+          if (id && r.kind === 'STAFF' && r.date === selectedDate && !r.alreadyMarked) {
+            setAttendanceMap((prev) => ({ ...prev, [id]: (r.markedStatus as any) || 'PRESENT' }));
+          }
+        }}
+      />
     </SafeAreaView>
   );
 };
@@ -446,6 +464,20 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingBottom: 32,
   },
+  scanBtn: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#B2CCFF',
+    backgroundColor: '#EFF4FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  scanBtnText: { fontSize: 15, fontWeight: '700', color: '#123B8C' },
+  scanHint: { marginHorizontal: 16, marginTop: 6, fontSize: 12, color: '#64748B' },
   dateBar: {
     flexDirection: 'row',
     alignItems: 'center',
