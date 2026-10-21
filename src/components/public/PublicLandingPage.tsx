@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import './landing.css';
 import { SchoolSettings, Notice, PublicHeroSlide } from '../../types';
 import { api } from '../../services/api';
 import { navigate } from '../../services/routerService';
@@ -74,6 +75,22 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
   }, []);
 
   // Modals state
+  // Sections ease in as they scroll into view (skipped for reduced motion; content is visible without JS).
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const targets: HTMLElement[] = Array.from(root.querySelectorAll<HTMLElement>('main section:not(.lp-hero), footer'));
+    targets.forEach((el) => el.classList.add('lp-reveal'));
+    const io = new IntersectionObserver(
+      (entries) => entries.forEach((e) => e.isIntersecting && (e.target.classList.add('is-in'), io.unobserve(e.target))),
+      { rootMargin: '0px 0px -8% 0px', threshold: 0.06 }
+    );
+    targets.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
+
   const [mandatoryDisclosureOpen, setMandatoryDisclosureOpen] = useState(false);
   const [calendarModalOpen, setCalendarModalOpen] = useState(false);
   const [enquiryModalOpen, setEnquiryModalOpen] = useState(false);
@@ -125,7 +142,7 @@ export const PublicLandingPage: React.FC<PublicLandingPageProps> = ({
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans selection:bg-blue-600 selection:text-white flex flex-col justify-between">
+    <div ref={rootRef} className="lp-theme min-h-screen bg-slate-50 text-slate-800 flex flex-col justify-between">
       {/* 1. Top Bar */}
       <PublicTopBar
         onGoToResults={onGoToResults}

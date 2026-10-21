@@ -63,10 +63,6 @@ export const PublicGallerySection: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
         {/* Header */}
         <div className="text-center max-w-3xl mx-auto mb-12 space-y-3">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-50 text-purple-900 border border-purple-200 text-xs font-bold uppercase tracking-wider">
-            <ImageIcon className="w-3.5 h-3.5 text-purple-700" />
-            <span>Campus Moments & Life</span>
-          </div>
           <h2 className="text-2xl sm:text-4xl font-black text-slate-900 tracking-tight">
             Photo Gallery & Campus Memories
           </h2>
