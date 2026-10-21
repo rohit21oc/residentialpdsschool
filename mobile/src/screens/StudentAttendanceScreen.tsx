@@ -179,12 +179,6 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
     setAttendanceMap(updated);
   };
 
-  // Back to "no status selected" for every student.
-  const handleResetAll = () => {
-    setAttendanceMap({});
-    setFeedback(null);
-  };
-
   const handleSaveAttendance = async () => {
     if (students.length === 0) {
       Alert.alert('No Students', 'No students enrolled in this class to record attendance for.');
@@ -194,7 +188,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
       setFeedback({ type: 'error', message: 'Saved attendance could not be loaded. Pull down to retry before saving.' });
       return;
     }
-    const built = buildAttendanceSubmission(students, attendanceMap);
+    const built = buildAttendanceSubmission<Student>(students, attendanceMap);
     if (!built.ok) {
       setFeedback({
         type: 'error',
@@ -370,13 +364,6 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
               activeOpacity={0.7}
             >
               <Text style={styles.batchBtnText}>✓ Mark All Present</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.batchBtn, { backgroundColor: '#FEE2E2', borderColor: '#FECDD3' }]}
-              onPress={handleResetAll}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.batchBtnText, { color: '#991B1B' }]}>✕ Reset All</Text>
             </TouchableOpacity>
           </View>
         )}

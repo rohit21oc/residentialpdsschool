@@ -191,6 +191,23 @@ export const MOBILE_MODULES: MobileModule[] = [
     isImplementedInPhase1: true,
   },
   {
+    id: 'homework',
+    title: 'Homework',
+    description: 'Create, edit and view homework by class, section and subject',
+    iconName: '📚',
+    roles: [
+      'SUPER_ADMIN',
+      'SCHOOL_ADMIN',
+      'PRINCIPAL',
+      'VICE_PRINCIPAL',
+      'ACADEMIC_COORDINATOR',
+      'TEACHER',
+      'STUDENT',
+    ],
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
 
     id: 'assignments',
     title: 'Assignment',
@@ -490,6 +507,7 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
       'timetable',
       'student-attendance',
       'marks-entry',
+      'homework',
       'exam-syllabus',
       'report-card',
       'my-payroll',
@@ -505,6 +523,7 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
       'staff-attendance',
       'student-attendance',
       'marks-entry',
+      'homework',
       'report-card',
       'my-payroll',
       'my-id-card',
@@ -515,6 +534,7 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
       'profile',
       'timetable',
       'student-attendance',
+      'homework',
       'academic-performance',
 
       'report-card',

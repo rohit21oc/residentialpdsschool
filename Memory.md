@@ -1955,3 +1955,10 @@ Full findings, fixes and results: `Phases.md` → Phase 26. Invariants establish
 * **Admission class:** the form re-picks a real class when the class list arrives after the page opens (previously the fallback `c-10` was saved while the dropdown showed another class → "selected class does not exist").
 * **DOB sign-in boxes** (student/parent) add the dashes while typing digits (`src/utils/dobInput.ts`); text that is clearly a password is untouched, and a numeric password is sent as typed.
 * Open item for the school: `AdmissionSuccessPage.tsx` still holds a built-in fallback bank account/UPI block used only when Settings → Payment Options is empty. Fill Settings so the fallback is never shown.
+
+### Session: Attendance, register PDF, drawer, Homework (2026-10-21)
+Details: `Phases.md` → Phase 28. Invariants:
+* **Never default an attendance status.** Unmarked means no record. The server drops entries without Present/Absent/Leave/Late and refuses an empty submission; no UI offers Clear/Reset.
+* **One register document.** Monthly register Download and Print both come from `buildAttendanceRegisterPdf` (`src/utils/attendanceRegisterPdf.ts`); change layout there only.
+* **Homework scope is decided on the server.** Use `/api/homework/options` for the class/section/subject pickers on every client; students/parents only get their child's class+section; edit/delete = owner or admin. Mobile never sends attachment fields, so editing there keeps web-added attachments.
+* **Self-hosting test suites** (`verify:parent-portal`, `staff-security`, `id-card-scan`) start their own server on port 3000 — stop any local dev server first or every call returns 401.

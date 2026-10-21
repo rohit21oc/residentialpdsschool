@@ -362,7 +362,7 @@ The system provides exactly three distinct login experiences:
 * **Existing APIs:**
   - `GET /api/notices`, `POST /api/notices`, `PUT /api/notices/:id`, `DELETE /api/notices/:id`, `POST /api/notices/cleanup-duplicates`
   - `GET /api/sms/stats`, `GET /api/sms/history`, `GET /api/sms/quick-triggers/preview`, `POST /api/sms/quick-triggers/dispatch`, `POST /api/sms/send`
-  - `GET /api/homework`, `POST /api/homework`, `PUT /api/homework/:id`, `DELETE /api/homework/:id`
+  - `GET /api/homework/options` (assignable class → section → subject tree), `GET /api/homework`, `POST /api/homework`, `PUT /api/homework/:id`, `DELETE /api/homework/:id`
   - `GET /api/study-materials`, `POST /api/study-materials`, `DELETE /api/study-materials/:id`
 * **Persistence:** MongoDB Atlas `notices`, `sms_logs`, `homework`, `study_materials`, `file_metadata`. Attachments in Cloudflare R2 bucket (`pds-school`).
 
