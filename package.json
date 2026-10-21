@@ -13,7 +13,12 @@
     "mobile:test": "tsx mobile/test/verify-mobile-auth.ts",
     "mobile:lint": "tsc --project mobile/tsconfig.json --noEmit",
     "verify:id-card-scan": "tsx scripts/verify-id-card-scan.ts",
-    "verify:parent-portal": "tsx scripts/verify-parent-portal-rules.ts && tsx scripts/verify-parent-portal-security.ts"
+    "verify:parent-portal": "tsx scripts/verify-parent-portal-rules.ts && tsx scripts/verify-parent-portal-security.ts",
+    "verify:payroll-calc": "tsx scripts/verify-payroll-calculations.ts",
+    "verify:admission-letter": "tsx scripts/verify-admission-letter-pdf.ts",
+    "verify:email-payload": "tsx scripts/verify-email-attachment-payload.ts",
+    "verify:erp-core": "tsx scripts/verify-erp-core-audit.ts",
+    "verify:responsive-ui": "tsx scripts/verify-responsive-ui.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1131.0",

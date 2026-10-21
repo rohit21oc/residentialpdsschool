@@ -108,7 +108,17 @@ export function getConfiguredMonthlySalary(staff: TeacherStaff | any): number {
       return Math.round(candidate * 100) / 100;
     }
   }
-  return 30000; // Standard institutional baseline if unconfigured
+  // No salary configured: return 0. Payroll is never generated from an assumed amount;
+  // the generator reports these staff so their salary can be set first.
+  return 0;
+}
+
+/** Statuses for which a staff member is no longer on the rolls. */
+export const INACTIVE_STAFF_STATUSES = ['INACTIVE', 'LEFT_SCHOOL', 'TERMINATED', 'RESIGNED'];
+
+export function isStaffInactive(staff: TeacherStaff | any): boolean {
+  const statuses = [staff?.status, staff?.accountStatus].map((v) => String(v || '').toUpperCase());
+  return statuses.some((v) => INACTIVE_STAFF_STATUSES.includes(v));
 }
 
 /**
@@ -122,8 +132,9 @@ export function calculateStaffSalaryForMonth(params: {
   leaves: StaffLeave[];
   holidays: Holiday[];
   otherDeductions?: number;
+  generatedBy?: string;
 }): StaffPayrollRecord | null {
-  const { staff, year, monthIndex, attendanceRecords, leaves, holidays, otherDeductions = 0 } = params;
+  const { staff, year, monthIndex, attendanceRecords, leaves, holidays, otherDeductions = 0, generatedBy } = params;
 
   // 1. Eligibility Check: Joining Date & Employment Status
   const { monthName, payrollMonth, startDate, endDate, daysInMonth } = getMonthPeriodMeta(year, monthIndex);
@@ -134,16 +145,11 @@ export function calculateStaffSalaryForMonth(params: {
     return null;
   }
 
-  const staffStatus = (staff.status || staff.accountStatus || 'ACTIVE').toUpperCase();
-  if (staffStatus === 'INACTIVE' || staffStatus === 'LEFT_SCHOOL' || staffStatus === 'TERMINATED') {
-    // If inactive and joined after end date or no attendance at all, skip
-    if (!joiningDate || joiningDate > startDate) {
-      return null;
-    }
-  }
-
-  // 2. Base Salary & Daily Salary
+  // 2. Base Salary & Daily Salary — never assumed; staff without a configured salary are skipped.
   const monthlySalary = getConfiguredMonthlySalary(staff);
+  if (monthlySalary <= 0) {
+    return null;
+  }
   const dailySalary = calculateDailySalary(monthlySalary);
 
   // 3. Filter Attendance & Leaves for this staff member in this month
@@ -151,9 +157,15 @@ export function calculateStaffSalaryForMonth(params: {
   const empId = String(staff.employeeId || '').toUpperCase();
 
   const monthAttendance = attendanceRecords.filter((a) => {
-    const isStaffMatch = String(a.staffId) === staffId || String(a.employeeId || '').toUpperCase() === empId;
-    return isStaffMatch && a.date >= startDate && a.date <= endDate;
+    const isStaffMatch = String(a.staffId) === staffId || (!!empId && String(a.employeeId || '').toUpperCase() === empId);
+    const d = String(a.date || '').split('T')[0];
+    return isStaffMatch && d >= startDate && d <= endDate;
   });
+
+  // Staff who are no longer active are paid only for a month in which they have attendance on record.
+  if (isStaffInactive(staff) && monthAttendance.length === 0) {
+    return null;
+  }
 
   const staffLeaves = leaves.filter((l) => {
     const isStaffMatch = String(l.staffId) === staffId || String(l.employeeId || '').toUpperCase() === empId;
@@ -166,12 +178,15 @@ export function calculateStaffSalaryForMonth(params: {
   const explicitUnpaidLeaveDates = new Set<string>();
 
   staffLeaves.forEach((l) => {
+    // Only APPROVED leave changes pay. A rejected or pending application is not leave: what happened
+    // that day is decided by the attendance register (e.g. ABSENT is deducted, PRESENT is paid).
+    if (String(l.status || '').toUpperCase() !== 'APPROVED') return;
     const isExplicitlyUnpaid =
       l.leaveType === 'UNPAID' ||
       l.leaveType === 'LWP' ||
-      (l as any).isPaid === false ||
-      l.status === 'REJECTED';
-    const isApprovedPaid = l.status === 'APPROVED' && !isExplicitlyUnpaid;
+      (l as any).isPaid === false;
+    const isApprovedPaid = !isExplicitlyUnpaid;
+    if (!l.startDate || !l.endDate) return;
 
     const start = l.startDate.split('T')[0];
     const end = l.endDate.split('T')[0];
@@ -239,13 +254,17 @@ export function calculateStaffSalaryForMonth(params: {
       continue;
     }
 
-    // Explicit unpaid leave takes priority for deduction
-    if (explicitUnpaidLeaveDates.has(curDate)) {
+    // A day the person actually worked is paid as worked, even if a leave was approved for it.
+    const workedStatus = processedDates.get(curDate);
+    const workedThatDay = workedStatus === 'PRESENT' || workedStatus === 'LATE' || workedStatus === 'HALF_DAY';
+
+    // Approved unpaid leave is deducted
+    if (!workedThatDay && explicitUnpaidLeaveDates.has(curDate)) {
       unpaidLeaveDays++;
       continue;
     }
 
-    if (approvedPaidLeaveDates.has(curDate)) {
+    if (!workedThatDay && approvedPaidLeaveDates.has(curDate)) {
       approvedPaidLeaveDays++;
       continue;
     }
@@ -349,7 +368,7 @@ export function calculateStaffSalaryForMonth(params: {
     auditLog: [
       {
         action: 'PAYROLL_GENERATED',
-        performedBy: 'SYSTEM_SCHEDULER',
+        performedBy: generatedBy || 'SYSTEM_SCHEDULER',
         timestamp: new Date().toISOString(),
         details: `Calculated monthly salary ₹${monthlySalary} with ₹${lateDeduction} late deduction and ₹${unpaidLeaveDeduction} leave deduction`,
       },

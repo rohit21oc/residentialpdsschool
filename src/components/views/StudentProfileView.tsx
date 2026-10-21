@@ -405,7 +405,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     });
     onUpdate(updated);
     setIsUpdatingPhoto(false);
-    setStatusFeedback('Student photo uploaded & synced with Cloudflare R2 & MongoDB');
+    setStatusFeedback('Student photo updated.');
     setTimeout(() => setStatusFeedback(null), 3500);
   };
 
@@ -442,7 +442,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
       id: student.id,
     });
     onUpdate(updated);
-    setStatusFeedback('Document submitted & synced with Cloudflare R2 & MongoDB');
+    setStatusFeedback('Document uploaded.');
     setTimeout(() => setStatusFeedback(null), 3500);
   };
 
@@ -491,15 +491,20 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     setTimeout(() => setStatusFeedback(null), 3500);
   };
 
-  const handleStatusSubmit = (e: React.FormEvent) => {
+  const handleStatusSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isTeacher || isParent) return;
-    const updated = api.changeStudentStatus(student.id, statusNewValue, statusReason, statusEffectiveDate);
-    onUpdate(updated);
-    setIsStatusModalOpen(false);
-    setStatusReason('');
-    setStatusFeedback(`Student status transitioned to ${statusNewValue}`);
-    setTimeout(() => setStatusFeedback(null), 3500);
+    try {
+      const updated = await api.changeStudentStatusAsync(student.id, statusNewValue, statusReason, statusEffectiveDate);
+      onUpdate(updated);
+      setIsStatusModalOpen(false);
+      setStatusReason('');
+      setStatusFeedback(`Status changed to ${statusNewValue}.`);
+    } catch (err: any) {
+      setIsStatusModalOpen(false);
+      setStatusFeedback(err?.message || 'Could not change the status. Please try again.');
+    }
+    setTimeout(() => setStatusFeedback(null), 5000);
   };
 
   const handleToggleStudentPortal = async () => {

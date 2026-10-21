@@ -19,14 +19,13 @@ export function getSchoolLogoSrc(schoolLogo?: any): string {
     logoString = DEFAULT_CANONICAL_LOGO_KEY;
   }
 
-  // If already a full URL or blob
-  if (
-    logoString.startsWith('http://') ||
-    logoString.startsWith('https://') ||
-    logoString.startsWith('data:') ||
-    logoString.startsWith('blob:')
-  ) {
+  // Data/blob addresses are used as they are; http(s) addresses go through the file resolver, which
+  // repairs stored storage keys that were saved together with the wrong host.
+  if (logoString.startsWith('data:') || logoString.startsWith('blob:')) {
     return logoString;
+  }
+  if (logoString.startsWith('http://') || logoString.startsWith('https://')) {
+    return fileUploadService.getFileUrl(logoString) || logoString;
   }
 
   // Dynamic resolution via fileUploadService -> Cloudflare R2 / backend gateway

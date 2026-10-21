@@ -111,6 +111,8 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [passwordResetMsg, setPasswordResetMsg] = useState<string | null>(null);
+  const [profileActionError, setProfileActionError] = useState<string | null>(null);
+  const [isSavingProfileAction, setIsSavingProfileAction] = useState(false);
 
   // Resend Credentials State & Feedback
   const [isResendingCredentials, setIsResendingCredentials] = useState(false);
@@ -232,15 +234,23 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
     setIsUpdatingPhoto(false);
   };
 
-  const handleStatusChangeSubmit = (e: React.FormEvent) => {
+  const handleStatusChangeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isSuperAdmin) return;
-    const updated = api.updateStaff(staff.id, {
-      status: pendingStatus as any,
-      accountStatus: pendingStatus === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
-    });
-    onStaffUpdated(updated);
-    setIsStatusModalOpen(false);
+    if (!isSuperAdmin || isSavingProfileAction) return;
+    setIsSavingProfileAction(true);
+    setProfileActionError(null);
+    try {
+      const updated = await api.updateStaffAsync(staff.id, {
+        status: pendingStatus as any,
+        accountStatus: pendingStatus === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
+      });
+      onStaffUpdated(updated);
+      setIsStatusModalOpen(false);
+    } catch (err: any) {
+      setProfileActionError(err?.message || 'Could not change the status. Please try again.');
+    } finally {
+      setIsSavingProfileAction(false);
+    }
   };
 
   const handleDocumentUploaded = async (res: any) => {
@@ -259,11 +269,17 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
       id: staff.id,
     });
     const currentDocs = staff.documents || [];
-    const updated = api.updateStaff(staff.id, {
-      documents: [...currentDocs, newDoc],
-    });
-    onStaffUpdated(updated);
-    setIsUploadingDoc(false);
+    try {
+      const updated = await api.updateStaffAsync(staff.id, {
+        documents: [...currentDocs, newDoc],
+      });
+      onStaffUpdated(updated);
+      setProfileActionError(null);
+    } catch (err: any) {
+      setProfileActionError(err?.message || 'The document was uploaded but could not be added to the profile.');
+    } finally {
+      setIsUploadingDoc(false);
+    }
   };
 
   const handleDeleteDocument = async (doc: AttachedDocument) => {
@@ -277,21 +293,33 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
     }
   };
 
-  const handleTogglePortal = () => {
-    if (!isSuperAdmin) return;
+  const handleTogglePortal = async () => {
+    if (!isSuperAdmin || isSavingProfileAction) return;
     const nextState = !staff.loginEnabled;
-    const updated = api.updateStaff(staff.id, {
-      loginEnabled: nextState,
-      accountStatus: nextState ? 'ACTIVE' : 'INACTIVE',
-    });
-    if (updated) onStaffUpdated(updated);
+    setIsSavingProfileAction(true);
+    setProfileActionError(null);
+    try {
+      const updated = await api.updateStaffAsync(staff.id, {
+        loginEnabled: nextState,
+        accountStatus: nextState ? 'ACTIVE' : 'INACTIVE',
+      });
+      onStaffUpdated(updated);
+    } catch (err: any) {
+      setProfileActionError(err?.message || 'Could not change portal access. Please try again.');
+    } finally {
+      setIsSavingProfileAction(false);
+    }
   };
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isSuperAdmin || !newPassword.trim()) return;
-    await api.resetStaffPassword(staff.id, newPassword);
-    setPasswordResetMsg(`Password successfully updated for ${staff.name}`);
+    const result: any = await api.resetStaffPassword(staff.id, newPassword);
+    if (!result?.success) {
+      setPasswordResetMsg(result?.error || 'The password could not be changed.');
+      return;
+    }
+    setPasswordResetMsg(`Password updated for ${staff.name}`);
     setTimeout(() => {
       setIsResetPasswordOpen(false);
       setPasswordResetMsg(null);
@@ -301,11 +329,17 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
     if (updated) onStaffUpdated(updated);
   };
 
-  const handleDeleteStaffConfirm = () => {
-    if (!isSuperAdmin) return;
-    const success = api.deleteStaff(staff.id);
-    if (success) {
+  const handleDeleteStaffConfirm = async () => {
+    if (!isSuperAdmin || isSavingProfileAction) return;
+    setIsSavingProfileAction(true);
+    setProfileActionError(null);
+    try {
+      await api.deleteStaffAsync(staff.id);
       onStaffDeleted(staff.id);
+    } catch (err: any) {
+      setProfileActionError(err?.message || 'Could not delete the staff member. Please try again.');
+    } finally {
+      setIsSavingProfileAction(false);
     }
   };
 
@@ -384,6 +418,15 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
 
   return (
     <div className="space-y-6 pb-12">
+      {profileActionError && (
+        <div role="alert" className="flex items-start gap-2 p-3 rounded-xl border border-rose-200 bg-rose-50 text-xs text-rose-800">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span className="flex-1">{profileActionError}</span>
+          <button type="button" onClick={() => setProfileActionError(null)} className="font-semibold underline shrink-0">
+            Dismiss
+          </button>
+        </div>
+      )}
       {/* Top Breadcrumb & Return Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div className="flex items-center gap-3">

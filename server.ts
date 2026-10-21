@@ -107,6 +107,7 @@ import {
   calculateLateDeduction,
   calculateUnpaidLeaveDeduction,
   getConfiguredMonthlySalary,
+  isStaffInactive,
   MONTH_NAMES,
 } from './server/services/payrollService.ts';
 import { smsService } from './server/services/smsService.ts';
@@ -657,13 +658,43 @@ export interface ServerSession {
   rememberMe: boolean;
   user?: User;
   authMatch?: AuthEntityMatch;
+  issuedAt?: number; // JWT iat (seconds)
 }
 
 const activeSessions = new Map<string, ServerSession>();
 
+// A signed JWT stays valid until it expires, and getAuthContext() rebuilds a session from any valid JWT.
+// Removing a token from activeSessions therefore does not end it. These two structures make logout,
+// password changes and account deactivation take effect for tokens that were already issued.
+// They live in memory: after a server restart, revoked tokens rely on the account-status check below.
+const revokedTokens = new Map<string, number>(); // token -> expiry (ms)
+const sessionsRevokedBefore = new Map<string, number>(); // lower-case user/employee/student id -> epoch seconds
+
+export function revokeToken(token: string, expiresAt?: number): void {
+  if (!token) return;
+  revokedTokens.set(token, expiresAt || Date.now() + 31 * 24 * 60 * 60 * 1000);
+  activeSessions.delete(token);
+  if (revokedTokens.size > 5000) {
+    const now = Date.now();
+    for (const [t, exp] of revokedTokens.entries()) if (exp < now) revokedTokens.delete(t);
+  }
+}
+
+function isSessionRevoked(session: { token: string; userId?: string; employeeId?: string; studentId?: string; issuedAt?: number }): boolean {
+  if (revokedTokens.has(session.token)) return true;
+  if (session.issuedAt === undefined) return false;
+  for (const id of [session.userId, session.employeeId, session.studentId]) {
+    if (!id) continue;
+    const cutoff = sessionsRevokedBefore.get(String(id).trim().toLowerCase());
+    if (cutoff !== undefined && session.issuedAt < cutoff) return true;
+  }
+  return false;
+}
+
 export function revokeUserSessions(userId: string): number {
   if (!userId) return 0;
   const cleanId = String(userId).trim().toLowerCase();
+  sessionsRevokedBefore.set(cleanId, Math.floor(Date.now() / 1000));
   let revokedCount = 0;
   for (const [token, session] of activeSessions.entries()) {
     if (
@@ -2099,6 +2130,10 @@ async function startServer() {
       return { user: null, session: null, match: null };
     }
 
+    if (revokedTokens.has(token)) {
+      return { user: null, session: null, match: null };
+    }
+
     let session = activeSessions.get(token);
     if (session) {
       if (Date.now() > session.expiresAt) {
@@ -2121,6 +2156,7 @@ async function startServer() {
             linkedStudentIds: decoded.linkedStudentIds,
             expiresAt: decoded.exp ? decoded.exp * 1000 : Date.now() + 24 * 60 * 60 * 1000,
             rememberMe: true,
+            issuedAt: typeof decoded.iat === 'number' ? decoded.iat : undefined,
           };
           activeSessions.set(token, session);
         }
@@ -2132,7 +2168,20 @@ async function startServer() {
 
     if (!session) return { user: null, session: null, match: null };
 
+    if (session.issuedAt === undefined) {
+      const decodedIat = (jwt.decode(token) as any)?.iat;
+      if (typeof decodedIat === 'number') session.issuedAt = decodedIat;
+    }
+    if (isSessionRevoked(session)) {
+      activeSessions.delete(token);
+      return { user: null, session: null, match: null };
+    }
+
     if (session.user && session.authMatch) {
+      if (isAuthEntityDisabled(session.authMatch)) {
+        activeSessions.delete(token);
+        return { user: null, session: null, match: null };
+      }
       return { user: session.user, session, match: session.authMatch };
     }
 
@@ -2154,11 +2203,43 @@ async function startServer() {
       };
     }
     if (!match) return { user: null, session: null, match: null };
+    if (isAuthEntityDisabled(match)) {
+      activeSessions.delete(token);
+      return { user: null, session: null, match: null };
+    }
 
     const user = buildSafeUser(match, session);
     session.user = user;
     session.authMatch = match;
     return { user, session, match };
+  }
+
+  // Mirrors the login checks: an account that cannot sign in must not keep using an older session.
+  // Reads the live record (not the copy cached on the session) so deactivation applies immediately.
+  const BLOCKED_STAFF_ACCOUNT_STATUSES = ['INACTIVE', 'SUSPENDED', 'LEFT_SCHOOL', 'RESIGNED', 'TERMINATED'];
+  function isAuthEntityDisabled(match: AuthEntityMatch): boolean {
+    const cached: any = match.entity;
+    if (!cached || !cached.id) return false;
+    if (match.type === 'STAFF') {
+      const live: any = staff.find((s) => s.id === cached.id) || null;
+      if (!live) return false;
+      if (live.loginEnabled === false) return true;
+      const st = String(live.accountStatus || '').toUpperCase();
+      const st2 = String(live.status || '').toUpperCase();
+      return BLOCKED_STAFF_ACCOUNT_STATUSES.includes(st) || BLOCKED_STAFF_ACCOUNT_STATUSES.includes(st2);
+    }
+    if (match.type === 'ADMIN') {
+      const live: any = adminAccounts.find((a) => a.id === cached.id) || null;
+      if (!live) return false;
+      return live.loginEnabled === false || ['INACTIVE', 'SUSPENDED'].includes(String(live.status || '').toUpperCase());
+    }
+    if (match.type === 'STUDENT') {
+      const live: any = students.find((s) => s.id === cached.id) || null;
+      if (!live) return false;
+      const st = String(live.accountStatus || live.status || 'ACTIVE').toUpperCase();
+      return live.loginEnabled === false || st === 'INACTIVE' || st === 'SUSPENDED';
+    }
+    return false;
   }
 
   // --- Staff data disclosure controls ---
@@ -3055,7 +3136,7 @@ async function startServer() {
   app.post('/api/auth/logout', (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     if (session) {
-      activeSessions.delete(session.token);
+      revokeToken(session.token, session.expiresAt);
     }
     if (user) {
       logAudit(user.name, user.role, 'USER_LOGOUT', 'Session', user.id, 'User logged out');
@@ -4868,7 +4949,7 @@ async function startServer() {
     const currentToken = (req as any).currentSession?.token;
     for (const [t, s] of activeSessions.entries()) {
       if (t !== currentToken && (s.userId === entity.id || s.employeeId === entity.employeeId || s.studentId === entity.id)) {
-        activeSessions.delete(t);
+        revokeToken(t, s.expiresAt);
       }
     }
 
@@ -5341,7 +5422,7 @@ async function startServer() {
   // --- TEACHER & STAFF PORTAL ACCESS MANAGEMENT ---
 
   // Update Staff Login & Account Status
-  app.patch('/api/teachers/:id/portal-status', requirePermission(['users.manage', 'roles.manage']), (req: Request, res: Response) => {
+  app.patch('/api/teachers/:id/portal-status', requirePermission(['users.manage', 'roles.manage']), async (req: Request, res: Response) => {
     const { id } = req.params;
     const { loginEnabled, accountStatus, systemRole } = req.body;
     const currentUser = (req as any).currentUser as User;
@@ -5357,6 +5438,10 @@ async function startServer() {
       (currentUser.employeeId && staffMember.employeeId && currentUser.employeeId.toUpperCase() === staffMember.employeeId.toUpperCase())
     ) {
       return res.status(403).json({ success: false, error: 'Self-modification forbidden: You cannot change or elevate your own role or access status.' });
+    }
+    const portalManageCheck = canManageUserAccount(rankRole(currentUser.role), (staffMember.systemRole || staffMember.role || 'TEACHER') as UserRole);
+    if (!portalManageCheck.allowed) {
+      return res.status(403).json({ success: false, error: portalManageCheck.reason });
     }
 
     if (systemRole) {
@@ -5377,23 +5462,41 @@ async function startServer() {
     if (accountStatus) staffMember.accountStatus = accountStatus;
 
     if (loginEnabled === false || accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {
-      for (const [token, session] of activeSessions.entries()) {
-        if (session.userId === staffMember.id) {
-          activeSessions.delete(token);
-        }
-      }
+      revokeUserSessions(staffMember.id);
+      if (staffMember.employeeId) revokeUserSessions(staffMember.employeeId);
     }
 
     persistentStorage.saveStaffToDisk(staff);
+    if (mongoService.isConnected()) {
+      const blocked =
+        staffMember.loginEnabled === false ||
+        BLOCKED_STAFF_ACCOUNT_STATUSES.includes(String(staffMember.accountStatus || '').toUpperCase()) ||
+        BLOCKED_STAFF_ACCOUNT_STATUSES.includes(String(staffMember.status || '').toUpperCase());
+      const staffSaved = await mongoService.updateStaff(staffMember.id, {
+        loginEnabled: staffMember.loginEnabled,
+        accountStatus: staffMember.accountStatus,
+        systemRole: staffMember.systemRole,
+        role: staffMember.role,
+        portalRole: staffMember.portalRole,
+      });
+      const userSaved = await mongoService.updateUser(staffMember.id, {
+        loginEnabled: !blocked,
+        status: blocked ? 'INACTIVE' : 'ACTIVE',
+        role: (staffMember.systemRole || staffMember.role || 'TEACHER') as UserRole,
+      } as any);
+      if (!staffSaved || !userSaved) {
+        return res.status(500).json({ success: false, error: 'Could not save the portal access change. Please try again.' });
+      }
+    }
     logAudit(
-      (req as any).currentUser?.name || 'Administrator',
-      'SUPER_ADMIN',
+      currentUser?.name || 'Administrator',
+      (currentUser?.role as UserRole) || 'SUPER_ADMIN',
       'STAFF_PORTAL_UPDATED',
       'TeacherStaff',
       id,
-      `Updated portal access: loginEnabled=${staffMember.loginEnabled}, status=${staffMember.accountStatus}`
+      `Updated portal access: loginEnabled=${staffMember.loginEnabled}, status=${staffMember.accountStatus}${systemRole ? `, role=${systemRole}` : ''}`
     );
-    res.json({ success: true, staff: staffMember });
+    res.json({ success: true, staff: sanitizeStaffRecord(staffMember, { includeFinancial: false }) });
   });
 
   // Admin Reset Staff Password (handles both /api/teachers/:id/reset-password AND /api/admin/staff/:id/reset-password)
@@ -5799,11 +5902,7 @@ async function startServer() {
     if (accountStatus) student.accountStatus = accountStatus;
 
     if (loginEnabled === false || accountStatus === 'INACTIVE' || accountStatus === 'SUSPENDED') {
-      for (const [token, session] of activeSessions.entries()) {
-        if (session.userId === student.id || session.studentId === student.id) {
-          activeSessions.delete(token);
-        }
-      }
+      revokeUserSessions(student.id);
     }
 
     persistentStorage.saveStudentsToDisk(students);
@@ -6746,11 +6845,7 @@ async function startServer() {
     target.status = status;
 
     if (status === 'INACTIVE') {
-      for (const [token, session] of activeSessions.entries()) {
-        if (session.userId === target.id) {
-          activeSessions.delete(token);
-        }
-      }
+      revokeUserSessions(target.id);
     }
 
     persistentStorage.saveAdminAccountsToDisk(adminAccounts);
@@ -6899,11 +6994,7 @@ async function startServer() {
     persistentStorage.deleteAdminAccountFromDisk(deletedId);
     persistentStorage.saveAdminAccountsToDisk(adminAccounts);
 
-    for (const [token, session] of activeSessions.entries()) {
-      if (session.userId === deletedId) {
-        activeSessions.delete(token);
-      }
-    }
+    revokeUserSessions(deletedId);
 
     logAudit(currentUser.name, currentUser.role as UserRole, 'ADMIN_DELETED', 'AdminAccount', deletedId, `Deleted admin account ${target.username}`);
     broadcastRealtimeEvent('ADMIN_ACCOUNT', 'DELETE', { id: deletedId, username: target.username }, { description: `Deleted admin account ${target.username}` });
@@ -7209,11 +7300,14 @@ async function startServer() {
       return s1.slice(0, 4) === s2.slice(0, 4);
     };
 
-    // Current Date & Day
-    const todayDate = req.query.date ? String(req.query.date).trim() : new Date().toISOString().substring(0, 10);
+    // Current Date & Day — school timezone (Asia/Kolkata), not the server's UTC date.
+    const requestedDate = req.query.date ? String(req.query.date).trim() : '';
+    const todayDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && !Number.isNaN(Date.parse(`${requestedDate}T12:00:00Z`))
+      ? requestedDate
+      : getNowInAsiaKolkata().isoDate;
     const dateObj = new Date(todayDate + 'T12:00:00Z');
     const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const todayDay = dayNames[dateObj.getDay()] || 'Thursday';
+    const todayDay = dayNames[dateObj.getUTCDay()];
 
     // 1. ACTIVE STUDENTS (Enrolled & Active in Session)
     const activeStudents = students.filter(
@@ -7221,9 +7315,9 @@ async function startServer() {
     );
     const activeStudentIdSet = new Set(activeStudents.map((s) => s.id));
 
-    // 2. ACTIVE CLASSES ONLY (Nursery to 8, excluding inactive classes like ELP)
+    // 2. ACTIVE CLASSES ONLY — decided by each class's status in the database (no class names hardcoded).
     const activeClasses = classes
-      .filter((c) => c.status === 'ACTIVE' && (c as any).isActive !== false && c.name !== 'ELP')
+      .filter((c) => (c.status || 'ACTIVE') === 'ACTIVE' && (c as any).isActive !== false)
       .sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
 
     const classDistribution = activeClasses.map((c) => {
@@ -7238,16 +7332,40 @@ async function startServer() {
       };
     });
 
-    // 3. STUDENT ATTENDANCE (Strictly for today's date)
-    const relevantAtt = attendance.filter(
-      (a) => a.date === todayDate && (!a.academicSession || matchSession(a.academicSession))
-    );
-    const isAttMarked = relevantAtt.length > 0;
-    const presentCount = relevantAtt.filter((a) => a.status === 'PRESENT').length;
-    const absentCount = relevantAtt.filter((a) => a.status === 'ABSENT').length;
-    const leaveCount = relevantAtt.filter((a) => a.status === 'LEAVE' || a.status === 'LATE' || a.status === 'HOLIDAY').length;
-    const attPercentage = isAttMarked ? Math.round((presentCount / relevantAtt.length) * 100) : null;
-    const notMarkedCount = Math.max(0, activeStudents.length - relevantAtt.length);
+    // Students of active classes not found among active classes are reported separately so the
+    // class-wise distribution always adds up to the active-student total.
+    const activeClassIds = new Set(activeClasses.map((c) => c.id));
+    const activeClassNames = new Set(activeClasses.map((c) => c.name));
+    const unassignedCount = activeStudents.filter((s) => !activeClassIds.has(s.classId) && !activeClassNames.has(s.className)).length;
+    if (unassignedCount > 0) {
+      classDistribution.push({
+        id: '__not_in_active_class',
+        name: 'Not in an active class',
+        numericOrder: 9999,
+        count: unassignedCount,
+        capacity: 0,
+        sections: [],
+      });
+    }
+
+    // 3. STUDENT ATTENDANCE (today, active students only, one record per student)
+    // LATE students are present (arrived late). HOLIDAY records are not attendance and are excluded.
+    // Percentage = present ÷ students actually marked present/absent/leave; unmarked students are not counted.
+    const attByStudent = new Map<string, string>();
+    for (const a of attendance) {
+      if (a.date !== todayDate || !activeStudentIdSet.has(a.studentId)) continue;
+      if (a.academicSession && !matchSession(a.academicSession)) continue;
+      if (!attByStudent.has(a.studentId)) attByStudent.set(a.studentId, String(a.status || '').toUpperCase());
+    }
+    const attStatuses = Array.from(attByStudent.values()).filter((st) => st !== 'HOLIDAY');
+    const lateCount = attStatuses.filter((st) => st === 'LATE').length;
+    const presentCount = attStatuses.filter((st) => st === 'PRESENT' || st === 'LATE').length;
+    const absentCount = attStatuses.filter((st) => st === 'ABSENT').length;
+    const leaveCount = attStatuses.filter((st) => st === 'LEAVE' || st === 'ON_LEAVE').length;
+    const markedCount = presentCount + absentCount + leaveCount;
+    const isAttMarked = markedCount > 0;
+    const attPercentage = isAttMarked ? Math.round((presentCount / markedCount) * 100) : null;
+    const notMarkedCount = Math.max(0, activeStudents.length - markedCount);
 
     // 4. STAFF & STAFF ATTENDANCE
     const activeStaff = staff.filter((s) => (s as any).status === 'ACTIVE' || !(s as any).status);
@@ -7260,21 +7378,47 @@ async function startServer() {
     );
     const nonTeachingStaff = activeStaff.filter((s) => !teachingStaff.includes(s));
 
-    const relevantStaffAtt = staffAttendance.filter((a) => a.date === todayDate);
-    const isStaffAttMarked = relevantStaffAtt.length > 0;
-    const staffPresent = relevantStaffAtt.filter((a) => a.status === 'PRESENT').length;
-    const staffAbsent = relevantStaffAtt.filter((a) => a.status === 'ABSENT').length;
-    const staffOnLeave = relevantStaffAtt.filter((a) => a.status === 'LEAVE' || a.status === 'LATE').length;
-    const staffPercentage = isStaffAttMarked ? Math.round((staffPresent / relevantStaffAtt.length) * 100) : null;
+    // Staff attendance: same rules as students (LATE = present, one record per active staff member).
+    const activeStaffIds = new Set(activeStaff.map((s) => s.id));
+    const activeStaffEmpIds = new Set(activeStaff.map((s) => String(s.employeeId || '').toUpperCase()).filter(Boolean));
+    const staffAttById = new Map<string, string>();
+    for (const a of staffAttendance) {
+      if (a.date !== todayDate) continue;
+      const emp = String(a.employeeId || '').toUpperCase();
+      if (!activeStaffIds.has(a.staffId) && !(emp && activeStaffEmpIds.has(emp))) continue;
+      const key = a.staffId || emp;
+      if (!staffAttById.has(key)) staffAttById.set(key, String(a.status || '').toUpperCase());
+    }
+    const staffStatuses = Array.from(staffAttById.values()).filter((st) => st !== 'HOLIDAY' && st !== 'WEEK_OFF');
+    const staffLate = staffStatuses.filter((st) => st === 'LATE').length;
+    const staffPresent = staffStatuses.filter((st) => st === 'PRESENT' || st === 'LATE' || st === 'HALF_DAY').length;
+    const staffAbsent = staffStatuses.filter((st) => st === 'ABSENT' || st === 'LWP' || st === 'UNPAID_LEAVE').length;
+    const staffOnLeave = staffStatuses.filter((st) => st === 'LEAVE' || st === 'ON_LEAVE').length;
+    const staffMarked = staffPresent + staffAbsent + staffOnLeave;
+    const isStaffAttMarked = staffMarked > 0;
+    const staffPercentage = isStaffAttMarked ? Math.round((staffPresent / staffMarked) * 100) : null;
 
     // 5. FEES & FINANCIALS
-    const todayFeeCollection = feePayments
-      .filter((p) => p.paymentDate === todayDate && (p as any).status !== 'FAILED')
+    // One receipt counts once (duplicate records of the same receipt are ignored), and payments that
+    // did not complete are excluded. Dates may be stored with a time part, so compare the date only.
+    const EXCLUDED_PAYMENT_STATUSES = ['FAILED', 'CANCELLED', 'CANCELED', 'VOID', 'VOIDED', 'REVERSED', 'REFUNDED'];
+    const countedReceiptKeys = new Set<string>();
+    const countablePayments = feePayments.filter((p: any) => {
+      if (EXCLUDED_PAYMENT_STATUSES.includes(String(p.status || '').toUpperCase())) return false;
+      const key = String(p.receiptNumber || p.id || '').trim();
+      if (!key) return true;
+      if (countedReceiptKeys.has(key)) return false;
+      countedReceiptKeys.add(key);
+      return true;
+    });
+    const paymentDay = (p: any) => String(p.paymentDate || '').substring(0, 10);
+    const todayFeeCollection = countablePayments
+      .filter((p) => paymentDay(p) === todayDate)
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
     const thisMonthPrefix = todayDate.substring(0, 7);
-    const monthFeeCollection = feePayments
-      .filter((p) => p.paymentDate && p.paymentDate.startsWith(thisMonthPrefix) && (p as any).status !== 'FAILED')
+    const monthFeeCollection = countablePayments
+      .filter((p) => paymentDay(p).startsWith(thisMonthPrefix) && paymentDay(p) <= todayDate)
       .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
     // Outstanding fees strictly for ACTIVE students in current session
@@ -7306,7 +7450,7 @@ async function startServer() {
 
       const st = activeStudents.find((s) => s.id === p.studentId) || students.find((s) => s.id === p.studentId);
       const displayClass = st ? (st.className || p.className) : (p.className && p.className !== 'Class 10' && p.className !== 'Class 9' ? p.className : '—');
-      const displaySection = st?.section || p.section || 'A';
+      const displaySection = st?.section || p.section || '—';
 
       recentPaymentsList.push({
         id: p.id,
@@ -7395,10 +7539,11 @@ async function startServer() {
         date: todayDate,
         percentage: attPercentage,
         present: presentCount,
+        late: lateCount,
         absent: absentCount,
         leave: leaveCount,
         notMarked: notMarkedCount,
-        totalMarked: relevantAtt.length,
+        totalMarked: markedCount,
         totalActive: activeStudents.length,
         displayText: isAttMarked ? `${attPercentage}%` : 'Not recorded',
       },
@@ -7406,9 +7551,10 @@ async function startServer() {
         isMarked: isStaffAttMarked,
         date: todayDate,
         present: staffPresent,
+        late: staffLate,
         absent: staffAbsent,
         onLeave: staffOnLeave,
-        totalMarked: relevantStaffAtt.length,
+        totalMarked: staffMarked,
         totalStaff: activeStaff.length,
         percentage: staffPercentage,
       },
@@ -7451,13 +7597,24 @@ async function startServer() {
   };
 
   // High-performance consolidated dashboard endpoints
-  app.get(['/api/dashboard/summary', '/api/dashboard'], (req: Request, res: Response) => {
+  // The school-wide summary contains fee receipts with student names and staff figures, so it is for
+  // signed-in staff only. Fee figures are included only for roles that may view fees.
+  app.get(['/api/dashboard/summary', '/api/dashboard'], requireAuth, (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const role = String(currentUser?.role || '').toUpperCase();
+    if (role === 'STUDENT' || role === 'PARENT') {
+      return res.status(403).json({ success: false, error: 'The school dashboard is available to staff only.' });
+    }
     try {
-      const summary = buildExecutiveDashboardSummary(req);
+      const summary: any = buildExecutiveDashboardSummary(req);
+      const canViewFees = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN'].includes(role) || hasPermission(currentUser, 'fees.view');
+      if (!canViewFees) {
+        summary.fees = null;
+      }
       res.json(summary);
     } catch (err: any) {
       console.error('[Dashboard] Error generating summary:', err);
-      res.status(500).json({ error: 'Failed to generate dashboard summary', message: err?.message });
+      res.status(500).json({ success: false, error: 'Unable to load the dashboard. Please try again.' });
     }
   });
 
@@ -8308,8 +8465,126 @@ async function startServer() {
     });
   });
 
+  // --- Student record helpers (validation, identifiers, secret fields) ---
+  const STUDENT_SECRET_FIELDS = [
+    'passwordHash', 'temporaryPassword', 'initialPassword', 'password', 'passwordResetToken',
+    'passwordResetTokenHash', 'passwordResetLinkToken', 'passwordResetExpires', 'passwordResetEmail',
+    'failedLoginAttempts', 'lockoutUntil',
+  ];
+  const VALID_STUDENT_STATUSES: StudentStatus[] = ['ACTIVE', 'INACTIVE', 'ON_LEAVE', 'SUSPENDED', 'TRANSFERRED', 'WITHDRAWN'];
+  const VALID_GENDERS = ['MALE', 'FEMALE', 'OTHER'];
+
+  function stripStudentSecrets<T extends Record<string, any>>(record: T): T {
+    if (!record || typeof record !== 'object') return record;
+    const out: Record<string, any> = { ...record };
+    for (const key of STUDENT_SECRET_FIELDS) delete out[key];
+    delete out._id;
+    delete out.__v;
+    return out as T;
+  }
+
+  function isValidIsoDate(value: any): boolean {
+    const v = String(value || '').substring(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().substring(0, 10) === v;
+  }
+
+  function isValidEmailAddress(value: any): boolean {
+    const v = String(value || '').trim();
+    return v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+  }
+
+  function maskEmailAddress(value: string): string {
+    return String(value || '').replace(/^(.{2})[^@]*(@.*)$/, '$1***$2');
+  }
+
+  function findClassForStudent(data: { classId?: string; className?: string }): AcademicClass | undefined {
+    const byId = data.classId ? classes.find((c) => c.id === data.classId) : undefined;
+    if (byId) return byId;
+    return data.className ? classes.find((c) => c.name === data.className) : undefined;
+  }
+
+  // Validates the fields every admission needs. Returns the resolved active class and normalised section.
+  function validateStudentAdmissionInput(data: any): { error?: string; cls?: AcademicClass; section?: string } {
+    const name = String(data.name || '').trim();
+    if (!name) return { error: "Student's name is required." };
+    if (name.length > 120) return { error: "Student's name is too long (maximum 120 characters)." };
+    if (!data.classId && !data.className) return { error: 'Please select a class.' };
+    const cls = findClassForStudent(data);
+    if (!cls) return { error: 'The selected class does not exist. Please refresh and choose a class again.' };
+    if ((cls.status || 'ACTIVE') !== 'ACTIVE') return { error: `${cls.name} is not active. Please choose an active class.` };
+    const sections = (cls.sections || []).map((x) => String(x));
+    const requested = String(data.section || '').trim();
+    let section = requested;
+    if (sections.length > 0) {
+      const match = sections.find((x) => x.toUpperCase() === requested.toUpperCase());
+      if (!requested) return { error: 'Please select a section.' };
+      if (!match) return { error: `${cls.name} has no section "${requested}". Available sections: ${sections.join(', ')}.` };
+      section = match;
+    } else if (!requested) {
+      return { error: 'Please select a section.' };
+    }
+    if (!data.dob) return { error: 'Date of birth is required.' };
+    if (!isValidIsoDate(data.dob)) return { error: 'Date of birth is not a valid date.' };
+    const today = getNowInAsiaKolkata().isoDate;
+    if (String(data.dob).substring(0, 10) >= today) return { error: 'Date of birth must be in the past.' };
+    if (String(data.dob).substring(0, 10) < '1950-01-01') return { error: 'Date of birth is not valid.' };
+    if (data.gender && !VALID_GENDERS.includes(String(data.gender).toUpperCase())) return { error: 'Please select a valid gender.' };
+    for (const field of ['admissionDate', 'enrollmentDate', 'feeStartDate']) {
+      if (data[field] && !isValidIsoDate(data[field])) return { error: `${field === 'admissionDate' ? 'Admission' : field === 'enrollmentDate' ? 'Enrollment' : 'Fee start'} date is not a valid date.` };
+    }
+    if (data.status && !VALID_STUDENT_STATUSES.includes(String(data.status).toUpperCase() as StudentStatus)) {
+      return { error: 'Student status is not valid.' };
+    }
+    for (const field of ['parentEmail', 'fatherEmail', 'motherEmail', 'email']) {
+      if (data[field] && !isValidEmailAddress(data[field])) return { error: `The email address "${data[field]}" is not valid.` };
+    }
+    return { cls, section };
+  }
+
+  // Admission numbers follow the school's 8-digit scheme starting with 6401 (the login ID shown on the form).
+  function allocateNextAdmissionNumber(commit = true): string {
+    const used = new Set<string>([
+      ...students.map((s) => String(s.admissionNumber || '')),
+      ...feeLedgers.map((l) => String(l.admissionNumber || '')),
+    ]);
+    let max = 64010000;
+    for (const v of used) {
+      if (/^6401\d{4}$/.test(v)) max = Math.max(max, Number(v));
+    }
+    let next = Math.max(max + 1, nextAdmissionCounter && /^6401\d{4}$/.test(String(nextAdmissionCounter)) ? nextAdmissionCounter : 0);
+    while (used.has(String(next))) next++;
+    if (commit) nextAdmissionCounter = next + 1;
+    return String(next);
+  }
+
+  function allocateNextRegistrationNumber(cls: AcademicClass, session?: string): string {
+    const year = (String(session || '').match(/\d{4}/) || [String(getNowInAsiaKolkata().year)])[0];
+    const classNumeric = String(cls.numericOrder ?? 0).padStart(2, '0');
+    const used = new Set(students.map((s) => String(s.registrationNumber || '')));
+    let maxSeq = 0;
+    for (const v of used) {
+      const m = v.match(/^PDS\d{4}\d{2}(\d{4})$/);
+      if (m) maxSeq = Math.max(maxSeq, Number(m[1]));
+    }
+    let seq = maxSeq + 1;
+    let candidate = `PDS${year}${classNumeric}${String(seq).padStart(4, '0')}`;
+    while (used.has(candidate)) {
+      seq++;
+      candidate = `PDS${year}${classNumeric}${String(seq).padStart(4, '0')}`;
+    }
+    return candidate;
+  }
+
+  function allocateNextRollNumber(classId: string, section: string): string {
+    const peers = students.filter((s) => s.classId === classId && String(s.section || '').toUpperCase() === String(section || '').toUpperCase());
+    const maxRoll = peers.reduce((m, s) => Math.max(m, parseInt(String(s.rollNumber || '0'), 10) || 0), 0);
+    return String(maxRoll + 1);
+  }
+
   // Students Dashboard Statistics
-  app.get('/api/students/stats', (req: Request, res: Response) => {
+  app.get('/api/students/stats', requireAuth, (req: Request, res: Response) => {
     const totalStudents = students.length;
     const activeStudents = students.filter((s) => s.status === 'ACTIVE').length;
     const inactiveStudents = students.filter(
@@ -8343,9 +8618,9 @@ async function startServer() {
   });
 
   // Preview next auto-generated admission number and class-wise roll number
-  app.get('/api/students/next-numbers', (req: Request, res: Response) => {
+  app.get('/api/students/next-numbers', requireAuth, (req: Request, res: Response) => {
     const { classId, section } = req.query;
-    const admissionNumber = String(nextAdmissionCounter);
+    const admissionNumber = allocateNextAdmissionNumber(false);
 
     const targetClassId = (classId as string) || classes[0]?.id || 'c-10';
     const targetSection = (section as string) || 'A';
@@ -8490,7 +8765,7 @@ async function startServer() {
     const paginated = result.slice(startIndex, startIndex + limitNum);
 
     res.json({
-      data: paginated,
+      data: paginated.map((st) => stripStudentSecrets(st)),
       pagination: {
         total: result.length,
         page: pageNum,
@@ -8565,7 +8840,7 @@ async function startServer() {
       }
     }
 
-    res.json(student);
+    res.json(stripStudentSecrets(student));
   });
 
   // Hierarchical Fee Resolver Helper:
@@ -8661,34 +8936,49 @@ async function startServer() {
   }
 
   app.post('/api/students', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'ADMIN']), async (req: Request, res: Response) => {
-    const studentData = req.body;
+    const studentData = { ...req.body };
+    const actor = (req as any).currentUser as User | undefined;
 
-    // Automatically generate 8-digit unique admission number
-    while (
-      students.some((s) => s.admissionNumber === String(nextAdmissionCounter)) ||
-      feeLedgers.some((l) => l.admissionNumber === String(nextAdmissionCounter))
-    ) {
-      nextAdmissionCounter++;
-    }
-    const admissionNumber = studentData.admissionNumber || `${nextAdmissionCounter++}`;
+    // Secrets are never stored on the student record or echoed back (portal passwords are set separately).
+    for (const key of STUDENT_SECRET_FIELDS) delete (studentData as any)[key];
 
-    // Automatically generate registration number: PDS2026040001
-    const currentClass = classes.find((c) => c.id === studentData.classId || c.name === studentData.className);
-    const classNumeric = currentClass ? String(currentClass.numericOrder).padStart(2, '0') : '10';
-    const regDigits = String(students.length + 1).padStart(4, '0');
-    const registrationNumber = `PDS2026${classNumeric}${regDigits}`;
-
-    // Generate unique class-wise roll number
-    const classStudents = students.filter(
-      (s) => s.classId === (currentClass?.id || studentData.classId) &&
-             s.section === studentData.section
-    );
-    const rollNumber = String(classStudents.length + 1);
-
-    // Compute display name if first/last name provided
-    const fullName = studentData.name ||
+    const fullName = String(
+      studentData.name ||
       [studentData.firstName, studentData.middleName, studentData.lastName].filter(Boolean).join(' ') ||
-      'Unnamed Student';
+      ''
+    ).replace(/\s+/g, ' ').trim();
+
+    const validation = validateStudentAdmissionInput({ ...studentData, name: fullName });
+    if (validation.error) {
+      return res.status(400).json({ success: false, error: validation.error });
+    }
+    const currentClass = validation.cls!;
+    studentData.section = validation.section;
+
+    // The create endpoint never updates an existing record (use PUT /api/students/:id for edits).
+    if (studentData.id && students.some((s) => s.id === studentData.id)) {
+      return res.status(409).json({ success: false, error: 'This student record already exists. Refresh the page to see it.', code: 'STUDENT_EXISTS' });
+    }
+    const requestedAdmissionNumber = studentData.admissionNumber ? String(studentData.admissionNumber).trim() : '';
+    if (requestedAdmissionNumber && (students.some((s) => s.admissionNumber === requestedAdmissionNumber) || feeLedgers.some((l) => l.admissionNumber === requestedAdmissionNumber))) {
+      return res.status(409).json({ success: false, error: `Admission number ${requestedAdmissionNumber} is already in use.`, code: 'ADMISSION_NUMBER_IN_USE' });
+    }
+    // Same child submitted twice (double click, network retry, or two people entering the same form).
+    const parentMobileKey = normalizePhone(studentData.fatherMobile || studentData.parentPhone || studentData.motherMobile || studentData.mobile || '');
+    const duplicateChild = students.find((s) =>
+      String(s.name || '').trim().toLowerCase() === fullName.toLowerCase() &&
+      String(s.dob || '').substring(0, 10) === String(studentData.dob || '').substring(0, 10) &&
+      (!parentMobileKey || normalizePhone(s.fatherMobile || s.parentPhone || s.motherMobile || s.mobile || '') === parentMobileKey)
+    );
+    if (duplicateChild) {
+      return res.status(409).json({
+        success: false,
+        error: `${duplicateChild.name} (date of birth ${duplicateChild.dob}) is already admitted with admission number ${duplicateChild.admissionNumber}.`,
+        code: 'DUPLICATE_ADMISSION',
+        existingStudentId: duplicateChild.id,
+        existingAdmissionNumber: duplicateChild.admissionNumber,
+      });
+    }
 
     // Strict Anti-Double-Booking validation during admission
     if (studentData.hostelRequired && studentData.hostelRoomId && studentData.hostelBedNumber) {
@@ -8700,8 +8990,7 @@ async function startServer() {
       if (!targetBed) {
         return res.status(400).json({ error: `Bed ${studentData.hostelBedNumber} was not found in Room ${targetRoom.roomNumber}.` });
       }
-      const currentTargetStudentId = studentData.id || '';
-      if (targetBed.allocatedStudentId && targetBed.allocatedStudentId !== currentTargetStudentId) {
+      if (targetBed.allocatedStudentId) {
         return res.status(409).json({
           error: 'BED_ALREADY_OCCUPIED',
           message: `Bed ${studentData.hostelBedNumber} in Room ${targetRoom.roomNumber} is already occupied by ${targetBed.allocatedStudentName || 'another student'}. Please select an available bed.`,
@@ -8722,151 +9011,47 @@ async function startServer() {
       studentData.messMonthlyFee = 0;
     }
 
-    // Check if student with same ID or admissionNumber already exists to prevent duplicates
-    const existingIndex = students.findIndex(
-      (s) => (studentData.id && s.id === studentData.id) || (studentData.admissionNumber && s.admissionNumber === studentData.admissionNumber)
-    );
-    if (existingIndex !== -1) {
-      const existing = students[existingIndex];
-
-      // Handle hostel bed changes if updating
-      if (existing.hostelRequired && existing.hostelRoomId && existing.hostelBedNumber) {
-        const hasHostelChanged =
-          !studentData.hostelRequired ||
-          studentData.hostelRoomId !== existing.hostelRoomId ||
-          studentData.hostelBedNumber !== existing.hostelBedNumber;
-        if (hasHostelChanged) {
-          const oldRoom = hostelRooms.find((r) => r.id === existing.hostelRoomId);
-          if (oldRoom) {
-            const oldBed = oldRoom.beds?.find((b) => String(b.bedNumber) === String(existing.hostelBedNumber));
-            if (oldBed && oldBed.allocatedStudentId === existing.id) {
-              oldBed.allocatedStudentId = undefined;
-              oldBed.allocatedStudentName = undefined;
-              oldBed.allocatedAdmissionNo = undefined;
-              oldBed.allocationDate = undefined;
-              oldBed.status = 'AVAILABLE';
-              oldRoom.occupiedBeds = (oldRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
-              oldRoom.status = 'AVAILABLE';
-              persistentStorage.saveHostelRoomsToDisk(hostelRooms);
-            }
-          }
-          const prevAllocs = hostelAllocations.filter((a) => a.studentId === existing.id && a.status === 'ACTIVE');
-          for (const prev of prevAllocs) {
-            prev.status = 'VACATED';
-            prev.vacateDate = new Date().toISOString().substring(0, 10);
-            prev.remarks = prev.remarks || 'Vacated on student profile update';
-          }
-          persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
-        }
-      }
-
-      if (studentData.hostelRequired && studentData.hostelRoomId && studentData.hostelBedNumber) {
-        const newRoom = hostelRooms.find((r) => r.id === studentData.hostelRoomId);
-        if (newRoom) {
-          const newBed = newRoom.beds?.find((b) => String(b.bedNumber) === String(studentData.hostelBedNumber));
-          if (newBed) {
-            newBed.allocatedStudentId = existing.id;
-            newBed.allocatedStudentName = fullName;
-            newBed.allocatedAdmissionNo = existing.admissionNumber;
-            newBed.allocationDate = new Date().toISOString().substring(0, 10);
-            newBed.status = 'OCCUPIED';
-            newRoom.occupiedBeds = (newRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
-            if (newRoom.occupiedBeds >= (newRoom.capacity || newRoom.capacityBeds)) newRoom.status = 'FULL';
-            persistentStorage.saveHostelRoomsToDisk(hostelRooms);
-          }
-          studentData.hostelId = newRoom.hostelId;
-          studentData.hostelName = newRoom.hostelName;
-          studentData.hostelFloor = newRoom.floor;
-          studentData.hostelStatus = 'ACTIVE';
-          studentData.hostelAllocationDate = existing.hostelAllocationDate || new Date().toISOString().substring(0, 10);
-
-          // Ensure active allocation exists for this bed and student
-          const existingAlloc = hostelAllocations.find(
-            (a) => a.studentId === existing.id && a.roomId === newRoom.id && String(a.bedNumber) === String(studentData.hostelBedNumber) && a.status === 'ACTIVE'
-          );
-          if (!existingAlloc) {
-            // Vacate any other allocations for this room and bed
-            for (const a of hostelAllocations.filter((x) => x.roomId === newRoom.id && String(x.bedNumber) === String(studentData.hostelBedNumber) && x.status === 'ACTIVE')) {
-              a.status = 'VACATED';
-              a.vacateDate = new Date().toISOString().substring(0, 10);
-              a.remarks = 'Vacated: bed reallocated';
-            }
-            hostelAllocations.push({
-              id: `ha-${existing.id}-${Date.now()}`,
-              studentId: existing.id,
-              studentName: fullName,
-              admissionNumber: existing.admissionNumber,
-              hostelId: newRoom.hostelId,
-              hostelName: newRoom.hostelName,
-              roomId: newRoom.id,
-              roomNumber: newRoom.roomNumber,
-              floor: newRoom.floor,
-              bedNumber: studentData.hostelBedNumber,
-              allocationDate: new Date().toISOString().substring(0, 10),
-              monthlyRent: newRoom.monthlyFee || 0,
-              messFee: 0,
-              status: 'ACTIVE',
-            });
-            persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
-          }
-        }
-      }
-
-      const photoToKeep = (studentData.photo && !studentData.photo.startsWith('blob:') && !studentData.photo.startsWith('data:'))
-        ? studentData.photo
-        : (studentData.photoFileKey || existing.photo);
-      const photoKeyToKeep = studentData.photoFileKey || existing.photoFileKey;
-      const docsToKeep = (Array.isArray(studentData.documents) && studentData.documents.length > 0)
-        ? studentData.documents
-        : (existing.documents || []);
-
-      students[existingIndex] = {
-        ...existing,
-        ...studentData,
-        name: fullName,
-        photo: photoToKeep,
-        photoFileKey: photoKeyToKeep,
-        documents: docsToKeep,
-      };
-      persistentStorage.saveStudentsToDisk(students);
-      if (mongoService.isConnected()) {
-        await mongoService.updateStudent(students[existingIndex].id, students[existingIndex]);
-      }
-      broadcastRealtimeEvent('STUDENT', 'UPDATE', students[existingIndex], {
-        studentId: students[existingIndex].id,
-        classId: students[existingIndex].classId,
-        section: students[existingIndex].section,
-        description: `Updated student ${students[existingIndex].name}`,
-      });
-      return res.status(200).json(students[existingIndex]);
-    }
+    // Identifiers are allocated by the server (the admission form only shows a preview).
+    const admissionNumber = requestedAdmissionNumber || allocateNextAdmissionNumber();
+    const registrationNumber = allocateNextRegistrationNumber(currentClass, studentData.academicSession || schoolSettings.currentAcademicSession);
+    const rollNumber = allocateNextRollNumber(currentClass.id, studentData.section);
+    delete studentData.registrationNumber;
+    delete studentData.rollNumber;
+    studentData.admittedBy = actor?.name || actor?.id;
 
     const cleanPhoto = (studentData.photo && !studentData.photo.startsWith('blob:') && !studentData.photo.startsWith('data:'))
       ? studentData.photo
       : (studentData.photoFileKey || '');
     const cleanPhotoKey = studentData.photoFileKey || (cleanPhoto ? cleanPhoto : '');
 
-    const effectiveEnrollmentDate = studentData.enrollmentDate || studentData.admissionDate || new Date().toISOString().substring(0, 10);
+    const istToday = getNowInAsiaKolkata().isoDate;
+    const effectiveEnrollmentDate = studentData.enrollmentDate || studentData.admissionDate || istToday;
     const effectiveFeeStartDate = studentData.feeStartDate || effectiveEnrollmentDate;
-    const effectivePortalEntryDate = studentData.portalEntryDate || new Date().toISOString().substring(0, 10);
+    const effectivePortalEntryDate = studentData.portalEntryDate || istToday;
+
+    let newStudentId = studentData.id ? String(studentData.id).trim() : '';
+    if (!newStudentId) {
+      newStudentId = `st-${Date.now()}`;
+      while (students.some((s) => s.id === newStudentId)) newStudentId = `st-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`;
+    }
 
     const newStudent: Student = {
       ...studentData,
-      id: studentData.id || `st-${Date.now()}`,
+      id: newStudentId,
       name: fullName,
-      admissionNumber: studentData.admissionNumber || admissionNumber,
-      registrationNumber: studentData.registrationNumber || registrationNumber,
-      rollNumber: studentData.rollNumber || rollNumber, // backend auto-generated, guarantees uniqueness
+      admissionNumber,
+      registrationNumber,
+      rollNumber,
       admissionDate: studentData.admissionDate || effectiveEnrollmentDate,
       enrollmentDate: effectiveEnrollmentDate,
       feeStartDate: effectiveFeeStartDate,
       portalEntryDate: effectivePortalEntryDate,
       feeProfile: studentData.feeProfile,
-      className: currentClass ? currentClass.name : studentData.className || 'Class 10',
-      classId: currentClass ? currentClass.id : studentData.classId || 'c-10',
+      className: currentClass.name,
+      classId: currentClass.id,
       academicSession: studentData.academicSession || schoolSettings.currentAcademicSession,
       status: studentData.status || 'ACTIVE',
-      parentName: studentData.parentName || studentData.fatherName || 'Parent',
+      parentName: studentData.parentName || studentData.fatherName || studentData.motherName || studentData.guardianName || '',
       parentPhone: studentData.parentPhone || studentData.fatherMobile || studentData.mobile || '',
       photo: cleanPhoto,
       photoFileKey: cleanPhotoKey,
@@ -8930,14 +9115,18 @@ async function startServer() {
       newStudent.feeProfile.transportIncluded = true;
     }
 
+    // Write to MongoDB first and only report success once the database has accepted the record.
+    if (mongoService.isConnected()) {
+      const saved = await mongoService.insertStudent(newStudent);
+      if (!saved) {
+        return res.status(500).json({ success: false, error: 'Could not save the admission. Please try again.' });
+      }
+    }
     students.unshift(newStudent);
     persistentStorage.saveStudentsToDisk(students);
     if (newStudent.transportRequired) {
       syncRouteStudentCounts();
       persistentStorage.saveRoutesToDisk(transportRoutes);
-    }
-    if (mongoService.isConnected()) {
-      await mongoService.insertStudent(newStudent);
     }
 
     const initialParentPhone = newStudent.fatherMobile || newStudent.parentPhone || newStudent.mobile || '';
@@ -9111,15 +9300,24 @@ async function startServer() {
         portalUrl: portalBaseUrl,
         schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
       }).then((res) => {
-        if (res.success) {
-          logAudit('Administrator', 'SCHOOL_ADMIN', 'ADMISSION_EMAIL_SENT', 'Student', newStudent.id, `Admission confirmation delivered to ${targetParentEmail} via Brevo`);
-        }
+        // Brevo accepting the message is not proof of delivery; record it as accepted.
+        logAudit(
+          actor?.name || 'Administrator',
+          (actor?.role as UserRole) || 'SCHOOL_ADMIN',
+          res.success ? 'ADMISSION_EMAIL_ACCEPTED' : 'ADMISSION_EMAIL_FAILED',
+          'Student',
+          newStudent.id,
+          res.success
+            ? `Admission confirmation accepted by the email provider for ${maskEmailAddress(targetParentEmail)}${res.messageId ? ` (message ${res.messageId})` : ''}`
+            : `Admission confirmation email could not be sent to ${maskEmailAddress(targetParentEmail)}`
+        );
       }).catch((err) => {
         console.warn('[StudentAdmission] Error dispatching admission email:', err?.message);
       });
     }
 
-    res.status(200).json(newStudent);
+    logAudit(actor?.name || 'Administrator', (actor?.role as UserRole) || 'SCHOOL_ADMIN', 'STUDENT_ADMITTED', 'Student', newStudent.id, `Admitted ${newStudent.name} (Adm: ${newStudent.admissionNumber}) to ${newStudent.className}-${newStudent.section}`);
+    res.status(200).json(stripStudentSecrets(newStudent));
   });
 
   // Update student endpoint (supports both PUT and PATCH)
@@ -9156,9 +9354,52 @@ async function startServer() {
     delete updates.registrationNumber;
     delete updates.id;
     delete updates._id;
+    // Passwords are changed only through the dedicated reset endpoints.
+    for (const key of STUDENT_SECRET_FIELDS) delete updates[key];
 
     if (updates.firstName || updates.lastName) {
       updates.name = [updates.firstName, updates.middleName, updates.lastName].filter(Boolean).join(' ') || updates.name || existing.name;
+    }
+
+    // Validate only the fields being changed so partial edits keep working.
+    if (updates.name !== undefined && !String(updates.name || '').trim()) {
+      return res.status(400).json({ success: false, error: "Student's name cannot be empty." });
+    }
+    const classChanging = (updates.classId !== undefined && updates.classId !== existing.classId) ||
+      (updates.classId === undefined && updates.className !== undefined && updates.className !== existing.className);
+    const sectionChanging = updates.section !== undefined && String(updates.section) !== String(existing.section);
+    if (classChanging || sectionChanging) {
+      const targetCls = findClassForStudent({
+        classId: updates.classId !== undefined ? updates.classId : existing.classId,
+        className: updates.classId !== undefined ? undefined : (updates.className ?? existing.className),
+      });
+      if (!targetCls) {
+        return res.status(400).json({ success: false, error: 'The selected class does not exist. Please choose a class again.' });
+      }
+      if (classChanging && (targetCls.status || 'ACTIVE') !== 'ACTIVE') {
+        return res.status(400).json({ success: false, error: `${targetCls.name} is not active. Please choose an active class.` });
+      }
+      const targetSection = String(updates.section !== undefined ? updates.section : existing.section || '');
+      const secs = (targetCls.sections || []).map(String);
+      const secMatch = secs.find((x) => x.toUpperCase() === targetSection.toUpperCase());
+      if (secs.length > 0 && !secMatch) {
+        return res.status(400).json({ success: false, error: `${targetCls.name} has no section "${targetSection}". Available sections: ${secs.join(', ')}.` });
+      }
+      updates.classId = targetCls.id;
+      updates.className = targetCls.name;
+      if (secMatch) updates.section = secMatch;
+    }
+    const changed = (field: string) => updates[field] !== undefined && updates[field] !== (existing as any)[field];
+    if (changed('status') && !VALID_STUDENT_STATUSES.includes(String(updates.status).toUpperCase() as StudentStatus)) {
+      return res.status(400).json({ success: false, error: 'Student status is not valid.' });
+    }
+    if (changed('dob') && updates.dob && (!isValidIsoDate(updates.dob) || String(updates.dob).substring(0, 10) >= getNowInAsiaKolkata().isoDate)) {
+      return res.status(400).json({ success: false, error: 'Date of birth must be a valid date in the past.' });
+    }
+    for (const field of ['parentEmail', 'fatherEmail', 'motherEmail', 'email']) {
+      if (changed(field) && updates[field] && !isValidEmailAddress(updates[field])) {
+        return res.status(400).json({ success: false, error: `The email address "${updates[field]}" is not valid.` });
+      }
     }
 
     // Preserve existing photo unless explicitly updated with a valid non-blob string
@@ -9481,7 +9722,10 @@ async function startServer() {
     persistentStorage.saveStudentsToDisk(students);
     await persistentStorage.saveStudent(students[index]);
     if (mongoService.isConnected()) {
-      await mongoService.updateStudent(targetId, students[index]);
+      const saved = await mongoService.updateStudent(targetId, students[index]);
+      if (!saved) {
+        return res.status(500).json({ success: false, error: 'Could not save changes. Please try again.' });
+      }
     }
 
     const newPrimaryPhone = students[index].fatherMobile || students[index].parentPhone || students[index].mobile || '';
@@ -9504,23 +9748,27 @@ async function startServer() {
       console.error('[StudentUpdate] Automated fee generation warning:', engineErr);
     }
 
-    logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_UPDATE', 'Student', targetId, `Updated student record for ${students[index].name}`);
+    const updateActor = (req as any).currentUser as User | undefined;
+    logAudit(updateActor?.name || 'Administrator', (updateActor?.role as UserRole) || 'SCHOOL_ADMIN', 'STUDENT_UPDATE', 'Student', targetId, `Updated student record for ${students[index].name}`);
     broadcastRealtimeEvent('STUDENT', 'UPDATE', students[index], {
       studentId: targetId,
       classId: students[index].classId,
       section: students[index].section,
       description: `Updated student record for ${students[index].name}`,
     });
-    res.json(students[index]);
+    res.json(stripStudentSecrets(students[index]));
   };
 
   app.put('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentUpdate);
   app.patch('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentUpdate);
 
   // Change student status
-  app.patch('/api/students/:id/status', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), (req: Request, res: Response) => {
+  app.patch('/api/students/:id/status', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
     const { id } = req.params;
-    const { status } = req.body;
+    const status = String(req.body?.status || '').trim().toUpperCase() as StudentStatus;
+    if (!VALID_STUDENT_STATUSES.includes(status)) {
+      return res.status(400).json({ success: false, error: `Student status must be one of: ${VALID_STUDENT_STATUSES.join(', ')}.` });
+    }
 
     let index = students.findIndex((s) => s.id === id || (s as any)._id?.toString() === id || s.admissionNumber === id);
     if (index === -1) {
@@ -9529,20 +9777,25 @@ async function startServer() {
     }
 
     const targetId = students[index].id;
-    students[index].status = status as StudentStatus;
-    persistentStorage.saveStudentsToDisk(students);
+    const previousStatus = students[index].status;
     if (mongoService.isConnected()) {
-      mongoService.updateStudent(targetId, { status: status as StudentStatus }).catch(() => {});
+      const saved = await mongoService.updateStudent(targetId, { status });
+      if (!saved) {
+        return res.status(500).json({ success: false, error: 'Could not save the status change. Please try again.' });
+      }
     }
+    students[index].status = status;
+    persistentStorage.saveStudentsToDisk(students);
 
-    logAudit('Administrator', 'SCHOOL_ADMIN', 'STUDENT_STATUS_CHANGE', 'Student', targetId, `Changed status of ${students[index].name} to ${status}`);
+    const statusActor = (req as any).currentUser as User | undefined;
+    logAudit(statusActor?.name || 'Administrator', (statusActor?.role as UserRole) || 'SCHOOL_ADMIN', 'STUDENT_STATUS_CHANGE', 'Student', targetId, `Changed status of ${students[index].name} from ${previousStatus} to ${status}`);
     broadcastRealtimeEvent('STUDENT', 'UPDATE', students[index], {
       studentId: targetId,
       classId: students[index].classId,
       section: students[index].section,
       description: `Changed status of ${students[index].name} to ${status}`,
     });
-    res.json(students[index]);
+    res.json(stripStudentSecrets(students[index]));
   });
 
   const handleStudentDelete = async (req: Request, res: Response) => {
@@ -9565,6 +9818,27 @@ async function startServer() {
       return;
     }
 
+    // A student with payments, attendance or exam marks is part of the school's records. Deleting the
+    // profile would orphan receipts and registers, so such students must be marked Withdrawn/Inactive.
+    const sid = student.id;
+    const adm = student.admissionNumber;
+    const hasPayments = feePayments.some((p: any) => p.studentId === sid || (adm && p.admissionNumber === adm));
+    const hasPaidLedger = feeLedgers.some((l: any) => (l.studentId === sid || (adm && l.admissionNumber === adm)) && Number(l.paidAmount || 0) > 0);
+    const hasAttendance = attendance.some((a) => a.studentId === sid);
+    const hasMarks = examMarks.some((m: any) => m.studentId === sid);
+    if (hasPayments || hasPaidLedger || hasAttendance || hasMarks) {
+      const reasons = [
+        hasPayments || hasPaidLedger ? 'fee payments' : '',
+        hasAttendance ? 'attendance' : '',
+        hasMarks ? 'exam marks' : '',
+      ].filter(Boolean).join(', ');
+      return res.status(409).json({
+        success: false,
+        code: 'STUDENT_HAS_RECORDS',
+        error: `${student.name} has ${reasons} on record and cannot be deleted. Change the status to Withdrawn or Inactive instead.`,
+      });
+    }
+
     const targetId = student.id;
     const wasTransport = !!student.transportRequired;
     students = students.filter((s) => s.id !== targetId && (s as any)._id?.toString() !== id && s.admissionNumber !== id);
@@ -9573,6 +9847,25 @@ async function startServer() {
     if (wasTransport) {
       syncRouteStudentCounts();
     }
+    // Free any hostel bed held by the deleted record so occupancy stays correct.
+    let bedsFreed = false;
+    for (const rm of hostelRooms) {
+      for (const b of rm.beds || []) {
+        if (b.allocatedStudentId === targetId) {
+          b.allocatedStudentId = undefined;
+          b.allocatedStudentName = undefined;
+          b.allocatedAdmissionNo = undefined;
+          b.allocationDate = undefined;
+          b.status = 'AVAILABLE';
+          bedsFreed = true;
+        }
+      }
+      if (bedsFreed) {
+        rm.occupiedBeds = (rm.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
+        if (rm.status === 'FULL') rm.status = 'AVAILABLE';
+      }
+    }
+    if (bedsFreed) persistentStorage.saveHostelRoomsToDisk(hostelRooms);
     if (mongoService.isConnected()) {
       await mongoService.deleteStudent(targetId);
       if (id !== targetId) {
@@ -9580,7 +9873,8 @@ async function startServer() {
       }
     }
 
-    logAudit('Administrator', 'SUPER_ADMIN', 'STUDENT_DELETE', 'Student', targetId, `Removed student ${student.name}`);
+    const deleteActor = (req as any).currentUser as User | undefined;
+    logAudit(deleteActor?.name || 'Administrator', (deleteActor?.role as UserRole) || 'SUPER_ADMIN', 'STUDENT_DELETE', 'Student', targetId, `Removed student ${student.name} (Adm: ${student.admissionNumber})`);
     broadcastRealtimeEvent('STUDENT', 'DELETE', { id: targetId, studentName: student.name }, {
       studentId: targetId,
       classId: student.classId,
@@ -9592,6 +9886,145 @@ async function startServer() {
   };
 
   app.delete('/api/students/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), handleStudentDelete);
+
+  // Email the admission letter PDF to the parent address saved on the student record.
+  // The PDF is produced by the same renderer as the Download button. The recipient always comes from
+  // the stored record (never from the request). "ACCEPTED" means the email service took the message for
+  // delivery; delivery itself is not confirmed by this API.
+  const admissionLetterEmailsInFlight = new Set<string>();
+  app.post(
+    '/api/students/:id/admission-letter/email',
+    requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'ADMIN']),
+    async (req: Request, res: Response) => {
+      const actor = (req as any).currentUser as User;
+      const student = students.find((s) => s.id === req.params.id || s.admissionNumber === req.params.id);
+      if (!student) {
+        return res.status(404).json({ success: false, error: 'Student not found.' });
+      }
+
+      const stored = [student.parentEmail, student.fatherEmail, student.motherEmail].map((v) => String(v || '').trim()).filter(Boolean);
+      if (stored.length === 0) {
+        return res.status(400).json({
+          success: false,
+          code: 'NO_PARENT_EMAIL',
+          error: "No parent email address is saved for this student. Add it in the student's profile, or download the letter and share it another way.",
+        });
+      }
+      const recipient = stored[0];
+      if (!isValidEmailAddress(recipient)) {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_PARENT_EMAIL',
+          error: `The saved parent email "${recipient}" is not a valid address. Correct it in the student's profile first.`,
+        });
+      }
+
+      const pdfBase64 = typeof req.body?.pdfBase64 === 'string' ? req.body.pdfBase64.replace(/^data:application\/pdf;base64,/, '') : '';
+      let pdfBuffer: Buffer;
+      try {
+        pdfBuffer = Buffer.from(pdfBase64, 'base64');
+      } catch {
+        pdfBuffer = Buffer.alloc(0);
+      }
+      if (pdfBuffer.length < 20 || pdfBuffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
+        return res.status(400).json({ success: false, code: 'INVALID_ATTACHMENT', error: 'The admission letter PDF is missing or not a valid PDF.' });
+      }
+      if (pdfBuffer.length > 8 * 1024 * 1024) {
+        return res.status(400).json({ success: false, code: 'ATTACHMENT_TOO_LARGE', error: 'The admission letter PDF is too large to email (limit 8 MB).' });
+      }
+
+      if (!emailService.getStatus().configured) {
+        return res.status(503).json({
+          success: false,
+          status: 'FAILED',
+          code: 'EMAIL_NOT_CONFIGURED',
+          error: 'Email is not set up for the school yet, so nothing was sent. Download the letter and share it instead.',
+        });
+      }
+
+      // Duplicate protection: one send at a time per student, and a confirmation for a resend soon after.
+      if (admissionLetterEmailsInFlight.has(student.id)) {
+        return res.status(409).json({ success: false, code: 'SEND_IN_PROGRESS', error: 'The admission letter is already being sent. Please wait.' });
+      }
+      const last = (student as any).admissionLetterEmail;
+      if (last?.status === 'ACCEPTED' && last.at && Date.now() - Date.parse(last.at) < 10 * 60 * 1000 && req.body?.resend !== true) {
+        return res.status(409).json({
+          success: false,
+          code: 'RECENTLY_SENT',
+          error: `The admission letter was already sent to ${last.recipient} at ${new Date(last.at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })}. Send it again?`,
+          lastSent: last,
+        });
+      }
+
+      admissionLetterEmailsInFlight.add(student.id);
+      try {
+        const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
+        const esc = (v: any) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+        const parentName = student.fatherName || student.parentName || student.motherName || 'Parent / Guardian';
+        const html = `
+          <div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1e293b;line-height:1.6">
+            <p>Dear ${esc(parentName)},</p>
+            <p>Please find attached the admission letter for <strong>${esc(student.name)}</strong>
+               (Admission No. <strong>${esc(student.admissionNumber)}</strong>), ${esc(student.className)} – Section ${esc(student.section)},
+               Academic Session ${esc(student.academicSession)}.</p>
+            <p>For any questions, please contact the school office.</p>
+            <p>Regards,<br/>${esc(schoolName)}${schoolSettings.schoolAddress ? `<br/>${esc(schoolSettings.schoolAddress)}` : ''}</p>
+          </div>`;
+        const result = await emailService.sendEmail({
+          to: recipient,
+          recipientName: parentName,
+          subject: `Admission Letter – ${student.name} (${student.admissionNumber})`,
+          html,
+          attachments: [{ name: `Admission-Letter-${String(student.admissionNumber).replace(/[^A-Za-z0-9_-]/g, '')}.pdf`, contentBase64: pdfBuffer.toString('base64') }],
+        });
+
+        const record = {
+          status: result.success ? 'ACCEPTED' : 'FAILED',
+          at: new Date().toISOString(),
+          recipient: maskEmailAddress(recipient),
+          messageId: result.success ? result.messageId : undefined,
+          by: actor?.name || actor?.id,
+          error: result.success ? undefined : 'Not accepted by the email service',
+        } as Student['admissionLetterEmail'];
+        (student as any).admissionLetterEmail = record;
+        persistentStorage.saveStudentsToDisk(students);
+        if (mongoService.isConnected()) {
+          const saved = await mongoService.updateStudent(student.id, { admissionLetterEmail: record } as any);
+          if (!saved) console.warn(`[AdmissionLetterEmail] Send status for ${student.id} was not saved to the database.`);
+        }
+        logAudit(
+          actor?.name || 'Administrator',
+          (actor?.role as UserRole) || 'SCHOOL_ADMIN',
+          result.success ? 'ADMISSION_LETTER_EMAIL_ACCEPTED' : 'ADMISSION_LETTER_EMAIL_FAILED',
+          'Student',
+          student.id,
+          `Admission letter email for ${student.name} to ${maskEmailAddress(recipient)}: ${result.success ? `accepted by the email service${result.messageId ? ` (message ${result.messageId})` : ''}` : 'not accepted'}`
+        );
+
+        if (!result.success) {
+          return res.status(502).json({
+            success: false,
+            status: 'FAILED',
+            code: 'EMAIL_NOT_ACCEPTED',
+            error: 'The email service did not accept the message, so it was not sent. Please try again later or download the letter.',
+          });
+        }
+        return res.json({
+          success: true,
+          status: 'ACCEPTED',
+          recipient: maskEmailAddress(recipient),
+          messageId: result.messageId,
+          message: `Admission letter accepted for delivery to ${maskEmailAddress(recipient)}.`,
+          admissionLetterEmail: record,
+        });
+      } catch (err: any) {
+        console.error('[AdmissionLetterEmail] Error:', err?.message || err);
+        return res.status(500).json({ success: false, status: 'FAILED', error: 'Could not send the email. Please try again.' });
+      } finally {
+        admissionLetterEmailsInFlight.delete(student.id);
+      }
+    }
+  );
 
   // Batch sync from client persistent cache
   app.post('/api/students/sync-batch', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN']), (req: Request, res: Response) => {
@@ -9768,6 +10201,39 @@ async function startServer() {
     }
   });
 
+  // --- Staff write helpers ---
+  // Fields a client may never set directly on a staff record (credentials and lockout state).
+  const STAFF_WRITE_BLOCKED_FIELDS = [
+    'passwordHash', 'initialPassword', 'temporaryPassword', 'password', 'passwordResetToken', 'passwordResetTokenHash',
+    'passwordResetLinkToken', 'passwordResetExpires', 'passwordResetEmail', 'failedLoginAttempts', 'lockoutUntil',
+    '_id', '__v',
+  ];
+  // Legacy 'ADMIN' accounts are treated as School Admin for rank checks (matches requireRole()).
+  const rankRole = (role?: string): UserRole => (String(role || '').toUpperCase() === 'ADMIN' ? 'SCHOOL_ADMIN' : String(role || '').toUpperCase()) as UserRole;
+  const isSameStaffPerson = (u: User | undefined, s: TeacherStaff) =>
+    !!u && (u.id === s.id || (!!u.employeeId && !!s.employeeId && u.employeeId.toUpperCase() === s.employeeId.toUpperCase()));
+  const currentStaffRole = (s: TeacherStaff): UserRole => (s.systemRole || s.portalRole || s.role || 'TEACHER') as UserRole;
+
+  function validateStaffFields(data: any, opts: { isCreate: boolean; existing?: TeacherStaff }): string | null {
+    const changed = (f: string) => opts.isCreate ? data[f] !== undefined && data[f] !== '' : data[f] !== undefined && data[f] !== (opts.existing as any)?.[f];
+    if (opts.isCreate || data.name !== undefined) {
+      const name = String(data.name || '').trim();
+      if (!name) return "Staff member's name is required.";
+      if (name.length > 120) return "Name is too long (maximum 120 characters).";
+    }
+    if (opts.isCreate && !String(data.phone || '').trim()) return 'Mobile number is required.';
+    if (changed('phone') && normalizePhone(data.phone).length < 10) return 'Mobile number must have 10 digits.';
+    if (changed('email') && data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(data.email).trim())) return `The email address "${data.email}" is not valid.`;
+    if (changed('monthlySalary') && data.monthlySalary !== null && data.monthlySalary !== '') {
+      const n = Number(data.monthlySalary);
+      if (!Number.isFinite(n) || n < 0) return 'Monthly salary must be a positive amount.';
+    }
+    for (const f of ['joiningDate', 'dob']) {
+      if (changed(f) && data[f] && !/^\d{4}-\d{2}-\d{2}/.test(String(data[f]))) return `${f === 'dob' ? 'Date of birth' : 'Joining date'} is not a valid date.`;
+    }
+    return null;
+  }
+
   const ALLOWED_STAFF_PORTAL_ROLES = [
     'SUPER_ADMIN',
     'SCHOOL_ADMIN',
@@ -9786,22 +10252,32 @@ async function startServer() {
     requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF']),
     async (req: Request, res: Response) => {
     try {
-      // 1. Automatically generate the sequential Employee ID if not provided or empty
+      const actor = (req as any).currentUser as User;
+      const fieldError = validateStaffFields(req.body || {}, { isCreate: true });
+      if (fieldError) {
+        return res.status(400).json({ success: false, error: fieldError });
+      }
+
+      // 1. Employee ID: generated when blank; a requested ID that is already taken is rejected (never silently renumbered).
       let employeeId = req.body.employeeId ? String(req.body.employeeId).trim() : '';
       if (!employeeId || employeeId.toUpperCase() === 'AUTO') {
         employeeId = getNextSequentialStaffEmployeeId();
-      } else {
-        // If provided, verify it does not conflict with an existing staff member
-        const exists = staff.some((s) => s.employeeId?.toLowerCase() === employeeId.toLowerCase());
-        if (exists) {
-          employeeId = getNextSequentialStaffEmployeeId();
-        }
+      } else if (staff.some((s) => s.employeeId?.toLowerCase() === employeeId.toLowerCase()) || adminAccounts.some((a) => a.username?.toLowerCase() === employeeId.toLowerCase())) {
+        return res.status(409).json({ success: false, error: `Employee ID ${employeeId} is already in use.`, code: 'EMPLOYEE_ID_IN_USE' });
+      }
+      if (req.body.id && staff.some((s) => s.id === String(req.body.id))) {
+        return res.status(409).json({ success: false, error: 'This staff record already exists. Refresh the page to see it.', code: 'STAFF_EXISTS' });
       }
 
       // Sanitize Portal Role and Designation: Strictly 10 portal roles, no HEAD_OF_DEPARTMENT
       let targetRole = (req.body.portalRole || req.body.systemRole || req.body.role || 'TEACHER') as string;
       if (!ALLOWED_STAFF_PORTAL_ROLES.includes(targetRole)) {
         targetRole = 'TEACHER';
+      }
+      // Nobody may create an account with a role equal to or above their own (Super Admin excepted).
+      const assignCheck = canAssignRole(rankRole(actor?.role), targetRole as UserRole);
+      if (!assignCheck.allowed) {
+        return res.status(403).json({ success: false, error: assignCheck.reason || 'You cannot assign this role.' });
       }
       let targetDesignation = req.body.designation ? String(req.body.designation).trim() : 'PGT Teacher';
       if (/head of department|\bhod\b/i.test(targetDesignation)) {
@@ -9814,7 +10290,8 @@ async function startServer() {
         : generateSecureTemporaryPassword();
       const passwordHash = bcrypt.hashSync(rawInitialPassword, 10);
 
-      const { initialPassword, ...cleanBody } = req.body;
+      const cleanBody: Record<string, any> = { ...req.body };
+      for (const key of STAFF_WRITE_BLOCKED_FIELDS) delete cleanBody[key];
 
       // Sanitize and ensure permanent photo URL and photoFileKey
       let photoFileKey = req.body.photoFileKey ? String(req.body.photoFileKey).trim().replace(/^\/+/, '') : undefined;
@@ -9839,10 +10316,11 @@ async function startServer() {
         }
       }
 
-      const newStaff: TeacherStaff = {
-        ...cleanBody,
-        id: req.body.id || `t-${Date.now()}`,
+      const newStaff = {
+        ...(cleanBody as Partial<TeacherStaff>),
+        id: req.body.id ? String(req.body.id) : `t-${Date.now()}`,
         employeeId,
+        name: String(req.body.name).trim(),
         photo,
         photoFileKey,
         portalRole: targetRole as any,
@@ -9853,7 +10331,15 @@ async function startServer() {
         status: req.body.status || 'ACTIVE',
         accountStatus: req.body.accountStatus || 'ACTIVE',
         loginEnabled: req.body.loginEnabled !== undefined ? req.body.loginEnabled : true,
-      };
+      } as TeacherStaff;
+
+      // Save to MongoDB first; only a stored record is reported as registered.
+      if (mongoService.isConnected()) {
+        const saved = await mongoService.insertStaff(newStaff);
+        if (!saved) {
+          return res.status(500).json({ success: false, error: 'Could not save the staff member. Please try again.' });
+        }
+      }
 
       // Save staff member to in-memory runtime array
       staff.unshift(newStaff);
@@ -9861,9 +10347,8 @@ async function startServer() {
       // Save complete staff profile to disk
       persistentStorage.saveStaffToDisk(staff);
 
-      // Save complete staff profile and portal user account to MongoDB
+      // Save the portal user account to MongoDB
       if (mongoService.isConnected()) {
-        await mongoService.insertStaff(newStaff);
         const resolvedAvatar = newStaff.photo || (newStaff.photoFileKey ? `/api/files/content?key=${encodeURIComponent(newStaff.photoFileKey)}` : '');
         const userAccount: any = {
           id: newStaff.id,
@@ -9933,13 +10418,14 @@ async function startServer() {
       // Synchronize class teacher assignment with classes collection
       await syncTeacherClassAssignment(newStaff);
 
-      logAudit('HR Officer', 'HR_STAFF', 'STAFF_ADDED', 'TeacherStaff', newStaff.id, `Added employee ${newStaff.name} with ID ${employeeId}`);
-      broadcastRealtimeEvent('TEACHER', 'CREATE', newStaff, { description: `Added employee ${newStaff.name}` });
-      broadcastRealtimeEvent('STAFF', 'CREATE', newStaff, { description: `Added employee ${newStaff.name}` });
+      logAudit(actor?.name || 'Administrator', (actor?.role as UserRole) || 'HR_STAFF', 'STAFF_ADDED', 'TeacherStaff', newStaff.id, `Added employee ${newStaff.name} with ID ${employeeId} (role ${targetRole})`);
+      const publicStaff = sanitizeStaffRecord(newStaff, { includeFinancial: true });
+      broadcastRealtimeEvent('TEACHER', 'CREATE', publicStaff, { description: `Added employee ${newStaff.name}` });
+      broadcastRealtimeEvent('STAFF', 'CREATE', publicStaff, { description: `Added employee ${newStaff.name}` });
 
       let message = '';
       if (emailStatus === 'SENT') {
-        message = `Staff registered successfully. Employee ID: ${employeeId}. Login credentials have been sent to the registered email address.`;
+        message = `Staff registered successfully. Employee ID: ${employeeId}. The login details email was accepted by the email service for delivery to ${maskEmailAddress(newStaff.email || '')}.`;
       } else if (emailStatus === 'SKIPPED_NO_EMAIL') {
         message = `Staff registered successfully. Employee ID: ${employeeId}. No email was provided, so login credentials were not sent by email.`;
       } else {
@@ -9948,7 +10434,7 @@ async function startServer() {
 
       res.status(201).json({
         success: true,
-        staff: newStaff,
+        staff: sanitizeStaffRecord(newStaff, { includeFinancial: isStaffPayrollTier(actor?.role) || rankRole(actor?.role) === 'SUPER_ADMIN' || rankRole(actor?.role) === 'SCHOOL_ADMIN' }),
         employeeId,
         portalUserId: employeeId,
         email: newStaff.email || null,
@@ -9958,7 +10444,7 @@ async function startServer() {
       });
     } catch (err: any) {
       console.error('[Server] Error adding staff:', err);
-      res.status(500).json({ success: false, error: err.message || 'Failed to add staff member' });
+      res.status(500).json({ success: false, error: 'Could not save the staff member. Please try again.' });
     }
   });
 
@@ -9974,35 +10460,77 @@ async function startServer() {
     }
 
     const currentStaff = staff[index];
-    const { user, session } = getAuthContext(req);
-    const requesterRole = session?.role || user?.role;
-
-    // RBAC: School Admin MUST NOT modify, delete, deactivate or alter permissions of Root SUPER_ADMIN account
-    const isRootSuperAdmin =
-      currentStaff.systemRole === 'SUPER_ADMIN' ||
-      currentStaff.portalRole === 'SUPER_ADMIN' ||
-      currentStaff.role === 'SUPER_ADMIN' ||
-      currentStaff.email?.toLowerCase() === 'superadmin@pdsschool.edu.in' ||
-      currentStaff.email?.toLowerCase() === 'webwraptechnology@gmail.com';
-
-    if (isRootSuperAdmin && requesterRole === 'SCHOOL_ADMIN') {
-      res.status(403).json({
-        error: 'Access Denied: School Administrators are strictly prohibited from modifying, deactivating, or altering permissions of the Root Super Administrator account.',
-      });
-      return;
-    }
+    const actor = (req as any).currentUser as User;
+    const actorRole = rankRole(actor?.role);
+    const isSelf = isSameStaffPerson(actor, currentStaff);
+    const targetRoleNow = currentStaffRole(currentStaff);
 
     // Role & Designation sanitization
-    const payload = { ...req.body };
+    const payload: Record<string, any> = { ...req.body };
+    for (const key of STAFF_WRITE_BLOCKED_FIELDS) delete payload[key];
+    delete payload.id;
     if (payload.portalRole && ALLOWED_STAFF_PORTAL_ROLES.includes(payload.portalRole)) {
       payload.systemRole = payload.portalRole;
       payload.role = payload.portalRole;
     } else if (payload.systemRole && ALLOWED_STAFF_PORTAL_ROLES.includes(payload.systemRole)) {
       payload.portalRole = payload.systemRole;
       payload.role = payload.systemRole;
+    } else {
+      // Unknown role values are ignored rather than stored.
+      delete payload.portalRole;
+      delete payload.systemRole;
+      delete payload.role;
     }
     if (payload.designation && /head of department|\bhod\b/i.test(payload.designation)) {
       payload.designation = 'PGT Teacher';
+    }
+
+    // Only payroll roles may change salary and bank details. Other roles never receive these fields, so
+    // anything they send for them is a stale or default value and must not overwrite the real record.
+    const canEditFinancial = isStaffPayrollTier(actor?.role) || ['SUPER_ADMIN', 'SCHOOL_ADMIN'].includes(actorRole);
+    if (!canEditFinancial) {
+      for (const key of [...STAFF_FINANCIAL_FIELDS, 'payrollInformation']) delete payload[key];
+    }
+
+    const fieldError = validateStaffFields(payload, { isCreate: false, existing: currentStaff });
+    if (fieldError) {
+      return res.status(400).json({ success: false, error: fieldError });
+    }
+
+    // Security-sensitive changes: role, account status, portal access, login ID and email (credential channel).
+    const newRole = (payload.systemRole || payload.portalRole) as UserRole | undefined;
+    const roleChanging = !!newRole && newRole !== targetRoleNow;
+    const statusChanging =
+      (payload.status !== undefined && payload.status !== currentStaff.status) ||
+      (payload.accountStatus !== undefined && payload.accountStatus !== currentStaff.accountStatus) ||
+      (payload.loginEnabled !== undefined && payload.loginEnabled !== currentStaff.loginEnabled);
+    const employeeIdChanging = payload.employeeId !== undefined && String(payload.employeeId).trim() !== String(currentStaff.employeeId || '');
+    const emailChanging = payload.email !== undefined && String(payload.email || '').trim().toLowerCase() !== String(currentStaff.email || '').trim().toLowerCase();
+
+    if (isSelf && (roleChanging || statusChanging || employeeIdChanging)) {
+      return res.status(403).json({ success: false, error: 'You cannot change your own role, account status or employee ID.' });
+    }
+    if (!isSelf && (roleChanging || statusChanging || employeeIdChanging || emailChanging)) {
+      const manageCheck = canManageUserAccount(actorRole, targetRoleNow);
+      if (!manageCheck.allowed) {
+        return res.status(403).json({ success: false, error: manageCheck.reason || 'You cannot change this account.' });
+      }
+    }
+    if (roleChanging) {
+      const assignCheck = canAssignRole(actorRole, newRole!);
+      if (!assignCheck.allowed) {
+        return res.status(403).json({ success: false, error: assignCheck.reason || 'You cannot assign this role.' });
+      }
+    }
+    if (employeeIdChanging) {
+      const nextEmp = String(payload.employeeId || '').trim();
+      if (!nextEmp) {
+        return res.status(400).json({ success: false, error: 'Employee ID cannot be empty.' });
+      }
+      if (staff.some((s) => s.id !== currentStaff.id && s.employeeId?.toLowerCase() === nextEmp.toLowerCase()) || adminAccounts.some((a) => a.username?.toLowerCase() === nextEmp.toLowerCase())) {
+        return res.status(409).json({ success: false, error: `Employee ID ${nextEmp} is already in use.`, code: 'EMPLOYEE_ID_IN_USE' });
+      }
+      payload.employeeId = nextEmp;
     }
 
     // Photo & fileKey sanitization
@@ -10016,7 +10544,15 @@ async function startServer() {
       payload.photo = `/api/files/content?key=${encodeURIComponent(payload.photoFileKey)}`;
     }
 
-    staff[index] = { ...staff[index], ...payload };
+    const previousRecord = staff[index];
+    const updatedRecord = { ...staff[index], ...payload } as TeacherStaff;
+    if (mongoService.isConnected()) {
+      const saved = await mongoService.updateStaff(id, updatedRecord);
+      if (!saved) {
+        return res.status(500).json({ success: false, error: 'Could not save changes. Please try again.' });
+      }
+    }
+    staff[index] = updatedRecord;
     persistentStorage.saveStaffToDisk(staff);
 
     // Synchronize staff details (UAN, name, employeeId, department, designation) with staffPayroll records
@@ -10051,26 +10587,48 @@ async function startServer() {
     if (payrollUpdated) {
       persistentStorage.saveStaffPayrollToDisk(staffPayroll);
     }
+    // Keep the login account (users collection) in step: login checks read status and loginEnabled from it.
+    const accountBlocked =
+      staff[index].loginEnabled === false ||
+      BLOCKED_STAFF_ACCOUNT_STATUSES.includes(String(staff[index].accountStatus || '').toUpperCase()) ||
+      BLOCKED_STAFF_ACCOUNT_STATUSES.includes(String(staff[index].status || '').toUpperCase());
     if (mongoService.isConnected()) {
-      await mongoService.updateStaff(id, staff[index]);
       const avatarUrl = staff[index].photo || (staff[index].photoFileKey ? `/api/files/content?key=${encodeURIComponent(staff[index].photoFileKey)}` : '');
-      if (staff[index].email || staff[index].name || staff[index].systemRole || staff[index].role || avatarUrl !== undefined) {
-        await mongoService.updateUser(id, {
-          name: staff[index].name,
-          email: staff[index].email || '',
-          phone: staff[index].phone || '',
-          role: (staff[index].systemRole || staff[index].role || 'TEACHER') as UserRole,
-          avatar: avatarUrl,
-        });
+      const userUpdates: Record<string, any> = {
+        name: staff[index].name,
+        email: staff[index].email || '',
+        phone: staff[index].phone || '',
+        role: (staff[index].systemRole || staff[index].role || 'TEACHER') as UserRole,
+        avatar: avatarUrl,
+        status: accountBlocked ? 'INACTIVE' : 'ACTIVE',
+        loginEnabled: !accountBlocked,
+      };
+      if (employeeIdChanging && staff[index].employeeId) {
+        userUpdates.employeeId = staff[index].employeeId.toUpperCase();
+        userUpdates.username = staff[index].employeeId.toLowerCase();
       }
+      const userSaved = await mongoService.updateUser(id, userUpdates);
+      if (!userSaved && (statusChanging || employeeIdChanging || roleChanging)) {
+        console.warn(`[Staff] Login account for staff ${id} was not updated; access changes may not apply until it is.`);
+      }
+    }
+    if (accountBlocked || roleChanging || employeeIdChanging) {
+      revokeUserSessions(staff[index].id);
+      if (previousRecord.employeeId) revokeUserSessions(previousRecord.employeeId);
     }
     // Synchronize class teacher assignment with classes collection
     await syncTeacherClassAssignment(staff[index]);
 
-    logAudit('HR Officer', 'HR_STAFF', 'STAFF_UPDATE', 'TeacherStaff', id, `Updated staff profile for ${staff[index].name}`);
-    broadcastRealtimeEvent('TEACHER', 'UPDATE', staff[index], { description: `Updated staff profile for ${staff[index].name}` });
-    broadcastRealtimeEvent('STAFF', 'UPDATE', staff[index], { description: `Updated staff profile for ${staff[index].name}` });
-    res.json(staff[index]);
+    const changeNotes = [
+      roleChanging ? `role ${targetRoleNow} → ${newRole}` : '',
+      statusChanging ? `access ${accountBlocked ? 'disabled' : 'enabled'}` : '',
+      employeeIdChanging ? `employee ID ${previousRecord.employeeId} → ${staff[index].employeeId}` : '',
+    ].filter(Boolean).join('; ');
+    logAudit(actor?.name || 'Administrator', (actor?.role as UserRole) || 'HR_STAFF', 'STAFF_UPDATE', 'TeacherStaff', id, `Updated staff profile for ${staff[index].name}${changeNotes ? ` (${changeNotes})` : ''}`);
+    const publicStaff = sanitizeStaffRecord(staff[index], { includeFinancial: true });
+    broadcastRealtimeEvent('TEACHER', 'UPDATE', publicStaff, { description: `Updated staff profile for ${staff[index].name}` });
+    broadcastRealtimeEvent('STAFF', 'UPDATE', publicStaff, { description: `Updated staff profile for ${staff[index].name}` });
+    res.json(sanitizeStaffRecord(staff[index], { includeFinancial: isStaffPayrollTier(actor?.role) || ['SUPER_ADMIN', 'SCHOOL_ADMIN'].includes(actorRole) }));
   });
 
   app.delete(
@@ -10084,38 +10642,45 @@ async function startServer() {
       return;
     }
 
-    const { user, session } = getAuthContext(req);
-    const requesterRole = session?.role || user?.role;
+    const actor = (req as any).currentUser as User;
+    const actorRole = rankRole(actor?.role);
+    const targetRole = currentStaffRole(target);
 
-    // RBAC: Root Super Admin cannot be deleted; School Admin cannot delete any Super Admin
-    const isRootSuperAdmin =
-      target.systemRole === 'SUPER_ADMIN' ||
-      target.portalRole === 'SUPER_ADMIN' ||
-      target.role === 'SUPER_ADMIN' ||
-      target.email?.toLowerCase() === 'superadmin@pdsschool.edu.in' ||
-      target.email?.toLowerCase() === 'webwraptechnology@gmail.com';
-
-    if (isRootSuperAdmin) {
-      res.status(403).json({
-        error: 'Security Violation: The Root Super Administrator account cannot be deleted from the single-school ERP.',
+    if (isSameStaffPerson(actor, target)) {
+      return res.status(403).json({ success: false, error: 'You cannot delete your own staff record.' });
+    }
+    if (targetRole === 'SUPER_ADMIN') {
+      return res.status(403).json({ success: false, error: 'Super Administrator accounts cannot be deleted.' });
+    }
+    const manageCheck = canManageUserAccount(actorRole, targetRole);
+    if (!manageCheck.allowed) {
+      return res.status(403).json({ success: false, error: manageCheck.reason || 'You cannot delete this account.' });
+    }
+    // Staff with salary payments or attendance are part of the payroll and attendance history; deleting
+    // the profile would orphan those records. Such staff must be deactivated instead.
+    const empUpper = String(target.employeeId || '').toUpperCase();
+    const hasPaidSalary = staffPayroll.some((p) => (p.staffId === target.id || (!!empUpper && String(p.employeeId || '').toUpperCase() === empUpper)) && p.paymentStatus === 'PAID');
+    const hasAttendance = staffAttendance.some((a) => a.staffId === target.id || (!!empUpper && String(a.employeeId || '').toUpperCase() === empUpper));
+    if (hasPaidSalary || hasAttendance) {
+      return res.status(409).json({
+        success: false,
+        code: 'STAFF_HAS_RECORDS',
+        error: `${target.name} has ${[hasPaidSalary ? 'salary payments' : '', hasAttendance ? 'attendance' : ''].filter(Boolean).join(' and ')} on record and cannot be deleted. Set the status to Inactive instead.`,
       });
-      return;
     }
 
-    if (requesterRole === 'SCHOOL_ADMIN' && (target.systemRole === 'SUPER_ADMIN' || target.portalRole === 'SUPER_ADMIN')) {
-      res.status(403).json({
-        error: 'Access Denied: School Administrators are not permitted to delete Super Administrator accounts.',
-      });
-      return;
-    }
-
-    staff = staff.filter((s) => s.id !== id);
-    persistentStorage.saveStaffToDisk(staff);
     if (mongoService.isConnected()) {
-      await mongoService.deleteStaff(id);
+      const removed = await mongoService.deleteStaff(id);
+      if (!removed) {
+        return res.status(500).json({ success: false, error: 'Could not delete the staff member. Please try again.' });
+      }
       await mongoService.deleteUser(id);
     }
-    logAudit('HR Officer', 'HR_STAFF', 'STAFF_DELETE', 'TeacherStaff', id, `Removed staff member ${target.name}`);
+    staff = staff.filter((s) => s.id !== id);
+    persistentStorage.saveStaffToDisk(staff);
+    revokeUserSessions(target.id);
+    if (target.employeeId) revokeUserSessions(target.employeeId);
+    logAudit(actor?.name || 'Administrator', (actor?.role as UserRole) || 'HR_STAFF', 'STAFF_DELETE', 'TeacherStaff', id, `Removed staff member ${target.name} (${target.employeeId || 'no employee ID'})`);
     broadcastRealtimeEvent('TEACHER', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
     broadcastRealtimeEvent('STAFF', 'DELETE', { id, name: target.name }, { description: `Removed staff member ${target.name}` });
     res.json({ success: true, message: 'Staff member removed' });
@@ -13625,10 +14190,21 @@ async function startServer() {
     targetYear?: number;
     targetMonthIndex?: number;
     force?: boolean;
-  }): Promise<{ newlyGenerated: StaffPayrollRecord[]; updated: number; skipped: number }> {
+    generatedBy?: string;
+  }): Promise<{
+    newlyGenerated: StaffPayrollRecord[];
+    updated: number;
+    skipped: number;
+    paidLocked: number;
+    notConfigured: Array<{ staffId: string; employeeId?: string; name: string }>;
+    changedRecords: StaffPayrollRecord[];
+  }> {
     const newlyGenerated: StaffPayrollRecord[] = [];
+    const changedRecords: StaffPayrollRecord[] = [];
+    const notConfigured: Array<{ staffId: string; employeeId?: string; name: string }> = [];
     let updated = 0;
     let skipped = 0;
+    let paidLocked = 0;
 
     try {
       const ist = getNowInAsiaKolkata();
@@ -13654,20 +14230,24 @@ async function startServer() {
       }
 
       if (monthsToProcess.length === 0) {
-        return { newlyGenerated: [], updated: 0, skipped: 0 };
+        return { newlyGenerated: [], updated: 0, skipped: 0, paidLocked: 0, notConfigured: [], changedRecords: [] };
       }
 
       for (const target of monthsToProcess) {
         const { monthName, payrollMonth, endDate } = getMonthPeriodMeta(target.year, target.monthIndex);
 
         for (const st of staff) {
-          const stStatus = (st.status || st.accountStatus || 'ACTIVE').toUpperCase();
-          if (stStatus === 'INACTIVE' || stStatus === 'TERMINATED' || stStatus === 'LEFT_SCHOOL') {
-            const joining = st.joiningDate ? String(st.joiningDate).split('T')[0] : '';
-            if (!joining || joining > endDate) {
-              skipped++;
-              continue;
+          const joining = st.joiningDate ? String(st.joiningDate).split('T')[0] : '';
+          if (joining && joining > endDate) {
+            skipped++;
+            continue;
+          }
+          if (getConfiguredMonthlySalary(st) <= 0) {
+            if (!isStaffInactive(st) && !notConfigured.some((n) => n.staffId === st.id)) {
+              notConfigured.push({ staffId: st.id, employeeId: st.employeeId, name: st.name });
             }
+            skipped++;
+            continue;
           }
 
           // Check if payroll record already exists for this staff member and month
@@ -13681,6 +14261,7 @@ async function startServer() {
             const existingRecord = staffPayroll[existingIdx];
             // If already marked as PAID, never overwrite paid salaries!
             if (existingRecord.paymentStatus === 'PAID') {
+              paidLocked++;
               skipped++;
               continue;
             }
@@ -13698,6 +14279,7 @@ async function startServer() {
             attendanceRecords: staffAttendance,
             leaves: staffLeaves,
             holidays,
+            generatedBy: options?.generatedBy,
           });
 
           if (!record) {
@@ -13715,11 +14297,17 @@ async function startServer() {
               paymentMethod: existingRecord.paymentMethod,
               transactionReference: existingRecord.transactionReference,
               remarks: existingRecord.remarks || record.remarks,
+              auditLog: [
+                ...(existingRecord.auditLog || []),
+                ...(record.auditLog || []).map((e) => ({ ...e, action: 'PAYROLL_RECALCULATED' })),
+              ],
             };
+            changedRecords.push(staffPayroll[existingIdx]);
             updated++;
           } else {
             staffPayroll.unshift(record);
             newlyGenerated.push(record);
+            changedRecords.push(record);
           }
         }
       }
@@ -13746,7 +14334,7 @@ async function startServer() {
       console.error('[Payroll Engine] Error in automated monthly salary generation:', err?.message || err);
     }
 
-    return { newlyGenerated, updated, skipped };
+    return { newlyGenerated, updated, skipped, paidLocked, notConfigured, changedRecords };
   }
 
   // Staff Payroll Management (Confidential - Requires explicit payroll permissions or self-access)
@@ -13802,10 +14390,9 @@ async function startServer() {
     const hasGlobalPayrollPerm = user ? hasPermission(user, 'payroll.view') : false;
     const currentTeacher = findStaffForUser(user, session);
 
-    if (!hasGlobalPayrollPerm) {
-      if (!currentTeacher && session.role !== 'TEACHER') {
-        return res.status(403).json({ error: 'Forbidden: Insufficient permissions to view payroll records.' });
-      }
+    if (!hasGlobalPayrollPerm && !currentTeacher) {
+      // Without payroll permission a user sees only their own salary records, which needs a staff record.
+      return res.status(403).json({ error: 'Forbidden: Insufficient permissions to view payroll records.' });
     }
 
     const { staffId, employeeId, month, year, department, designation, paymentStatus, search, summary } = req.query;
@@ -13826,10 +14413,14 @@ async function startServer() {
     }
     if (month) {
       const mStr = String(month).trim().toLowerCase();
+      const ym = mStr.match(/^(\d{4})-(\d{1,2})$/);
+      const ymKey = ym ? `${ym[1]}-${ym[2].padStart(2, '0')}` : '';
       result = result.filter((p) => {
         const pm = (p.payrollMonth || '').toLowerCase();
         const m = (p.month || '').toLowerCase();
-        return pm === mStr || m === mStr || pm.includes(mStr) || m.includes(mStr);
+        // "2026-1" must not match "2026-10"; a month key is compared exactly.
+        if (ymKey) return pm === ymKey || (!pm && m === `${MONTH_NAMES[Number(ym![2]) - 1].toLowerCase()} ${ym![1]}`);
+        return pm === mStr || m === mStr || m.includes(mStr);
       });
     }
     if (year) {
@@ -13896,43 +14487,95 @@ async function startServer() {
     res.json(result);
   });
 
+  // Saves only the given payroll records and waits for MongoDB to confirm.
+  async function persistPayrollRecords(records: StaffPayrollRecord[]): Promise<boolean> {
+    persistentStorage.saveJsonData('staffPayroll.json', staffPayroll);
+    if (!mongoService.isConnected() || records.length === 0) return true;
+    try {
+      const ops = records.map((r) => {
+        const { _id, ...clean } = r as any;
+        return { updateOne: { filter: { id: clean.id }, update: { $set: clean }, upsert: true } };
+      });
+      const result = await StaffPayrollModel.bulkWrite(ops as any, { ordered: false });
+      return (result.matchedCount || 0) + (result.upsertedCount || 0) >= records.length;
+    } catch (err: any) {
+      console.error('[StaffPayroll] Could not save payroll records:', err?.message || err);
+      return false;
+    }
+  }
+
   // Manual / On-Demand Payroll Generation Endpoint
+  // Payroll is generated only for months that have ended (Asia/Kolkata), using each staff member's
+  // configured salary and the attendance, leave and holiday records. Paid records are never changed.
   app.post('/api/staff-payroll/generate', requirePermission('payroll.manage'), async (req: Request, res: Response) => {
     try {
-      const { month, year, force } = req.body;
-      let targetYear = year ? Number(year) : undefined;
+      const actor = (req as any).currentUser as User;
+      const { month, year, force } = req.body || {};
+      const ist = getNowInAsiaKolkata();
+      let targetYear: number | undefined;
       let targetMonthIndex: number | undefined;
 
       if (month) {
         const mStr = String(month).trim();
-        // Check if YYYY-MM
         const ymMatch = mStr.match(/^(\d{4})-(\d{1,2})$/);
         if (ymMatch) {
           targetYear = Number(ymMatch[1]);
           targetMonthIndex = Number(ymMatch[2]);
         } else {
-          // Check if Month Name
           const monthIdx = MONTH_NAMES.findIndex((mn) => mStr.toLowerCase().includes(mn.toLowerCase()));
           if (monthIdx !== -1) {
             targetMonthIndex = monthIdx + 1;
+            targetYear = year ? Number(year) : undefined;
           }
         }
+        if (!targetYear || !targetMonthIndex || targetMonthIndex < 1 || targetMonthIndex > 12 || targetYear < 2000 || targetYear > 2100) {
+          return res.status(400).json({ success: false, error: 'Please choose a valid payroll month.' });
+        }
+      } else {
+        // Default: the previous (most recently completed) month.
+        targetYear = ist.month === 1 ? ist.year - 1 : ist.year;
+        targetMonthIndex = ist.month === 1 ? 12 : ist.month - 1;
       }
 
-      if (!targetYear || !targetMonthIndex) {
-        const ist = getNowInAsiaKolkata();
-        targetYear = ist.year;
-        targetMonthIndex = ist.month > 1 ? ist.month - 1 : 12;
-        if (ist.month === 1) targetYear -= 1;
+      const { monthName } = getMonthPeriodMeta(targetYear, targetMonthIndex);
+      if (targetYear * 12 + targetMonthIndex >= ist.year * 12 + ist.month) {
+        return res.status(400).json({
+          success: false,
+          error: `${monthName} has not ended yet. Payroll can be generated once the month is complete.`,
+        });
       }
 
       const outcome = await runAutomatedMonthlySalaryGeneration({
         targetYear,
         targetMonthIndex,
         force: Boolean(force),
+        generatedBy: actor?.name || actor?.id,
       });
 
-      const { monthName } = getMonthPeriodMeta(targetYear, targetMonthIndex);
+      const saved = await persistPayrollRecords(outcome.changedRecords);
+      if (!saved) {
+        return res.status(500).json({ success: false, error: 'Payroll was calculated but could not be saved. Please try again.' });
+      }
+
+      logAudit(
+        actor?.name || 'Administrator',
+        (actor?.role as UserRole) || 'SUPER_ADMIN',
+        'STAFF_PAYROLL_GENERATED',
+        'StaffPayroll',
+        `batch-${targetYear}-${String(targetMonthIndex).padStart(2, '0')}`,
+        `Generated payroll for ${monthName}: ${outcome.newlyGenerated.length} new, ${outcome.updated} recalculated, ${outcome.paidLocked} paid (unchanged), ${outcome.notConfigured.length} without a configured salary`
+      );
+
+      const parts = [
+        `${outcome.newlyGenerated.length} new record${outcome.newlyGenerated.length === 1 ? '' : 's'}`,
+        `${outcome.updated} recalculated`,
+      ];
+      if (outcome.paidLocked) parts.push(`${outcome.paidLocked} already paid (not changed)`);
+      let message = `Payroll for ${monthName}: ${parts.join(', ')}.`;
+      if (outcome.notConfigured.length) {
+        message += ` ${outcome.notConfigured.length} staff member${outcome.notConfigured.length === 1 ? ' has' : 's have'} no salary configured and ${outcome.notConfigured.length === 1 ? 'was' : 'were'} skipped.`;
+      }
+
       res.json({
         success: true,
         month: monthName,
@@ -13940,72 +14583,125 @@ async function startServer() {
         generatedCount: outcome.newlyGenerated.length,
         updatedCount: outcome.updated,
         skippedCount: outcome.skipped,
-        message: `Successfully generated payroll for ${monthName}. ${outcome.newlyGenerated.length} new records created, ${outcome.updated} updated.`,
+        paidLockedCount: outcome.paidLocked,
+        notConfigured: outcome.notConfigured,
+        message,
       });
     } catch (err: any) {
       console.error('[StaffPayroll Generate] Error:', err);
-      res.status(500).json({ success: false, error: err?.message || 'Failed to generate payroll' });
+      res.status(500).json({ success: false, error: 'Could not generate payroll. Please try again.' });
     }
   });
 
   // Mark Salary as Paid Endpoint
+  // Records a payment that was made outside the ERP (no money moves here). A record can be paid once;
+  // the database update is conditional on the record not already being PAID, so double clicks and
+  // parallel requests cannot record two payments.
+  const SALARY_PAYMENT_METHODS = ['BANK_TRANSFER', 'UPI', 'CHEQUE', 'CASH'];
   app.post('/api/staff-payroll/:id/pay', requirePermission('payroll.manage'), async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
-      const { user } = getAuthContext(req);
-      const currentUser = user || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
+      const currentUser = (req as any).currentUser as User;
 
       const existingIdx = staffPayroll.findIndex((p) => p.id === id);
       if (existingIdx === -1) {
         return res.status(404).json({ success: false, error: 'Salary record not found' });
       }
-
       const record = staffPayroll[existingIdx];
-      const paymentDate = req.body.paymentDate || new Date().toISOString().split('T')[0];
-      const paymentMethod = req.body.paymentMethod || 'BANK_TRANSFER';
-      const transactionReference =
-        req.body.transactionReference || `TXN-PDS-${Date.now().toString().slice(-6)}`;
-      const remarks = req.body.remarks !== undefined ? req.body.remarks : record.remarks;
+      if (record.paymentStatus === 'PAID') {
+        return res.status(409).json({
+          success: false,
+          code: 'ALREADY_PAID',
+          error: `This salary was already recorded as paid on ${record.paymentDate || 'an earlier date'}${record.transactionReference ? ` (ref ${record.transactionReference})` : ''}.`,
+          record,
+        });
+      }
+      if (!(Number(record.netSalary) >= 0)) {
+        return res.status(400).json({ success: false, error: 'This salary record has no valid net amount.' });
+      }
+
+      const paymentMethod = String(req.body?.paymentMethod || 'BANK_TRANSFER').trim().toUpperCase();
+      if (!SALARY_PAYMENT_METHODS.includes(paymentMethod)) {
+        return res.status(400).json({ success: false, error: 'Payment method must be Bank Transfer, UPI, Cheque or Cash.' });
+      }
+      const istToday = getNowInAsiaKolkata().isoDate;
+      const paymentDate = req.body?.paymentDate ? String(req.body.paymentDate).substring(0, 10) : istToday;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(paymentDate) || Number.isNaN(Date.parse(`${paymentDate}T00:00:00Z`))) {
+        return res.status(400).json({ success: false, error: 'Payment date is not a valid date.' });
+      }
+      if (paymentDate > istToday) {
+        return res.status(400).json({ success: false, error: 'Payment date cannot be in the future.' });
+      }
+      if (record.salaryPeriodStart && paymentDate < record.salaryPeriodStart) {
+        return res.status(400).json({ success: false, error: 'Payment date cannot be before the salary period starts.' });
+      }
+      // Only the reference the user entered is stored; none is invented. Non-cash payments need one.
+      const transactionReference = String(req.body?.transactionReference || '').trim().slice(0, 100);
+      if (paymentMethod !== 'CASH' && !transactionReference) {
+        return res.status(400).json({ success: false, error: 'Enter the UTR / transaction or cheque number for this payment.' });
+      }
+      const remarks = req.body?.remarks !== undefined ? String(req.body.remarks).slice(0, 500) : record.remarks;
 
       const auditEntry = {
         action: 'SALARY_PAID',
-        performedBy: currentUser.name,
+        performedBy: currentUser?.name || currentUser?.id || 'Administrator',
         timestamp: new Date().toISOString(),
-        details: `Disbursed ₹${record.netSalary.toLocaleString('en-IN')} via ${paymentMethod} (Ref: ${transactionReference})`,
+        details: `Recorded payment of ₹${Number(record.netSalary).toLocaleString('en-IN')} via ${paymentMethod}${transactionReference ? ` (Ref: ${transactionReference})` : ''}`,
       };
 
       const updatedRecord: StaffPayrollRecord = {
         ...record,
         paymentStatus: 'PAID',
         paymentDate,
-        paymentMethod,
-        transactionReference,
-        paidBy: currentUser.id,
-        paidByName: currentUser.name,
+        paymentMethod: paymentMethod as StaffPayrollRecord['paymentMethod'],
+        transactionReference: transactionReference || undefined,
+        paidBy: currentUser?.id,
+        paidByName: currentUser?.name,
         remarks,
         auditLog: [...(record.auditLog || []), auditEntry],
       };
 
+      if (mongoService.isConnected()) {
+        const { _id, ...clean } = updatedRecord as any;
+        const dbResult = await StaffPayrollModel.updateOne(
+          { id, paymentStatus: { $ne: 'PAID' } },
+          { $set: clean },
+          { upsert: false }
+        );
+        if (dbResult.matchedCount === 0) {
+          const inDb: any = await StaffPayrollModel.findOne({ id }).lean();
+          if (inDb && inDb.paymentStatus === 'PAID') {
+            return res.status(409).json({ success: false, code: 'ALREADY_PAID', error: 'This salary was already recorded as paid.' });
+          }
+          // Record exists only in memory (not yet saved): insert it now, still refusing a PAID duplicate.
+          if (!inDb) {
+            await StaffPayrollModel.create(clean);
+          } else {
+            return res.status(500).json({ success: false, error: 'Could not record the payment. Please try again.' });
+          }
+        }
+      }
+
       staffPayroll[existingIdx] = updatedRecord;
-      persistentStorage.saveStaffPayrollToDisk(staffPayroll);
+      persistentStorage.saveJsonData('staffPayroll.json', staffPayroll);
 
       logAudit(
-        currentUser.name,
-        currentUser.role as UserRole,
+        currentUser?.name || 'Administrator',
+        (currentUser?.role as UserRole) || 'SUPER_ADMIN',
         'STAFF_SALARY_PAID',
         'StaffPayroll',
         record.id,
-        `Recorded successful salary payment of ₹${record.netSalary} for ${record.staffName} (${record.month}) via ${paymentMethod}`
+        `Recorded salary payment of ₹${record.netSalary} for ${record.staffName} (${record.month}) via ${paymentMethod}${transactionReference ? `, ref ${transactionReference}` : ''}`
       );
 
       broadcastRealtimeEvent('STAFF_PAYROLL', 'UPDATE', updatedRecord, {
-        description: `Disbursed ₹${record.netSalary} salary to ${record.staffName}`,
+        description: `Recorded salary payment for ${record.staffName}`,
       });
 
-      res.json({ success: true, record: updatedRecord, message: 'Salary marked as paid successfully' });
+      res.json({ success: true, record: updatedRecord, message: 'Salary payment recorded.' });
     } catch (err: any) {
       console.error('[StaffPayroll Pay] Error:', err);
-      res.status(500).json({ success: false, error: err?.message || 'Failed to record payment' });
+      res.status(500).json({ success: false, error: 'Could not record the payment. Please try again.' });
     }
   });
 
@@ -14067,81 +14763,120 @@ async function startServer() {
     res.json(record);
   });
 
-  // Backward-compatible Manual Record POST
-  app.post('/api/staff-payroll', requirePermission('payroll.manage'), (req: Request, res: Response) => {
-    const currentUser = (req as any).currentUser as User || { id: 'admin', name: 'Administrator', role: 'SUPER_ADMIN' };
-    const payData = req.body;
+  // Backward-compatible Manual Record POST (not used by the web app).
+  // Creates or updates an unpaid record only. Paid records are never overwritten, a staff member has at
+  // most one record per month, and payments must be recorded through POST /api/staff-payroll/:id/pay.
+  app.post('/api/staff-payroll', requirePermission('payroll.manage'), async (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const payData = req.body || {};
     if (!payData.staffId || !payData.month) {
       return res.status(400).json({ success: false, error: 'staffId and month are required' });
     }
-
     const st = staff.find((s) => s.id === payData.staffId);
-    const basicSalary = Number(payData.basicSalary) || (st?.salary ? Number(st.salary) : 0);
+    if (!st) {
+      return res.status(400).json({ success: false, error: 'Staff member not found.' });
+    }
+    const existingById = payData.id ? staffPayroll.find((p) => p.id === payData.id) : undefined;
+    if (existingById && existingById.paymentStatus === 'PAID') {
+      return res.status(409).json({ success: false, code: 'ALREADY_PAID', error: 'This salary has already been paid and cannot be changed.' });
+    }
+    if (payData.paymentStatus && String(payData.paymentStatus).toUpperCase() === 'PAID') {
+      return res.status(400).json({ success: false, error: 'Record the payment with "Mark as paid" on an existing salary record.' });
+    }
+    const monthMeta = String(payData.payrollMonth || '').match(/^(\d{4})-(\d{2})$/);
+    const monthNameIdx = MONTH_NAMES.findIndex((mn) => String(payData.month).toLowerCase().includes(mn.toLowerCase()));
+    const yearInMonth = String(payData.month).match(/\b(20\d{2})\b/);
+    const yearNum = monthMeta ? Number(monthMeta[1]) : Number(payData.year || (yearInMonth ? yearInMonth[1] : 0));
+    const monthIdx = monthMeta ? Number(monthMeta[2]) : monthNameIdx + 1;
+    if (!yearNum || !monthIdx || monthIdx < 1 || monthIdx > 12) {
+      return res.status(400).json({ success: false, error: 'Please give a valid payroll month and year.' });
+    }
+    const meta = getMonthPeriodMeta(yearNum, monthIdx);
+
+    const sameMonth = staffPayroll.find((p) => p.staffId === st.id && (p.payrollMonth === meta.payrollMonth || p.month === meta.monthName));
+    const sameId = payData.id ? staffPayroll.find((p) => p.id === payData.id) : undefined;
+    const target = sameId || sameMonth;
+    if (target && target.paymentStatus === 'PAID') {
+      return res.status(409).json({ success: false, code: 'ALREADY_PAID', error: 'This salary has already been paid and cannot be changed.' });
+    }
+    if (sameId && sameMonth && sameId.id !== sameMonth.id) {
+      return res.status(409).json({ success: false, error: `${st.name} already has a salary record for ${meta.monthName}.` });
+    }
+
+    const monthlySalary = Number(payData.monthlySalary ?? payData.basicSalary ?? getConfiguredMonthlySalary(st));
+    if (!(monthlySalary > 0)) {
+      return res.status(400).json({ success: false, error: `${st.name} has no salary configured.` });
+    }
     const allowances = payData.allowances || {};
     const deductions = payData.deductions || {};
-
-    const totalAllowances: number =
-      payData.totalAllowances !== undefined
-        ? Number(payData.totalAllowances)
-        : (Object.values(allowances) as any[]).reduce((sum: number, val: any) => sum + (Number(val) || 0), 0);
-
-    const totalDeductions: number =
-      payData.totalDeductions !== undefined
-        ? Number(payData.totalDeductions)
-        : (Object.values(deductions) as any[]).reduce((sum: number, val: any) => sum + (Number(val) || 0), 0);
-
-    const netSalary: number =
-      payData.netSalary !== undefined
-        ? Number(payData.netSalary)
-        : basicSalary + totalAllowances - totalDeductions;
+    const sumValues = (o: any) => (Object.values(o || {}) as any[]).reduce((sum: number, v: any) => sum + (Number(v) || 0), 0);
+    const totalAllowances = payData.totalAllowances !== undefined ? Number(payData.totalAllowances) : sumValues(allowances);
+    const totalDeductions = payData.totalDeductions !== undefined ? Number(payData.totalDeductions) : sumValues(deductions);
+    const basicSalary = Number(payData.basicSalary) || monthlySalary;
+    const netSalary = payData.netSalary !== undefined ? Number(payData.netSalary) : basicSalary + totalAllowances - totalDeductions;
+    if (![totalAllowances, totalDeductions, netSalary].every((n) => Number.isFinite(n)) || netSalary < 0) {
+      return res.status(400).json({ success: false, error: 'Salary amounts are not valid.' });
+    }
 
     const newRecord: StaffPayrollRecord = {
-      id: payData.id || `pay-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      staffId: payData.staffId,
-      staffName: st ? st.name : (payData.staffName || 'Staff Member'),
-      employeeId: st ? st.employeeId : (payData.employeeId || 'PDS0000'),
-      uanNumber: st?.uanNumber || payData.uanNumber,
-      department: st?.department || payData.department,
-      designation: st?.designation || payData.designation,
-      month: payData.month,
-      payrollMonth: payData.payrollMonth || `${payData.year || new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`,
-      year: Number(payData.year) || new Date().getFullYear(),
-      monthlySalary: Number(payData.monthlySalary || basicSalary),
-      dailySalary: calculateDailySalary(Number(payData.monthlySalary || basicSalary)),
+      ...(target || {}),
+      id: target?.id || `pay-${st.id}-${meta.payrollMonth}`,
+      staffId: st.id,
+      staffName: st.name,
+      employeeId: st.employeeId,
+      uanNumber: st.uanNumber,
+      department: st.department,
+      designation: st.designation,
+      month: meta.monthName,
+      payrollMonth: meta.payrollMonth,
+      year: yearNum,
+      salaryPeriodStart: meta.startDate,
+      salaryPeriodEnd: meta.endDate,
+      monthlySalary,
+      dailySalary: calculateDailySalary(monthlySalary),
       basicSalary,
       allowances,
       deductions,
       totalAllowances,
       totalDeductions,
-      netSalary,
-      paymentStatus: payData.paymentStatus || 'PENDING',
-      paymentDate: payData.paymentDate,
-      paymentMethod: payData.paymentMethod || 'BANK_TRANSFER',
-      transactionReference: payData.transactionReference || `TXN-PDS-${Date.now().toString().slice(-6)}`,
-      salarySlipNumber: payData.salarySlipNumber || `SLIP-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`,
-      remarks: payData.remarks,
-    };
+      netSalary: Math.round(netSalary * 100) / 100,
+      paymentStatus: 'PENDING',
+      salarySlipNumber: target?.salarySlipNumber || `SLIP-${yearNum}-${String(monthIdx).padStart(2, '0')}-${st.employeeId || st.id}`,
+      remarks: payData.remarks !== undefined ? String(payData.remarks).slice(0, 500) : target?.remarks,
+      auditLog: [
+        ...(target?.auditLog || []),
+        { action: target ? 'PAYROLL_EDITED' : 'PAYROLL_CREATED_MANUALLY', performedBy: currentUser?.name || 'Administrator', timestamp: new Date().toISOString(), details: `Net ₹${netSalary}` },
+      ],
+    } as StaffPayrollRecord;
 
+    if (mongoService.isConnected()) {
+      try {
+        const { _id, ...clean } = newRecord as any;
+        await StaffPayrollModel.updateOne({ id: newRecord.id, paymentStatus: { $ne: 'PAID' } }, { $set: clean }, { upsert: true });
+      } catch (err: any) {
+        console.error('[StaffPayroll Manual] Could not save record:', err?.message || err);
+        return res.status(500).json({ success: false, error: 'Could not save the salary record. Please try again.' });
+      }
+    }
     const existingIdx = staffPayroll.findIndex((p) => p.id === newRecord.id);
     if (existingIdx !== -1) {
       staffPayroll[existingIdx] = newRecord;
     } else {
       staffPayroll.unshift(newRecord);
     }
-
-    persistentStorage.saveStaffPayrollToDisk(staffPayroll);
+    persistentStorage.saveJsonData('staffPayroll.json', staffPayroll);
     logAudit(
-      currentUser.name,
-      currentUser.role as UserRole,
+      currentUser?.name || 'Administrator',
+      (currentUser?.role as UserRole) || 'SUPER_ADMIN',
       'STAFF_SALARY_RECORDED',
       'StaffPayroll',
       newRecord.id,
-      `Recorded ${newRecord.paymentStatus} salary ₹${newRecord.netSalary} for ${newRecord.staffName} (${newRecord.month})`
+      `${target ? 'Updated' : 'Created'} unpaid salary record ₹${newRecord.netSalary} for ${newRecord.staffName} (${newRecord.month})`
     );
-    broadcastRealtimeEvent('STAFF_PAYROLL', 'CREATE', newRecord, {
+    broadcastRealtimeEvent('STAFF_PAYROLL', target ? 'UPDATE' : 'CREATE', newRecord, {
       description: `Recorded salary record for ${newRecord.staffName}`,
     });
-    res.status(201).json({ success: true, record: newRecord });
+    res.status(target ? 200 : 201).json({ success: true, record: newRecord });
   });
 
   // Fees Management

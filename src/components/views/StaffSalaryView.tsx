@@ -51,6 +51,9 @@ const MONTH_OPTIONS = [
   { value: '12', name: 'December' },
 ];
 
+const PAYMENT_METHOD_LABELS: Record<string, string> = { BANK_TRANSFER: 'Bank transfer', UPI: 'UPI', CHEQUE: 'Cheque', CASH: 'Cash' };
+const formatPaymentMethod = (m?: string) => (m ? PAYMENT_METHOD_LABELS[m] || m : '—');
+
 export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
   userRole = 'SUPER_ADMIN',
   currentUser,
@@ -64,11 +67,14 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
     userRole
   );
 
-  // Current IST Date logic
-  const now = new Date();
-  const currentYear = now.getFullYear();
-  // Default to previous month if early in current month, or current month
-  const defaultMonthStr = String(now.getMonth() + 1).padStart(2, '0');
+  // School timezone (Asia/Kolkata). Payroll is generated for completed months, so the screen opens
+  // on the most recent completed month.
+  const istParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' })
+    .formatToParts(new Date());
+  const istYear = Number(istParts.find((p) => p.type === 'year')?.value);
+  const istMonth = Number(istParts.find((p) => p.type === 'month')?.value);
+  const currentYear = istMonth === 1 ? istYear - 1 : istYear;
+  const defaultMonthStr = String(istMonth === 1 ? 12 : istMonth - 1).padStart(2, '0');
 
   // Filter States
   const [selectedMonth, setSelectedMonth] = useState(defaultMonthStr);
@@ -115,13 +121,13 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
       if (res && res.records) {
         setPayrollRecords(res.records);
       } else {
-        const local = api.getStaffPayroll();
-        setPayrollRecords(local);
+        setPayrollRecords(api.getStaffPayroll());
+        setActionMessage({ type: 'error', text: 'Unable to load the latest payroll. Showing the last saved data — please refresh.' });
       }
     } catch (err: any) {
       console.error('Error loading payroll data:', err);
-      const local = api.getStaffPayroll();
-      setPayrollRecords(local);
+      setPayrollRecords(api.getStaffPayroll());
+      setActionMessage({ type: 'error', text: 'Unable to load the latest payroll. Showing the last saved data — please refresh.' });
     } finally {
       setIsLoading(false);
     }
@@ -141,9 +147,14 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
       const targetMonthKey = `${genYear}-${genMonth}`;
       const res = await api.generateStaffPayrollAsync(targetMonthKey, genYear, genForce);
       if (res.success) {
+        const missing = res.notConfigured || [];
         setActionMessage({
-          type: 'success',
-          text: `Successfully processed payroll! ${res.generatedCount} records generated/updated for ${MONTH_OPTIONS.find((m) => m.value === genMonth)?.name} ${genYear}.`,
+          type: missing.length ? 'error' : 'success',
+          text:
+            res.message +
+            (missing.length
+              ? ` Set a salary for: ${missing.map((m) => `${m.name}${m.employeeId ? ` (${m.employeeId})` : ''}`).join(', ')}.`
+              : ''),
         });
         setShowGenerateModal(false);
         // Switch view filter to generated month to view results immediately
@@ -553,7 +564,79 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Phone layout: one card per salary record (the table below is used on tablets and desktops) */}
+        <ul className="md:hidden divide-y divide-slate-100" aria-label="Salary register">
+          {isLoading ? (
+            <li className="py-10 text-center text-slate-500 text-xs" role="status">Loading payroll register…</li>
+          ) : filteredRecords.length === 0 ? (
+            <li className="py-10 px-4 text-center text-slate-500 text-xs">
+              No payroll records for {MONTH_OPTIONS.find((m) => m.value === selectedMonth)?.name} {selectedYear}.
+            </li>
+          ) : (
+            filteredRecords.map((rec) => {
+              const isPaid = rec.paymentStatus === 'PAID';
+              const totalDed = (rec.lateDeduction || 0) + (rec.unpaidLeaveDeduction || 0) + (rec.otherDeductions || 0);
+              return (
+                <li key={`card-${rec.id}`} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-slate-900 break-words">{rec.staffName}</div>
+                      <div className="text-xs text-slate-500">
+                        <span className="font-mono">{rec.employeeId}</span>
+                        {rec.designation ? ` • ${rec.designation}` : ''}
+                      </div>
+                    </div>
+                    <span
+                      className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {isPaid ? 'PAID' : 'PENDING'}
+                    </span>
+                  </div>
+                  <dl className="grid grid-cols-3 gap-2 text-xs">
+                    <div>
+                      <dt className="text-slate-500">Monthly</dt>
+                      <dd className="font-mono font-semibold">₹{(rec.monthlySalary || rec.grossSalary || 0).toLocaleString('en-IN')}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Deductions</dt>
+                      <dd className="font-mono font-semibold text-rose-700">{totalDed > 0 ? `-₹${totalDed.toLocaleString('en-IN')}` : '₹0'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-slate-500">Net</dt>
+                      <dd className="font-mono font-bold text-emerald-800">₹{(rec.netSalary || 0).toLocaleString('en-IN')}</dd>
+                    </div>
+                  </dl>
+                  {isPaid && (
+                    <p className="text-[11px] text-slate-500">
+                      Paid {rec.paymentDate || ''}{rec.paymentMethod ? ` • ${formatPaymentMethod(rec.paymentMethod)}` : ''}
+                      {rec.transactionReference ? ` • Ref ${rec.transactionReference}` : ''}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setSelectedDetailRecord(rec)} className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-lg bg-slate-100 text-slate-800 text-xs font-semibold">
+                      <Eye className="w-4 h-4" /> Details
+                    </button>
+                    <button type="button" onClick={() => setSelectedPrintRecord(rec)} className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-lg bg-blue-50 text-blue-800 text-xs font-semibold">
+                      <Printer className="w-4 h-4" /> Slip
+                    </button>
+                    {canManagePayroll && !isPaid && (
+                      <button type="button" onClick={() => setSelectedPayRecord(rec)} className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-lg bg-emerald-600 text-white text-xs font-bold">
+                        <CreditCard className="w-4 h-4" /> Mark paid
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setShowHistoryStaffId(rec.staffId)} className="inline-flex items-center gap-1.5 min-h-10 px-3 rounded-lg bg-purple-50 text-purple-800 text-xs font-semibold">
+                      <History className="w-4 h-4" /> History
+                    </button>
+                  </div>
+                </li>
+              );
+            })
+          )}
+        </ul>
+
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-100/70 text-slate-600 font-bold border-b border-slate-200 uppercase text-[10px] tracking-wider">
               <tr>
@@ -585,7 +668,7 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
                       No payroll records found for {MONTH_OPTIONS.find((m) => m.value === selectedMonth)?.name} {selectedYear}
                     </p>
                     <p className="text-xs text-slate-400 max-w-md mx-auto">
-                      Salaries are automatically generated at midnight on the 1st of each month. Click "Generate Payroll" to calculate or regenerate salaries on demand.
+                      Salaries for completed months are calculated from attendance when this page loads. Use "Generate Payroll" to calculate a completed month or recalculate unpaid salaries.
                     </p>
                     {canManagePayroll && (
                       <button
@@ -722,7 +805,7 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
                           <div>
                             <span className="font-semibold text-slate-800">{rec.paymentDate}</span>
                             <span className="block text-[10px] text-slate-400">
-                              {rec.paymentMethod || 'BANK_TRANSFER'}
+                              {rec.paymentMethod ? formatPaymentMethod(rec.paymentMethod) : '—'}
                             </span>
                           </div>
                         ) : (
@@ -737,6 +820,7 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
                           <button
                             type="button"
                             title="View Salary Calculation Breakdown"
+                            aria-label="View Salary Calculation Breakdown"
                             onClick={() => setSelectedDetailRecord(rec)}
                             className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
                           >
@@ -747,6 +831,7 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
                           <button
                             type="button"
                             title="Download / Print Salary Slip"
+                            aria-label="Download / Print Salary Slip"
                             onClick={() => setSelectedPrintRecord(rec)}
                             className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors"
                           >
@@ -770,6 +855,7 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
                           <button
                             type="button"
                             title="View Staff Payment History"
+                            aria-label="View Staff Payment History"
                             onClick={() => setShowHistoryStaffId(rec.staffId)}
                             className="p-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 transition-colors"
                           >
@@ -851,6 +937,8 @@ export const StaffSalaryView: React.FC<StaffSalaryViewProps> = ({
                   <li><strong>Late Arrival:</strong> 25% of one day's salary per qualifying late day</li>
                   <li><strong>Unpaid Leave:</strong> 1 full day's salary per qualifying unpaid absence day</li>
                   <li>Approved paid leaves, holidays, and weekly offs are excluded</li>
+                  <li>Days with no attendance marked are not deducted</li>
+                  <li>Only completed months can be generated; paid salaries are never changed</li>
                 </ul>
               </div>
 

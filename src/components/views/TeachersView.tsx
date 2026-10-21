@@ -102,6 +102,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
   // Toast / feedback message
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isSavingStaffAction, setIsSavingStaffAction] = useState(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -290,21 +291,26 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   };
 
   // Quick Status Change Confirm
-  const handleConfirmStatusChange = (e: React.FormEvent) => {
+  const handleConfirmStatusChange = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isSuperAdmin || !staffForStatusChange) return;
-
-    const updated = api.updateStaff(staffForStatusChange.id, {
-      status: targetStatus as any,
-      accountStatus: targetStatus === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
-    });
-
-    setStaffList((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-    if (activeStaff && activeStaff.id === updated.id) {
-      setActiveStaff(updated);
+    if (!isSuperAdmin || !staffForStatusChange || isSavingStaffAction) return;
+    setIsSavingStaffAction(true);
+    try {
+      const updated = await api.updateStaffAsync(staffForStatusChange.id, {
+        status: targetStatus as any,
+        accountStatus: targetStatus === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
+      });
+      setStaffList((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      if (activeStaff && activeStaff.id === updated.id) {
+        setActiveStaff(updated);
+      }
+      setStaffForStatusChange(null);
+      showToast(`Status changed to ${targetStatus} for ${updated.name}.`);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not change the status. Please try again.');
+    } finally {
+      setIsSavingStaffAction(false);
     }
-    setStaffForStatusChange(null);
-    showToast(`Status updated to ${targetStatus} for ${updated.name}.`);
   };
 
   // Quick Reset Password Confirm
@@ -325,18 +331,24 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   };
 
   // Quick Delete Confirm
-  const handleConfirmDelete = () => {
-    if (!isSuperAdmin || !staffToDelete) return;
-    const success = api.deleteStaff(staffToDelete.id);
-    if (success) {
+  const handleConfirmDelete = async () => {
+    if (!isSuperAdmin || !staffToDelete || isSavingStaffAction) return;
+    setIsSavingStaffAction(true);
+    try {
+      await api.deleteStaffAsync(staffToDelete.id);
       setStaffList((prev) => prev.filter((s) => s.id !== staffToDelete.id));
       if (activeStaff && activeStaff.id === staffToDelete.id) {
         setActiveStaff(null);
         setViewMode('DIRECTORY');
       }
-      showToast(`Record for ${staffToDelete.name} was permanently removed.`);
+      showToast(`Record for ${staffToDelete.name} was removed.`);
+      setStaffToDelete(null);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not delete the staff member. Please try again.');
+      setStaffToDelete(null);
+    } finally {
+      setIsSavingStaffAction(false);
     }
-    setStaffToDelete(null);
   };
 
   // =========================================================================
@@ -387,6 +399,108 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
   // =========================================================================
   // MAIN VIEW: CLEAN HORIZONTAL ROW/TABLE DIRECTORY LAYOUT
   // =========================================================================
+  // Row actions, shared by the desktop table and the phone cards.
+  const renderStaffActions = (staff: TeacherStaff, touch: boolean) => {
+    const iconBtn = touch ? 'inline-flex items-center justify-center w-10 h-10' : 'p-1.5';
+    return (
+                        <div className={`flex items-center gap-1.5 ${touch ? "flex-wrap justify-start" : "justify-end"}`}>
+                          {/* View/Details Button (Opens Full Page Profile) */}
+                          <button
+                            type="button"
+                            onClick={() => handleViewProfile(staff)}
+                            className={`inline-flex items-center gap-1 px-2.5 ${touch ? "min-h-10" : "py-1.5"} rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 font-bold text-xs transition-colors`}
+                            title="View Full Staff Profile"
+                            aria-label="View Full Staff Profile"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
+
+                          {/* ID Card Button */}
+                          <button
+                            type="button"
+                            onClick={() => setStaffForIdCard(staff)}
+                            className={`${iconBtn} rounded-lg text-purple-700 hover:bg-purple-50 border border-transparent hover:border-purple-200 transition-colors`}
+                            title="Print Staff ID Card"
+                            aria-label="Print Staff ID Card"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Super Admin Privileged Actions */}
+                          {isSuperAdmin && (
+                            <>
+                              {/* Quick Reset Password */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStaffForResetPassword(staff);
+                                  setResetPasswordInput('');
+                                }}
+                                className={`${iconBtn} rounded-lg text-amber-600 hover:text-amber-800 hover:bg-amber-50 border border-transparent hover:border-amber-200 transition-colors`}
+                                title="Reset Staff Password (Super Admin)"
+                            aria-label="Reset Staff Password (Super Admin)"
+                              >
+                                <KeyRound className="w-3.5 h-3.5" />
+                              </button>
+
+                              {/* Quick Resend Credentials */}
+                              <button
+                                type="button"
+                                onClick={() => handleRowResendCredentials(staff)}
+                                disabled={resendingStaffId === staff.id}
+                                className={`${iconBtn} rounded-lg text-indigo-700 hover:text-indigo-900 hover:bg-indigo-50 border border-transparent hover:border-indigo-200 transition-colors disabled:opacity-50 cursor-pointer`}
+                                title={`Resend Login Credentials Email to ${staff.name}`}
+                                aria-label={`Resend login details to ${staff.name}`}
+                              >
+                                {resendingStaffId === staff.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-700" />
+                                ) : (
+                                  <Mail className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+
+                              {/* Quick Change Status */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStaffForStatusChange(staff);
+                                  setTargetStatus(staff.status as any);
+                                }}
+                                className={`${iconBtn} rounded-lg text-emerald-700 hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-colors`}
+                                title="Change Status (Super Admin)"
+                            aria-label="Change Status (Super Admin)"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              </button>
+
+                              {/* Edit Profile */}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(staff)}
+                                className={`${iconBtn} rounded-lg text-slate-700 hover:bg-slate-100 border border-transparent hover:border-slate-300 transition-colors`}
+                                title="Edit Staff Profile (Super Admin)"
+                            aria-label="Edit Staff Profile (Super Admin)"
+                              >
+                                <Edit className="w-3.5 h-3.5" />
+                              </button>
+
+                              {/* Delete Profile */}
+                              <button
+                                type="button"
+                                onClick={() => setStaffToDelete(staff)}
+                                className={`${iconBtn} rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors`}
+                                title="Delete Staff Profile (Super Admin)"
+                            aria-label="Delete Staff Profile (Super Admin)"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+    );
+  };
+
   return (
     <div className="space-y-6 pb-12 w-full min-w-0">
       {/* Toast Notification */}
@@ -550,7 +664,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             <button
               type="button"
               onClick={() => handleSort('name')}
-              className={`font-semibold hover:text-blue-700 ${sortField === 'name' ? 'text-blue-700 font-bold' : ''}`}
+              className={`min-h-8 px-1.5 font-semibold hover:text-blue-700 ${sortField === 'name' ? 'text-blue-700 font-bold' : ''}`}
             >
               Name {sortField === 'name' && (sortOrder === 'asc' ? '↑' : '↓')}
             </button>
@@ -558,7 +672,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             <button
               type="button"
               onClick={() => handleSort('employeeId')}
-              className={`font-semibold hover:text-blue-700 ${sortField === 'employeeId' ? 'text-blue-700 font-bold' : ''}`}
+              className={`min-h-8 px-1.5 font-semibold hover:text-blue-700 ${sortField === 'employeeId' ? 'text-blue-700 font-bold' : ''}`}
             >
               ID {sortField === 'employeeId' && (sortOrder === 'asc' ? '↑' : '↓')}
             </button>
@@ -566,7 +680,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
             <button
               type="button"
               onClick={() => handleSort('designation')}
-              className={`font-semibold hover:text-blue-700 ${sortField === 'designation' ? 'text-blue-700 font-bold' : ''}`}
+              className={`min-h-8 px-1.5 font-semibold hover:text-blue-700 ${sortField === 'designation' ? 'text-blue-700 font-bold' : ''}`}
             >
               Designation {sortField === 'designation' && (sortOrder === 'asc' ? '↑' : '↓')}
             </button>
@@ -613,7 +727,55 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
       {/* Clean Horizontal Table Layout */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden w-full min-w-0">
-        <div className="overflow-x-auto w-full min-w-0">
+        {/* Phone layout: one card per staff member */}
+        <ul className="md:hidden divide-y divide-slate-100" aria-label="Staff list">
+          {paginatedStaff.length === 0 ? (
+            <li className="py-10 text-center text-slate-500 text-xs">No faculty or staff found. Try changing your search or filters.</li>
+          ) : (
+            paginatedStaff.map((staff) => (
+              <li key={`card-${staff.id}`} className="p-4 space-y-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-11 h-11 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0 flex items-center justify-center">
+                    {(staff.photo || staff.photoFileKey) && fileUploadService.getFileUrl(staff.photo || staff.photoFileKey) ? (
+                      <img src={fileUploadService.getFileUrl(staff.photo || staff.photoFileKey)} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-sm font-bold text-slate-600">{staff.name.charAt(0)}</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <button type="button" onClick={() => handleViewProfile(staff)} className="text-left text-sm font-bold text-slate-900 hover:text-blue-700 break-words">
+                      {staff.name}
+                    </button>
+                    <div className="text-xs text-slate-600 break-words">{staff.designation}{staff.department ? ` • ${staff.department}` : ''}</div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-mono font-bold text-blue-900">{staff.employeeId}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          staff.status === 'ACTIVE'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : staff.status === 'ON_LEAVE'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        {staff.status}
+                      </span>
+                    </div>
+                    {staff.phone && (
+                      <a href={`tel:${staff.phone}`} className="mt-1 inline-flex items-center gap-1.5 min-h-8 text-xs text-slate-700">
+                        <Phone className="w-3.5 h-3.5 text-slate-400" />
+                        {staff.phone}
+                      </a>
+                    )}
+                  </div>
+                </div>
+                {renderStaffActions(staff, true)}
+              </li>
+            ))
+          )}
+        </ul>
+
+        <div className="hidden md:block overflow-x-auto w-full min-w-0">
           <table className="w-full min-w-[820px] text-left text-xs border-collapse">
             {/* Table Header */}
             <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-700 font-bold">
@@ -849,94 +1011,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
 
                       {/* 9. Actions */}
                       <td className="py-3 px-4 text-right pr-6 whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {/* View/Details Button (Opens Full Page Profile) */}
-                          <button
-                            type="button"
-                            onClick={() => handleViewProfile(staff)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 font-bold text-xs transition-colors"
-                            title="View Full Staff Profile"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            <span>View</span>
-                          </button>
-
-                          {/* ID Card Button */}
-                          <button
-                            type="button"
-                            onClick={() => setStaffForIdCard(staff)}
-                            className="p-1.5 rounded-lg text-purple-700 hover:bg-purple-50 border border-transparent hover:border-purple-200 transition-colors"
-                            title="Print Staff ID Card"
-                          >
-                            <QrCode className="w-3.5 h-3.5" />
-                          </button>
-
-                          {/* Super Admin Privileged Actions */}
-                          {isSuperAdmin && (
-                            <>
-                              {/* Quick Reset Password */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setStaffForResetPassword(staff);
-                                  setResetPasswordInput('');
-                                }}
-                                className="p-1.5 rounded-lg text-amber-600 hover:text-amber-800 hover:bg-amber-50 border border-transparent hover:border-amber-200 transition-colors"
-                                title="Reset Staff Password (Super Admin)"
-                              >
-                                <KeyRound className="w-3.5 h-3.5" />
-                              </button>
-
-                              {/* Quick Resend Credentials */}
-                              <button
-                                type="button"
-                                onClick={() => handleRowResendCredentials(staff)}
-                                disabled={resendingStaffId === staff.id}
-                                className="p-1.5 rounded-lg text-indigo-700 hover:text-indigo-900 hover:bg-indigo-50 border border-transparent hover:border-indigo-200 transition-colors disabled:opacity-50 cursor-pointer"
-                                title={`Resend Login Credentials Email to ${staff.name}`}
-                              >
-                                {resendingStaffId === staff.id ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-700" />
-                                ) : (
-                                  <Mail className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-
-                              {/* Quick Change Status */}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setStaffForStatusChange(staff);
-                                  setTargetStatus(staff.status as any);
-                                }}
-                                className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-colors"
-                                title="Change Status (Super Admin)"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                              </button>
-
-                              {/* Edit Profile */}
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEdit(staff)}
-                                className="p-1.5 rounded-lg text-slate-700 hover:bg-slate-100 border border-transparent hover:border-slate-300 transition-colors"
-                                title="Edit Staff Profile (Super Admin)"
-                              >
-                                <Edit className="w-3.5 h-3.5" />
-                              </button>
-
-                              {/* Delete Profile */}
-                              <button
-                                type="button"
-                                onClick={() => setStaffToDelete(staff)}
-                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors"
-                                title="Delete Staff Profile (Super Admin)"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-                        </div>
+                        {renderStaffActions(staff, false)}
                       </td>
                     </tr>
                   );

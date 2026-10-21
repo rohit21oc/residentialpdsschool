@@ -52,7 +52,7 @@ export const AdmissionConfirmModal: React.FC<AdmissionConfirmModalProps> = ({
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <p className="leading-relaxed">
               Please verify that all student and parent information is correct. Once submitted, the student admission
-              will be officially created in the database and roll number will be locked.
+              will be saved and the admission and roll numbers will be assigned.
             </p>
           </div>
 
