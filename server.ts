@@ -18923,6 +18923,36 @@ async function startServer() {
   // Campus Hostel Management & Dynamic Allocations
   // ==========================================
 
+  /** Number of beds in a room: its bed list when it has one, otherwise the stored capacity. */
+  const roomBedCount = (r: any): number =>
+    Array.isArray(r?.beds) && r.beds.length > 0 ? r.beds.length : Number(r?.capacity || r?.capacityBeds) || 0;
+  /** Occupied beds are counted from the beds themselves, never from a stored counter. */
+  const roomOccupiedCount = (r: any): number =>
+    Array.isArray(r?.beds) ? r.beds.filter((b: any) => Boolean(b?.allocatedStudentId)).length : Number(r?.occupiedBeds) || 0;
+  /** Every bed (in any room) currently holding this student. */
+  const bedsHeldBy = (studentId: string) => {
+    const found: { room: any; bed: any }[] = [];
+    for (const room of hostelRooms) for (const bed of room.beds || []) if (bed.allocatedStudentId === studentId) found.push({ room, bed });
+    return found;
+  };
+  const clearBed = (room: any, bed: any) => {
+    bed.allocatedStudentId = undefined;
+    bed.allocatedStudentName = undefined;
+    bed.allocatedAdmissionNo = undefined;
+    bed.allocationDate = undefined;
+    bed.status = 'AVAILABLE';
+    room.occupiedBeds = roomOccupiedCount(room);
+    if (room.status === 'FULL') room.status = 'AVAILABLE';
+  };
+  const HOSTEL_EDIT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN', 'ADMIN', 'VICE_PRINCIPAL'];
+  const hostelGenderMismatch = (hostel: any, student: any): string | null => {
+    const g = String(student?.gender || '').toUpperCase();
+    if (!hostel || !g) return null;
+    if (hostel.type === 'BOYS' && g === 'FEMALE') return `${student.name} cannot be placed in ${hostel.name}: it is set as a Boys hostel. If this hostel is for girls, edit its type first.`;
+    if (hostel.type === 'GIRLS' && g === 'MALE') return `${student.name} cannot be placed in ${hostel.name}: it is set as a Girls hostel. If this hostel is for boys, edit its type first.`;
+    return null;
+  };
+
   function calculateHostelStatistics(hostelsList: Hostel[], roomsList: HostelRoom[]) {
     const totalHostels = hostelsList.length;
     const uniqueFloors = new Set<string>();
@@ -18936,8 +18966,8 @@ async function startServer() {
       let hOccupied = 0;
       const hFloors = new Set<number>(Array.isArray(h.floors) ? h.floors : []);
       for (const r of hRooms) {
-        const cap = r.capacity || r.capacityBeds || (r.beds?.length ?? 2);
-        const occ = r.occupiedBeds ?? (r.beds?.filter((b) => Boolean(b.allocatedStudentId)).length ?? 0);
+        const cap = roomBedCount(r);
+        const occ = roomOccupiedCount(r);
         hBeds += cap;
         hOccupied += occ;
         hFloors.add(Number(r.floor) || 1);
@@ -18963,8 +18993,8 @@ async function startServer() {
 
     for (const r of roomsList) {
       totalRooms++;
-      const cap = r.capacity || r.capacityBeds || (r.beds?.length ?? 2);
-      const occ = r.occupiedBeds ?? (r.beds?.filter((b) => Boolean(b.allocatedStudentId)).length ?? 0);
+      const cap = roomBedCount(r);
+      const occ = roomOccupiedCount(r);
       totalBeds += cap;
       occupiedBeds += occ;
     }
@@ -18977,8 +19007,8 @@ async function startServer() {
     for (const r of roomsList) {
       const flNum = Number(r.floor) || 1;
       const existing = floorMap.get(flNum) || { floor: flNum, rooms: 0, beds: 0, occupied: 0 };
-      const cap = r.capacity || r.capacityBeds || (r.beds?.length ?? 2);
-      const occ = r.occupiedBeds ?? (r.beds?.filter((b) => Boolean(b.allocatedStudentId)).length ?? 0);
+      const cap = roomBedCount(r);
+      const occ = roomOccupiedCount(r);
       existing.rooms++;
       existing.beds += cap;
       existing.occupied += occ;
@@ -19007,6 +19037,18 @@ async function startServer() {
 
   // 1. Get Hostels, Rooms, Allocations, and live statistics
   app.get('/api/hostels', (req: Request, res: Response) => {
+    // Keep each room's stored counters equal to its beds before they are shown.
+    for (const r of hostelRooms) {
+      const beds = roomBedCount(r);
+      const occ = roomOccupiedCount(r);
+      r.occupiedBeds = occ;
+      if (Array.isArray(r.beds) && r.beds.length > 0) {
+        r.capacity = beds;
+        r.capacityBeds = beds;
+      }
+      if (r.status === 'FULL' && occ < beds) r.status = 'AVAILABLE';
+      else if (r.status === 'AVAILABLE' && beds > 0 && occ >= beds) r.status = 'FULL';
+    }
     const stats = calculateHostelStatistics(hostels, hostelRooms);
     res.json({
       hostels,
@@ -19079,7 +19121,7 @@ async function startServer() {
   });
 
   // 3. Update Hostel
-  app.put('/api/hostels/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), (req: Request, res: Response) => {
+  app.put('/api/hostels/:id', requireRole(HOSTEL_EDIT_ROLES), (req: Request, res: Response) => {
     const { id } = req.params;
     const hIdx = hostels.findIndex((h) => h.id === id);
     if (hIdx === -1) {
@@ -19100,9 +19142,35 @@ async function startServer() {
       status,
     } = req.body;
 
+    if (name !== undefined) {
+      const cleanName = String(name).trim();
+      if (!cleanName) return res.status(400).json({ error: 'Hostel name is required.' });
+      if (hostels.some((h) => h.id !== id && h.name.toLowerCase() === cleanName.toLowerCase())) {
+        return res.status(409).json({ error: `A hostel named "${cleanName}" already exists.` });
+      }
+    }
+    if (type !== undefined && !['BOYS', 'GIRLS', 'CO_ED'].includes(type)) {
+      return res.status(400).json({ error: 'Hostel type must be Boys, Girls or Co-ed.' });
+    }
+    if (wardenName !== undefined && !String(wardenName).trim()) return res.status(400).json({ error: 'Chief warden name is required.' });
+    if (wardenPhone !== undefined && !String(wardenPhone).trim()) return res.status(400).json({ error: 'Warden phone number is required.' });
+    if (type !== undefined && type !== prev.type && type !== 'CO_ED') {
+      const clash = hostelRooms
+        .filter((r) => r.hostelId === id)
+        .flatMap((r) => r.beds || [])
+        .map((b) => students.find((st) => st.id === b.allocatedStudentId))
+        .find((st) => st && hostelGenderMismatch({ ...prev, type }, st));
+      if (clash) return res.status(400).json({ error: `Cannot change the type: ${clash.name} lives in this hostel. Move them first.` });
+    }
+
     const parsedFloors: number[] = Array.isArray(floors) && floors.length > 0
       ? Array.from(new Set(floors.map((f: any) => Number(f)).filter((f: number) => !isNaN(f) && f > 0))).sort((a, b) => a - b)
       : prev.floors || [1];
+    const floorsInUse = new Set(hostelRooms.filter((r) => r.hostelId === id).map((r) => Number(r.floor) || 1));
+    const droppedInUse = Array.from(floorsInUse).filter((f) => !parsedFloors.includes(f));
+    if (droppedInUse.length > 0) {
+      return res.status(400).json({ error: `Floor ${droppedInUse.join(', ')} still has rooms. Delete or move those rooms first.` });
+    }
 
     const updatedHostel: Hostel = {
       ...prev,
@@ -19137,12 +19205,13 @@ async function startServer() {
     }
 
     persistentStorage.saveHostelsToDisk(hostels);
+    logAudit(getAuthContext(req).user?.name || 'Hostel Office', getAuthContext(req).user?.role || 'HOSTEL_WARDEN', 'HOSTEL_UPDATED', 'Hostel', id, `Updated hostel ${updatedHostel.name}`);
     broadcastRealtimeEvent('HOSTEL', 'UPDATE', updatedHostel, { description: `Updated hostel ${updatedHostel.name}` });
     res.json(updatedHostel);
   });
 
   // 4. Delete Hostel (only if no occupied rooms)
-  app.delete('/api/hostels/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), async (req: Request, res: Response) => {
+  app.delete('/api/hostels/:id', requireRole(HOSTEL_EDIT_ROLES), async (req: Request, res: Response) => {
     const { id } = req.params;
     const hostel = hostels.find((h) => h.id === id);
     if (!hostel) {
@@ -19310,7 +19379,7 @@ async function startServer() {
   });
 
   // 7. Update Room
-  app.put('/api/hostels/rooms/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), (req: Request, res: Response) => {
+  app.put('/api/hostels/rooms/:id', requireRole(HOSTEL_EDIT_ROLES), (req: Request, res: Response) => {
     const { id } = req.params;
     const rIdx = hostelRooms.findIndex((r) => r.id === id);
     if (rIdx === -1) {
@@ -19328,8 +19397,48 @@ async function startServer() {
       amenities,
     } = req.body;
 
+    if (roomNumber !== undefined) {
+      const cleanNo = String(roomNumber).trim();
+      if (!cleanNo) return res.status(400).json({ error: 'Room number is required.' });
+      if (hostelRooms.some((r) => r.id !== id && r.hostelId === prevRoom.hostelId && r.roomNumber.toLowerCase() === cleanNo.toLowerCase())) {
+        return res.status(409).json({ error: `Room ${cleanNo} already exists in this hostel.` });
+      }
+    }
+    if (floor !== undefined && (!Number.isInteger(Number(floor)) || Number(floor) <= 0)) {
+      return res.status(400).json({ error: 'Floor must be a positive whole number.' });
+    }
+    if (capacity !== undefined && (!Number.isInteger(Number(capacity)) || Number(capacity) < 1 || Number(capacity) > 10)) {
+      return res.status(400).json({ error: 'Beds per room must be between 1 and 10.' });
+    }
+    if (monthlyFee !== undefined && (isNaN(Number(monthlyFee)) || Number(monthlyFee) < 0)) {
+      return res.status(400).json({ error: 'Monthly rent must be zero or more.' });
+    }
+
+    // Remove one chosen bed (it must be empty) or add one bed with a new, unused name.
+    const { removeBedNumber, addBed } = req.body;
+    let workingBeds = [...(prevRoom.beds || [])];
+    if (removeBedNumber !== undefined) {
+      const target = workingBeds.find((b) => String(b.bedNumber) === String(removeBedNumber));
+      if (!target) return res.status(404).json({ error: `${removeBedNumber} is not in Room ${prevRoom.roomNumber}.` });
+      if (target.allocatedStudentId) return res.status(400).json({ error: `${removeBedNumber} is occupied by ${target.allocatedStudentName || 'a student'}. Vacate it first.` });
+      if (workingBeds.length <= 1) return res.status(400).json({ error: 'A room needs at least one bed.' });
+      workingBeds = workingBeds.filter((b) => b !== target);
+    }
+    const nextBedName = (list: any[]) => {
+      const used = new Set(list.map((b) => String(b.bedNumber)));
+      for (let i = 0; i < 26; i++) {
+        const n = `Bed ${String.fromCharCode(65 + i)}`;
+        if (!used.has(n)) return n;
+      }
+      return `Bed ${list.length + 1}`;
+    };
+    if (addBed) {
+      if (workingBeds.length >= 10) return res.status(400).json({ error: 'A room can have at most 10 beds.' });
+      workingBeds.push({ bedNumber: nextBedName(workingBeds), status: 'AVAILABLE' });
+    }
+
     const currentOccupied = (prevRoom.beds || []).filter((b) => Boolean(b.allocatedStudentId)).length;
-    const newCap = capacity !== undefined ? Math.max(1, Number(capacity)) : prevRoom.capacity || prevRoom.capacityBeds || 2;
+    const newCap = removeBedNumber !== undefined || addBed ? workingBeds.length : capacity !== undefined ? Number(capacity) : roomBedCount(prevRoom) || 2;
 
     if (newCap < currentOccupied) {
       return res.status(400).json({
@@ -19337,12 +19446,11 @@ async function startServer() {
       });
     }
 
-    let updatedBeds = [...(prevRoom.beds || [])];
+    let updatedBeds = workingBeds;
     if (newCap > updatedBeds.length) {
-      const startIdx = updatedBeds.length;
-      for (let i = startIdx; i < newCap; i++) {
+      while (updatedBeds.length < newCap) {
         updatedBeds.push({
-          bedNumber: `Bed ${String.fromCharCode(65 + i)}`,
+          bedNumber: nextBedName(updatedBeds),
           status: 'AVAILABLE',
         });
       }
@@ -19381,14 +19489,31 @@ async function startServer() {
     };
 
     hostelRooms[rIdx] = updatedRoom;
+
+    // Room number or floor changed: keep student records and active allocations in step.
+    if (updatedRoom.roomNumber !== prevRoom.roomNumber || updatedRoom.floor !== prevRoom.floor) {
+      for (const a of hostelAllocations.filter((x) => x.roomId === id && x.status === 'ACTIVE')) {
+        a.roomNumber = updatedRoom.roomNumber;
+        a.floor = updatedRoom.floor;
+      }
+      for (const st of students.filter((x) => x.hostelRoomId === id)) st.hostelFloor = updatedRoom.floor;
+      const h = hostels.find((x) => x.id === updatedRoom.hostelId);
+      if (h && !(h.floors || []).includes(updatedRoom.floor)) {
+        h.floors = [...(h.floors || []), updatedRoom.floor].sort((a, b) => a - b);
+        persistentStorage.saveHostelsToDisk(hostels);
+      }
+      persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
+      persistentStorage.saveStudentsToDisk(students);
+    }
     persistentStorage.saveHostelRoomsToDisk(hostelRooms);
+    logAudit(getAuthContext(req).user?.name || 'Hostel Office', getAuthContext(req).user?.role || 'HOSTEL_WARDEN', 'HOSTEL_ROOM_UPDATED', 'HostelRoom', id, `Updated Room ${updatedRoom.roomNumber}`);
 
     broadcastRealtimeEvent('HOSTEL', 'UPDATE', { room: updatedRoom }, { description: `Updated Room ${updatedRoom.roomNumber}` });
     res.json(updatedRoom);
   });
 
   // 8. Delete Room
-  app.delete('/api/hostels/rooms/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'HOSTEL_WARDEN']), async (req: Request, res: Response) => {
+  app.delete('/api/hostels/rooms/:id', requireRole(HOSTEL_EDIT_ROLES), async (req: Request, res: Response) => {
     const { id } = req.params;
     const room = hostelRooms.find((r) => r.id === id);
     if (!room) {
@@ -19454,8 +19579,28 @@ async function startServer() {
     if (!student) {
       return res.status(404).json({ error: 'Student not found.' });
     }
+    if (student.status && student.status !== 'ACTIVE') {
+      return res.status(400).json({ error: `${student.name} is not an active student (${student.status}).` });
+    }
+    if (['MAINTENANCE', 'INACTIVE', 'BLOCKED'].includes(String(room.status || '').toUpperCase())) {
+      return res.status(400).json({ error: `Room ${room.roomNumber} is not open for allocation (${room.status}).` });
+    }
 
     const hostel = hostels.find((h) => h.id === room.hostelId);
+    const mismatch = hostelGenderMismatch(hostel, student);
+    if (mismatch) {
+      return res.status(400).json({ error: mismatch });
+    }
+
+    // A student holds one bed: free any other bed still recorded for them.
+    for (const held of bedsHeldBy(student.id)) {
+      if (held.room.id === roomId && String(held.bed.bedNumber) === String(bedNumber)) continue;
+      clearBed(held.room, held.bed);
+      for (const a of hostelAllocations.filter((x) => x.studentId === student.id && x.status === 'ACTIVE' && x.roomId === held.room.id)) {
+        a.status = 'TRANSFERRED';
+        a.vacateDate = new Date().toISOString().substring(0, 10);
+      }
+    }
 
     // If student was previously allocated to another bed, vacate the previous bed first
     if (student.hostelRoomId && student.hostelBedNumber && (student.hostelRoomId !== roomId || student.hostelBedNumber !== bedNumber)) {
@@ -19571,12 +19716,19 @@ async function startServer() {
     let vacatedRoomNumber = '';
     let vacatedBedNumber = student.hostelBedNumber || '';
 
+    // Free every bed recorded for this student (normally one), even if the student record is out of date.
+    for (const held of bedsHeldBy(student.id)) {
+      if (held.room.id === student.hostelRoomId) continue;
+      vacatedRoomNumber = vacatedRoomNumber || held.room.roomNumber;
+      clearBed(held.room, held.bed);
+    }
+
     // Free bed in hostelRooms
     if (student.hostelRoomId) {
       const room = hostelRooms.find((r) => r.id === student.hostelRoomId);
       if (room) {
         vacatedRoomNumber = room.roomNumber;
-        const bed = room.beds?.find((b) => b.allocatedStudentId === student.id || String(b.bedNumber) === String(student.hostelBedNumber));
+        const bed = room.beds?.find((b) => b.allocatedStudentId === student.id || (!b.allocatedStudentId && String(b.bedNumber) === String(student.hostelBedNumber)));
         if (bed) {
           vacatedBedNumber = bed.bedNumber;
           bed.allocatedStudentId = undefined;
@@ -19677,11 +19829,24 @@ async function startServer() {
       });
     }
 
+    if (['MAINTENANCE', 'INACTIVE', 'BLOCKED'].includes(String(targetRoom.status || '').toUpperCase())) {
+      return res.status(400).json({ error: `Room ${targetRoom.roomNumber} is not open for allocation (${targetRoom.status}).` });
+    }
+    const targetHostelForCheck = hostels.find((h) => h.id === targetRoom.hostelId);
+    const changeMismatch = hostelGenderMismatch(targetHostelForCheck, student);
+    if (changeMismatch) {
+      return res.status(400).json({ error: changeMismatch });
+    }
+    for (const held of bedsHeldBy(student.id)) {
+      if (held.room.id === student.hostelRoomId || (held.room.id === targetRoom.id && String(held.bed.bedNumber) === String(targetBedNumber))) continue;
+      clearBed(held.room, held.bed);
+    }
+
     // Vacate current bed if any
     if (student.hostelRoomId) {
       const oldRoom = hostelRooms.find((r) => r.id === student.hostelRoomId);
       if (oldRoom) {
-        const oldBed = oldRoom.beds?.find((b) => b.allocatedStudentId === student.id || String(b.bedNumber) === String(student.hostelBedNumber));
+        const oldBed = oldRoom.beds?.find((b) => b.allocatedStudentId === student.id || (!b.allocatedStudentId && String(b.bedNumber) === String(student.hostelBedNumber)));
         if (oldBed) {
           oldBed.allocatedStudentId = undefined;
           oldBed.allocatedStudentName = undefined;
@@ -19792,6 +19957,52 @@ async function startServer() {
   });
 
   // Transport Management & Bus Fleet
+  const vehicleNo = (v: any): string => String(v?.vehicleNumber || v?.registrationNumber || '').trim().toUpperCase();
+  /** Active students allocated to this route (by route id, or the older records that stored the route name). */
+  const studentsOnRoute = (r: any) =>
+    students.filter((s) => s.status === 'ACTIVE' && s.transportRequired && (s.transportRouteId === r.id || (r.routeName && s.transportRouteId === r.routeName)));
+  /** Active students riding a vehicle, through any route it serves. */
+  const studentsOnVehicle = (v: any) => {
+    const routeIds = new Set(transportRoutes.filter((r) => r.vehicleId === v.id).map((r) => r.id));
+    return students.filter((s) => s.status === 'ACTIVE' && s.transportRequired && routeIds.has(s.transportRouteId || ''));
+  };
+  /** Stops in travel order, numbered 1..n with no gaps or repeats. Returns true when anything changed. */
+  const normalizeStopOrder = (route: any): boolean => {
+    const list = Array.isArray(route.stops) ? route.stops : [];
+    const sorted = list
+      .map((st: any, i: number) => ({ st, i }))
+      .sort((a: any, b: any) => (Number(a.st.stopOrder) || 9999) - (Number(b.st.stopOrder) || 9999) || a.i - b.i)
+      .map((x: any) => x.st);
+    let changed = sorted.some((st: any, i: number) => st !== list[i]);
+    sorted.forEach((st: any, i: number) => {
+      if (st.stopOrder !== i + 1) {
+        st.stopOrder = i + 1;
+        changed = true;
+      }
+    });
+    route.stops = sorted;
+    return changed;
+  };
+  const isTime = (v: any) => /^([01]?\d|2[0-3]):[0-5]\d(\s?(AM|PM))?$/i.test(String(v || '').trim());
+  const isIsoDay = (v: any) => v === '' || v === null || /^\d{4}-\d{2}-\d{2}$/.test(String(v));
+  /** Copy a route's bus and driver onto the students who ride it. */
+  const syncRouteStudents = (route: any) => {
+    const v = transportVehicles.find((x) => x.id === route.vehicleId);
+    let changed = false;
+    for (const st of studentsOnRoute(route)) {
+      const num = v ? vehicleNo(v) : '';
+      const dn = v?.driverName || route.driverName || '';
+      const dp = v?.driverPhone || route.driverPhone || '';
+      if (st.vehicleNumber !== num || st.driverName !== dn || st.driverContact !== dp) {
+        st.vehicleNumber = num;
+        st.driverName = dn;
+        st.driverContact = dp;
+        changed = true;
+      }
+    }
+    return changed;
+  };
+
   const calculateTransportStats = () => {
     const activeVehicles = transportVehicles.filter((v) => v.status === 'ACTIVE');
     const activeRoutesList = transportRoutes.filter((r) => (r.status || 'ACTIVE') === 'ACTIVE');
@@ -19799,17 +20010,23 @@ async function startServer() {
     activeRoutesList.forEach((r) => {
       totalStopsCount += (r.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false).length;
     });
-    const studentsUsingTransport = students.filter(
-      (s) => s.status === 'ACTIVE' && s.transportRequired
-    ).length;
+    const routeIds = new Set(transportRoutes.map((r) => r.id));
+    const routeNames = new Set(transportRoutes.map((r) => r.routeName).filter(Boolean));
+    const wantTransport = students.filter((s) => s.status === 'ACTIVE' && s.transportRequired);
+    // Only students placed on a route that exists count as passengers.
+    const allocated = wantTransport.filter((s) => routeIds.has(s.transportRouteId || '') || routeNames.has(s.transportRouteId || ''));
+    const studentsUsingTransport = allocated.length;
     const totalCapacity = activeVehicles.reduce((acc, v) => acc + (Number(v.capacity) || 0), 0);
-    const availableCapacity = Math.max(0, totalCapacity - studentsUsingTransport);
+    const seatsTaken = activeVehicles.reduce((acc, v) => acc + Math.min(Number(v.capacity) || 0, studentsOnVehicle(v).length), 0);
+    const availableCapacity = Math.max(0, totalCapacity - seatsTaken);
 
     return {
       activeBuses: activeVehicles.length,
       activeRoutes: activeRoutesList.length,
       totalStops: totalStopsCount,
       studentsUsingTransport,
+      /** Marked as needing transport but not on any existing route. */
+      unassignedTransportStudents: wantTransport.length - allocated.length,
       availableCapacity,
       totalCapacity,
       totalVehicles: transportVehicles.length,
@@ -19819,9 +20036,7 @@ async function startServer() {
 
   const syncRouteStudentCounts = () => {
     transportRoutes.forEach((r) => {
-      r.assignedStudentsCount = students.filter(
-        (s) => s.status === 'ACTIVE' && s.transportRequired && (s.transportRouteId === r.id || s.transportRouteId === r.routeName)
-      ).length;
+      r.assignedStudentsCount = studentsOnRoute(r).length;
     });
   };
 
@@ -19838,6 +20053,8 @@ async function startServer() {
     } catch (e: any) {
       console.warn('[Transport] Error loading from MongoDB Atlas, using cache:', e?.message);
     }
+    const renumbered = transportRoutes.filter((r) => normalizeStopOrder(r));
+    for (const r of renumbered) await persistentStorage.saveRoute(r).catch(() => {});
     syncRouteStudentCounts();
     const stats = calculateTransportStats();
     res.json({ success: true, vehicles: transportVehicles, routes: transportRoutes, stats });
@@ -19949,9 +20166,21 @@ async function startServer() {
       vehicle.registrationNumber = cleanNum;
     }
 
-    if (capacity !== undefined && Number(capacity) > 0) {
-      vehicle.capacity = Number(capacity);
+    if (capacity !== undefined) {
+      const cap = Number(capacity);
+      if (!Number.isInteger(cap) || cap <= 0) return res.status(400).json({ error: 'Seating capacity must be a whole number above 0.' });
+      const riding = studentsOnVehicle(vehicle).length;
+      if (cap < riding) return res.status(400).json({ error: `${riding} students ride this vehicle. Capacity cannot be less than ${riding}.` });
+      vehicle.capacity = cap;
     }
+    for (const k of ['insuranceExpiry', 'fitnessExpiry', 'permitExpiry', 'pollutionExpiry']) {
+      if (req.body[k] !== undefined && !isIsoDay(req.body[k])) return res.status(400).json({ error: 'Certificate dates must be valid dates.' });
+    }
+    if (req.body.status !== undefined && !['ACTIVE', 'INACTIVE', 'MAINTENANCE'].includes(req.body.status)) {
+      return res.status(400).json({ error: 'Vehicle status must be Active, Inactive or Maintenance.' });
+    }
+    if (driverName !== undefined && !String(driverName).trim()) return res.status(400).json({ error: 'Driver name is required.' });
+    if (driverPhone !== undefined && !String(driverPhone).trim()) return res.status(400).json({ error: 'Driver phone number is required.' });
     if (driverName !== undefined) vehicle.driverName = String(driverName).trim();
     if (driverPhone !== undefined) {
       vehicle.driverPhone = String(driverPhone).trim();
@@ -19986,6 +20215,11 @@ async function startServer() {
         routesUpdated = true;
       }
     });
+    let vStudentsChanged = false;
+    transportRoutes.filter((r) => r.vehicleId === id).forEach((r) => {
+      if (syncRouteStudents(r)) vStudentsChanged = true;
+    });
+    if (vStudentsChanged) persistentStorage.saveStudentsToDisk(students);
 
     await persistentStorage.saveVehicle(vehicle);
     persistentStorage.saveVehiclesToDisk(transportVehicles);
@@ -20012,6 +20246,10 @@ async function startServer() {
       return res.status(404).json({ error: 'Vehicle not found.' });
     }
 
+    const riders = studentsOnVehicle(transportVehicles[idx]).length;
+    if (riders > 0) {
+      return res.status(409).json({ error: `${riders} student${riders === 1 ? '' : 's'} ride this vehicle. Assign another vehicle to its route first, or remove the students.` });
+    }
     const [removed] = transportVehicles.splice(idx, 1);
 
     // Unassign from routes
@@ -20133,6 +20371,16 @@ async function startServer() {
       route.status = status;
     }
 
+    if (vehicleId) {
+      const target = transportVehicles.find((v) => v.id === vehicleId);
+      if (!target) return res.status(404).json({ error: 'The selected vehicle no longer exists. Refresh and choose again.' });
+      if (target.id !== route.vehicleId) {
+        const needed = studentsOnVehicle(target).length + studentsOnRoute(route).length;
+        if (needed > (Number(target.capacity) || 0)) {
+          return res.status(409).json({ error: `${vehicleNo(target)} has ${target.capacity} seats but would carry ${needed} students. Choose a bigger vehicle.` });
+        }
+      }
+    }
     if (vehicleId !== undefined) {
       if (vehicleId) {
         const vehicle = transportVehicles.find((v) => v.id === vehicleId);
@@ -20163,6 +20411,7 @@ async function startServer() {
     route.updatedAt = new Date().toISOString();
 
     await persistentStorage.saveRoute(route);
+    if (syncRouteStudents(route)) persistentStorage.saveStudentsToDisk(students);
 
     logAudit('Transport Desk', 'TRANSPORT_MANAGER', 'ROUTE_UPDATED', 'TransportRoute', id, `Updated route ${route.routeName}`);
     broadcastRealtimeEvent('TRANSPORT_ROUTE', 'UPDATE', route, {
@@ -20236,9 +20485,23 @@ async function startServer() {
       return res.status(400).json({ error: 'Drop Time is required.' });
     }
 
-    const effectiveFare = Number(monthlyFare ?? fare ?? fee) || 0;
+    if (!isTime(pickupTime) || !isTime(dropTime)) {
+      return res.status(400).json({ error: 'Pickup and drop times must be valid times, for example 07:15.' });
+    }
+    const rawFare = monthlyFare ?? fare ?? fee;
+    if (rawFare !== undefined && rawFare !== '' && (isNaN(Number(rawFare)) || Number(rawFare) < 0)) {
+      return res.status(400).json({ error: 'Monthly fare must be zero or more.' });
+    }
+    const effectiveFare = Number(rawFare) || 0;
     const existingStops = route.stops || [];
-    const effectiveOrder = Number(stopOrder) || existingStops.length + 1;
+    if (existingStops.some((x) => String(x.stopName || x.name || '').trim().toLowerCase() === String(stopName).trim().toLowerCase())) {
+      return res.status(409).json({ error: `This route already has a stop named "${String(stopName).trim()}".` });
+    }
+    normalizeStopOrder(route);
+    // New stop goes at the requested position (1 = first) or at the end; later stops move down.
+    const wanted = Math.round(Number(stopOrder));
+    const effectiveOrder = Number.isFinite(wanted) && wanted >= 1 && wanted <= existingStops.length ? wanted : existingStops.length + 1;
+    for (const x of existingStops) if ((x.stopOrder || 0) >= effectiveOrder) x.stopOrder = (x.stopOrder || 0) + 1;
 
     const newStop: RouteStop = {
       id: req.body.id || `stp-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -20258,8 +20521,8 @@ async function startServer() {
     };
 
     existingStops.push(newStop);
-    existingStops.sort((a, b) => (a.stopOrder || 0) - (b.stopOrder || 0));
     route.stops = existingStops;
+    normalizeStopOrder(route);
     route.updatedAt = new Date().toISOString();
 
     await persistentStorage.saveRoute(route);
@@ -20284,8 +20547,19 @@ async function startServer() {
       return res.status(404).json({ error: 'Stop not found in this route.' });
     }
 
-    const oldStopName = stop.stopName;
+    const oldStopName = stop.stopName || (stop as any).name || '';
     const { stopName, landmark, pickupTime, dropTime, monthlyFare, fare, fee, stopOrder, status } = req.body;
+    if (stopName !== undefined && !String(stopName).trim()) return res.status(400).json({ error: 'Stop name is required.' });
+    if (stopName !== undefined && (route.stops || []).some((x) => x.id !== stopId && String(x.stopName || x.name || '').trim().toLowerCase() === String(stopName).trim().toLowerCase())) {
+      return res.status(409).json({ error: `This route already has a stop named "${String(stopName).trim()}".` });
+    }
+    if ((pickupTime !== undefined && !isTime(pickupTime)) || (dropTime !== undefined && !isTime(dropTime))) {
+      return res.status(400).json({ error: 'Pickup and drop times must be valid times, for example 07:15.' });
+    }
+    const fareIn = monthlyFare ?? fare ?? fee;
+    if (fareIn !== undefined && fareIn !== '' && (isNaN(Number(fareIn)) || Number(fareIn) < 0)) {
+      return res.status(400).json({ error: 'Monthly fare must be zero or more.' });
+    }
     if (stopName !== undefined && String(stopName).trim()) {
       stop.stopName = String(stopName).trim();
       stop.name = String(stopName).trim();
@@ -20301,21 +20575,26 @@ async function startServer() {
       stop.fee = effectiveFare;
     }
 
-    if (stopOrder !== undefined && Number(stopOrder) > 0) {
-      stop.stopOrder = Number(stopOrder);
-    }
     if (status !== undefined) {
       stop.status = status;
       stop.active = status !== 'INACTIVE';
     }
-
-    (route.stops || []).sort((a, b) => (a.stopOrder || 0) - (b.stopOrder || 0));
+    normalizeStopOrder(route);
+    // Moving a stop: take it out and put it back at the requested position.
+    const moveTo = Math.round(Number(stopOrder));
+    if (stopOrder !== undefined && Number.isFinite(moveTo) && moveTo >= 1 && moveTo !== stop.stopOrder) {
+      const others = (route.stops || []).filter((x) => x.id !== stopId);
+      others.splice(Math.min(moveTo, others.length + 1) - 1, 0, stop);
+      others.forEach((x, i) => (x.stopOrder = i + 1));
+      route.stops = others;
+    }
     route.updatedAt = new Date().toISOString();
 
     // Synchronize students who use this stop
     let studentsUpdated = false;
     students.forEach((s) => {
-      if (s.transportRouteId === route.id && (s.transportStopId === stopId || s.transportStopName === oldStopName)) {
+      // Students on this stop only: by stop id, or by name for older records that have no stop id.
+      if (s.transportRouteId === route.id && (s.transportStopId === stopId || (!s.transportStopId && oldStopName && s.transportStopName === oldStopName))) {
         s.transportStopName = stop.stopName;
         s.transportMonthlyFee = stop.monthlyFare;
         if (s.feeProfile?.feeHeads) {
@@ -20352,6 +20631,13 @@ async function startServer() {
     const idx = (route.stops || []).findIndex((s) => s.id === stopId);
     if (idx === -1) {
       return res.status(404).json({ error: 'Stop not found.' });
+    }
+    const stopToRemove = (route.stops || [])[idx];
+    const usingStop = studentsOnRoute(route).filter(
+      (st) => st.transportStopId === stopId || (!st.transportStopId && st.transportStopName && st.transportStopName === (stopToRemove.stopName || (stopToRemove as any).name))
+    ).length;
+    if (usingStop > 0) {
+      return res.status(409).json({ error: `${usingStop} student${usingStop === 1 ? '' : 's'} use this stop. Move them to another stop first.` });
     }
 
     const [removedStop] = (route.stops || []).splice(idx, 1);
@@ -20427,6 +20713,9 @@ async function startServer() {
     if (!student) {
       return res.status(404).json({ error: 'Student not found.' });
     }
+    if (student.status && student.status !== 'ACTIVE') {
+      return res.status(400).json({ error: `${student.name} is not an active student (${student.status}).` });
+    }
 
     const route = transportRoutes.find((r) => r.id === routeId || r.routeName === routeId);
     if (!route) {
@@ -20437,7 +20726,11 @@ async function startServer() {
     }
 
     const stops = route.stops || [];
-    const stop = stops.find((s) => s.id === stopId || s.stopName === stopName || s.name === stopName);
+    // Match by id; fall back to the stop name only when a name was actually sent.
+    const wantedName = String(stopName || '').trim().toLowerCase();
+    const stop =
+      (stopId ? stops.find((s) => s.id === stopId) : undefined) ||
+      (wantedName ? stops.find((s) => String(s.stopName || s.name || '').trim().toLowerCase() === wantedName) : undefined);
     if (!stop) {
       return res.status(404).json({ error: 'Designated stop not found on the selected route.' });
     }
@@ -20451,14 +20744,15 @@ async function startServer() {
       if (vehicle.status === 'INACTIVE') {
         return res.status(400).json({ error: `Cannot allocate: Bus ${vehicle.vehicleNumber} is marked INACTIVE.` });
       }
-      const currentlyAllocated = students.filter(
-        (s) => s.id !== student.id && s.status === 'ACTIVE' && s.transportRequired && (s.transportRouteId === route.id || s.vehicleNumber === vehicle.vehicleNumber)
-      ).length;
-
-      if (currentlyAllocated >= vehicle.capacity) {
+      if (vehicle.status === 'MAINTENANCE') {
+        return res.status(400).json({ error: `Cannot allocate: ${vehicleNo(vehicle)} is under maintenance.` });
+      }
+      // Seats are counted per vehicle across every route it serves.
+      const currentlyAllocated = studentsOnVehicle(vehicle).filter((s) => s.id !== student.id).length;
+      if (currentlyAllocated >= (Number(vehicle.capacity) || 0)) {
         return res.status(409).json({
-          error: 'BUS_FULL',
-          message: `Bus ${vehicle.vehicleNumber} has reached full capacity (${vehicle.capacity} passenger seats). Cannot allocate additional students.`,
+          error: `${vehicleNo(vehicle)} is full (${vehicle.capacity} seats). Free a seat or move the route to a bigger vehicle.`,
+          code: 'BUS_FULL',
         });
       }
     }
@@ -20470,7 +20764,7 @@ async function startServer() {
     student.transportStopName = stop.stopName;
     student.transportStopId = stop.id;
     student.transportMonthlyFee = monthlyFare;
-    student.vehicleNumber = route.vehicleNumber || vehicle?.vehicleNumber || '';
+    student.vehicleNumber = vehicle ? vehicleNo(vehicle) : route.vehicleNumber || '';
     student.driverName = route.driverName || vehicle?.driverName || '';
     student.driverContact = route.driverPhone || vehicle?.driverPhone || '';
 
@@ -20617,15 +20911,59 @@ async function startServer() {
   // =========================================================================
 
   // Helper to evaluate dynamic status based on expiryDate
+  /** Today's date in India (YYYY-MM-DD); notices expire by the school's calendar day, not UTC. */
+  const noticeToday = (): string => new Date(Date.now() + 330 * 60000).toISOString().substring(0, 10);
+
+  /**
+   * DRAFT stays DRAFT. Anything else is PUBLISHED until its expiry date has passed, then EXPIRED.
+   * EXPIRED is derived each time, so moving or clearing the expiry date publishes the notice again.
+   */
   function evaluateNoticeStatus(notice: any): 'DRAFT' | 'PUBLISHED' | 'EXPIRED' {
-    if (notice.status === 'DRAFT') return 'DRAFT';
-    if (notice.expiryDate && typeof notice.expiryDate === 'string' && notice.expiryDate.trim()) {
-      const todayStr = new Date().toISOString().substring(0, 10);
-      if (notice.expiryDate.trim() < todayStr) {
-        return 'EXPIRED';
-      }
-    }
-    return notice.status || 'PUBLISHED';
+    if (String(notice.status || '').toUpperCase() === 'DRAFT') return 'DRAFT';
+    const exp = typeof notice.expiryDate === 'string' ? notice.expiryDate.trim() : '';
+    if (exp && exp < noticeToday()) return 'EXPIRED';
+    return 'PUBLISHED';
+  }
+
+  const NOTICE_MANAGER_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'];
+  const NOTICE_TYPES = ['GENERAL', 'ACADEMIC', 'EXAM', 'RESULT', 'HOLIDAY', 'EVENT', 'FEE', 'FEE_REMINDER', 'ADMISSION', 'EMERGENCY'];
+  const NOTICE_AUDIENCES = ['ALL', 'STUDENTS', 'PARENTS', 'STAFF', 'CLASS', 'INDIVIDUAL', 'PUBLIC'];
+  const NOTICE_PRIORITIES = ['NORMAL', 'IMPORTANT', 'URGENT'];
+  const isIsoDate = (v: any) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+  /** Admins manage every notice; a teacher manages only the notices they wrote. */
+  function canManageNotice(user: any, notice: any): boolean {
+    if (!user) return false;
+    if (NOTICE_MANAGER_ROLES.includes(user.role)) return true;
+    return user.role === 'TEACHER' && Boolean(notice?.authorId) && notice.authorId === user.id;
+  }
+
+  /** Returns an error message for an invalid notice, or null. */
+  /** opts.checkType / opts.checkAudience: on edit, only fields being changed are checked, so older notices stay editable. */
+  function validateNoticeInput(n: any, opts: { checkType?: boolean; checkAudience?: boolean } = {}): string | null {
+    const checkType = opts.checkType !== false;
+    const checkAudience = opts.checkAudience !== false;
+    const title = String(n.title || '').trim();
+    const content = String(n.content || '').trim();
+    if (!title) return 'Notice title is required.';
+    if (title.length > 200) return 'Notice title must be 200 characters or fewer.';
+    if (!content) return 'Notice content is required.';
+    if (content.length > 10000) return 'Notice content must be 10,000 characters or fewer.';
+    const type = String(n.noticeType || n.category || 'GENERAL').toUpperCase();
+    if (checkType && !NOTICE_TYPES.includes(type)) return `Unknown notice category "${type}".`;
+    const aud = String(n.targetAudience || 'ALL').toUpperCase();
+    if (checkAudience && !NOTICE_AUDIENCES.includes(aud)) return `Unknown audience "${aud}".`;
+    if (checkAudience && aud === 'CLASS' && !String(n.targetClass || n.targetClassId || '').trim()) return 'Choose the class this notice is for.';
+    if (checkAudience && aud === 'INDIVIDUAL' && !(Array.isArray(n.targetStudentIds) && n.targetStudentIds.length > 0)) return 'Choose at least one student for this notice.';
+    if (!NOTICE_PRIORITIES.includes(String(n.priority || 'NORMAL').toUpperCase())) return 'Priority must be Normal, Important or Urgent.';
+    const st = String(n.status || 'PUBLISHED').toUpperCase();
+    if (!['DRAFT', 'PUBLISHED', 'EXPIRED'].includes(st)) return 'Status must be Draft or Published.';
+    const pub = n.publishDate || '';
+    if (pub && !isIsoDate(pub)) return 'Publish date must be a valid date.';
+    const exp = typeof n.expiryDate === 'string' ? n.expiryDate.trim() : '';
+    if (exp && !isIsoDate(exp)) return 'Expiry date must be a valid date.';
+    if (exp && pub && exp < pub) return 'Expiry date cannot be before the publish date.';
+    return null;
   }
 
   // Helper to match notices targeted to student, class, section, or individual
@@ -20788,6 +21126,7 @@ async function startServer() {
     } else if (['TEACHER', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACCOUNTANT'].includes(user.role)) {
       // Staff view: published notices for staff, all, public
       filtered = filtered.filter((n) => {
+        if (n.authorId && n.authorId === user.id) return true; // their own notices, including drafts
         if (n.status !== 'PUBLISHED') return false;
         const aud = String(n.targetAudience || 'ALL').toUpperCase();
         if (aud === 'ALL' || aud === 'STAFF' || aud === 'PUBLIC') return true;
@@ -21094,25 +21433,26 @@ async function startServer() {
           sendSmsBroadcast = false,
         } = req.body;
 
-        if (!title || !String(title).trim()) {
-          return res.status(400).json({ success: false, error: 'Notice title is required.' });
+        const effectivePublishDate = publishDate || req.body.publishedDate || noticeToday();
+        const invalid = validateNoticeInput({ ...req.body, noticeType, category, targetAudience, targetClass, targetClassId, targetStudentIds, priority, status, publishDate: effectivePublishDate, expiryDate });
+        if (invalid) {
+          return res.status(400).json({ success: false, error: invalid });
         }
-        if (!content || !String(content).trim()) {
-          return res.status(400).json({ success: false, error: 'Notice content is required.' });
-        }
-
-        const effectivePublishDate =
-          publishDate || req.body.publishedDate || new Date().toISOString().substring(0, 10);
         const cleanTitle = String(title).trim();
 
-        // Prevent rapid duplicate creations with identical title on the same day
+        // Same title on the same publish date is treated as an accidental double submit.
         const duplicateCheck = notices.find(
           (n) =>
-            n.title.toLowerCase() === cleanTitle.toLowerCase() &&
+            String(n.title || '').trim().toLowerCase() === cleanTitle.toLowerCase() &&
             (n.publishDate === effectivePublishDate || n.publishedDate === effectivePublishDate)
         );
         if (duplicateCheck && req.body.force !== true) {
-          return res.status(200).json(duplicateCheck);
+          return res.status(409).json({
+            success: false,
+            code: 'DUPLICATE_NOTICE',
+            existingId: duplicateCheck.id,
+            error: `A notice titled "${duplicateCheck.title}" already exists for ${effectivePublishDate}. Edit that notice or use a different title.`,
+          });
         }
 
         const noticeId = req.body.id || `nt-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
@@ -21122,9 +21462,9 @@ async function startServer() {
           id: noticeId,
           title: cleanTitle,
           content: String(content).trim(),
-          noticeType: (noticeType as any) || (category as any) || 'GENERAL',
-          category: (category as any) || (noticeType as any) || 'GENERAL',
-          targetAudience: (targetAudience as any) || 'ALL',
+          noticeType: (String(noticeType || category || 'GENERAL').toUpperCase() as any),
+          category: (String(noticeType || category || 'GENERAL').toUpperCase() as any),
+          targetAudience: (String(targetAudience || 'ALL').toUpperCase() as any),
           targetClass: String(targetClass || ''),
           targetClassId: String(targetClassId || ''),
           targetSection: String(targetSection || ''),
@@ -21133,10 +21473,10 @@ async function startServer() {
           publishedDate: effectivePublishDate,
           date: effectivePublishDate,
           expiryDate: String(expiryDate || ''),
-          priority: (priority as any) || (isUrgent ? 'URGENT' : 'NORMAL'),
+          priority: (String(priority || (isUrgent ? 'URGENT' : 'NORMAL')).toUpperCase() as any),
           status: effectiveStatus,
-          isUrgent: isUrgent || priority === 'URGENT',
-          isImportant: isImportant || priority === 'IMPORTANT',
+          isUrgent: String(priority).toUpperCase() === 'URGENT' || (priority === undefined && Boolean(isUrgent)),
+          isImportant: String(priority).toUpperCase() === 'IMPORTANT',
           isPinned: Boolean(isPinned),
           isPublic: isPublic !== false,
           showOnHomepage: showOnHomepage !== false,
@@ -21166,10 +21506,10 @@ async function startServer() {
         logAudit(
           currentUser?.name || 'Principal Secretariat',
           currentUser?.role || 'PRINCIPAL',
-          'NOTICE_PUBLISHED',
+          effectiveStatus === 'DRAFT' ? 'NOTICE_DRAFT_SAVED' : 'NOTICE_PUBLISHED',
           'Notice',
           newNotice.id,
-          `Published notice: ${newNotice.title} (Audience: ${newNotice.targetAudience})`
+          `${effectiveStatus === 'DRAFT' ? 'Saved draft' : 'Published notice'}: ${newNotice.title} (Audience: ${newNotice.targetAudience})`
         );
 
         broadcastRealtimeEvent('NOTICE', 'CREATE', newNotice, {
@@ -21178,7 +21518,12 @@ async function startServer() {
 
         // Optional Automatic SMS Broadcast to applicable audience
         let smsDispatchSummary: any = null;
-        if (sendSmsBroadcast && effectiveStatus === 'PUBLISHED') {
+        const smsAudience = String(newNotice.targetAudience).toUpperCase();
+        if (sendSmsBroadcast && effectiveStatus === 'PUBLISHED' && (smsAudience === 'STAFF' || smsAudience === 'PUBLIC')) {
+          smsDispatchSummary = { skipped: true, reason: 'SMS goes to parents, so it is not sent for staff-only or public notices.' };
+        } else if (sendSmsBroadcast && effectiveStatus === 'PUBLISHED' && !smsService.isConfigured()) {
+          smsDispatchSummary = { skipped: true, reason: smsService.notConfiguredMessage() };
+        } else if (sendSmsBroadcast && effectiveStatus === 'PUBLISHED') {
           try {
             let recipients: { phone: string; name: string; studentId?: string; studentName?: string }[] = [];
             const aud = String(newNotice.targetAudience).toUpperCase();
@@ -21187,8 +21532,9 @@ async function startServer() {
             if (aud === 'CLASS' && (newNotice.targetClass || newNotice.targetClassId)) {
               targetStudents = targetStudents.filter(
                 (s) =>
-                  (newNotice.targetClass && s.className?.toLowerCase() === newNotice.targetClass.toLowerCase()) ||
-                  (newNotice.targetClassId && s.classId === newNotice.targetClassId)
+                  ((newNotice.targetClass && s.className?.toLowerCase() === newNotice.targetClass.toLowerCase()) ||
+                    (newNotice.targetClassId && s.classId === newNotice.targetClassId)) &&
+                  (!newNotice.targetSection || String(s.section || '').toUpperCase() === String(newNotice.targetSection).toUpperCase())
               );
             }
             if (aud === 'INDIVIDUAL' && newNotice.targetStudentIds?.length) {
@@ -21247,33 +21593,60 @@ async function startServer() {
     async (req: Request, res: Response) => {
       try {
         const { id } = req.params;
+        const { user: currentUser } = getAuthContext(req);
         const idx = notices.findIndex((n) => n.id === id);
         if (idx === -1) {
           return res.status(404).json({ success: false, error: 'Notice not found.' });
         }
+        if (!canManageNotice(currentUser, notices[idx])) {
+          return res.status(403).json({ success: false, error: 'You can edit only the notices you created.' });
+        }
+
+        // Only these fields can be changed; id, author and creation details stay as they are.
+        const EDITABLE = [
+          'title', 'content', 'noticeType', 'category', 'targetAudience', 'targetClass', 'targetClassId', 'targetSection',
+          'targetStudentIds', 'publishDate', 'expiryDate', 'priority', 'status', 'isPinned', 'isPublic', 'showOnHomepage',
+          'showInTicker', 'attachmentUrl', 'attachmentFileKey', 'attachmentName',
+        ];
+        const changes: any = {};
+        for (const k of EDITABLE) if (req.body[k] !== undefined) changes[k] = req.body[k];
+        if (changes.title !== undefined) changes.title = String(changes.title).trim();
+        if (changes.content !== undefined) changes.content = String(changes.content).trim();
+        if (changes.noticeType !== undefined || changes.category !== undefined) {
+          const t = String(changes.noticeType || changes.category).toUpperCase();
+          changes.noticeType = t;
+          changes.category = t;
+        }
+        if (changes.targetAudience !== undefined) changes.targetAudience = String(changes.targetAudience).toUpperCase();
+        if (changes.priority !== undefined) {
+          changes.priority = String(changes.priority).toUpperCase();
+          changes.isUrgent = changes.priority === 'URGENT';
+          changes.isImportant = changes.priority === 'IMPORTANT';
+        }
+        if (changes.status !== undefined) changes.status = String(changes.status).toUpperCase();
+        if (changes.expiryDate !== undefined) changes.expiryDate = String(changes.expiryDate || '').trim();
+        if (changes.publishDate !== undefined) {
+          changes.publishedDate = changes.publishDate;
+          changes.date = changes.publishDate;
+        }
+
+        const merged = { ...notices[idx], ...changes };
+        const invalid = validateNoticeInput(merged, {
+          checkType: changes.noticeType !== undefined,
+          checkAudience: ['targetAudience', 'targetClass', 'targetClassId', 'targetStudentIds'].some((k) => changes[k] !== undefined),
+        });
+        if (invalid) {
+          return res.status(400).json({ success: false, error: invalid });
+        }
 
         const oldAtt = notices[idx].attachmentFileKey || notices[idx].attachmentUrl;
-        const newAtt = req.body.attachmentFileKey || req.body.attachmentUrl;
+        const newAtt = changes.attachmentFileKey || changes.attachmentUrl;
         if (oldAtt && newAtt && oldAtt !== newAtt) {
           await persistentStorage.deleteFile(oldAtt.replace(/^\/+/, '')).catch(() => {});
         }
 
-        const updatedFields = {
-          ...req.body,
-          updatedAt: new Date().toISOString(),
-        };
-
-        if (updatedFields.expiryDate !== undefined || updatedFields.status !== undefined) {
-          updatedFields.status = evaluateNoticeStatus({
-            ...notices[idx],
-            ...updatedFields,
-          });
-        }
-
-        notices[idx] = {
-          ...notices[idx],
-          ...updatedFields,
-        };
+        const previousStatus = notices[idx].status;
+        notices[idx] = { ...merged, status: evaluateNoticeStatus(merged), updatedAt: new Date().toISOString() };
 
         await persistentStorage.saveNotices(notices);
         if (mongoService.isConnected()) {
@@ -21284,6 +21657,14 @@ async function startServer() {
           }
         }
 
+        logAudit(
+          currentUser?.name || 'Administration',
+          currentUser?.role || 'ADMIN',
+          previousStatus !== notices[idx].status ? `NOTICE_${notices[idx].status}` : 'NOTICE_UPDATED',
+          'Notice',
+          id,
+          `${previousStatus !== notices[idx].status ? `Status ${previousStatus} -> ${notices[idx].status}` : 'Edited'}: ${notices[idx].title}`
+        );
         broadcastRealtimeEvent('NOTICE', 'UPDATE', notices[idx], {
           description: `Updated notice: ${notices[idx].title}`,
         });
@@ -21302,9 +21683,13 @@ async function startServer() {
     async (req: Request, res: Response) => {
       try {
         const { id } = req.params;
+        const { user: currentUser } = getAuthContext(req);
         const targetNotice = notices.find((n) => n.id === id);
         if (!targetNotice) {
           return res.status(404).json({ success: false, error: 'Notice not found.' });
+        }
+        if (!canManageNotice(currentUser, targetNotice)) {
+          return res.status(403).json({ success: false, error: 'You can delete only the notices you created.' });
         }
 
         const att = targetNotice.attachmentFileKey || targetNotice.attachmentUrl;
@@ -21316,6 +21701,7 @@ async function startServer() {
         await persistentStorage.deleteNotice(id);
         await persistentStorage.saveNotices(notices);
 
+        logAudit(currentUser?.name || 'Administration', currentUser?.role || 'ADMIN', 'NOTICE_DELETED', 'Notice', id, `Deleted notice: ${targetNotice.title || id}`);
         broadcastRealtimeEvent('NOTICE', 'DELETE', { id }, {
           description: `Deleted circular: ${targetNotice.title || id}`,
         });
@@ -21333,14 +21719,47 @@ async function startServer() {
     requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']),
     async (req: Request, res: Response) => {
       try {
-        const removedDb = await persistentStorage.deduplicateNoticesInDb();
-        const fresh = await persistentStorage.loadNotices();
-        if (Array.isArray(fresh)) {
-          notices = fresh;
+        try {
+          const fresh = await persistentStorage.loadNotices();
+          if (Array.isArray(fresh)) notices = fresh;
+        } catch {
+          /* keep the in-memory list */
         }
+        // A duplicate is a notice whose title, text, date and audience all match an earlier one.
+        // Notices that only share a title (for example two "Holiday Notice" circulars) are kept.
+        const norm = (v: any) => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        const keyOf = (n: any) =>
+          [norm(n.title), norm(n.content), n.publishDate || n.publishedDate || n.date || '', norm(n.targetAudience || 'ALL'), norm(n.targetClass), norm(n.targetSection)].join('|');
+        const ordered = [...notices].sort((a, b) => String(a.createdAt || a.publishDate || '').localeCompare(String(b.createdAt || b.publishDate || '')));
+        const firstByKey = new Map<string, any>();
+        const duplicates: { id: string; title: string; publishDate: string; keptId: string }[] = [];
+        for (const n of ordered) {
+          const k = keyOf(n);
+          const kept = firstByKey.get(k);
+          if (kept) duplicates.push({ id: n.id, title: n.title, publishDate: n.publishDate || n.date || '', keptId: kept.id });
+          else firstByKey.set(k, n);
+        }
+
+        if (req.body?.dryRun) {
+          return res.json({ success: true, dryRun: true, count: duplicates.length, duplicates });
+        }
+        if (duplicates.length === 0) {
+          return res.json({ success: true, removed: 0, message: 'No duplicate notices found.', remainingCount: notices.length });
+        }
+
+        const removeIds = new Set(duplicates.map((d) => d.id));
+        notices = notices.filter((n) => !removeIds.has(n.id));
+        for (const d of duplicates) {
+          await persistentStorage.deleteNotice(d.id).catch(() => {});
+        }
+        await persistentStorage.saveNotices(notices);
+        const { user: currentUser } = getAuthContext(req);
+        logAudit(currentUser?.name || 'Administration', currentUser?.role || 'ADMIN', 'NOTICE_DUPLICATES_REMOVED', 'Notice', 'bulk', `Removed ${duplicates.length} exact duplicate notice(s).`);
+        broadcastRealtimeEvent('NOTICE', 'DELETE', { ids: Array.from(removeIds) }, { description: `Removed ${duplicates.length} duplicate notices` });
         res.json({
           success: true,
-          message: `Deduplicated notices successfully. Removed ${removedDb} duplicate/test entries.`,
+          removed: duplicates.length,
+          message: `Removed ${duplicates.length} duplicate notice${duplicates.length === 1 ? '' : 's'}.`,
           remainingCount: notices.length,
         });
       } catch (err: any) {
@@ -21359,12 +21778,13 @@ async function startServer() {
         res.json({
           success: true,
           ...stats,
-          gatewayStatus: 'OPERATIONAL',
+          gatewayStatus: stats.configured ? 'OPERATIONAL' : 'NOT_CONFIGURED',
           senderId: schoolSettings.schoolCode || 'PDSSHR',
           schoolName: schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
         });
       } catch (err: any) {
-        res.status(500).json({ success: false, error: err?.message || 'Failed to get SMS stats.' });
+        console.error('[SmsStats]', err?.message);
+        res.status(500).json({ success: false, error: 'SMS figures could not be loaded. Please try again.' });
       }
     }
   );
@@ -21375,6 +21795,9 @@ async function startServer() {
     requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'TEACHER', 'ACCOUNTANT']),
     async (req: Request, res: Response) => {
       try {
+        if (!mongoService.isConnected()) {
+          return res.status(503).json({ success: false, error: 'SMS history is not available right now. Please try again in a moment.' });
+        }
         const { triggerType, status, search, date, page = 1, limit = 20 } = req.query;
         const p = Math.max(1, parseInt(String(page), 10) || 1);
         const l = Math.max(1, Math.min(100, parseInt(String(limit), 10) || 20));
@@ -21389,8 +21812,9 @@ async function startServer() {
         if (date) {
           filter.date = String(date);
         }
-        if (search) {
-          const q = String(search).trim();
+        if (search && String(search).trim()) {
+          // Escape the text so characters such as "(" or "+" are searched literally.
+          const q = String(search).trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
           filter.$or = [
             { recipientPhone: new RegExp(q, 'i') },
             { recipientName: new RegExp(q, 'i') },
@@ -21418,7 +21842,8 @@ async function startServer() {
           totalPages: Math.ceil(total / l),
         });
       } catch (err: any) {
-        res.status(500).json({ success: false, error: err?.message || 'Failed to retrieve SMS history.' });
+        console.error('[SmsHistory]', err?.message);
+        res.status(500).json({ success: false, error: 'SMS history could not be loaded. Please try again.' });
       }
     }
   );
@@ -21691,6 +22116,9 @@ async function startServer() {
       try {
         const { user: currentUser } = getAuthContext(req);
         const { triggerType, classId, section, examId, customMessage } = req.body;
+        if (!smsService.isConfigured()) {
+          return res.status(503).json({ success: false, code: 'SMS_NOT_CONFIGURED', error: smsService.notConfiguredMessage() });
+        }
         const type = String(triggerType).toUpperCase();
         const todayStr = new Date().toISOString().substring(0, 10);
         const schoolName = schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
@@ -21937,11 +22365,31 @@ async function startServer() {
         if (!message || !String(message).trim()) {
           return res.status(400).json({ success: false, error: 'SMS message text cannot be empty.' });
         }
+        if (String(message).trim().length > 1000) {
+          return res.status(400).json({ success: false, error: 'SMS message must be 1,000 characters or fewer.' });
+        }
+        if (recipients.length > 500) {
+          return res.status(400).json({ success: false, error: 'Send to at most 500 recipients at a time.' });
+        }
+        if (!smsService.isConfigured()) {
+          return res.status(503).json({ success: false, code: 'SMS_NOT_CONFIGURED', error: smsService.notConfiguredMessage() });
+        }
+        // One message per phone number in a single send.
+        const seenPhones = new Set<string>();
+        const uniqueRecipients = recipients.filter((r: any) => {
+          const p = smsService.normalizePhone(r?.phone);
+          if (!p || seenPhones.has(p)) return false;
+          seenPhones.add(p);
+          return true;
+        });
+        if (uniqueRecipients.length === 0) {
+          return res.status(400).json({ success: false, error: 'None of the recipients has a valid mobile number.' });
+        }
 
         const cleanMsg = String(message).trim();
         const dateStr = new Date().toISOString().substring(0, 10);
 
-        const optionsList = recipients.map((r: any) => {
+        const optionsList = uniqueRecipients.map((r: any) => {
           const cleanPhone = smsService.normalizePhone(r.phone);
           const baseKey = r.idempotencyKey || `custom-${cleanPhone}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
           return {

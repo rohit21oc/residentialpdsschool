@@ -81,6 +81,9 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [smsNote, setSmsNote] = useState<{ notice: Notice; text: string } | null>(null);
+  const [studentQuery, setStudentQuery] = useState('');
+  const smsPossible = !isEditing && status === 'PUBLISHED' && targetAudience !== 'STAFF';
 
   // Available classes & students for targeting
   const [classes, setClasses] = useState<AcademicClass[]>(() => api.getClasses());
@@ -139,6 +142,18 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
       setErrorMsg('Circular text/content is required.');
       return;
     }
+    if (targetAudience === 'CLASS' && !targetClass) {
+      setErrorMsg('Choose the class this notice is for.');
+      return;
+    }
+    if (targetAudience === 'INDIVIDUAL' && targetStudentIds.length === 0) {
+      setErrorMsg('Choose at least one student.');
+      return;
+    }
+    if (expiryDate && publishDate && expiryDate < publishDate) {
+      setErrorMsg('The expiry date cannot be before the publish date.');
+      return;
+    }
 
     try {
       setIsSubmitting(true);
@@ -151,12 +166,14 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
         category: noticeType,
         targetAudience,
         targetClass: targetAudience === 'CLASS' ? targetClass : '',
-        targetSection: targetAudience === 'CLASS' ? targetSection : '',
+        targetClassId: targetAudience === 'CLASS' ? classes.find((c) => c.name === targetClass)?.id || '' : '',
+        targetSection: targetAudience === 'CLASS' ? targetSection.trim().toUpperCase() : '',
         targetStudentIds: targetAudience === 'INDIVIDUAL' ? targetStudentIds : [],
         publishDate,
         publishedDate: publishDate,
         date: publishDate,
-        expiryDate: expiryDate.trim() || undefined,
+        // An empty string clears an existing expiry date.
+        expiryDate: expiryDate.trim(),
         priority,
         status,
         isUrgent: priority === 'URGENT',
@@ -164,16 +181,29 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
         attachmentFileKey,
         attachmentUrl,
         attachmentName,
-        sendSmsBroadcast,
+        sendSmsBroadcast: smsPossible && sendSmsBroadcast,
       };
 
-      let result: Notice;
+      let result: Notice & { smsDispatch?: any };
       if (isEditing && initialNotice?.id) {
         result = await api.updateNotice(initialNotice.id, payload);
       } else {
         result = await api.createNotice(payload);
       }
 
+      // Tell the user plainly when the SMS part did not go out.
+      const sms = result.smsDispatch;
+      if (payload.sendSmsBroadcast && sms) {
+        const text = sms.skipped
+          ? `The notice is published, but no SMS was sent: ${sms.reason}`
+          : sms.failed > 0
+          ? `The notice is published. SMS: ${sms.sent} sent, ${sms.failed} failed.`
+          : '';
+        if (text) {
+          setSmsNote({ notice: result, text });
+          return;
+        }
+      }
       onSaved(result);
       onClose();
     } catch (err: any) {
@@ -191,7 +221,7 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
         <div className="flex items-center justify-between p-5 border-b border-slate-200 bg-slate-50/80">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              {isEditing ? 'Edit Circular' : 'Publish Circular'}
+              {isEditing ? 'Edit notice' : 'New notice'}
             </h3>
           </div>
           <button
@@ -202,8 +232,25 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
           </button>
         </div>
 
+        {smsNote && (
+          <div className="p-5 space-y-3 text-sm">
+            <p className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">{smsNote.text}</p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  onSaved(smsNote.notice);
+                  onClose();
+                }}
+                className="h-10 px-4 rounded-xl bg-blue-700 text-white font-semibold"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
+        <form onSubmit={handleSubmit} className={`p-6 space-y-4 max-h-[75vh] overflow-y-auto text-xs ${smsNote ? 'hidden' : ''}`}>
           {errorMsg && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -213,11 +260,11 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
 
           {/* Title */}
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Circular Title *</label>
+            <label className="block font-bold text-slate-700 mb-1">Title *</label>
             <input
               type="text"
               required
-              placeholder="e.g., Annual Sports Day & Olympiad Schedule 2026"
+              placeholder="e.g. Annual Sports Day schedule"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-semibold"
@@ -227,7 +274,7 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
           {/* Row: Type + Priority + Status */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Notice Type *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Category</label>
               <select
                 value={noticeType}
                 onChange={(e) => setNoticeType(e.target.value as NoticeType)}
@@ -240,6 +287,7 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
                 <option value="HOLIDAY">Holiday Circular</option>
                 <option value="EVENT">School Event</option>
                 <option value="FEE">Fee Notice</option>
+                <option value="FEE_REMINDER">Fee reminder</option>
                 <option value="ADMISSION">Admission Notice</option>
                 <option value="EMERGENCY">Emergency / Alert</option>
               </select>
@@ -252,9 +300,9 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
                 onChange={(e) => setPriority(e.target.value as NoticePriority)}
                 className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white"
               >
-                <option value="NORMAL">Normal Priority</option>
+                <option value="NORMAL">Normal</option>
                 <option value="IMPORTANT">Important</option>
-                <option value="URGENT">Urgent / Alert</option>
+                <option value="URGENT">Urgent</option>
               </select>
             </div>
 
@@ -265,8 +313,8 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
                 onChange={(e) => setStatus(e.target.value as NoticeStatus)}
                 className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white"
               >
-                <option value="PUBLISHED">Published (Visible)</option>
-                <option value="DRAFT">Draft (Staff Only)</option>
+                <option value="PUBLISHED">Publish now</option>
+                <option value="DRAFT">Save as draft</option>
               </select>
             </div>
           </div>
@@ -274,18 +322,18 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
           {/* Row: Target Audience */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Target Audience *</label>
+              <label className="block font-semibold text-slate-700 mb-1">Audience *</label>
               <select
                 value={targetAudience}
                 onChange={(e) => setTargetAudience(e.target.value as NoticeAudience)}
                 className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white font-semibold text-slate-800"
               >
-                <option value="ALL">Entire School (All Students, Parents & Staff)</option>
-                <option value="STUDENTS">Students Only</option>
-                <option value="PARENTS">Parents Only</option>
-                <option value="STAFF">Faculty & Staff Only</option>
-                <option value="CLASS">Specific Class / Section</option>
-                <option value="INDIVIDUAL">Individual Selected Students</option>
+                <option value="ALL">Everyone</option>
+                <option value="STUDENTS">Students</option>
+                <option value="PARENTS">Parents</option>
+                <option value="STAFF">Staff only</option>
+                <option value="CLASS">One class or section</option>
+                <option value="INDIVIDUAL">Selected students</option>
               </select>
             </div>
 
@@ -327,22 +375,38 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
                 <label className="block font-semibold text-slate-700 mb-1">
                   Target Students ({targetStudentIds.length} selected)
                 </label>
-                <select
-                  multiple
-                  value={targetStudentIds}
-                  onChange={(e) => {
-                    const selected = Array.from(e.target.selectedOptions, (option) => (option as HTMLOptionElement).value);
-                    setTargetStudentIds(selected);
-                  }}
-                  className="w-full px-2 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden h-24 bg-white"
-                >
-                  {students.slice(0, 100).map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.admissionNumber}) - {s.className}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[10px] text-slate-400 mt-0.5">Hold Ctrl / Cmd to select multiple students</p>
+                <input
+                  type="search"
+                  value={studentQuery}
+                  onChange={(e) => setStudentQuery(e.target.value)}
+                  placeholder="Search name, admission no. or class"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg mb-1.5"
+                />
+                <div className="max-h-40 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100">
+                  {students
+                    .filter((st) => st.status === 'ACTIVE')
+                    .filter((st) => {
+                      const q = studentQuery.trim().toLowerCase();
+                      return !q || `${st.name} ${st.admissionNumber || ''} ${st.className || ''} ${st.section || ''}`.toLowerCase().includes(q);
+                    })
+                    .slice(0, 200)
+                    .map((st) => {
+                      const on = targetStudentIds.includes(st.id);
+                      return (
+                        <label key={st.id} className="flex items-center gap-2 px-2.5 py-1.5 cursor-pointer hover:bg-slate-50">
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            onChange={() => setTargetStudentIds((ids) => (on ? ids.filter((x) => x !== st.id) : [...ids, st.id]))}
+                          />
+                          <span className="truncate">
+                            {st.name} <span className="text-slate-500">· {[st.className, st.section].filter(Boolean).join(' ')}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">Search to narrow the list; up to 200 matches are shown.</p>
               </div>
             )}
           </div>
@@ -369,19 +433,17 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
                 onChange={(e) => setExpiryDate(e.target.value)}
                 className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden bg-white"
               />
-              <span className="text-[10px] text-slate-400">
-                Notice automatically marks EXPIRED after this date
-              </span>
+              <span className="text-[11px] text-slate-500">Hidden from students and parents after this date.</span>
             </div>
           </div>
 
           {/* Content Body */}
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Circular Content / Body *</label>
+            <label className="block font-bold text-slate-700 mb-1">Notice text *</label>
             <textarea
               rows={5}
               required
-              placeholder="Enter official circular content, guidelines, venue details, or instructions..."
+              placeholder="Write the notice for students, parents or staff"
               value={content}
               onChange={(e) => setContent(e.target.value)}
               className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-600 focus:outline-hidden font-normal leading-relaxed"
@@ -390,7 +452,7 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
 
           {/* Attachment Box (R2 Storage) */}
           <div className="space-y-1.5 p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
-            <label className="block font-bold text-slate-700">Official Attachment (PDF, Image, Document)</label>
+            <label className="block font-bold text-slate-700">Attachment (optional)</label>
 
             {attachmentFileKey || attachmentUrl ? (
               <div className="flex items-center justify-between p-2.5 bg-white border border-slate-200 rounded-lg">
@@ -412,7 +474,7 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
               <div className="flex items-center gap-2">
                 <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 transition-colors shadow-2xs">
                   <Upload className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Upload Document / Circular PDF</span>
+                  <span>Upload file</span>
                   <input
                     type="file"
                     accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
@@ -424,19 +486,19 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
                 {isUploading && (
                   <div className="flex items-center gap-2 text-xs text-blue-700 font-semibold">
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Uploading to Storage ({uploadProgress}%)...</span>
+                    <span>Uploading… {uploadProgress}%</span>
                   </div>
                 )}
               </div>
             )}
             <p className="text-[10px] text-slate-400">
-              Supports PDF, PNG, JPG, DOCX (Max 25MB)
+              PDF, image or Word file, up to 25 MB
             </p>
           </div>
 
           {/* Instant SMS Broadcast Trigger (Only for new notices) */}
-          {!isEditing && (
-            <div className="p-3 bg-amber-50/70 border border-amber-200 rounded-xl flex items-center gap-2.5">
+          {smsPossible && (
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center gap-2.5">
               <input
                 type="checkbox"
                 id="sendSmsNoticeCheck"
@@ -444,8 +506,8 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
                 onChange={(e) => setSendSmsBroadcast(e.target.checked)}
                 className="w-4 h-4 rounded text-blue-600"
               />
-              <label htmlFor="sendSmsNoticeCheck" className="text-xs font-semibold text-amber-900 cursor-pointer">
-                <span>Dispatch SMS alert to parents of target audience</span>
+              <label htmlFor="sendSmsNoticeCheck" className="text-xs font-medium text-slate-800 cursor-pointer">
+                <span>Also send a short SMS to the parents of this audience</span>
               </label>
             </div>
           )}
@@ -473,7 +535,7 @@ export const NoticeComposerModal: React.FC<NoticeComposerModalProps> = ({
               ) : (
                 <>
                   <Send className="w-3.5 h-3.5" />
-                  <span>{isEditing ? 'Save Changes' : 'Publish Circular'}</span>
+                  <span>{isEditing ? 'Save changes' : status === 'DRAFT' ? 'Save draft' : 'Publish notice'}</span>
                 </>
               )}
             </button>

@@ -24,7 +24,8 @@
     "verify:academic-timetable-api": "node scripts/verify-academic-timetable-api.mjs",
     "verify:email-payload": "tsx scripts/verify-email-attachment-payload.ts",
     "verify:erp-core": "tsx scripts/verify-erp-core-audit.ts",
-    "verify:responsive-ui": "tsx scripts/verify-responsive-ui.ts"
+    "verify:responsive-ui": "tsx scripts/verify-responsive-ui.ts",
+    "verify:operations": "tsx scripts/verify-operations-modules.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1131.0",

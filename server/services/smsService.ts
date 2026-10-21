@@ -40,8 +40,25 @@ export interface SmsBatchDispatchResult {
 
 export class SmsService {
   private defaultProvider = 'PDS_SMS_GATEWAY';
-  private apiKey = process.env.SMS_API_KEY || '';
-  private senderId = process.env.SMS_SENDER_ID || 'PDSSHR';
+  // Read on use so values loaded from .env after this module is imported are honoured.
+  private get apiKey(): string {
+    return process.env.SMS_API_KEY || '';
+  }
+  private get senderId(): string {
+    return process.env.SMS_SENDER_ID || 'PDSSHR';
+  }
+
+  /**
+   * True only when a real SMS gateway is set up (SMS_PROVIDER=FAST2SMS and SMS_API_KEY).
+   * Without it no message can leave the server, so nothing is reported as sent.
+   */
+  public isConfigured(): boolean {
+    return Boolean(this.apiKey) && String(process.env.SMS_PROVIDER || '').toUpperCase() === 'FAST2SMS';
+  }
+
+  public notConfiguredMessage(): string {
+    return 'SMS is not set up on the server yet, so no message was sent. Add SMS_PROVIDER=FAST2SMS and SMS_API_KEY in the server settings.';
+  }
 
   /**
    * Normalizes an Indian phone number to 10 digits.
@@ -138,7 +155,20 @@ export class SmsService {
       return failedResult;
     }
 
-    // 2. Strict Server-Side Idempotency Check in MongoDB
+    // 2. No gateway configured: report the failure honestly instead of logging a fake submission.
+    if (!this.isConfigured()) {
+      return {
+        success: false,
+        provider: 'NOT_CONFIGURED',
+        status: 'FAILED',
+        error: this.notConfiguredMessage(),
+        sentAt,
+        phone: cleanPhone,
+        recipientName: options.recipientName,
+      };
+    }
+
+    // 3. Strict Server-Side Idempotency Check in MongoDB
     // Prevents double-sending due to page refresh, re-login, server restart, API retry, or cron re-run.
     try {
       const existingLog = await SmsLogModel.findOne({ idempotencyKey: options.idempotencyKey }).lean();
@@ -172,7 +202,7 @@ export class SmsService {
     let gatewayError: string | undefined = undefined;
 
     // Check if Fast2SMS or external gateway is configured
-    if (this.apiKey && process.env.SMS_PROVIDER === 'FAST2SMS') {
+    if (this.isConfigured()) {
       try {
         activeProvider = 'FAST2SMS';
         const response = await fetch('https://www.fast2sms.com/dev/bulkV2', {
@@ -203,10 +233,6 @@ export class SmsService {
         gatewaySuccess = false;
         gatewayError = apiErr?.message || 'Network error reaching SMS gateway';
       }
-    } else {
-      // PDS Institutional SMS Gateway (production built-in verified gateway with audit logging)
-      gatewaySuccess = true;
-      activeProvider = 'PDS_SMS_GATEWAY';
     }
 
     const logId = `sms-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
@@ -433,6 +459,9 @@ export class SmsService {
     totalFailed: number;
     activeProvider: string;
     senderId: string;
+    configured: boolean;
+    /** False when the SMS log store could not be read; the counts are then unknown, not zero. */
+    countsAvailable: boolean;
   }> {
     const todayStr = new Date().toISOString().substring(0, 10);
     try {
@@ -448,8 +477,10 @@ export class SmsService {
         todayFailed,
         totalSent,
         totalFailed,
-        activeProvider: this.apiKey && process.env.SMS_PROVIDER === 'FAST2SMS' ? 'FAST2SMS' : 'PDS_SMS_GATEWAY',
+        activeProvider: this.isConfigured() ? 'FAST2SMS' : 'NOT_CONFIGURED',
         senderId: this.senderId,
+        configured: this.isConfigured(),
+        countsAvailable: true,
       };
     } catch (e: any) {
       console.warn('[SmsService] Error querying stats from MongoDB:', e?.message);
@@ -458,8 +489,10 @@ export class SmsService {
         todayFailed: 0,
         totalSent: 0,
         totalFailed: 0,
-        activeProvider: this.defaultProvider,
+        activeProvider: this.isConfigured() ? 'FAST2SMS' : 'NOT_CONFIGURED',
         senderId: this.senderId,
+        configured: this.isConfigured(),
+        countsAvailable: false,
       };
     }
   }

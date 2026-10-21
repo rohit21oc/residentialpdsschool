@@ -18,12 +18,17 @@ interface SmsQuickTriggerModalProps {
   triggerType: SmsTriggerType;
   onClose: () => void;
   onDispatched?: () => void;
+  /** False when this user cannot send or SMS is not set up; the preview still works. */
+  canDispatch?: boolean;
+  blockedReason?: string;
 }
 
 export const SmsQuickTriggerModal: React.FC<SmsQuickTriggerModalProps> = ({
   triggerType,
   onClose,
   onDispatched,
+  canDispatch = true,
+  blockedReason,
 }) => {
   const [classId, setClassId] = useState<string>('ALL');
   const [section, setSection] = useState<string>('ALL');
@@ -356,7 +361,9 @@ export const SmsQuickTriggerModal: React.FC<SmsQuickTriggerModalProps> = ({
               Cancel
             </button>
 
-            {!showConfirm ? (
+            {!canDispatch ? (
+              <span className="text-xs text-slate-600">{blockedReason || 'Sending is not available.'}</span>
+            ) : !showConfirm ? (
               <button
                 onClick={() => setShowConfirm(true)}
                 disabled={
@@ -368,25 +375,23 @@ export const SmsQuickTriggerModal: React.FC<SmsQuickTriggerModalProps> = ({
                 className="inline-flex items-center gap-1.5 px-5 py-2 bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white rounded-lg font-bold shadow-xs transition-colors text-xs"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>
-                  Confirm & Dispatch SMS ({previewData?.validRecipientsCount || 0})
-                </span>
+                <span>Send to {previewData?.validRecipientsCount || 0} parent{previewData?.validRecipientsCount === 1 ? '' : 's'}</span>
               </button>
             ) : (
               <button
                 onClick={handleDispatch}
                 disabled={isDispatching}
-                className="inline-flex items-center gap-1.5 px-5 py-2 bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white rounded-lg font-bold shadow-xs transition-colors text-xs animate-pulse"
+                className="inline-flex items-center gap-1.5 px-5 py-2 bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white rounded-lg font-bold shadow-xs transition-colors text-xs"
               >
                 {isDispatching ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Dispatching...</span>
+                    <span>Sending…</span>
                   </>
                 ) : (
                   <>
                     <PhoneCall className="w-3.5 h-3.5" />
-                    <span>Yes, Send SMS Now!</span>
+                    <span>Yes, send now</span>
                   </>
                 )}
               </button>

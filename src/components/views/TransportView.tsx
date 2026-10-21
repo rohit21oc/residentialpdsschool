@@ -25,24 +25,30 @@ import {
 import { RouteStop, TransportDashboardStats, TransportRoute, TransportVehicle } from '../../types';
 import { api } from '../../services/api';
 
+const fmtDay = (d: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
+  if (!m) return d;
+  return `${Number(m[3])} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1]} ${m[1]}`;
+};
+/** Certificate state from its expiry date; nothing is assumed when no date is recorded. */
 const getExpiryStatus = (dateStr?: string): { label: string; badge: string; isExpired: boolean; isSoon: boolean } => {
   if (!dateStr || !dateStr.trim()) {
-    return { label: 'Not Recorded', badge: 'bg-slate-100 text-slate-500 border-slate-200', isExpired: false, isSoon: false };
+    return { label: 'Not recorded', badge: 'bg-slate-50 text-slate-500 border-slate-200', isExpired: false, isSoon: false };
   }
   const expiry = new Date(dateStr);
   if (isNaN(expiry.getTime())) {
-    return { label: dateStr, badge: 'bg-slate-100 text-slate-600 border-slate-200', isExpired: false, isSoon: false };
+    return { label: dateStr, badge: 'bg-slate-50 text-slate-600 border-slate-200', isExpired: false, isSoon: false };
   }
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const diffDays = Math.ceil((expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
   if (diffDays < 0) {
-    return { label: `Expired (${dateStr})`, badge: 'bg-red-50 text-red-700 border-red-200 font-bold', isExpired: true, isSoon: false };
+    return { label: `Expired ${fmtDay(dateStr)}`, badge: 'bg-rose-50 text-rose-700 border-rose-200 font-medium', isExpired: true, isSoon: false };
   }
   if (diffDays <= 30) {
-    return { label: `Expiring Soon (${diffDays}d)`, badge: 'bg-amber-50 text-amber-800 border-amber-200 font-semibold', isExpired: false, isSoon: true };
+    return { label: diffDays === 0 ? 'Expires today' : `${diffDays} days left`, badge: 'bg-amber-50 text-amber-800 border-amber-200 font-medium', isExpired: false, isSoon: true };
   }
-  return { label: `Valid (${dateStr})`, badge: 'bg-emerald-50 text-emerald-800 border-emerald-200 font-medium', isExpired: false, isSoon: false };
+  return { label: `Till ${fmtDay(dateStr)}`, badge: 'bg-emerald-50 text-emerald-800 border-emerald-200', isExpired: false, isSoon: false };
 };
 
 export const TransportView: React.FC = () => {
@@ -130,12 +136,16 @@ export const TransportView: React.FC = () => {
     currentUser?.role || ''
   );
 
+  const [serverStats, setServerStats] = useState<any>(null);
   const loadTransportData = async () => {
     setIsLoading(true);
     try {
       const data = await api.fetchTransport();
       if (Array.isArray(data.vehicles)) setVehicles(data.vehicles);
       if (Array.isArray(data.routes)) setRoutes(data.routes);
+      if (data.stats) setServerStats(data.stats);
+      // Passenger lists come from student records, so read them fresh from the server.
+      await api.syncStudents().catch(() => undefined);
       setStudents(api.getStudents());
     } catch (err: any) {
       console.warn('Failed to load transport data:', err);
@@ -167,7 +177,20 @@ export const TransportView: React.FC = () => {
     );
   }, [students, selectedRoute]);
 
-  const isBusFull = assignedVehicle ? allocatedStudents.length >= assignedVehicle.capacity : false;
+  // Stops in travel order (the server keeps them numbered 1..n).
+  const sortedStops = useMemo(
+    () => [...(selectedRoute?.stops || [])].sort((a, b) => (Number(a.stopOrder) || 9999) - (Number(b.stopOrder) || 9999)),
+    [selectedRoute]
+  );
+
+  /** Students riding a vehicle through any of its routes: seats belong to the vehicle, not the route. */
+  const ridersOf = (v: TransportVehicle | null) => {
+    if (!v) return 0;
+    const ids = new Set(routes.filter((r) => r.vehicleId === v.id).map((r) => r.id));
+    return students.filter((s) => s.status === 'ACTIVE' && s.transportRequired && ids.has(s.transportRouteId || '')).length;
+  };
+  const vehicleRiders = ridersOf(assignedVehicle);
+  const isBusFull = assignedVehicle ? vehicleRiders >= (Number(assignedVehicle.capacity) || 0) : false;
 
   // Dynamic Dashboard Stats calculated from live MongoDB data
   const stats: TransportDashboardStats = useMemo(() => {
@@ -178,12 +201,15 @@ export const TransportView: React.FC = () => {
       totalStopsCount += (r.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false).length;
     });
 
+    if (serverStats) return serverStats as TransportDashboardStats;
+    const routeKeys = new Set([...routes.map((r) => r.id), ...routes.map((r) => r.routeName).filter(Boolean)]);
     const studentsUsingTransport = students.filter(
-      (s) => s.status === 'ACTIVE' && s.transportRequired
+      (s) => s.status === 'ACTIVE' && s.transportRequired && routeKeys.has(s.transportRouteId || '')
     ).length;
 
     const totalCapacity = activeVehicles.reduce((acc, v) => acc + (Number(v.capacity) || 0), 0);
-    const availableCapacity = Math.max(0, totalCapacity - studentsUsingTransport);
+    const taken = activeVehicles.reduce((acc, v) => acc + Math.min(Number(v.capacity) || 0, ridersOf(v)), 0);
+    const availableCapacity = Math.max(0, totalCapacity - taken);
 
     return {
       activeBuses: activeVehicles.length,
@@ -195,7 +221,7 @@ export const TransportView: React.FC = () => {
       totalVehicles: vehicles.length,
       totalRoutes: routes.length,
     };
-  }, [vehicles, routes, students]);
+  }, [vehicles, routes, students, serverStats]);
 
   const showNotification = (msg: string, isErr = false) => {
     if (isErr) {
@@ -216,7 +242,7 @@ export const TransportView: React.FC = () => {
       busCode: '',
       model: '',
       vehicleType: 'BUS',
-      capacity: 40,
+      capacity: 0,
       driverName: '',
       driverPhone: '',
       conductorName: '',
@@ -241,7 +267,7 @@ export const TransportView: React.FC = () => {
       busCode: v.busCode || '',
       model: v.model || '',
       vehicleType: v.vehicleType || 'BUS',
-      capacity: v.capacity || 40,
+      capacity: v.capacity || 0,
       driverName: v.driverName || '',
       driverPhone: v.driverPhone || v.driverContact || '',
       conductorName: v.conductorName || v.helperName || '',
@@ -270,6 +296,10 @@ export const TransportView: React.FC = () => {
     }
     if (!vehicleForm.driverPhone.trim()) {
       showNotification('Driver contact phone is required.', true);
+      return;
+    }
+    if (!(Number(vehicleForm.capacity) > 0)) {
+      showNotification('Enter the number of seats.', true);
       return;
     }
 
@@ -313,9 +343,9 @@ export const TransportView: React.FC = () => {
     setEditingRoute(null);
     setRouteForm({
       routeName: '',
-      routeNumber: `RT-0${routes.length + 1}`,
-      startPoint: 'Sheohar Zero Mile',
-      endPoint: 'BRC School Campus',
+      routeNumber: '',
+      startPoint: '',
+      endPoint: '',
       vehicleId: vehicles.find((v) => v.status === 'ACTIVE')?.id || '',
       status: 'ACTIVE',
     });
@@ -327,8 +357,8 @@ export const TransportView: React.FC = () => {
     setRouteForm({
       routeName: r.routeName || r.name || '',
       routeNumber: r.routeNumber || '',
-      startPoint: r.startPoint || 'Sheohar Zero Mile',
-      endPoint: r.endPoint || 'BRC School Campus',
+      startPoint: r.startPoint || '',
+      endPoint: r.endPoint || '',
       vehicleId: r.vehicleId || '',
       status: (r.status as any) || 'ACTIVE',
     });
@@ -397,9 +427,9 @@ export const TransportView: React.FC = () => {
     setStopForm({
       stopName: '',
       landmark: '',
-      pickupTime: '07:15 AM',
-      dropTime: '02:15 PM',
-      monthlyFare: 800,
+      pickupTime: '',
+      dropTime: '',
+      monthlyFare: 0,
       stopOrder: existingStops.length + 1,
       status: 'ACTIVE',
     });
@@ -411,9 +441,9 @@ export const TransportView: React.FC = () => {
     setStopForm({
       stopName: stop.stopName || stop.name || '',
       landmark: stop.landmark || '',
-      pickupTime: stop.pickupTime || '07:15 AM',
-      dropTime: stop.dropTime || '02:15 PM',
-      monthlyFare: Number(stop.monthlyFare ?? stop.fare ?? stop.fee ?? 800),
+      pickupTime: stop.pickupTime || '',
+      dropTime: stop.dropTime || '',
+      monthlyFare: Number(stop.monthlyFare ?? stop.fare ?? stop.fee ?? 0),
       stopOrder: stop.stopOrder || 1,
       status: stop.status || 'ACTIVE',
     });
@@ -479,7 +509,7 @@ export const TransportView: React.FC = () => {
 
   const handleMoveStop = async (idx: number, direction: 'UP' | 'DOWN') => {
     if (!selectedRoute || !selectedRoute.stops) return;
-    const stopsList = [...selectedRoute.stops];
+    const stopsList = [...sortedStops];
     const targetIdx = direction === 'UP' ? idx - 1 : idx + 1;
     if (targetIdx < 0 || targetIdx >= stopsList.length) return;
 
@@ -500,7 +530,7 @@ export const TransportView: React.FC = () => {
   // --- Student Allocation Handlers ---
   const handleOpenAllocateModal = () => {
     setAllocStudentId('');
-    const firstStop = (selectedRoute?.stops || []).find((s) => s.status !== 'INACTIVE' && s.active !== false);
+    const firstStop = sortedStops.find((s) => s.status !== 'INACTIVE' && s.active !== false);
     setAllocStopId(firstStop?.id || '');
     setAllocSearchQuery('');
     setIsAllocateModalOpen(true);
@@ -537,717 +567,389 @@ export const TransportView: React.FC = () => {
     }
   };
 
+  const vNo = (v?: TransportVehicle | null) => (v ? v.vehicleNumber || v.registrationNumber || '' : '');
+  const stopIdsOnRoute = new Set(sortedStops.map((x) => x.id));
+
   return (
-    <div className="space-y-5">
-      {/* Alert Banners */}
-      {actionError && (
-        <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl flex items-center justify-between shadow-2xs">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{actionError}</span>
-          </div>
-          <button onClick={() => setActionError(null)} className="p-1 hover:bg-red-100 rounded">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {actionSuccess && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold rounded-xl flex items-center justify-between shadow-2xs">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-            <span>{actionSuccess}</span>
-          </div>
-          <button onClick={() => setActionSuccess(null)} className="p-1 hover:bg-emerald-100 rounded">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-bold text-slate-900">Campus Transport & Bus Fleet</h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-100 text-cyan-800">
-              {stats.activeBuses} Buses Active
-            </span>
-            {isLoading && <Loader2 className="w-3.5 h-3.5 text-blue-600 animate-spin" />}
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Monitor GPS-enabled school buses, designated stops, driver credentials, and vehicle fitness certifications.
-          </p>
-        </div>
-
-        <div className="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 text-xs font-semibold">
-          <button
-            onClick={() => setActiveTab('ROUTES')}
-            className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
-              activeTab === 'ROUTES' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-            }`}
-          >
-            Bus Routes & Stops
-          </button>
-          <button
-            onClick={() => setActiveTab('FLEET')}
-            className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
-              activeTab === 'FLEET' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-            }`}
-          >
-            Fleet & Vehicle Certs
-          </button>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg sm:text-xl font-semibold text-slate-900 flex items-center gap-2">
+          Transport {isLoading && <Loader2 className="w-4 h-4 text-slate-400 animate-spin motion-reduce:animate-none" aria-label="Loading" />}
+        </h2>
+        <div className="flex items-center bg-slate-100 p-0.5 rounded-xl text-sm" role="tablist" aria-label="Transport">
+          {(
+            [
+              ['ROUTES', 'Routes'],
+              ['FLEET', 'Vehicles'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={activeTab === id}
+              onClick={() => setActiveTab(id)}
+              className={`h-9 px-4 rounded-lg ${activeTab === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Dynamic 5-Metric Dashboard Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Active Buses</span>
-            <Bus className="w-4 h-4 text-cyan-600" />
+      <div aria-live="polite" className="space-y-2">
+        {actionError && (
+          <div className="px-3 py-2 bg-rose-50 border border-rose-200 text-rose-800 text-sm rounded-xl flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />{actionError}</span>
+            <button onClick={() => setActionError(null)} aria-label="Dismiss"><X className="w-4 h-4" /></button>
           </div>
-          <div className="text-xl font-black text-slate-900">{stats.activeBuses}</div>
-          <span className="text-[10px] text-slate-400 font-medium">of {stats.totalVehicles} registered</span>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Active Routes</span>
-            <Compass className="w-4 h-4 text-blue-600" />
+        )}
+        {actionSuccess && (
+          <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm rounded-xl flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />{actionSuccess}</span>
+            <button onClick={() => setActionSuccess(null)} aria-label="Dismiss"><X className="w-4 h-4" /></button>
           </div>
-          <div className="text-xl font-black text-blue-900">{stats.activeRoutes}</div>
-          <span className="text-[10px] text-slate-400 font-medium">of {stats.totalRoutes} corridors</span>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Total Stops</span>
-            <MapPin className="w-4 h-4 text-rose-600" />
-          </div>
-          <div className="text-xl font-black text-slate-900">{stats.totalStops}</div>
-          <span className="text-[10px] text-slate-400 font-medium">Pick & Drop Points</span>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Students in Bus</span>
-            <Users className="w-4 h-4 text-purple-600" />
-          </div>
-          <div className="text-xl font-black text-purple-900">{stats.studentsUsingTransport}</div>
-          <span className="text-[10px] text-slate-400 font-medium">Enrolled passengers</span>
-        </div>
-
-        <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs col-span-2 sm:col-span-1">
-          <div className="flex items-center justify-between text-slate-500 mb-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Available Capacity</span>
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-xl font-black text-emerald-800">{stats.availableCapacity}</div>
-          <span className="text-[10px] text-slate-400 font-medium">of {stats.totalCapacity} total seats</span>
-        </div>
+        )}
       </div>
 
-      {/* Tab 1: Bus Routes & Stops */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        {[
+          { label: 'Students on routes', value: stats.studentsUsingTransport, sub: (stats as any).unassignedTransportStudents ? `${(stats as any).unassignedTransportStudents} need a route` : 'All placed on a route', warn: Boolean((stats as any).unassignedTransportStudents) },
+          { label: 'Free seats', value: stats.availableCapacity, sub: `of ${stats.totalCapacity} seats in active vehicles` },
+          { label: 'Routes', value: stats.activeRoutes, sub: `${stats.totalStops} stops · ${stats.totalRoutes - stats.activeRoutes} inactive` },
+          { label: 'Vehicles', value: stats.activeBuses, sub: `active of ${stats.totalVehicles}` },
+        ].map((c) => (
+          <div key={c.label} className="p-3.5 bg-white rounded-xl border border-slate-200">
+            <p className="text-xs text-slate-500">{c.label}</p>
+            <p className="mt-0.5 text-xl font-semibold text-slate-900 tabular-nums">{c.value}</p>
+            <p className={`text-xs ${c.warn ? 'text-amber-700' : 'text-slate-500'}`}>{c.sub}</p>
+          </div>
+        ))}
+      </div>
+
       {activeTab === 'ROUTES' ? (
         routes.length === 0 ? (
-          <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500 space-y-3">
-            <Bus className="w-12 h-12 text-slate-300 mx-auto" />
-            <p className="font-bold text-slate-800 text-sm">No transport routes available in database</p>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
-              Create school bus routes, assign vehicles, and define designated passenger pick-up and drop-off stops.
-            </p>
+          <div className="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-2">
+            <Bus className="w-10 h-10 text-slate-300 mx-auto" aria-hidden="true" />
+            <p className="text-sm font-medium text-slate-800">No routes yet</p>
             {canManage && (
-              <button
-                type="button"
-                onClick={handleOpenAddRoute}
-                className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition-colors cursor-pointer"
-              >
-                <PlusCircle className="w-4 h-4" />
-                <span>Create First Route</span>
+              <button type="button" onClick={handleOpenAddRoute} className="text-sm font-medium text-blue-700 hover:underline">
+                Add the first route
               </button>
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            {/* Left Column: Route List */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-4 space-y-3">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Designated Routes ({routes.length})
-                </h3>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="bg-white rounded-xl border border-slate-200">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
+                <h3 className="text-sm font-semibold text-slate-900">Routes ({routes.length})</h3>
                 {canManage && (
-                  <button
-                    type="button"
-                    onClick={handleOpenAddRoute}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" />
-                    <span>Add Route</span>
+                  <button type="button" onClick={handleOpenAddRoute} className="inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:underline">
+                    <PlusCircle className="w-4 h-4" aria-hidden="true" /> Add route
                   </button>
                 )}
               </div>
-
-              <div className="space-y-2">
+              <ul className="divide-y divide-slate-100">
                 {routes.map((rt) => {
                   const isSelected = selectedRoute ? rt.id === selectedRoute.id : false;
-                  const vehicle = vehicles.find((v) => v.id === rt.vehicleId || v.vehicleNumber === rt.vehicleNumber);
-                  const isInactive = rt.status === 'INACTIVE';
-
+                  const vehicle = vehicles.find((v) => v.id === rt.vehicleId);
                   return (
-                    <div
-                      key={rt.id}
-                      onClick={() => setSelectedRouteId(rt.id)}
-                      className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                        isSelected
-                          ? 'border-cyan-600 bg-cyan-50/60 ring-1 ring-cyan-600 text-cyan-950 shadow-2xs'
-                          : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <h4 className="text-xs font-bold text-slate-900">{rt.routeName || rt.name}</h4>
-                            {isInactive && (
-                              <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-slate-200 text-slate-700">
-                                Inactive
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
-                            {(rt.stops || []).length} Stops • Driver: {vehicle?.driverName || rt.driverName || 'Not Assigned'}
-                          </p>
+                    <li key={rt.id}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRouteId(rt.id)}
+                        aria-current={isSelected}
+                        className={`w-full text-left px-4 py-3 ${isSelected ? 'bg-blue-50/70 border-l-2 border-blue-700' : 'hover:bg-slate-50 border-l-2 border-transparent'}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm font-medium text-slate-900">{rt.routeName || rt.name}</p>
+                          {rt.status === 'INACTIVE' && <span className="text-xs text-slate-500 shrink-0">Inactive</span>}
                         </div>
-                        <span className="text-[10px] font-mono font-bold bg-white px-2 py-0.5 rounded border border-slate-200 shrink-0 text-slate-800">
-                          {vehicle?.vehicleNumber || rt.vehicleNumber || rt.vehicleRegNumber || 'No Bus'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-100 text-[10px] text-slate-400">
-                        <span>{rt.assignedStudentsCount || 0} Students Allocated</span>
-                        {canManage && (
-                          <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditRoute(rt)}
-                              className="text-slate-500 hover:text-blue-600 p-0.5"
-                              title="Edit Route"
-                            >
-                              <Edit2 className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteConfirm({
-                                  type: 'ROUTE',
-                                  id: rt.id,
-                                  title: `Route: ${rt.routeName || rt.name}`,
-                                })
-                              }
-                              className="text-slate-400 hover:text-red-600 p-0.5"
-                              title="Delete Route"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {(rt.stops || []).length} stops · {rt.assignedStudentsCount || 0} students · {vNo(vehicle) || 'No vehicle'}
+                        </p>
+                      </button>
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             </div>
 
-            {/* Right 2 Columns: Selected Route's Stops */}
-            <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 lg:col-span-2 space-y-4">
-              {/* Route Summary Header */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-slate-900">{selectedRoute?.routeName || selectedRoute?.name || 'Route Stops'}</h3>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        selectedRoute?.status === 'INACTIVE'
-                          ? 'bg-slate-200 text-slate-700'
-                          : 'bg-emerald-100 text-emerald-800'
-                      }`}
-                    >
-                      {selectedRoute?.status || 'ACTIVE'}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
-                      GPS Active
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Terminus: <strong className="text-slate-700">{selectedRoute?.startPoint || 'Campus'}</strong> ➔ <strong className="text-slate-700">{selectedRoute?.endPoint || 'School Destination'}</strong>
-                  </p>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    Assigned Vehicle: <strong className="font-mono text-slate-800">{selectedRoute?.vehicleNumber || 'None'}</strong> • Driver:{' '}
-                    <strong className="text-slate-800">{selectedRoute?.driverName || 'Not Assigned'}</strong> ({selectedRoute?.driverPhone || 'N/A'})
-                  </p>
-                </div>
-
-                {canManage && selectedRoute && (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleOpenAddStop}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-                    >
-                      <PlusCircle className="w-3.5 h-3.5" />
-                      <span>Add Stop</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditRoute(selectedRoute)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                      <span>Edit Route</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Stops Table */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                    <tr>
-                      <th className="p-3 w-20">Order</th>
-                      <th className="p-3">Stop Name & Landmark</th>
-                      <th className="p-3">Pickup Time (AM)</th>
-                      <th className="p-3">Drop Time (PM)</th>
-                      <th className="p-3 text-right">Monthly Fare</th>
-                      <th className="p-3 text-center">Status</th>
-                      {canManage && <th className="p-3 text-right">Actions</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {((selectedRoute?.stops) || []).length === 0 ? (
-                      <tr>
-                        <td colSpan={canManage ? 7 : 6} className="p-8 text-center text-slate-400">
-                          <MapPin className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                          <p className="font-semibold text-slate-600 text-xs">No stops recorded for this route.</p>
-                          {canManage && (
-                            <button
-                              type="button"
-                              onClick={handleOpenAddStop}
-                              className="mt-2 text-xs text-blue-600 font-bold hover:underline cursor-pointer"
-                            >
-                              + Add designated bus stop
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ) : (
-                      ((selectedRoute?.stops) || []).map((stop, idx) => (
-                        <tr key={stop.id || idx} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="p-3">
-                            <div className="flex items-center gap-1 font-bold text-slate-700">
-                              <span>#{stop.stopOrder || idx + 1}</span>
-                              {canManage && (
-                                <div className="flex flex-col ml-1">
-                                  <button
-                                    type="button"
-                                    disabled={idx === 0}
-                                    onClick={() => handleMoveStop(idx, 'UP')}
-                                    className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-20 cursor-pointer"
-                                    title="Move Up"
-                                  >
-                                    <ArrowUp className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={idx === (selectedRoute.stops?.length || 0) - 1}
-                                    onClick={() => handleMoveStop(idx, 'DOWN')}
-                                    className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-20 cursor-pointer"
-                                    title="Move Down"
-                                  >
-                                    <ArrowDown className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          </td>
-                          <td className="p-3">
-                            <div className="flex items-start gap-1.5">
-                              <MapPin className="w-3.5 h-3.5 text-rose-500 mt-0.5 shrink-0" />
-                              <div>
-                                <span className="font-bold text-slate-900 block">{stop.stopName || stop.name}</span>
-                                {stop.landmark && (
-                                  <span className="text-[10px] text-slate-400 block">{stop.landmark}</span>
-                                )}
-                              </div>
-                            </div>
-                          </td>
-                          <td className="p-3 font-mono font-bold text-blue-900">{stop.pickupTime || '—'}</td>
-                          <td className="p-3 font-mono text-slate-600">{stop.dropTime || '—'}</td>
-                          <td className="p-3 text-right font-bold text-emerald-700 font-mono">
-                            ₹{Number(stop.monthlyFare ?? stop.fare ?? stop.fee ?? 0).toLocaleString('en-IN')}
-                          </td>
-                          <td className="p-3 text-center">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                stop.status === 'INACTIVE'
-                                  ? 'bg-slate-200 text-slate-600'
-                                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              }`}
-                            >
-                              {stop.status || 'ACTIVE'}
-                            </span>
-                          </td>
-                          {canManage && (
-                            <td className="p-3 text-right">
-                              <div className="flex items-center justify-end gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEditStop(stop)}
-                                  className="p-1 text-slate-500 hover:text-blue-600 rounded transition-colors"
-                                  title="Edit Stop"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDeleteConfirm({
-                                      type: 'STOP',
-                                      id: selectedRoute.id,
-                                      subId: stop.id,
-                                      title: `Stop: ${stop.stopName}`,
-                                    })
-                                  }
-                                  className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors"
-                                  title="Delete Stop"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Bus Capacity & Route Passenger Allocation Section */}
-              <div className="pt-4 border-t border-slate-200 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                        <Users className="w-4 h-4 text-purple-600" />
-                        <span>Enrolled Student Passengers ({allocatedStudents.length})</span>
-                      </h4>
-                      {isBusFull && (
-                        <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 text-[10px] font-bold">
-                          Bus at Full Capacity
-                        </span>
+            {selectedRoute && (
+              <div className="bg-white rounded-xl border border-slate-200 lg:col-span-2">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 px-4 py-3 border-b border-slate-100">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                      {selectedRoute.routeName || selectedRoute.name}
+                      {selectedRoute.status === 'INACTIVE' && <span className="text-xs font-normal text-slate-500">Inactive</span>}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {[selectedRoute.startPoint, selectedRoute.endPoint].filter(Boolean).join(' → ') || 'Start and end not recorded'}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {assignedVehicle ? (
+                        <>
+                          {vNo(assignedVehicle)} · {assignedVehicle.driverName || 'Driver not recorded'}
+                          {assignedVehicle.driverPhone ? ` · ${assignedVehicle.driverPhone}` : ''}
+                        </>
+                      ) : (
+                        <span className="text-amber-700">No vehicle assigned</span>
                       )}
-                    </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Roster of students allocated to bus stops along {selectedRoute?.routeName || 'this corridor'}.
                     </p>
                   </div>
-
-                  {canManage && selectedRoute && (
-                    <button
-                      type="button"
-                      onClick={handleOpenAllocateModal}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-                    >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>Allocate Student</span>
-                    </button>
+                  {canManage && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button type="button" onClick={() => handleOpenEditRoute(selectedRoute)} className="h-9 px-3 rounded-xl border border-slate-300 text-sm text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5">
+                        <Edit2 className="w-4 h-4" aria-hidden="true" /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteConfirm({ type: 'ROUTE', id: selectedRoute.id, title: `Route: ${selectedRoute.routeName || selectedRoute.name}` })}
+                        className="h-9 w-9 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50"
+                        aria-label="Delete route"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                {/* Bus Capacity Bar */}
-                {assignedVehicle && (
-                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-700">
-                        Bus {assignedVehicle.vehicleNumber} ({assignedVehicle.model || 'Campus Shuttle'}) Seating
-                      </span>
-                      <span className="font-bold text-slate-800 font-mono">
-                        {allocatedStudents.length} / {assignedVehicle.capacity} Seats ({Math.round((allocatedStudents.length / Math.max(1, assignedVehicle.capacity)) * 100)}%)
-                      </span>
-                    </div>
-                    <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full transition-all duration-300 ${
-                          isBusFull ? 'bg-red-500' : allocatedStudents.length / assignedVehicle.capacity > 0.85 ? 'bg-amber-500' : 'bg-emerald-500'
-                        }`}
-                        style={{
-                          width: `${Math.min(100, Math.round((allocatedStudents.length / Math.max(1, assignedVehicle.capacity)) * 100))}%`,
-                        }}
-                      />
-                    </div>
+                {/* Stops */}
+                <div className="px-4 py-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-medium text-slate-800">Stops in order</h4>
+                    {canManage && (
+                      <button type="button" onClick={handleOpenAddStop} className="inline-flex items-center gap-1 text-sm font-medium text-blue-700 hover:underline">
+                        <PlusCircle className="w-4 h-4" aria-hidden="true" /> Add stop
+                      </button>
+                    )}
                   </div>
-                )}
+                  {sortedStops.length === 0 ? (
+                    <p className="text-sm text-slate-500 border border-dashed border-slate-200 rounded-xl px-4 py-5 text-center">No stops on this route yet.</p>
+                  ) : (
+                    <ol className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                      {sortedStops.map((stop, idx) => (
+                        <li key={stop.id || idx} className="flex items-center gap-3 px-3 py-2.5">
+                          <span className="w-6 h-6 shrink-0 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold flex items-center justify-center tabular-nums">{idx + 1}</span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium text-slate-900 truncate">
+                              {stop.stopName || stop.name}
+                              {stop.status === 'INACTIVE' && <span className="ml-2 text-xs font-normal text-slate-500">Inactive</span>}
+                            </p>
+                            <p className="text-xs text-slate-500 tabular-nums">
+                              {[stop.landmark, stop.pickupTime && `Pickup ${stop.pickupTime}`, stop.dropTime && `Drop ${stop.dropTime}`, `₹${Number(stop.monthlyFare ?? stop.fare ?? stop.fee ?? 0).toLocaleString('en-IN')}/month`]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </p>
+                          </div>
+                          {canManage && (
+                            <div className="flex items-center shrink-0">
+                              <button type="button" disabled={idx === 0} onClick={() => handleMoveStop(idx, 'UP')} className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30" aria-label={`Move ${stop.stopName} earlier`}>
+                                <ArrowUp className="w-4 h-4" />
+                              </button>
+                              <button type="button" disabled={idx === sortedStops.length - 1} onClick={() => handleMoveStop(idx, 'DOWN')} className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30" aria-label={`Move ${stop.stopName} later`}>
+                                <ArrowDown className="w-4 h-4" />
+                              </button>
+                              <button type="button" onClick={() => handleOpenEditStop(stop)} className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label={`Edit ${stop.stopName}`}>
+                                <Edit2 className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteConfirm({ type: 'STOP', id: selectedRoute.id, subId: stop.id, title: `Stop: ${stop.stopName}` })}
+                                className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50"
+                                aria-label={`Delete ${stop.stopName}`}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
 
-                {/* Passenger List Table */}
-                <div className="border border-slate-200 rounded-xl overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                      <tr>
-                        <th className="p-3">Student Name</th>
-                        <th className="p-3">Admission No</th>
-                        <th className="p-3">Class & Section</th>
-                        <th className="p-3">Designated Stop</th>
-                        <th className="p-3 text-right">Monthly Fare</th>
-                        <th className="p-3">Parent Phone</th>
-                        {canManage && <th className="p-3 text-right">Actions</th>}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {allocatedStudents.length === 0 ? (
-                        <tr>
-                          <td colSpan={canManage ? 7 : 6} className="p-6 text-center text-slate-400">
-                            <Users className="w-7 h-7 text-slate-300 mx-auto mb-1.5" />
-                            <p className="font-semibold text-slate-600 text-xs">No students currently allocated to this route.</p>
+                {/* Passengers */}
+                <div className="px-4 py-3 border-t border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-medium text-slate-800">Students ({allocatedStudents.length})</h4>
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={handleOpenAllocateModal}
+                        disabled={sortedStops.length === 0 || isBusFull || selectedRoute.status === 'INACTIVE'}
+                        title={sortedStops.length === 0 ? 'Add a stop first' : isBusFull ? 'The vehicle is full' : undefined}
+                        className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold disabled:opacity-40"
+                      >
+                        <UserPlus className="w-4 h-4" aria-hidden="true" /> Add student
+                      </button>
+                    )}
+                  </div>
+                  {assignedVehicle && (
+                    <div>
+                      <div className="flex items-center justify-between text-xs text-slate-600">
+                        <span>Seats in {vNo(assignedVehicle)}{routes.filter((r) => r.vehicleId === assignedVehicle.id).length > 1 ? ' (shared with other routes)' : ''}</span>
+                        <span className={`tabular-nums font-medium ${isBusFull ? 'text-rose-700' : 'text-slate-800'}`}>
+                          {vehicleRiders} / {assignedVehicle.capacity}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${isBusFull ? 'bg-rose-600' : 'bg-blue-700'}`}
+                          style={{ width: `${Math.min(100, Math.round((vehicleRiders / Math.max(1, Number(assignedVehicle.capacity) || 1)) * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  {allocatedStudents.length === 0 ? (
+                    <p className="text-sm text-slate-500 py-3">No students on this route yet.</p>
+                  ) : (
+                    <ul className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                      {allocatedStudents.map((st) => {
+                        const stopKnown = Boolean(st.transportStopId && stopIdsOnRoute.has(st.transportStopId)) || sortedStops.some((x) => (x.stopName || x.name) === st.transportStopName);
+                        return (
+                          <li key={st.id} className="flex items-center gap-3 px-3 py-2.5">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm font-medium text-slate-900 truncate">
+                                {st.name} <span className="font-normal text-slate-500">· {[st.className, st.section].filter(Boolean).join(' ')}</span>
+                              </p>
+                              <p className="text-xs text-slate-500 truncate">
+                                {stopKnown ? (
+                                  st.transportStopName
+                                ) : (
+                                  <span className="text-amber-700">{st.transportStopName ? `“${st.transportStopName}” is not a stop on this route` : 'No stop chosen'}</span>
+                                )}
+                                {' · '}₹{Number(st.transportMonthlyFee || 0).toLocaleString('en-IN')}/month
+                                {st.primaryPhone || st.parentPhone ? ` · ${st.primaryPhone || st.parentPhone}` : ''}
+                              </p>
+                            </div>
                             {canManage && (
                               <button
                                 type="button"
-                                onClick={handleOpenAllocateModal}
-                                className="mt-1.5 text-xs text-purple-600 font-bold hover:underline cursor-pointer"
+                                onClick={() => setDeallocConfirm({ studentId: st.id, studentName: st.name })}
+                                className="h-8 px-2 text-sm text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-lg shrink-0"
                               >
-                                + Allocate student passenger to route
+                                Remove
                               </button>
                             )}
-                          </td>
-                        </tr>
-                      ) : (
-                        allocatedStudents.map((st) => (
-                          <tr key={st.id} className="hover:bg-slate-50/80 transition-colors">
-                            <td className="p-3">
-                              <span className="font-bold text-slate-900 block">{st.name}</span>
-                              <span className="text-[10px] text-slate-400 font-mono">Roll: {st.rollNumber || '—'}</span>
-                            </td>
-                            <td className="p-3 font-mono font-bold text-slate-700">{st.admissionNumber}</td>
-                            <td className="p-3">
-                              <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-800 font-bold text-[10px] border border-blue-200">
-                                {st.className} - {st.section}
-                              </span>
-                            </td>
-                            <td className="p-3">
-                              <div className="flex items-center gap-1.5">
-                                <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                                <span className="font-semibold text-slate-800">{st.transportStopName || 'Assigned Stop'}</span>
-                              </div>
-                            </td>
-                            <td className="p-3 text-right font-bold text-emerald-700 font-mono">
-                              ₹{Number(st.transportMonthlyFee || 0).toLocaleString('en-IN')}/mo
-                            </td>
-                            <td className="p-3 font-mono text-slate-600">
-                              {st.primaryPhone || st.parentPhone || st.emergencyContact || '—'}
-                            </td>
-                            {canManage && (
-                              <td className="p-3 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => setDeallocConfirm({ studentId: st.id, studentName: st.name })}
-                                  className="px-2 py-1 text-[11px] font-semibold text-red-600 hover:text-red-800 hover:bg-red-50 rounded transition-colors cursor-pointer"
-                                  title="Deallocate from Bus Route"
-                                >
-                                  Remove
-                                </button>
-                              </td>
-                            )}
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </div>
               </div>
-            </div>
+            )}
           </div>
         )
       ) : null}
 
-      {/* Tab 2: Fleet & Vehicle Certs */}
       {activeTab === 'FLEET' ? (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between pb-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Registered Fleet & Statutory Compliance ({vehicles.length})
-            </h3>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-900">Vehicles ({vehicles.length})</h3>
             {canManage && (
-              <button
-                type="button"
-                onClick={handleOpenAddVehicle}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-              >
-                <PlusCircle className="w-3.5 h-3.5" />
-                <span>Add Vehicle</span>
+              <button type="button" onClick={handleOpenAddVehicle} className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-semibold">
+                <PlusCircle className="w-4 h-4" aria-hidden="true" /> Add vehicle
               </button>
             )}
           </div>
 
           {vehicles.length === 0 ? (
-            <div className="bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-500 space-y-3">
-              <Bus className="w-12 h-12 text-slate-300 mx-auto" />
-              <p className="font-bold text-slate-800 text-sm">No vehicles in transport fleet</p>
-              <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                Register school buses, vans, drivers, fitness certificates, and insurance policies.
-              </p>
+            <div className="bg-white rounded-xl border border-slate-200 p-10 text-center space-y-2">
+              <Bus className="w-10 h-10 text-slate-300 mx-auto" aria-hidden="true" />
+              <p className="text-sm font-medium text-slate-800">No vehicles yet</p>
               {canManage && (
-                <button
-                  type="button"
-                  onClick={handleOpenAddVehicle}
-                  className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs transition-colors cursor-pointer"
-                >
-                  <PlusCircle className="w-4 h-4" />
-                  <span>Register First Vehicle</span>
+                <button type="button" onClick={handleOpenAddVehicle} className="text-sm font-medium text-blue-700 hover:underline">
+                  Add the first vehicle
                 </button>
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {vehicles.map((v) => {
-                const fitness = getExpiryStatus(v.fitnessExpiry);
-                const insurance = getExpiryStatus(v.insuranceExpiry);
-                const permit = getExpiryStatus(v.permitExpiry);
-                const pollution = getExpiryStatus(v.pollutionExpiry);
-
+                const certs = [
+                  ['Fitness', getExpiryStatus(v.fitnessExpiry)],
+                  ['Insurance', getExpiryStatus(v.insuranceExpiry)],
+                  ['Permit', getExpiryStatus(v.permitExpiry)],
+                  ['Pollution (PUC)', getExpiryStatus(v.pollutionExpiry)],
+                ] as const;
+                const vRoutes = routes.filter((r) => r.vehicleId === v.id);
+                const riders = ridersOf(v);
+                const title = [v.busName, v.model].filter(Boolean).join(' · ') || (v.vehicleType === 'VAN' ? 'Van' : 'Bus');
                 return (
-                  <div
-                    key={v.id}
-                    className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3 hover:border-slate-300 transition-colors"
-                  >
+                  <div key={v.id} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <h3 className="text-base font-bold text-slate-900">
-                          {v.busName ? `${v.busName} • ` : ''}{v.model || `School ${v.vehicleType || 'BUS'}`}
-                        </h3>
-                        <div className="flex items-center gap-2 mt-1">
-                          <span className="font-mono text-xs font-bold text-blue-900 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 inline-block">
-                            {v.vehicleNumber || v.registrationNumber}
-                          </span>
-                          {v.busCode && (
-                            <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded">
-                              {v.busCode}
-                            </span>
-                          )}
-                        </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900">{vNo(v)}</p>
+                        <p className="text-xs text-slate-500 truncate">
+                          {title}
+                          {v.busCode ? ` · ${v.busCode}` : ''}
+                        </p>
                       </div>
-
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1 shrink-0">
                         <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            v.status === 'ACTIVE'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : v.status === 'MAINTENANCE'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-slate-200 text-slate-700'
+                          className={`px-2 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset ${
+                            v.status === 'ACTIVE' ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : v.status === 'MAINTENANCE' ? 'bg-amber-50 text-amber-800 ring-amber-200' : 'bg-slate-100 text-slate-700 ring-slate-300'
                           }`}
                         >
-                          {v.status}
+                          {v.status === 'ACTIVE' ? 'Active' : v.status === 'MAINTENANCE' ? 'Maintenance' : 'Inactive'}
                         </span>
                         {canManage && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditVehicle(v)}
-                              className="p-1 text-slate-400 hover:text-blue-600 rounded transition-colors"
-                              title="Edit Vehicle"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
+                          <>
+                            <button type="button" onClick={() => handleOpenEditVehicle(v)} className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100" aria-label={`Edit ${vNo(v)}`}>
+                              <Edit2 className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                setDeleteConfirm({
-                                  type: 'VEHICLE',
-                                  id: v.id,
-                                  title: `Vehicle: ${v.vehicleNumber || v.registrationNumber}`,
-                                })
-                              }
-                              className="p-1 text-slate-400 hover:text-red-600 rounded transition-colors"
-                              title="Delete Vehicle"
+                              onClick={() => setDeleteConfirm({ type: 'VEHICLE', id: v.id, title: `Vehicle: ${vNo(v)}` })}
+                              className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-700 hover:bg-rose-50"
+                              aria-label={`Delete ${vNo(v)}`}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4" />
                             </button>
-                          </div>
+                          </>
                         )}
                       </div>
                     </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-xs border-t border-slate-100 pt-3">
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
                       <div>
-                        <span className="text-slate-400 block text-[11px]">Driver Name</span>
-                        <span className="font-bold text-slate-800">{v.driverName}</span>
+                        <dt className="text-xs text-slate-500">Driver</dt>
+                        <dd className="text-slate-900">{v.driverName || 'Not recorded'}</dd>
                       </div>
                       <div>
-                        <span className="text-slate-400 block text-[11px]">Driver Contact</span>
-                        <span className="font-semibold text-slate-800 flex items-center gap-1">
-                          <Phone className="w-3 h-3 text-slate-400" />
-                          <span>{v.driverPhone || v.driverContact || 'N/A'}</span>
-                        </span>
+                        <dt className="text-xs text-slate-500">Driver phone</dt>
+                        <dd className="text-slate-900 tabular-nums">{v.driverPhone || v.driverContact || 'Not recorded'}</dd>
                       </div>
                       <div>
-                        <span className="text-slate-400 block text-[11px]">Seating Capacity</span>
-                        <span className="font-semibold text-slate-800">{v.capacity} Passenger Seats</span>
+                        <dt className="text-xs text-slate-500">Seats</dt>
+                        <dd className="text-slate-900 tabular-nums">
+                          {riders} of {v.capacity} taken
+                        </dd>
                       </div>
                       <div>
-                        <span className="text-slate-400 block text-[11px]">GPS Device</span>
-                        <span className="font-semibold text-emerald-700 flex items-center gap-1">
-                          <CheckCircle2 className="w-3 h-3" />
-                          <span>Installed & Active</span>
-                        </span>
+                        <dt className="text-xs text-slate-500">Routes</dt>
+                        <dd className="text-slate-900 truncate">{vRoutes.length ? vRoutes.map((r) => r.routeName).join(', ') : 'None'}</dd>
                       </div>
-                      {v.rcNumber && (
+                      {v.gpsDeviceId ? (
                         <div>
-                          <span className="text-slate-400 block text-[11px]">RC Number</span>
-                          <span className="font-mono text-slate-700">{v.rcNumber}</span>
+                          <dt className="text-xs text-slate-500">GPS device ID</dt>
+                          <dd className="text-slate-900 font-mono text-xs">{v.gpsDeviceId}</dd>
                         </div>
-                      )}
-                      {v.permitDetails && (
+                      ) : null}
+                      {v.rcNumber ? (
                         <div>
-                          <span className="text-slate-400 block text-[11px]">Commercial Permit</span>
-                          <span className="font-mono text-slate-700">{v.permitDetails}</span>
+                          <dt className="text-xs text-slate-500">RC number</dt>
+                          <dd className="text-slate-900 font-mono text-xs">{v.rcNumber}</dd>
                         </div>
-                      )}
-                    </div>
-
-                    {/* Statutory Expiry Dates with Clear Indicators */}
-                    <div className="p-3 bg-slate-50/80 rounded-lg border border-slate-200/80 space-y-2 text-xs">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
-                        Statutory Certifications & Expiry Status
-                      </span>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <div className="flex items-center justify-between p-1.5 bg-white rounded border border-slate-200/60">
-                          <span className="text-slate-600 text-[11px]">Fitness Cert:</span>
-                          <span className={`px-2 py-0.5 rounded text-[10px] border ${fitness.badge}`}>
-                            {fitness.label}
-                          </span>
+                      ) : null}
+                    </dl>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {certs.map(([name, st]) => (
+                        <div key={name} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-2 py-1.5">
+                          <span className="text-xs text-slate-600">{name}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[11px] border ${st.badge}`}>{st.label}</span>
                         </div>
-
-                        <div className="flex items-center justify-between p-1.5 bg-white rounded border border-slate-200/60">
-                          <span className="text-slate-600 text-[11px]">Insurance Policy:</span>
-                          <span className={`px-2 py-0.5 rounded text-[10px] border ${insurance.badge}`}>
-                            {insurance.label}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between p-1.5 bg-white rounded border border-slate-200/60">
-                          <span className="text-slate-600 text-[11px]">Route Permit:</span>
-                          <span className={`px-2 py-0.5 rounded text-[10px] border ${permit.badge}`}>
-                            {permit.label}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between p-1.5 bg-white rounded border border-slate-200/60">
-                          <span className="text-slate-600 text-[11px]">PUC / Pollution:</span>
-                          <span className={`px-2 py-0.5 rounded text-[10px] border ${pollution.badge}`}>
-                            {pollution.label}
-                          </span>
-                        </div>
-                      </div>
+                      ))}
                     </div>
                   </div>
                 );
@@ -1598,7 +1300,7 @@ export const TransportView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Landmark / Specific Location</label>
+                <label className="block font-semibold text-slate-700 mb-1">Landmark (optional)</label>
                 <input
                   type="text"
                   placeholder="e.g. Near Sadar Hospital Gate"
@@ -1610,7 +1312,7 @@ export const TransportView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Pickup Time (AM) *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Pickup time *</label>
                   <input
                     type="text"
                     required
@@ -1622,7 +1324,7 @@ export const TransportView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Drop Time (PM) *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Drop time *</label>
                   <input
                     type="text"
                     required
@@ -1636,7 +1338,7 @@ export const TransportView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Monthly Fare (₹) *</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Monthly fare (₹)</label>
                   <input
                     type="number"
                     required
@@ -1648,7 +1350,7 @@ export const TransportView: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Stop Status</label>
+                  <label className="block font-semibold text-slate-700 mb-1">Status</label>
                   <select
                     value={stopForm.status}
                     onChange={(e) => setStopForm({ ...stopForm, status: e.target.value as any })}
@@ -1731,7 +1433,7 @@ export const TransportView: React.FC = () => {
 
       {/* --- MODAL: Allocate Student to Route --- */}
       {isAllocateModalOpen && selectedRoute && (() => {
-        const availableStops = (selectedRoute.stops || []).filter((s) => s.status !== 'INACTIVE' && s.active !== false);
+        const availableStops = sortedStops.filter((s) => s.status !== 'INACTIVE' && s.active !== false);
         const selectedStop = availableStops.find((s) => s.id === allocStopId) || availableStops[0];
         const fare = Number(selectedStop?.monthlyFare ?? selectedStop?.fare ?? selectedStop?.fee ?? 0);
 

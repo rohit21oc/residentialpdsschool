@@ -226,7 +226,7 @@ export const SmsLogDetailsModal: React.FC<SmsLogDetailsModalProps> = ({
             </div>
             <div className="flex items-center justify-between">
               <span className="text-slate-500">Gateway Provider:</span>
-              <span className="font-bold text-slate-800">{log.provider || 'PDS_SMS_GATEWAY'}</span>
+              <span className="font-bold text-slate-800">{log.provider || 'Not recorded'}</span>
             </div>
             {log.providerMessageId && (
               <div className="flex items-center justify-between">
