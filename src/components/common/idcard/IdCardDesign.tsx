@@ -4,6 +4,7 @@ import { SchoolSettings } from '../../../types';
 import { fileUploadService } from '../../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../../constants/schoolLogo';
 import { IdCardQrState } from '../../../services/idCardQrService';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity as savedSchoolIdentity } from '../../../utils/schoolIdentity';
 
 /**
  * Shared building blocks for the student and staff ID cards (website).
@@ -33,6 +34,7 @@ const MUTED = '#475569';
 
 export type SchoolIdentity = {
   name: string;
+  board: string;
   affiliation: string;
   address: string;
   logoSrc: string;
@@ -44,9 +46,11 @@ export function schoolIdentity(settings: Partial<SchoolSettings> | undefined): S
   const s: any = settings || {};
   const sigKey = s.principalSignature || s.principalSignatureFileKey || s.signatureFileKey || '';
   return {
-    name: s.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-    affiliation: s.affiliationCode || s.affiliationNumber || '10030206405',
-    address: s.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
+    // Saved School Settings only; nothing is invented when a value is missing.
+    name: s.schoolName || NOT_CONFIGURED,
+    board: s.affiliatedBoard || '',
+    affiliation: s.affiliationCode || s.affiliationNumber || NOT_CONFIGURED,
+    address: s.schoolAddress || NOT_CONFIGURED,
     logoSrc: getSchoolLogoSrc(s.schoolLogo || s.logoFileKey),
     principalName: s.principalName || '',
     signatureSrc: sigKey ? fileUploadService.getFileUrl(sigKey) : '',
@@ -134,7 +138,7 @@ export const FrontHeader: React.FC<{ school: SchoolIdentity; title: string }> = 
           {school.name}
         </p>
         <p className="uppercase" style={{ color: GOLD, fontSize: 9, fontWeight: 700, marginTop: 3, lineHeight: '11px' }}>
-          CBSE Affiliation Code: {school.affiliation}
+          {school.board ? `${school.board} ` : ''}Affiliation Code: {school.affiliation}
         </p>
         <p style={{ color: '#CBD5E1', fontSize: 8.5, marginTop: 2, lineHeight: '11px' }}>{school.address}</p>
       </div>

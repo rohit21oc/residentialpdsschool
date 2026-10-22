@@ -21,6 +21,7 @@ import { StudentIdCard } from '../common/StudentIdCard';
 import { TeacherIdCard } from '../common/TeacherIdCard';
 import { exportIdCardToPdf, exportMultipleCardsToPdf } from '../../utils/idCardPdfExporter';
 import type { CardSide } from '../common/idcard/IdCardDesign';
+import { NOT_CONFIGURED } from '../../utils/schoolIdentity';
 
 interface PrintableIdCardModalProps {
   student?: Student | null;
@@ -784,9 +785,9 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
             <span className="hidden sm:inline">300 DPI High-Definition</span>
           </div>
           <div className="flex items-center gap-2">
-            <span>School Code: <strong className="text-slate-200">{activeSettings.schoolCode || 'PDS-SHR-6405'}</strong></span>
+            <span>School Code: <strong className="text-slate-200">{activeSettings.schoolCode || NOT_CONFIGURED}</strong></span>
             <span>•</span>
-            <span>Affiliation: <strong className="text-amber-400">{activeSettings.affiliationCode || activeSettings.affiliationNumber || '10030206405'}</strong></span>
+            <span>Affiliation: <strong className="text-amber-400">{activeSettings.affiliationCode || activeSettings.affiliationNumber || NOT_CONFIGURED}</strong></span>
           </div>
         </div>
 

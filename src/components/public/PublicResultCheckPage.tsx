@@ -19,6 +19,9 @@ import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { calculateEvaluation, getGradeRemark, getPromotionalStatus } from '../../utils/grading';
+import { schoolIdentity } from '../../utils/schoolIdentity';
+
+const RID = () => schoolIdentity(api.getSettings());
 
 interface PublicResultCheckPageProps {
   settings: SchoolSettings;
@@ -132,7 +135,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
             <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30">
               Official Examination Portal
             </span>
-            <span>Affiliation Code: <strong className="text-white">10030206405</strong></span>
+            {RID().affiliationNo && <span>Affiliation Code: <strong className="text-white">{RID().affiliationNo}</strong></span>}
           </div>
           <div className="flex items-center gap-4 text-xs font-medium">
             <span>Helpline: <strong className="text-white">95075 95491</strong></span>
@@ -177,7 +180,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
                 {settings.schoolName}
               </h1>
               <p className="text-[11px] text-slate-500 font-medium">
-                BRC Near Shahpur Road, Sheohar, Bihar - 843329
+                {RID().address}
               </p>
             </div>
           </div>
@@ -292,7 +295,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
 
             <div className="flex items-center justify-between pt-2">
               <span className="text-xs text-slate-500">
-                School Affiliation Code: <strong className="text-slate-800">10030206405</strong>
+                {RID().affiliationNo ? <>School Affiliation Code: <strong className="text-slate-800">{RID().affiliationNo}</strong></> : null}
               </span>
               <button
                 type="submit"
@@ -345,10 +348,10 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
                 {settings.schoolName}
               </h2>
               <p className="text-xs font-semibold text-slate-700 mt-0.5">
-                BRC Near Shahpur Road, Sheohar, Bihar - 843329 • Ward No. 14
+                {RID().address}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-slate-600 font-medium mt-1">
-                <span>Affiliation Code: <strong className="text-slate-900">10030206405</strong></span>
+                {RID().affiliationNo && <span>Affiliation Code: <strong className="text-slate-900">{RID().affiliationNo}</strong></span>}
                 <span>•</span>
                 <span>School Code: <strong className="text-slate-900">{settings.schoolCode}</strong></span>
                 <span>•</span>
@@ -525,7 +528,7 @@ export const PublicResultCheckPage: React.FC<PublicResultCheckPageProps> = ({
 
             {/* Footer Disclaimer */}
             <p className="text-[11px] text-slate-400 text-center pt-2">
-              Note: This is an authentic computerized marksheet issued by RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR. Affiliation Code: 10030206405. For verification, contact the school examination office at 95075 95491.
+              {`Note: This is a computer-generated marksheet issued by ${RID().name}.${RID().affiliationNo ? ` Affiliation Code: ${RID().affiliationNo}.` : ''}${RID().phones[0] ? ` For verification, contact the school office at ${RID().phones[0]}.` : ''}`}
             </p>
           </div>
         )}

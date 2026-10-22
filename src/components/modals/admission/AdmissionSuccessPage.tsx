@@ -21,6 +21,7 @@ import { getSchoolLogoSrc, handleLogoError } from '../../../constants/schoolLogo
 import { api } from '../../../services/api';
 import { fileUploadService } from '../../../services/fileUploadService';
 import { PrintableAdmissionLetterModal } from '../PrintableAdmissionLetterModal';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity as savedSchoolIdentity } from '../../../utils/schoolIdentity';
 
 interface AdmissionSuccessPageProps {
   student: Student;
@@ -49,15 +50,8 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
   const [showAdmissionLetterModal, setShowAdmissionLetterModal] = useState<boolean>(false);
   const [generatedUpiQr, setGeneratedUpiQr] = useState<string>('');
 
-  const payment = settings.paymentOptions || {
-    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
-    bankName: 'State Bank of India (SBI)',
-    accountNumber: '38947291054',
-    ifsc: 'SBIN0002124',
-    branch: 'Sheohar Main Branch, Collectorate Road, Sheohar',
-    upiId: 'residentialpdspublicschool@sbi',
-    instructions: 'Please mention Student Admission Number in the payment narration. Send payment receipt or UTR screenshot on WhatsApp 9507595491.',
-  };
+  // Bank / UPI details only from School Settings → Payment options. Never a built-in account.
+  const payment: any = settings.paymentOptions || {};
 
   useEffect(() => {
     if (payment.upiQrCode) {
@@ -363,10 +357,10 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
               {settings.schoolName || 'Residential PDS Public School'}
             </h1>
             <p className="text-xs text-slate-600 font-medium">
-              {settings.schoolAddress || 'Shahpur Road, Sheohar, Bihar - 843329'}
+              {settings.schoolAddress || NOT_CONFIGURED}
             </p>
             <p className="text-[10px] text-slate-500 font-mono mt-0.5">
-              Affiliation Code: {settings.affiliationCode || settings.affiliationNumber || '10030206405'} ({settings.affiliatedBoard || 'CBSE'}) • Phone: {(settings.headerContacts && settings.headerContacts.join(', ')) || settings.contactNumber || '9507595491, 8271676713'} • Email: {settings.email || 'residentialpdspublicschool@gmail.com'}
+              {letterheadLine(savedSchoolIdentity(settings), { phone: true }) || 'School details not configured'}
             </p>
           </div>
         </div>
@@ -500,23 +494,23 @@ export const AdmissionSuccessPage: React.FC<AdmissionSuccessPageProps> = ({
             <div className="col-span-2 space-y-1">
               <div>
                 <span className="text-slate-500">Account Holder:</span>{' '}
-                <strong className="text-slate-950 font-bold">{payment.accountHolderName}</strong>
+                <strong className="text-slate-950 font-bold">{payment.accountHolderName || NOT_CONFIGURED}</strong>
               </div>
               <div>
                 <span className="text-slate-500">Bank Name:</span>{' '}
-                <strong className="text-slate-950 font-bold">{payment.bankName}</strong>
+                <strong className="text-slate-950 font-bold">{payment.bankName || NOT_CONFIGURED}</strong>
               </div>
               <div>
                 <span className="text-slate-500">Account No:</span>{' '}
-                <strong className="font-mono text-sm text-blue-900 font-black">{payment.accountNumber}</strong>
+                <strong className="font-mono text-sm text-blue-900 font-black">{payment.accountNumber || NOT_CONFIGURED}</strong>
               </div>
               <div>
                 <span className="text-slate-500">IFSC Code:</span>{' '}
-                <strong className="font-mono text-slate-900 font-bold">{payment.ifsc}</strong> • Branch: {payment.branch}
+                <strong className="font-mono text-slate-900 font-bold">{payment.ifsc || NOT_CONFIGURED}</strong> • Branch: {payment.branch || NOT_CONFIGURED}
               </div>
               <div>
                 <span className="text-slate-500">Official UPI ID:</span>{' '}
-                <strong className="font-mono text-emerald-800 font-bold">{payment.upiId}</strong>
+                <strong className="font-mono text-emerald-800 font-bold">{payment.upiId || NOT_CONFIGURED}</strong>
               </div>
             </div>
 

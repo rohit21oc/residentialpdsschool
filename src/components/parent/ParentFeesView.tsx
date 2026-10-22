@@ -47,6 +47,7 @@ import { fileUploadService } from '../../services/fileUploadService';
 import { summarizeStudentFees } from '../../utils/parentFeeSummary';
 import { classLabel, classSectionLabel } from '../../utils/classLabel';
 import { useRazorpay } from '../../hooks/useRazorpay';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface ParentFeesViewProps {
   currentUser?: User;
@@ -874,7 +875,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                         <strong className="text-slate-900 text-sm font-black font-mono">
                           {classFeeConfig.academicSession || '2026-2027'}
                         </strong>
-                        <span className="text-[10px] text-slate-500 block mt-0.5">BSEB / CBSE Pattern</span>
+                        <span className="text-[10px] text-slate-500 block mt-0.5">{schoolIdentity(api.getSettings()).board || NOT_CONFIGURED}</span>
                       </div>
                     </div>
 

@@ -831,7 +831,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                 {settings.schoolName || 'Residential PDS Public School'}
               </span>
               <span className="text-[10px] text-slate-400 block mt-0.5 font-mono">
-                Code: {settings.affiliationNumber || settings.affiliationCode || '10030206405'}
+                Code: {settings.affiliationNumber || settings.affiliationCode || 'Not configured'}
               </span>
             </div>
             {profileData?.classTeacherOf && (
@@ -980,7 +980,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   <div className="text-base sm:text-lg font-black text-slate-900">
                     {settings.currentAcademicSession || '2026-2027'}
                   </div>
-                  <span className="text-[11px] text-slate-500">CBSE Affiliated Curriculum</span>
+                  <span className="text-[11px] text-slate-500">{settings.affiliatedBoard ? `${settings.affiliatedBoard} affiliated · CBSE pattern` : 'CBSE pattern curriculum'}</span>
                 </div>
 
                 <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1">

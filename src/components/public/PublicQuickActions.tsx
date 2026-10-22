@@ -8,6 +8,13 @@ import {
   ShieldCheck,
   ChevronRight,
 } from 'lucide-react';
+import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
+import { api } from '../../services/api';
+
+/** School identity from saved School Settings (hidden when a value is not saved). */
+const pub = () => schoolIdentity(api.getSettings());
+const pubContacts = () => [pub().phones.join(' | '), pub().helpline ? `(Helpline: ${pub().helpline})` : ''].filter(Boolean).join(' ');
+const pubNameLine = () => [pub().name, affiliationText(pub(), 'Affiliation Code')].filter(Boolean).join(' • ');
 
 interface PublicQuickActionsProps {
   onOpenEnquiry: () => void;
@@ -76,7 +83,7 @@ export const PublicQuickActions: React.FC<PublicQuickActionsProps> = ({
     {
       id: 'disclosure',
       title: 'Mandatory Disclosure',
-      desc: 'SARAS & CBSE Affiliation',
+      desc: 'Affiliation & public disclosure',
       icon: ShieldCheck,
       iconBg: 'bg-slate-100 text-slate-800',
       borderHover: 'hover:border-slate-600',

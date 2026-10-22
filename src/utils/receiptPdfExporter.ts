@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import { FeePayment, SchoolSettings, Student, FeeLedgerEntry } from '../types';
 import { numberToIndianWords } from './numberToWords';
 import { getSchoolLogoSrc } from '../constants/schoolLogo';
+import { NOT_CONFIGURED, letterheadLine, schoolIdentity } from './schoolIdentity';
 
 export interface ReceiptPdfParams {
   payment: FeePayment;
@@ -240,18 +241,18 @@ function drawReceiptSlip(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42); // slate-900
-  const schoolNameText = (settings?.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR').toUpperCase();
+  const schoolNameText = (settings?.schoolName || NOT_CONFIGURED).toUpperCase();
   doc.text(schoolNameText, textStartX, startY + 6.5);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105); // slate-600
-  const schoolAddressText = settings?.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329';
+  const schoolAddressText = settings?.schoolAddress || NOT_CONFIGURED;
   doc.text(schoolAddressText, textStartX, startY + 10.5);
 
   doc.setFontSize(6.5);
   doc.setTextColor(100, 116, 139); // slate-500
-  const affiliationLine = `CBSE Affiliation: ${settings?.affiliationNumber || '10030206405'}   •   Code: ${settings?.schoolCode || 'PDS-SHR-6405'}   •   Phone: ${settings?.contactNumber || '95075 95491'}`;
+  const affiliationLine = letterheadLine(schoolIdentity(settings), { phone: true }) || 'School details not configured';
   doc.text(affiliationLine, textStartX, startY + 14);
 
   // 4. Right Top: Copy Badge & Session

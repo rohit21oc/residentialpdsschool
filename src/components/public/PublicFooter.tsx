@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { SchoolSettings } from '../../types';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
+import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface PublicFooterProps {
   settings: SchoolSettings;
@@ -82,7 +83,7 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
                   className="hover:text-amber-300 transition-colors underline-offset-2 hover:underline"
                   title="View PDS Public School on Google Maps (Plus Code: G77Q+2J)"
                 >
-                  {settings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329'} (Plus Code: G77Q+2J)
+                  {settings.schoolAddress || ''}{settings.plusCode ? ` (Plus Code: ${String(settings.plusCode).split(' ')[0]})` : ''}
                 </a>
               </div>
               <div className="flex items-start gap-2">
@@ -90,29 +91,32 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
                 <div>
                   <span className="text-[11px] text-slate-400 block font-medium">Contact Numbers:</span>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-white">
-                    <a href="tel:9507595491" className="hover:text-amber-400 transition-colors">9507595491</a>
-                    <span className="text-slate-600">,</span>
-                    <a href="tel:8271676713" className="hover:text-amber-400 transition-colors">8271676713</a>
-                    <span className="text-slate-600">,</span>
-                    <a href="tel:9939115492" className="hover:text-amber-400 transition-colors">9939115492</a>
+                    {(Array.isArray(settings.footerContacts) && settings.footerContacts.length ? settings.footerContacts : schoolIdentity(settings).phones).map((ph, idx) => (
+                      <React.Fragment key={ph}>
+                        {idx > 0 && <span className="text-slate-600">,</span>}
+                        <a href={`tel:${String(ph).replace(/\s/g, '')}`} className="hover:text-amber-400 transition-colors">{ph}</a>
+                      </React.Fragment>
+                    ))}
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    Helpline: <a href="tel:06222796505" className="text-amber-400 font-bold hover:underline">06222796505</a>
-                  </div>
+                  {settings.helplineNumber && (
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      Helpline: <a href={`tel:${settings.helplineNumber}`} className="text-amber-400 font-bold hover:underline">{settings.helplineNumber}</a>
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-amber-400 shrink-0" />
                 <a
-                  href={`mailto:${settings.email || 'residentialpdspublicschool@gmail.com'}`}
+                  href={`mailto:${settings.email || ''}`}
                   className="hover:text-white transition-colors break-all"
                 >
-                  {settings.email || 'residentialpdspublicschool@gmail.com'}
+                  {settings.email || ''}
                 </a>
               </div>
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-indigo-400 shrink-0" />
-                <span>Affiliation Code: {settings.affiliationCode || settings.affiliationNumber || '10030206405'}</span>
+                <span>{affiliationText(schoolIdentity(settings), 'Affiliation Code')}</span>
               </div>
             </div>
           </div>
@@ -295,7 +299,7 @@ export const PublicFooter: React.FC<PublicFooterProps> = ({
       <div className="border-t border-slate-900 bg-slate-950/80 py-4 px-4 sm:px-6 text-[11px]">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <p className="text-slate-500 text-center sm:text-left">
-            &copy; {new Date().getFullYear()} RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR. All rights reserved. Affiliation Code: 10030206405.
+            &copy; {new Date().getFullYear()} {settings.schoolName}. All rights reserved.{affiliationText(schoolIdentity(settings), 'Affiliation Code') ? ` ${affiliationText(schoolIdentity(settings), 'Affiliation Code')}.` : ''}
           </p>
 
           <div className="flex items-center gap-4">

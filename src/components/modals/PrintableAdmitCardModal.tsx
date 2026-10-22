@@ -12,6 +12,7 @@ import {
   preloadDocumentAssets,
   resolveStudentPhotoBase64,
 } from '../../utils/documentImageHelper';
+import { letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface PrintableAdmitCardModalProps {
   student?: Student | null;
@@ -206,7 +207,7 @@ export const PrintableAdmitCardModal: React.FC<PrintableAdmitCardModalProps> = (
                   {settings.schoolAddress}
                 </p>
                 <p className="text-[9.5px] font-sans font-bold text-slate-700 mt-0.5">
-                  Affiliated to {settings.affiliatedBoard || 'CBSE, New Delhi'} • Affiliation No: {settings.affiliationCode || settings.affiliationNumber || '10030206405'} • School Code: {settings.schoolCode || '64010'}
+                  {letterheadLine(schoolIdentity(settings)) || 'School details not configured'}
                 </p>
               </div>
             </div>

@@ -45,6 +45,7 @@ import { FacilitiesManagementTab } from './public-website/FacilitiesManagementTa
 import { ContactSettingsTab } from './public-website/ContactSettingsTab';
 import { MediaLibraryTab } from './public-website/MediaLibraryTab';
 import { LivePreviewModal } from './public-website/LivePreviewModal';
+import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface PublicWebsiteManagementViewProps {
   userRole: UserRole;
@@ -384,7 +385,7 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
                   </span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  Residential PDS Public School Sheohar • Affiliation Code: 10030206405
+                  {[settings.schoolName, affiliationText(schoolIdentity(settings), 'Affiliation Code')].filter(Boolean).join(' • ')}
                 </p>
               </div>
             </div>

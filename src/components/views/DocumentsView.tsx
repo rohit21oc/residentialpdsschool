@@ -55,6 +55,7 @@ import { PrintableCertificateModal } from '../modals/PrintableCertificateModal';
 import { ParentReportsView } from '../parent/ParentReportsView';
 import { calculateEvaluation } from '../../utils/grading';
 import { hasPermission } from '../../utils/rbac';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity as savedSchoolIdentity } from '../../utils/schoolIdentity';
 
 interface DocumentsViewProps {
   settings: SchoolSettings;
@@ -690,7 +691,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
               <p className="text-xs text-slate-500 font-medium">
                 {isTeacher
                   ? 'Authorized Student ID Card generation, preview, printing & downloads for assigned classes'
-                  : 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • CBSE Affiliation No: 10030206405'}
+                  : [savedSchoolIdentity(settings).name, affiliationText(savedSchoolIdentity(settings))].filter(Boolean).join(' • ')}
               </p>
             </div>
           </div>

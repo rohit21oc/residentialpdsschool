@@ -25,30 +25,27 @@ const W = PAGE_W - MX * 2;
 const FOOTER_Y = PAGE_H - 7;
 const BOTTOM = PAGE_H - 12;
 
-/** The school's published contact details. Used when Settings still holds the old placeholder values. */
-export const SCHOOL_OFFICIAL = {
-  address: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
-  plusCode: 'G77Q+2J',
-  phones: ['9507595491', '8271676713', '9939115492'],
-  helpline: '06222796505',
-  email: 'residentialpdspublicschool@gmail.com',
-  affiliationCode: '10030206405',
-};
-
+const NOT_SET = 'Not configured';
+/** Old demo values that must never be printed as if they were the school's details. */
 const isPlaceholder = (v?: string) => !v || /vidya vihar|pdsresidential\.edu\.in|94312|campus-1/i.test(v);
 
-/** Header lines for the letterhead, from Settings with the official details as the safe fallback. */
+/**
+ * Header lines for the letterhead, from saved School Settings only. A missing value
+ * (or an old demo value still saved) prints as "Not configured" so it gets fixed in
+ * Settings instead of being silently replaced.
+ */
 export function letterheadLines(s: Partial<SchoolSettings>): { affiliation: string; address: string; contact: string } {
-  const address = !isPlaceholder(s.schoolAddress) ? String(s.schoolAddress) : SCHOOL_OFFICIAL.address;
-  const phones = Array.isArray(s.footerContacts) && s.footerContacts.length ? s.footerContacts : SCHOOL_OFFICIAL.phones;
-  const email = !isPlaceholder(s.email) ? String(s.email) : SCHOOL_OFFICIAL.email;
-  const helpline = s.helplineNumber || SCHOOL_OFFICIAL.helpline;
-  const code = s.affiliationCode || s.affiliationNumber || SCHOOL_OFFICIAL.affiliationCode;
-  const plus = s.plusCode ? String(s.plusCode).split(' ')[0] : SCHOOL_OFFICIAL.plusCode;
+  const address = !isPlaceholder(s.schoolAddress) ? String(s.schoolAddress) : NOT_SET;
+  const phones = (Array.isArray(s.footerContacts) && s.footerContacts.length ? s.footerContacts : [s.contactNumber]).map((p) => String(p || '').trim()).filter((p) => p && !isPlaceholder(p));
+  const email = !isPlaceholder(s.email) ? String(s.email) : '';
+  const helpline = s.helplineNumber || '';
+  const code = s.affiliationCode || s.affiliationNumber || '';
+  const plus = s.plusCode ? String(s.plusCode).split(' ')[0] : '';
+  const board = s.affiliatedBoard ? `${s.affiliatedBoard} ` : '';
   return {
-    affiliation: `Affiliation Code: ${code}`,
-    address: `${address}  (Plus Code: ${plus})`,
-    contact: `Contact: ${phones.join(', ')}  |  Helpline: ${helpline}  |  ${email}`,
+    affiliation: code ? `${board}Affiliation Code: ${code}` : `Affiliation: ${NOT_SET}`,
+    address: plus && address !== NOT_SET ? `${address}  (Plus Code: ${plus})` : address,
+    contact: ['Contact: ' + (phones.join(', ') || NOT_SET), helpline ? `Helpline: ${helpline}` : '', email].filter(Boolean).join('  |  '),
   };
 }
 

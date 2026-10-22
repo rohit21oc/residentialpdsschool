@@ -3,6 +3,7 @@ import { X, Printer, Download, CheckCircle2, Clock, AlertTriangle, ShieldCheck, 
 import { StaffPayrollRecord, SchoolSettings, TeacherStaff } from '../../types';
 import { numberToWords } from '../../utils/numberToWords';
 import { api } from '../../services/api';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface PrintableSalarySlipModalProps {
   isOpen: boolean;
@@ -22,14 +23,16 @@ export const PrintableSalarySlipModal: React.FC<PrintableSalarySlipModalProps> =
   const [downloadError, setDownloadError] = React.useState<string | null>(null);
   if (!isOpen || !record) return null;
 
-  const schoolName = settings?.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
-  const schoolAddress = settings?.schoolAddress || 'Madhopur, Sheohar, Bihar - 843329';
-  const schoolCode = settings?.schoolCode || 'PDS01';
-  const affiliationCode = settings?.affiliationCode || settings?.affiliationNumber || '10030206405';
-  const schoolPhone = settings?.contactNumber || settings?.helplineNumber || '+91 9507595491';
-  const schoolEmail = settings?.email || 'residentialpdspublicschool@gmail.com';
+  // School details come only from saved School Settings; salary only from the payroll record.
+  const sid = schoolIdentity(settings);
+  const schoolName = sid.name || NOT_CONFIGURED;
+  const schoolAddress = sid.address || NOT_CONFIGURED;
+  const schoolCode = sid.schoolCode || NOT_CONFIGURED;
+  const affiliationCode = sid.affiliationNo || NOT_CONFIGURED;
+  const schoolPhone = sid.phones[0] || sid.helpline || NOT_CONFIGURED;
+  const schoolEmail = sid.email || NOT_CONFIGURED;
 
-  const monthlySalary = record.monthlySalary || record.basicSalary || 30000;
+  const monthlySalary = record.monthlySalary || record.basicSalary || 0;
   const dailyRate = record.dailySalary || Math.round((monthlySalary / 30) * 100) / 100;
   const lateDeduction = record.lateDeduction ?? Math.round((dailyRate * 0.25 * (record.lateDays || 0)) * 100) / 100;
   const unpaidDeduction = record.unpaidLeaveDeduction ?? Math.round((dailyRate * (record.unpaidLeaveDays || 0)) * 100) / 100;
@@ -105,7 +108,7 @@ export const PrintableSalarySlipModal: React.FC<PrintableSalarySlipModalProps> =
               {schoolAddress}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-x-4 text-[11px] text-slate-500 pt-0.5">
-              <span>CBSE Affiliation No: <strong>{affiliationCode}</strong></span>
+              <span>{sid.board ? `${sid.board} ` : ''}Affiliation No: <strong>{affiliationCode}</strong></span>
               <span>•</span>
               <span>School Code: <strong>{schoolCode}</strong></span>
               <span>•</span>

@@ -157,50 +157,25 @@ async function loadRolePermissionsFromDb() {
 // Central in-memory state for school holidays (authoritative MongoDB persistence)
 let holidays: Holiday[] = [];
 
-// Default institutional configuration for Residential PDS Public School Sheohar
+// Used only when no saved settings exist at all (fresh install). Holds the school's
+// identity and the required academic structure, never invented contact, principal,
+// bank or payment details: those come only from School Settings and show as
+// "Not configured" until an administrator saves them.
 const DEFAULT_SCHOOL_SETTINGS: SchoolSettings = {
   schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-  schoolCode: '6400',
-  affiliationNumber: '10030206405',
-  affiliationCode: '10030206405',
-  affiliatedBoard: 'BSEB',
-  principalName: 'Dr. Ramesh Chandra Sharma',
-  contactNumber: '9507595491',
-  headerContacts: ['9507595491', '8271676713'],
-  footerContacts: ['9507595491', '8271676713', '9939115492'],
-  helplineNumber: '06222796505',
-  email: 'residentialpdspublicschool@gmail.com',
-  schoolAddress: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
-  plusCode: 'G77Q+2J Sheohar, Bihar',
+  schoolCode: '',
+  affiliationNumber: '',
+  affiliationCode: '',
+  affiliatedBoard: '',
+  contactNumber: '',
+  email: '',
+  schoolAddress: '',
   currentAcademicSession: '2026-2027',
   schoolLogo: '',
-  website: 'https://residentialpdspublicschool.com',
-  registrationNumber: '10030206405',
-  schoolTiming: {
-    startTime: '07:30 AM',
-    endTime: '01:30 PM',
-  },
   workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
-  paymentOptions: {
-    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
-    accountNumber: '10030206405',
-    ifsc: 'SBIN0001234',
-    bankName: 'State Bank of India',
-    branch: 'Sheohar Branch',
-    upiId: 'pdsresidential@sbi',
-  },
-  bankDetails: {
-    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
-    accountNumber: '10030206405',
-    ifsc: 'SBIN0001234',
-    bankName: 'State Bank of India',
-    branch: 'Sheohar Branch',
-    upiId: 'pdsresidential@sbi',
-  },
   gradingSystem: OFFICIAL_GRADING_SYSTEM,
-};
+} as SchoolSettings;
 
-// Central in-memory state for the single school (Authoritative source: MongoDB Atlas)
 let schoolSettings: SchoolSettings = { ...DEFAULT_SCHOOL_SETTINGS };
 let classes: AcademicClass[] = [];
 let subjects: Subject[] = [];
@@ -1705,18 +1680,9 @@ async function startServer() {
         portalEntryDate,
       };
     });
-    schoolSettings = loadedSchoolSettings || DEFAULT_SCHOOL_SETTINGS;
-    if (!schoolSettings.paymentOptions || !schoolSettings.paymentOptions.accountNumber) {
-      schoolSettings.paymentOptions = {
-        ...DEFAULT_SCHOOL_SETTINGS.paymentOptions,
-        ...(schoolSettings.paymentOptions || {}),
-      };
-      schoolSettings.bankDetails = {
-        ...DEFAULT_SCHOOL_SETTINGS.paymentOptions,
-        ...(schoolSettings.bankDetails || {}),
-      };
-      persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
-    }
+    // Saved settings are never overwritten with defaults. Bank / UPI details are not
+    // filled in when missing: payment screens show "Not configured" instead.
+    schoolSettings = loadedSchoolSettings || { ...DEFAULT_SCHOOL_SETTINGS };
     // Reconcile and ensure exact 8-tier grading system (A1 to E/F, E/F is FAIL, 32% FAIL, 33% PASS)
     if (
       !schoolSettings.gradingSystem ||

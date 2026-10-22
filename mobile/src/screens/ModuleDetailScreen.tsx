@@ -13,6 +13,7 @@ import { MobileModule, User, Student, Staff, SchoolSettings, Exam } from '../typ
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { hasUserPermission } from '../utils/rbac';
 import { apiService } from '../services/apiService';
+import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 interface ModuleDetailScreenProps {
   module: MobileModule;
@@ -25,6 +26,7 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
   user,
   onBack,
 }) => {
+  const sid = useSchoolIdentity();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [students, setStudents] = useState<Student[]>([]);
@@ -314,26 +316,26 @@ export const ModuleDetailScreen: React.FC<ModuleDetailScreenProps> = ({
                 <Text style={styles.listCountText}>Institutional Profile & Board Affiliation</Text>
                 <View style={styles.itemCard}>
                   <Text style={styles.settingLabel}>School Name</Text>
-                  <Text style={styles.settingValue}>{settings?.schoolName || SCHOOL_INFO.name}</Text>
+                  <Text style={styles.settingValue}>{sid.name || NOT_CONFIGURED}</Text>
 
                   <Text style={styles.settingLabel}>Affiliation Board & Code</Text>
                   <Text style={styles.settingValue}>
-                    {SCHOOL_INFO.board} (Code: {settings?.affiliationNumber || SCHOOL_INFO.affiliationNumber})
+                    {sid.board || NOT_CONFIGURED} (Code: {sid.affiliationNo || NOT_CONFIGURED})
                   </Text>
 
                   <Text style={styles.settingLabel}>School Code</Text>
-                  <Text style={styles.settingValue}>{settings?.schoolCode || SCHOOL_INFO.schoolCode}</Text>
+                  <Text style={styles.settingValue}>{sid.schoolCode || NOT_CONFIGURED}</Text>
 
                   <Text style={styles.settingLabel}>Campus Address</Text>
-                  <Text style={styles.settingValue}>{settings?.address || SCHOOL_INFO.address}</Text>
+                  <Text style={styles.settingValue}>{sid.address || NOT_CONFIGURED}</Text>
 
                   <Text style={styles.settingLabel}>Institutional Contact</Text>
                   <Text style={styles.settingValue}>
-                    {settings?.phone || SCHOOL_INFO.phone} | {settings?.email || SCHOOL_INFO.email}
+                    {[sid.phones.join(', '), sid.email].filter(Boolean).join(' | ') || NOT_CONFIGURED}
                   </Text>
 
                   <Text style={styles.settingLabel}>Current Academic Session</Text>
-                  <Text style={styles.settingValue}>{settings?.academicYear || SCHOOL_INFO.currentSession}</Text>
+                  <Text style={styles.settingValue}>{sid.session || NOT_CONFIGURED}</Text>
                 </View>
               </View>
             )}

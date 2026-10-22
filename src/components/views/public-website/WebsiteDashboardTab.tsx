@@ -25,6 +25,8 @@ import {
   AdmissionEnquiry,
   PublicMediaItem,
 } from '../../../types';
+import { affiliationText, schoolIdentity } from '../../../utils/schoolIdentity';
+import { api } from '../../../services/api';
 
 interface WebsiteDashboardTabProps {
   slides: PublicHeroSlide[];
@@ -226,7 +228,7 @@ export const WebsiteDashboardTab: React.FC<WebsiteDashboardTabProps> = ({
               <p className="text-xs text-slate-500">Jump directly into updating specific sections</p>
             </div>
             <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
-              CBSE Code: 10030206405
+              {affiliationText(schoolIdentity(api.getSettings()), 'Code') || 'Affiliation not configured'}
             </span>
           </div>
 

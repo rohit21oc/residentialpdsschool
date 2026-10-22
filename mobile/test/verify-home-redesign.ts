@@ -1,18 +1,22 @@
 import { getDoMoreGridModules, formatRoleLabel } from '../src/utils/rbac';
 import { User } from '../src/types';
 import { SCHOOL_INFO } from '../src/utils/branding';
+import { affiliationLine, toIdentity } from '../src/utils/schoolIdentityModel';
 
 console.log('=== VERIFYING MOBILE HOME SCREEN REDESIGN ===\n');
 
 // 1. School Information Verification
 console.log('1. School Header & Branding Check:');
-console.log(`   School Name: ${SCHOOL_INFO.name}`);
-console.log(`   Board: ${SCHOOL_INFO.board}`);
-console.log(`   Affiliation Code: ${SCHOOL_INFO.affiliationNumber}`);
-if (SCHOOL_INFO.board.includes('CBSE Affiliated')) {
-  throw new Error('School must not be described as CBSE Affiliated');
+// Institute details come only from saved School Settings; nothing is built in.
+const id = toIdentity({ schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR', affiliatedBoard: 'BSEB', affiliationNumber: '10030206405', schoolCode: '6400' } as any);
+const line = affiliationLine(id);
+console.log(`   Affiliation line: ${line}`);
+if (line !== 'BSEB Affiliation: 10030206405 • Code: 6400') throw new Error(`Unexpected affiliation line: ${line}`);
+if (affiliationLine(toIdentity({ schoolName: 'X' } as any)) !== '') throw new Error('Missing affiliation must not be invented');
+if ((SCHOOL_INFO as any).affiliationNumber || (SCHOOL_INFO as any).board || (SCHOOL_INFO as any).phone) {
+  throw new Error('SCHOOL_INFO must not carry built-in affiliation, board or phone values');
 }
-console.log('   ✅ PASS: Branding correctly uses CBSE Pattern and Affiliation Code.\n');
+console.log('   ✅ PASS: Branding uses saved School Settings (board, affiliation, code) and invents nothing.\n');
 
 // 2. Role: TEACHER
 console.log('2. Teacher Role Grid Modules Check:');

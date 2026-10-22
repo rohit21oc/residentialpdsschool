@@ -11,12 +11,14 @@ import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
 import { SystemBars } from '../components/SystemBars';
 import { ForgotPasswordModal } from '../components/auth/ForgotPasswordModal';
+import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 interface LoginScreenProps {
   onLoginSuccess: (user: User) => void;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
+  const sid = useSchoolIdentity();
   const [activeTab, setActiveTab] = useState<LoginTabType>('staff');
   const [isWakingUp, setIsWakingUp] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -63,7 +65,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
               </View>
             </Animated.View>
             <Animated.View style={{ opacity: nameIn, transform: [{ translateY: nameIn.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] }}>
-              <Text style={styles.schoolName}>{SCHOOL_INFO.name}</Text>
+              <Text style={styles.schoolName}>{sid.name}</Text>
             </Animated.View>
           </View>
 

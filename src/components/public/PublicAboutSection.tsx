@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { PublicLeadershipProfile } from '../../types';
 import { api } from '../../services/api';
+import { schoolIdentity } from '../../utils/schoolIdentity';
 
 export const PublicAboutSection: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'overview' | 'vision' | 'leadership'>('overview');
@@ -95,7 +96,11 @@ export const PublicAboutSection: React.FC = () => {
                 A Beacon of Academic Distinction & Character Building in Sheohar
               </h3>
               <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR is a premier co-educational residential institution operating under Affiliation Code <strong className="text-slate-900">10030206405</strong>. Strategically situated at BRC Near Shahpur Road, Sheohar (Ward No. 14), Bihar - 843329, our campus provides a tranquil, protected, and intellectually vibrant atmosphere for boys and girls.
+                {schoolIdentity(api.getSettings()).name} is a co-educational residential school
+                {schoolIdentity(api.getSettings()).affiliationNo ? (
+                  <> ({schoolIdentity(api.getSettings()).board ? `${schoolIdentity(api.getSettings()).board} ` : ''}Affiliation Code <strong className="text-slate-900">{schoolIdentity(api.getSettings()).affiliationNo}</strong>)</>
+                ) : null}
+                {schoolIdentity(api.getSettings()).address ? `, located at ${schoolIdentity(api.getSettings()).address}` : ''}. Our campus provides a safe and caring place to learn for boys and girls.
               </p>
               <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
                 Our pedagogical approach blends rigorous CBSE syllabi, hands-on scientific experimentation, computerized education, spoken English mastery, and cultural grounding. As a residential school, we ensure continuous mentoring, structured evening prep sessions, and wholesome organic nutrition.
@@ -107,9 +112,9 @@ export const PublicAboutSection: React.FC = () => {
                     <ShieldCheck className="w-4 h-4" />
                   </div>
                   <div>
-                    <h4 className="text-xs font-bold text-slate-900">Verified Affiliation</h4>
+                    <h4 className="text-xs font-bold text-slate-900">Affiliation</h4>
                     <p className="text-[11px] text-slate-500 mt-0.5">
-                      Code 10030206405, fully adhering to national educational standards.
+                      {[schoolIdentity(api.getSettings()).board, schoolIdentity(api.getSettings()).affiliationNo && `Code ${schoolIdentity(api.getSettings()).affiliationNo}`].filter(Boolean).join(' · ') || 'Details available at the school office.'}
                     </p>
                   </div>
                 </div>
@@ -167,7 +172,7 @@ export const PublicAboutSection: React.FC = () => {
                     <Building2 className="w-12 h-12 text-[#F3D27A] mb-3" />
                     <h4 className="text-base font-bold text-white uppercase tracking-wider">Campus & Infrastructure</h4>
                     <p className="text-xs text-slate-200 mt-1 max-w-xs">
-                      BRC Near Shahpur Road, Sheohar (Ward No. 14), Bihar - 843329
+                      {schoolIdentity(api.getSettings()).address}
                     </p>
                   </div>
                 )}

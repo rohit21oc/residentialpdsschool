@@ -42,7 +42,7 @@ check('subject, DOB -> Not recorded', row(bare.frontRows, 'Subject') === NOT_REC
 check('department, mobile, email -> Not recorded', ['Department', 'Mobile', 'Email'].every((l) => row(bare.backRows, l) === NOT_RECORDED));
 check('no blood group, photo or signature without data', bare.bloodGroup === undefined && bare.photoKey === undefined && bare.signatureKey === undefined);
 check('no QR without a server code (never self-made)', bare.qrToken === undefined);
-check('school identity falls back to the school constants', bare.schoolName.includes('PDS') && bare.affiliationCode === '10030206405');
+check('missing school details show Not configured (never invented)', bare.schoolName === 'Not configured' && bare.affiliationCode === 'Not configured');
 
 console.log('--- Student card ---');
 const stu = {

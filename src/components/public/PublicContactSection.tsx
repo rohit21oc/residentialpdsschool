@@ -12,6 +12,7 @@ import {
   Headphones,
 } from 'lucide-react';
 import { SchoolSettings } from '../../types';
+import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface PublicContactSectionProps {
   settings?: SchoolSettings;
@@ -23,13 +24,13 @@ export const PublicContactSection: React.FC<PublicContactSectionProps> = ({ sett
   const [message, setMessage] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
-  const address = settings?.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329';
-  const email = settings?.email || 'residentialpdspublicschool@gmail.com';
-  const helpline = settings?.helplineNumber || '06222796505';
-  const affiliationCode = settings?.affiliationCode || settings?.affiliationNumber || '10030206405';
-  const headerContacts = settings?.headerContacts && settings.headerContacts.length > 0
-    ? settings.headerContacts
-    : ['9507595491', '8271676713'];
+  // Saved School Settings only; nothing is invented when a value is missing.
+  const sid = schoolIdentity(settings);
+  const address = sid.address;
+  const email = sid.email;
+  const helpline = sid.helpline;
+  const affiliationCode = sid.affiliationNo;
+  const headerContacts = sid.phones;
 
   const handleQuickContact = (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,7 +77,7 @@ export const PublicContactSection: React.FC<PublicContactSectionProps> = ({ sett
                 </p>
                 <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px]">
                   <span className="font-mono text-blue-700 font-semibold">
-                    CBSE Affiliation Code: {affiliationCode}
+                    {sid.board ? `${sid.board} ` : ''}Affiliation Code: {affiliationCode}
                   </span>
                   <span className="text-slate-400">•</span>
                   <span className="font-mono text-emerald-700 font-medium">
@@ -114,10 +115,12 @@ export const PublicContactSection: React.FC<PublicContactSectionProps> = ({ sett
                     </>
                   )}
                 </div>
-                <div className="flex items-center gap-1.5 text-xs text-slate-600 pt-0.5">
-                  <Headphones className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                  <span>Helpline: <a href={`tel:${helpline}`} className="font-bold text-slate-800 hover:underline">{helpline}</a></span>
-                </div>
+                {helpline && (
+                  <div className="flex items-center gap-1.5 text-xs text-slate-600 pt-0.5">
+                    <Headphones className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span>Helpline: <a href={`tel:${helpline}`} className="font-bold text-slate-800 hover:underline">{helpline}</a></span>
+                  </div>
+                )}
                 <p className="text-[11px] text-slate-500">
                   Available Mon - Sat during regular school hours (7:30 AM – 4:30 PM)
                 </p>
@@ -200,7 +203,7 @@ export const PublicContactSection: React.FC<PublicContactSectionProps> = ({ sett
               <div className="p-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
                 <span className="flex items-center gap-1.5 font-medium">
                   <MapPin className="w-3.5 h-3.5 text-blue-700" />
-                  <span>BRC Near Shahpur Road, Sheohar, Bihar - 843329</span>
+                  <span>{address}</span>
                 </span>
                 <span className="flex items-center gap-1.5 font-mono text-emerald-700 font-semibold">
                   <span>Plus Code: G77Q+2J Sheohar, Bihar</span>

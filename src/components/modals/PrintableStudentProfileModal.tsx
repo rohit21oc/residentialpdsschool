@@ -3,6 +3,7 @@ import { Download, Printer, X, ShieldCheck, Award, FileText, UserCheck, Phone, M
 import { SchoolSettings, Student } from '../../types';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface PrintableStudentProfileModalProps {
   student: Student | null;
@@ -94,10 +95,10 @@ export const PrintableStudentProfileModal: React.FC<PrintableStudentProfileModal
                     {settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}
                   </h1>
                   <p className="text-xs font-medium text-slate-700">
-                    {settings.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329'}
+                    {settings.schoolAddress || NOT_CONFIGURED}
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    Affiliation Code: <strong>{settings.affiliationCode || '10030206405'}</strong> • Contact: {settings.contactNumber || '95075 95491'} • Session: {student.academicSession || settings.currentAcademicSession}
+                    Affiliation Code: <strong>{settings.affiliationCode || settings.affiliationNumber || NOT_CONFIGURED}</strong> • Contact: {settings.contactNumber || NOT_CONFIGURED} • Session: {student.academicSession || settings.currentAcademicSession}
                   </p>
                 </div>
               </div>
@@ -342,7 +343,7 @@ export const PrintableStudentProfileModal: React.FC<PrintableStudentProfileModal
 
               <div className="mt-6 text-center text-[10px] text-slate-400 border-t border-slate-200 pt-2">
                 This document is a computer-generated Student 360° Profile record printed on {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}.
-                CBSE Affiliation Code: 10030206405 • School Code: PDS-SHR-6405
+                {letterheadLine(schoolIdentity(settings))}
               </div>
             </div>
           </div>

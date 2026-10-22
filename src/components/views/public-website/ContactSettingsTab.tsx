@@ -27,19 +27,19 @@ export const ContactSettingsTab: React.FC<ContactSettingsTabProps> = ({
   onUpdateContent,
 }) => {
   const [address, setAddress] = useState(
-    content.contactInfo?.address || settings.address || 'BRC Near Shahpur Road, Sheohar (Ward No. 14), Bihar - 843329'
+    content.contactInfo?.address || settings.schoolAddress || (settings as any).address || ''
   );
   const [primaryPhone, setPrimaryPhone] = useState(
-    content.contactInfo?.phone || settings.phone || '+91 95075 95491'
+    content.contactInfo?.phone || settings.contactNumber || (settings as any).phone || ''
   );
   const [secondaryPhone, setSecondaryPhone] = useState(
-    content.contactInfo?.secondaryPhone || '+91 95075 95492'
+    content.contactInfo?.secondaryPhone || (Array.isArray(settings.headerContacts) ? settings.headerContacts[1] || '' : '')
   );
   const [email, setEmail] = useState(
-    content.contactInfo?.email || settings.email || 'info@pdspublicschool.com'
+    content.contactInfo?.email || settings.email || ''
   );
   const [affiliationCode, setAffiliationCode] = useState(
-    settings.cbseAffiliationNumber || '10030206405'
+    (settings as any).cbseAffiliationNumber || settings.affiliationNumber || settings.affiliationCode || ''
   );
   const [visitingHours, setVisitingHours] = useState(
     content.contactInfo?.visitingHours || 'Monday - Saturday: 8:00 AM - 04:00 PM'
@@ -153,7 +153,7 @@ export const ContactSettingsTab: React.FC<ContactSettingsTabProps> = ({
           </div>
 
           <div className="space-y-1 text-xs">
-            <label className="font-bold text-slate-700">CBSE Affiliation Code</label>
+            <label className="font-bold text-slate-700">Affiliation Code</label>
             <input
               type="text"
               value={affiliationCode}

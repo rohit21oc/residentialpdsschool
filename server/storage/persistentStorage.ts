@@ -460,31 +460,13 @@ class PersistentStorageManager {
     if (fromJson) {
       return fromJson;
     }
+    // No saved settings anywhere: identity only, no invented contact / principal details.
     return {
       schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-      schoolCode: '6400',
-      affiliationNumber: '10030206405',
-      affiliationCode: '10030206405',
-      affiliatedBoard: 'BSEB',
-      principalName: 'Dr. Ramesh Chandra Sharma',
-      contactNumber: '9507595491',
-  headerContacts: ['9507595491', '8271676713'],
-  footerContacts: ['9507595491', '8271676713', '9939115492'],
-  helplineNumber: '06222796505',
-      email: 'residentialpdspublicschool@gmail.com',
-      schoolAddress: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
-  plusCode: 'G77Q+2J Sheohar, Bihar',
       currentAcademicSession: '2026-2027',
-      schoolLogo: '',
-      website: 'https://residentialpdspublicschool.com',
-      registrationNumber: '10030206405',
-      schoolTiming: {
-        startTime: '07:30 AM',
-        endTime: '01:30 PM',
-      },
       workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
       gradingSystem: OFFICIAL_GRADING_SYSTEM,
-    };
+    } as SchoolSettings;
   }
 
   public async saveSchoolSettings(settings: SchoolSettings): Promise<void> {

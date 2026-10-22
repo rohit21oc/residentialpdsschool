@@ -1,6 +1,12 @@
 import React from 'react';
 import { X, Calendar, Clock, BookOpen, Award, CheckCircle2 } from 'lucide-react';
 import { api } from '../../services/api';
+import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
+
+/** School identity from saved School Settings (hidden when a value is not saved). */
+const pub = () => schoolIdentity(api.getSettings());
+const pubContacts = () => [pub().phones.join(' | '), pub().helpline ? `(Helpline: ${pub().helpline})` : ''].filter(Boolean).join(' ');
+const pubNameLine = () => [pub().name, affiliationText(pub(), 'Affiliation Code')].filter(Boolean).join(' • ');
 
 interface AcademicCalendarModalProps {
   isOpen: boolean;
@@ -29,7 +35,7 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
                 Academic Calendar & Examination Schedule (2026 - 2027)
               </h3>
               <p className="text-xs text-slate-500">
-                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • Affiliation Code: 10030206405
+                {pubNameLine()}
               </p>
             </div>
           </div>

@@ -57,6 +57,7 @@ import {
   downloadResultSheet,
 } from '../../utils/resultSheetGenerator';
 import { exportReportCardToPdf, exportBulkReportCardsToPdf } from '../../utils/reportCardPdfExporter';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity as savedSchoolIdentity } from '../../utils/schoolIdentity';
 
 interface ExamsViewProps {
   userRole: UserRole;
@@ -2376,7 +2377,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
                   </h1>
                   <p className="text-[10px] text-slate-600">{settings.schoolAddress}</p>
                   <p className="text-[10px] font-semibold text-slate-700">
-                    Affiliated to {settings.affiliatedBoard || 'CBSE'} • Affiliation Code: {settings.affiliationCode || settings.affiliationNumber || '10030206405'} • School Code: {settings.schoolCode || 'PDS-7821'}
+                    {letterheadLine(savedSchoolIdentity(settings)) || 'School details not configured'}
                   </p>
                 </div>
               </div>

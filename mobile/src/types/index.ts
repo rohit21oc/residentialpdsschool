@@ -108,6 +108,12 @@ export interface SchoolSettings {
   principalSignature?: string;
   logoFileKey?: string;
   schoolLogo?: string;
+  affiliatedBoard?: string;
+  contactNumber?: string;
+  headerContacts?: string[];
+  helplineNumber?: string;
+  registrationNumber?: string;
+  classesOffered?: string;
 }
 
 

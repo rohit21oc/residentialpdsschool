@@ -3,51 +3,14 @@
 import { calculateEvaluation, OFFICIAL_GRADING_SYSTEM } from '../utils/grading';
 import { isMonthOnOrAfterEnrollmentDate } from '../utils/feeDateHelper';
 
+// Shown only until the saved School Settings arrive from the server. No contact,
+// principal or bank details are invented here: screens show "Not configured" instead.
 const defaultSchoolSettings: any = {
   schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-  schoolCode: 'PDS-SHR-6405',
-  affiliationNumber: '10030206405',
-  affiliationCode: '10030206405',
-  affiliatedBoard: 'BSEB',
-  principalName: 'Dr. Ramesh Chandra Sharma',
-  contactNumber: '+91 94312 87650',
-  email: 'principal@pdsresidential.edu.in',
-  schoolAddress: 'Campus-1, Vidya Vihar, Sheohar, Bihar - 843329',
   currentAcademicSession: '2026-2027',
   schoolLogo: '',
-  website: 'https://residentialpdspublicschool.com',
-  registrationNumber: '10030206405',
-  schoolTiming: {
-    startTime: '07:30 AM',
-    endTime: '01:30 PM',
-  },
   workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
-  academicSessions: [
-    {
-      id: 'session-2026-2027',
-      name: '2026-2027',
-      startDate: '2026-04-01',
-      endDate: '2027-03-31',
-      status: 'ACTIVE',
-    },
-  ],
   gradingSystem: OFFICIAL_GRADING_SYSTEM,
-  paymentOptions: {
-    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
-    accountNumber: '10030206405',
-    ifsc: 'SBIN0001234',
-    bankName: 'State Bank of India',
-    branch: 'Sheohar Branch',
-    upiId: 'pdsresidential@sbi',
-  },
-  bankDetails: {
-    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
-    accountNumber: '10030206405',
-    ifsc: 'SBIN0001234',
-    bankName: 'State Bank of India',
-    branch: 'Sheohar Branch',
-    upiId: 'pdsresidential@sbi',
-  },
 };
 import {
   AcademicClass,
@@ -535,12 +498,13 @@ class SchoolApiService {
           rawServerLogo && !rawServerLogo.includes('6d803721')
             ? rawServerLogo
             : this.cache.settings.schoolLogo || '';
+        // The server copy replaces the cached one completely, so values removed or never
+        // saved on the server (e.g. old demo details in this browser's cache) do not linger.
         this.cache.settings = {
-          ...this.cache.settings,
           ...serverSettings,
           schoolLogo,
           logoFileKey: serverSettings.logoFileKey || schoolLogo,
-        };
+        } as SchoolSettings;
       }
 
       // 2. Students (Server is authoritative source of truth)
@@ -1086,11 +1050,10 @@ class SchoolApiService {
               ? rawServerLogo
               : this.cache.settings.schoolLogo || '';
           this.cache.settings = {
-            ...this.cache.settings,
             ...data,
             schoolLogo,
             logoFileKey: data.logoFileKey || schoolLogo,
-          };
+          } as SchoolSettings;
           this.persist();
         }
       }
@@ -2725,9 +2688,9 @@ class SchoolApiService {
     return {
       success: true,
       meta: {
-        schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-        schoolAddress: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
-        affiliationCode: this.cache.settings.affiliationCode || '10030206405',
+        schoolName: this.cache.settings.schoolName || '',
+        schoolAddress: this.cache.settings.schoolAddress || '',
+        affiliationCode: this.cache.settings.affiliationCode || this.cache.settings.affiliationNumber || '',
         academicSession: requestedSession,
         generatedAt: new Date().toISOString(),
         generatedBy: 'Administrator',

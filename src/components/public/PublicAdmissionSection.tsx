@@ -16,6 +16,12 @@ import {
 import { AdmissionEnquiry } from '../../types';
 import { api } from '../../services/api';
 import { navigate } from '../../services/routerService';
+import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
+
+/** School identity from saved School Settings (hidden when a value is not saved). */
+const pub = () => schoolIdentity(api.getSettings());
+const pubContacts = () => [pub().phones.join(' | '), pub().helpline ? `(Helpline: ${pub().helpline})` : ''].filter(Boolean).join(' ');
+const pubNameLine = () => [pub().name, affiliationText(pub(), 'Affiliation Code')].filter(Boolean).join(' • ');
 
 export const PublicAdmissionSection: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'form' | 'status' | 'criteria'>('form');
@@ -248,7 +254,7 @@ export const PublicAdmissionSection: React.FC = () => {
 
                 <div className="text-xs text-slate-500 space-y-1">
                   <p>Our admissions counselor will call you on <strong>{submittedEnquiry.mobile}</strong> within 24 working hours.</p>
-                  <p>For urgent admission queries, contact the school office: <strong>9507595491 | 8271676713</strong> (Helpline: <strong>06222796505</strong>)</p>
+                  {pubContacts() && <p>For urgent admission queries, contact the school office: <strong>{pubContacts()}</strong></p>}
                 </div>
 
                 <div className="pt-4 flex justify-center gap-3">
@@ -428,7 +434,7 @@ export const PublicAdmissionSection: React.FC = () => {
 
                   <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3">
                     <p className="text-[11px] text-slate-500">
-                      Admissions Desk contacts: <strong>9507595491 | 8271676713</strong> (Helpline: 06222796505)
+                      {pubContacts() ? <>Admissions Desk contacts: <strong>{pubContacts()}</strong></> : null}
                     </p>
 
                     <button
@@ -461,7 +467,7 @@ export const PublicAdmissionSection: React.FC = () => {
                       type="text"
                       value={statusQuery}
                       onChange={(e) => setStatusQuery(e.target.value)}
-                      placeholder="e.g. ENQ-6405-1234 or 9507595491"
+                      placeholder="Enquiry number or mobile number"
                       className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
                     />
                     <button

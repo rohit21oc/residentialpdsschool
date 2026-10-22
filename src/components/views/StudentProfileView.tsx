@@ -72,6 +72,7 @@ import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { hasPermission } from '../../utils/rbac';
+import { NOT_CONFIGURED, affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface StudentProfileViewProps {
   student: Student;
@@ -1325,7 +1326,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               </div>
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <span className="text-slate-400 block text-[10px] uppercase font-semibold">School Affiliation</span>
-                <span className="font-semibold text-slate-900">CBSE Code: 10030206405</span>
+                <span className="font-semibold text-slate-900">{affiliationText(schoolIdentity(api.getSettings()), 'Code') || NOT_CONFIGURED}</span>
               </div>
             </div>
 

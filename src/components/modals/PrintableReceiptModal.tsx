@@ -6,6 +6,7 @@ import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { api } from '../../services/api';
 import { numberToIndianWords } from '../../utils/numberToWords';
 import { exportReceiptToPdf, formatPaymentMethod, getLogoBase64Async } from '../../utils/receiptPdfExporter';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 
 // Re-export numberToIndianWords for backwards compatibility across other modals
 export { numberToIndianWords };
@@ -157,11 +158,10 @@ const ReceiptSlip: React.FC<ReceiptSlipProps> = ({
                 {settings?.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}
               </h3>
               <p className="text-[9px] text-slate-600 leading-tight mt-0.5">
-                {settings?.schoolAddress || 'BRC Near Shahpur Road, Sheohar, Bihar - 843329'}
+                {settings?.schoolAddress || NOT_CONFIGURED}
               </p>
               <p className="text-[8px] text-slate-500 mt-0.5 font-medium">
-                CBSE Affiliation: {settings?.affiliationNumber || '10030206405'} • Code:{' '}
-                {settings?.schoolCode || 'PDS-SHR-6405'} • Phone: {settings?.contactNumber || '95075 95491'}
+                {letterheadLine(schoolIdentity(settings), { phone: true }) || 'School details not configured'}
               </p>
             </div>
           </div>

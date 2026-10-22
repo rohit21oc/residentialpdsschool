@@ -37,6 +37,7 @@ import { StudentProfileView } from '../views/StudentProfileView';
 import { exportIdCardToPdf } from '../../utils/idCardPdfExporter';
 import { fileUploadService } from '../../services/fileUploadService';
 import { summarizeStudentFees } from '../../utils/parentFeeSummary';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface ParentStudentsViewProps {
   currentUser?: User;
@@ -239,7 +240,7 @@ export const ParentStudentsView: React.FC<ParentStudentsViewProps> = ({
                 My Children & Student Directory
               </h1>
               <p className="text-xs text-slate-500 font-medium">
-                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • CBSE Affiliation No: 10030206405
+                {[schoolIdentity(settings).name, affiliationText(schoolIdentity(settings))].filter(Boolean).join(' • ')}
               </p>
             </div>
           </div>
