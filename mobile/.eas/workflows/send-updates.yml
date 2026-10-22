@@ -3,6 +3,8 @@ name: Send updates
 on:
   push:
     branches: ['main']
+    paths:
+      - 'mobile/**'
 
 jobs:
   send_updates:
