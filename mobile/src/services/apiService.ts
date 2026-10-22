@@ -455,6 +455,52 @@ class ApiService {
     };
   }
 
+  /** One page of students, filtered on the server (class, section, status, session, search). */
+  public async getStudentsPage(params: {
+    classId?: string;
+    section?: string;
+    status?: string;
+    academicSession?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  } = {}): Promise<{ ok: boolean; status: number; data: Student[]; total: number; totalPages: number; error?: string }> {
+    const q = new URLSearchParams();
+    (['classId', 'section', 'status', 'academicSession', 'search'] as const).forEach((k) => {
+      const v = params[k];
+      if (v) q.set(k, String(v));
+    });
+    q.set('page', String(params.page || 1));
+    q.set('limit', String(params.limit || 50));
+    const res = await this.request<any>(`/api/students?${q.toString()}`);
+    const list: Student[] = res.ok ? this.listFrom(res.data, ['data', 'students']) : [];
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      total: Number(res.data?.pagination?.total ?? list.length) || 0,
+      totalPages: Number(res.data?.pagination?.totalPages ?? 1) || 1,
+      error: res.error,
+    };
+  }
+
+  /** Every student matching the filters (pages are fetched until complete, capped for safety). */
+  public async getAllStudents(params: {
+    classId?: string;
+    section?: string;
+    status?: string;
+    academicSession?: string;
+  }): Promise<{ ok: boolean; status: number; data: Student[]; error?: string }> {
+    const out: Student[] = [];
+    for (let page = 1; page <= 30; page++) {
+      const r = await this.getStudentsPage({ ...params, page, limit: 100 });
+      if (!r.ok) return { ok: false, status: r.status, data: out, error: r.error };
+      out.push(...r.data);
+      if (page >= r.totalPages) break;
+    }
+    return { ok: true, status: 200, data: out };
+  }
+
   public async getStaffList(limit = 20): Promise<{ ok: boolean; data: Staff[]; error?: string; status: number }> {
     const res = await this.request<any>(`/api/staff?limit=${limit}`);
     let list: Staff[] = [];
