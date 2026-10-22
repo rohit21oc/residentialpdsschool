@@ -157,6 +157,8 @@ declare module 'react-native' {
     ListHeaderComponent?: React.ReactElement | null;
     ListFooterComponent?: React.ReactElement | null;
     keyboardShouldPersistTaps?: "always" | "never" | "handled";
+    inverted?: boolean;
+    style?: StyleProp<ViewStyle>;
   }
   export const FlatList: <T>(props: FlatListProps<T>) => React.ReactElement;
 
@@ -169,9 +171,18 @@ declare module 'react-native' {
     accessibilityLabel?: string;
     accessibilityRole?: string;
     accessibilityState?: { selected?: boolean; disabled?: boolean; expanded?: boolean };
+    hitSlop?: number | { top?: number; bottom?: number; left?: number; right?: number };
   }
   export const TouchableOpacity: React.FC<TouchableOpacityProps>;
   export const Pressable: React.FC<TouchableOpacityProps>;
+  export interface SwitchProps extends ViewProps {
+    value?: boolean;
+    onValueChange?: (value: boolean) => void;
+    disabled?: boolean;
+    trackColor?: { true?: string; false?: string };
+    thumbColor?: string;
+  }
+  export const Switch: React.FC<SwitchProps>;
   export const AccessibilityInfo: {
     isReduceMotionEnabled(): Promise<boolean>;
     announceForAccessibility(message: string): void;

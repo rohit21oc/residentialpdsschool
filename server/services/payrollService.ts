@@ -40,6 +40,12 @@ export function getNowInAsiaKolkata(): {
 }
 
 /**
+ * Paid leave allowance per month. Leave beyond this is deducted at one day's salary per day.
+ * School rule: 1 day (sick leave preferred) is forgiven each month.
+ */
+export const FREE_LEAVE_DAYS_PER_MONTH = 1;
+
+/**
  * Daily Salary formula: Monthly Salary / 30
  */
 export function calculateDailySalary(monthlySalary: number): number {
@@ -174,6 +180,8 @@ export function calculateStaffSalaryForMonth(params: {
 
   // Approved paid leave dates set (these are approved paid leaves -> NOT deducted)
   const approvedPaidLeaveDates = new Set<string>();
+  // date -> leave type, so the monthly free-leave allowance can prefer SICK leave
+  const approvedPaidLeaveTypeByDate = new Map<string, string>();
   // Explicit unpaid leaves set (UNPAID, LWP, or rejected/unapproved -> full daily deduction)
   const explicitUnpaidLeaveDates = new Set<string>();
 
@@ -197,6 +205,9 @@ export function calculateStaffSalaryForMonth(params: {
           explicitUnpaidLeaveDates.add(curDate);
         } else if (isApprovedPaid) {
           approvedPaidLeaveDates.add(curDate);
+          if (!approvedPaidLeaveTypeByDate.has(curDate) || String(l.leaveType).toUpperCase() === 'SICK') {
+            approvedPaidLeaveTypeByDate.set(curDate, String(l.leaveType || 'CASUAL').toUpperCase());
+          }
         }
       }
     }
@@ -230,6 +241,9 @@ export function calculateStaffSalaryForMonth(params: {
   let lateDays = 0;
   let unpaidLeaveDays = 0;
   let approvedPaidLeaveDays = 0;
+  // Leave days taken this month (approved, not explicitly unpaid). Only FREE_LEAVE_DAYS_PER_MONTH
+  // of them are paid; the rest are deducted like an absence. Collected first, decided after the loop.
+  const leaveDaysTaken: string[] = [];
   let holidayDays = 0;
   let weeklyOffDays = 0;
 
@@ -265,7 +279,7 @@ export function calculateStaffSalaryForMonth(params: {
     }
 
     if (!workedThatDay && approvedPaidLeaveDates.has(curDate)) {
-      approvedPaidLeaveDays++;
+      leaveDaysTaken.push(curDate);
       continue;
     }
 
@@ -289,7 +303,7 @@ export function calculateStaffSalaryForMonth(params: {
       } else if (recordedStatus === 'ON_LEAVE' || recordedStatus === 'LEAVE') {
         // Check if approved paid
         if (approvedPaidLeaveDates.has(curDate)) {
-          approvedPaidLeaveDays++;
+          leaveDaysTaken.push(curDate);
         } else {
           unpaidLeaveDays++;
         }
@@ -305,6 +319,20 @@ export function calculateStaffSalaryForMonth(params: {
       // School policy: do not penalize if attendance records were simply not marked that day
     }
   }
+
+  // 4b. Monthly leave allowance: salary is paid for days actually worked. Out of the leave taken in
+  // a month, only FREE_LEAVE_DAYS_PER_MONTH day(s) are forgiven (a SICK leave day is used first);
+  // every other leave day is deducted at one day's salary (monthly / 30).
+  // Example: ₹30,000, 3 leave days → 1 forgiven, 2 × ₹1,000 = ₹2,000 deducted.
+  const sickFirst = [...leaveDaysTaken].sort((a, b) => {
+    const as = approvedPaidLeaveTypeByDate.get(a) === 'SICK' ? 0 : 1;
+    const bs = approvedPaidLeaveTypeByDate.get(b) === 'SICK' ? 0 : 1;
+    return as - bs || a.localeCompare(b);
+  });
+  const waivedLeaveDates = sickFirst.slice(0, FREE_LEAVE_DAYS_PER_MONTH);
+  const chargeableLeaveDays = Math.max(0, leaveDaysTaken.length - waivedLeaveDates.length);
+  approvedPaidLeaveDays = waivedLeaveDates.length;
+  unpaidLeaveDays += chargeableLeaveDays;
 
   // 5. Compute Deductions according to strict school rules
   // A. Late deduction = (Monthly Salary / 30) * 0.25 * lateDays
@@ -347,6 +375,9 @@ export function calculateStaffSalaryForMonth(params: {
     lateDays,
     unpaidLeaveDays: Math.round(unpaidLeaveDays * 10) / 10,
     approvedPaidLeaveDays,
+    leaveDaysTaken: leaveDaysTaken.length,
+    waivedLeaveDays: waivedLeaveDates.length,
+    chargeableLeaveDays,
     holidayDays,
     weeklyOffDays,
     lateDeduction,
@@ -370,7 +401,7 @@ export function calculateStaffSalaryForMonth(params: {
         action: 'PAYROLL_GENERATED',
         performedBy: generatedBy || 'SYSTEM_SCHEDULER',
         timestamp: new Date().toISOString(),
-        details: `Calculated monthly salary ₹${monthlySalary} with ₹${lateDeduction} late deduction and ₹${unpaidLeaveDeduction} leave deduction`,
+        details: `Calculated monthly salary ₹${monthlySalary} with ₹${lateDeduction} late deduction and ₹${unpaidLeaveDeduction} leave deduction (${leaveDaysTaken.length} leave day(s), ${waivedLeaveDates.length} forgiven, ${chargeableLeaveDays} deducted)`,
       },
     ],
   };

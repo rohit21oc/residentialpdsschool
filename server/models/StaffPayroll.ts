@@ -25,6 +25,9 @@ const StaffPayrollSchema = new Schema(
     lateDays: { type: Number, default: 0 },
     unpaidLeaveDays: { type: Number, default: 0 },
     approvedPaidLeaveDays: { type: Number, default: 0 },
+    leaveDaysTaken: { type: Number, default: 0 },
+    waivedLeaveDays: { type: Number, default: 0 },
+    chargeableLeaveDays: { type: Number, default: 0 },
     holidayDays: { type: Number, default: 0 },
     weeklyOffDays: { type: Number, default: 0 },
 

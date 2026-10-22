@@ -19,6 +19,8 @@ import { ParentHomeworkScreen } from './screens/ParentHomeworkScreen';
 import { ParentNoticesScreen } from './screens/ParentNoticesScreen';
 import { ParentDocumentsScreen } from './screens/ParentDocumentsScreen';
 import { ParentMoreScreen, ParentProfileScreen } from './screens/ParentMoreScreen';
+import { ParentChatScreen } from './screens/ParentChatScreen';
+import { FeeDuePopup } from './FeeDuePopup';
 
 const TABS: Array<{ id: ParentTab; label: string; icon: IconName }> = [
   { id: 'home', label: 'Home', icon: 'house' },
@@ -115,6 +117,8 @@ const PortalBody: React.FC<Props> = ({ user, onLogout }) => {
         return <ParentNoticesScreen onBack={back} />;
       case 'documents':
         return <ParentDocumentsScreen onBack={back} onOpenChildren={openChildren} onNavigate={navigate} />;
+      case 'chat':
+        return <ParentChatScreen onBack={back} onOpenChildren={openChildren} onOpenFees={() => navigate('fees')} />;
       case 'profile':
         return <ParentProfileScreen user={user} onNavigate={navigate} onLogout={onLogout} onBack={back} />;
       default:
@@ -142,6 +146,7 @@ const PortalBody: React.FC<Props> = ({ user, onLogout }) => {
     <SafeAreaView style={styles.safe}>
       <SystemBars color={TH.surface} style="dark" bottomColor={TH.surface} />
       <Animated.View style={[styles.body, { opacity: fade }]}>{top ? renderTop() : renderTab()}</Animated.View>
+      <FeeDuePopup onPay={() => navigate('fees')} onMessage={() => navigate('chat')} />
       {!top && (
         <View style={styles.tabBar} accessibilityRole="tablist">
           {TABS.map((t) => {

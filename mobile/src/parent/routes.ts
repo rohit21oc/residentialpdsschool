@@ -1,6 +1,6 @@
 /** Parent portal destinations. Tabs are top level; the rest open on top of a tab. */
 export type ParentTab = 'home' | 'attendance' | 'fees' | 'results' | 'more';
-export type ParentStackRoute = 'children' | 'timetable' | 'homework' | 'notices' | 'documents' | 'profile';
+export type ParentStackRoute = 'children' | 'timetable' | 'homework' | 'notices' | 'documents' | 'profile' | 'chat';
 export type ParentRoute = ParentTab | ParentStackRoute;
 
 export const PARENT_TABS: ParentTab[] = ['home', 'attendance', 'fees', 'results', 'more'];

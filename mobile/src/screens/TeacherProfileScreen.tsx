@@ -14,6 +14,7 @@ import type { TeacherDashboardSummary } from '../types/teacher';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { SectionCard } from '../components/ui/SectionCard';
 import { AttendanceCalendar } from '../components/AttendanceCalendar';
+import { LeavePanel } from '../components/LeavePanel';
 import { StateView } from '../components/ui/StateView';
 import { apiService } from '../services/apiService';
 import { BRAND_COLORS, resolveFileUrl } from '../utils/branding';
@@ -67,6 +68,7 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
     [user]
   );
 
+  const [calendarKey, setCalendarKey] = useState(0);
   const loadOwnCalendar = useCallback(
     () => apiService.getStaffCalendar(user.employeeId || user.id),
     [user.employeeId, user.id]
@@ -213,7 +215,8 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
           )}
         </SectionCard>
 
-        <AttendanceCalendar title="My attendance" load={loadOwnCalendar} />
+        <AttendanceCalendar key={calendarKey} title="My attendance" load={loadOwnCalendar} />
+        <LeavePanel kind="staff" subjectId={user.id} employeeId={user.employeeId} onChanged={() => setCalendarKey((k) => k + 1)} />
 
         <TouchableOpacity style={styles.logout} onPress={onLogout} accessibilityRole="button">
           <Text style={styles.logoutText}>Sign out from this device</Text>

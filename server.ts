@@ -78,6 +78,8 @@ import { r2StorageService } from './server/storage/R2StorageService.ts';
 import { mongoService } from './server/db/mongo.ts';
 import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
+import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
+import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
 import * as razorpayService from './server/services/razorpayService.ts';
 import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
 import {
@@ -13486,7 +13488,7 @@ async function startServer() {
   });
 
   // Dedicated Student Attendance Calendar endpoint
-  app.get('/api/attendance/student-calendar/:studentId', requireAuth, (req: Request, res: Response) => {
+  app.get('/api/attendance/student-calendar/:studentId', requireAuth, async (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
     const { studentId } = req.params;
 
@@ -13541,12 +13543,14 @@ async function startServer() {
       (h) => !h.academicSession || h.academicSession === (schoolSettings.currentAcademicSession || '2026-2027')
     );
 
+    const studentLeaveList = await engagement.leavesForStudent(targetId).catch(() => []);
     res.json({
       success: true,
       studentId: targetId,
       studentName: stu?.name,
       admissionNumber: stu?.admissionNumber,
       records,
+      leaves: studentLeaveList,
       holidays: activeHolidays,
     });
   });
@@ -14121,6 +14125,81 @@ async function startServer() {
     return res.json({ success: true, alreadyMarked: false, corrected: !!existingStaff, previousStatus: existingStaff?.status, kind: 'STAFF', date, time, status: markStatus, checkInTime: time, person });
   });
 
+  // Student leave, parent chat, fee-due alerts, event interest (server/routes/engagementRoutes.ts)
+  const engagement = registerEngagementRoutes(app, {
+    getAuthContext: (req) => getAuthContext(req) as any,
+    isStaffAdminTier,
+    findStaffForUser: (u, sess) => findStaffForUser(u, sess),
+    isClassAndSectionAssignedToTeacher,
+    normalizePhone,
+    getStudents: () => students,
+    getFeeLedgers: () => feeLedgers,
+    getHolidays: () => holidays.filter((h) => !h.academicSession || h.academicSession === (schoolSettings.currentAcademicSession || '2026-2027')),
+    getAttendance: () => attendance,
+    setAttendance: (records) => { attendance = records; },
+    saveAttendance: (records) => persistentStorage.saveAttendance(records),
+    getEvents: () => websiteEvents,
+    saveEvents: (events) => persistentStorage.saveEvents(events),
+    getSchoolName: () => schoolSettings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
+    getAcademicSession: () => schoolSettings.currentAcademicSession || '2026-2027',
+    logAudit: (n, r, ac, en, id, det) => logAudit(n, r, ac, en, id, det),
+    sms: {
+      isConfigured: () => smsService.isConfigured(),
+      isValidIndianMobile: (p) => smsService.isValidIndianMobile(p),
+      sendBatchSms: (opts) => smsService.sendBatchSms(opts),
+    },
+    getParentContact: (stu) => getStudentParentContact(stu),
+  });
+
+  /**
+   * Records an approve / reject decision on a staff leave. Approval marks every
+   * working day of the leave as LEAVE in the staff attendance register (a day the
+   * person already worked stays as worked), which payroll then reads.
+   */
+  async function applyStaffLeaveDecision(leave: StaffLeave, status: 'APPROVED' | 'REJECTED' | 'PENDING' | '', decidedBy: string, remarks?: string) {
+    if (status) leave.status = status;
+    if (status === 'APPROVED' || status === 'REJECTED') leave.approvedBy = decidedBy;
+    leave.approvedAt = new Date().toISOString().split('T')[0];
+    if (remarks !== undefined) leave.remarks = remarks;
+
+    if (status === 'APPROVED') {
+      const targetStaff = staff.find((s) => s.id === leave.staffId || s.employeeId === leave.employeeId);
+      const newStaffAtts: StaffAttendanceRecord[] = [];
+      const leaveDates = leaveWorkingDates(
+        leave.startDate,
+        leave.endDate,
+        holidays.filter((h) => !h.academicSession || h.academicSession === (schoolSettings.currentAcademicSession || '2026-2027'))
+      );
+      for (const curDateStr of leaveDates) {
+        const existingIdx = staffAttendance.findIndex(
+          (a) => (a.staffId === leave.staffId || a.employeeId === leave.employeeId) && a.date === curDateStr
+        );
+        if (existingIdx !== -1 && ['PRESENT', 'LATE', 'HALF_DAY'].includes(String(staffAttendance[existingIdx].status))) continue;
+        const attRec: StaffAttendanceRecord = {
+          id: existingIdx !== -1 ? staffAttendance[existingIdx].id : `sa-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+          date: curDateStr,
+          staffId: leave.staffId,
+          staffName: leave.staffName,
+          employeeId: leave.employeeId,
+          department: targetStaff?.department || 'ACADEMICS',
+          status: 'LEAVE',
+          remarks: `Approved Leave: ${leave.leaveType} (${leave.reason})`,
+          markedBy: decidedBy,
+          academicSession: schoolSettings.currentAcademicSession || '2026-2027',
+        };
+        if (existingIdx !== -1) staffAttendance[existingIdx] = attRec;
+        else staffAttendance.push(attRec);
+        newStaffAtts.push(attRec);
+      }
+      if (newStaffAtts.length) {
+        await persistentStorage.saveStaffAttendance(newStaffAtts);
+        broadcastRealtimeEvent('STAFF_ATTENDANCE', 'UPDATE', newStaffAtts, {
+          description: `Marked approved leave for ${leave.staffName} from ${leave.startDate} to ${leave.endDate}`,
+        });
+      }
+    }
+  }
+
   // Staff Leaves Management
   app.get('/api/staff-leaves', (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
@@ -14163,8 +14242,11 @@ async function startServer() {
 
     let targetStaff = staff.find((s) => s.id === leaveData.staffId || s.employeeId === leaveData.employeeId);
 
-    // If teacher, enforce that they can ONLY apply for their own leave
-    if (session.role === 'TEACHER') {
+    // Staff outside the leave-approval roles may apply ONLY for their own leave.
+    // Approvers may record leave for any staff member (and approve it at once).
+    const STAFF_LEAVE_APPROVERS = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN', 'HR_STAFF'];
+    const isLeaveApprover = STAFF_LEAVE_APPROVERS.includes(session.role);
+    if (!isLeaveApprover) {
       const currentTeacher = findStaffForUser(user, session);
       if (!currentTeacher) {
         return res.status(403).json({ success: false, error: 'Forbidden: Teacher profile not found.' });
@@ -14178,12 +14260,28 @@ async function startServer() {
     }
 
     if (!targetStaff) {
-      targetStaff = staff.find((s) => s.id === leaveData.staffId) || {
-        id: leaveData.staffId || 'staff-1',
-        name: leaveData.staffName || user?.name || 'Staff Member',
-        employeeId: leaveData.employeeId || 'PDS0000',
-        department: 'ACADEMICS',
-      } as any;
+      return res.status(404).json({ success: false, error: 'Staff member not found.' });
+    }
+
+    const STAFF_LEAVE_TYPE_LIST = ['CASUAL', 'SICK', 'MATERNITY', 'EARNED', 'DUTY', 'OTHER', 'UNPAID', 'LWP'];
+    const requestedType = String(leaveData.leaveType || 'CASUAL').toUpperCase();
+    const workingLeaveDates = leaveWorkingDates(
+      String(leaveData.startDate),
+      String(leaveData.endDate),
+      holidays.filter((h) => !h.academicSession || h.academicSession === (schoolSettings.currentAcademicSession || '2026-2027'))
+    );
+    const leaveInvalid = validateLeaveInput({ ...leaveData, reason: leaveData.reason || 'Personal leave request' }, workingLeaveDates.length);
+    if (leaveInvalid) {
+      return res.status(400).json({ success: false, error: leaveInvalid });
+    }
+    const overlapping = staffLeaves.find(
+      (l) => l.id !== leaveData.id &&
+        (l.staffId === targetStaff!.id || l.employeeId === targetStaff!.employeeId) &&
+        ['PENDING', 'APPROVED'].includes(l.status) &&
+        !(l.endDate < leaveData.startDate || l.startDate > leaveData.endDate)
+    );
+    if (overlapping) {
+      return res.status(409).json({ success: false, error: `A ${overlapping.status.toLowerCase()} leave already covers ${overlapping.startDate} – ${overlapping.endDate}.` });
     }
 
     const newLeave: StaffLeave = {
@@ -14191,10 +14289,10 @@ async function startServer() {
       staffId: targetStaff.id,
       staffName: targetStaff.name,
       employeeId: targetStaff.employeeId,
-      leaveType: leaveData.leaveType || 'CASUAL',
+      leaveType: (STAFF_LEAVE_TYPE_LIST.includes(requestedType) ? requestedType : 'CASUAL') as any,
       startDate: leaveData.startDate,
       endDate: leaveData.endDate,
-      daysCount: Number(leaveData.daysCount) || 1,
+      daysCount: workingLeaveDates.length,
       reason: leaveData.reason || 'Personal leave request',
       status: 'PENDING',
       appliedAt: leaveData.appliedAt || new Date().toISOString().split('T')[0],
@@ -14210,6 +14308,11 @@ async function startServer() {
       staffLeaves[existingIdx] = newLeave;
     } else {
       staffLeaves.unshift(newLeave);
+    }
+
+    if (isLeaveApprover && String(leaveData.status || '').toUpperCase() === 'APPROVED') {
+      // Administration recorded the leave directly: approve it and mark attendance now.
+      await applyStaffLeaveDecision(newLeave, 'APPROVED', user?.name || 'Administration', leaveData.remarks || 'Added by administration');
     }
 
     await persistentStorage.saveStaffLeaves(staffLeaves);
@@ -14249,52 +14352,12 @@ async function startServer() {
     if (!leave) {
       return res.status(404).json({ success: false, error: 'Staff leave record not found.' });
     }
-
-    if (status) leave.status = status;
-    if (approvedBy) leave.approvedBy = approvedBy;
-    else if (!leave.approvedBy && status === 'APPROVED') leave.approvedBy = user?.name || 'Principal';
-    leave.approvedAt = new Date().toISOString().split('T')[0];
-    if (remarks !== undefined) leave.remarks = remarks;
-
-    // When approved, automatically reflect in StaffAttendance records as LEAVE
-    if (status === 'APPROVED') {
-      const cur = new Date(leave.startDate);
-      const end = new Date(leave.endDate);
-      const targetStaff = staff.find((s) => s.id === leave.staffId || s.employeeId === leave.employeeId);
-      const newStaffAtts: StaffAttendanceRecord[] = [];
-
-      while (cur <= end) {
-        const curDateStr = cur.toISOString().split('T')[0];
-        const existingIdx = staffAttendance.findIndex(
-          (a) => (a.staffId === leave.staffId || a.employeeId === leave.employeeId) && a.date === curDateStr
-        );
-        const attRec: StaffAttendanceRecord = {
-          id: existingIdx !== -1 ? staffAttendance[existingIdx].id : `sa-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-          date: curDateStr,
-          staffId: leave.staffId,
-          staffName: leave.staffName,
-          employeeId: leave.employeeId,
-          department: targetStaff?.department || 'ACADEMICS',
-          status: 'LEAVE',
-          remarks: `Approved Leave: ${leave.leaveType} (${leave.reason})`,
-          markedBy: user?.name || 'Principal',
-          academicSession: schoolSettings.currentAcademicSession || '2026-2027',
-        };
-
-        if (existingIdx !== -1) {
-          staffAttendance[existingIdx] = attRec;
-        } else {
-          staffAttendance.push(attRec);
-        }
-        newStaffAtts.push(attRec);
-        cur.setDate(cur.getDate() + 1);
-      }
-
-      await persistentStorage.saveStaffAttendance(newStaffAtts);
-      broadcastRealtimeEvent('STAFF_ATTENDANCE', 'UPDATE', newStaffAtts, {
-        description: `Marked approved leave for ${leave.staffName} from ${leave.startDate} to ${leave.endDate}`,
-      });
+    const nextStatus = String(status || '').toUpperCase();
+    if (nextStatus && !['APPROVED', 'REJECTED', 'PENDING'].includes(nextStatus)) {
+      return res.status(400).json({ success: false, error: 'Status must be APPROVED or REJECTED.' });
     }
+
+    await applyStaffLeaveDecision(leave, nextStatus as any, approvedBy || user?.name || 'Principal', remarks);
 
     await persistentStorage.saveStaffLeaves(staffLeaves);
     logAudit(
@@ -23954,6 +24017,8 @@ async function startServer() {
 
   // --- Public Website Events ---
   app.get('/api/public/events', async (req: Request, res: Response) => {
+    // Interest lists are per-user data: the public list only ever shows a count.
+    const strip = (list: any[]) => list.map((e) => engagement.stripEventPrivateFields(e));
     try {
       const dbEvents = await persistentStorage.loadEvents();
       if (Array.isArray(dbEvents)) {
@@ -23964,17 +24029,18 @@ async function startServer() {
     }
     const showAll = req.query.all === 'true' || req.query.all === '1';
     if (showAll) {
-      return res.json(websiteEvents.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0)));
+      return res.json(strip(websiteEvents.sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))));
     }
     const active = websiteEvents
       .filter((e) => e.isActive !== false)
       .sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0));
-    res.json(active);
+    res.json(strip(active));
   });
 
   app.post('/api/public/events', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN']), async (req: Request, res: Response) => {
+    const { interestedUserIds: _ignoredInterest, ...eventBody } = req.body || {};
     const newEvent = {
-      ...req.body,
+      ...eventBody,
       id: req.body.id || `evt-${Date.now()}`,
       displayOrder: Number(req.body.displayOrder) || websiteEvents.length + 1,
       isActive: req.body.isActive !== false,
@@ -23996,9 +24062,10 @@ async function startServer() {
         await persistentStorage.deleteFile(oldImg.replace(/^\/+/, '')).catch(() => {});
       }
 
+      const { interestedUserIds: _keepInterest, ...eventPatch } = req.body || {};
       websiteEvents[idx] = {
         ...websiteEvents[idx],
-        ...req.body,
+        ...eventPatch,
         updatedAt: new Date().toISOString(),
       };
       await persistentStorage.saveEvents(websiteEvents);

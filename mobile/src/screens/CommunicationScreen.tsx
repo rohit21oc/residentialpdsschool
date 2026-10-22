@@ -5,6 +5,9 @@ import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { T } from '../components/teacher-home/T';
 import { FONT, TH } from '../theme/teacherHome';
+import { Icon } from '../components/teacher-home/Icon';
+import { ChatInbox } from '../components/comm/ChatInbox';
+import { FeeDuesPanel } from '../components/comm/FeeDuesPanel';
 import { apiService } from '../services/apiService';
 import {
   AUDIENCES,
@@ -29,10 +32,12 @@ import {
 } from '../utils/noticeRules';
 
 /**
- * Notices & SMS for staff. Lists notices with status filters, opens a notice in
- * full, and lets permitted staff write, edit, publish, unpublish and delete
- * notices. SMS shows the real send history and whether SMS is set up. Every
- * change is confirmed first and only shown as done after the server agrees.
+ * Notices & SMS for staff.
+ * - Notices: status filters, full view, write / edit / publish / unpublish / delete.
+ * - Chats: one conversation per student with that child's parents.
+ * - Fee dues: students with pending fee; send a fee-due reminder (app + optional SMS).
+ * - SMS: real send history and whether SMS is set up.
+ * Every change is confirmed first and only shown as done after the server agrees.
  */
 
 interface Props {
@@ -52,6 +57,22 @@ const STATUS_STYLE: Record<string, { bg: string; fg: string; label: string }> = 
   EXPIRED: { bg: '#FFFAEB', fg: AMBER, label: 'Expired' },
 };
 
+const CHAT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT', 'ACADEMIC_COORDINATOR', 'TEACHER'];
+const FEE_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT'];
+type CommTab = 'NOTICES' | 'CHATS' | 'FEES' | 'SMS';
+
+/** Accent per notice category, so the list is easy to scan. */
+const CATEGORY_ACCENT: Record<string, { bar: string; bg: string; fg: string; icon: 'graduation-cap' | 'calendar' | 'wallet' | 'circle-alert' | 'megaphone' | 'book-open' }> = {
+  EXAM: { bar: '#7A5AF8', bg: '#F4F3FF', fg: '#5925DC', icon: 'book-open' },
+  RESULT: { bar: '#12B76A', bg: '#ECFDF3', fg: '#067647', icon: 'graduation-cap' },
+  ACADEMIC: { bar: '#2E90FA', bg: '#EFF8FF', fg: '#175CD3', icon: 'graduation-cap' },
+  HOLIDAY: { bar: '#F79009', bg: '#FFFAEB', fg: '#B54708', icon: 'calendar' },
+  EVENT: { bar: '#EE46BC', bg: '#FDF2FA', fg: '#C11574', icon: 'calendar' },
+  FEE: { bar: '#F04438', bg: '#FEF3F2', fg: '#B42318', icon: 'wallet' },
+  EMERGENCY: { bar: '#D92D20', bg: '#FEF3F2', fg: '#B42318', icon: 'circle-alert' },
+};
+const accentOf = (n: any) => CATEGORY_ACCENT[String(n?.noticeType || n?.category || '').toUpperCase()] || { bar: TH.royal, bg: TH.tile, fg: TH.royal, icon: 'megaphone' as const };
+
 const Chip: React.FC<{ label: string; on: boolean; onPress: () => void }> = ({ label, on, onPress }) => (
   <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: on }} style={[s.chip, on && s.chipOn]}>
     <T style={[s.chipText, on && s.chipTextOn]}>{label}</T>
@@ -61,7 +82,13 @@ const Chip: React.FC<{ label: string; on: boolean; onPress: () => void }> = ({ l
 export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile }) => {
   const mayPublish = canPublishNotices(user.role);
   const mayViewSms = canViewSms(user.role);
-  const [tab, setTab] = useState<'NOTICES' | 'SMS'>('NOTICES');
+  const mayChat = CHAT_ROLES.includes(user.role);
+  const mayFees = FEE_ROLES.includes(user.role);
+  const tabs: CommTab[] = ['NOTICES', ...(mayChat ? (['CHATS'] as CommTab[]) : []), ...(mayFees ? (['FEES'] as CommTab[]) : []), ...(mayViewSms ? (['SMS'] as CommTab[]) : [])];
+  const [tab, setTab] = useState<CommTab>('NOTICES');
+  const [unread, setUnread] = useState(0);
+  const [chatKey, setChatKey] = useState(0);
+  const [openChat, setOpenChat] = useState<{ id: string; name?: string } | null>(null);
 
   // Notices
   const [notices, setNotices] = useState<NoticeLike[]>([]);
@@ -236,36 +263,52 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
   };
 
   const refresh = () => {
-    setRefreshing(true);
-    if (tab === 'NOTICES') loadNotices(true);
-    else loadSms(1);
+    if (tab === 'NOTICES') {
+      setRefreshing(true);
+      loadNotices(true);
+    } else if (tab === 'SMS') {
+      setRefreshing(true);
+      loadSms(1);
+    } else setChatKey((k) => k + 1);
   };
+  const tabLabel = (t: CommTab) => (t === 'NOTICES' ? `Notices (${notices.length})` : t === 'CHATS' ? 'Chats' : t === 'FEES' ? 'Fee dues' : 'SMS');
 
   const renderNotice = (n: NoticeLike) => {
     const st = STATUS_STYLE[statusOf(n)];
     const pr = String(n.priority || 'NORMAL').toUpperCase();
+    const ac = accentOf(n);
+    const seen = Number((n as any).seenCount) || 0;
     return (
       <Pressable key={n.id} onPress={() => setDetail(n)} style={s.card} accessibilityRole="button" accessibilityLabel={`${st.label}. ${n.title}`}>
-        <View style={s.row}>
-          <View style={[s.pill, { backgroundColor: st.bg }]}>
-            <T style={[s.pillText, { color: st.fg }]}>{st.label}</T>
+        <View style={[s.accent, { backgroundColor: ac.bar }]} />
+        <View style={s.cardInner}>
+          <View style={s.cardHead}>
+            <View style={[s.catIcon, { backgroundColor: ac.bg }]}>
+              <Icon name={ac.icon} size={16} color={ac.fg} />
+            </View>
+            <T style={[s.catText, { color: ac.fg }]} numberOfLines={1}>{categoryLabel(n.noticeType || n.category)}</T>
+            <View style={{ flex: 1 }} />
+            {pr === 'URGENT' && (
+              <View style={[s.pill, { backgroundColor: '#FEF3F2' }]}>
+                <T style={[s.pillText, { color: RED }]}>Urgent</T>
+              </View>
+            )}
+            {pr === 'IMPORTANT' && (
+              <View style={[s.pill, { backgroundColor: TH.goldSoft }]}>
+                <T style={[s.pillText, { color: TH.goldInk }]}>Important</T>
+              </View>
+            )}
+            <View style={[s.pill, { backgroundColor: st.bg }]}>
+              <T style={[s.pillText, { color: st.fg }]}>{st.label}</T>
+            </View>
           </View>
-          {pr === 'URGENT' && (
-            <View style={[s.pill, { backgroundColor: '#FEF3F2' }]}>
-              <T style={[s.pillText, { color: RED }]}>Urgent</T>
-            </View>
-          )}
-          {pr === 'IMPORTANT' && (
-            <View style={[s.pill, { backgroundColor: TH.tile }]}>
-              <T style={[s.pillText, { color: TH.royal }]}>Important</T>
-            </View>
-          )}
+          <T style={s.title} numberOfLines={2}>{n.title}</T>
+          <T style={s.preview} numberOfLines={2}>{previewText(n.content)}</T>
+          <View style={s.cardFoot}>
+            <T style={s.meta} numberOfLines={1}>{[audienceLabel(n), formatDay(n.publishDate || n.publishedDate || n.date)].filter(Boolean).join(' · ')}</T>
+            {seen > 0 && <T style={s.meta}>👁 {seen}</T>}
+          </View>
         </View>
-        <T style={s.title} numberOfLines={2}>{n.title}</T>
-        <T style={s.preview} numberOfLines={2}>{previewText(n.content)}</T>
-        <T style={s.meta} numberOfLines={1}>
-          {[categoryLabel(n.noticeType || n.category), audienceLabel(n), formatDay(n.publishDate || n.publishedDate || n.date)].filter(Boolean).join(' · ')}
-        </T>
       </Pressable>
     );
   };
@@ -274,11 +317,16 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
     <SafeAreaView style={s.safe}>
       <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="Notices & SMS" />
 
-      {mayViewSms && (
+      {tabs.length > 1 && (
         <View style={s.tabs}>
-          {(['NOTICES', 'SMS'] as const).map((t) => (
+          {tabs.map((t) => (
             <Pressable key={t} onPress={() => setTab(t)} style={[s.tab, tab === t && s.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
-              <T style={[s.tabText, tab === t && s.tabTextOn]}>{t === 'NOTICES' ? `Notices (${notices.length})` : 'SMS'}</T>
+              <T style={[s.tabText, tab === t && s.tabTextOn]} numberOfLines={1}>{tabLabel(t)}</T>
+              {t === 'CHATS' && unread > 0 && (
+                <View style={s.tabBadge}>
+                  <T style={s.tabBadgeText}>{unread > 99 ? '99+' : unread}</T>
+                </View>
+              )}
             </Pressable>
           ))}
         </View>
@@ -291,29 +339,34 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
       )}
 
       <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
-        {tab === 'NOTICES' ? (
+        {tab === 'CHATS' ? (
+          <ChatInbox refreshKey={chatKey} onUnreadChange={setUnread} openStudent={openChat} onOpenedStudent={() => setOpenChat(null)} />
+        ) : tab === 'FEES' ? (
+          <FeeDuesPanel
+            key={chatKey}
+            onOpenChat={(st) => {
+              setOpenChat(st);
+              setTab('CHATS');
+            }}
+          />
+        ) : tab === 'NOTICES' ? (
           <>
+            <View style={s.statsRow}>
+              {(['ALL', 'PUBLISHED', 'DRAFT', 'EXPIRED'] as NoticeFilter[]).map((f) => (
+                <Pressable key={f} onPress={() => { setFilter(f); setShown(PAGE); }} style={[s.stat, filter === f && { borderColor: TH.royal, backgroundColor: TH.tile }]} accessibilityRole="button" accessibilityState={{ selected: filter === f }}>
+                  <T style={s.statLabel} numberOfLines={1}>{f === 'ALL' ? 'All' : f === 'DRAFT' ? 'Drafts' : STATUS_STYLE[f].label}</T>
+                  <T style={[s.statValue, { color: f === 'ALL' ? TH.navy : STATUS_STYLE[f].fg }]}>{counts[f]}</T>
+                </Pressable>
+              ))}
+            </View>
             <View style={s.toolbar}>
-              <TextInput value={query} onChangeText={setQuery} placeholder="Search notices" placeholderTextColor={TH.muted} style={s.search} accessibilityLabel="Search notices" returnKeyType="search" />
+              <TextInput value={query} onChangeText={setQuery} placeholder="🔍  Search notices" placeholderTextColor={TH.muted} style={s.search} accessibilityLabel="Search notices" returnKeyType="search" />
               {mayPublish && (
                 <Pressable onPress={() => openForm()} style={s.primary} accessibilityRole="button">
-                  <T style={s.primaryText}>New notice</T>
+                  <T style={s.primaryText}>+ New</T>
                 </Pressable>
               )}
             </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
-              {(['ALL', 'PUBLISHED', 'DRAFT', 'EXPIRED'] as NoticeFilter[]).map((f) => (
-                <Chip
-                  key={f}
-                  label={`${f === 'ALL' ? 'All' : f === 'DRAFT' ? 'Drafts' : STATUS_STYLE[f].label} ${counts[f]}`}
-                  on={filter === f}
-                  onPress={() => {
-                    setFilter(f);
-                    setShown(PAGE);
-                  }}
-                />
-              ))}
-            </ScrollView>
 
             {loading ? (
               <ActivityIndicator color={TH.royal} style={{ marginTop: 32 }} />
@@ -375,7 +428,7 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
             ) : (
               <>
                 {smsLogs.map((l) => (
-                  <View key={l.id} style={s.card}>
+                  <View key={l.id} style={s.smsCard}>
                     <View style={[s.row, { justifyContent: 'space-between' }]}>
                       <T style={s.title} numberOfLines={1}>{l.recipientName || 'Recipient'}</T>
                       <T style={[s.meta, { color: l.status === 'FAILED' ? RED : TH.muted }]}>{SMS_STATUS_LABEL[l.status] || l.status}</T>
@@ -536,9 +589,17 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: TH.bg },
   content: { padding: 16, paddingBottom: 40, gap: 10 },
   tabs: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: TH.border },
-  tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  tab: { flex: 1, minHeight: 48, flexDirection: 'row', gap: 4, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent', paddingHorizontal: 4 },
+  tabBadge: { minWidth: 18, height: 18, borderRadius: 9, backgroundColor: '#D92D20', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  tabBadgeText: { fontFamily: FONT.bold, fontSize: 10, color: '#FFFFFF' },
+  accent: { width: 4 },
+  cardInner: { flex: 1, padding: 14, gap: 6 },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  catIcon: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  catText: { fontFamily: FONT.semibold, fontSize: 12, flexShrink: 1 },
+  cardFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 2 },
   tabOn: { borderBottomColor: TH.royal },
-  tabText: { fontFamily: FONT.semibold, fontSize: 14, color: TH.muted },
+  tabText: { fontFamily: FONT.semibold, fontSize: 13, color: TH.muted },
   tabTextOn: { color: TH.royal },
   banner: { marginHorizontal: 16, marginTop: 10, padding: 12, borderRadius: 12 },
   toolbar: { flexDirection: 'row', gap: 8, alignItems: 'center' },
@@ -549,7 +610,8 @@ const s = StyleSheet.create({
   chipOn: { backgroundColor: TH.navy, borderColor: TH.navy },
   chipText: { fontFamily: FONT.medium, fontSize: 13, color: TH.ink },
   chipTextOn: { color: '#FFFFFF' },
-  card: { backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: TH.border, padding: 14, gap: 4 },
+  card: { backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: TH.border, flexDirection: 'row', overflow: 'hidden' },
+  smsCard: { backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: TH.border, padding: 14, gap: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   pill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
   pillText: { fontFamily: FONT.semibold, fontSize: 12 },

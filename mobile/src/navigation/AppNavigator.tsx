@@ -21,6 +21,8 @@ import { ReportCardScreen } from '../screens/ReportCardScreen';
 import { HomeworkScreen } from '../screens/HomeworkScreen';
 import { ModuleDetailScreen } from '../screens/ModuleDetailScreen';
 import { CommunicationScreen } from '../screens/CommunicationScreen';
+import { LeaveRequestsScreen } from '../screens/LeaveRequestsScreen';
+import { LiveEventsScreen } from '../screens/LiveEventsScreen';
 import { AppDrawer } from '../components/AppDrawer';
 import { ParentPortal } from '../parent/ParentPortal';
 import { BottomNavBar } from '../components/BottomNavBar';
@@ -289,6 +291,26 @@ export const AppNavigator: React.FC = () => {
           />
         );
 
+      case 'leave-requests':
+        return (
+          <LeaveRequestsScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
+      case 'live-events':
+        return (
+          <LiveEventsScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
       case 'communication':
         // Staff get the full Notices & SMS screen; students and parents keep their notice list.
         if (authUser.role !== 'STUDENT' && authUser.role !== 'PARENT') {
@@ -302,7 +324,6 @@ export const AppNavigator: React.FC = () => {
           );
         }
       // falls through
-      case 'live-events':
       case 'exam-schedule': {
         const mod = MOBILE_MODULES.find((m) => m.id === currentScreenId) || {
           id: currentScreenId,

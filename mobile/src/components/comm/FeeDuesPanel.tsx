@@ -1,0 +1,207 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { T } from '../teacher-home/T';
+import { Icon } from '../teacher-home/Icon';
+import { FONT, TH } from '../../theme/teacherHome';
+import { apiService } from '../../services/apiService';
+import { relTime } from './ChatInbox';
+
+/**
+ * Students with pending fee, and a one-tap "fee due" alert to their parents.
+ * The alert lands in the parent's chat, and the parent app shows a popup while
+ * any fee is pending. SMS can be sent too when an SMS provider is set up.
+ */
+const inr = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
+
+export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string }) => void }> = ({ onOpenChat }) => {
+  const [rows, setRows] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [cls, setCls] = useState('All');
+  const [onlyOverdue, setOnlyOverdue] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [sms, setSms] = useState(false);
+  const [note, setNote] = useState('');
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const r = await apiService.getFeeDuesSummary();
+    if (r.ok) {
+      setRows(r.data);
+      setError(null);
+    } else setError(r.error || 'Fee dues could not be loaded.');
+    setLoading(false);
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const classes = useMemo(() => ['All', ...Array.from(new Set(rows.map((r) => r.className).filter(Boolean))).sort((a: any, b: any) => String(a).localeCompare(String(b), 'en', { numeric: true }))], [rows]);
+  const list = useMemo(() => rows.filter((r) => (cls === 'All' || r.className === cls) && (!onlyOverdue || r.overdue > 0)), [rows, cls, onlyOverdue]);
+  const total = useMemo(() => list.reduce((s, r) => s + r.totalPending, 0), [list]);
+  const overdueTotal = useMemo(() => list.reduce((s, r) => s + r.overdue, 0), [list]);
+  const allOn = list.length > 0 && list.every((r) => selected.has(r.studentId));
+
+  const toggle = (id: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const toggleAll = () => setSelected(allOn ? new Set() : new Set(list.map((r) => r.studentId)));
+
+  const send = () => {
+    const ids = list.filter((r) => selected.has(r.studentId)).map((r) => r.studentId);
+    if (!ids.length) return;
+    Alert.alert(
+      `Send fee reminder to ${ids.length} parent${ids.length > 1 ? 's' : ''}?`,
+      `They will get it in the app chat and see a popup${sms ? ', plus an SMS' : ''}.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Send',
+          onPress: async () => {
+            setSending(true);
+            const r = await apiService.sendFeeDueAlerts(ids, { sendSms: sms, note: note.trim() || undefined });
+            setSending(false);
+            if (!r.ok) return Alert.alert('Not sent', r.error || 'Please try again.');
+            let msg = `Reminder sent to ${r.sent} parent${r.sent === 1 ? '' : 's'}.`;
+            if (r.skipped) msg += ` ${r.skipped} skipped (no dues).`;
+            if (r.sms?.requested) msg += r.sms.configured ? ` SMS: ${r.sms.sent} sent, ${r.sms.failed} failed.` : ' SMS is not set up on the server, so only app alerts went out.';
+            setResult(msg);
+            setSelected(new Set());
+            setNote('');
+            load();
+          },
+        },
+      ]
+    );
+  };
+
+  if (loading) return <ActivityIndicator color={TH.royal} style={{ marginTop: 24 }} />;
+  if (error)
+    return (
+      <Pressable onPress={load}>
+        <T style={s.error}>{error} Tap to retry.</T>
+      </Pressable>
+    );
+
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={s.summary}>
+        <View style={{ flex: 1 }}>
+          <T style={s.sumLabel}>Total pending</T>
+          <T style={s.sumValue}>{inr(total)}</T>
+          <T style={s.sumSub}>{list.length} student{list.length === 1 ? '' : 's'}</T>
+        </View>
+        <View style={s.sumDivider} />
+        <View style={{ flex: 1 }}>
+          <T style={s.sumLabel}>Overdue</T>
+          <T style={[s.sumValue, { color: '#FDA29B' }]}>{inr(overdueTotal)}</T>
+          <T style={s.sumSub}>past due date</T>
+        </View>
+      </View>
+
+      {result && <T style={s.ok}>{result}</T>}
+
+      <View style={s.wrap}>
+        {classes.slice(0, 16).map((c) => (
+          <Pressable key={c} onPress={() => setCls(c)} style={[s.chip, cls === c && s.chipOn]}>
+            <T style={[s.chipText, cls === c && s.chipTextOn]}>{c === 'All' ? 'All classes' : `Class ${c}`}</T>
+          </Pressable>
+        ))}
+        <Pressable onPress={() => setOnlyOverdue((x) => !x)} style={[s.chip, onlyOverdue && { backgroundColor: '#B42318', borderColor: '#B42318' }]}>
+          <T style={[s.chipText, onlyOverdue && s.chipTextOn]}>Overdue only</T>
+        </Pressable>
+      </View>
+
+      {list.length === 0 ? (
+        <View style={s.empty}>
+          <Icon name="check" size={30} color="#067647" />
+          <T style={s.emptyText}>No pending fee here. 🎉</T>
+        </View>
+      ) : (
+        <View style={s.card}>
+          <Pressable onPress={toggleAll} style={[s.row, { backgroundColor: TH.bg }]}>
+            <View style={[s.check, allOn && s.checkOn]}>{allOn && <Icon name="check" size={14} color="#FFFFFF" />}</View>
+            <T style={[s.name, { flex: 1 }]}>Select all ({list.length})</T>
+          </Pressable>
+          {list.map((r) => {
+            const on = selected.has(r.studentId);
+            return (
+              <View key={r.studentId} style={[s.row, s.rowBorder]}>
+                <Pressable onPress={() => toggle(r.studentId)} hitSlop={8} accessibilityRole="button" accessibilityState={{ selected: on }}>
+                  <View style={[s.check, on && s.checkOn]}>{on && <Icon name="check" size={14} color="#FFFFFF" />}</View>
+                </Pressable>
+                <Pressable style={{ flex: 1, minWidth: 0 }} onPress={() => toggle(r.studentId)}>
+                  <T style={s.name} numberOfLines={1}>{r.studentName}</T>
+                  <T style={s.meta} numberOfLines={1}>
+                    {[r.className && `Class ${r.className}${r.section ? `-${r.section}` : ''}`, r.admissionNumber, r.lastAlertAt && `reminded ${relTime(r.lastAlertAt)} ago`].filter(Boolean).join(' · ')}
+                  </T>
+                </Pressable>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <T style={s.amt}>{inr(r.totalPending)}</T>
+                  {r.overdue > 0 && <T style={s.overdue}>{inr(r.overdue)} overdue</T>}
+                </View>
+                <Pressable onPress={() => onOpenChat({ id: r.studentId, name: r.studentName })} style={s.chatBtn} accessibilityLabel={`Chat with parent of ${r.studentName}`}>
+                  <Icon name="megaphone" size={16} color={TH.royal} />
+                </Pressable>
+              </View>
+            );
+          })}
+        </View>
+      )}
+
+      {selected.size > 0 && (
+        <View style={s.sendBox}>
+          <TextInput value={note} onChangeText={setNote} placeholder="Add a note (optional), e.g. Last date 30 Oct" placeholderTextColor={TH.muted} style={s.input} maxLength={300} />
+          <View style={s.smsRow}>
+            <View style={{ flex: 1 }}>
+              <T style={s.name}>Also send SMS</T>
+              <T style={s.meta}>Uses SMS credits. App alert is always sent.</T>
+            </View>
+            <Switch value={sms} onValueChange={setSms} trackColor={{ true: TH.royal, false: TH.border }} />
+          </View>
+          <Pressable onPress={send} disabled={sending} style={s.sendBtn} accessibilityRole="button">
+            {sending ? <ActivityIndicator color="#FFFFFF" /> : <T style={s.sendText}>Send fee reminder to {selected.size} parent{selected.size > 1 ? 's' : ''}</T>}
+          </Pressable>
+        </View>
+      )}
+    </View>
+  );
+};
+
+const s = StyleSheet.create({
+  summary: { flexDirection: 'row', backgroundColor: TH.navy, borderRadius: 18, padding: 16, gap: 12 },
+  sumLabel: { fontFamily: FONT.medium, fontSize: 12, color: TH.onNavyMuted },
+  sumValue: { fontFamily: FONT.heading, fontSize: 24, color: '#FFFFFF', marginTop: 2 },
+  sumSub: { fontFamily: FONT.regular, fontSize: 11, color: TH.onNavyMuted },
+  sumDivider: { width: 1, backgroundColor: 'rgba(255,255,255,0.15)' },
+  ok: { fontFamily: FONT.medium, fontSize: 13, color: '#067647', backgroundColor: '#ECFDF3', padding: 10, borderRadius: 10 },
+  error: { fontFamily: FONT.medium, fontSize: 13, color: '#B42318', textAlign: 'center', padding: 16 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 34, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: TH.border, backgroundColor: '#FFFFFF', justifyContent: 'center' },
+  chipOn: { backgroundColor: TH.royal, borderColor: TH.royal },
+  chipText: { fontFamily: FONT.medium, fontSize: 12, color: TH.ink },
+  chipTextOn: { color: '#FFFFFF' },
+  empty: { alignItems: 'center', gap: 8, paddingVertical: 36 },
+  emptyText: { fontFamily: FONT.medium, fontSize: 14, color: TH.muted },
+  card: { backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: TH.border, overflow: 'hidden' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  rowBorder: { borderTopWidth: 1, borderTopColor: TH.border },
+  check: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: TH.border, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF' },
+  checkOn: { backgroundColor: TH.royal, borderColor: TH.royal },
+  name: { fontFamily: FONT.semibold, fontSize: 14, color: TH.ink },
+  meta: { fontFamily: FONT.regular, fontSize: 12, color: TH.muted },
+  amt: { fontFamily: FONT.bold, fontSize: 14, color: TH.navy },
+  overdue: { fontFamily: FONT.semibold, fontSize: 11, color: '#B42318' },
+  chatBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: TH.tile, alignItems: 'center', justifyContent: 'center' },
+  sendBox: { backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: TH.border, padding: 12, gap: 10 },
+  input: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: TH.border, backgroundColor: TH.bg, paddingHorizontal: 12, fontFamily: FONT.regular, fontSize: 14, color: TH.ink },
+  smsRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  sendBtn: { minHeight: 50, borderRadius: 14, backgroundColor: '#B42318', alignItems: 'center', justifyContent: 'center' },
+  sendText: { fontFamily: FONT.semibold, fontSize: 15, color: '#FFFFFF' },
+});
