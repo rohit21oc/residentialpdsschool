@@ -455,6 +455,52 @@ class ApiService {
     };
   }
 
+  /** One page of students, filtered on the server (class, section, status, session, search). */
+  public async getStudentsPage(params: {
+    classId?: string;
+    section?: string;
+    status?: string;
+    academicSession?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  } = {}): Promise<{ ok: boolean; status: number; data: Student[]; total: number; totalPages: number; error?: string }> {
+    const q = new URLSearchParams();
+    (['classId', 'section', 'status', 'academicSession', 'search'] as const).forEach((k) => {
+      const v = params[k];
+      if (v) q.set(k, String(v));
+    });
+    q.set('page', String(params.page || 1));
+    q.set('limit', String(params.limit || 50));
+    const res = await this.request<any>(`/api/students?${q.toString()}`);
+    const list: Student[] = res.ok ? this.listFrom(res.data, ['data', 'students']) : [];
+    return {
+      ok: res.ok,
+      status: res.status,
+      data: list,
+      total: Number(res.data?.pagination?.total ?? list.length) || 0,
+      totalPages: Number(res.data?.pagination?.totalPages ?? 1) || 1,
+      error: res.error,
+    };
+  }
+
+  /** Every student matching the filters (pages are fetched until complete, capped for safety). */
+  public async getAllStudents(params: {
+    classId?: string;
+    section?: string;
+    status?: string;
+    academicSession?: string;
+  }): Promise<{ ok: boolean; status: number; data: Student[]; error?: string }> {
+    const out: Student[] = [];
+    for (let page = 1; page <= 30; page++) {
+      const r = await this.getStudentsPage({ ...params, page, limit: 100 });
+      if (!r.ok) return { ok: false, status: r.status, data: out, error: r.error };
+      out.push(...r.data);
+      if (page >= r.totalPages) break;
+    }
+    return { ok: true, status: 200, data: out };
+  }
+
   public async getStaffList(limit = 20): Promise<{ ok: boolean; data: Staff[]; error?: string; status: number }> {
     const res = await this.request<any>(`/api/staff?limit=${limit}`);
     let list: Staff[] = [];
@@ -1110,6 +1156,79 @@ class ApiService {
   public async getParentNotices(o: { fresh?: boolean } = {}): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
     const res = await this.request<any>('/api/parent/notices', 'GET', undefined, { cacheTtlMs: 60000, skipCache: o.fresh });
     return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
+  }
+
+  /** Staff attendance calendar data. The server allows only the staff member themself or an admin-tier role. */
+  public async getStaffCalendar(staffId: string): Promise<{ ok: boolean; status: number; records: any[]; leaves: any[]; holidays: any[]; error?: string }> {
+    const res = await this.request<any>(`/api/attendance/staff-calendar/${encodeURIComponent(staffId)}`, 'GET', undefined, { cacheTtlMs: 15000 });
+    return {
+      ok: res.ok,
+      status: res.status,
+      records: res.ok && Array.isArray(res.data?.records) ? res.data.records : [],
+      leaves: res.ok && Array.isArray(res.data?.leaves) ? res.data.leaves : [],
+      holidays: res.ok && Array.isArray(res.data?.holidays) ? res.data.holidays : [],
+      error: res.error,
+    };
+  }
+
+  /** Student attendance calendar data (own record, linked child, or an authorised staff member). */
+  public async getStudentCalendar(studentId: string): Promise<{ ok: boolean; status: number; records: any[]; leaves: any[]; holidays: any[]; error?: string }> {
+    const res = await this.request<any>(`/api/attendance/student-calendar/${encodeURIComponent(studentId)}`, 'GET', undefined, { cacheTtlMs: 15000 });
+    return {
+      ok: res.ok,
+      status: res.status,
+      records: res.ok && Array.isArray(res.data?.records) ? res.data.records : [],
+      leaves: [],
+      holidays: res.ok && Array.isArray(res.data?.holidays) ? res.data.holidays : [],
+      error: res.error,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Admin: student / staff management (every call is authorised by the server)
+  // ---------------------------------------------------------------------------
+
+  public async getStudentById(id: string): Promise<{ ok: boolean; status: number; data?: Student; error?: string }> {
+    const res = await this.request<any>(`/api/students/${encodeURIComponent(id)}`, 'GET', undefined, { skipCache: true });
+    const rec = res.data?.data && !Array.isArray(res.data.data) ? res.data.data : res.data;
+    return { ok: res.ok, status: res.status, data: res.ok ? rec : undefined, error: res.error };
+  }
+
+  public async setStudentStatus(id: string, status: string): Promise<{ ok: boolean; status: number; error?: string }> {
+    const res = await this.request<any>(`/api/students/${encodeURIComponent(id)}/status`, 'PATCH', { status });
+    this.clearCache('/api/students');
+    this.clearCache('/api/dashboard');
+    return { ok: res.ok, status: res.status, error: res.data?.error || res.error };
+  }
+
+  /** Full staff directory (the server shortens it to a directory view for roles without HR access). */
+  public async getStaffDirectory(): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>('/api/staff', 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data, ['data', 'staff']) : [], error: res.error };
+  }
+
+  public async getStaffById(id: string): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
+    const res = await this.request<any>(`/api/staff/${encodeURIComponent(id)}`, 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? res.data : undefined, error: res.data?.error || res.error };
+  }
+
+  /** Activate / deactivate: the server also disables the staff member's login and ends their sessions. */
+  public async setStaffStatus(id: string, status: 'ACTIVE' | 'INACTIVE'): Promise<{ ok: boolean; status: number; error?: string }> {
+    const res = await this.request<any>(`/api/staff/${encodeURIComponent(id)}`, 'PUT', { status });
+    this.clearCache('/api/staff');
+    this.clearCache('/api/dashboard');
+    return { ok: res.ok, status: res.status, error: res.data?.error || res.error };
+  }
+
+  public async getStaffLeaves(): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>('/api/staff-leaves', 'GET', undefined, { cacheTtlMs: 15000 });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data, ['data', 'leaves']) : [], error: res.error };
+  }
+
+  /** Payroll history of one staff member; the server limits it to the person themself or payroll roles. */
+  public async getStaffPayrollHistory(staffId: string): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>(`/api/staff-payroll/history/${encodeURIComponent(staffId)}`, 'GET', undefined, { cacheTtlMs: 15000 });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data, ['data', 'records', 'history']) : [], error: res.data?.error || res.error };
   }
 
   public async getHolidays(): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {

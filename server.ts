@@ -7591,6 +7591,49 @@ async function startServer() {
         studentsWithPendingCount: studentsWithDuesCount,
         recentPayments: recentPaymentsList,
       },
+      studentOverview: {
+        total: students.length,
+        active: activeStudents.length,
+        inactive: students.filter((s) => s.status !== 'ACTIVE').length,
+        hostel: activeStudents.filter((s: any) => s.hostelRequired && s.hostelStatus !== 'VACATED').length,
+        dayScholars: activeStudents.filter((s: any) => !(s.hostelRequired && s.hostelStatus !== 'VACATED')).length,
+        // Class -> section counts of ACTIVE students (matches classDistribution).
+        classSections: activeClasses.map((c) => {
+          const inClass = activeStudents.filter((s) => s.classId === c.id || s.className === c.name);
+          const sectionNames = (c.detailedSections && c.detailedSections.length > 0
+            ? c.detailedSections.filter((ds: any) => (ds.status || 'ACTIVE') === 'ACTIVE').map((ds: any) => ds.name)
+            : c.sections || ['A']) as string[];
+          return {
+            classId: c.id,
+            className: c.name,
+            total: inClass.length,
+            sections: sectionNames.map((name) => ({
+              name,
+              count: inClass.filter((s) => String(s.section || 'A').toUpperCase() === String(name).toUpperCase()).length,
+            })),
+          };
+        }),
+      },
+      staffOverview: {
+        total: staff.length,
+        active: activeStaff.length,
+        inactive: staff.length - activeStaff.length,
+        teaching: teachingStaff.length,
+        nonTeaching: nonTeachingStaff.length,
+        // Grouped case-insensitively ("ACADEMICS" and "Academics" are one department).
+        departments: Array.from(
+          activeStaff
+            .reduce((acc: Map<string, { name: string; count: number }>, s: any) => {
+              const d = String(s.department || 'Other').trim() || 'Other';
+              const key = d.toLowerCase();
+              const entry = acc.get(key) || { name: d, count: 0 };
+              entry.count += 1;
+              acc.set(key, entry);
+              return acc;
+            }, new Map<string, { name: string; count: number }>())
+            .values()
+        ).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+      },
       academics: {
         totalClasses: activeClasses.length,
         totalSections: totalSectionsCount,
@@ -16376,6 +16419,15 @@ async function startServer() {
   }, 60 * 60 * 1000);
 
   // --- Fee Ledgers (Dynamic Student Bills & History) ---
+  // Fee records of other people are visible only to roles with fee access (students and parents are
+  // limited to their own / linked children by the checks inside each route).
+  const staffMayViewFees = (user: User | null | undefined, role?: string): boolean => {
+    const r = String(role || user?.role || '').toUpperCase();
+    if (r === 'STUDENT' || r === 'PARENT') return true;
+    if (['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN'].includes(r)) return true;
+    return !!user && hasPermission(user, 'fees.view');
+  };
+
   app.get('/api/fee-ledgers', requireAuth, (req: Request, res: Response) => {
     // Run automated monthly fee & late fee generation engine and audit first to guarantee up-to-date ledgers
     try {
@@ -16386,6 +16438,9 @@ async function startServer() {
     }
 
     const { user, session } = getAuthContext(req);
+    if (!staffMayViewFees(user, session?.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You do not have access to fee records.' });
+    }
     const { studentId, admissionNumber, feeMonth, status, classId, receiptNumber } = req.query;
     let filtered = [...feeLedgers];
 
@@ -16472,6 +16527,9 @@ async function startServer() {
 
     const { user, session } = getAuthContext(req);
     const { studentId } = req.params;
+    if (!staffMayViewFees(user, session?.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You do not have access to fee records.' });
+    }
 
     if (session?.role === 'PARENT') {
       const linked = [
@@ -19123,6 +19181,58 @@ async function startServer() {
               error: `Forbidden: Unauthorized marks entry for unassigned class ${itemClass} section ${itemSec}.`,
             });
           }
+        }
+      }
+    }
+
+    // Selection integrity: class, subject, exam and every student must belong together.
+    // A missing mark is never stored as zero; an absent student is stored explicitly as absent.
+    {
+      const norm = (v: any) => String(v ?? '').trim().toLowerCase();
+      const bad = (error: string, status = 400) => res.status(status).json({ success: false, error });
+      // One row per student per exam + subject: a repeated student would silently overwrite their own mark.
+      const seenRows = new Set<string>();
+      for (const item of marksList) {
+        const rowKey = [item.examId || examId, item.subjectId || subjectId, item.classId || classId, item.studentId].map(norm).join('|');
+        if (seenRows.has(rowKey)) return bad('Validation error: A student appears more than once in this submission.');
+        seenRows.add(rowKey);
+      }
+      for (const item of marksList) {
+        const itemClassId = item.classId || classId;
+        const itemSubjectId = item.subjectId || subjectId;
+        const itemExamId = item.examId || examId;
+        const itemSection = item.section || section;
+        if (!itemExamId) return bad('Validation error: Select an examination.');
+        if (!itemClassId) return bad('Validation error: Select a class.');
+        if (!itemSubjectId) return bad('Validation error: Select a subject.');
+        const cls = classes.find((c) => c.id === itemClassId || norm(c.name) === norm(itemClassId));
+        if (!cls) return bad('Validation error: Unknown class.');
+        const sub = subjects.find((s) => s.id === itemSubjectId);
+        if (!sub) return bad('Validation error: Unknown subject.');
+        if (!Array.isArray(sub.classIds) || !sub.classIds.includes(cls.id)) {
+          return bad(`Validation error: ${sub.name} is not a subject of ${cls.name}.`);
+        }
+        const exam = exams.find((e) => e.id === itemExamId);
+        if (!exam) return bad('Validation error: Unknown examination.');
+        if (Array.isArray((exam as any).classIds) && (exam as any).classIds.length > 0 && !(exam as any).classIds.includes(cls.id)) {
+          return bad(`Validation error: ${exam.name} does not apply to ${cls.name}.`);
+        }
+        if (session?.role === 'TEACHER') {
+          const teacher = findStaffForUser(user, session);
+          if (!teacher || !isTeacherAuthorizedForSubject(teacher, cls.id, itemSection || 'A', sub.id)) {
+            return bad(`Forbidden: You are not assigned to teach ${sub.name} in ${cls.name} ${itemSection || ''}.`, 403);
+          }
+        }
+        const stu = students.find((s) => s.id === item.studentId);
+        if (!stu) return bad(`Validation error: Unknown student ${item.studentId}.`);
+        if (stu.classId !== cls.id && norm(stu.className) !== norm(cls.name)) {
+          return bad(`Validation error: ${stu.name} is not in ${cls.name}.`);
+        }
+        if (itemSection && norm(stu.section || 'A') !== norm(itemSection)) {
+          return bad(`Validation error: ${stu.name} is not in section ${itemSection}.`);
+        }
+        if (!item.isAbsent && (item.marksObtained === null || item.marksObtained === undefined || String(item.marksObtained).trim() === '')) {
+          return bad(`Validation error: Enter marks for ${stu.name} or mark the student absent.`);
         }
       }
     }

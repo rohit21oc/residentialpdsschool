@@ -103,6 +103,7 @@ export interface SchoolSettings {
   academicYear: string;
   currentAcademicSession?: string;
   academicSession?: string;
+  workingDays?: string[];
   principalName?: string;
   principalSignature?: string;
   logoFileKey?: string;
@@ -234,11 +235,15 @@ export interface Exam {
   isMarksEntryOpen?: boolean;
   maxMarks?: number;
   schedule?: ExamPaper[];
+  classIds?: string[];
+  section?: string;
 }
 
 /** One scheduled paper of an exam (subject, date, time, class). */
 export interface ExamPaper {
   id?: string;
+  subjectId?: string;
+  passMarks?: number;
   classId?: string;
   className?: string;
   section?: string;

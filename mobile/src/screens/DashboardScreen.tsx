@@ -20,6 +20,7 @@ import {
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
 import { TeacherDashboardScreen } from './TeacherDashboardScreen';
+import { AdminDashboardScreen } from './AdminDashboardScreen';
 
 interface DashboardScreenProps {
   user: User;
@@ -96,7 +97,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   useEffect(() => {
     // Teachers get the scoped TeacherDashboardScreen, which loads its own data.
     // Skip the generic loader so no unscoped /api/timetables request is made for them.
-    if (user.role === 'TEACHER') return;
+    if (user.role === 'TEACHER' || isAdmin) return;
     loadDashboardData();
   }, [user.id]);
 
@@ -114,6 +115,19 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   if (user.role === 'TEACHER') {
     return (
       <TeacherDashboardScreen
+        user={user}
+        onOpenMenu={onOpenMenu}
+        onOpenProfile={onOpenProfile}
+        onLogout={onLogout}
+        onNavigateModule={onNavigateModule}
+      />
+    );
+  }
+
+  // Admin-tier roles get the live school overview.
+  if (isAdmin) {
+    return (
+      <AdminDashboardScreen
         user={user}
         onOpenMenu={onOpenMenu}
         onOpenProfile={onOpenProfile}

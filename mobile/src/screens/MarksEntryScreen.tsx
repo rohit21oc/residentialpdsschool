@@ -9,12 +9,13 @@ import {
   ActivityIndicator,
   Alert,
   RefreshControl,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, Student, ClassItem, Exam, SubjectItem } from '../types';
 import { TeacherAuthorizedAssignments } from '../types/teacher';
 import { SchoolHeader } from '../components/SchoolHeader';
-import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
+import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { apiService } from '../services/apiService';
 import { loadScopedPickers } from '../utils/teacherScope';
 import {
@@ -23,6 +24,16 @@ import {
 } from '../utils/teacherScopeRules';
 import { sanitizeMarksInput, validateMarksForSave, toggleAbsentRow } from '../utils/marksRules';
 import { createSubmitGuard } from '../utils/submitGuard';
+import {
+  examsForSessionAndClass,
+  findClass,
+  gradeForMarks,
+  marksSnapshot,
+  resolvePaperConfig,
+  rosterForSelection,
+  sectionNames,
+  subjectsForClass,
+} from '../utils/marksEntryRules';
 
 interface MarksEntryScreenProps {
   user: User;
@@ -38,6 +49,7 @@ interface StudentMarkInput {
   admissionNumber?: string;
   marksObtained: string;
   isAbsent: boolean;
+  photo?: string;
 }
 
 const DEFAULT_SESSIONS = ['2026-2027', '2025-2026', '2024-2025'];
@@ -67,7 +79,8 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
   const [assignments, setAssignments] = useState<TeacherAuthorizedAssignments | null>(null);
 
   // 5. Roster & Marks Data
-  const [maxMarks, setMaxMarks] = useState<number>(100);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [savedSnapshot, setSavedSnapshot] = useState('');
   const [studentMarks, setStudentMarks] = useState<StudentMarkInput[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -113,9 +126,6 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
           );
           if (matching.length > 0) {
             setSelectedExamId(matching[0].id);
-            if (matching[0].maxMarks && matching[0].maxMarks > 0) {
-              setMaxMarks(matching[0].maxMarks);
-            }
           }
         }
 
@@ -146,22 +156,7 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
           const firstSec = typeof rawSecs[0] === 'string' ? rawSecs[0] : (rawSecs[0] as any)?.name || 'A';
           setSelectedSection(firstSec);
 
-          // Scope subjects for this initial class & section
-          if (pickers.assignments) {
-            const scopedSubs = scopeSubjectsForClassAndSection(
-              rawSubs,
-              pickers.assignments,
-              initialClassId,
-              firstSec
-            );
-            if (scopedSubs.length > 0) {
-              setSelectedSubjectId(scopedSubs[0].id || scopedSubs[0].name);
-            } else {
-              setSelectedSubjectId('');
-            }
-          } else if (rawSubs.length > 0) {
-            setSelectedSubjectId(rawSubs[0].id || rawSubs[0].name);
-          }
+          // Exam and subject are picked by the effects below, from this class only.
         } else {
           setClasses([]);
           setSelectedClassId('');
@@ -185,109 +180,123 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
     };
   }, []);
 
-  // Filter examinations strictly by the selected academic session
-  const filteredExams = useMemo(() => {
-    return allExams.filter(
-      (e) => !e.academicSession || e.academicSession === selectedSession
-    );
-  }, [allExams, selectedSession]);
+  // ---- Derived selection (all filtering rules live in utils/marksEntryRules.ts) ----
+  const selectedClass = useMemo(() => findClass(classes, selectedClassId), [classes, selectedClassId]);
+  const resolvedClassId = selectedClass?.id || selectedClassId;
 
-  // Available sections for currently selected class
-  const availableSections = useMemo(() => {
-    const cls = classes.find((c) => c.id === selectedClassId || c.name === selectedClassId);
-    if (!cls || !cls.sections || cls.sections.length === 0) return ['A'];
-    return cls.sections.map((s) => (typeof s === 'string' ? s : (s as any).name || 'A'));
-  }, [classes, selectedClassId]);
+  // Exams of the selected session that apply to the selected class
+  const filteredExams = useMemo(
+    () => examsForSessionAndClass(allExams, selectedSession, resolvedClassId) as Exam[],
+    [allExams, selectedSession, resolvedClassId]
+  );
 
-  // Available subjects for the currently selected class and section
+  const availableSections = useMemo(() => sectionNames(selectedClass), [selectedClass]);
+
+  // Only subjects assigned to the selected class; teachers are narrowed further to their assignments.
   const availableSubjects = useMemo(() => {
-    if (!assignments) {
-      return allSubjects;
-    }
-    return scopeSubjectsForClassAndSection(
-      allSubjects,
-      assignments,
-      selectedClassId,
-      selectedSection
+    const ofClass = subjectsForClass(allSubjects, resolvedClassId, selectedClass?.name);
+    if (!assignments) return ofClass;
+    return scopeSubjectsForClassAndSection(ofClass, assignments, selectedClassId, selectedSection);
+  }, [allSubjects, assignments, resolvedClassId, selectedClass, selectedClassId, selectedSection]);
+
+  const selectedExam = useMemo(() => allExams.find((e) => e.id === selectedExamId), [allExams, selectedExamId]);
+  const selectedSubject = useMemo(
+    () => availableSubjects.find((s) => s.id === selectedSubjectId || s.name === selectedSubjectId),
+    [availableSubjects, selectedSubjectId]
+  );
+  // Maximum / pass marks come from the examination configuration.
+  const paperConfig = useMemo(
+    () => resolvePaperConfig(selectedExam as any, selectedSubject, resolvedClassId, selectedSection),
+    [selectedExam, selectedSubject, resolvedClassId, selectedSection]
+  );
+  const maxMarks = paperConfig.maxMarks;
+
+  const visibleMarks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return studentMarks;
+    return studentMarks.filter(
+      (s) =>
+        s.name.toLowerCase().includes(q) ||
+        String(s.rollNumber || '').toLowerCase() === q ||
+        String(s.admissionNumber || '').toLowerCase().includes(q)
     );
-  }, [allSubjects, assignments, selectedClassId, selectedSection]);
+  }, [studentMarks, searchQuery]);
 
-  // When examination changes, load its configured maxMarks
+  const isDirty = studentMarks.length > 0 && marksSnapshot(studentMarks) !== savedSnapshot;
+
+  // Keep dependent selections valid: exam must belong to session+class, subject must belong to class.
   useEffect(() => {
-    const exam = allExams.find((e) => e.id === selectedExamId);
-    if (exam && exam.maxMarks && exam.maxMarks > 0) {
-      setMaxMarks(exam.maxMarks);
+    if (selectedExamId && !filteredExams.some((e) => e.id === selectedExamId)) {
+      setSelectedExamId(filteredExams[0]?.id || '');
+    } else if (!selectedExamId && filteredExams.length > 0) {
+      setSelectedExamId(filteredExams[0].id);
     }
-  }, [selectedExamId, allExams]);
+  }, [filteredExams]);
 
-  // Handle Academic Session Change: reload session exams and reset downstream selections
+  useEffect(() => {
+    if (!loading && selectedSubjectId && !selectedSubject) {
+      setSelectedSubjectId(availableSubjects[0]?.id || '');
+    } else if (!selectedSubjectId && availableSubjects.length > 0) {
+      setSelectedSubjectId(availableSubjects[0].id || availableSubjects[0].name);
+    }
+  }, [availableSubjects, loading]);
+
+  /** Runs `action` straight away, or after the user agrees to discard marks that are not saved yet. */
+  const guardUnsaved = (action: () => void) => {
+    if (!isDirty) {
+      action();
+      return;
+    }
+    Alert.alert('Unsaved marks', 'You have marks that are not saved. Changing the selection will discard them.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: action },
+    ]);
+  };
+
+  const resetRoster = () => {
+    setStudentMarks([]);
+    setSavedSnapshot('');
+    setSearchQuery('');
+  };
+
   const handleSessionChange = (newSession: string) => {
     if (newSession === selectedSession) return;
-    setSelectedSession(newSession);
-    setStudentMarks([]); // Clear stale marks
-
-    const matching = allExams.filter(
-      (e) => !e.academicSession || e.academicSession === newSession
-    );
-    if (matching.length > 0) {
-      setSelectedExamId(matching[0].id);
-      if (matching[0].maxMarks) setMaxMarks(matching[0].maxMarks);
-    } else {
-      setSelectedExamId('');
-    }
+    guardUnsaved(() => {
+      setSelectedSession(newSession);
+      setSelectedExamId(''); // re-picked from the new session's exams
+      resetRoster();
+    });
   };
 
-  // Handle Exam Change: clear stale roster data
   const handleExamChange = (newExamId: string) => {
     if (newExamId === selectedExamId) return;
-    setSelectedExamId(newExamId);
-    setStudentMarks([]);
+    guardUnsaved(() => {
+      setSelectedExamId(newExamId);
+      resetRoster();
+    });
   };
 
-  // Handle Class Change: filter sections and subjects, clear stale marks
   const handleClassChange = (newClassId: string) => {
     if (newClassId === selectedClassId) return;
-    setSelectedClassId(newClassId);
-    setStudentMarks([]);
-
-    const cls = classes.find((c) => c.id === newClassId || c.name === newClassId);
-    const secs = cls?.sections && cls.sections.length > 0
-      ? cls.sections.map((s) => (typeof s === 'string' ? s : (s as any).name || 'A'))
-      : ['A'];
-    const initialSec = secs[0];
-    setSelectedSection(initialSec);
-
-    if (assignments) {
-      const scopedSubs = scopeSubjectsForClassAndSection(
-        allSubjects,
-        assignments,
-        newClassId,
-        initialSec
-      );
-      setSelectedSubjectId(scopedSubs.length > 0 ? (scopedSubs[0].id || scopedSubs[0].name) : '');
-    }
+    guardUnsaved(() => {
+      const cls = findClass(classes, newClassId);
+      setSelectedClassId(newClassId);
+      setSelectedSection(sectionNames(cls)[0] || 'A');
+      // Subject and exam belong to the class: clear them, the effects above pick valid ones.
+      setSelectedSubjectId('');
+      setSelectedExamId('');
+      resetRoster();
+    });
   };
 
-  // Handle Section Change: re-filter subjects, clear stale marks
   const handleSectionChange = (newSection: string) => {
     if (newSection === selectedSection) return;
-    setSelectedSection(newSection);
-    setStudentMarks([]);
-
-    if (assignments) {
-      const scopedSubs = scopeSubjectsForClassAndSection(
-        allSubjects,
-        assignments,
-        selectedClassId,
-        newSection
-      );
-      if (!scopedSubs.some((s) => s.id === selectedSubjectId || s.name === selectedSubjectId)) {
-        setSelectedSubjectId(scopedSubs.length > 0 ? (scopedSubs[0].id || scopedSubs[0].name) : '');
-      }
-    }
+    guardUnsaved(() => {
+      setSelectedSection(newSection);
+      resetRoster();
+    });
   };
 
-  // Handle Subject Change: validate eligibility and clear stale marks
   const handleSubjectChange = (newSubjectId: string) => {
     if (newSubjectId === selectedSubjectId) return;
 
@@ -298,15 +307,18 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
       );
       return;
     }
-
-    setSelectedSubjectId(newSubjectId);
-    setStudentMarks([]);
+    guardUnsaved(() => {
+      setSelectedSubjectId(newSubjectId);
+      resetRoster();
+    });
   };
 
-  // Load Students & Existing Marks for the active selection
+  const handleBack = () => guardUnsaved(onBack);
+
+  // Load the roster (this class + section only) and the marks already saved for it
   const loadRosterAndMarks = async () => {
     if (!selectedClassId || !selectedExamId || !selectedSubjectId) {
-      setStudentMarks([]);
+      resetRoster();
       return;
     }
 
@@ -314,59 +326,53 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
     setFeedback(null);
 
     try {
-      // 1. Fetch students enrolled in this class/section
-      const studentsRes = await apiService.getStudents(100);
-      let enrolled: Student[] = [];
-      if (studentsRes.ok && studentsRes.data) {
-        enrolled = studentsRes.data.filter((s) => {
-          const matchClass = s.classId === selectedClassId || s.className === selectedClassId;
-          const matchSec = !selectedSection || (s.section || 'A').toUpperCase() === selectedSection.toUpperCase();
-          return matchClass && matchSec;
-        });
-
-        if (enrolled.length === 0) {
-          enrolled = studentsRes.data.filter(
-            (s) => s.classId === selectedClassId || s.className === selectedClassId
-          );
-        }
+      // 1. Students of exactly this class and section, filtered by the server and re-checked here.
+      const studentsRes = await apiService.getAllStudents({
+        classId: resolvedClassId,
+        section: selectedSection,
+        status: 'ACTIVE',
+      });
+      if (!studentsRes.ok) {
+        setFeedback({ type: 'error', message: studentsRes.error || 'Could not load the students of this class.' });
+        resetRoster();
+        return;
       }
+      const enrolled: Student[] = rosterForSelection(studentsRes.data, {
+        classId: resolvedClassId,
+        className: selectedClass?.name,
+        section: selectedSection,
+        session: selectedSession,
+      }).sort((a, b) => Number(a.rollNumber || 0) - Number(b.rollNumber || 0) || a.name.localeCompare(b.name));
 
-      // 2. Fetch existing saved marks from server
+      // 2. Marks already saved for this exam + subject
       const marksRes = await apiService.getMarks({
         examId: selectedExamId,
-        classId: selectedClassId,
+        classId: resolvedClassId,
         section: selectedSection,
         subjectId: selectedSubjectId,
       });
-
-      const marksMap: Record<string, { marksObtained: number; isAbsent?: boolean; maxMarks?: number }> = {};
+      const marksMap: Record<string, { marksObtained: number; isAbsent?: boolean }> = {};
       if (marksRes.ok && marksRes.data) {
         marksRes.data.forEach((m) => {
-          marksMap[m.studentId] = {
-            marksObtained: m.marksObtained,
-            isAbsent: m.isAbsent,
-            maxMarks: m.maxMarks,
-          };
-          if (m.maxMarks && m.maxMarks > 0) {
-            setMaxMarks(m.maxMarks);
-          }
+          marksMap[m.studentId] = { marksObtained: m.marksObtained, isAbsent: m.isAbsent };
         });
       }
 
-      // 3. Assemble clean input roster
-      const inputs: StudentMarkInput[] = enrolled.map((s) => {
-        const existing = marksMap[s.id];
+      // 3. Clean input roster. A student with no saved mark stays blank (never turned into 0).
+      const inputs: StudentMarkInput[] = enrolled.map((st) => {
+        const existing = marksMap[st.id];
         return {
-          studentId: s.id,
-          name: s.name,
-          rollNumber: s.rollNumber,
-          admissionNumber: s.admissionNumber,
-          marksObtained: existing?.marksObtained !== undefined ? String(existing.marksObtained) : '',
+          studentId: st.id,
+          name: st.name,
+          rollNumber: st.rollNumber,
+          admissionNumber: st.admissionNumber,
+          photo: st.photo || st.photoFileKey,
+          marksObtained: existing && !existing.isAbsent && existing.marksObtained !== undefined ? String(existing.marksObtained) : '',
           isAbsent: !!existing?.isAbsent,
         };
       });
-
       setStudentMarks(inputs);
+      setSavedSnapshot(marksSnapshot(inputs));
     } catch {
       setFeedback({ type: 'error', message: 'Failed to load examination marks roster.' });
     } finally {
@@ -382,8 +388,10 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
   }, [selectedClassId, selectedSection, selectedExamId, selectedSubjectId, selectedSession]);
 
   const handleRefresh = () => {
-    setRefreshing(true);
-    loadRosterAndMarks();
+    guardUnsaved(() => {
+      setRefreshing(true);
+      loadRosterAndMarks();
+    });
   };
 
   const handleMarkChange = (studentId: string, value: string) => {
@@ -406,27 +414,15 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
     if (isAbsent) return 'AB';
     const num = parseFloat(obtainedStr);
     if (isNaN(num)) return '-';
-    const pct = (num / maxMarks) * 100;
-    if (pct >= 91) return 'A1';
-    if (pct >= 81) return 'A2';
-    if (pct >= 71) return 'B1';
-    if (pct >= 61) return 'B2';
-    if (pct >= 51) return 'C1';
-    if (pct >= 41) return 'C2';
-    if (pct >= 33) return 'D';
-    return 'E/F';
+    return gradeForMarks(num, maxMarks).grade;
   };
 
-  const handleSave = async (status: 'DRAFT' | 'SUBMITTED') => {
-    if (!submitGuard.tryEnter()) return;
+  const handleSave = (status: 'DRAFT' | 'SUBMITTED') => {
+    if (saving) return;
 
     // Check teacher authorization before saving
     if (assignments && !isTeacherAuthorizedForSubject(assignments, selectedClassId, selectedSection, selectedSubjectId)) {
-      submitGuard.leave();
-      Alert.alert(
-        'Unauthorized Subject',
-        'You are not authorized to save marks for this subject.'
-      );
+      Alert.alert('Unauthorized Subject', 'You are not authorized to save marks for this subject.');
       return;
     }
 
@@ -439,31 +435,47 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
       })),
       maxMarks
     );
-
     if (checked.errors.length > 0) {
-      submitGuard.leave();
       Alert.alert('Check the marks', checked.errors.slice(0, 5).join('\n'));
       return;
     }
-
-    const payloadMarks = checked.valid.map((m) => ({ ...m, maxMarks, remarks: '' }));
-
-    if (payloadMarks.length === 0) {
-      submitGuard.leave();
+    if (checked.valid.length === 0) {
       Alert.alert('No Marks Entered', 'Please enter marks for at least one student before saving.');
       return;
     }
 
+    const pending = studentMarks.length - checked.valid.length;
+    if (status === 'SUBMITTED') {
+      Alert.alert(
+        'Submit final marks?',
+        `${selectedExam?.name || 'Exam'} • ${selectedClass?.name || ''} ${selectedSection} • ${selectedSubject?.name || ''}\n\n` +
+          `${checked.valid.length} of ${studentMarks.length} students will be submitted.` +
+          (pending > 0 ? `\n${pending} student(s) have no marks and will stay pending (not counted as zero).` : '') +
+          '\n\nSubmitted marks go for review.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Submit', onPress: () => void doSave(status, checked.valid) },
+        ]
+      );
+      return;
+    }
+    void doSave(status, checked.valid);
+  };
+
+  const doSave = async (
+    status: 'DRAFT' | 'SUBMITTED',
+    valid: Array<{ studentId: string; marksObtained: number; isAbsent: boolean }>
+  ) => {
+    if (!submitGuard.tryEnter()) return;
     setSaving(true);
     setFeedback(null);
-
     try {
       const res = await apiService.saveMarks({
-        marksList: payloadMarks,
+        marksList: valid.map((m) => ({ ...m, maxMarks, remarks: '' })),
         examId: selectedExamId,
-        classId: selectedClassId,
+        classId: resolvedClassId,
         section: selectedSection,
-        subjectId: selectedSubjectId,
+        subjectId: selectedSubject?.id || selectedSubjectId,
         academicSession: selectedSession,
         submissionStatus: status,
       });
@@ -474,9 +486,10 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
           message: res.error || 'Failed to save marks. Please check your network and permissions.',
         });
       } else {
+        setSavedSnapshot(marksSnapshot(studentMarks));
         setFeedback({
           type: 'success',
-          message: `Marks ${status === 'DRAFT' ? 'saved as draft' : 'submitted successfully'} for ${res.count || payloadMarks.length} students.`,
+          message: `Marks ${status === 'DRAFT' ? 'saved as draft' : 'submitted successfully'} for ${res.count || valid.length} students.`,
         });
       }
     } catch {
@@ -492,7 +505,7 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
       <SchoolHeader
         user={user}
         showBack
-        onBack={onBack}
+        onBack={handleBack}
         onOpenMenu={onOpenMenu}
         onOpenProfile={onOpenProfile}
         title="Marks Entry"
@@ -668,13 +681,35 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
           </View>
         )}
 
+        {/* Selection summary */}
+        {!loading && selectedExamId && selectedSubjectId && (
+          <View style={styles.summaryBox}>
+            <Text style={styles.summaryTitle} numberOfLines={2}>
+              {selectedExam?.name} • {selectedClass?.name} - {selectedSection} • {selectedSubject?.name}
+            </Text>
+            <Text style={styles.summarySub}>
+              {studentMarks.length} students • Max {maxMarks} • Pass {paperConfig.passMarks}
+            </Text>
+          </View>
+        )}
+
         {/* Student Marks List */}
         {!loading && (
           <View style={styles.marksList}>
             <View style={styles.marksHeaderRow}>
-              <Text style={styles.marksHeaderTitle}>Students ({studentMarks.length})</Text>
+              <Text style={styles.marksHeaderTitle}>Students ({visibleMarks.length}{visibleMarks.length !== studentMarks.length ? ` of ${studentMarks.length}` : ''})</Text>
               <Text style={styles.marksHeaderSub}>Marks / Grade</Text>
             </View>
+            {studentMarks.length > 0 && (
+              <TextInput
+                style={styles.searchInput}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search name, roll or admission no."
+                placeholderTextColor="#94A3B8"
+                autoCorrect={false}
+              />
+            )}
 
             {studentMarks.length === 0 ? (
               <View style={styles.emptyRosterBox}>
@@ -683,12 +718,19 @@ export const MarksEntryScreen: React.FC<MarksEntryScreenProps> = ({
                 </Text>
               </View>
             ) : (
-              studentMarks.map((s, idx) => {
+              visibleMarks.map((s, idx) => {
                 const grade = calculateGrade(s.marksObtained, s.isAbsent);
 
                 return (
                   <View key={s.studentId || idx} style={styles.markCard}>
                     {/* Left: Student Meta */}
+                    {s.photo && resolveFileUrl(s.photo) ? (
+                      <Image source={{ uri: resolveFileUrl(s.photo) }} style={styles.avatar} />
+                    ) : (
+                      <View style={[styles.avatar, styles.avatarFallback]}>
+                        <Text style={styles.avatarText}>{(s.name || '?').trim().charAt(0).toUpperCase()}</Text>
+                      </View>
+                    )}
                     <View style={styles.studentMetaCol}>
                       <Text style={styles.studentName} numberOfLines={1}>
                         {s.name}
@@ -867,6 +909,31 @@ const styles = StyleSheet.create({
   secBtnTextActive: {
     color: '#FFFFFF',
   },
+  summaryBox: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    padding: 12,
+    marginHorizontal: 16,
+    marginBottom: 8,
+  },
+  summaryTitle: { fontSize: 13, fontWeight: '800', color: BRAND_COLORS.primary },
+  summarySub: { fontSize: 12, color: '#475569', marginTop: 2 },
+  searchInput: {
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 13,
+    color: '#0F172A',
+    marginBottom: 8,
+  },
+  avatar: { width: 38, height: 38, borderRadius: 19, marginRight: 10, backgroundColor: '#E2E8F0' },
+  avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: BRAND_COLORS.primaryRoyal },
+  avatarText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
   maxMarksBox: {
     paddingVertical: 8,
     paddingHorizontal: 12,
