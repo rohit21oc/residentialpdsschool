@@ -3,6 +3,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
+import { CommsTabs } from '../components/CommsTabs';
 import { T } from '../components/teacher-home/T';
 import { FONT, TH } from '../theme/teacherHome';
 import { ChatInbox } from '../components/comm/ChatInbox';
@@ -18,11 +19,13 @@ interface Props {
   onBack: () => void;
   onOpenMenu?: () => void;
   onOpenProfile?: () => void;
+  /** Switches between Notices, Messages and Live Events. */
+  onNavigateModule?: (moduleId: string) => void;
 }
 
 export const FEE_ALERT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT'];
 
-export const MessagesScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile }) => {
+export const MessagesScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile, onNavigateModule }) => {
   const mayFees = FEE_ALERT_ROLES.includes(user.role);
   const [tab, setTab] = useState<'CHATS' | 'FEES'>('CHATS');
   const [unread, setUnread] = useState(0);
@@ -32,6 +35,7 @@ export const MessagesScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
   return (
     <SafeAreaView style={s.safe}>
       <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="Messages" subtitle={unread ? `${unread} unread` : 'Chat with parents'} />
+      <CommsTabs user={user} active="messages" onNavigateModule={onNavigateModule} />
       {mayFees && (
         <View style={s.tabs}>
           {(['CHATS', 'FEES'] as const).map((t) => (

@@ -42,6 +42,9 @@ const QUICK_ACTIONS: { id: string; label: string; icon: QuickActionItem['icon'] 
   { id: 'marks-entry', label: 'Enter\nMarks', icon: 'notebook' },
   { id: 'students', label: 'My\nStudents', icon: 'users' },
   { id: 'timetable', label: 'View\nTimetable', icon: 'calendar' },
+  { id: 'my-classes', label: 'My\nClasses', icon: 'graduation-cap' },
+  { id: 'homework', label: 'Home-\nwork', icon: 'book-open' },
+  { id: 'communication', label: 'Notices', icon: 'megaphone' },
   { id: 'messages', label: 'Parent\nChat', icon: 'message-circle' },
 ];
 
@@ -241,6 +244,35 @@ export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
         {!!subtitle && <T style={styles.greetingSubtitle}>{subtitle}</T>}
       </View>
 
+      {visibleSections.length > 0 && (
+        <>
+          <SectionHeading
+            title="Assigned classes & subjects"
+            action={canOpen('my-classes') ? 'View all' : undefined}
+            onActionPress={canOpen('my-classes') ? () => openModule('my-classes') : undefined}
+          />
+          <View style={styles.chipWrap}>
+            {visibleSections.slice(0, 6).map((sec) => (
+              <TouchableOpacity
+                key={`${sec.classId}|${sec.section}`}
+                style={styles.chip}
+                onPress={canOpen('my-classes') ? () => openModule('my-classes') : undefined}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel={`${sec.className} ${sec.section}. ${(sec.subjects || []).join(', ')}`}
+              >
+                <T style={styles.chipTitle} numberOfLines={1}>
+                  {sec.className} - {sec.section}
+                </T>
+                <T style={styles.chipSub} numberOfLines={1}>
+                  {(sec.subjects || []).length > 0 ? sec.subjects.join(', ') : `${sec.studentCount} students`}
+                </T>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </>
+      )}
+
       <TimetableCard view={timetableView} onOpenTimetable={canOpen('timetable') ? () => openModule('timetable') : undefined} />
 
       {quickActions.length > 0 && <QuickActions actions={quickActions} />}
@@ -317,6 +349,10 @@ const styles = StyleSheet.create({
   content: { gap: 12, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 },
   banner: { backgroundColor: TH.goldSoft, borderRadius: 12, padding: 12 },
   bannerText: { fontFamily: FONT.regular, fontSize: 12, lineHeight: 17, color: TH.goldInk },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minWidth: '30%', flexGrow: 1, maxWidth: '48%', backgroundColor: TH.surface, borderRadius: 12, borderWidth: 1, borderColor: TH.border, paddingHorizontal: 12, paddingVertical: 8, gap: 2 },
+  chipTitle: { fontFamily: FONT.bold, fontSize: 12, color: TH.royal },
+  chipSub: { fontFamily: FONT.regular, fontSize: 10, color: TH.muted },
   greeting: { gap: 4 },
   dateLine: { fontFamily: FONT.regular, fontSize: 10, lineHeight: 14, color: TH.muted },
   greetingTitle: { fontFamily: FONT.heading, fontSize: 26, lineHeight: 36.4, color: TH.ink },

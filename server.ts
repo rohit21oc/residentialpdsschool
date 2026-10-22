@@ -139,6 +139,7 @@ import {
   canAssignRole,
   canManageUserAccount,
 } from './src/utils/rbac.ts';
+import { migrateTeachingFields, qualifiedClassNames, unifiedSubjectExpertise, uniqueNames } from './src/utils/teacherSubjects.ts';
 
 // Central in-memory state for customized role permissions
 let customizedRolePermissions: Record<string, PermissionKey[]> = {};
@@ -1681,6 +1682,19 @@ async function startServer() {
       persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     }
     staff = loadedStaff || [];
+    // "Additional Subjects Handled" was folded into Subject Expertise: merge existing values once, keep every subject.
+    {
+      let migratedCount = 0;
+      staff = staff.map((st) => {
+        const r = migrateTeachingFields(st as any);
+        if (r.changed) migratedCount++;
+        return r.staff as TeacherStaff;
+      });
+      if (migratedCount > 0) {
+        persistentStorage.saveStaffToDisk(staff);
+        console.log(`[School ERP Server] Merged Additional Subjects into Subject Expertise for ${migratedCount} staff record(s).`);
+      }
+    }
     await reconcileStaffWithUserModel();
     await reconcileAdminWithUserModel();
     classes = (loadedClasses || []).sort((a, b) => (a.numericOrder || 0) - (b.numericOrder || 0));
@@ -10584,7 +10598,7 @@ async function startServer() {
       }
 
       const newStaff = {
-        ...(cleanBody as Partial<TeacherStaff>),
+        ...(migrateTeachingFields(cleanBody as any).staff as Partial<TeacherStaff>),
         id: req.body.id ? String(req.body.id) : `t-${Date.now()}`,
         employeeId,
         name: String(req.body.name).trim(),
@@ -10762,6 +10776,19 @@ async function startServer() {
     const canEditFinancial = isStaffPayrollTier(actor?.role) || ['SUPER_ADMIN', 'SCHOOL_ADMIN'].includes(actorRole);
     if (!canEditFinancial) {
       for (const key of [...STAFF_FINANCIAL_FIELDS, 'payrollInformation']) delete payload[key];
+    }
+
+    // An older form may still send Additional Subjects: fold them into Subject Expertise instead of storing a second list.
+    if (payload.additionalSubjects !== undefined || payload.teachingProfile?.additionalSubjects !== undefined) {
+      const base = Array.isArray(payload.subjectExpertise) ? payload.subjectExpertise : unifiedSubjectExpertise(currentStaff as any);
+      const merged = uniqueNames([...base, ...(Array.isArray(payload.additionalSubjects) ? payload.additionalSubjects : []), ...(Array.isArray(payload.teachingProfile?.additionalSubjects) ? payload.teachingProfile.additionalSubjects : [])]);
+      delete payload.additionalSubjects;
+      payload.subjectExpertise = merged;
+      payload.specializationSubjects = merged;
+      if (payload.teachingProfile) {
+        payload.teachingProfile = { ...payload.teachingProfile, subjectExpertise: merged };
+        delete payload.teachingProfile.additionalSubjects;
+      }
     }
 
     const fieldError = validateStaffFields(payload, { isCreate: false, existing: currentStaff });
@@ -12582,18 +12609,7 @@ async function startServer() {
     // 6. Classes Qualified to Teach (CBSE levels permitted)
     // Supports teacher.classesQualifiedToTeach (comma-separated string or array),
     // teacher.qualifiedClasses (array), and teacher.teachingProfile?.classesQualifiedToTeach
-    const rawQualified: string[] = [];
-    if (Array.isArray((teacher as any).qualifiedClasses)) {
-      rawQualified.push(...(teacher as any).qualifiedClasses);
-    }
-    if (Array.isArray((teacher as any).classesQualifiedToTeach)) {
-      rawQualified.push(...(teacher as any).classesQualifiedToTeach);
-    } else if (typeof (teacher as any).classesQualifiedToTeach === 'string' && (teacher as any).classesQualifiedToTeach.trim()) {
-      rawQualified.push(...(teacher as any).classesQualifiedToTeach.split(',').map((s: string) => s.trim()));
-    }
-    if (teacher.teachingProfile && Array.isArray((teacher.teachingProfile as any).classesQualifiedToTeach)) {
-      rawQualified.push(...(teacher.teachingProfile as any).classesQualifiedToTeach);
-    }
+    const rawQualified: string[] = qualifiedClassNames(teacher as any);
 
     const uniqueQualified = Array.from(new Set(rawQualified.filter(Boolean)));
     for (const qClass of uniqueQualified) {
@@ -12609,14 +12625,13 @@ async function startServer() {
           ? matched.detailedSections.filter((ds) => (ds.status || 'ACTIVE') !== 'INACTIVE').map((ds) => ds.name)
           : (matched.sections || ['A']);
 
-        const teacherSubjects = [
+        // Subjects the teacher is qualified for: Subject Expertise plus the primary subject.
+        const teacherSubjects = uniqueNames([
           (teacher as any).assignedPrimarySubject,
-          ...(Array.isArray((teacher as any).subjectExpertise) ? (teacher as any).subjectExpertise : []),
-          ...(Array.isArray((teacher as any).specializationSubjects) ? (teacher as any).specializationSubjects : []),
+          teacher.teachingProfile?.assignedPrimarySubject,
+          ...unifiedSubjectExpertise(teacher as any),
           ...(Array.isArray((teacher as any).subjects) ? (teacher as any).subjects : []),
-          ...(teacher.teachingProfile?.assignedPrimarySubject ? [teacher.teachingProfile.assignedPrimarySubject] : []),
-          ...(Array.isArray(teacher.teachingProfile?.subjectExpertise) ? teacher.teachingProfile.subjectExpertise : []),
-        ].filter(Boolean).map((s: string) => s.trim().toLowerCase());
+        ]).map((s) => s.toLowerCase());
 
         const classSubs = subjects.filter(
           (s) => (s.status || 'ACTIVE') === 'ACTIVE' && Array.isArray(s.classIds) && s.classIds.includes(matched.id)
@@ -12625,15 +12640,10 @@ async function startServer() {
         sectionsList.forEach((sec) => {
           const entry = ensureEntry(matched.id, matched.name, sec, false);
           if (entry) {
-            let addedAny = false;
+            // Only subjects the teacher is qualified for that this class actually has. A teacher with no
+            // matching subject keeps class-level access (their students) but cannot enter marks for any subject.
             for (const cs of classSubs) {
-              if (teacherSubjects.length === 0 || teacherSubjects.includes(cs.name.toLowerCase()) || teacherSubjects.includes(cs.id.toLowerCase())) {
-                entry.subjectsMap.set(cs.id, cs.name);
-                addedAny = true;
-              }
-            }
-            if (!addedAny) {
-              for (const cs of classSubs) {
+              if (teacherSubjects.includes(cs.name.toLowerCase()) || teacherSubjects.includes(cs.id.toLowerCase())) {
                 entry.subjectsMap.set(cs.id, cs.name);
               }
             }
@@ -12846,6 +12856,49 @@ async function startServer() {
     res.status(403).json({ error: 'Forbidden: Role not authorized to mark attendance.' });
   });
 
+  /**
+   * "My Classes": the classes a teacher is assigned to (class incharge, teaching profile, assigned classes,
+   * timetable) and, separately, the classes they are only qualified to teach. Same source as every other
+   * teacher permission, so what this lists is exactly what the teacher can open.
+   */
+  function buildTeacherClassGroups(teacher: TeacherStaff, allDetailed: ReturnType<typeof getTeacherTeachingAssignmentsDetailed>) {
+    const withoutQualified: any = {
+      ...teacher,
+      qualifiedClasses: [],
+      classesQualifiedToTeach: '',
+      teachingProfile: teacher.teachingProfile ? { ...teacher.teachingProfile, classesQualifiedToTeach: [] } : teacher.teachingProfile,
+    };
+    const assignedDetailed = getTeacherTeachingAssignmentsDetailed(withoutQualified as TeacherStaff);
+    const key = (d: { classId: string; section: string }) => `${d.classId}|${d.section.toUpperCase()}`;
+    const assignedKeys = new Set(assignedDetailed.map(key));
+
+    const group = (rows: typeof allDetailed) => {
+      const byClass = new Map<string, any>();
+      for (const d of rows) {
+        if (!byClass.has(d.classId)) {
+          byClass.set(d.classId, { classId: d.classId, className: d.className, isClassTeacher: false, studentCount: 0, sections: [] as any[], subjects: [] as string[] });
+        }
+        const g = byClass.get(d.classId);
+        const studentCount = students.filter(
+          (st) =>
+            (st.classId === d.classId || (st.className && st.className.toLowerCase() === d.className.toLowerCase())) &&
+            (st.section || 'A').toUpperCase() === d.section.toUpperCase() &&
+            (st.status || 'ACTIVE') === 'ACTIVE'
+        ).length;
+        g.sections.push({ section: d.section, isClassTeacher: !!d.isClassTeacher, studentCount });
+        g.studentCount += studentCount;
+        if (d.isClassTeacher) g.isClassTeacher = true;
+        for (const sub of d.subjects) if (!g.subjects.includes(sub.name)) g.subjects.push(sub.name);
+      }
+      return Array.from(byClass.values());
+    };
+
+    return {
+      assignedClasses: group(assignedDetailed),
+      qualifiedOnlyClasses: group(allDetailed.filter((d) => !assignedKeys.has(key(d)))),
+    };
+  }
+
   // Dedicated Teacher Authorized Assignments Endpoint
   app.get('/api/teacher/authorized-assignments', (req: Request, res: Response) => {
     const { user, session } = getAuthContext(req);
@@ -12903,6 +12956,7 @@ async function startServer() {
         classes: assigned,
         subjects: authorizedSubjects,
         detailedAssignments: detailed,
+        ...buildTeacherClassGroups(currentTeacher, detailed),
       });
     }
 
@@ -13085,9 +13139,7 @@ async function startServer() {
     const teacherSubjects = Array.from(
       new Set([
         ...(currentTeacher.assignedSubjects || []),
-        ...(currentTeacher.teachingProfile?.subjectExpertise || []),
-        ...(currentTeacher.teachingProfile?.additionalSubjects || []),
-        ...(currentTeacher.subjectExpertise || []),
+        ...unifiedSubjectExpertise(currentTeacher as any),
         ...(currentTeacher.teachingProfile?.assignedPrimarySubject ? [currentTeacher.teachingProfile.assignedPrimarySubject] : []),
         ...timetable
           .filter((s) => s.teacherId === currentTeacher!.id || s.teacherId === currentTeacher!.employeeId)

@@ -1,3 +1,5 @@
+import { QualifiedClassesPicker } from './QualifiedClassesPicker';
+import { qualifiedClassNames, unifiedSubjectExpertise } from '../../utils/teacherSubjects';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
@@ -200,26 +202,9 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
   const [totalExperience, setTotalExperience] = useState(
     staff.totalExperience || `${staff.experienceYears || 0} Years`
   );
-  const [selectedSubjectExpertise, setSelectedSubjectExpertise] = useState<string[]>(
-    staff.subjectExpertise || staff.specializationSubjects || []
-  );
-  const initialQualifiedClasses = useMemo(() => {
-    if (Array.isArray(staff.qualifiedClasses) && staff.qualifiedClasses.length > 0) {
-      return staff.qualifiedClasses;
-    }
-    if (staff.classesQualifiedToTeach) {
-      if (Array.isArray(staff.classesQualifiedToTeach)) {
-        return (staff.classesQualifiedToTeach as string[]).map((s) => String(s).trim()).filter(Boolean);
-      }
-      if (typeof staff.classesQualifiedToTeach === 'string' && staff.classesQualifiedToTeach.trim()) {
-        return staff.classesQualifiedToTeach.split(',').map((s) => s.trim()).filter(Boolean);
-      }
-    }
-    if (staff.teachingProfile && Array.isArray((staff.teachingProfile as any).classesQualifiedToTeach)) {
-      return (staff.teachingProfile as any).classesQualifiedToTeach.map((s: string) => String(s).trim()).filter(Boolean);
-    }
-    return [];
-  }, [staff]);
+  // Includes anything recorded earlier as "Additional Subjects", so saving never drops it.
+  const [selectedSubjectExpertise, setSelectedSubjectExpertise] = useState<string[]>(() => unifiedSubjectExpertise(staff));
+  const initialQualifiedClasses = useMemo(() => qualifiedClassNames(staff), [staff]);
 
   const [classesQualified, setClassesQualified] = useState<string[]>(initialQualifiedClasses);
 
@@ -1185,6 +1170,7 @@ export const EditStaffPageView: React.FC<EditStaffPageViewProps> = ({
                   })}
                 </div>
               </div>
+              <QualifiedClassesPicker classes={academicClasses} value={classesQualified} onToggle={toggleQualifiedClass} />
             </div>
           )}
 

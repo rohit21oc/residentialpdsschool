@@ -10,6 +10,7 @@ import { TimetableScreen } from '../screens/TimetableScreen';
 import { StudentAttendanceScreen } from '../screens/StudentAttendanceScreen';
 import { MarksEntryScreen } from '../screens/MarksEntryScreen';
 import { MyStudentsScreen } from '../screens/MyStudentsScreen';
+import { MyClassesScreen } from '../screens/MyClassesScreen';
 import { StudentManagementScreen } from '../screens/StudentManagementScreen';
 import { StaffManagementScreen } from '../screens/StaffManagementScreen';
 import { TeacherProfileScreen } from '../screens/TeacherProfileScreen';
@@ -272,6 +273,17 @@ export const AppNavigator: React.FC = () => {
           />
         );
 
+      case 'my-classes':
+        return (
+          <MyClassesScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenStudents={() => handleNavigate('students')}
+          />
+        );
+
       case 'staff':
         return (
           <StaffManagementScreen
@@ -300,6 +312,7 @@ export const AppNavigator: React.FC = () => {
             onBack={() => setCurrentScreenId('dashboard')}
             onOpenMenu={() => setIsDrawerOpen(true)}
             onOpenProfile={() => setCurrentScreenId('profile')}
+            onNavigateModule={handleNavigate}
           />
         );
 
@@ -330,6 +343,7 @@ export const AppNavigator: React.FC = () => {
             onBack={() => setCurrentScreenId('dashboard')}
             onOpenMenu={() => setIsDrawerOpen(true)}
             onOpenProfile={() => setCurrentScreenId('profile')}
+            onNavigateModule={handleNavigate}
           />
         );
 
@@ -342,6 +356,7 @@ export const AppNavigator: React.FC = () => {
               onBack={() => setCurrentScreenId('dashboard')}
               onOpenMenu={() => setIsDrawerOpen(true)}
               onOpenProfile={() => setCurrentScreenId('profile')}
+              onNavigateModule={handleNavigate}
             />
           );
         }
