@@ -362,7 +362,7 @@ export const EventsManagementTab: React.FC<EventsManagementTabProps> = ({
 
               {/* Cover Image */}
               <div className="space-y-2 p-3 rounded-xl border border-dashed border-slate-300 bg-slate-50">
-                <label className="font-bold text-slate-700 block">Cover Image (Cloudflare R2)</label>
+                <label className="font-bold text-slate-700 block">Cover image</label>
                 <div className="flex items-center gap-3">
                   <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer shadow-xs transition">
                     <UploadCloud className="w-3.5 h-3.5 text-amber-400" />

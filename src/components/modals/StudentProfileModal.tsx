@@ -222,7 +222,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
   };
 
   const handleRemoveDocument = async (doc: AttachedDocument) => {
-    if (window.confirm(`Delete "${doc.title}" from Cloudflare R2 storage?`)) {
+    if (window.confirm(`Delete "${doc.title}"? This cannot be undone.`)) {
       if (doc.fileKey) {
         await fileUploadService.deleteFile(doc.fileKey);
       }
@@ -363,7 +363,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                 </span>
                 {student.photoFileKey && (
                   <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                    R2 Photo Synced
+                    Photo saved
                   </span>
                 )}
               </div>
@@ -941,7 +941,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                                 <span>•</span>
                                 <span>{(doc.fileSize / 1024).toFixed(1)} KB</span>
                                 <span>•</span>
-                                <span className="text-emerald-700 font-semibold">R2 Verified</span>
+                                <span className="text-emerald-700 font-semibold">Stored</span>
                               </div>
                             </div>
                           </div>
@@ -951,7 +951,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                               type="button"
                               onClick={() => handleDownloadDocument(doc)}
                               className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold flex items-center gap-1 transition-colors"
-                              title="Download file via short-lived presigned URL"
+                              title="Download file"
                             >
                               <Download className="w-3.5 h-3.5" />
                               <span>Download</span>
@@ -960,7 +960,7 @@ export const StudentProfileModal: React.FC<StudentProfileModalProps> = ({
                               type="button"
                               onClick={() => handleRemoveDocument(doc)}
                               className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 transition-colors"
-                              title="Delete from Cloudflare R2"
+                              title="Delete file"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

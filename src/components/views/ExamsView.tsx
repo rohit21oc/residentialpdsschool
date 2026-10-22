@@ -2559,7 +2559,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
           setSelectedExamId(savedExam.id);
           setFeedbackMessage({
             type: 'success',
-            text: `Examination "${savedExam.name || savedExam.title}" saved successfully to MongoDB!`,
+            text: `Examination "${savedExam.name || savedExam.title}" saved.`,
           });
           setTimeout(() => setFeedbackMessage(null), 4000);
         }}
@@ -2627,7 +2627,7 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
               <div className="bg-red-50 rounded-xl p-3.5 border border-red-100 text-xs text-red-700 space-y-1.5">
                 <p className="font-bold flex items-center gap-1.5 text-red-800">
                   <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>Permanent MongoDB Deletion</span>
+                  <span>Permanent deletion</span>
                 </p>
                 <p className="text-[11px] leading-relaxed text-red-600">
                   This will safely delete this examination record, all {examToDelete.schedule?.length || 0} scheduled subject paper(s), recorded student marks, admit cards, and publication notices from the database.

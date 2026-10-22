@@ -335,6 +335,7 @@ class PersistentStorageManager {
   public async saveFileMetadata(meta: R2FileMetadata): Promise<void> {
     this.fileMetadataMap.set(meta.fileKey, meta);
     const { _id, ...clean } = meta as any;
+    if (mongoose.connection.readyState !== 1) return; // kept in memory until the database is available
     await FileMetadataModel.findOneAndUpdate(
       { fileKey: clean.fileKey },
       { $set: clean },
@@ -344,6 +345,7 @@ class PersistentStorageManager {
 
   public async deleteFileMetadata(fileKey: string): Promise<boolean> {
     this.fileMetadataMap.delete(fileKey);
+    if (mongoose.connection.readyState !== 1) return true;
     const res = await FileMetadataModel.deleteOne({ fileKey });
     return res.deletedCount > 0;
   }

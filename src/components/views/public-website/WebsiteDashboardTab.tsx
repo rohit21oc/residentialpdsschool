@@ -135,7 +135,7 @@ export const WebsiteDashboardTab: React.FC<WebsiteDashboardTabProps> = ({
     },
     {
       id: 'media',
-      label: 'Cloudflare R2 Media',
+      label: 'Media files',
       count: `${mediaItems.length} Uploads`,
       total: formatFileSize(storageUsageBytes),
       icon: HardDrive,
@@ -159,7 +159,7 @@ export const WebsiteDashboardTab: React.FC<WebsiteDashboardTabProps> = ({
           <p className="text-sm text-slate-300 leading-relaxed">
             Welcome to the centralized content administrative hub for the public-facing school website.
             All banner updates, gallery photos, leadership messages, admission enquiries, and breaking notices
-            sync directly to Cloudflare R2 and the live public portal in real time.
+            appear on the public website as soon as they are saved.
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <button

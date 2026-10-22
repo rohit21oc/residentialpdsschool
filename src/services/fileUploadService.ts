@@ -6,7 +6,7 @@ import {
   StorageFolder,
 } from '../types';
 import { ImageCompressionService } from './imageCompressionService';
-import { getApiUrl, getFileContentUrl } from './apiConfig';
+import { getApiUrl, getFileContentUrl, getAuthHeaders } from './apiConfig';
 
 export interface UploadProgressEvent {
   loaded: number;
@@ -105,15 +105,13 @@ class FileUploadService {
   ): Promise<PresignedUploadResponse> {
     const response = await fetch(getApiUrl('/api/files/presign-upload'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: getAuthHeaders(),
       body: JSON.stringify(request),
     });
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({ error: 'Upload request failed' }));
-      throw new Error(err.error || `Failed to generate upload URL (${response.status})`);
+      throw new Error(err.error || 'The upload could not be started. Please try again.');
     }
 
     return response.json();
@@ -292,7 +290,7 @@ class FileUploadService {
       };
 
       xhr.onerror = () => {
-        reject(new Error('Network failure while uploading directly to Cloudflare R2.'));
+        reject(new Error('The upload failed. Check your connection and try again.'));
       };
 
       xhr.ontimeout = () => {
@@ -301,6 +299,11 @@ class FileUploadService {
 
       xhr.open('PUT', uploadUrl, true);
       xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+      // The school server needs the session to accept the upload; external storage URLs carry their own signature.
+      if (uploadUrl.startsWith(getApiUrl('/api/'))) {
+        const auth = (getAuthHeaders() as Record<string, string>).Authorization;
+        if (auth) xhr.setRequestHeader('Authorization', auth);
+      }
       xhr.send(file);
     });
   }
@@ -320,7 +323,7 @@ class FileUploadService {
     }
 
     try {
-      const res = await fetch(getApiUrl(`/api/files/presign-download?key=${encodeURIComponent(fileKey)}`));
+      const res = await fetch(getApiUrl(`/api/files/presign-download?key=${encodeURIComponent(fileKey)}`), { headers: getAuthHeaders() });
       if (!res.ok) {
         throw new Error('Failed to retrieve file download URL');
       }
@@ -350,7 +353,7 @@ class FileUploadService {
     try {
       const res = await fetch(getApiUrl('/api/files'), {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ fileKey }),
       });
       if (res.ok) {
@@ -374,7 +377,7 @@ class FileUploadService {
     try {
       const res = await fetch(getApiUrl('/api/files/confirm'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify({ fileKey, associatedEntity: entity }),
       });
       return res.ok;
@@ -395,7 +398,7 @@ class FileUploadService {
     mode: string;
   }> {
     try {
-      const res = await fetch(getApiUrl('/api/files/storage-status'));
+      const res = await fetch(getApiUrl('/api/files/storage-status'), { headers: getAuthHeaders() });
       if (res.ok) {
         return await res.json();
       }

@@ -343,7 +343,7 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ currentUser, userR
               </div>
             </div>
             <p className="text-xs text-slate-600 mt-2 max-w-3xl leading-relaxed">
-              Authoritative MongoDB institutional audit trail with server-side pagination. Every administrative,
+              Record of administrative actions. Every administrative,
               financial, academic, and authentication event is logged with operator identity, IP address, and timestamp.
             </p>
           </div>
@@ -660,7 +660,7 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ currentUser, userR
                     <div className="flex flex-col items-center justify-center gap-2">
                       <RefreshCw className="w-6 h-6 animate-spin text-blue-600" />
                       <span className="font-semibold text-xs text-slate-700">
-                        Querying authoritative MongoDB audit ledger...
+                        Loading audit log…
                       </span>
                     </div>
                   </td>

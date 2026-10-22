@@ -1023,7 +1023,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                     <span>Linked Children ({profileData?.children?.length || (profileData?.linkedStudentIds?.length || 0)})</span>
                   </h3>
                   <span className="text-xs text-slate-500 font-medium hidden sm:inline">
-                    Authoritative data directly from MongoDB Atlas
+                    From the school records
                   </span>
                 </div>
 
@@ -1079,7 +1079,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   </div>
                 ) : (
                   <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
-                    No linked student profiles found in MongoDB. Contact school admin to verify student link.
+                    No linked student profiles found. Contact the school office to link your child.
                   </div>
                 )}
               </div>
@@ -2357,7 +2357,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   <span>My Official Documents</span>
                 </h3>
                 <p className="text-slate-500 text-[11px] mt-0.5">
-                  Official certificates and uploaded verification documents stored in secure Cloudflare R2 storage.
+                  Official certificates and uploaded verification documents.
                 </p>
               </div>
 

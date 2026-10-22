@@ -190,7 +190,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
                   {isLoadingFresh && (
                     <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 font-normal">
                       <Loader2 className="w-3 h-3 animate-spin" />
-                      Syncing MongoDB...
+                      Loading…
                     </span>
                   )}
                 </div>

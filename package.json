@@ -20,6 +20,8 @@
     "verify:report-rules": "tsx scripts/verify-report-rules.ts",
     "verify:reports-api": "node scripts/verify-reports-api.mjs",
     "verify:origin-policy": "tsx scripts/verify-origin-policy.ts",
+    "verify:file-policy": "tsx scripts/verify-file-policy.ts",
+    "verify:file-api": "node scripts/verify-file-api.mjs",
     "verify:blank-forms": "tsx scripts/verify-blank-forms.ts",
     "verify:admission-letter": "tsx scripts/verify-admission-letter-pdf.ts",
     "verify:attendance-register": "tsx scripts/verify-attendance-register-pdf.ts",

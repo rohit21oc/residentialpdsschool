@@ -442,7 +442,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     if (res.success) {
       setAlertMessage({
         type: 'success',
-        text: `Attendance register for ${selectedDate} saved successfully to MongoDB! (${res.count} students recorded)`,
+        text: `Attendance register for ${selectedDate} saved (${res.count} students recorded).`,
       });
       // Re-fetch to ensure sync
       api.fetchAttendance({ classId: selectedClassId, section: selectedSection, date: selectedDate });
@@ -725,7 +725,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
     if (res.success) {
       setAlertMessage({
         type: 'success',
-        text: `Staff attendance register for ${staffDate} committed to MongoDB successfully! (${res.count} staff recorded)`,
+        text: `Staff attendance register for ${staffDate} saved (${res.count} staff recorded).`,
       });
     } else {
       setAlertMessage({
@@ -835,7 +835,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
           type: holidayForm.type,
           description: holidayForm.description.trim(),
         });
-        setAlertMessage({ type: 'success', text: `Holiday "${holidayForm.name}" updated successfully in MongoDB.` });
+        setAlertMessage({ type: 'success', text: `Holiday "${holidayForm.name}" updated.` });
       } else {
         await api.addHoliday({
           name: holidayForm.name.trim(),
@@ -844,7 +844,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
           type: holidayForm.type,
           description: holidayForm.description.trim(),
         });
-        setAlertMessage({ type: 'success', text: `Holiday "${holidayForm.name}" created and published in MongoDB.` });
+        setAlertMessage({ type: 'success', text: `Holiday "${holidayForm.name}" created.` });
       }
 
       setIsHolidayModalOpen(false);
@@ -887,7 +887,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
           <div className="flex items-center gap-2">
             <h2 className="text-lg font-black text-slate-900 tracking-tight">Attendance System</h2>
             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
-              MongoDB Authoritative
+              Saved records
             </span>
             {isTeacher && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">

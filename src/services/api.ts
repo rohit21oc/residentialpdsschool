@@ -9508,7 +9508,7 @@ class SchoolApiService {
   // --- Media Library ---
   async getMediaLibrary(): Promise<PublicMediaItem[]> {
     try {
-      const res = await fetch(getApiUrl('/api/public/media-library'));
+      const res = await fetch(getApiUrl('/api/public/media-library'), { headers: getAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         const rawItems = Array.isArray(data)

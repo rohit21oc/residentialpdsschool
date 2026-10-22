@@ -257,7 +257,7 @@ export const PublicAllNoticesPage: React.FC<PublicAllNoticesPageProps> = ({
               onClick={fetchNotices}
               disabled={isLoading}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-xs font-semibold shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
-              title="Refresh notices from MongoDB"
+              title="Refresh notices"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-blue-600' : 'text-slate-500'}`} />
               <span>{isLoading ? 'Updating...' : 'Refresh'}</span>
@@ -324,7 +324,7 @@ export const PublicAllNoticesPage: React.FC<PublicAllNoticesPageProps> = ({
             <div className="p-12 text-center bg-white rounded-xl border border-slate-200">
               <RefreshCw className="w-6 h-6 text-blue-600 animate-spin mx-auto mb-2" />
               <p className="text-sm font-semibold text-slate-800">Loading school notices...</p>
-              <p className="text-xs text-slate-500 mt-1">Retrieving official circulars from MongoDB Atlas database.</p>
+              <p className="text-xs text-slate-500 mt-1">Loading notices…</p>
             </div>
           ) : filteredNotices.length === 0 ? (
             <div className="text-center py-16 bg-white rounded-xl border border-slate-200 p-6 shadow-2xs">

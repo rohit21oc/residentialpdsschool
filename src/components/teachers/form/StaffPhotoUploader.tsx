@@ -109,7 +109,7 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
       console.error('[StaffPhotoUploader] Upload error:', err);
       updateUploadingState(false);
       setErrorMessage(
-        err.message || 'Failed to upload photo to Cloudflare R2 storage. Please click Retry.'
+        err.message || 'The photo could not be uploaded. Please click Retry.'
       );
       // Notice: We do NOT call onChange here with a blob or empty key, preventing unpersisted photo saves!
     }
@@ -172,7 +172,7 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
         </label>
         {isPhotoConfirmed && (
           <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Uploaded to R2 & Attached
+            <CheckCircle2 className="w-3.5 h-3.5" /> Photo uploaded
           </span>
         )}
       </div>
@@ -242,7 +242,7 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
             <div className="absolute inset-0 bg-slate-900/85 flex flex-col items-center justify-center p-2 text-white text-center animate-in fade-in duration-100">
               <Loader2 className="w-6 h-6 animate-spin text-blue-400 mb-1" />
               <span className="text-[11px] font-bold">{uploadProgress}%</span>
-              <span className="text-[9px] text-slate-300">Uploading to R2...</span>
+              <span className="text-[9px] text-slate-300">Uploading…</span>
             </div>
           )}
         </div>
@@ -291,7 +291,7 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
               <div className="flex items-center justify-between text-[11px] text-slate-600 font-semibold">
                 <span className="flex items-center gap-1.5">
                   <Loader2 className="w-3 h-3 animate-spin text-blue-600" />
-                  Uploading photo to Cloudflare R2...
+                  Uploading photo…
                 </span>
                 <span className="text-blue-700 font-bold">{uploadProgress}%</span>
               </div>
@@ -323,7 +323,7 @@ export const StaffPhotoUploader: React.FC<StaffPhotoUploaderProps> = ({
           )}
 
           <p className="text-[11px] text-slate-500 leading-relaxed">
-            Upload recent passport-size photograph (JPG, PNG, or WEBP, max 5MB). Photo is securely stored in Cloudflare R2 and will be displayed on Faculty ID Cards, Staff Directory, and attendance records.
+            Upload recent passport-size photograph (JPG, PNG, or WEBP, max 5MB). The photo is shown on the staff ID card, Staff Directory, and attendance records.
           </p>
         </div>
       </div>

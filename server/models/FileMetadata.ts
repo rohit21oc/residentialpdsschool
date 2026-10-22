@@ -15,6 +15,8 @@ const FileMetadataSchema = new Schema(
     uploadedAt: { type: String, required: true },
     folder: { type: String, default: 'documents', index: true },
     isTemporary: { type: Boolean, default: false },
+    // User id that requested the upload slot (who may attach or delete it).
+    uploadedBy: { type: String, index: true },
     customMetadata: { type: Schema.Types.Mixed },
   },
   {

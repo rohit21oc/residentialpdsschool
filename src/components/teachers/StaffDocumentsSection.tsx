@@ -330,7 +330,7 @@ export const StaffDocumentsSection: React.FC<StaffDocumentsSectionProps> = ({
                 <>
                   <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
                   <span className="text-xs font-bold text-blue-900">
-                    Uploading document to Cloudflare R2... ({uploadProgress}%)
+                    Uploading document… ({uploadProgress}%)
                   </span>
                   <span className="text-[10px] text-slate-500">Please do not refresh</span>
                 </>
@@ -466,7 +466,7 @@ export const StaffDocumentsSection: React.FC<StaffDocumentsSectionProps> = ({
             <div>
               <h3 className="text-sm font-bold text-slate-900">Delete Attached Document?</h3>
               <p className="text-xs text-slate-500 mt-1">
-                Are you sure you want to delete <strong className="text-slate-800">{docToDelete.title}</strong>? The file will be permanently removed from Cloudflare R2 storage.
+                Are you sure you want to delete <strong className="text-slate-800">{docToDelete.title}</strong>? The file will be permanently removed.
               </p>
             </div>
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">

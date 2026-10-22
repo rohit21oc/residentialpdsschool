@@ -711,7 +711,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 </span>
                 {student.photoFileKey && (
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-cyan-50 text-cyan-700 border border-cyan-200">
-                    R2 Cloud Synced
+                    Photo saved
                   </span>
                 )}
               </div>

@@ -82,6 +82,7 @@ import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
 import { validateNewPassword, AttemptLimiter } from './server/services/passwordPolicy.ts';
 import { isAllowedOrigin, resetLinkBase } from './server/services/originPolicy';
+import * as filePolicy from './server/services/filePolicy';
 import * as reportRules from './server/services/reportRules.ts';
 import * as razorpayService from './server/services/razorpayService.ts';
 import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
@@ -23832,8 +23833,24 @@ async function startServer() {
   });
 
   // --- Admission Enquiries (Public & Portal) ---
+  const enquiryIpLimiter = new AttemptLimiter(10, 60 * 60 * 1000);
   app.post('/api/public/enquiry', async (req: Request, res: Response) => {
-    const { parentName, studentName, mobile, email, classApplying, currentSchool, message } = req.body;
+    // Public form: plain text with length limits, and a per-connection limit against spam.
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    if (enquiryIpLimiter.blockedFor(ip) > 0) {
+      return res.status(429).json({ error: 'Too many enquiries from this connection. Please try again later or call the school office.' });
+    }
+    const text = (v: unknown, max: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
+    const parentName = text(req.body?.parentName, 120);
+    const studentName = text(req.body?.studentName, 120);
+    const mobile = text(req.body?.mobile, 20);
+    const email = text(req.body?.email, 160);
+    const classApplying = text(req.body?.classApplying, 40);
+    const currentSchool = text(req.body?.currentSchool, 160);
+    const message = text(req.body?.message, 1500);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
     if (!parentName || !studentName || !mobile || !classApplying) {
       return res.status(400).json({ error: 'Parent Name, Student Name, Mobile Number, and Class are required.' });
     }
@@ -23860,6 +23877,7 @@ async function startServer() {
       submittedAt: new Date().toISOString(),
     };
 
+    enquiryIpLimiter.hit(ip);
     admissionEnquiries.unshift(enquiry);
     await persistentStorage.saveAdmissionEnquiries(admissionEnquiries);
 
@@ -24295,9 +24313,14 @@ async function startServer() {
   });
 
   // --- Centralized Public Website Media Library ---
-  app.get('/api/public/media-library', async (req: Request, res: Response) => {
+  // Website media library: website managers only, and only website media (never student or staff documents).
+  app.get('/api/public/media-library', requireRole(filePolicy.WEBSITE_ROLES), async (req: Request, res: Response) => {
     try {
-      const allMetadata = await persistentStorage.loadAllFileMetadata();
+      const allMetadata = (await persistentStorage.loadAllFileMetadata()).filter((m: any) => {
+        const f = String(m?.folder || '');
+        const k = String(m?.fileKey || '').replace(/^school\//, '');
+        return filePolicy.isWebsiteFolder(f) || filePolicy.isWebsiteFolder(k.split('/').slice(0, 2).join('/'));
+      });
 
       // Map files into categorized media items with usages
       const mediaItems = (allMetadata || []).map((meta) => {
@@ -24382,7 +24405,16 @@ async function startServer() {
   // 1. Generate short-lived presigned upload URL for direct browser-to-R2 upload
   app.post('/api/files/presign-upload', async (req: Request, res: Response) => {
     try {
+      const auth = getAuthContext(req);
+      if (!auth.user) {
+        res.status(401).json({ error: 'Please sign in again to upload files.' });
+        return;
+      }
       const { fileName, contentType, fileSize, folder } = req.body;
+      if (typeof folder !== 'string' || !filePolicy.canUploadToFolder(auth.user.role, folder)) {
+        res.status(403).json({ error: 'You cannot upload files here.' });
+        return;
+      }
 
       if (!fileName || !contentType || fileSize === undefined || !folder) {
         res.status(400).json({
@@ -24408,35 +24440,43 @@ async function startServer() {
         uploadedAt: new Date().toISOString(),
         folder,
         isTemporary: true,
+        uploadedBy: auth.user.id,
       };
       await persistentStorage.saveFileMetadata(metadataRecord);
 
       logAudit(
-        'Storage Gateway',
-        'SCHOOL_ADMIN',
-        'R2_PRESIGN_UPLOAD',
+        auth.user.name || auth.user.id,
+        auth.user.role,
+        'FILE_UPLOAD_STARTED',
         'FileStorage',
         presignedResult.fileKey,
-        `Generated Cloudflare R2 presigned PUT URL for ${fileName} (${(Number(fileSize) / 1024).toFixed(1)} KB)`
+        `Upload slot for ${String(fileName).slice(0, 120)} (${(Number(fileSize) / 1024).toFixed(1)} KB) in ${folder}`
       );
 
       res.json(presignedResult);
     } catch (err: any) {
-      console.warn('[R2 Presign Upload Warning]:', err);
-      res.status(400).json({ error: err.message || 'Failed to generate presigned upload URL' });
+      console.warn('[Upload] Upload slot refused:', err?.message || err);
+      // Validation messages are meant for the user; anything else (storage, database) is not shown.
+      const msg = String(err?.message || '');
+      res.status(400).json({ error: /^(Invalid|File exceeds|Path manipulation)/.test(msg) ? msg : 'The upload could not be started. Please try again.' });
     }
   });
 
   // 2. Generate presigned download URL for private files
   app.get('/api/files/presign-download', async (req: Request, res: Response) => {
     try {
+      if (!getAuthContext(req).user) {
+        res.status(401).json({ error: 'Please sign in again.' });
+        return;
+      }
       const { key, expiresIn } = req.query;
       if (!key || typeof key !== 'string') {
         res.status(400).json({ error: 'Query parameter "key" is required.' });
         return;
       }
 
-      const expirySeconds = expiresIn ? parseInt(expiresIn as string, 10) : 300;
+      const asked = expiresIn ? parseInt(expiresIn as string, 10) : 300;
+      const expirySeconds = Number.isFinite(asked) ? Math.min(Math.max(asked, 30), 900) : 300;
       const downloadResult = await r2StorageService.generatePresignedDownloadUrl(key, expirySeconds);
 
       res.json(downloadResult);
@@ -24455,22 +24495,26 @@ async function startServer() {
       }
 
       const cleanKey = fileKey.replace(/^\/+/, '');
+      const auth = getAuthContext(req);
+      if (!auth.user) {
+        res.status(401).json({ error: 'Please sign in again.' });
+        return;
+      }
+      const existing = persistentStorage.getFileMetadata(cleanKey);
+      if (!filePolicy.canDeleteFile({ userId: auth.user.id, role: auth.user.role }, existing)) {
+        res.status(403).json({ error: 'You cannot delete this file.' });
+        return;
+      }
       await persistentStorage.deleteFile(cleanKey);
       mockR2StorageBucket.delete(cleanKey);
 
-      logAudit(
-        'Storage Gateway',
-        'SCHOOL_ADMIN',
-        'R2_OBJECT_DELETED',
-        'FileStorage',
-        cleanKey,
-        `Deleted object ${cleanKey} from Cloudflare R2 & persistent storage`
-      );
+      logAudit(auth.user.name || auth.user.id, auth.user.role, 'FILE_DELETED', 'FileStorage', cleanKey, `Deleted stored file ${cleanKey}`);
 
       broadcastRealtimeEvent('DOCUMENT', 'DELETE', { fileKey: cleanKey }, { description: `Deleted file ${cleanKey}` });
       res.json({ success: true, message: 'File deleted from storage' });
     } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to delete file from storage' });
+      console.error('[Upload] Delete failed:', err?.message || err);
+      res.status(500).json({ error: 'The file could not be deleted.' });
     }
   });
 
@@ -24480,8 +24524,14 @@ async function startServer() {
     if (!fileKey || typeof fileKey !== 'string') {
       return res.status(400).json({ error: 'fileKey is required' });
     }
+    const auth = getAuthContext(req);
+    if (!auth.user) return res.status(401).json({ error: 'Please sign in again.' });
     const cleanKey = fileKey.replace(/^\/+/, '');
     let record = persistentStorage.getFileMetadata(cleanKey) || persistentStorage.getFileMetadata(fileKey);
+    const actor = { userId: auth.user.id, role: auth.user.role, staffId: findStaffForUser(auth.user, auth.session)?.id };
+    if (!filePolicy.canAttach(actor, associatedEntity, record)) {
+      return res.status(403).json({ error: 'You cannot attach this file here.' });
+    }
     if (!record) {
       const parts = cleanKey.split('/');
       record = {
@@ -24638,7 +24688,7 @@ async function startServer() {
   });
 
   // 5. File Metadata Query
-  app.get('/api/files/metadata', (req: Request, res: Response) => {
+  app.get('/api/files/metadata', requireRole(filePolicy.RECORDS_ROLES), (req: Request, res: Response) => {
     const { key, folder } = req.query;
     if (key) {
       const cleanKey = (key as string).replace(/^\/+/, '');
@@ -24650,7 +24700,7 @@ async function startServer() {
   });
 
   // 6. Check Storage Configuration Status
-  app.get('/api/files/storage-status', async (req: Request, res: Response) => {
+  app.get('/api/files/storage-status', requireRole(filePolicy.SETTINGS_ROLES), async (req: Request, res: Response) => {
     const corsOk = await r2StorageService.isCorsConfigured();
     res.json({
       ...r2StorageService.getConfigurationStatus(),
@@ -24676,9 +24726,28 @@ async function startServer() {
         return;
       }
 
-      const contentType =
-        (req.query.contentType as string) || req.headers['content-type'] || 'application/octet-stream';
+      // Only the user who was issued this upload slot may fill it, once, with the type and size requested.
+      const auth = getAuthContext(req);
+      if (!auth.user) {
+        res.status(401).json({ error: 'Please sign in again to upload files.' });
+        return;
+      }
+      const slot = persistentStorage.getFileMetadata(cleanKey);
+      if (!filePolicy.canWriteSlot(auth.user.id, slot)) {
+        res.status(403).json({ error: 'This upload is not allowed.' });
+        return;
+      }
+      const contentType = String(slot!.contentType || 'application/octet-stream');
       const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
+      const sentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (sentType && sentType !== contentType.toLowerCase() && sentType !== 'application/octet-stream') {
+        res.status(400).json({ error: 'The file type does not match the upload request.' });
+        return;
+      }
+      if (buffer.length === 0 || buffer.length > (Number(slot!.fileSize) || 0)) {
+        res.status(400).json({ error: 'The file size does not match the upload request.' });
+        return;
+      }
 
       // Store in persistent storage (disk, mongo, and R2)
       await persistentStorage.saveFile(cleanKey, buffer, contentType);
@@ -24713,8 +24782,8 @@ async function startServer() {
         contentUrl: `/api/files/content?key=${encodeURIComponent(cleanKey)}`,
       });
     } catch (err: any) {
-      console.error('[Server Stream Upload Gateway Error]:', err);
-      res.status(500).json({ error: err.message || 'Stream upload to storage failed' });
+      console.error('[Upload] Stream upload failed:', err?.message || err);
+      res.status(500).json({ error: 'The upload failed. Please try again.' });
     }
   };
 
@@ -24746,9 +24815,15 @@ async function startServer() {
         const fileName = cleanKey.split('/').pop() || (isPdf ? 'document.pdf' : 'file');
         const safeFilename = fileName.replace(/["\r\n\\]/g, '_');
         const contentType = isPdf ? 'application/pdf' : (file.contentType || 'application/octet-stream');
+        const active = !isPdf && filePolicy.isActiveContentType(contentType);
 
         res.setHeader('Content-Type', contentType);
-        res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (active) {
+          // HTML / SVG / XML could run script on this site if opened directly: never render it inline.
+          res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
+        }
+        res.setHeader('Content-Disposition', `${active ? 'attachment' : 'inline'}; filename="${safeFilename}"`);
         res.setHeader('Cache-Control', 'public, max-age=86400');
         res.setHeader('ETag', `"${Buffer.from(cleanKey).toString('hex').slice(0, 16)}"`);
 
@@ -24832,9 +24907,18 @@ async function startServer() {
     try {
       const rawKey = req.params.fileKey;
       const cleanKey = rawKey.replace(/^\/+/, '');
-      const contentType =
-        (req.query.contentType as string) || req.headers['content-type'] || 'application/octet-stream';
+      const auth = getAuthContext(req);
+      const slot = persistentStorage.getFileMetadata(cleanKey);
+      if (!auth.user || cleanKey.includes('..') || !filePolicy.canWriteSlot(auth.user.id, slot)) {
+        res.status(403).json({ error: 'This upload is not allowed.' });
+        return;
+      }
+      const contentType = String(slot!.contentType || 'application/octet-stream');
       const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
+      if (buffer.length === 0 || buffer.length > (Number(slot!.fileSize) || 0)) {
+        res.status(400).json({ error: 'The file size does not match the upload request.' });
+        return;
+      }
 
       await persistentStorage.saveFile(cleanKey, buffer, contentType);
       mockR2StorageBucket.set(cleanKey, { data: buffer, contentType });
@@ -24848,8 +24932,9 @@ async function startServer() {
         fileSize: buffer.length,
         storageProvider: r2StorageService.isConfigured ? 'CLOUDFLARE_R2' : 'LOCAL_DISK',
         uploadedAt: new Date().toISOString(),
-        folder: parts.slice(1, -1).join('/') || 'documents',
+        folder: slot!.folder || parts.slice(1, -1).join('/') || 'documents',
         isTemporary: false,
+        uploadedBy: slot!.uploadedBy,
       };
       await persistentStorage.saveFileMetadata(record);
 

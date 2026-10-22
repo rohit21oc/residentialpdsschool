@@ -228,7 +228,7 @@ export const ParentAttendanceView: React.FC<ParentAttendanceViewProps> = ({
       <div className="flex flex-col items-center justify-center min-h-[400px] bg-white rounded-2xl border border-slate-200 p-8">
         <RefreshCw className="w-8 h-8 text-blue-600 animate-spin mb-3" />
         <h3 className="text-sm font-bold text-slate-800">Loading Attendance Records</h3>
-        <p className="text-xs text-slate-500 mt-1">Retrieving verified attendance calendars from MongoDB Atlas...</p>
+        <p className="text-xs text-slate-500 mt-1">Loading attendance…</p>
       </div>
     );
   }

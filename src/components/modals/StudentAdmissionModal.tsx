@@ -1077,7 +1077,7 @@ export const StudentAdmissionModal: React.FC<StudentAdmissionModalProps> = ({
                                 <div className="flex items-center justify-between w-full text-[10px] text-white font-semibold mb-1">
                                   <span className="flex items-center gap-1.5">
                                     <Loader2 className="w-3 h-3 animate-spin text-blue-400" />
-                                    <span>Syncing R2 Storage</span>
+                                    <span>Uploading…</span>
                                   </span>
                                   <span className="font-mono text-blue-200">{photoProgress}%</span>
                                 </div>

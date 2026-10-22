@@ -360,7 +360,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
               {/* Image Upload Area */}
               <div className="space-y-2">
                 <label className="font-bold text-slate-700 block">
-                  Desktop Hero Banner (Cloudflare R2 Object Storage)
+                  Banner image (desktop)
                 </label>
                 <div className="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/50">
                   <div className="w-full sm:w-44 h-24 rounded-lg bg-slate-200 overflow-hidden shrink-0 relative flex items-center justify-center border border-slate-200">
@@ -378,7 +378,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
                   <div className="space-y-2 flex-1 w-full">
                     <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer shadow-xs transition">
                       <UploadCloud className="w-4 h-4 text-amber-400" />
-                      <span>Upload Image to Cloudflare R2</span>
+                      <span>Upload image</span>
                       <input
                         type="file"
                         accept="image/*"
@@ -541,7 +541,7 @@ export const HeroSliderTab: React.FC<HeroSliderTabProps> = ({
             <h4 className="text-base font-bold text-slate-900">Remove Hero Banner?</h4>
             <p className="text-xs text-slate-600 leading-relaxed">
               Are you sure you want to remove this banner from the public homepage slider? Associated
-              image files in Cloudflare R2 will also be unlinked.
+              image files will also be unlinked.
             </p>
             <div className="flex items-center justify-end gap-3 pt-2">
               <button

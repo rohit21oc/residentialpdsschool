@@ -189,7 +189,7 @@ export const ParentStudentsView: React.FC<ParentStudentsViewProps> = ({
       <div className="flex flex-col items-center justify-center min-h-[400px] bg-white rounded-2xl border border-slate-200 p-8">
         <RefreshCw className="w-8 h-8 text-blue-600 animate-spin mb-3" />
         <h3 className="text-sm font-bold text-slate-800">Loading Linked Children Records</h3>
-        <p className="text-xs text-slate-500 mt-1">Retrieving verified student profiles from MongoDB Atlas...</p>
+        <p className="text-xs text-slate-500 mt-1">Loading student profiles…</p>
       </div>
     );
   }
