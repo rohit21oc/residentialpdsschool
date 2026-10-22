@@ -132,7 +132,8 @@ class ApiService {
     }
 
     // In-flight deduplication for identical concurrent GET requests
-    if (method === 'GET' && this.inFlight.has(cacheKey)) {
+    // A retry must not join its own in-flight request (it would wait for itself forever).
+    if (method === 'GET' && !options.isRetry && this.inFlight.has(cacheKey)) {
       return this.inFlight.get(cacheKey)!;
     }
 
@@ -241,13 +242,13 @@ class ApiService {
         error: errorMessage,
       };
     } finally {
-      if (method === 'GET') {
+      if (method === 'GET' && !options.isRetry) {
         this.inFlight.delete(cacheKey);
       }
     }
   })();
 
-  if (method === 'GET') {
+  if (method === 'GET' && !options.isRetry) {
     this.inFlight.set(cacheKey, execPromise);
   }
 
@@ -412,8 +413,14 @@ class ApiService {
       return { valid: true, user: res.data.user };
     }
 
-    await authStorage.clearSession();
-    return { valid: false };
+    // Only an explicit "not authorised" answer ends the session. A slow connection, no internet or a
+    // sleeping server must not sign the user out - keep the saved sign-in and try again later.
+    if (res.status === 401 || res.status === 403) {
+      await authStorage.clearSession();
+      return { valid: false };
+    }
+    const saved = authStorage.getUser();
+    return saved ? { valid: true, user: saved } : { valid: false };
   }
 
   /**
