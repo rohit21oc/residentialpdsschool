@@ -3542,6 +3542,37 @@ async function startServer() {
   });
 
   // User Profile: Update permitted personal information based on role
+  /** Self-service profile edits: format checks for the fields staff may change themselves. */
+  function validateSelfProfileUpdate(u: any): string | null {
+    const str = (v: unknown) => (v === undefined || v === null ? undefined : String(v).trim());
+    const phone = str(u.phone ?? u.mobile);
+    if (phone !== undefined && phone !== '' && !/^(\+?91[\s-]?)?[6-9]\d{9}$/.test(phone.replace(/[\s-]/g, ''))) return 'Enter a valid 10-digit mobile number.';
+    const alt = str(u.alternatePhone);
+    if (alt !== undefined && alt !== '' && !/^\+?[\d\s-]{7,15}$/.test(alt)) return 'Enter a valid alternate phone number.';
+    const email = str(u.email);
+    if (email !== undefined && email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Enter a valid email address.';
+    const pin = str(u.pincode ?? u.permanentPincode ?? u.currentPincode);
+    if (pin !== undefined && pin !== '' && !/^\d{6}$/.test(pin)) return 'PIN code must be 6 digits.';
+    for (const k of ['address', 'permanentAddress', 'currentAddress', 'city', 'state', 'emergencyContact', 'fatherName', 'motherName', 'qualification', 'customQualification']) {
+      const v = str(u[k]);
+      if (v !== undefined && v.length > 300) return 'One of the fields is too long.';
+    }
+    return null;
+  }
+
+  /** Keeps existing documents (with their verification status) and accepts only new ones, marked PENDING. */
+  function mergeSelfUploadedDocuments(existing: any[], incoming: unknown): any[] {
+    if (!Array.isArray(incoming)) return existing;
+    const byKey = new Map(existing.map((d: any) => [String(d?.id || d?.fileKey || d?.url || ''), d]));
+    const out = [...existing];
+    for (const d of incoming.slice(0, 50)) {
+      const key = String((d as any)?.id || (d as any)?.fileKey || (d as any)?.url || '');
+      if (!key || byKey.has(key)) continue;
+      out.push({ ...(d as any), status: 'PENDING', verifiedBy: undefined, verifiedAt: undefined });
+    }
+    return out;
+  }
+
   app.put(['/api/auth/profile', '/api/profile'], requireAuth, async (req: Request, res: Response) => {
     try {
       const user = (req as any).currentUser as User;
@@ -3685,6 +3716,11 @@ async function startServer() {
               salary: updates.salary !== undefined ? updates.salary : currentStaff.salary,
             };
           } else {
+            // Validate the self-editable contact fields before anything is saved.
+            const selfEditError = validateSelfProfileUpdate(updates);
+            if (selfEditError) {
+              return res.status(400).json({ success: false, error: selfEditError });
+            }
             // Other roles can edit ONLY their allowed personal/contact fields:
             // email, phone, alternatePhone, address, permanentAddress, currentAddress, city, state, pincode, emergencyContact, bloodGroup, qualification, photo, documents
             // Protected fields (role, employeeId, designation, department, salary, status, login permissions) CANNOT be changed
@@ -3717,7 +3753,8 @@ async function startServer() {
               motherName: updates.motherName !== undefined ? String(updates.motherName).trim() : currentStaff.motherName,
               qualification: updates.qualification !== undefined ? String(updates.qualification).trim() : currentStaff.qualification,
               customQualification: updates.customQualification !== undefined ? String(updates.customQualification).trim() : currentStaff.customQualification,
-              documents: Array.isArray(updates.documents) ? updates.documents : (currentStaff.documents || []),
+              // Staff may add documents, but cannot change the verification status of any document.
+              documents: mergeSelfUploadedDocuments(currentStaff.documents || [], updates.documents),
             };
           }
 
@@ -3786,7 +3823,7 @@ async function startServer() {
             session.user.avatar = user.avatar;
           }
 
-          logAudit(user.name, user.role, 'PROFILE_UPDATE', 'TeacherStaff', updatedStaff.id, 'Updated personal staff profile');
+          logAudit(user.name, user.role, 'PROFILE_UPDATE', 'TeacherStaff', updatedStaff.id, `Updated own profile fields: ${Object.keys(updates || {}).filter((k) => !['documents'].includes(k)).slice(0, 20).join(', ') || 'none'}`);
           broadcastRealtimeEvent('TEACHER', 'UPDATE', updatedStaff, { description: `Updated staff profile for ${updatedStaff.name}` });
 
           return res.json({
