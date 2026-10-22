@@ -1,13 +1,16 @@
-import React, { useEffect } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Platform, View, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
-import * as Updates from 'expo-updates';
+import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppNavigator } from './src/navigation/AppNavigator';
+import { AnimatedSplash, AppReadyContext } from './src/components/AnimatedSplash';
 import { SystemBarsProvider, useSystemBarsState } from './src/components/SystemBars';
-import { BRAND_COLORS } from './src/utils/branding';
 import { FONT_ASSETS } from './src/theme/teacherHome';
+
+// Keep the native splash up until the animated splash (AnimatedSplash) has drawn its first frame.
+SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 /**
  * Android is always edge-to-edge from Expo SDK 54 / target API 36, so the app must leave room for
@@ -41,43 +44,37 @@ function RootFrame({ children }: { children: React.ReactNode }) {
 export default function App() {
   // Bundled Outfit / Plus Jakarta Sans. If loading fails the app still renders with system fonts.
   const [fontsLoaded, fontError] = useFonts(FONT_ASSETS);
+  // The app mounts behind the splash so sign-in restore runs during the animation.
+  const [appReady, setAppReady] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
+  const markAppReady = useCallback(() => setAppReady(true), []);
+  const finishSplash = useCallback(() => setSplashDone(true), []);
 
-  // OTA updates (EAS Update): on launch, check for a newer JS bundle and apply it right away.
-  // Skipped in dev; any failure is ignored so the app still opens normally.
-  useEffect(() => {
-    if (__DEV__) return;
-    (async () => {
-      try {
-        const update = await Updates.checkForUpdateAsync();
-        if (update.isAvailable) {
-          await Updates.fetchUpdateAsync();
-          await Updates.reloadAsync();
-        }
-      } catch (e) {
-        console.log('Update check failed', e);
-      }
-    })();
-  }, []);
-
-  if (!fontsLoaded && !fontError) {
-    return <View style={styles.loading} />;
-  }
+  // OTA updates are applied at launch by expo-updates (app.json: updates.fallbackToCacheTimeout),
+  // so a new JS bundle is already running by the time this screen appears - no JS reload needed.
 
   return (
     <SafeAreaProvider>
       <SystemBarsProvider>
-        <RootFrame>
-          <AppNavigator />
-        </RootFrame>
+        <AppReadyContext.Provider value={markAppReady}>
+          <View style={styles.root}>
+            {(fontsLoaded || !!fontError) && (
+              <RootFrame>
+                <AppNavigator />
+              </RootFrame>
+            )}
+            {!splashDone && <AnimatedSplash ready={appReady} onFinish={finishSplash} />}
+          </View>
+        </AppReadyContext.Provider>
       </SystemBarsProvider>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  loading: {
+  root: {
     flex: 1,
-    backgroundColor: BRAND_COLORS.primary,
+    backgroundColor: '#FFFFFF',
   },
   container: {
     flex: 1,

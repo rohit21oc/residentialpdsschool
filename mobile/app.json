@@ -11,11 +11,6 @@
     ],
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#0B1F4B"
-    },
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -29,18 +24,13 @@
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0B1F4B"
+        "backgroundColor": "#FFFFFF"
       },
       "package": "com.pds.schoolerp",
       "permissions": [
         "INTERNET",
         "ACCESS_NETWORK_STATE",
-        "CAMERA",
-        "android.permission.CAMERA",
-        "INTERNET",
-        "ACCESS_NETWORK_STATE",
-        "CAMERA",
-        "android.permission.CAMERA"
+        "CAMERA"
       ]
     },
     "extra": {
@@ -59,13 +49,23 @@
           "cameraPermission": "The camera is used to scan student and staff ID cards to mark attendance.",
           "recordAudioAndroid": false
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 300,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFFFFF"
+        }
       ]
     ],
     "runtimeVersion": {
       "policy": "fingerprint"
     },
     "updates": {
-      "url": "https://u.expo.dev/57c1b58e-2ffd-4a9b-9f51-0e118957f254"
+      "url": "https://u.expo.dev/57c1b58e-2ffd-4a9b-9f51-0e118957f254",
+      "fallbackToCacheTimeout": 3000
     }
   }
 }

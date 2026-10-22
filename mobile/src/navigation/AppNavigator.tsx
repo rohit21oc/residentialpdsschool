@@ -26,12 +26,19 @@ import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { getAuthorizedModulesForUser, MOBILE_MODULES } from '../utils/rbac';
 import { resolveBackAction } from '../utils/backNavigation';
 import { SystemBars } from '../components/SystemBars';
+import { useAppReady } from '../components/AnimatedSplash';
 
 export const AppNavigator: React.FC = () => {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [currentScreenId, setCurrentScreenId] = useState<string>('dashboard');
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
+  const markAppReady = useAppReady();
+
+  // Tell the animated launch splash (App.tsx) that the saved sign-in has been restored.
+  useEffect(() => {
+    if (!isInitializing) markAppReady();
+  }, [isInitializing, markAppReady]);
 
   // Check stored session on mount
   useEffect(() => {
@@ -127,14 +134,8 @@ export const AppNavigator: React.FC = () => {
   }, [authUser, isDrawerOpen, currentScreenId]);
 
   if (isInitializing) {
-    return (
-      <SafeAreaView style={styles.splashContainer}>
-        <SystemBars bottomColor={BRAND_COLORS.primary} />
-        <ActivityIndicator size="large" color={BRAND_COLORS.accentGold} />
-        <Text style={styles.splashText}>{SCHOOL_INFO.name}</Text>
-        <Text style={styles.splashSubtext}>Initializing Digital Campus...</Text>
-      </SafeAreaView>
-    );
+    // The animated splash overlay is covering the screen while the session is restored.
+    return <View style={styles.bootBlank} />;
   }
 
   // Not logged in -> Show authentication portal
@@ -362,6 +363,10 @@ const styles = StyleSheet.create({
   },
   screenWrapper: {
     flex: 1,
+  },
+  bootBlank: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
   },
   splashContainer: {
     flex: 1,
