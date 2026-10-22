@@ -435,11 +435,6 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
         settings,
         subjects: classSubjects,
         marksList: examMarks,
-        // Only print attendance when records exist; the summary reports 100% for zero records.
-        attendancePercentage: (() => {
-          const att = api.getStudentAttendanceSummary(selectedChild.id);
-          return att && att.total > 0 ? att.percentage : undefined;
-        })(),
       });
 
       if (success) {

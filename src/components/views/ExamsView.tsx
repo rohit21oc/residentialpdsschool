@@ -45,6 +45,7 @@ import {
 import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
+import { marksForSubmission } from '../../utils/marksSubmission';
 import { PrintableAdmitCardModal } from '../modals/PrintableAdmitCardModal';
 import { papersForStudent, sortExamSchedule, formatExamDate } from '../../utils/examSchedule';
 import { ExamCreateEditModal } from '../modals/ExamCreateEditModal';
@@ -545,18 +546,20 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
     setFeedbackMessage(null);
 
     try {
-      const relevantMarks = marksList.filter(
-        (m) =>
-          m.examId === selectedExamId &&
-          m.subjectId === selectedSubjectId
-      );
+      // Only the students shown for this class/section, one row each (see marksForSubmission).
+      const relevantMarks = marksForSubmission(marksList, enrolledStudents, selectedExamId, selectedSubjectId);
+
+      if (relevantMarks.length === 0) {
+        setFeedbackMessage({ type: 'error', text: 'Enter marks for at least one student before saving.' });
+        return;
+      }
 
       const res = await api.saveExamMarksAsync({
         examId: selectedExamId,
         classId: selectedClassId,
-        section: selectedSection === 'ALL' ? 'A' : selectedSection,
+        section: selectedSection === 'ALL' ? undefined : selectedSection,
         subjectId: selectedSubjectId,
-        marksList: relevantMarks.length > 0 ? relevantMarks : marksList,
+        marksList: relevantMarks,
         submissionStatus: status,
       });
 
@@ -702,7 +705,6 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
         }
         return list;
       },
-      getStudentAttendance: (id) => api.getStudentAttendanceSummary(id),
     });
 
     if (!okAll) {
@@ -742,7 +744,6 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
       student: st,
       subjects: list,
       marksList,
-      attendancePercentage: (() => { const a = api.getStudentAttendanceSummary(st.id); return a.total > 0 ? a.percentage : undefined; })(),
     });
     if (!ok) {
       setFeedbackMessage({ type: 'error', text: 'Could not generate report card PDF.' });
