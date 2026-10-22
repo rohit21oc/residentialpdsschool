@@ -1345,13 +1345,25 @@ class ApiService {
     return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], unreadTotal: Number(res.data?.unreadTotal) || 0, error: res.data?.error || res.error };
   }
 
-  public async getChatMessages(studentId: string): Promise<{ ok: boolean; status: number; data: any[]; student?: any; parentName?: string; error?: string }> {
-    const res = await this.request<any>(`/api/parent-chat/${encodeURIComponent(studentId)}/messages`, 'GET', undefined, { skipCache: true });
-    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], student: res.data?.student, parentName: res.data?.parentName, error: res.data?.error || res.error };
+  /** Parent: who they can message about one child (teachers, principal, super admin, chairman). */
+  public async getChatContacts(studentId: string): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>(`/api/parent-chat/contacts?studentId=${encodeURIComponent(studentId)}`, 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.data?.error || res.error };
   }
 
-  public async sendChatMessage(studentId: string, text: string): Promise<{ ok: boolean; status: number; message?: any; error?: string }> {
-    const res = await this.request<any>(`/api/parent-chat/${encodeURIComponent(studentId)}/messages`, 'POST', { text }, { retries: 0 });
+  /** Staff: thread id for a chat with the parents of this student (creates nothing until a message is sent). */
+  public async startChatWithParent(studentId: string): Promise<{ ok: boolean; status: number; threadId?: string; error?: string }> {
+    const res = await this.request<any>(`/api/parent-chat/start?studentId=${encodeURIComponent(studentId)}`, 'GET', undefined, { skipCache: true });
+    return { ok: res.ok && !!res.data?.threadId, status: res.status, threadId: res.data?.threadId, error: res.data?.error || res.error };
+  }
+
+  public async getChatMessages(threadId: string): Promise<{ ok: boolean; status: number; data: any[]; student?: any; parentName?: string; staff?: any; error?: string }> {
+    const res = await this.request<any>(`/api/parent-chat/threads/${encodeURIComponent(threadId)}/messages`, 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], student: res.data?.student, parentName: res.data?.parentName, staff: res.data?.staff, error: res.data?.error || res.error };
+  }
+
+  public async sendChatMessage(threadId: string, text: string): Promise<{ ok: boolean; status: number; message?: any; error?: string }> {
+    const res = await this.request<any>(`/api/parent-chat/threads/${encodeURIComponent(threadId)}/messages`, 'POST', { text }, { retries: 0 });
     return { ok: res.ok && res.data?.success !== false, status: res.status, message: res.data?.message, error: res.data?.error || res.error };
   }
 

@@ -6,12 +6,12 @@ import { FONT, TH } from '../theme/teacherHome';
 import { apiService } from '../services/apiService';
 
 /**
- * One school ↔ parent conversation (one per student). Used by staff (side SCHOOL)
- * and by parents (side PARENT). New messages are fetched every 8 seconds while open.
+ * One parent ↔ staff conversation (thread = student + staff member). Used by staff
+ * (side SCHOOL) and by parents (side PARENT). New messages are fetched every 8 seconds while open.
  * Fee-due alerts are shown as a card with the amount.
  */
 interface Props {
-  studentId: string;
+  threadId: string;
   side: 'SCHOOL' | 'PARENT';
   /** Parent app: opens the Fees tab from a fee-due card. */
   onOpenFees?: () => void;
@@ -40,7 +40,7 @@ function dayLabel(iso: string): string {
 
 const inr = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
 
-export const ChatThread: React.FC<Props> = ({ studentId, side, onOpenFees, onRead }) => {
+export const ChatThread: React.FC<Props> = ({ threadId, side, onOpenFees, onRead }) => {
   const [msgs, setMsgs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +53,7 @@ export const ChatThread: React.FC<Props> = ({ studentId, side, onOpenFees, onRea
 
   const load = useCallback(
     async (quiet = false) => {
-      const r = await apiService.getChatMessages(studentId);
+      const r = await apiService.getChatMessages(threadId);
       if (!alive.current) return;
       if (r.ok) {
         setMsgs(r.data);
@@ -62,7 +62,7 @@ export const ChatThread: React.FC<Props> = ({ studentId, side, onOpenFees, onRea
       } else if (!quiet) setError(r.error || 'Messages could not be loaded.');
       setLoading(false);
     },
-    [studentId]
+    [threadId]
   );
 
   useEffect(() => {
@@ -83,7 +83,7 @@ export const ChatThread: React.FC<Props> = ({ studentId, side, onOpenFees, onRea
     const temp = { id: `tmp-${Date.now()}`, senderSide: side, text: body, kind: 'TEXT', createdAt: new Date().toISOString(), pending: true };
     setMsgs((m) => [...m, temp]);
     setText('');
-    const r = await apiService.sendChatMessage(studentId, body);
+    const r = await apiService.sendChatMessage(threadId, body);
     setSending(false);
     if (r.ok && r.message) setMsgs((m) => m.map((x) => (x.id === temp.id ? r.message : x)));
     else {
@@ -155,7 +155,10 @@ export const ChatThread: React.FC<Props> = ({ studentId, side, onOpenFees, onRea
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
+    // Android (Expo SDK 54) draws edge-to-edge, so the window no longer shrinks for the
+    // keyboard; 'padding' lifts the message box above it on both platforms. If a device
+    // does resize the window, the overlap is 0 and nothing extra is added.
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
       {loading ? (
         <ActivityIndicator color={TH.royal} style={{ marginTop: 40 }} />
       ) : (
@@ -170,8 +173,8 @@ export const ChatThread: React.FC<Props> = ({ studentId, side, onOpenFees, onRea
           ListFooterComponent={
             msgs.length === 0 ? (
               <View style={s.empty}>
-                <Icon name="megaphone" size={28} color={TH.muted} />
-                <T style={s.emptyText}>{side === 'PARENT' ? 'Ask the school anything about your child. Office staff will reply here.' : 'No messages yet. Say hello to the parent.'}</T>
+                <Icon name="message-circle" size={28} color={TH.muted} />
+                <T style={s.emptyText}>{side === 'PARENT' ? 'Write your message below. They will reply here.' : 'No messages yet. Say hello to the parent.'}</T>
               </View>
             ) : null
           }

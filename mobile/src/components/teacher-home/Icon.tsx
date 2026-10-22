@@ -30,6 +30,7 @@ const SOURCES = {
   receipt: require('../../../assets/icons/receipt.png'),
   'id-card': require('../../../assets/icons/id-card.png'),
   'circle-alert': require('../../../assets/icons/circle-alert.png'),
+  'message-circle': require('../../../assets/icons/message-circle.png'),
 };
 
 export type IconName = keyof typeof SOURCES;

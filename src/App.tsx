@@ -18,6 +18,7 @@ import { DocumentsView } from './components/views/DocumentsView';
 import { HostelView } from './components/views/HostelView';
 import { TransportView } from './components/views/TransportView';
 import { CommunicationView } from './components/views/CommunicationView';
+import { MessagesView } from './components/views/MessagesView';
 import { ReportsView } from './components/views/ReportsView';
 import { AuditLogsView } from './components/views/AuditLogsView';
 import { SettingsView } from './components/views/SettingsView';
@@ -59,6 +60,7 @@ const VALID_MODULES = new Set([
   'hostel',
   'transport',
   'communication',
+  'messages',
   'reports',
   'audit-logs',
   'public-website-management',
@@ -522,6 +524,8 @@ export default function App() {
             {isModuleAuthorized && activeModule === 'communication' && (
               <CommunicationView userRole={effectiveUser.role} />
             )}
+
+            {isModuleAuthorized && activeModule === 'messages' && <MessagesView currentUser={effectiveUser} />}
 
             {isModuleAuthorized && activeModule === 'reports' && (
               <ReportsView

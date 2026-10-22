@@ -85,7 +85,7 @@ export const FeeDuePopup: React.FC<{ onPay: () => void; onMessage: () => void }>
                 style={s.ghost}
                 accessibilityRole="button"
               >
-                <T style={s.ghostText}>Message school</T>
+                <T style={s.ghostText}>Ask school</T>
               </Pressable>
               <Pressable onPress={close} style={s.ghost} accessibilityRole="button">
                 <T style={[s.ghostText, { color: TH.muted }]}>Later</T>

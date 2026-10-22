@@ -1,14 +1,17 @@
 import mongoose, { Schema } from 'mongoose';
 
 /**
- * School ↔ parent chat. One thread per student (threadId = studentId), so every
- * parent linked to that child sees the same conversation, and any authorised staff
- * member can answer. FEE_DUE messages carry the dues snapshot they were sent with.
+ * Parent ↔ staff chat. One thread per student and staff member
+ * (threadId = "<studentId>::<staffId>"); every parent linked to the child sees it.
+ * Older messages used threadId = studentId (the "School office" thread). FEE_DUE messages carry the dues snapshot they were sent with.
  */
 const ParentMessageSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
     threadId: { type: String, required: true, index: true },
+    staffId: { type: String, index: true },
+    staffName: { type: String, trim: true },
+    staffTitle: { type: String, trim: true },
     studentId: { type: String, required: true, index: true },
     studentName: { type: String, trim: true },
     className: { type: String, trim: true },

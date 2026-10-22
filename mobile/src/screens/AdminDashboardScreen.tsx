@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, RefreshControl } from 'react-native';
+import { getAuthorizedModulesForUser } from '../utils/rbac';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
@@ -28,10 +29,12 @@ interface Props {
 export const ADMIN_SHORTCUTS: Array<{ id: string; label: string; icon: IconName }> = [
   { id: 'students', label: 'Students', icon: 'graduation-cap' },
   { id: 'staff', label: 'Staff', icon: 'users' },
-  { id: 'student-attendance', label: 'Attendance', icon: 'clipboard' },
+  { id: 'student-attendance', label: 'Student Att.', icon: 'clipboard' },
+  { id: 'staff-attendance', label: 'Staff Att.', icon: 'id-card' },
   { id: 'timetable', label: 'Timetable', icon: 'calendar' },
   { id: 'marks-entry', label: 'Marks Entry', icon: 'notebook' },
   { id: 'communication', label: 'Notices', icon: 'megaphone' },
+  { id: 'messages', label: 'Messages', icon: 'message-circle' },
 ];
 
 const Metric: React.FC<{ label: string; value: string; tone?: 'default' | 'success' | 'warning' }> = ({ label, value, tone }) => (
@@ -97,6 +100,8 @@ export const AdminDashboardScreen: React.FC<Props> = ({ user, onLogout, onOpenMe
 
   const notices = model?.notices ?? [];
   const roleName = useMemo(() => formatRoleLabel(user.role), [user.role]);
+  // Only shortcuts this role may open (e.g. an accountant has no staff attendance).
+  const allowedModules = useMemo(() => new Set(getAuthorizedModulesForUser(user).map((m) => m.id)), [user]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -130,7 +135,7 @@ export const AdminDashboardScreen: React.FC<Props> = ({ user, onLogout, onOpenMe
         {/* Shortcuts */}
         <SectionCard title="Quick Shortcuts">
           <View style={styles.grid}>
-            {ADMIN_SHORTCUTS.map((s) => (
+            {ADMIN_SHORTCUTS.filter((s) => allowedModules.has(s.id)).map((s) => (
               <TouchableOpacity key={s.id} style={styles.shortcut} onPress={() => onNavigateModule(s.id)} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={s.label}>
                 <View style={styles.shortcutIcon}><Icon name={s.icon} size={22} color={BRAND_COLORS.primaryRoyal} /></View>
                 <Text style={styles.shortcutLabel} numberOfLines={1}>{s.label}</Text>

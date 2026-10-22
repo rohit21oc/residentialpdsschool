@@ -22,6 +22,7 @@ import { HomeworkScreen } from '../screens/HomeworkScreen';
 import { ModuleDetailScreen } from '../screens/ModuleDetailScreen';
 import { CommunicationScreen } from '../screens/CommunicationScreen';
 import { LeaveRequestsScreen } from '../screens/LeaveRequestsScreen';
+import { MessagesScreen } from '../screens/MessagesScreen';
 import { LiveEventsScreen } from '../screens/LiveEventsScreen';
 import { AppDrawer } from '../components/AppDrawer';
 import { ParentPortal } from '../parent/ParentPortal';
@@ -284,6 +285,16 @@ export const AppNavigator: React.FC = () => {
       case 'academic-performance':
         return (
           <ReportCardScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
+      case 'messages':
+        return (
+          <MessagesScreen
             user={authUser}
             onBack={() => setCurrentScreenId('dashboard')}
             onOpenMenu={() => setIsDrawerOpen(true)}

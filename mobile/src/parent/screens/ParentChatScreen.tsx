@@ -1,24 +1,170 @@
-import React from 'react';
-import { View, StyleSheet } from 'react-native';
-import { TH } from '../../theme/teacherHome';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, BackHandler, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { FONT, TH } from '../../theme/teacherHome';
+import { T } from '../../components/teacher-home/T';
+import { Icon } from '../../components/teacher-home/Icon';
 import { ChatThread } from '../../components/ChatThread';
+import { apiService } from '../../services/apiService';
+import { resolveFileUrl } from '../../utils/branding';
 import { useParentChildren, NoActiveChild } from '../ParentChildContext';
-import { ParentHeader } from '../ui';
+import { ParentHeader, SPACE } from '../ui';
 
 /**
- * Parent ↔ school chat for the active child. Office staff, the accountant, the
- * principal and the child's teachers can all answer in this one conversation.
+ * Parent messages for the active child: pick who to write to (the child's
+ * teachers, the Principal, the Super Admin, the Chairman), then chat. Each
+ * person is a separate conversation.
  */
+const initials = (n?: string) => String(n || '?').split(' ').map((x) => x[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
+
+function relTime(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const m = Math.round((Date.now() - d.getTime()) / 60000);
+  if (Number.isNaN(m)) return '';
+  if (m < 1) return 'now';
+  if (m < 60) return `${m}m`;
+  if (m < 1440) return `${Math.round(m / 60)}h`;
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+}
+
+const Photo: React.FC<{ name: string; photo?: string; size: number }> = ({ name, photo, size }) => {
+  const [bad, setBad] = useState(false);
+  return photo && !bad ? (
+    <Image source={{ uri: resolveFileUrl(photo) }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: TH.tile }} onError={() => setBad(true)} />
+  ) : (
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: TH.navy, alignItems: 'center', justifyContent: 'center' }}>
+      <T style={{ fontFamily: FONT.heading, fontSize: Math.round(size * 0.36), color: TH.gold }}>{initials(name)}</T>
+    </View>
+  );
+};
+
 export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: () => void; onOpenFees: () => void }> = ({ onBack, onOpenChildren, onOpenFees }) => {
   const { activeChild } = useParentChildren();
+  const [contacts, setContacts] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<any | null>(null);
+
+  const load = useCallback(async () => {
+    if (!activeChild) return;
+    const r = await apiService.getChatContacts(activeChild.id);
+    if (r.ok) {
+      setContacts(r.data);
+      setError(null);
+    } else setError(r.error || 'Could not load. Pull down to retry.');
+    setLoading(false);
+    setRefreshing(false);
+  }, [activeChild?.id]);
+
+  useEffect(() => {
+    setOpen(null);
+    setLoading(true);
+    void load();
+  }, [load]);
+
+  // Android back inside a conversation returns to the contact list first.
+  useEffect(() => {
+    if (!open) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setOpen(null);
+      void load();
+      return true;
+    });
+    return () => sub.remove();
+  }, [open, load]);
+
+  if (open) {
+    return (
+      <View style={styles.screen}>
+        <View style={styles.threadHead}>
+          <Pressable onPress={() => { setOpen(null); load(); }} style={styles.back} accessibilityRole="button" accessibilityLabel="Back to contacts">
+            <Icon name="chevron-left" size={22} color={TH.navy} />
+          </Pressable>
+          <Photo name={open.name} photo={open.photo} size={38} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T style={styles.threadName} numberOfLines={1}>{open.name}</T>
+            <T style={styles.threadSub} numberOfLines={1}>{open.title}{activeChild ? ` · about ${activeChild.name}` : ''}</T>
+          </View>
+        </View>
+        <ChatThread key={open.threadId} threadId={open.threadId} side="PARENT" onOpenFees={onOpenFees} />
+      </View>
+    );
+  }
+
+  const teachers = contacts.filter((c) => c.group === 'TEACHER');
+  const leaders = contacts.filter((c) => c.group !== 'TEACHER');
+
+  const renderRow = (c: any, i: number) => (
+    <Pressable key={c.threadId} onPress={() => setOpen(c)} style={[styles.row, i > 0 && styles.rowBorder]} accessibilityRole="button" accessibilityLabel={`Message ${c.name}, ${c.title}`}>
+      <Photo name={c.name} photo={c.photo} size={46} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={styles.rowTop}>
+          <T style={[styles.name, c.unread > 0 && { fontFamily: FONT.bold }]} numberOfLines={1}>{c.name}</T>
+          {!!c.lastAt && <T style={[styles.time, c.unread > 0 && { color: TH.royal }]}>{relTime(c.lastAt)}</T>}
+        </View>
+        <View style={styles.rowTop}>
+          <T style={[styles.preview, c.unread > 0 && { color: TH.ink, fontFamily: FONT.medium }]} numberOfLines={1}>{c.lastText || c.title}</T>
+          {c.unread > 0 && (
+            <View style={styles.badge}>
+              <T style={styles.badgeText}>{c.unread}</T>
+            </View>
+          )}
+        </View>
+        {!!c.lastText && <T style={styles.role} numberOfLines={1}>{c.title}</T>}
+      </View>
+    </Pressable>
+  );
+
   return (
     <View style={styles.screen}>
-      <ParentHeader title="Message school" child={activeChild} onBack={onBack} onPressChild={onOpenChildren} />
-      {activeChild ? <ChatThread key={activeChild.id} studentId={activeChild.id} side="PARENT" onOpenFees={onOpenFees} /> : <View style={{ padding: 16 }}><NoActiveChild /></View>}
+      <ParentHeader title="Messages" child={activeChild} onBack={onBack} onPressChild={onOpenChildren} />
+      {!activeChild ? (
+        <View style={{ padding: SPACE.lg }}><NoActiveChild /></View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}>
+          {loading ? (
+            <ActivityIndicator color={TH.royal} style={{ marginTop: 32 }} />
+          ) : error ? (
+            <T style={styles.error}>{error}</T>
+          ) : (
+            <>
+              <T style={styles.heading}>{`${activeChild.name.split(' ')[0]}'s teachers`}</T>
+              <View style={styles.card}>
+                {teachers.length === 0 ? <T style={styles.empty}>No teacher is assigned to this class yet.</T> : teachers.map(renderRow)}
+              </View>
+              <T style={styles.heading}>School management</T>
+              <View style={styles.card}>
+                {leaders.length === 0 ? <T style={styles.empty}>No one available right now.</T> : leaders.map(renderRow)}
+              </View>
+              <T style={styles.note}>Messages are private between you and the person you write to.</T>
+            </>
+          )}
+        </ScrollView>
+      )}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: TH.bg },
+  content: { padding: SPACE.lg, gap: SPACE.sm, paddingBottom: 40 },
+  heading: { fontFamily: FONT.semibold, fontSize: 13, color: TH.muted, marginTop: SPACE.sm, textTransform: 'uppercase', letterSpacing: 0.5 },
+  card: { backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: TH.border, overflow: 'hidden' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, minHeight: 68 },
+  rowBorder: { borderTopWidth: 1, borderTopColor: TH.border },
+  rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  name: { fontFamily: FONT.semibold, fontSize: 15, color: TH.ink, flexShrink: 1 },
+  time: { fontFamily: FONT.regular, fontSize: 11, color: TH.muted },
+  preview: { fontFamily: FONT.regular, fontSize: 13, color: TH.muted, flexShrink: 1, marginTop: 2 },
+  role: { fontFamily: FONT.regular, fontSize: 11, color: TH.royal, marginTop: 1 },
+  badge: { minWidth: 20, height: 20, borderRadius: 10, backgroundColor: TH.royal, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  badgeText: { fontFamily: FONT.bold, fontSize: 11, color: '#FFFFFF' },
+  empty: { fontFamily: FONT.regular, fontSize: 13, color: TH.muted, padding: 14 },
+  error: { fontFamily: FONT.medium, fontSize: 13, color: '#B42318', textAlign: 'center', padding: 16 },
+  note: { fontFamily: FONT.regular, fontSize: 12, color: TH.muted, textAlign: 'center', marginTop: SPACE.sm },
+  threadHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 8, paddingVertical: 8, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: TH.border },
+  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  threadName: { fontFamily: FONT.bold, fontSize: 16, color: TH.navy },
+  threadSub: { fontFamily: FONT.regular, fontSize: 12, color: TH.muted },
 });
