@@ -19666,7 +19666,15 @@ async function startServer() {
       );
 
       if (existingIndex >= 0) {
-        examMarks[existingIndex] = { ...examMarks[existingIndex], ...markRecord };
+        examMarks[existingIndex] = { ...examMarks[existingIndex], ...markRecord, id: examMarks[existingIndex].id };
+        // Older saves could leave a second row for the same student + subject; keep only the one just written,
+        // otherwise the stale copy keeps showing (e.g. as Absent) after an edit.
+        for (let i = examMarks.length - 1; i > existingIndex; i--) {
+          const m = examMarks[i];
+          if (m.examId === markRecord.examId && m.studentId === markRecord.studentId && m.subjectId === markRecord.subjectId) {
+            examMarks.splice(i, 1);
+          }
+        }
       } else {
         examMarks.push({
           ...markRecord,

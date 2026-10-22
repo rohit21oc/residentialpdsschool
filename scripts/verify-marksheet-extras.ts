@@ -3,7 +3,7 @@
  */
 import { buildMarksheet } from '../src/utils/marksheetModel';
 import { buildMarksheetQrText, marksheetResultLabel } from '../src/utils/marksheetExtras';
-import { marksForSubmission } from '../src/utils/marksSubmission';
+import { dedupeMarks, marksForSubmission } from '../src/utils/marksSubmission';
 
 let failed = 0;
 const check = (name: string, ok: boolean) => {
@@ -51,6 +51,12 @@ check('Only shown students are submitted', out.length === 2 && out.every((m) => 
 check('One row per student, latest value wins', out.find((m) => m.studentId === 's1')?.marksObtained === 80);
 check('Each row carries the student\'s own class and section', out.find((m) => m.studentId === 's3')?.section === 'B' && out.every((m) => m.classId === 'c2'));
 check('Absent can be changed to present with new marks', marksForSubmission([mk('en', 0, { isAbsent: true }), mk('en', 55)], [student], 'e1', 'en')[0].isAbsent === false);
+{
+  const dup = dedupeMarks([mk('en', 0, { isAbsent: true }), mk('en', 85)]);
+  check('Duplicate rows collapse to one (last wins) so screen, edit and save use the same row', dup.length === 1 && dup[0].marksObtained === 85 && !dup[0].isAbsent);
+  const single = [mk('en', 40)];
+  check('No duplicates leaves the list untouched', dedupeMarks(single) === single);
+}
 
 if (failed) {
   console.log(`\n${failed} failed`);
