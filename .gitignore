@@ -13,3 +13,10 @@ mobile/android/
 mobile/ios/
 mobile/.expo/
 
+
+# Android signing keys - never commit
+*.jks
+*.keystore
+*.p12
+*.pem
+credentials.json
