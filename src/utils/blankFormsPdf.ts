@@ -25,6 +25,33 @@ const W = PAGE_W - MX * 2;
 const FOOTER_Y = PAGE_H - 7;
 const BOTTOM = PAGE_H - 12;
 
+/** The school's published contact details. Used when Settings still holds the old placeholder values. */
+export const SCHOOL_OFFICIAL = {
+  address: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
+  plusCode: 'G77Q+2J',
+  phones: ['9507595491', '8271676713', '9939115492'],
+  helpline: '06222796505',
+  email: 'residentialpdspublicschool@gmail.com',
+  affiliationCode: '10030206405',
+};
+
+const isPlaceholder = (v?: string) => !v || /vidya vihar|pdsresidential\.edu\.in|94312|campus-1/i.test(v);
+
+/** Header lines for the letterhead, from Settings with the official details as the safe fallback. */
+export function letterheadLines(s: Partial<SchoolSettings>): { affiliation: string; address: string; contact: string } {
+  const address = !isPlaceholder(s.schoolAddress) ? String(s.schoolAddress) : SCHOOL_OFFICIAL.address;
+  const phones = Array.isArray(s.footerContacts) && s.footerContacts.length ? s.footerContacts : SCHOOL_OFFICIAL.phones;
+  const email = !isPlaceholder(s.email) ? String(s.email) : SCHOOL_OFFICIAL.email;
+  const helpline = s.helplineNumber || SCHOOL_OFFICIAL.helpline;
+  const code = s.affiliationCode || s.affiliationNumber || SCHOOL_OFFICIAL.affiliationCode;
+  const plus = s.plusCode ? String(s.plusCode).split(' ')[0] : SCHOOL_OFFICIAL.plusCode;
+  return {
+    affiliation: `Affiliation Code: ${code}`,
+    address: `${address}  (Plus Code: ${plus})`,
+    contact: `Contact: ${phones.join(', ')}  |  Helpline: ${helpline}  |  ${email}`,
+  };
+}
+
 export interface BlankFormMeta {
   settings: Pick<
     SchoolSettings,
@@ -91,17 +118,11 @@ class Painter {
     d.setFont('helvetica', 'normal');
     d.setFontSize(7.8);
     this.color(GREY, 'text');
-    const aff = [
-      s.affiliatedBoard ? `${s.affiliatedBoard} Affiliated` : '',
-      s.affiliationNumber ? `Affiliation No. ${s.affiliationNumber}` : '',
-      s.schoolCode ? `School Code ${s.schoolCode}` : '',
-    ]
-      .filter(Boolean)
-      .join('  |  ');
-    if (aff) d.text(aff, cx, y + 10.3, { align: 'center', maxWidth: maxW });
-    const contact = [s.schoolAddress, s.contactNumber ? `Ph: ${s.contactNumber}` : '', s.email].filter(Boolean).join('  |  ');
-    if (contact) d.text(contact, cx, y + 14, { align: 'center', maxWidth: maxW });
-    y += 21.5;
+    const lh = letterheadLines(s);
+    d.text(lh.affiliation, cx, y + 10.4, { align: 'center', maxWidth: maxW });
+    d.text(lh.address, cx, y + 14.1, { align: 'center', maxWidth: maxW });
+    d.text(lh.contact, cx, y + 17.8, { align: 'center', maxWidth: maxW });
+    y += 23;
 
     this.color(NAVY, 'draw');
     d.setLineWidth(0.7);
@@ -131,7 +152,7 @@ class Painter {
     d.line(PAGE_W - MX - 44, y + 3.4, PAGE_W - MX, y + 3.4);
     this.color(GREY, 'text');
     d.setFontSize(7);
-    d.text('Use BLOCK LETTERS with a black / blue pen.   * = mandatory', PAGE_W / 2, y + 3, { align: 'center' });
+    d.text('Use BLOCK LETTERS with a black / blue pen.   * = required', PAGE_W / 2, y + 3, { align: 'center' });
     this.y = y + 6.5;
   }
 
@@ -398,9 +419,9 @@ export function createStudentAdmissionFormPdf(meta: BlankFormMeta): jsPDF {
   p.section('A. Student details', 50);
   const topY = p.y;
   p.row([{ label: 'First name *', w: 1 }, { label: 'Middle name', w: 1 }, { label: 'Last name *', w: 1 }], { width: W - photoW });
-  p.row([{ label: 'Date of birth *', w: 1.05, kind: 'date' }, { label: 'Gender *', w: 1.05, kind: 'choices', options: GENDER }, { label: 'Blood group', w: 0.7 }], { width: W - photoW });
+  p.row([{ label: 'Date of birth *', w: 1.05, kind: 'date' }, { label: 'Gender', w: 1.05, kind: 'choices', options: GENDER }, { label: 'Blood group', w: 0.7 }], { width: W - photoW });
   p.row([{ label: 'Aadhaar number (12 digits)', w: 1, kind: 'digits', n: 12 }], { width: W - photoW });
-  p.row([{ label: 'Social category *', w: 1, kind: 'choices', options: ['General', 'OBC', 'SC', 'ST', 'EWS'] }], { width: W - photoW });
+  p.row([{ label: 'Social category', w: 1, kind: 'choices', options: ['General', 'OBC', 'SC', 'ST', 'EWS'] }], { width: W - photoW });
   const bottomY = p.y;
   p.y = topY;
   p.photoBox(bottomY - topY);
@@ -410,10 +431,9 @@ export function createStudentAdmissionFormPdf(meta: BlankFormMeta): jsPDF {
   p.gap();
 
   p.section('B. Parent / guardian details', 52);
-  const parentRow = (who: string, star = '') =>
-    p.row([{ label: `${who} full name${star}`, w: 1.55 }, { label: 'Occupation', w: 0.95 }, { label: 'Mobile number', w: 1.3, kind: 'digits', n: 10 }]);
-  parentRow("Father's", ' *');
-  parentRow("Mother's");
+  p.paragraph('Give at least one of father / mother / guardian name and one 10-digit mobile number. Father\'s occupation is required.', 7);
+  p.row([{ label: "Father's full name", w: 1.55 }, { label: "Father's occupation *", w: 0.95 }, { label: 'Mobile number *', w: 1.3, kind: 'digits', n: 10 }]);
+  p.row([{ label: "Mother's full name", w: 1.55 }, { label: "Mother's occupation", w: 0.95 }, { label: 'Mobile number', w: 1.3, kind: 'digits', n: 10 }]);
   p.row([{ label: 'Local guardian name (if applicable)', w: 1.55 }, { label: 'Relationship', w: 0.95 }, { label: 'Mobile number', w: 1.3, kind: 'digits', n: 10 }]);
   p.row([{ label: 'Parent / guardian e-mail', w: 1 }, { label: 'Emergency contact - name', w: 1 }]);
   p.row([{ label: 'Emergency contact - relationship', w: 1 }, { label: 'Emergency contact - mobile number', w: 1.5, kind: 'digits', n: 10 }]);
@@ -424,11 +444,11 @@ export function createStudentAdmissionFormPdf(meta: BlankFormMeta): jsPDF {
   p.row([{ label: 'State *', w: 1 }, { label: 'District / city *', w: 1.3 }, { label: 'PIN code *', w: 1.2, kind: 'digits', n: 6 }]);
   p.gap();
 
-  p.section('D. Admission & previous education', 50);
+  p.section('D. Admission & previous education', 38);
   p.row([
     { label: 'Admission sought in class *', w: 1.25 },
-    { label: 'Section (office)', w: 0.8 },
-    { label: 'Date of admission', w: 1.7, kind: 'date' },
+    { label: 'Section * (office)', w: 0.8 },
+    { label: 'Date of admission / enrolment *', w: 1.7, kind: 'date' },
   ]);
   p.row([{ label: 'Previous school name', w: 2 }, { label: 'Previous class', w: 0.9 }, { label: 'Marks / % / division', w: 1.1 }]);
   p.row([
@@ -440,12 +460,12 @@ export function createStudentAdmissionFormPdf(meta: BlankFormMeta): jsPDF {
 
   p.section('E. Facilities required', 22);
   p.row([
-    { label: 'School transport required? *', w: 1.15, kind: 'choices', options: YES_NO },
-    { label: 'Pick-up / drop point (village / stop)', w: 2 },
+    { label: 'School transport required?', w: 1.15, kind: 'choices', options: YES_NO },
+    { label: 'If yes: route / pick-up and drop point (village / stop)', w: 2 },
   ]);
   p.row([
-    { label: 'Hostel (residential) required? *', w: 1.15, kind: 'choices', options: YES_NO },
-    { label: 'Medical conditions / allergies the school should know', w: 2 },
+    { label: 'Hostel (residential) required?', w: 1.15, kind: 'choices', options: YES_NO },
+    { label: 'If yes: room / bed (office).   Medical conditions / allergies to note', w: 2 },
   ]);
   p.gap();
 
@@ -502,9 +522,9 @@ export function createStaffOnboardingFormPdf(meta: BlankFormMeta): jsPDF {
   p.section('A. Personal details', 50);
   const topY = p.y;
   p.row([{ label: 'Full name (as per Aadhaar) *', w: 1 }], { width: W - photoW });
-  p.row([{ label: "Father's name *", w: 1 }, { label: "Mother's name", w: 1 }], { width: W - photoW });
-  p.row([{ label: 'Date of birth *', w: 1.05, kind: 'date' }, { label: 'Gender *', w: 1.05, kind: 'choices', options: GENDER }, { label: 'Blood group', w: 0.7 }], { width: W - photoW });
-  p.row([{ label: 'Aadhaar number (12 digits) *', w: 1, kind: 'digits', n: 12 }], { width: W - photoW });
+  p.row([{ label: "Father's / mother's name", w: 1 }, { label: 'Alternate mobile number', w: 1 }], { width: W - photoW });
+  p.row([{ label: 'Date of birth', w: 1.05, kind: 'date' }, { label: 'Gender', w: 1.05, kind: 'choices', options: GENDER }, { label: 'Blood group', w: 0.7 }], { width: W - photoW });
+  p.row([{ label: 'Aadhaar number (12 digits) - also attach as ID proof', w: 1, kind: 'digits', n: 12 }], { width: W - photoW });
   const bottomY = p.y;
   p.y = topY;
   p.photoBox(bottomY - topY);
@@ -513,47 +533,46 @@ export function createStaffOnboardingFormPdf(meta: BlankFormMeta): jsPDF {
     { label: 'Marital status', w: 1.4, kind: 'choices', options: ['Single', 'Married', 'Other'] },
     { label: 'PAN number', w: 1.4, kind: 'digits', n: 10 },
   ]);
-  p.row([{ label: 'Mobile number *', w: 1, kind: 'digits', n: 10 }, { label: 'Alternate mobile number', w: 1, kind: 'digits', n: 10 }]);
-  p.row([{ label: 'E-mail address *', w: 1 }, { label: 'Languages known', w: 1 }]);
+  p.row([{ label: 'Mobile number * (10 digits)', w: 1, kind: 'digits', n: 10 }, { label: 'E-mail address', w: 1 }]);
   p.gap();
 
   p.section('B. Address', 52);
-  p.row([{ label: 'Permanent address *', w: 1 }], { h: 14 });
-  p.row([{ label: 'State *', w: 1 }, { label: 'District / city *', w: 1.3 }, { label: 'PIN code *', w: 1.2, kind: 'digits', n: 6 }]);
-  p.row([{ label: 'Current address', w: 1.6 }, { label: 'Same as permanent?', w: 1, kind: 'choices', options: YES_NO }], { h: 14 });
+  p.row([{ label: 'Permanent / residential address *', w: 1 }], { h: 14 });
+  p.row([{ label: 'State', w: 1 }, { label: 'District / city', w: 1.3 }, { label: 'PIN code * (6 digits)', w: 1.2, kind: 'digits', n: 6 }]);
+  p.row([{ label: 'Current address (required if not same as permanent)', w: 1.6 }, { label: 'Same as permanent?', w: 1, kind: 'choices', options: YES_NO }], { h: 14 });
   p.row([{ label: 'State', w: 1 }, { label: 'District / city', w: 1.3 }, { label: 'PIN code', w: 1.2, kind: 'digits', n: 6 }]);
   p.gap();
 
   p.section('C. Qualification & experience', 52);
-  p.row([{ label: 'Highest qualification *', w: 1.2 }, { label: 'University / board', w: 1.2 }, { label: 'Year of passing', w: 0.8 }]);
+  p.row([{ label: 'Highest qualification', w: 1.2 }, { label: 'University / board', w: 1.2 }, { label: 'Year of passing', w: 0.8 }]);
   p.row([{ label: 'Other qualifications / certifications (B.Ed, D.El.Ed, TET / CTET, computer etc.)', w: 1 }], { h: 13 });
   p.row([{ label: 'Total experience (years)', w: 0.9 }, { label: 'Last school / organisation', w: 1.6 }, { label: 'Last designation', w: 1.1 }]);
   p.gap();
 
   p.section('D. Job details', 48);
-  p.row([{ label: 'Designation *', w: 1.2 }, { label: 'Date of joining *', w: 1.7, kind: 'date' }, { label: 'Staff type *', w: 1.7, kind: 'choices', options: ['Teaching', 'Non-teaching'] }]);
-  p.row([{ label: 'Department *', w: 1, kind: 'choices', options: ['Academics', 'Administration', 'Accounts', 'Hostel', 'Transport', 'Sports', 'Other'] }]);
-  p.row([{ label: 'Employment type *', w: 1, kind: 'choices', options: ['Full time', 'Part time', 'Contract', 'Probation', 'Visiting'] }]);
+  p.row([{ label: 'Designation *', w: 1.2 }, { label: 'Date of joining', w: 1.7, kind: 'date' }, { label: 'Staff type', w: 1.7, kind: 'choices', options: ['Teaching', 'Non-teaching'] }]);
+  p.row([{ label: 'Department', w: 1, kind: 'choices', options: ['Academics', 'Administration', 'Accounts', 'Hostel', 'Transport', 'Sports', 'Other'] }]);
+  p.row([{ label: 'Employment type', w: 1, kind: 'choices', options: ['Full time', 'Part time', 'Contract', 'Probation', 'Visiting'] }]);
   p.row([{ label: 'Subjects taught / expertise (teaching staff)', w: 1.3 }, { label: 'Classes qualified to teach', w: 1 }]);
   p.gap();
 
   p.section('E. Bank & statutory details (for salary)', 40);
-  p.row([{ label: 'Account holder name *', w: 1 }, { label: 'Bank name *', w: 1 }]);
-  p.row([{ label: 'Account number *', w: 1.2 }, { label: 'IFSC code *', w: 1, kind: 'digits', n: 11 }]);
+  p.row([{ label: 'Account holder name', w: 1 }, { label: 'Bank name', w: 1 }]);
+  p.row([{ label: 'Account number', w: 1.2 }, { label: 'IFSC code', w: 1, kind: 'digits', n: 11 }]);
   p.row([{ label: 'Branch', w: 1 }, { label: 'UAN (PF) number, if any', w: 1, kind: 'digits', n: 12 }]);
   p.gap();
 
   p.section('F. Emergency contact', 24);
-  p.row([{ label: 'Name *', w: 1.4 }, { label: 'Relationship *', w: 0.9 }, { label: 'Mobile number *', w: 1.4, kind: 'digits', n: 10 }]);
+  p.row([{ label: 'Name', w: 1.4 }, { label: 'Relationship', w: 0.9 }, { label: 'Mobile number', w: 1.4, kind: 'digits', n: 10 }]);
   p.gap();
 
   p.section('G. Documents submitted', 60);
   p.checklist([
-    'Resume / curriculum vitae',
-    'Educational certificates and marksheets (highest + others)',
+    'Aadhaar card / ID proof (copy)',
+    'Educational / qualification certificates and marksheets',
     'B.Ed / D.El.Ed / TET / CTET certificate (teaching staff)',
-    'Experience / relieving letter from last employer',
-    'Aadhaar card (copy)',
+    'Experience certificate / relieving letter from last employer',
+    'Resume / curriculum vitae',
     'PAN card (copy)',
     'Passport size photographs (2)',
     'Address proof (copy)',
@@ -579,12 +598,12 @@ export function createStaffOnboardingFormPdf(meta: BlankFormMeta): jsPDF {
       { label: 'Reporting to', w: 1.2 },
     ], { h: 9.5 });
     p.row([
-      { label: 'Basic salary', w: 1 },
+      { label: 'Monthly salary * (payroll)', w: 1.3 },
+      { label: 'Basic', w: 1 },
       { label: 'Allowances', w: 1 },
       { label: 'Deductions', w: 1 },
-      { label: 'Net monthly salary', w: 1.1 },
     ], { h: 9.5 });
-    p.row([{ label: 'Class teacher of / assigned classes & subjects', w: 1.6 }, { label: 'Remarks', w: 1.4 }], { h: 9.5 });
+    p.row([{ label: 'Class Incharge (class & section) / assigned classes & subjects', w: 1.6 }, { label: 'Remarks', w: 1.4 }], { h: 9.5 });
     p.gap(1);
     p.signatures(['HR / office in-charge', 'Accountant', 'Principal'], 13);
   }, 52);

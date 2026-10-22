@@ -11,6 +11,7 @@ import { BRAND_COLORS } from '../utils/branding';
 import { isTeachingStaff } from '../utils/profileSections';
 import { filterStaff, summarizeStaff } from '../utils/staffDirectory';
 import { StaffProfileView } from './StaffProfileView';
+import { FormDownloadButton } from '../components/ui/FormDownloadButton';
 
 interface Props {
   user: User;
@@ -58,6 +59,9 @@ export const StaffManagementScreen: React.FC<Props> = ({ user, onBack, onOpenMen
 
   const header = (
     <View>
+      {['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF'].includes(user.role) && (
+        <FormDownloadButton kind="staff" label="Download Staff Onboarding Form (PDF)" />
+      )}
       <View style={styles.statsRow}>
         <Stat label="Total" value={summary.total} />
         <Stat label="Active" value={summary.active} color={BRAND_COLORS.success} />
