@@ -81,6 +81,7 @@ import { emailService } from './server/services/emailService.ts';
 import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
 import { validateNewPassword, AttemptLimiter } from './server/services/passwordPolicy.ts';
+import { isAllowedOrigin, resetLinkBase } from './server/services/originPolicy';
 import * as reportRules from './server/services/reportRules.ts';
 import * as razorpayService from './server/services/razorpayService.ts';
 import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
@@ -1074,6 +1075,7 @@ export async function findAuthEntityByResetTokenAsync(token: string): Promise<{
   return null;
 }
 
+
 /**
  * Resolves the real, accessible public frontend URL for password reset links.
  * STRICT REQUIREMENTS:
@@ -1084,27 +1086,9 @@ export async function findAuthEntityByResetTokenAsync(token: string): Promise<{
  *    https://residentialpdspublicschool.onrender.com
  */
 export function resolveProductionFrontendUrl(req?: Request): string {
-  const CANONICAL_PROD_URL = 'https://residentialpdspublicschool.onrender.com';
-
-  const cleanUrl = (u: string) => u.trim().replace(/\/+$/, '');
-
-  // 1. If explicit client origin or frontendUrl passed in request (e.g. from browser in preview/dev or custom domain)
+  // Only a known site origin is accepted, so a reset link can never be pointed at another website.
   const clientOrigin = (req as any)?.body?.frontendUrl || (req as any)?.query?.frontendUrl || req?.headers?.origin;
-  if (clientOrigin && typeof clientOrigin === 'string' && clientOrigin.startsWith('http')) {
-    const lower = clientOrigin.toLowerCase();
-    if (!lower.includes('residentialpdsschool.onrender.com') && !lower.includes('localhost:8080')) {
-      return cleanUrl(clientOrigin);
-    }
-  }
-
-  // 2. Explicit FRONTEND_URL or APP_URL environment variable
-  const envFrontend = process.env.FRONTEND_URL || process.env.APP_URL;
-  if (envFrontend && envFrontend.startsWith('http') && !envFrontend.includes('residentialpdsschool.onrender.com')) {
-    return cleanUrl(envFrontend);
-  }
-
-  // 3. Always default to the canonical production deployed frontend URL
-  return CANONICAL_PROD_URL;
+  return resetLinkBase(clientOrigin);
 }
 
 export function findAuthEntityById(id: string, role?: UserRole | string, employeeId?: string): AuthEntityMatch | null {
@@ -1900,31 +1884,23 @@ async function startServer() {
   const app = express();
   const PORT = process.env.NODE_ENV === 'production' && process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-  // Allowed origins list for CORS
-  const ALLOWED_ORIGINS = new Set([
-    'https://residentialpdspublicschool.onrender.com',
-    'https://residentialpdsschool.onrender.com',
-    'http://localhost:3000',
-    'http://localhost:5173',
-    'http://localhost:4200',
-    'http://localhost:8080',
-    'http://127.0.0.1:3000',
-    'http://127.0.0.1:5173',
-    'http://127.0.0.1:4200',
-  ]);
 
   // Production-grade CORS middleware - MUST execute FIRST before body parsing or routes
   app.use((req, res, next) => {
     const origin = req.headers.origin;
 
-    // Determine allowed origin - Never return wildcard '*' when credentials are true
-    let matchedOrigin: string = origin || 'https://residentialpdspublicschool.onrender.com';
-    if (origin) {
-      matchedOrigin = origin;
-    }
-
-    res.setHeader('Access-Control-Allow-Origin', matchedOrigin);
+    // Only known site origins get CORS headers (never a wildcard or an echoed unknown origin).
+    // Requests without an Origin (the mobile app, server-to-server, same-origin) are unaffected.
     res.setHeader('Vary', 'Origin');
+    if (origin && !isAllowedOrigin(origin)) {
+      if (req.method === 'OPTIONS') {
+        res.status(403).end();
+        return;
+      }
+      next();
+      return;
+    }
+    if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
 
     const standardAllowedHeaders = [
@@ -4441,7 +4417,6 @@ async function startServer() {
         return res.json({
           success: true,
           message: 'If an account matches these details, a password reset link has been sent to its registered email. If you do not receive it, contact the school office.',
-          messageId: emailRes.messageId,
         });
       }
 
@@ -4453,7 +4428,7 @@ async function startServer() {
           error: emailRes.error,
         }
       );
-      console.log(`[Server] [PASSWORD RESET LINK GENERATED] Reset URL: ${resetUrl} (Token valid for 15 minutes)`);
+      // The link itself is never logged: it carries a live reset token.
 
       logAudit(
         userName,
