@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, Modal, TextInput, FlatList, StyleSheet, SafeAreaView } from 'react-native';
+import { View, Text, TouchableOpacity, Modal, TextInput, FlatList, StyleSheet } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Student } from '../types';
 import { filterStudentsByQuery } from '../utils/reportCardRules';
 import { BRAND_COLORS } from '../utils/branding';

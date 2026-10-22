@@ -6,9 +6,9 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   Image,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, MobileModule } from '../types';
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { getDrawerModulesForUser, getModuleTitleForUser, formatRoleLabel } from '../utils/rbac';

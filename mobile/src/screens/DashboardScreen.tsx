@@ -4,11 +4,11 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, MobileModule, TimetableSlot } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { ModuleCard } from '../components/ModuleCard';

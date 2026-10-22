@@ -6,11 +6,11 @@ import {
   FlatList,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   TouchableOpacity,
   Image,
   RefreshControl,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, Student } from '../types';
 import type { TeacherAuthorizedAssignments } from '../types/teacher';
 import { SchoolHeader } from '../components/SchoolHeader';

@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, SafeAreaView, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { TH, FONT } from '../../theme/teacherHome';
 import { T } from './T';
 import { Icon, IconName } from './Icon';
