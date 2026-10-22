@@ -13,3 +13,5 @@ mobile/android/
 mobile/ios/
 mobile/.expo/
 
+
+*.jks
