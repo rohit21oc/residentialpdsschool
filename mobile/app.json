@@ -35,7 +35,12 @@
       "permissions": [
         "INTERNET",
         "ACCESS_NETWORK_STATE",
-        "CAMERA"
+        "CAMERA",
+        "android.permission.CAMERA",
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "CAMERA",
+        "android.permission.CAMERA"
       ]
     },
     "extra": {
@@ -55,6 +60,12 @@
           "recordAudioAndroid": false
         }
       ]
-    ]
+    ],
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/57c1b58e-2ffd-4a9b-9f51-0e118957f254"
+    }
   }
 }
