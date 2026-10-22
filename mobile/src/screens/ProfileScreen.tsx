@@ -16,6 +16,7 @@ import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { formatRoleLabel, getAuthorizedModulesForUser } from '../utils/rbac';
 import { AttendanceCalendar } from '../components/AttendanceCalendar';
 import { LeavePanel } from '../components/LeavePanel';
+import { ChangePasswordCard } from '../components/auth/ChangePasswordCard';
 import { Icon } from '../components/teacher-home/Icon';
 import { apiService } from '../services/apiService';
 
@@ -132,6 +133,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           employeeId={isStudent ? undefined : user.employeeId}
           onChanged={() => setCalendarKey((k) => k + 1)}
         />
+        <ChangePasswordCard />
 
         {/* Sync message */}
         {syncSuccess && (

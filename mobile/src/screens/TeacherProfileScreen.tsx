@@ -15,6 +15,7 @@ import { SchoolHeader } from '../components/SchoolHeader';
 import { SectionCard } from '../components/ui/SectionCard';
 import { AttendanceCalendar } from '../components/AttendanceCalendar';
 import { LeavePanel } from '../components/LeavePanel';
+import { ChangePasswordCard } from '../components/auth/ChangePasswordCard';
 import { StateView } from '../components/ui/StateView';
 import { apiService } from '../services/apiService';
 import { BRAND_COLORS, resolveFileUrl } from '../utils/branding';
@@ -217,6 +218,8 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
 
         <AttendanceCalendar key={calendarKey} title="My attendance" load={loadOwnCalendar} />
         <LeavePanel kind="staff" subjectId={user.id} employeeId={user.employeeId} onChanged={() => setCalendarKey((k) => k + 1)} />
+
+        <ChangePasswordCard />
 
         <TouchableOpacity style={styles.logout} onPress={onLogout} accessibilityRole="button">
           <Text style={styles.logoutText}>Sign out from this device</Text>

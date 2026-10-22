@@ -54,6 +54,7 @@ import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { SalaryDetailModal } from '../modals/SalaryDetailModal';
 import { PrintableSalarySlipModal } from '../modals/PrintableSalarySlipModal';
 import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
+import { validateNewPassword } from '../../utils/passwordPolicy';
 
 interface MyProfilePageViewProps {
   user: User;
@@ -572,8 +573,9 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
       setPasswordStatus({ type: 'error', message: 'Current password, new password, and confirmation are all required.' });
       return;
     }
-    if (newPassword.length < 6) {
-      setPasswordStatus({ type: 'error', message: 'New password must be at least 6 characters long.' });
+    const policyError = validateNewPassword(newPassword);
+    if (policyError) {
+      setPasswordStatus({ type: 'error', message: policyError });
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -2578,7 +2580,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Enter new password (minimum 6 characters)"
+                  placeholder="At least 8 characters, letters and numbers"
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 focus:outline-hidden"
                   required
                 />

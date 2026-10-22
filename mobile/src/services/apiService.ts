@@ -1405,6 +1405,21 @@ class ApiService {
     this.clearCache('events');
     return { ok: res.ok, status: res.status, error: res.data?.error || res.error };
   }
+
+  // ---------------------------------------------------------------------------
+  // Passwords
+  // ---------------------------------------------------------------------------
+
+  /** Sends a reset link to the account's registered email. The answer is the same whether or not the account exists. */
+  public async forgotPassword(identifier: string): Promise<{ ok: boolean; status: number; message?: string; error?: string }> {
+    const res = await this.request<any>('/api/auth/forgot-password', 'POST', { identifier: identifier.trim() }, { retries: 0, timeoutMs: 30000 });
+    return { ok: res.ok && res.data?.success !== false, status: res.status, message: res.data?.message, error: res.data?.error || res.error };
+  }
+
+  public async changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean; status: number; error?: string }> {
+    const res = await this.request<any>('/api/auth/change-password', 'POST', { currentPassword, newPassword }, { retries: 0 });
+    return { ok: res.ok && res.data?.success !== false, status: res.status, error: res.data?.error || res.error };
+  }
 }
 
 export const apiService = new ApiService();

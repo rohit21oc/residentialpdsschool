@@ -3,6 +3,7 @@ import { KeyRound, Lock, CheckCircle2, AlertCircle, ArrowLeft, ShieldCheck, Eye,
 import { authService } from '../../services/authService';
 import { SchoolSettings } from '../../types';
 import { getSchoolLogoSrc } from '../../constants/schoolLogo';
+import { validateNewPassword } from '../../utils/passwordPolicy';
 
 interface ResetPasswordPageProps {
   token: string;
@@ -85,8 +86,9 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
       return;
     }
 
-    if (newPassword.length < 6) {
-      setErrorMessage('Password must be at least 6 characters long.');
+    const policyError = validateNewPassword(newPassword);
+    if (policyError) {
+      setErrorMessage(policyError);
       return;
     }
 
@@ -248,7 +250,7 @@ export const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({
                       type={showNewPassword ? 'text' : 'password'}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Enter new password (min. 6 characters)"
+                      placeholder="At least 8 characters, letters and numbers"
                       disabled={isSubmitting}
                       className="w-full pl-9 pr-10 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all font-mono"
                       autoFocus

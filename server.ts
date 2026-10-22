@@ -80,6 +80,7 @@ import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
 import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
+import { validateNewPassword, AttemptLimiter } from './server/services/passwordPolicy.ts';
 import * as razorpayService from './server/services/razorpayService.ts';
 import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
 import {
@@ -4140,6 +4141,12 @@ async function startServer() {
 
   // Auth: Forgot Password Request (Generate Secure Reset Link via Email - NO OTP)
   const forgotPasswordRateLimits = new Map<string, { count: number; firstAttempt: number }>();
+  // At most 20 reset requests per IP per hour, whatever the account typed.
+  const forgotPasswordIpLimiter = new AttemptLimiter(20, 60 * 60 * 1000);
+  // Wrong current-password attempts on change-password: 5 per 15 minutes per account.
+  const changePasswordLimiter = new AttemptLimiter(5, 15 * 60 * 1000);
+  // Reset-token submissions per IP (guessing protection): 30 per 15 minutes.
+  const resetPasswordIpLimiter = new AttemptLimiter(30, 15 * 60 * 1000);
   const inFlightPasswordResets = new Set<string>();
 
   app.post('/api/auth/forgot-password', async (req: Request, res: Response) => {
@@ -4159,14 +4166,19 @@ async function startServer() {
       });
     }
 
-    const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'ip';
+    const clientIp = String((req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'ip').split(',')[0].trim();
     const rateLimitKey = `${clientIp}_${cleanInput}`;
+    const ipWait = forgotPasswordIpLimiter.blockedFor(clientIp);
+    if (ipWait > 0) {
+      return res.status(429).json({ success: false, error: `Too many requests. Please try again in ${Math.ceil(ipWait / 60)} minute(s).` });
+    }
+    forgotPasswordIpLimiter.hit(clientIp);
     const now = Date.now();
     const existingLimit = forgotPasswordRateLimits.get(rateLimitKey);
 
     if (existingLimit) {
       if (now - existingLimit.firstAttempt < 15 * 60 * 1000) {
-        if (existingLimit.count >= 8) {
+        if (existingLimit.count >= 5) {
           return res.status(429).json({
             success: false,
             error: 'Too many password reset requests. Please wait 15 minutes before trying again.',
@@ -4259,10 +4271,9 @@ async function startServer() {
       }
 
       if (!match) {
-        return res.status(404).json({
-          success: false,
-          error: 'No registered account found with these details.',
-        });
+        // Same answer whether or not the account exists, so the form cannot be used to discover accounts.
+        console.log('[Server] Password reset requested for unknown identifier (answer concealed).');
+        return res.json({ success: true, message: 'If an account matches these details, a password reset link has been sent to its registered email. If you do not receive it, contact the school office.' });
       }
 
       const entity = match.entity as any;
@@ -4280,7 +4291,7 @@ async function startServer() {
         console.log(`[Server] Password reset requested for account without valid email (concealing account presence for security)`);
         return res.json({
           success: true,
-          message: 'If an account exists with this email or username, a password reset link has been sent.',
+          message: 'If an account matches these details, a password reset link has been sent to its registered email. If you do not receive it, contact the school office.',
         });
       }
 
@@ -4425,7 +4436,7 @@ async function startServer() {
 
         return res.json({
           success: true,
-          message: 'Password reset link sent to your registered email address.',
+          message: 'If an account matches these details, a password reset link has been sent to its registered email. If you do not receive it, contact the school office.',
           messageId: emailRes.messageId,
         });
       }
@@ -4449,10 +4460,8 @@ async function startServer() {
         `Password reset link failed for ${targetEmail}. Brevo error: ${emailRes.error || 'Failed'}. Reset token valid for 15m.`
       );
 
-      return res.status(502).json({
-        success: false,
-        error: emailRes.error || 'Unable to send the email. Please try again later.',
-      });
+      // The failure is logged for the school; the requester gets the same answer as always.
+      return res.json({ success: true, message: 'If an account matches these details, a password reset link has been sent to its registered email. If you do not receive it, contact the school office.' });
     } finally {
       inFlightPasswordResets.delete(cleanInput);
     }
@@ -4519,8 +4528,15 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Reset token and new password are required.' });
     }
 
-    if (cleanPassword.length < 6) {
-      return res.status(400).json({ success: false, error: 'Password must be at least 6 characters long.' });
+    const resetIp = String((req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'ip').split(',')[0].trim();
+    if (resetPasswordIpLimiter.blockedFor(resetIp) > 0) {
+      return res.status(429).json({ success: false, error: 'Too many attempts. Please wait a few minutes and try again.' });
+    }
+    resetPasswordIpLimiter.hit(resetIp);
+
+    const resetPolicyError = validateNewPassword(String(newPassword || ''));
+    if (resetPolicyError) {
+      return res.status(400).json({ success: false, error: resetPolicyError });
     }
 
     // Authoritative lookup via MongoDB Atlas and in-memory
@@ -4899,13 +4915,23 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Current password and new password are required' });
     }
 
-    const cleanNewPass = String(newPassword).trim();
-    if (cleanNewPass.length < 6) {
-      return res.status(400).json({ success: false, error: 'New password must be at least 6 characters long' });
+    const cleanNewPass = String(newPassword);
+    const changePolicyError = validateNewPassword(cleanNewPass);
+    if (changePolicyError) {
+      return res.status(400).json({ success: false, error: changePolicyError });
+    }
+    if (String(currentPassword) === cleanNewPass) {
+      return res.status(400).json({ success: false, error: 'The new password must be different from the current one.' });
     }
 
     const entity = match.entity as any;
+    const limiterKey = `${match.type}:${entity.id || user.id}`;
+    const waitSec = changePasswordLimiter.blockedFor(limiterKey);
+    if (waitSec > 0) {
+      return res.status(429).json({ success: false, error: `Too many wrong attempts. Try again in ${Math.ceil(waitSec / 60)} minute(s).` });
+    }
     let isCurrentValid = false;
+    let currentHashForReuse: string | undefined;
 
     if (match.type === 'ADMIN' || match.type === 'STAFF') {
       let authoritativeHash = entity.passwordHash;
@@ -4924,6 +4950,7 @@ async function startServer() {
         }
       }
       isCurrentValid = authoritativeHash ? bcrypt.compareSync(currentPassword, authoritativeHash) : false;
+      currentHashForReuse = authoritativeHash;
     } else if (match.type === 'STUDENT') {
       if (entity.passwordHash && bcrypt.compareSync(currentPassword, entity.passwordHash)) {
         isCurrentValid = true;
@@ -4952,11 +4979,14 @@ async function startServer() {
         } catch (e) {}
       }
 
+      const hasOwnPassword = [authoritativeHash, entity.passwordHash].some((h) => typeof h === 'string' && (h.startsWith('$2a$') || h.startsWith('$2b$')));
+      currentHashForReuse = authoritativeHash || entity.passwordHash;
       if (authoritativeHash && bcrypt.compareSync(currentPassword, authoritativeHash)) {
         isCurrentValid = true;
       } else if (entity.passwordHash && bcrypt.compareSync(currentPassword, entity.passwordHash)) {
         isCurrentValid = true;
-      } else if (currentPassword.toUpperCase() === 'PDS123') {
+      } else if (!hasOwnPassword && String(currentPassword).toUpperCase() === 'PDS123') {
+        // The initial parent password is accepted only until the parent sets their own (same rule as login).
         isCurrentValid = true;
       } else {
         const dobValidation = parseAndValidateDob(currentPassword);
@@ -4968,7 +4998,14 @@ async function startServer() {
     }
 
     if (!isCurrentValid) {
+      changePasswordLimiter.hit(limiterKey);
+      logAudit(user.name, match.role, 'PASSWORD_CHANGE_FAILED', match.type, entity.id || user.id, 'Wrong current password on change-password');
       return res.status(400).json({ success: false, error: 'Current password is incorrect' });
+    }
+    changePasswordLimiter.reset(limiterKey);
+    if (match.type === 'STUDENT') currentHashForReuse = entity.passwordHash;
+    if (currentHashForReuse && /^\$2[ab]\$/.test(currentHashForReuse) && bcrypt.compareSync(cleanNewPass, currentHashForReuse)) {
+      return res.status(400).json({ success: false, error: 'The new password must be different from the current one.' });
     }
 
     const newHash = bcrypt.hashSync(cleanNewPass, 10);

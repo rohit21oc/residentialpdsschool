@@ -16,6 +16,7 @@
     "verify:parent-portal": "tsx scripts/verify-parent-portal-rules.ts && tsx scripts/verify-parent-portal-security.ts",
     "verify:payroll-calc": "tsx scripts/verify-payroll-calculations.ts",
     "verify:engagement": "tsx scripts/verify-engagement-rules.ts",
+    "verify:password-security": "node scripts/verify-password-security.mjs",
     "verify:blank-forms": "tsx scripts/verify-blank-forms.ts",
     "verify:admission-letter": "tsx scripts/verify-admission-letter-pdf.ts",
     "verify:attendance-register": "tsx scripts/verify-attendance-register-pdf.ts",
