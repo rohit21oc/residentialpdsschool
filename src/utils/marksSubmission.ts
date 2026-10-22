@@ -24,3 +24,13 @@ export function marksForSubmission(
     return { ...m, classId: st.classId, section: st.section };
   });
 }
+
+/**
+ * One row per exam + student + subject (the last one wins). Old saves could leave two rows for the same
+ * student; the screen, the edit and the save must all use the same row, or an edit shows as saved but isn't.
+ */
+export function dedupeMarks(marks: ExamMark[]): ExamMark[] {
+  const latest = new Map<string, ExamMark>();
+  for (const m of marks) latest.set(`${m.examId}|${m.studentId}|${m.subjectId}`, m);
+  return latest.size === marks.length ? marks : Array.from(latest.values());
+}

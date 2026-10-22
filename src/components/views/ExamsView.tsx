@@ -45,7 +45,7 @@ import {
 import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
-import { marksForSubmission } from '../../utils/marksSubmission';
+import { dedupeMarks, marksForSubmission } from '../../utils/marksSubmission';
 import { PrintableAdmitCardModal } from '../modals/PrintableAdmitCardModal';
 import { papersForStudent, sortExamSchedule, formatExamDate } from '../../utils/examSchedule';
 import { ExamCreateEditModal } from '../modals/ExamCreateEditModal';
@@ -361,10 +361,10 @@ export const ExamsView: React.FC<ExamsViewProps> = ({ userRole, settings }) => {
   useEffect(() => {
     if (selectedExamId) {
       const recorded = api.getExamMarks(selectedExamId);
-      setMarksList(recorded);
+      setMarksList(dedupeMarks(recorded));
       api.fetchExamMarks(selectedExamId).then((fresh) => {
         if (Array.isArray(fresh)) {
-          setMarksList(fresh);
+          setMarksList(dedupeMarks(fresh));
         }
       });
     } else {
