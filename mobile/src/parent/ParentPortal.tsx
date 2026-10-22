@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, SafeAreaView, TouchableOpacity, StyleSheet, BackHandler, Animated } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
+import { View, TouchableOpacity, StyleSheet, BackHandler, Animated } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { SystemBars } from '../components/SystemBars';
 import { TH, FONT } from '../theme/teacherHome';
 import { T } from '../components/teacher-home/T';
 import { Icon, IconName } from '../components/teacher-home/Icon';
@@ -139,7 +140,7 @@ const PortalBody: React.FC<Props> = ({ user, onLogout }) => {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <StatusBar style="dark" backgroundColor={TH.surface} translucent={false} />
+      <SystemBars color={TH.surface} style="dark" bottomColor={TH.surface} />
       <Animated.View style={[styles.body, { opacity: fade }]}>{top ? renderTop() : renderTab()}</Animated.View>
       {!top && (
         <View style={styles.tabBar} accessibilityRole="tablist">

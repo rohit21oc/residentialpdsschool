@@ -13,19 +13,21 @@
     "test:offline": "npx tsx test/verify-source-parses.ts && npx tsx test/verify-teacher-portal-audit.ts && npx tsx test/verify-payroll-attendance.ts && npx tsx test/verify-request-cache.ts && npx tsx test/verify-id-card.ts && npx tsx test/verify-report-card-and-payroll.ts && npx tsx test/verify-requested-fixes.ts && npx tsx test/verify-teacher-assignments.ts && npx tsx test/verify-teacher-profile.ts && npx tsx test/verify-teacher-home-model.ts && npx tsx test/verify-home-redesign.ts && npx tsx test/verify-parent-portal.ts && npx tsx test/verify-homework-and-attendance.ts && npx tsx test/verify-marksheet-and-picker.ts && npx tsx test/verify-notice-rules.ts && npx tsx test/verify-dob-input.ts"
   },
   "dependencies": {
-    "expo": "~52.0.0",
-    "expo-asset": "~11.0.5",
-    "expo-camera": "~16.0.18",
-    "expo-font": "~13.0.4",
-    "expo-status-bar": "~2.0.0",
-    "expo-updates": "~0.27.5",
+    "expo": "~54.0.38",
+    "expo-asset": "~12.0.14",
+    "expo-camera": "~17.0.10",
+    "expo-font": "~14.0.12",
+    "expo-status-bar": "~3.0.9",
+    "expo-updates": "~29.0.20",
     "qrcode": "^1.5.4",
-    "react": "18.3.1",
-    "react-native": "0.76.9"
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "react-native-safe-area-context": "~5.6.0"
   },
   "devDependencies": {
     "@babel/core": "^7.25.0",
-    "@types/react": "~18.3.12",
+    "@types/react": "~19.1.10",
+    "babel-preset-expo": "~54.0.12",
     "typescript": "^5.3.3"
   },
   "private": true

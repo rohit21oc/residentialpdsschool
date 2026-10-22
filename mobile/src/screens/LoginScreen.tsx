@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, KeyboardAvoidingView, Platform, StyleSheet, SafeAreaView, Animated, Easing } from 'react-native';
+import { View, Text, ScrollView, KeyboardAvoidingView, Platform, StyleSheet, Animated, Easing } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { SchoolLogo } from '../components/SchoolLogo';
 import { LoginTabSelector } from '../components/LoginTabSelector';
 import { StaffLoginForm } from '../components/StaffLoginForm';
@@ -8,6 +9,7 @@ import { ParentLoginForm } from '../components/ParentLoginForm';
 import { LoginTabType, User } from '../types';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
+import { SystemBars } from '../components/SystemBars';
 
 interface LoginScreenProps {
   onLoginSuccess: (user: User) => void;
@@ -49,6 +51,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <SystemBars bottomColor={BRAND_COLORS.primary} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.hero}>

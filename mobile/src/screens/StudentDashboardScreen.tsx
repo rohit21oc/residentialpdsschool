@@ -4,9 +4,9 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   TouchableOpacity,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, MobileModule } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { UserProfileCard } from '../components/UserProfileCard';

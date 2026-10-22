@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, ScrollView, StyleSheet, SafeAreaView, RefreshControl, TouchableOpacity } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
+import { View, ScrollView, StyleSheet, RefreshControl, TouchableOpacity } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { SystemBars } from '../components/SystemBars';
 import { User, MobileModule } from '../types';
 import type { TeacherDashboardSummary, TeacherAuthorizedAssignments } from '../types/teacher';
 import { StateView } from '../components/ui/StateView';
@@ -170,7 +171,7 @@ export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
 
   const renderShell = (body: React.ReactNode) => (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="dark" backgroundColor={TH.bg} translucent={false} />
+      <SystemBars color={TH.bg} style="dark" bottomColor={TH.surface} />
       {renderHeader()}
       {body}
     </SafeAreaView>

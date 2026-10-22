@@ -4,11 +4,11 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, Exam, ExamMark, Student, ClassItem, SubjectItem } from '../types';
 import { StudentPicker } from '../components/StudentPicker';
 import { SchoolHeader } from '../components/SchoolHeader';

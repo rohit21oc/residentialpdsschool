@@ -4,11 +4,11 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   TouchableOpacity,
   Image,
   RefreshControl,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, StaffAttendanceRecord } from '../types';
 import type { TeacherDashboardSummary } from '../types/teacher';
 import { SchoolHeader } from '../components/SchoolHeader';

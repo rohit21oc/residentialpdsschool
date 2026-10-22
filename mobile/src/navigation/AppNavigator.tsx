@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View, ActivityIndicator, StyleSheet, SafeAreaView, Text, Alert, BackHandler } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, Text, Alert, BackHandler } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, MobileModule } from '../types';
 import { authStorage } from '../services/authStorage';
 import { apiService } from '../services/apiService';
@@ -24,6 +25,7 @@ import { BottomNavBar } from '../components/BottomNavBar';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { getAuthorizedModulesForUser, MOBILE_MODULES } from '../utils/rbac';
 import { resolveBackAction } from '../utils/backNavigation';
+import { SystemBars } from '../components/SystemBars';
 
 export const AppNavigator: React.FC = () => {
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -127,6 +129,7 @@ export const AppNavigator: React.FC = () => {
   if (isInitializing) {
     return (
       <SafeAreaView style={styles.splashContainer}>
+        <SystemBars bottomColor={BRAND_COLORS.primary} />
         <ActivityIndicator size="large" color={BRAND_COLORS.accentGold} />
         <Text style={styles.splashText}>{SCHOOL_INFO.name}</Text>
         <Text style={styles.splashSubtext}>Initializing Digital Campus...</Text>
