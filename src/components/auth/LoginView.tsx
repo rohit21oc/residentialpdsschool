@@ -1,24 +1,6 @@
 import { formatDobAsTyped, dobSecretForSubmit } from '../../utils/dobInput';
 import React, { useState, useEffect } from 'react';
-import {
-  AlertCircle,
-  ArrowLeft,
-  Calendar,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  GraduationCap,
-  KeyRound,
-  Lock,
-  LogIn,
-  Mail,
-  Phone,
-  School,
-  ShieldCheck,
-  User as UserIcon,
-  Users,
-  X,
-} from 'lucide-react';
+import { AlertCircle, ArrowLeft, Calendar, CheckCircle2, Eye, EyeOff, GraduationCap, KeyRound, Lock, Mail, Phone, User as UserIcon } from 'lucide-react';
 import { SchoolSettings, User } from '../../types';
 import { authService } from '../../services/authService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
@@ -34,6 +16,49 @@ interface LoginViewProps {
 }
 
 export type LoginTab = 'staff' | 'student' | 'parent';
+
+const FORGOT_SENT = 'If an account matches these details, a reset link has been sent to its registered email. The link works once and expires in 15 minutes.';
+
+const TABS: Array<{ id: LoginTab; label: string }> = [
+  { id: 'staff', label: 'Admin / Staff' },
+  { id: 'student', label: 'Student' },
+  { id: 'parent', label: 'Parent' },
+];
+
+/** Labelled input in the mobile login style. */
+const Field: React.FC<{
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  trailing?: React.ReactNode;
+} & React.InputHTMLAttributes<HTMLInputElement>> = ({ id, label, icon, trailing, className, ...rest }) => (
+  <div>
+    <label htmlFor={id} className="block text-[13px] font-semibold text-[#344054] mb-1.5">
+      {label}
+    </label>
+    <div className="relative">
+      <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[#98A2B3]">{icon}</span>
+      <input
+        id={id}
+        {...rest}
+        className={`w-full h-12 pl-10 ${trailing ? 'pr-11' : 'pr-3.5'} rounded-xl border border-[#D0D5DD] bg-white text-[15px] text-[#101828] placeholder-[#98A2B3] focus:outline-none focus:border-[#123B8C] focus:ring-4 focus:ring-[#123B8C]/10 disabled:bg-[#F9FAFB] transition ${className || ''}`}
+      />
+      {trailing}
+    </div>
+  </div>
+);
+
+const RevealButton: React.FC<{ shown: boolean; onToggle: () => void }> = ({ shown, onToggle }) => (
+  <button
+    type="button"
+    onClick={onToggle}
+    aria-label={shown ? 'Hide password' : 'Show password'}
+    aria-pressed={shown}
+    className="absolute inset-y-0 right-0 w-11 flex items-center justify-center text-[#667085] hover:text-[#101828] rounded-r-xl"
+  >
+    {shown ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
+  </button>
+);
 
 export const LoginView: React.FC<LoginViewProps> = ({
   settings: initialSettingsProp,
@@ -79,6 +104,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
   // Common form states
   const [rememberMe, setRememberMe] = useState(true);
+  const [showParentSecret, setShowParentSecret] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -91,19 +117,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
     message: string;
   } | null>(null);
 
-  // Toast notification state
-  const [toast, setToast] = useState<{
-    type: 'success' | 'error' | 'info';
-    message: string;
-    subtext?: string;
-  } | null>(null);
-
-  const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success', subtext?: string) => {
-    setToast({ type, message, subtext });
-    setTimeout(() => {
-      setToast((current) => (current?.message === message ? null : current));
-    }, 6000);
-  };
 
   useEffect(() => {
     let isMounted = true;
@@ -179,7 +192,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
     if (activeTab === 'staff') {
       const cleanId = staffIdentifier.trim();
       if (!cleanId) {
-        setErrorMessage('Please enter your User ID, Employee ID, username, email, or mobile number.');
+        setErrorMessage('Please enter your login ID.');
         return;
       }
       if (!staffPassword) {
@@ -229,9 +242,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
         return;
       }
 
-      const isPdsPassword = cleanDob.toUpperCase() === 'PDS123';
       const dobRegex = /^(\d{1,2}[-/]\d{1,2}[-/]\d{4}|\d{4}[-/]\d{1,2}[-/]\d{1,2})$/;
-      if (!dobRegex.test(cleanDob) && !isPdsPassword && cleanDob.length < 3) {
+      if (!dobRegex.test(cleanDob) && cleanDob.length < 3) {
         setErrorMessage("Invalid format. Please enter password or child's Date of Birth as DD-MM-YYYY.");
         return;
       }
@@ -307,9 +319,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
     const cleanInput = forgotEmail.trim();
     if (!cleanInput) {
-      const msg = 'Please enter your registered email address, username, or ID.';
-      setForgotError(msg);
-      showToast(msg, 'error');
+      setForgotError('Please enter your registered email or login ID.');
       return;
     }
 
@@ -320,13 +330,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
     try {
       const res = await authService.forgotPassword(cleanInput);
       if (res.success) {
-        setForgotSuccess({
-          message: 'Password reset link sent to your registered email address.',
-        });
-        showToast(
-          'Password reset link sent to your registered email address.',
-          'success'
-        );
+        // Same answer whether or not an account exists (the server never says which).
+        setForgotSuccess({ message: FORGOT_SENT });
       } else {
         const rawErr = (res.error || '').toLowerCase();
         const errorMsg =
@@ -337,12 +342,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
             ? 'Unable to send the email right now. Please try again.'
             : res.error || 'Unable to send the email right now. Please try again.';
         setForgotError(errorMsg);
-        showToast(errorMsg, 'error');
       }
     } catch {
-      const errorMsg = 'Unable to send the email right now. Please try again.';
-      setForgotError(errorMsg);
-      showToast(errorMsg, 'error');
+      setForgotError('Unable to send the email right now. Please try again.');
     } finally {
       setForgotLoading(false);
     }
@@ -351,510 +353,198 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const activeSettings = schoolSettings || initialSettingsProp || api.getSettings();
   const schoolFullName = (activeSettings?.schoolName || '').trim();
   const schoolLogoSrc = getSchoolLogoSrc(activeSettings);
-  const affiliationInfo = activeSettings?.affiliatedBoard
-    ? `Affiliated with ${activeSettings.affiliatedBoard}${
-        activeSettings.affiliationNumber ? ` • Code: ${activeSettings.affiliationNumber}` : ''
-      }`
-    : '';
+  const canReset = activeTab !== 'student';
+
+  const openForgot = () => {
+    setIsForgotMode(true);
+    setForgotEmail(activeTab === 'staff' && staffIdentifier.includes('@') ? staffIdentifier : '');
+    setForgotError(null);
+    setForgotSuccess(null);
+  };
 
   return (
-    <div className="min-h-screen flex flex-col justify-center items-center bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 p-4 sm:p-6 text-slate-100 selection:bg-blue-600 selection:text-white">
-      {/* Floating Toast Notification */}
-      {toast && (
-        <div
-          id="login-toast-notification"
-          className="fixed top-6 right-6 z-50 max-w-md w-[calc(100vw-3rem)] sm:w-auto animate-in fade-in slide-in-from-top-4 duration-200"
-        >
-          <div
-            className={`flex items-start gap-3 p-4 rounded-xl shadow-2xl border backdrop-blur-md transition-all ${
-              toast.type === 'success'
-                ? 'bg-slate-900/95 border-emerald-500/60 text-white shadow-emerald-950/40 ring-1 ring-emerald-500/20'
-                : toast.type === 'error'
-                ? 'bg-slate-900/95 border-rose-500/60 text-white shadow-rose-950/40 ring-1 ring-rose-500/20'
-                : 'bg-slate-900/95 border-slate-700 text-white'
-            }`}
-          >
-            {toast.type === 'success' ? (
-              <div className="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center flex-shrink-0 mt-0.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              </div>
-            ) : (
-              <div className="w-8 h-8 rounded-full bg-rose-500/20 border border-rose-500/40 flex items-center justify-center flex-shrink-0 mt-0.5">
-                <AlertCircle className="w-4 h-4 text-rose-400" />
-              </div>
-            )}
-            <div className="flex-1 min-w-[200px] pr-1">
-              <div className="text-sm font-bold text-white">{toast.message}</div>
-              {toast.subtext && <div className="text-xs text-slate-300 mt-0.5 leading-snug">{toast.subtext}</div>}
-            </div>
-            <button
-              onClick={() => setToast(null)}
-              className="text-slate-400 hover:text-white p-1 rounded-md hover:bg-slate-800 transition-colors ml-2"
-              title="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Decorative ambient background glows */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none z-0">
-        <div className="absolute -top-40 -left-40 w-96 h-96 bg-blue-600/15 rounded-full blur-3xl"></div>
-        <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-indigo-600/15 rounded-full blur-3xl"></div>
-      </div>
-
-      <div className="relative z-10 w-full max-w-md mx-auto">
-        {/* School Branding Header */}
-        <div className="text-center mb-6">
-          <div className="inline-block p-1 bg-white/10 rounded-2xl backdrop-blur-md mb-3 shadow-xl border border-white/15">
-            <img
-              src={schoolLogoSrc}
-              alt={schoolFullName ? `${schoolFullName} Crest` : 'School Crest'}
-              onError={handleLogoError}
-              className="w-16 h-16 rounded-xl object-contain bg-white p-1"
-            />
+    <div className="min-h-screen bg-[#0B1F4B] flex flex-col items-center justify-start sm:justify-center sm:py-10">
+      <div className="w-full sm:max-w-[440px] flex flex-col min-h-screen sm:min-h-0">
+        {/* Crest and school name, as on the mobile app */}
+        <div className="flex flex-col items-center text-center px-6 pt-10 pb-8 sm:pt-0">
+          <div className="w-[108px] h-[108px] rounded-full bg-white border-[3px] border-[#D9A441] flex items-center justify-center shadow-lg shadow-black/20">
+            <img src={schoolLogoSrc} alt="" onError={handleLogoError} className="w-[84px] h-[84px] object-contain" />
           </div>
           {isSettingsLoading && !schoolFullName ? (
-            <div className="h-8 w-64 max-w-full bg-slate-700/60 rounded-lg animate-pulse mx-auto mb-1" />
+            <div className="mt-4 h-5 w-56 rounded bg-white/15 animate-pulse" />
           ) : (
-            <h1 className="text-2xl font-bold tracking-tight text-white mb-1">
-              {schoolFullName || 'School ERP Portal'}
-            </h1>
+            <h1 className="mt-4 text-white text-[17px] sm:text-lg font-extrabold leading-snug tracking-tight max-w-[320px]">{schoolFullName}</h1>
           )}
-          <p className="text-xs text-slate-300 max-w-xs mx-auto">
-            {(activeSettings as any)?.tagline ||
-              affiliationInfo ||
-              'Institutional ERP & Campus Management System'}
-          </p>
-          <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-800/80 border border-slate-700 text-[11px] text-slate-300">
-            <School className="w-3.5 h-3.5 text-blue-400" />
-            <span>School ERP & Portal Access</span>
-          </div>
         </div>
 
-        {/* Main Authentication Box */}
-        <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl shadow-black/50">
+        {/* Card */}
+        <div className="flex-1 sm:flex-none bg-white rounded-t-[28px] sm:rounded-[28px] px-5 sm:px-8 pt-6 pb-8 shadow-2xl shadow-black/30">
           {!isForgotMode ? (
-            /* --- EXACTLY THREE LOGIN EXPERIENCES --- */
-            <div>
-              {/* 3 Distinct Role Tabs */}
-              <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-slate-800/80 rounded-xl border border-slate-700 mb-6">
-                <button
-                  type="button"
-                  id="tab-staff-login"
-                  onClick={() => handleTabChange('staff')}
-                  className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-bold transition-all ${
-                    activeTab === 'staff'
-                      ? 'bg-purple-600 text-white shadow-md shadow-purple-600/30'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
-                  }`}
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Staff / Admin</span>
-                </button>
-
-                <button
-                  type="button"
-                  id="tab-student-login"
-                  onClick={() => handleTabChange('student')}
-                  className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-bold transition-all ${
-                    activeTab === 'student'
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
-                  }`}
-                >
-                  <GraduationCap className="w-4 h-4" />
-                  <span>Student</span>
-                </button>
-
-                <button
-                  type="button"
-                  id="tab-parent-login"
-                  onClick={() => handleTabChange('parent')}
-                  className={`flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-bold transition-all ${
-                    activeTab === 'parent'
-                      ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-700/50'
-                  }`}
-                >
-                  <Users className="w-4 h-4" />
-                  <span>Parent</span>
-                </button>
+            <>
+              <div role="tablist" aria-label="Sign in as" className="grid grid-cols-3 gap-1 p-1 rounded-[14px] bg-[#EEF2F6] mb-5">
+                {TABS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    id={`tab-${t.id}-login`}
+                    aria-selected={activeTab === t.id}
+                    onClick={() => handleTabChange(t.id)}
+                    className={`h-10 rounded-[11px] text-[13px] sm:text-sm font-bold transition ${activeTab === t.id ? 'bg-white text-[#0B1F4B] shadow-sm' : 'text-[#667085] hover:text-[#0B1F4B]'}`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
               </div>
 
-              {/* Error Banner */}
               {errorMessage && (
-                <div
-                  id="auth-error-banner"
-                  className="mb-5 p-3.5 rounded-xl bg-red-950/70 border border-red-800/80 text-red-200 text-xs leading-relaxed animate-in fade-in duration-200 flex items-start gap-2.5"
-                >
-                  <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-                  <div className="flex-1 font-medium">{errorMessage}</div>
+                <div id="auth-error-banner" role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-[#FECDCA] bg-[#FEF3F2] p-3 text-[13px] font-medium text-[#B42318]">
+                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                  <span>{errorMessage}</span>
                 </div>
               )}
 
-              {/* Active Form */}
-              <form onSubmit={handleLoginSubmit} className="space-y-4">
-                {/* 1. STAFF / ADMIN LOGIN — ONE COMMON LOGIN FOR ALL 10 ROLES */}
+              <form onSubmit={handleLoginSubmit} className="space-y-4" noValidate>
                 {activeTab === 'staff' && (
                   <>
-                    <div className="pb-1 border-b border-slate-800 text-xs text-slate-300">
-                      <span className="font-semibold text-white">Staff & Administrator Sign In:</span>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        User ID / Employee ID / Email / Mobile <span className="text-red-400">*</span>
-                      </label>
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                          <UserIcon className="w-4 h-4" />
-                        </div>
-                        <input
-                          id="staff-id-input"
-                          type="text"
-                          value={staffIdentifier}
-                          onChange={(e) => setStaffIdentifier(e.target.value)}
-                          placeholder="e.g. residentialpdsschool, PDS0002, or registered email"
-                          autoComplete="username"
-                          disabled={isLoading}
-                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <label className="block text-xs font-semibold text-slate-300">
-                          Password <span className="text-red-400">*</span>
-                        </label>
-                        <button
-                          type="button"
-                          id="staff-forgot-password-btn"
-                          onClick={() => {
-                            setIsForgotMode(true);
-                            setForgotEmail(staffIdentifier.includes('@') ? staffIdentifier : '');
-                            setForgotError(null);
-                          }}
-                          className="text-xs font-medium text-purple-400 hover:text-purple-300 transition-colors"
-                        >
-                          Forgot Password?
-                        </button>
-                      </div>
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                          <Lock className="w-4 h-4" />
-                        </div>
-                        <input
-                          id="staff-password-input"
-                          type={showStaffPassword ? 'text' : 'password'}
-                          value={staffPassword}
-                          onChange={(e) => setStaffPassword(e.target.value)}
-                          placeholder="Enter your password"
-                          autoComplete="current-password"
-                          disabled={isLoading}
-                          className="w-full pl-9 pr-10 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowStaffPassword(!showStaffPassword)}
-                          tabIndex={-1}
-                          className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-200 transition-colors"
-                        >
-                          {showStaffPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
+                    <Field id="staff-id-input" label="Login ID" icon={<UserIcon className="w-[18px] h-[18px]" />} value={staffIdentifier} onChange={(e) => setStaffIdentifier(e.target.value)} placeholder="Employee ID, username or email" autoComplete="username" autoCapitalize="none" spellCheck={false} disabled={isLoading} />
+                    <Field
+                      id="staff-password-input"
+                      label="Password"
+                      icon={<Lock className="w-[18px] h-[18px]" />}
+                      type={showStaffPassword ? 'text' : 'password'}
+                      value={staffPassword}
+                      onChange={(e) => setStaffPassword(e.target.value)}
+                      placeholder="Password"
+                      autoComplete="current-password"
+                      disabled={isLoading}
+                      trailing={<RevealButton shown={showStaffPassword} onToggle={() => setShowStaffPassword((v) => !v)} />}
+                    />
                   </>
                 )}
 
-                {/* 2. STUDENT FORM */}
                 {activeTab === 'student' && (
                   <>
-                    <div className="pb-1 border-b border-slate-800 text-xs text-slate-300">
-                      <span className="font-semibold text-white">Student Portal Sign In:</span>
-                      
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        Admission No or Registration No <span className="text-red-400">*</span>
-                      </label>
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                          <GraduationCap className="w-4 h-4" />
-                        </div>
-                        <input
-                          id="student-id-input"
-                          type="text"
-                          value={studentId}
-                          onChange={(e) => setStudentId(e.target.value)}
-                          placeholder="e.g. 20260401 or PDS2026040001"
-                          autoComplete="username"
-                          disabled={isLoading}
-                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
-                        />
-                      </div>
-                      
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        Date of Birth (DD-MM-YYYY) <span className="text-red-400">*</span>
-                      </label>
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                          <Calendar className="w-4 h-4" />
-                        </div>
-                        <input
-                          id="student-dob-input"
-                          type="text"
-                          value={studentDob}
-                          onChange={(e) => setStudentDob((prev) => formatDobAsTyped(e.target.value, prev))}
-                          autoComplete="off"
-                          maxLength={40}
-                          placeholder="DD-MM-YYYY (e.g. 20-04-2015)"
-                          disabled={isLoading}
-                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all font-mono"
-                        />
-                      </div>
-                      
-                    </div>
+                    <Field id="student-id-input" label="Admission Number" icon={<GraduationCap className="w-[18px] h-[18px]" />} value={studentId} onChange={(e) => setStudentId(e.target.value)} placeholder="Admission Number" autoComplete="username" autoCapitalize="characters" spellCheck={false} disabled={isLoading} />
+                    <Field id="student-dob-input" label="Password (Date of Birth)" icon={<Calendar className="w-[18px] h-[18px]" />} value={studentDob} onChange={(e) => setStudentDob((prev) => formatDobAsTyped(e.target.value, prev))} placeholder="DD-MM-YYYY" inputMode="numeric" autoComplete="off" maxLength={40} disabled={isLoading} />
                   </>
                 )}
 
-                {/* 3. PARENT FORM */}
                 {activeTab === 'parent' && (
                   <>
-                    <div className="pb-1 border-b border-slate-800 text-xs text-slate-300">
-                      <span className="font-semibold text-white">Parent Portal Sign In:</span>
-                      
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        Registered Mobile Number <span className="text-red-400">*</span>
-                      </label>
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                          <Phone className="w-4 h-4" />
-                        </div>
-                        <input
-                          id="parent-mobile-input"
-                          type="tel"
-                          value={parentMobile}
-                          onChange={(e) => setParentMobile(e.target.value)}
-                          placeholder="10-digit mobile number (e.g. 9876543210)"
-                          autoComplete="tel"
-                          disabled={isLoading}
-                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all"
-                        />
-                      </div>
-                      
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        Child's Date of Birth (DD-MM-YYYY) <span className="text-red-400">*</span>
-                      </label>
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                          <Calendar className="w-4 h-4" />
-                        </div>
-                        <input
-                          id="parent-dob-input"
-                          type="text"
-                          value={parentChildDob}
-                          onChange={(e) => setParentChildDob((prev) => formatDobAsTyped(e.target.value, prev))}
-                          autoComplete="off"
-                          maxLength={40}
-                          placeholder="DD-MM-YYYY (e.g. 20-04-2015)"
-                          disabled={isLoading}
-                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/90 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent transition-all font-mono"
-                        />
-                      </div>
-                      
-                    </div>
+                    <Field id="parent-mobile-input" label="Mobile Number" icon={<Phone className="w-[18px] h-[18px]" />} type="tel" inputMode="numeric" value={parentMobile} onChange={(e) => setParentMobile(e.target.value.replace(/[^\d+\s-]/g, ''))} placeholder="10-digit mobile number" autoComplete="tel" maxLength={14} disabled={isLoading} />
+                    <Field
+                      id="parent-dob-input"
+                      label="Password (Child's Date of Birth)"
+                      icon={<Calendar className="w-[18px] h-[18px]" />}
+                      type={showParentSecret ? 'text' : 'password'}
+                      value={parentChildDob}
+                      onChange={(e) => setParentChildDob((prev) => formatDobAsTyped(e.target.value, prev))}
+                      placeholder="DD-MM-YYYY or your password"
+                      autoComplete="current-password"
+                      maxLength={40}
+                      disabled={isLoading}
+                      trailing={<RevealButton shown={showParentSecret} onToggle={() => setShowParentSecret((v) => !v)} />}
+                    />
                   </>
                 )}
 
-                {/* Remember Me */}
-                <div className="flex items-center pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-300">
-                    <input
-                      id="remember-me-checkbox"
-                      type="checkbox"
-                      checked={rememberMe}
-                      onChange={(e) => setRememberMe(e.target.checked)}
-                      className="w-4 h-4 rounded bg-slate-800 border-slate-700 text-blue-600 focus:ring-blue-500 focus:ring-offset-0 transition-colors"
-                    />
-                    <span>Remember my session</span>
-                  </label>
-                </div>
+                <label className="flex items-center gap-2 text-[13px] text-[#475467] select-none cursor-pointer">
+                  <input id="remember-me-checkbox" type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} className="w-4 h-4 rounded border-[#D0D5DD] text-[#123B8C] focus:ring-[#123B8C]" />
+                  Keep me signed in
+                </label>
 
-                {/* Submit Button */}
-                <div className="pt-2">
-                  <button
-                    id="login-submit-btn"
-                    type="submit"
-                    disabled={isLoading}
-                    className={`w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-white font-semibold text-sm shadow-lg transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:opacity-60 disabled:cursor-not-allowed ${
-                      activeTab === 'student'
-                        ? 'bg-blue-600 hover:bg-blue-500 shadow-blue-600/25 focus:ring-blue-500'
-                        : activeTab === 'parent'
-                        ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/25 focus:ring-amber-500'
-                        : 'bg-purple-600 hover:bg-purple-500 shadow-purple-600/25 focus:ring-purple-500'
-                    }`}
-                  >
-                    {isLoading ? (
-                      <>
-                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-                        <span>Verifying Credentials...</span>
-                      </>
-                    ) : (
-                      <>
-                        <LogIn className="w-4 h-4" />
-                        <span>
-                          {activeTab === 'student'
-                            ? 'Sign In to Student Portal'
-                            : activeTab === 'parent'
-                            ? 'Sign In to Parent Portal'
-                            : 'Sign In to Portal'}
-                        </span>
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {/* Return to Website */}
-                {onBackToWebsite && (
-                  <div className="pt-3 text-center border-t border-slate-800/80">
-                    <button
-                      type="button"
-                      onClick={onBackToWebsite}
-                      className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Return to Public School Website</span>
-                    </button>
-                  </div>
-                )}
-              </form>
-            </div>
-          ) : (
-            /* --- FORGOT PASSWORD WORKFLOW (Email Reset Link - NO OTP) --- */
-            <div className="space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                 <button
-                  type="button"
-                  onClick={() => {
-                    setIsForgotMode(false);
-                    setForgotError(null);
-                    setForgotSuccess(null);
-                  }}
-                  className="text-xs font-semibold text-slate-400 hover:text-white flex items-center gap-1.5 transition-colors"
+                  id="login-submit-btn"
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full h-12 rounded-xl bg-[#0B1F4B] hover:bg-[#123B8C] text-white text-[15px] font-bold flex items-center justify-center gap-2 transition disabled:opacity-70 disabled:cursor-not-allowed focus:outline-none focus:ring-4 focus:ring-[#123B8C]/25"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Back to Login
+                  {isLoading ? (
+                    <>
+                      <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                      Signing in…
+                    </>
+                  ) : (
+                    'Sign In'
+                  )}
                 </button>
-                <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5 text-blue-400" />
-                  Forgot Password
-                </span>
-              </div>
+              </form>
+
+              {canReset && (
+                <button id="staff-forgot-password-btn" type="button" onClick={openForgot} className="mt-2 w-full min-h-[44px] text-sm font-bold text-[#123B8C] hover:underline">
+                  Forgot password?
+                </button>
+              )}
+
+              {onBackToWebsite && (
+                <button type="button" onClick={onBackToWebsite} className="mt-1 w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 text-[13px] text-[#667085] hover:text-[#0B1F4B]">
+                  <ArrowLeft className="w-4 h-4" /> School website
+                </button>
+              )}
+            </>
+          ) : (
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsForgotMode(false);
+                  setForgotError(null);
+                  setForgotSuccess(null);
+                }}
+                className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#475467] hover:text-[#0B1F4B] min-h-[40px]"
+              >
+                <ArrowLeft className="w-4 h-4" /> Back to sign in
+              </button>
+              <h2 className="mt-2 text-xl font-extrabold text-[#0B1F4B] flex items-center gap-2">
+                <KeyRound className="w-5 h-5 text-[#D9A441]" /> Reset password
+              </h2>
 
               {forgotSuccess ? (
-                /* --- CLEAN CONFIRMATION CARD (NO EXPOSED LINKS OR TOKENS) --- */
-                <div className="space-y-4 animate-in fade-in zoom-in-95 duration-200">
-                  <div className="p-5 rounded-xl bg-emerald-950/50 border border-emerald-800/80 text-center space-y-2.5">
-                    <div className="w-12 h-12 rounded-full bg-emerald-900/60 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto shadow-inner">
-                      <CheckCircle2 className="w-6 h-6" />
-                    </div>
-                    <h4 className="text-sm font-bold text-white">Password reset link sent to your registered email address.</h4>
-                    <p className="text-xs text-emerald-200 leading-relaxed">
-                      Please check your inbox and spam folder. The link is secure and valid for 15 minutes.
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      The link is secure and valid for 15 minutes.
-                    </p>
+                <div className="mt-4 space-y-4" role="status">
+                  <div className="rounded-2xl border border-[#ABEFC6] bg-[#ECFDF3] p-4 flex items-start gap-3">
+                    <CheckCircle2 className="w-5 h-5 text-[#067647] shrink-0 mt-0.5" />
+                    <p className="text-sm text-[#085D3A] leading-relaxed">{forgotSuccess.message}</p>
                   </div>
-
+                  <p className="text-[13px] text-[#667085]">Check your inbox and spam folder. If nothing arrives, contact the school office.</p>
                   <button
                     type="button"
                     onClick={() => {
                       setIsForgotMode(false);
                       setForgotSuccess(null);
-                      setForgotError(null);
                       setForgotEmail('');
                     }}
-                    className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white font-medium text-xs transition-colors cursor-pointer"
+                    className="w-full h-12 rounded-xl bg-[#0B1F4B] hover:bg-[#123B8C] text-white text-[15px] font-bold"
                   >
-                    Back to Sign In
+                    Back to sign in
                   </button>
                 </div>
               ) : (
-                /* --- INPUT FORM --- */
-                <>
+                <form onSubmit={handleSendResetLink} className="mt-3 space-y-4" noValidate>
+                  <p className="text-[13px] text-[#475467] leading-relaxed">
+                    {activeTab === 'parent' ? 'Enter the email saved on your parent account.' : 'Enter your registered email or login ID.'} We will email you a link to set a new password.
+                  </p>
                   {forgotError && (
-                    <div className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-950/70 border border-rose-800/80 text-rose-200 text-xs leading-relaxed">
-                      <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0 mt-0.5" />
-                      <div>{forgotError}</div>
+                    <div role="alert" className="flex items-start gap-2 rounded-xl border border-[#FECDCA] bg-[#FEF3F2] p-3 text-[13px] font-medium text-[#B42318]">
+                      <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                      <span>{forgotError}</span>
                     </div>
                   )}
-
-                  <form onSubmit={handleSendResetLink} className="space-y-4">
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                        Enter your registered email, mobile number, or username
-                      </label>
-                      <div className="relative">
-                        <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
-                          <Mail className="w-4 h-4" />
-                        </div>
-                        <input
-                          type="text"
-                          value={forgotEmail}
-                          onChange={(e) => setForgotEmail(e.target.value)}
-                          placeholder="e.g. example@gmail.com, residentialpdsschool, or mobile"
-                          disabled={forgotLoading}
-                          autoFocus
-                          required
-                          className="w-full pl-9 pr-3 py-2.5 bg-slate-800/80 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                        />
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
-                        We will find your account and send an instant password reset link. The link remains valid for 15 minutes.
-                      </p>
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={forgotLoading}
-                      className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 active:bg-blue-700 disabled:opacity-75 disabled:cursor-not-allowed text-white font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/30"
-                    >
-                      {forgotLoading ? (
-                        <>
-                          <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-                          <span>Sending Reset Email...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Mail className="w-4 h-4" />
-                          <span>Send Reset Email</span>
-                        </>
-                      )}
-                    </button>
-                  </form>
-                </>
+                  <Field id="forgot-identifier-input" label="Email or login ID" icon={<Mail className="w-[18px] h-[18px]" />} value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} placeholder="name@example.com" autoComplete="email" autoCapitalize="none" spellCheck={false} disabled={forgotLoading} autoFocus />
+                  <button type="submit" disabled={forgotLoading} className="w-full h-12 rounded-xl bg-[#0B1F4B] hover:bg-[#123B8C] text-white text-[15px] font-bold flex items-center justify-center gap-2 disabled:opacity-70">
+                    {forgotLoading ? (
+                      <>
+                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        Sending…
+                      </>
+                    ) : (
+                      'Send reset link'
+                    )}
+                  </button>
+                </form>
               )}
             </div>
           )}
-        </div>
-
-        {/* Clean Institutional Footer */}
-        <div className="text-center mt-6 text-xs text-slate-500">
-          <span>© {new Date().getFullYear()} {schoolFullName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR'}. All rights reserved.</span>
         </div>
       </div>
     </div>

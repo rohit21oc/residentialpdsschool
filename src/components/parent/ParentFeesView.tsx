@@ -47,6 +47,7 @@ import { fileUploadService } from '../../services/fileUploadService';
 import { summarizeStudentFees } from '../../utils/parentFeeSummary';
 import { classLabel, classSectionLabel } from '../../utils/classLabel';
 import { useRazorpay } from '../../hooks/useRazorpay';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface ParentFeesViewProps {
   currentUser?: User;
@@ -325,7 +326,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
       <div className="flex flex-col items-center justify-center min-h-[400px] bg-white rounded-2xl border border-slate-200 p-8">
         <RefreshCw className="w-8 h-8 text-blue-600 animate-spin mb-3" />
         <h3 className="text-sm font-bold text-slate-800">Loading Student Fee Records</h3>
-        <p className="text-xs text-slate-500 mt-1">Retrieving verified fee ledgers from MongoDB Atlas...</p>
+        <p className="text-xs text-slate-500 mt-1">Loading fee details…</p>
       </div>
     );
   }
@@ -874,7 +875,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                         <strong className="text-slate-900 text-sm font-black font-mono">
                           {classFeeConfig.academicSession || '2026-2027'}
                         </strong>
-                        <span className="text-[10px] text-slate-500 block mt-0.5">BSEB / CBSE Pattern</span>
+                        <span className="text-[10px] text-slate-500 block mt-0.5">{schoolIdentity(api.getSettings()).board || NOT_CONFIGURED}</span>
                       </div>
                     </div>
 

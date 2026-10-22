@@ -55,6 +55,7 @@ import { PrintableCertificateModal } from '../modals/PrintableCertificateModal';
 import { ParentReportsView } from '../parent/ParentReportsView';
 import { calculateEvaluation } from '../../utils/grading';
 import { hasPermission } from '../../utils/rbac';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity as savedSchoolIdentity } from '../../utils/schoolIdentity';
 
 interface DocumentsViewProps {
   settings: SchoolSettings;
@@ -595,7 +596,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
     try {
       const url = await fileUploadService.getDownloadUrl(fileKey);
       if (!url) {
-        alert('Could not retrieve presigned download URL for file.');
+        alert('The file could not be downloaded. Please try again.');
         return;
       }
       const win = window.open(url, '_blank');
@@ -609,7 +610,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
   // Delete material handler
   const handleDeleteMaterial = async (material: StudyMaterial) => {
-    if (window.confirm(`Delete "${material.title}" permanently from Cloudflare R2?`)) {
+    if (window.confirm(`Delete "${material.title}" permanently?`)) {
       if (material.fileKey) {
         await fileUploadService.deleteFile(material.fileKey);
       }
@@ -634,7 +635,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   const handleSaveMaterial = (e: React.FormEvent) => {
     e.preventDefault();
     if (!uploadFormData.title || !uploadFormData.fileKey) {
-      alert('Please upload a file to Cloudflare R2 and specify a title.');
+      alert('Please upload a file and enter a title.');
       return;
     }
 
@@ -690,7 +691,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
               <p className="text-xs text-slate-500 font-medium">
                 {isTeacher
                   ? 'Authorized Student ID Card generation, preview, printing & downloads for assigned classes'
-                  : 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • CBSE Affiliation No: 10030206405'}
+                  : [savedSchoolIdentity(settings).name, affiliationText(savedSchoolIdentity(settings))].filter(Boolean).join(' • ')}
               </p>
             </div>
           </div>
@@ -789,7 +790,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
               }`}
             >
               <Cloud className="w-4 h-4 text-blue-600" />
-              <span>Institutional Digital Vault (R2)</span>
+              <span>Document library</span>
             </button>
           </>
         )}
@@ -1604,7 +1605,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                     <th className="p-3">Document Title & Details</th>
                     <th className="p-3">Category</th>
                     <th className="p-3">Class & Subject</th>
-                    <th className="p-3">R2 File Key & Size</th>
+                    <th className="p-3">File size</th>
                     <th className="p-3">Uploaded By</th>
                     <th className="p-3 text-right">Actions</th>
                   </tr>
@@ -1657,7 +1658,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                           {m.fileKey}
                         </span>
                         <span className="text-[10px] text-slate-400">
-                          {(m.fileSize / 1024).toFixed(1)} KB • Direct R2
+                          {(m.fileSize / 1024).toFixed(1)} KB
                         </span>
                       </td>
                       <td className="p-3 text-slate-600">
@@ -1669,7 +1670,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                           <button
                             onClick={() => handleDownloadFile(m.fileKey, m.originalFileName)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-blue-800 font-semibold text-xs transition-colors"
-                            title="Download using secure presigned URL"
+                            title="Download"
                           >
                             <Download className="w-3.5 h-3.5" />
                             <span>Download</span>
@@ -1677,7 +1678,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                           <button
                             onClick={() => handleDeleteMaterial(m)}
                             className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                            title="Delete file from Cloudflare R2"
+                            title="Delete file"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>

@@ -2,6 +2,7 @@ import { SchoolSettings, Student, Subject, Exam, ExamMark, AcademicClass } from 
 import { getSchoolLogoSrc } from '../constants/schoolLogo';
 import { fileUploadService } from '../services/fileUploadService';
 import { calculateEvaluation } from './grading';
+import { NOT_CONFIGURED, letterheadLine, schoolIdentity } from './schoolIdentity';
 
 interface ResultSheetOptions {
   settings: SchoolSettings;
@@ -37,11 +38,9 @@ interface BulkMarksheetOptions {
 export function generateResultSheetHtml(options: ResultSheetOptions): string {
   const { settings, exam, selectedClass, section, subjects, students, marksList } = options;
 
-  const schoolName = settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
-  const schoolAddress = settings.schoolAddress || 'Sheohar, Bihar - 843329';
-  const affiliationText = `Affiliated to ${settings.affiliatedBoard || 'CBSE'} • Affiliation Code: ${
-    settings.affiliationCode || settings.affiliationNumber || '10030206405'
-  } • School Code: ${settings.schoolCode || 'PDS-7821'}`;
+  const schoolName = settings.schoolName || NOT_CONFIGURED;
+  const schoolAddress = settings.schoolAddress || NOT_CONFIGURED;
+  const affiliationText = letterheadLine(schoolIdentity(settings)) || 'School details not configured';
   const examTitle = exam?.name || exam?.title || 'Academic Assessment';
   const session = exam?.academicSession || settings.currentAcademicSession || '2026-2027';
   const className = selectedClass?.name || 'Class';
@@ -309,11 +308,9 @@ export function downloadResultSheet(options: ResultSheetOptions): void {
 function renderSingleMarksheetHtml(options: SingleMarksheetOptions): string {
   const { settings, exam, student, subjects, marksList, attendancePercentage } = options;
 
-  const schoolName = settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
-  const schoolAddress = settings.schoolAddress || 'Sheohar, Bihar - 843329';
-  const affiliationText = `Affiliated to ${settings.affiliatedBoard || 'CBSE'} • Affiliation Code: ${
-    settings.affiliationCode || settings.affiliationNumber || '10030206405'
-  } • School Code: ${settings.schoolCode || 'PDS-7821'}`;
+  const schoolName = settings.schoolName || NOT_CONFIGURED;
+  const schoolAddress = settings.schoolAddress || NOT_CONFIGURED;
+  const affiliationText = letterheadLine(schoolIdentity(settings)) || 'School details not configured';
   const examTitle = exam?.name || exam?.title || 'Academic Assessment';
   const session = exam?.academicSession || settings.currentAcademicSession || '2026-2027';
 
@@ -484,7 +481,7 @@ function renderSingleMarksheetHtml(options: SingleMarksheetOptions): string {
 export function generateBulkMarksheetHtml(options: BulkMarksheetOptions): string {
   const { settings, exam, students, marksList, getStudentSubjects, getStudentAttendance } = options;
 
-  const schoolName = settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
+  const schoolName = settings.schoolName || NOT_CONFIGURED;
   const examTitle = exam?.name || exam?.title || 'Assessment';
 
   if (!students || students.length === 0) {
@@ -596,7 +593,7 @@ export function downloadBulkMarksheets(options: BulkMarksheetOptions): void {
  */
 export function downloadSingleMarksheet(options: SingleMarksheetOptions): void {
   const pageHtml = renderSingleMarksheetHtml(options);
-  const schoolName = options.settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR';
+  const schoolName = options.settings.schoolName || NOT_CONFIGURED;
   const examTitle = options.exam?.name || options.exam?.title || 'Assessment';
 
   const fullDoc = `<!DOCTYPE html>

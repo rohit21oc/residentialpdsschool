@@ -7,6 +7,7 @@ import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { exportCertificateToPdf } from '../../utils/certificatePdfExporter';
 import { getDocumentImageBase64Async, preloadDocumentAssets, resolveStudentPhotoBase64 } from '../../utils/documentImageHelper';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface PrintableCertificateModalProps {
   student: Student | null;
@@ -152,9 +153,10 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
   const session = currentStudent.academicSession || activeSettings.currentAcademicSession || '2026-2027';
   const regNo = currentStudent.registrationNumber || `PDS${currentStudent.admissionNumber}`;
   const studentAddress = `${currentStudent.address || ''}, ${currentStudent.city || ''}, ${currentStudent.state || 'Bihar'} - ${currentStudent.pincode || '843329'}`.trim();
-  const affiliationCode = activeSettings.affiliationCode || activeSettings.affiliationNumber || '10030206405';
-  const schoolCode = activeSettings.schoolCode || 'PDS-7821';
-  const affiliatedBoard = activeSettings.affiliatedBoard || 'CBSE, New Delhi';
+  // Only saved School Settings values; missing ones print as "Not configured".
+  const affiliationCode = activeSettings.affiliationCode || activeSettings.affiliationNumber || NOT_CONFIGURED;
+  const schoolCode = activeSettings.schoolCode || NOT_CONFIGURED;
+  const affiliatedBoard = activeSettings.affiliatedBoard || NOT_CONFIGURED;
 
   const photoSrc =
     photoBase64 ||
@@ -188,7 +190,7 @@ export const PrintableCertificateModal: React.FC<PrintableCertificateModalProps>
                   {isLoadingFresh && (
                     <span className="inline-flex items-center gap-1 text-[10px] text-blue-300 font-normal">
                       <Loader2 className="w-3 h-3 animate-spin" />
-                      Syncing MongoDB...
+                      Loading…
                     </span>
                   )}
                 </div>

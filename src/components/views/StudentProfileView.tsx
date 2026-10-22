@@ -72,6 +72,7 @@ import { PrintableReportCardModal } from '../modals/PrintableReportCardModal';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
 import { useRealtimeListener } from '../../hooks/useRealtime';
 import { hasPermission } from '../../utils/rbac';
+import { NOT_CONFIGURED, affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface StudentProfileViewProps {
   student: Student;
@@ -710,7 +711,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                 </span>
                 {student.photoFileKey && (
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-cyan-50 text-cyan-700 border border-cyan-200">
-                    R2 Cloud Synced
+                    Photo saved
                   </span>
                 )}
               </div>
@@ -1325,7 +1326,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
               </div>
               <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                 <span className="text-slate-400 block text-[10px] uppercase font-semibold">School Affiliation</span>
-                <span className="font-semibold text-slate-900">CBSE Code: 10030206405</span>
+                <span className="font-semibold text-slate-900">{affiliationText(schoolIdentity(api.getSettings()), 'Code') || NOT_CONFIGURED}</span>
               </div>
             </div>
 

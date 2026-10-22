@@ -1255,6 +1255,20 @@ class ApiService {
     return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
   }
 
+  /**
+   * Institutional reports (same endpoint and access rules as the website).
+   * The server checks the role, validates the filters and withholds fee / salary data as needed.
+   */
+  public async getOfficialReports(f: { academicSession?: string; dateFrom?: string; dateTo?: string; classId?: string; section?: string }): Promise<{ ok: boolean; status: number; data: any; error?: string }> {
+    const q = Object.entries(f)
+      .filter(([, v]) => v)
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+      .join('&');
+    const res = await this.request<any>(`/api/analytics/official-reports${q ? `?${q}` : ''}`, 'GET', undefined, { timeoutMs: 45000, skipCache: true });
+    const error = res.ok ? undefined : res.status === 403 ? 'You do not have access to reports.' : res.data?.error || res.error || 'The report could not be loaded.';
+    return { ok: res.ok && !!res.data?.success, status: res.status, data: res.ok ? res.data : null, error };
+  }
+
   /** Exams with published results for one class and session. */
   public async getPublishedExams(classId: string, academicSession?: string): Promise<{ ok: boolean; status: number; data: Exam[]; error?: string }> {
     const q = new URLSearchParams({ classId, resultsStatus: 'PUBLISHED' });
@@ -1404,6 +1418,21 @@ class ApiService {
     const res = await this.request<any>(`/api/public/events/${encodeURIComponent(id)}`, 'DELETE', undefined, { retries: 0 });
     this.clearCache('events');
     return { ok: res.ok, status: res.status, error: res.data?.error || res.error };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Passwords
+  // ---------------------------------------------------------------------------
+
+  /** Sends a reset link to the account's registered email. The answer is the same whether or not the account exists. */
+  public async forgotPassword(identifier: string): Promise<{ ok: boolean; status: number; message?: string; error?: string }> {
+    const res = await this.request<any>('/api/auth/forgot-password', 'POST', { identifier: identifier.trim() }, { retries: 0, timeoutMs: 30000 });
+    return { ok: res.ok && res.data?.success !== false, status: res.status, message: res.data?.message, error: res.data?.error || res.error };
+  }
+
+  public async changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean; status: number; error?: string }> {
+    const res = await this.request<any>('/api/auth/change-password', 'POST', { currentPassword, newPassword }, { retries: 0 });
+    return { ok: res.ok && res.data?.success !== false, status: res.status, error: res.data?.error || res.error };
   }
 }
 

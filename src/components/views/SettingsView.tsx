@@ -84,7 +84,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     try {
       const updated = await api.updateSettingsAsync(updatedData);
       onUpdateSettings(updated);
-      setSuccessMsg('School logo uploaded to Cloudflare R2 and saved successfully!');
+      setSuccessMsg('School logo uploaded and saved.');
       setTimeout(() => setSuccessMsg(null), 3500);
     } catch (err: any) {
       setErrorMsg(err.message || 'Logo uploaded but failed to update settings.');

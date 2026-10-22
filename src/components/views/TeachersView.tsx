@@ -130,7 +130,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
         setCredentialsNotice({
           type: 'success',
           text: `Credentials email dispatched to ${res.email || staffMember.email}!`,
-          subtext: `Login ID: ${res.portalUserId || res.employeeId || staffMember.employeeId}. A secure 60-minute password setup link was delivered via Brevo.`,
+          subtext: `Login ID: ${res.portalUserId || res.employeeId || staffMember.employeeId}. A password setup link (valid for 60 minutes) was emailed.`,
         });
         showToast(`Credentials sent to ${staffMember.name}`);
       } else if (!staffMember.email) {
@@ -141,7 +141,7 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
       } else {
         setCredentialsNotice({
           type: 'error',
-          text: res.error || res.message || 'Failed to dispatch credentials email. Please verify Brevo email server configuration.',
+          text: res.error || res.message || 'The email could not be sent. Please check the email settings and try again.',
         });
       }
     } catch (err: any) {

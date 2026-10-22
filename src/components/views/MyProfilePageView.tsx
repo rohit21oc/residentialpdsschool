@@ -48,12 +48,13 @@ import { api } from '../../services/api';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
 import { AttendanceCalendar } from '../common/AttendanceCalendar';
-import { getFileContentUrl } from '../../services/apiConfig';
+import { apiFetch, getFileContentUrl } from '../../services/apiConfig';
 import { FileUploadComponent } from '../common/FileUploadComponent';
 import { DocumentPreviewModal } from '../common/DocumentPreviewModal';
 import { SalaryDetailModal } from '../modals/SalaryDetailModal';
 import { PrintableSalarySlipModal } from '../modals/PrintableSalarySlipModal';
 import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
+import { validateNewPassword } from '../../utils/passwordPolicy';
 
 interface MyProfilePageViewProps {
   user: User;
@@ -80,6 +81,9 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
 
   // Dynamic server profile data loaded from MongoDB
   const [profileData, setProfileData] = useState<any>(null);
+  // Teachers: the classes/sections/subjects the server authorizes (same rules as attendance,
+  // marks entry, timetable and My Students). Shown separately from "qualified to teach".
+  const [authorizedAssignments, setAuthorizedAssignments] = useState<Array<{ classId: string; className: string; section: string; isClassTeacher?: boolean; subjects: Array<{ id: string; name: string }> }> | null>(null);
   const [isLoadingProfile, setIsLoadingProfile] = useState<boolean>(true);
   const [profileStatus, setProfileStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -171,6 +175,21 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
   const isAdminRole = user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN';
   const isPrivilegedRole = isAdminRole || user.role === 'ACCOUNTANT' || user.role === 'PRINCIPAL';
   const isParentRole = user.role === 'PARENT';
+  useEffect(() => {
+    if (user.role !== 'TEACHER') return;
+    let alive = true;
+    apiFetch('/api/teacher/authorized-assignments')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!alive) return;
+        const list = Array.isArray(d?.detailedAssignments) ? d.detailedAssignments : [];
+        setAuthorizedAssignments(list.slice().sort((a: any, b: any) => `${a.className}${a.section}`.localeCompare(`${b.className}${b.section}`, 'en', { numeric: true })));
+      })
+      .catch(() => alive && setAuthorizedAssignments([]));
+    return () => {
+      alive = false;
+    };
+  }, [user.role]);
 
   // Comprehensive Form State for editing
   const [formData, setFormData] = useState({
@@ -572,8 +591,9 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
       setPasswordStatus({ type: 'error', message: 'Current password, new password, and confirmation are all required.' });
       return;
     }
-    if (newPassword.length < 6) {
-      setPasswordStatus({ type: 'error', message: 'New password must be at least 6 characters long.' });
+    const policyError = validateNewPassword(newPassword);
+    if (policyError) {
+      setPasswordStatus({ type: 'error', message: policyError });
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -829,7 +849,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                 {settings.schoolName || 'Residential PDS Public School'}
               </span>
               <span className="text-[10px] text-slate-400 block mt-0.5 font-mono">
-                Code: {settings.affiliationNumber || settings.affiliationCode || '10030206405'}
+                Code: {settings.affiliationNumber || settings.affiliationCode || 'Not configured'}
               </span>
             </div>
             {profileData?.classTeacherOf && (
@@ -978,7 +998,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   <div className="text-base sm:text-lg font-black text-slate-900">
                     {settings.currentAcademicSession || '2026-2027'}
                   </div>
-                  <span className="text-[11px] text-slate-500">CBSE Affiliated Curriculum</span>
+                  <span className="text-[11px] text-slate-500">{settings.affiliatedBoard ? `${settings.affiliatedBoard} affiliated · CBSE pattern` : 'CBSE pattern curriculum'}</span>
                 </div>
 
                 <div className="p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-1">
@@ -1003,7 +1023,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                     <span>Linked Children ({profileData?.children?.length || (profileData?.linkedStudentIds?.length || 0)})</span>
                   </h3>
                   <span className="text-xs text-slate-500 font-medium hidden sm:inline">
-                    Authoritative data directly from MongoDB Atlas
+                    From the school records
                   </span>
                 </div>
 
@@ -1059,7 +1079,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   </div>
                 ) : (
                   <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
-                    No linked student profiles found in MongoDB. Contact school admin to verify student link.
+                    No linked student profiles found. Contact the school office to link your child.
                   </div>
                 )}
               </div>
@@ -1677,10 +1697,11 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
               </div>
             </div>
 
-            {/* Subject Expertise & Assigned Classes Badges */}
+            {/* Qualified to teach (staff record) vs. currently assigned (server authorization) */}
             <div className="pt-4 border-t border-slate-100 space-y-4">
               <div>
-                <span className="text-slate-500 block mb-2 font-medium">Subject Expertise:</span>
+                <span className="text-slate-500 block mb-1 font-medium">Qualified to teach</span>
+                <p className="text-[11px] text-slate-400 mb-2">From the staff record. This does not by itself give access to a class.</p>
                 <div className="flex flex-wrap gap-1.5">
                   {(profileData?.subjectExpertise || profileData?.specializationSubjects)?.length ? (
                     (profileData.subjectExpertise || profileData.specializationSubjects).map((sub: string) => (
@@ -1694,35 +1715,44 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                 </div>
               </div>
 
-              <div>
-                <span className="text-slate-500 block mb-2 font-medium">Assigned Classes:</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {profileData?.assignedClasses?.length ? (
-                    profileData.assignedClasses.map((cls: string) => (
-                      <span key={cls} className="px-2.5 py-1 rounded-lg bg-purple-50 border border-purple-200 text-purple-800 font-semibold">
-                        {cls}
-                      </span>
-                    ))
+              {user.role === 'TEACHER' ? (
+                <div>
+                  <span className="text-slate-500 block mb-1 font-medium">Currently assigned classes & subjects</span>
+                  <p className="text-[11px] text-slate-400 mb-2">Active classes, sections and subjects you are authorized for in attendance, marks entry, timetable and My Students.</p>
+                  {authorizedAssignments === null ? (
+                    <span className="text-slate-400 italic">Loading…</span>
+                  ) : authorizedAssignments.length === 0 ? (
+                    <span className="text-slate-400 italic">No class is assigned yet. Contact the academic office.</span>
                   ) : (
-                    <span className="text-slate-400 italic">Not provided</span>
+                    <div className="grid sm:grid-cols-2 gap-2">
+                      {authorizedAssignments.map((a) => (
+                        <div key={`${a.classId}-${a.section}`} className="rounded-xl border border-slate-200 p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900">{a.className} – {a.section}</span>
+                            {a.isClassTeacher && <span className="text-[10px] font-bold uppercase text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">Class teacher</span>}
+                          </div>
+                          <div className="text-xs text-slate-600 mt-1">{a.subjects.length ? a.subjects.map((x) => x.name).join(', ') : 'No subject assigned'}</div>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
-              </div>
-
-              <div>
-                <span className="text-slate-500 block mb-2 font-medium">Assigned Teaching Subjects:</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {profileData?.assignedSubjects?.length ? (
-                    profileData.assignedSubjects.map((sub: string) => (
-                      <span key={sub} className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
-                        {sub}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-slate-400 italic">Not provided</span>
-                  )}
+              ) : (
+                <div>
+                  <span className="text-slate-500 block mb-2 font-medium">Assigned Classes:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {profileData?.assignedClasses?.length ? (
+                      profileData.assignedClasses.map((cls: string) => (
+                        <span key={cls} className="px-2.5 py-1 rounded-lg bg-purple-50 border border-purple-200 text-purple-800 font-semibold">
+                          {cls}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-slate-400 italic">Not provided</span>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         )}
@@ -2327,7 +2357,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   <span>My Official Documents</span>
                 </h3>
                 <p className="text-slate-500 text-[11px] mt-0.5">
-                  Official certificates and uploaded verification documents stored in secure Cloudflare R2 storage.
+                  Official certificates and uploaded verification documents.
                 </p>
               </div>
 
@@ -2578,7 +2608,7 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Enter new password (minimum 6 characters)"
+                  placeholder="At least 8 characters, letters and numbers"
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 focus:outline-hidden"
                   required
                 />

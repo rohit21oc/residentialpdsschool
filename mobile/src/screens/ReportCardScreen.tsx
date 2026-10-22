@@ -24,6 +24,7 @@ interface ReportCardScreenProps {
 }
 
 import { buildMarksheet } from '../utils/reportCardRules';
+import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
   user,
@@ -31,6 +32,7 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
   onOpenMenu,
   onOpenProfile,
 }) => {
+  const sid = useSchoolIdentity();
   const isStudent = user.role === 'STUDENT';
   const isParent = user.role === 'PARENT';
   const isTeacher = user.role === 'TEACHER';
@@ -644,10 +646,8 @@ export const ReportCardScreen: React.FC<ReportCardScreenProps> = ({
 
             {/* Official CBSE Institutional Verification Footer */}
             <View style={styles.institutionalNotice}>
-              <Text style={styles.noticeHeading}>RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR</Text>
-              <Text style={styles.noticeSub}>
-                Affiliation: {SCHOOL_INFO.affiliationNumber} • Code: {SCHOOL_INFO.schoolCode}
-              </Text>
+              <Text style={styles.noticeHeading}>{sid.name}</Text>
+              {!!affiliationLine(sid) && <Text style={styles.noticeSub}>{affiliationLine(sid)}</Text>}
               <Text style={styles.noticeBody}>
                 This official digital marksheet is issued for academic session {selectedSession}. Grades are calculated on the standard CBSE scholastic 9-point assessment scale.
               </Text>

@@ -282,7 +282,7 @@ export const ClassFeeConfigPanel: React.FC = () => {
       setSaveSuccessMsg(
         `Fee configuration for ${currentClass?.name || 'Class'} (${
           selectedSection === 'ALL' ? 'All Sections' : `Section ${selectedSection}`
-        }${selectedCategory !== 'ALL' ? ` • ${selectedCategory}` : ''}) saved and synchronized with MongoDB.`
+        }${selectedCategory !== 'ALL' ? ` • ${selectedCategory}` : ''}) saved.`
       );
       setTimeout(() => setSaveSuccessMsg(null), 4000);
     } catch (err) {

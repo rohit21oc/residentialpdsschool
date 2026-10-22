@@ -135,7 +135,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
         setResendStatusMsg({
           type: 'success',
           text: `Credentials email dispatched successfully to ${res.email || staff.email}!`,
-          subtext: `Login ID: ${res.portalUserId || res.employeeId || staff.employeeId}. A secure 60-minute password setup link was delivered via Brevo.`,
+          subtext: `Login ID: ${res.portalUserId || res.employeeId || staff.employeeId}. A password setup link (valid for 60 minutes) was emailed.`,
         });
       } else if (!staff.email) {
         setResendStatusMsg({
@@ -145,7 +145,7 @@ export const StaffFullProfileView: React.FC<StaffFullProfileViewProps> = ({
       } else {
         setResendStatusMsg({
           type: 'error',
-          text: res.error || res.message || 'Failed to dispatch credentials email. Please verify Brevo email server configuration.',
+          text: res.error || res.message || 'The email could not be sent. Please check the email settings and try again.',
         });
       }
     } catch (err: any) {

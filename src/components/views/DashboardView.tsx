@@ -51,6 +51,10 @@ import { useRealtimeListener } from '../../hooks/useRealtime';
 import { TeacherDashboardView } from '../teachers/TeacherDashboardView';
 import { summarizeStudentFees } from '../../utils/parentFeeSummary';
 import { classLabel, classSectionLabel } from '../../utils/classLabel';
+import { NOT_CONFIGURED, schoolIdentity } from '../../utils/schoolIdentity';
+
+/** School identity from the saved School Settings (kept current by the settings cache). */
+const SID = () => schoolIdentity(api.getSettings());
 
 interface DashboardViewProps {
   user: User;
@@ -835,18 +839,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <span>Campus Information</span>
                 </div>
                 <div className="font-bold text-slate-900">
-                  RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+                  {SID().name || NOT_CONFIGURED}
                 </div>
                 <div className="flex items-start gap-1.5 text-slate-600 mt-1 text-[11px]">
                   <MapPin className="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5" />
-                  <span>BRC Near Shahpur Road, Sheohar, Bihar - 843329</span>
+                  <span>{SID().address || NOT_CONFIGURED}</span>
                 </div>
                 <div className="flex items-center gap-1.5 text-slate-600 mt-1 text-[11px]">
                   <Phone className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                  <span>Mobile: 95075 95491</span>
+                  <span>Mobile: {SID().phones.join(' | ') || NOT_CONFIGURED}</span>
                 </div>
                 <div className="mt-2 pt-2 border-t border-slate-200 text-[11px] text-slate-500">
-                  Affiliation Code: <span className="font-mono font-bold text-slate-700">10030206405</span>
+                  Affiliation Code: <span className="font-mono font-bold text-slate-700">{SID().affiliationNo || NOT_CONFIGURED}</span>
                 </div>
               </div>
             </div>
@@ -923,7 +927,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Welcome back, {user.name}
               </h1>
               <p className="text-xs text-slate-600">
-                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR — Department of {teacherStaffRecord?.department || 'Academics'}
+                {SID().name || NOT_CONFIGURED} — Department of {teacherStaffRecord?.department || 'Academics'}
               </p>
             </div>
 
@@ -1310,19 +1314,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span>Campus Information</span>
               </div>
               <div className="font-bold text-slate-900">
-                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+                {SID().name || NOT_CONFIGURED}
               </div>
               <div className="flex items-start gap-1.5 text-slate-600 mt-1.5 text-[11px]">
                 <MapPin className="w-3.5 h-3.5 text-slate-400 flex-shrink-0 mt-0.5" />
-                <span>BRC Near Shahpur Road, Sheohar, Bihar - 843329</span>
+                <span>{SID().address || NOT_CONFIGURED}</span>
               </div>
               <div className="flex items-center gap-1.5 text-slate-600 mt-1.5 text-[11px]">
                 <Phone className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                <span>Mobile: 95075 95491</span>
+                <span>Mobile: {SID().phones.join(' | ') || NOT_CONFIGURED}</span>
               </div>
               <div className="mt-2.5 pt-2 border-t border-slate-200 text-[11px] flex justify-between text-slate-500">
-                <span>Affiliation Code: <strong className="font-mono text-slate-800">10030206405</strong></span>
-                <span>BSEB Affiliated • CBSE Pattern</span>
+                <span>Affiliation Code: <strong className="font-mono text-slate-800">{SID().affiliationNo || NOT_CONFIGURED}</strong></span>
+                <span>{SID().board ? `${SID().board} Affiliated • CBSE Pattern` : 'CBSE Pattern'}</span>
               </div>
             </div>
           </div>
@@ -1411,14 +1415,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Academic Session: {activeMetrics.academicSession || settings.currentAcademicSession || '2026-2027'}
               </span>
               <span className="inline-flex items-center gap-1.5 text-xs text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200 font-medium">
-                Affiliation Code: 10030206405 • BSEB affiliated • CBSE Pattern of Education
+                {[SID().affiliationNo ? `Affiliation Code: ${SID().affiliationNo}` : 'Affiliation Code: Not configured', SID().board ? `${SID().board} affiliated` : '', 'CBSE Pattern of Education'].filter(Boolean).join(' • ')}
               </span>
             </div>
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 font-heading">
-              RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR
+              {SID().name || NOT_CONFIGURED}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              BRC Near Shahpur Road, Sheohar, Bihar - 843329 • Administrative Control Center
+              {SID().address || 'Address not configured'} • Administrative Control Center
             </p>
           </div>
 
@@ -1837,11 +1841,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs space-y-1 text-slate-600">
             <div className="flex justify-between">
               <span>Affiliated Board:</span>
-              <strong className="text-slate-800">BSEB Affiliated • CBSE Pattern</strong>
+              <strong className="text-slate-800">{SID().board ? `${SID().board} Affiliated • CBSE Pattern` : NOT_CONFIGURED}</strong>
             </div>
             <div className="flex justify-between">
               <span>Class Range:</span>
-              <strong className="text-slate-800">Nursery to Class 8 (11 Active Classes)</strong>
+              <strong className="text-slate-800">{(api.getSettings() as any).classesOffered || NOT_CONFIGURED}</strong>
             </div>
             <div className="flex justify-between">
               <span>Grading System:</span>

@@ -21,6 +21,7 @@ import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
 import { TeacherDashboardScreen } from './TeacherDashboardScreen';
 import { AdminDashboardScreen } from './AdminDashboardScreen';
+import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 interface DashboardScreenProps {
   user: User;
@@ -39,6 +40,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onOpenProfile,
   onNavigateModule,
 }) => {
+  const sid = useSchoolIdentity();
   const [refreshing, setRefreshing] = useState(false);
   const [todaySlots, setTodaySlots] = useState<TimetableSlot[]>([]);
   const [unreadNoticesCount, setUnreadNoticesCount] = useState<number>(0);
@@ -187,7 +189,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <View style={styles.metaDivider} />
             <View style={styles.metaItem}>
               <Text style={styles.metaLabel}>AFFILIATION</Text>
-              <Text style={styles.metaValue}>CBSE Pattern</Text>
+              <Text style={styles.metaValue}>{sid.board || NOT_CONFIGURED}</Text>
             </View>
           </View>
         </View>
@@ -351,11 +353,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
         {/* 5. Institutional Support & Accreditation Footer */}
         <View style={styles.supportBox}>
-          <Text style={styles.supportTitle}>RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR</Text>
+          <Text style={styles.supportTitle}>{sid.name}</Text>
           <Text style={styles.supportSub}>
-            Affiliation Code: {SCHOOL_INFO.affiliationNumber} • CBSE Pattern of Education{'\n'}
-            BRC Near Shahpur Road, Sheohar, Bihar - 843329{'\n'}
-            Campus Helpline: {SCHOOL_INFO.phone} • {SCHOOL_INFO.email}
+            {[affiliationLine(sid), sid.address, [sid.helpline || sid.phones[0], sid.email].filter(Boolean).join(' • ')].filter(Boolean).join('\n')}
           </Text>
         </View>
       </ScrollView>

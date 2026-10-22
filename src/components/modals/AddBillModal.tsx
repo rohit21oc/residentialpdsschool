@@ -278,7 +278,7 @@ export const AddBillModal: React.FC<AddBillModalProps> = ({
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-2 text-slate-600">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span className="text-[11px]">
-              This bill will be permanently persisted in MongoDB and immediately displayed in the student's dynamic ledger.
+              This bill is saved to the student's fee ledger straight away.
             </span>
           </div>
 

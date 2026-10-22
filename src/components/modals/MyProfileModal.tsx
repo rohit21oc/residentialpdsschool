@@ -21,6 +21,7 @@ import {
 import { SchoolSettings, User } from '../../types';
 import { authService } from '../../services/authService';
 import { fileUploadService } from '../../services/fileUploadService';
+import { PASSWORD_RULE_TEXT, validateNewPassword } from '../../utils/passwordPolicy';
 
 interface MyProfileModalProps {
   user: User;
@@ -136,8 +137,9 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
       setPasswordStatus({ type: 'error', message: 'All password fields are required.' });
       return;
     }
-    if (newPassword.length < 6) {
-      setPasswordStatus({ type: 'error', message: 'New password must be at least 6 characters.' });
+    const policyError = validateNewPassword(newPassword);
+    if (policyError) {
+      setPasswordStatus({ type: 'error', message: policyError });
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -469,7 +471,7 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
             <form onSubmit={handlePasswordChange} className="space-y-4">
               <div>
                 <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-1">Update Account Password</h4>
-                <p className="text-xs text-slate-500">Ensure your new password contains at least 6 characters.</p>
+                <p className="text-xs text-slate-500">{PASSWORD_RULE_TEXT}</p>
               </div>
 
               {passwordStatus && (
@@ -504,7 +506,7 @@ export const MyProfileModal: React.FC<MyProfileModalProps> = ({
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
+                  placeholder="At least 8 characters, letters and numbers"
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   required
                 />

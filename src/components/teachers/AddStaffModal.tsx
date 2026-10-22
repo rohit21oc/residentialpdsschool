@@ -312,7 +312,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
     if (!validateForm()) return;
 
     if (isPhotoUploading) {
-      setErrorMessage('Staff photograph is currently uploading to Cloudflare R2. Please wait for upload to complete before saving.');
+      setErrorMessage('The photo is still uploading. Please wait for it to finish before saving.');
       return;
     }
 
@@ -1580,7 +1580,7 @@ export const AddStaffModal: React.FC<AddStaffModalProps> = ({
                 ) : isPhotoUploading ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Uploading Photograph to R2...</span>
+                    <span>Uploading photo…</span>
                   </>
                 ) : (
                   <>

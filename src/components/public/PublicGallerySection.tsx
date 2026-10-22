@@ -11,6 +11,12 @@ import {
 } from 'lucide-react';
 import { PublicGalleryItem } from '../../types';
 import { api } from '../../services/api';
+import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
+
+/** School identity from saved School Settings (hidden when a value is not saved). */
+const pub = () => schoolIdentity(api.getSettings());
+const pubContacts = () => [pub().phones.join(' | '), pub().helpline ? `(Helpline: ${pub().helpline})` : ''].filter(Boolean).join(' ');
+const pubNameLine = () => [pub().name, affiliationText(pub(), 'Affiliation Code')].filter(Boolean).join(' • ');
 
 export const PublicGallerySection: React.FC = () => {
   const [gallery, setGallery] = useState<PublicGalleryItem[]>([]);
@@ -195,7 +201,7 @@ export const PublicGallerySection: React.FC = () => {
                   </span>
                   <h3 className="text-lg font-bold text-white">{activePhoto.title}</h3>
                   <p className="text-xs text-slate-200">
-                    {activePhoto.description || activePhoto.caption || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • Affiliation Code: 10030206405'}
+                    {activePhoto.description || activePhoto.caption || pubNameLine()}
                   </p>
                 </div>
               )}

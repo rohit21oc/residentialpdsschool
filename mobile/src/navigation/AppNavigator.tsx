@@ -22,6 +22,7 @@ import { HomeworkScreen } from '../screens/HomeworkScreen';
 import { ModuleDetailScreen } from '../screens/ModuleDetailScreen';
 import { CommunicationScreen } from '../screens/CommunicationScreen';
 import { LeaveRequestsScreen } from '../screens/LeaveRequestsScreen';
+import { ReportsScreen } from '../screens/ReportsScreen';
 import { MessagesScreen } from '../screens/MessagesScreen';
 import { LiveEventsScreen } from '../screens/LiveEventsScreen';
 import { AppDrawer } from '../components/AppDrawer';
@@ -295,6 +296,16 @@ export const AppNavigator: React.FC = () => {
       case 'messages':
         return (
           <MessagesScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
+      case 'reports':
+        return (
+          <ReportsScreen
             user={authUser}
             onBack={() => setCurrentScreenId('dashboard')}
             onOpenMenu={() => setIsDrawerOpen(true)}

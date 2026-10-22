@@ -188,6 +188,7 @@ declare module 'react-native' {
     announceForAccessibility(message: string): void;
   };
   export const Vibration: { vibrate(pattern?: number | number[]): void };
+  export const Share: { share(content: { message: string; title?: string }, options?: { dialogTitle?: string; subject?: string }): Promise<{ action: string }>; sharedAction: string; dismissedAction: string };
   export const Linking: { openSettings(): Promise<void>; openURL(url: string): Promise<void> };
   export const AppState: { currentState: string; addEventListener(type: 'change', listener: (state: string) => void): { remove(): void } };
 

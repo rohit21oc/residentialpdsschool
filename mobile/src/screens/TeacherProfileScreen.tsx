@@ -15,6 +15,9 @@ import { SchoolHeader } from '../components/SchoolHeader';
 import { SectionCard } from '../components/ui/SectionCard';
 import { AttendanceCalendar } from '../components/AttendanceCalendar';
 import { LeavePanel } from '../components/LeavePanel';
+import { ChangePasswordCard } from '../components/auth/ChangePasswordCard';
+import { TeachingAssignmentsCard } from '../components/profile/TeachingAssignmentsCard';
+import { EditContactCard } from '../components/profile/EditContactCard';
 import { StateView } from '../components/ui/StateView';
 import { apiService } from '../services/apiService';
 import { BRAND_COLORS, resolveFileUrl } from '../utils/branding';
@@ -69,6 +72,7 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
   );
 
   const [calendarKey, setCalendarKey] = useState(0);
+  const [refreshKeyForCards, setRefreshKeyForCards] = useState(0);
   const loadOwnCalendar = useCallback(
     () => apiService.getStaffCalendar(user.employeeId || user.id),
     [user.employeeId, user.id]
@@ -159,6 +163,7 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
+              setRefreshKeyForCards((k) => k + 1);
               load(true);
             }}
             colors={[BRAND_COLORS.primaryBright]}
@@ -189,8 +194,10 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
           <DetailRow label="Class teacher of" value={val(t.classTeacherOf)} />
           <DetailRow label="Email" value={val(t.email)} />
           <DetailRow label="Phone" value={val(t.phone)} />
-          <DetailRow label="Subjects" value={subjects.length ? subjects.join(', ') : NOT_RECORDED} />
         </SectionCard>
+
+        <TeachingAssignmentsCard key={`assign-${refreshKeyForCards}`} />
+        <EditContactCard phone={t.phone} address={(t as any).address} onSaved={() => load(true)} />
 
         <SectionCard title="Payroll & ID card" subtitle="Your own salary slips and staff ID card">
           {permittedModuleIds.has('my-payroll') && (
@@ -217,6 +224,8 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
 
         <AttendanceCalendar key={calendarKey} title="My attendance" load={loadOwnCalendar} />
         <LeavePanel kind="staff" subjectId={user.id} employeeId={user.employeeId} onChanged={() => setCalendarKey((k) => k + 1)} />
+
+        <ChangePasswordCard />
 
         <TouchableOpacity style={styles.logout} onPress={onLogout} accessibilityRole="button">
           <Text style={styles.logoutText}>Sign out from this device</Text>

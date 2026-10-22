@@ -45,6 +45,7 @@ import { FacilitiesManagementTab } from './public-website/FacilitiesManagementTa
 import { ContactSettingsTab } from './public-website/ContactSettingsTab';
 import { MediaLibraryTab } from './public-website/MediaLibraryTab';
 import { LivePreviewModal } from './public-website/LivePreviewModal';
+import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface PublicWebsiteManagementViewProps {
   userRole: UserRole;
@@ -340,7 +341,7 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
   const handleDeleteMedia = async (id: string) => {
     await api.deleteMediaItem(id);
     setMediaItems((prev) => prev.filter((m) => m.id !== id));
-    showToast('success', 'Asset removed from Cloudflare R2 storage.');
+    showToast('success', 'File removed.');
   };
 
   const tabs = [
@@ -378,13 +379,9 @@ export const PublicWebsiteManagementView: React.FC<PublicWebsiteManagementViewPr
                   <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
                     Public Website Management
                   </h1>
-                  <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
-                    <ShieldCheck className="w-3 h-3 text-amber-700" />
-                    <span>Single-School CMS</span>
-                  </span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  Residential PDS Public School Sheohar • Affiliation Code: 10030206405
+                  {[settings.schoolName, affiliationText(schoolIdentity(settings), 'Affiliation Code')].filter(Boolean).join(' • ')}
                 </p>
               </div>
             </div>

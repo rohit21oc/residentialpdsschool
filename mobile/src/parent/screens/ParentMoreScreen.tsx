@@ -10,6 +10,8 @@ import { useParentChildren } from '../ParentChildContext';
 import { Avatar, ParentHeader, Screen, SPACE } from '../ui';
 import { classSectionLabel, NOT_RECORDED } from '../../utils/parentRules';
 import type { ParentRoute } from '../routes';
+import { ChangePasswordCard } from '../../components/auth/ChangePasswordCard';
+import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../../services/schoolIdentity';
 
 interface Props {
   user: User;
@@ -19,6 +21,7 @@ interface Props {
 
 /** Secondary destinations, the parent account and sign out. */
 export const ParentMoreScreen: React.FC<Props> = ({ user, onNavigate, onLogout }) => {
+  const sid = useSchoolIdentity();
   const { children, activeChild } = useParentChildren();
   return (
     <Screen header={<ParentHeader title="More" />}>
@@ -62,7 +65,7 @@ export const ParentMoreScreen: React.FC<Props> = ({ user, onNavigate, onLogout }
         <Icon name="log-out" size={18} color="#B42318" />
         <T style={styles.signOutText}>Sign out</T>
       </TouchableOpacity>
-      <T style={styles.footer}>{SCHOOL_INFO.name}</T>
+      <T style={styles.footer}>{sid.name}</T>
     </Screen>
   );
 };
@@ -106,6 +109,7 @@ export const ParentProfileScreen: React.FC<Props & { onBack: () => void }> = ({ 
         <T style={styles.footer}>To change your mobile number or link another child, please contact the school office.</T>
       </View>
 
+      <ChangePasswordCard />
       <TouchableOpacity style={styles.signOut} onPress={onLogout} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Sign out">
         <Icon name="log-out" size={18} color="#B42318" />
         <T style={styles.signOutText}>Sign out</T>

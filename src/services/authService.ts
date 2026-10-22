@@ -314,9 +314,7 @@ class AuthService {
         return {
           success: false,
           message: '',
-          error: data?.error || (res.status === 404
-            ? 'No registered account found with these details.'
-            : 'Unable to send the email. Please try again later.'),
+          error: res.status === 429 ? data?.error || 'Too many requests. Please wait and try again.' : 'Unable to send the email right now. Please try again.',
         };
       }
       return {

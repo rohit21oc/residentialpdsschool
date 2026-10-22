@@ -13,6 +13,13 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { PublicLeadershipProfile } from '../../types';
+import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
+import { api } from '../../services/api';
+
+/** School identity from saved School Settings (hidden when a value is not saved). */
+const pub = () => schoolIdentity(api.getSettings());
+const pubContacts = () => [pub().phones.join(' | '), pub().helpline ? `(Helpline: ${pub().helpline})` : ''].filter(Boolean).join(' ');
+const pubNameLine = () => [pub().name, affiliationText(pub(), 'Affiliation Code')].filter(Boolean).join(' • ');
 
 interface PublicManagementProfileModalProps {
   member: PublicLeadershipProfile | null;
@@ -247,7 +254,7 @@ export const PublicManagementProfileModal: React.FC<PublicManagementProfileModal
         {/* Modal Footer */}
         <div className="px-5 sm:px-8 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
           <span className="text-[11px] text-slate-500 font-medium">
-            RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • Affiliation Code: 10030206405
+            {pubNameLine()}
           </span>
           <button
             onClick={onClose}

@@ -37,6 +37,7 @@ import { StudentProfileView } from '../views/StudentProfileView';
 import { exportIdCardToPdf } from '../../utils/idCardPdfExporter';
 import { fileUploadService } from '../../services/fileUploadService';
 import { summarizeStudentFees } from '../../utils/parentFeeSummary';
+import { NOT_CONFIGURED, affiliationText, letterheadLine, schoolIdentity } from '../../utils/schoolIdentity';
 
 interface ParentStudentsViewProps {
   currentUser?: User;
@@ -188,7 +189,7 @@ export const ParentStudentsView: React.FC<ParentStudentsViewProps> = ({
       <div className="flex flex-col items-center justify-center min-h-[400px] bg-white rounded-2xl border border-slate-200 p-8">
         <RefreshCw className="w-8 h-8 text-blue-600 animate-spin mb-3" />
         <h3 className="text-sm font-bold text-slate-800">Loading Linked Children Records</h3>
-        <p className="text-xs text-slate-500 mt-1">Retrieving verified student profiles from MongoDB Atlas...</p>
+        <p className="text-xs text-slate-500 mt-1">Loading student profiles…</p>
       </div>
     );
   }
@@ -239,7 +240,7 @@ export const ParentStudentsView: React.FC<ParentStudentsViewProps> = ({
                 My Children & Student Directory
               </h1>
               <p className="text-xs text-slate-500 font-medium">
-                RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR • CBSE Affiliation No: 10030206405
+                {[schoolIdentity(settings).name, affiliationText(schoolIdentity(settings))].filter(Boolean).join(' • ')}
               </p>
             </div>
           </div>

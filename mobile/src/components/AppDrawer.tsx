@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, MobileModule } from '../types';
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { getDrawerModulesForUser, getModuleTitleForUser, formatRoleLabel } from '../utils/rbac';
+import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 interface AppDrawerProps {
   visible: boolean;
@@ -30,6 +31,7 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
   onNavigate,
   onLogout,
 }) => {
+  const sid = useSchoolIdentity();
   const avatarUri = user.avatar ? resolveFileUrl(user.avatar) : null;
   const roleName = formatRoleLabel(user.role);
   const authorizedModules = getDrawerModulesForUser(user);
@@ -77,10 +79,8 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.schoolName}>{SCHOOL_INFO.name}</Text>
-              <Text style={styles.affiliation}>
-                CBSE Affiliation: {SCHOOL_INFO.affiliationNumber} • Code: {SCHOOL_INFO.schoolCode}
-              </Text>
+              <Text style={styles.schoolName}>{sid.name}</Text>
+              {!!affiliationLine(sid) && <Text style={styles.affiliation}>{affiliationLine(sid)}</Text>}
 
               {/* User Profile Summary */}
               <View style={styles.userCard}>
@@ -157,9 +157,7 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
               {/* Institutional Support info */}
               <View style={styles.supportBox}>
                 <Text style={styles.supportDetails}>
-                  Sheohar, Bihar - 843329{'\n'}
-                  Helpline: {SCHOOL_INFO.phone}{'\n'}
-                  Session: {SCHOOL_INFO.currentSession}
+                  {[sid.address, (sid.helpline || sid.phones[0]) ? `Helpline: ${sid.helpline || sid.phones[0]}` : '', `Session: ${sid.session || SCHOOL_INFO.currentSession}`].filter(Boolean).join('\n')}
                 </Text>
               </View>
             </ScrollView>

@@ -1442,6 +1442,8 @@ export interface R2FileMetadata {
   uploadedAt: string;
   folder: string;
   isTemporary?: boolean;
+  /** User id that requested the upload slot (ownership for attach / delete). */
+  uploadedBy?: string;
   associatedEntity?: {
     type: 'STUDENT' | 'STAFF' | 'SCHOOL_LOGO' | 'PRINCIPAL_SIGNATURE' | 'STUDENT_DOC' | 'STUDY_MATERIAL' | 'HOMEWORK';
     id: string;

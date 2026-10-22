@@ -147,7 +147,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </div>
             <p className="hidden md:block text-[11px] text-slate-500 font-medium truncate">
-              Affiliation No: {settings.affiliationNumber || '10030206405'} • Centralized Campus ERP
+              {settings.affiliationNumber ? `${settings.affiliatedBoard ? `${settings.affiliatedBoard} ` : ''}Affiliation No: ${settings.affiliationNumber} • ` : ''}School ERP
             </p>
           </div>
         </div>

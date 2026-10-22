@@ -307,7 +307,7 @@ export const UserRolePermissionsView: React.FC<UserRolePermissionsViewProps> = (
               </div>
               <p className="text-xs md:text-sm text-slate-500 mt-1 max-w-3xl">
                 Inspect and enforce institutional privileges for <strong>RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR</strong>.
-                Role assignments, action-level scopes, and custom delegation rules are synced with MongoDB Atlas with real-time audit logging.
+                Role assignments and permissions are saved immediately and recorded in the audit log.
               </p>
             </div>
           </div>

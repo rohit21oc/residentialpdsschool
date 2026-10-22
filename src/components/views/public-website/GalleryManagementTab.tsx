@@ -318,7 +318,7 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
             <form onSubmit={handleSubmit} className="space-y-4 text-xs">
               {/* Upload to Cloudflare R2 */}
               <div className="space-y-2">
-                <label className="font-bold text-slate-700 block">Photo (Cloudflare R2 Storage)</label>
+                <label className="font-bold text-slate-700 block">Photo</label>
                 <div className="aspect-16/10 rounded-xl border border-dashed border-slate-300 bg-slate-50 flex flex-col items-center justify-center p-4 text-center overflow-hidden relative">
                   {imageUrl && imageUrl.trim() ? (
                     <img
@@ -338,7 +338,7 @@ export const GalleryManagementTab: React.FC<GalleryManagementTabProps> = ({
                 <div className="flex items-center gap-2 pt-1">
                   <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer transition shadow-xs">
                     <UploadCloud className="w-4 h-4 text-amber-400" />
-                    <span>Upload to Cloudflare R2</span>
+                    <span>Upload photo</span>
                     <input type="file" accept="image/*" className="hidden" onChange={handleFileUpload} />
                   </label>
                   {uploadProgress !== null && (

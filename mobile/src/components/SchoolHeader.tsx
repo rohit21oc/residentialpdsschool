@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Image, TouchableOpacity, Alert } from 'react-na
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { User } from '../types';
 import { SchoolLogo } from './SchoolLogo';
+import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 interface SchoolHeaderProps {
   user?: User;
@@ -31,6 +32,7 @@ export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
   subtitle,
   compact = false,
 }) => {
+  const sid = useSchoolIdentity();
   const avatarUri = user?.avatar ? resolveFileUrl(user.avatar) : null;
   const initials = (user?.name || 'User')
     .split(' ')
@@ -102,11 +104,13 @@ export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
         ) : (
           <>
             <Text style={styles.brandTitle} numberOfLines={1} ellipsizeMode="tail">
-              Residential PDS Public School Sheohar
+              {sid.name}
             </Text>
-            <Text style={styles.brandSubtitle} numberOfLines={1}>
-              Affiliation Code: {SCHOOL_INFO.affiliationNumber} • CBSE Pattern
-            </Text>
+            {!!affiliationLine(sid) && (
+              <Text style={styles.brandSubtitle} numberOfLines={1}>
+                {affiliationLine(sid)}
+              </Text>
+            )}
           </>
         )}
       </View>

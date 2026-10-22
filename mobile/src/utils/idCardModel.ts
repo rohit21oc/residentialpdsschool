@@ -10,6 +10,7 @@
  *   Without a code from the server the card shows "QR not available".
  */
 import { SCHOOL_INFO } from './branding';
+import { NOT_CONFIGURED, getSchoolIdentity } from './schoolIdentityModel';
 
 export const NOT_RECORDED = 'Not recorded';
 
@@ -74,9 +75,9 @@ export function staffCardSubjects(staff: any): string {
 
 function school(settings: any) {
   return {
-    schoolName: clean(settings?.schoolName) || SCHOOL_INFO.name,
-    schoolAddress: clean(settings?.schoolAddress) || clean(settings?.address) || SCHOOL_INFO.address,
-    affiliationCode: clean(settings?.affiliationCode) || clean(settings?.affiliationNumber) || SCHOOL_INFO.affiliationNumber,
+    schoolName: clean(settings?.schoolName) || getSchoolIdentity().name || NOT_CONFIGURED,
+    schoolAddress: clean(settings?.schoolAddress) || clean(settings?.address) || getSchoolIdentity().address || NOT_CONFIGURED,
+    affiliationCode: clean(settings?.affiliationCode) || clean(settings?.affiliationNumber) || getSchoolIdentity().affiliationNo || NOT_CONFIGURED,
     logoKey: clean(settings?.schoolLogo) || clean(settings?.logoFileKey) || undefined,
     signatureKey: clean(settings?.principalSignature) || clean(settings?.principalSignatureFileKey) || clean(settings?.signatureFileKey) || undefined,
   };

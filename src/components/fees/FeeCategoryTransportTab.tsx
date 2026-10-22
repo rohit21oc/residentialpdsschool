@@ -73,7 +73,7 @@ export const FeeCategoryTransportTab: React.FC<FeeCategoryTransportTabProps> = (
       const saved = await api.updateTransportSlabs(localSlabs);
       setLocalSlabs(saved);
       onSlabsChange(saved);
-      setSaveSuccess('Transport distance slabs successfully updated and synchronized with MongoDB.');
+      setSaveSuccess('Transport distance slabs saved.');
       setTimeout(() => setSaveSuccess(null), 4000);
     } catch (err) {
       console.error('Failed to save slabs:', err);

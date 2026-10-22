@@ -426,7 +426,7 @@ export const NoticesManagementTab: React.FC<NoticesManagementTabProps> = ({
               <div className="p-3.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="font-bold text-slate-700 block">
-                    Circular Attachment (PDF or Image via Cloudflare R2)
+                    Attachment (PDF or image)
                   </label>
                   {attachmentUrl && (
                     <button

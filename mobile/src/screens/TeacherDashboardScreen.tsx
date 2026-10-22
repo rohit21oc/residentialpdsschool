@@ -26,6 +26,7 @@ import { TimetableCard } from '../components/teacher-home/TimetableCard';
 import { QuickActions, QuickActionItem } from '../components/teacher-home/QuickActions';
 import { SummaryRow } from '../components/teacher-home/SummaryRow';
 import { SectionHeading, Card, InfoRow, CardMessage } from '../components/teacher-home/ListParts';
+import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 interface TeacherDashboardScreenProps {
   user: User;
@@ -54,6 +55,7 @@ export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
   onLogout,
   onNavigateModule,
 }) => {
+  const sid = useSchoolIdentity();
   const [summary, setSummary] = useState<TeacherDashboardSummary | null>(null);
   const [assignments, setAssignments] = useState<TeacherAuthorizedAssignments | null>(null);
   const [assignmentError, setAssignmentError] = useState<string>('');
@@ -159,7 +161,7 @@ export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
 
   const renderHeader = () => (
     <TeacherHomeHeader
-      schoolName={SCHOOL_INFO.name}
+      schoolName={sid.name}
       teacherName={teacherName}
       avatarUri={avatarKey ? resolveFileUrl(avatarKey) : undefined}
       initials={initialsOf(teacherName)}

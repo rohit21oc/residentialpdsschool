@@ -80,6 +80,11 @@ import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
 import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
+import { validateNewPassword, AttemptLimiter } from './server/services/passwordPolicy.ts';
+import { isAllowedOrigin, resetLinkBase } from './server/services/originPolicy';
+import * as filePolicy from './server/services/filePolicy';
+import { isSafePublicUrl, IMAGE_TYPES } from './server/services/urlSafety';
+import * as reportRules from './server/services/reportRules.ts';
 import * as razorpayService from './server/services/razorpayService.ts';
 import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
 import {
@@ -156,50 +161,25 @@ async function loadRolePermissionsFromDb() {
 // Central in-memory state for school holidays (authoritative MongoDB persistence)
 let holidays: Holiday[] = [];
 
-// Default institutional configuration for Residential PDS Public School Sheohar
+// Used only when no saved settings exist at all (fresh install). Holds the school's
+// identity and the required academic structure, never invented contact, principal,
+// bank or payment details: those come only from School Settings and show as
+// "Not configured" until an administrator saves them.
 const DEFAULT_SCHOOL_SETTINGS: SchoolSettings = {
   schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-  schoolCode: '6400',
-  affiliationNumber: '10030206405',
-  affiliationCode: '10030206405',
-  affiliatedBoard: 'BSEB',
-  principalName: 'Dr. Ramesh Chandra Sharma',
-  contactNumber: '9507595491',
-  headerContacts: ['9507595491', '8271676713'],
-  footerContacts: ['9507595491', '8271676713', '9939115492'],
-  helplineNumber: '06222796505',
-  email: 'residentialpdspublicschool@gmail.com',
-  schoolAddress: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
-  plusCode: 'G77Q+2J Sheohar, Bihar',
+  schoolCode: '',
+  affiliationNumber: '',
+  affiliationCode: '',
+  affiliatedBoard: '',
+  contactNumber: '',
+  email: '',
+  schoolAddress: '',
   currentAcademicSession: '2026-2027',
   schoolLogo: '',
-  website: 'https://residentialpdspublicschool.com',
-  registrationNumber: '10030206405',
-  schoolTiming: {
-    startTime: '07:30 AM',
-    endTime: '01:30 PM',
-  },
   workingDays: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
-  paymentOptions: {
-    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
-    accountNumber: '10030206405',
-    ifsc: 'SBIN0001234',
-    bankName: 'State Bank of India',
-    branch: 'Sheohar Branch',
-    upiId: 'pdsresidential@sbi',
-  },
-  bankDetails: {
-    accountHolderName: 'RESIDENTIAL PDS PUBLIC SCHOOL',
-    accountNumber: '10030206405',
-    ifsc: 'SBIN0001234',
-    bankName: 'State Bank of India',
-    branch: 'Sheohar Branch',
-    upiId: 'pdsresidential@sbi',
-  },
   gradingSystem: OFFICIAL_GRADING_SYSTEM,
-};
+} as SchoolSettings;
 
-// Central in-memory state for the single school (Authoritative source: MongoDB Atlas)
 let schoolSettings: SchoolSettings = { ...DEFAULT_SCHOOL_SETTINGS };
 let classes: AcademicClass[] = [];
 let subjects: Subject[] = [];
@@ -1097,6 +1077,7 @@ export async function findAuthEntityByResetTokenAsync(token: string): Promise<{
   return null;
 }
 
+
 /**
  * Resolves the real, accessible public frontend URL for password reset links.
  * STRICT REQUIREMENTS:
@@ -1107,27 +1088,9 @@ export async function findAuthEntityByResetTokenAsync(token: string): Promise<{
  *    https://residentialpdspublicschool.onrender.com
  */
 export function resolveProductionFrontendUrl(req?: Request): string {
-  const CANONICAL_PROD_URL = 'https://residentialpdspublicschool.onrender.com';
-
-  const cleanUrl = (u: string) => u.trim().replace(/\/+$/, '');
-
-  // 1. If explicit client origin or frontendUrl passed in request (e.g. from browser in preview/dev or custom domain)
+  // Only a known site origin is accepted, so a reset link can never be pointed at another website.
   const clientOrigin = (req as any)?.body?.frontendUrl || (req as any)?.query?.frontendUrl || req?.headers?.origin;
-  if (clientOrigin && typeof clientOrigin === 'string' && clientOrigin.startsWith('http')) {
-    const lower = clientOrigin.toLowerCase();
-    if (!lower.includes('residentialpdsschool.onrender.com') && !lower.includes('localhost:8080')) {
-      return cleanUrl(clientOrigin);
-    }
-  }
-
-  // 2. Explicit FRONTEND_URL or APP_URL environment variable
-  const envFrontend = process.env.FRONTEND_URL || process.env.APP_URL;
-  if (envFrontend && envFrontend.startsWith('http') && !envFrontend.includes('residentialpdsschool.onrender.com')) {
-    return cleanUrl(envFrontend);
-  }
-
-  // 3. Always default to the canonical production deployed frontend URL
-  return CANONICAL_PROD_URL;
+  return resetLinkBase(clientOrigin);
 }
 
 export function findAuthEntityById(id: string, role?: UserRole | string, employeeId?: string): AuthEntityMatch | null {
@@ -1704,18 +1667,9 @@ async function startServer() {
         portalEntryDate,
       };
     });
-    schoolSettings = loadedSchoolSettings || DEFAULT_SCHOOL_SETTINGS;
-    if (!schoolSettings.paymentOptions || !schoolSettings.paymentOptions.accountNumber) {
-      schoolSettings.paymentOptions = {
-        ...DEFAULT_SCHOOL_SETTINGS.paymentOptions,
-        ...(schoolSettings.paymentOptions || {}),
-      };
-      schoolSettings.bankDetails = {
-        ...DEFAULT_SCHOOL_SETTINGS.paymentOptions,
-        ...(schoolSettings.bankDetails || {}),
-      };
-      persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
-    }
+    // Saved settings are never overwritten with defaults. Bank / UPI details are not
+    // filled in when missing: payment screens show "Not configured" instead.
+    schoolSettings = loadedSchoolSettings || { ...DEFAULT_SCHOOL_SETTINGS };
     // Reconcile and ensure exact 8-tier grading system (A1 to E/F, E/F is FAIL, 32% FAIL, 33% PASS)
     if (
       !schoolSettings.gradingSystem ||
@@ -1932,31 +1886,23 @@ async function startServer() {
   const app = express();
   const PORT = process.env.NODE_ENV === 'production' && process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-  // Allowed origins list for CORS
-  const ALLOWED_ORIGINS = new Set([
-    'https://residentialpdspublicschool.onrender.com',
-    'https://residentialpdsschool.onrender.com',
-    'http://localhost:3000',
-    'http://localhost:5173',
-    'http://localhost:4200',
-    'http://localhost:8080',
-    'http://127.0.0.1:3000',
-    'http://127.0.0.1:5173',
-    'http://127.0.0.1:4200',
-  ]);
 
   // Production-grade CORS middleware - MUST execute FIRST before body parsing or routes
   app.use((req, res, next) => {
     const origin = req.headers.origin;
 
-    // Determine allowed origin - Never return wildcard '*' when credentials are true
-    let matchedOrigin: string = origin || 'https://residentialpdspublicschool.onrender.com';
-    if (origin) {
-      matchedOrigin = origin;
-    }
-
-    res.setHeader('Access-Control-Allow-Origin', matchedOrigin);
+    // Only known site origins get CORS headers (never a wildcard or an echoed unknown origin).
+    // Requests without an Origin (the mobile app, server-to-server, same-origin) are unaffected.
     res.setHeader('Vary', 'Origin');
+    if (origin && !isAllowedOrigin(origin)) {
+      if (req.method === 'OPTIONS') {
+        res.status(403).end();
+        return;
+      }
+      next();
+      return;
+    }
+    if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
 
     const standardAllowedHeaders = [
@@ -3575,6 +3521,37 @@ async function startServer() {
   });
 
   // User Profile: Update permitted personal information based on role
+  /** Self-service profile edits: format checks for the fields staff may change themselves. */
+  function validateSelfProfileUpdate(u: any): string | null {
+    const str = (v: unknown) => (v === undefined || v === null ? undefined : String(v).trim());
+    const phone = str(u.phone ?? u.mobile);
+    if (phone !== undefined && phone !== '' && !/^(\+?91[\s-]?)?[6-9]\d{9}$/.test(phone.replace(/[\s-]/g, ''))) return 'Enter a valid 10-digit mobile number.';
+    const alt = str(u.alternatePhone);
+    if (alt !== undefined && alt !== '' && !/^\+?[\d\s-]{7,15}$/.test(alt)) return 'Enter a valid alternate phone number.';
+    const email = str(u.email);
+    if (email !== undefined && email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Enter a valid email address.';
+    const pin = str(u.pincode ?? u.permanentPincode ?? u.currentPincode);
+    if (pin !== undefined && pin !== '' && !/^\d{6}$/.test(pin)) return 'PIN code must be 6 digits.';
+    for (const k of ['address', 'permanentAddress', 'currentAddress', 'city', 'state', 'emergencyContact', 'fatherName', 'motherName', 'qualification', 'customQualification']) {
+      const v = str(u[k]);
+      if (v !== undefined && v.length > 300) return 'One of the fields is too long.';
+    }
+    return null;
+  }
+
+  /** Keeps existing documents (with their verification status) and accepts only new ones, marked PENDING. */
+  function mergeSelfUploadedDocuments(existing: any[], incoming: unknown): any[] {
+    if (!Array.isArray(incoming)) return existing;
+    const byKey = new Map(existing.map((d: any) => [String(d?.id || d?.fileKey || d?.url || ''), d]));
+    const out = [...existing];
+    for (const d of incoming.slice(0, 50)) {
+      const key = String((d as any)?.id || (d as any)?.fileKey || (d as any)?.url || '');
+      if (!key || byKey.has(key)) continue;
+      out.push({ ...(d as any), status: 'PENDING', verifiedBy: undefined, verifiedAt: undefined });
+    }
+    return out;
+  }
+
   app.put(['/api/auth/profile', '/api/profile'], requireAuth, async (req: Request, res: Response) => {
     try {
       const user = (req as any).currentUser as User;
@@ -3718,6 +3695,11 @@ async function startServer() {
               salary: updates.salary !== undefined ? updates.salary : currentStaff.salary,
             };
           } else {
+            // Validate the self-editable contact fields before anything is saved.
+            const selfEditError = validateSelfProfileUpdate(updates);
+            if (selfEditError) {
+              return res.status(400).json({ success: false, error: selfEditError });
+            }
             // Other roles can edit ONLY their allowed personal/contact fields:
             // email, phone, alternatePhone, address, permanentAddress, currentAddress, city, state, pincode, emergencyContact, bloodGroup, qualification, photo, documents
             // Protected fields (role, employeeId, designation, department, salary, status, login permissions) CANNOT be changed
@@ -3750,7 +3732,8 @@ async function startServer() {
               motherName: updates.motherName !== undefined ? String(updates.motherName).trim() : currentStaff.motherName,
               qualification: updates.qualification !== undefined ? String(updates.qualification).trim() : currentStaff.qualification,
               customQualification: updates.customQualification !== undefined ? String(updates.customQualification).trim() : currentStaff.customQualification,
-              documents: Array.isArray(updates.documents) ? updates.documents : (currentStaff.documents || []),
+              // Staff may add documents, but cannot change the verification status of any document.
+              documents: mergeSelfUploadedDocuments(currentStaff.documents || [], updates.documents),
             };
           }
 
@@ -3819,7 +3802,7 @@ async function startServer() {
             session.user.avatar = user.avatar;
           }
 
-          logAudit(user.name, user.role, 'PROFILE_UPDATE', 'TeacherStaff', updatedStaff.id, 'Updated personal staff profile');
+          logAudit(user.name, user.role, 'PROFILE_UPDATE', 'TeacherStaff', updatedStaff.id, `Updated own profile fields: ${Object.keys(updates || {}).filter((k) => !['documents'].includes(k)).slice(0, 20).join(', ') || 'none'}`);
           broadcastRealtimeEvent('TEACHER', 'UPDATE', updatedStaff, { description: `Updated staff profile for ${updatedStaff.name}` });
 
           return res.json({
@@ -4140,6 +4123,12 @@ async function startServer() {
 
   // Auth: Forgot Password Request (Generate Secure Reset Link via Email - NO OTP)
   const forgotPasswordRateLimits = new Map<string, { count: number; firstAttempt: number }>();
+  // At most 20 reset requests per IP per hour, whatever the account typed.
+  const forgotPasswordIpLimiter = new AttemptLimiter(20, 60 * 60 * 1000);
+  // Wrong current-password attempts on change-password: 5 per 15 minutes per account.
+  const changePasswordLimiter = new AttemptLimiter(5, 15 * 60 * 1000);
+  // Reset-token submissions per IP (guessing protection): 30 per 15 minutes.
+  const resetPasswordIpLimiter = new AttemptLimiter(30, 15 * 60 * 1000);
   const inFlightPasswordResets = new Set<string>();
 
   app.post('/api/auth/forgot-password', async (req: Request, res: Response) => {
@@ -4159,14 +4148,19 @@ async function startServer() {
       });
     }
 
-    const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'ip';
+    const clientIp = String((req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'ip').split(',')[0].trim();
     const rateLimitKey = `${clientIp}_${cleanInput}`;
+    const ipWait = forgotPasswordIpLimiter.blockedFor(clientIp);
+    if (ipWait > 0) {
+      return res.status(429).json({ success: false, error: `Too many requests. Please try again in ${Math.ceil(ipWait / 60)} minute(s).` });
+    }
+    forgotPasswordIpLimiter.hit(clientIp);
     const now = Date.now();
     const existingLimit = forgotPasswordRateLimits.get(rateLimitKey);
 
     if (existingLimit) {
       if (now - existingLimit.firstAttempt < 15 * 60 * 1000) {
-        if (existingLimit.count >= 8) {
+        if (existingLimit.count >= 5) {
           return res.status(429).json({
             success: false,
             error: 'Too many password reset requests. Please wait 15 minutes before trying again.',
@@ -4259,10 +4253,9 @@ async function startServer() {
       }
 
       if (!match) {
-        return res.status(404).json({
-          success: false,
-          error: 'No registered account found with these details.',
-        });
+        // Same answer whether or not the account exists, so the form cannot be used to discover accounts.
+        console.log('[Server] Password reset requested for unknown identifier (answer concealed).');
+        return res.json({ success: true, message: 'If an account matches these details, a password reset link has been sent to its registered email. If you do not receive it, contact the school office.' });
       }
 
       const entity = match.entity as any;
@@ -4280,7 +4273,7 @@ async function startServer() {
         console.log(`[Server] Password reset requested for account without valid email (concealing account presence for security)`);
         return res.json({
           success: true,
-          message: 'If an account exists with this email or username, a password reset link has been sent.',
+          message: 'If an account matches these details, a password reset link has been sent to its registered email. If you do not receive it, contact the school office.',
         });
       }
 
@@ -4425,8 +4418,7 @@ async function startServer() {
 
         return res.json({
           success: true,
-          message: 'Password reset link sent to your registered email address.',
-          messageId: emailRes.messageId,
+          message: 'If an account matches these details, a password reset link has been sent to its registered email. If you do not receive it, contact the school office.',
         });
       }
 
@@ -4438,7 +4430,7 @@ async function startServer() {
           error: emailRes.error,
         }
       );
-      console.log(`[Server] [PASSWORD RESET LINK GENERATED] Reset URL: ${resetUrl} (Token valid for 15 minutes)`);
+      // The link itself is never logged: it carries a live reset token.
 
       logAudit(
         userName,
@@ -4449,10 +4441,8 @@ async function startServer() {
         `Password reset link failed for ${targetEmail}. Brevo error: ${emailRes.error || 'Failed'}. Reset token valid for 15m.`
       );
 
-      return res.status(502).json({
-        success: false,
-        error: emailRes.error || 'Unable to send the email. Please try again later.',
-      });
+      // The failure is logged for the school; the requester gets the same answer as always.
+      return res.json({ success: true, message: 'If an account matches these details, a password reset link has been sent to its registered email. If you do not receive it, contact the school office.' });
     } finally {
       inFlightPasswordResets.delete(cleanInput);
     }
@@ -4519,8 +4509,15 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Reset token and new password are required.' });
     }
 
-    if (cleanPassword.length < 6) {
-      return res.status(400).json({ success: false, error: 'Password must be at least 6 characters long.' });
+    const resetIp = String((req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'ip').split(',')[0].trim();
+    if (resetPasswordIpLimiter.blockedFor(resetIp) > 0) {
+      return res.status(429).json({ success: false, error: 'Too many attempts. Please wait a few minutes and try again.' });
+    }
+    resetPasswordIpLimiter.hit(resetIp);
+
+    const resetPolicyError = validateNewPassword(String(newPassword || ''));
+    if (resetPolicyError) {
+      return res.status(400).json({ success: false, error: resetPolicyError });
     }
 
     // Authoritative lookup via MongoDB Atlas and in-memory
@@ -4899,13 +4896,23 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Current password and new password are required' });
     }
 
-    const cleanNewPass = String(newPassword).trim();
-    if (cleanNewPass.length < 6) {
-      return res.status(400).json({ success: false, error: 'New password must be at least 6 characters long' });
+    const cleanNewPass = String(newPassword);
+    const changePolicyError = validateNewPassword(cleanNewPass);
+    if (changePolicyError) {
+      return res.status(400).json({ success: false, error: changePolicyError });
+    }
+    if (String(currentPassword) === cleanNewPass) {
+      return res.status(400).json({ success: false, error: 'The new password must be different from the current one.' });
     }
 
     const entity = match.entity as any;
+    const limiterKey = `${match.type}:${entity.id || user.id}`;
+    const waitSec = changePasswordLimiter.blockedFor(limiterKey);
+    if (waitSec > 0) {
+      return res.status(429).json({ success: false, error: `Too many wrong attempts. Try again in ${Math.ceil(waitSec / 60)} minute(s).` });
+    }
     let isCurrentValid = false;
+    let currentHashForReuse: string | undefined;
 
     if (match.type === 'ADMIN' || match.type === 'STAFF') {
       let authoritativeHash = entity.passwordHash;
@@ -4924,6 +4931,7 @@ async function startServer() {
         }
       }
       isCurrentValid = authoritativeHash ? bcrypt.compareSync(currentPassword, authoritativeHash) : false;
+      currentHashForReuse = authoritativeHash;
     } else if (match.type === 'STUDENT') {
       if (entity.passwordHash && bcrypt.compareSync(currentPassword, entity.passwordHash)) {
         isCurrentValid = true;
@@ -4952,11 +4960,14 @@ async function startServer() {
         } catch (e) {}
       }
 
+      const hasOwnPassword = [authoritativeHash, entity.passwordHash].some((h) => typeof h === 'string' && (h.startsWith('$2a$') || h.startsWith('$2b$')));
+      currentHashForReuse = authoritativeHash || entity.passwordHash;
       if (authoritativeHash && bcrypt.compareSync(currentPassword, authoritativeHash)) {
         isCurrentValid = true;
       } else if (entity.passwordHash && bcrypt.compareSync(currentPassword, entity.passwordHash)) {
         isCurrentValid = true;
-      } else if (currentPassword.toUpperCase() === 'PDS123') {
+      } else if (!hasOwnPassword && String(currentPassword).toUpperCase() === 'PDS123') {
+        // The initial parent password is accepted only until the parent sets their own (same rule as login).
         isCurrentValid = true;
       } else {
         const dobValidation = parseAndValidateDob(currentPassword);
@@ -4968,7 +4979,14 @@ async function startServer() {
     }
 
     if (!isCurrentValid) {
+      changePasswordLimiter.hit(limiterKey);
+      logAudit(user.name, match.role, 'PASSWORD_CHANGE_FAILED', match.type, entity.id || user.id, 'Wrong current password on change-password');
       return res.status(400).json({ success: false, error: 'Current password is incorrect' });
+    }
+    changePasswordLimiter.reset(limiterKey);
+    if (match.type === 'STUDENT') currentHashForReuse = entity.passwordHash;
+    if (currentHashForReuse && /^\$2[ab]\$/.test(currentHashForReuse) && bcrypt.compareSync(cleanNewPass, currentHashForReuse)) {
+      return res.status(400).json({ success: false, error: 'The new password must be different from the current one.' });
     }
 
     const newHash = bcrypt.hashSync(cleanNewPass, 10);
@@ -7035,14 +7053,14 @@ async function startServer() {
   });
 
   // --- EMAIL DELIVERY STATUS & TEST TRANSMISSION ---
-  app.get('/api/email/status', (req: Request, res: Response) => {
+  app.get('/api/email/status', requireRole(filePolicy.SETTINGS_ROLES), (req: Request, res: Response) => {
     res.json({
       success: true,
       ...emailService.getStatus(),
     });
   });
 
-  app.post('/api/email/test', async (req: Request, res: Response) => {
+  app.post('/api/email/test', requireRole(filePolicy.SETTINGS_ROLES), async (req: Request, res: Response) => {
     const { to } = req.body;
     if (!to) {
       return res.status(400).json({ success: false, error: 'Recipient email address is required' });
@@ -7095,14 +7113,37 @@ async function startServer() {
 
   // Settings
   app.get(['/api/settings', '/api/school-settings'], (req: Request, res: Response) => {
-    res.json(schoolSettings);
+    // Public visitors get the school profile; the principal's signature image is for signed-in staff only.
+    if (getAuthContext(req).user) return res.json(schoolSettings);
+    const { principalSignature, principalSignatureFileKey, ...publicSettings } = schoolSettings as any;
+    res.json(publicSettings);
   });
 
   const handleUpdateSettings = async (req: Request, res: Response) => {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
       return res.status(400).json({ success: false, error: 'Invalid settings payload.' });
     }
-    const { _id, ...cleanBody } = req.body || {};
+    // Only plain settings fields are accepted: no prototype keys, no secret-like keys, bounded text.
+    const BLOCKED = new Set(['_id', '__proto__', 'constructor', 'prototype', 'singleSchool', 'updatedAt', 'createdAt', 'id']);
+    const cleanBody: Record<string, any> = {};
+    const bounded = (v: any, depth = 0): any => {
+      if (typeof v === 'string') return v.slice(0, 5000);
+      if (typeof v === 'number' || typeof v === 'boolean' || v === null) return v;
+      if (depth > 4) return undefined;
+      if (Array.isArray(v)) return v.slice(0, 200).map((x) => bounded(x, depth + 1));
+      if (v && typeof v === 'object') {
+        const o: Record<string, any> = {};
+        for (const [k, x] of Object.entries(v)) if (!BLOCKED.has(k)) o[k] = bounded(x, depth + 1);
+        return o;
+      }
+      return undefined;
+    };
+    for (const [k, v] of Object.entries(req.body || {})) {
+      if (BLOCKED.has(k) || /secret|password|token|apikey|api_key|privatekey/i.test(k)) continue;
+      const b = bounded(v);
+      if (b !== undefined) cleanBody[k] = b;
+    }
+    const changedKeys = Object.keys(cleanBody).filter((k) => JSON.stringify((schoolSettings as any)[k]) !== JSON.stringify(cleanBody[k]));
     if (Array.isArray(cleanBody.gradingSystem)) {
       cleanBody.gradingSystem = cleanBody.gradingSystem.map((g: any) => {
         const isFail = Number(g.minPercentage) < 33 || g.grade === 'E/F' || g.grade === 'E' || g.grade === 'F';
@@ -7118,7 +7159,7 @@ async function startServer() {
         };
       });
     }
-    schoolSettings = { ...schoolSettings, ...cleanBody, singleSchool: true };
+    schoolSettings = { ...schoolSettings, ...cleanBody, singleSchool: true } as SchoolSettings;
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     if (mongoService.isConnected()) {
       try {
@@ -7130,7 +7171,7 @@ async function startServer() {
     const currentUser = (req as any).currentUser;
     const actorName = currentUser?.name || 'Administrator';
     const actorRole = currentUser?.role || 'SUPER_ADMIN';
-    logAudit(actorName, actorRole, 'SETTINGS_UPDATED', 'SchoolSettings', 'config', 'Updated school profile and academic configurations');
+    logAudit(actorName, actorRole, 'SETTINGS_UPDATED', 'SchoolSettings', 'config', changedKeys.length ? `Changed: ${changedKeys.slice(0, 30).join(', ')}` : 'Saved school settings (no changes)');
     broadcastRealtimeEvent('SETTINGS', 'UPDATE', schoolSettings, { description: 'Updated school configurations' });
     res.json(schoolSettings);
   };
@@ -7698,7 +7739,16 @@ async function startServer() {
   app.get(['/api/analytics/official-reports', '/api/analytics/official-reports/', '/api/reports/analytics', '/api/reports', '/api/reports/institutional'], requirePermission('reports.view'), async (req: Request, res: Response) => {
     try {
       const currentUser = (req as any).currentUser as User;
-      const isPrivileged = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(currentUser.role);
+      const reportRole = String(currentUser.role || '').toUpperCase();
+      // School-wide reports: administration, accounts and HR only. Teachers, students and
+      // parents never receive school-wide data here, whatever permissions they were given.
+      const REPORT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'HR_STAFF'];
+      if (!REPORT_ROLES.includes(reportRole)) {
+        return res.status(403).json({ success: false, error: 'Reports are available to the school administration only.' });
+      }
+      // Salary figures: payroll roles and the principal. Fee figures and dues lists: fee roles.
+      const isPrivileged = isStaffPayrollTier(reportRole) || reportRole === 'PRINCIPAL';
+      const canSeeFees = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT'].includes(reportRole) || hasPermission(currentUser, 'fees.view');
 
       const currentSessionDefault = schoolSettings.currentAcademicSession || '2026-2027';
       const requestedSession = (req.query.academicSession as string) || currentSessionDefault;
@@ -7708,6 +7758,16 @@ async function startServer() {
       const filterSection = req.query.section ? String(req.query.section).trim() : '';
       const filterExamId = req.query.examId ? String(req.query.examId).trim() : '';
       const filterSubjectId = req.query.subjectId ? String(req.query.subjectId).trim() : '';
+      if ((dateFrom && !reportRules.isIsoDate(dateFrom)) || (dateTo && !reportRules.isIsoDate(dateTo))) {
+        return res.status(400).json({ success: false, error: 'Dates must be in YYYY-MM-DD format.' });
+      }
+      if (dateFrom && dateTo && dateFrom > dateTo) {
+        return res.status(400).json({ success: false, error: 'The start date is after the end date.' });
+      }
+      const sessionDates = reportRules.sessionRange(requestedSession, schoolSettings.academicSessions || []);
+      const period = reportRules.reportPeriod(sessionDates, dateFrom, dateTo);
+      const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      const sameSessionOrUndated = (sess?: string) => !sess || reportRules.sameSession(sess, requestedSession);
 
       // Helper for flexible session matching (e.g. "2026-2027" vs "2026-27")
       const matchSession = (sess?: string): boolean => {
@@ -7720,8 +7780,21 @@ async function startServer() {
         return y1 === y2;
       };
 
-      // 1. ACTIVE CLASSES ONLY (never show inactive classes)
-      const activeClasses = classes.filter((c) => c.status === 'ACTIVE' || (c as any).isActive !== false);
+      // 1. ACTIVE CLASSES ONLY (never show inactive classes or sections)
+      const activeClasses = classes.filter((c) => reportRules.isActiveClass(c));
+      if (filterClassId && !activeClasses.some((c) => c.id === filterClassId)) {
+        return res.status(400).json({ success: false, error: 'That class is not an active class.' });
+      }
+      if (filterSection) {
+        const cls = activeClasses.find((c) => c.id === filterClassId);
+        if (!cls) return res.status(400).json({ success: false, error: 'Choose a class before choosing a section.' });
+        if (!reportRules.activeSectionsOf(cls).includes(filterSection.toUpperCase())) {
+          return res.status(400).json({ success: false, error: 'That section is not active for the selected class.' });
+        }
+      }
+      const classNameById = new Map(activeClasses.map((c) => [c.id, c.name]));
+      const inClass = (rec: any) => !filterClassId || rec?.classId === filterClassId || (!!rec?.className && rec.className === classNameById.get(filterClassId));
+      const inSection = (rec: any) => !filterSection || String(rec?.section || '').toUpperCase() === filterSection.toUpperCase();
 
       // 2. ACTIVE STUDENTS ONLY
       let filteredStudents = students.filter((s) => s.status === 'ACTIVE');
@@ -7732,13 +7805,13 @@ async function startServer() {
         filteredStudents = filteredStudents.filter((s) => s.classId === filterClassId);
       }
       if (filterSection) {
-        filteredStudents = filteredStudents.filter((s) => s.section === filterSection);
+        filteredStudents = filteredStudents.filter((s) => inSection(s));
       }
 
       // Withdrawn / Inactive students for tracking
       let withdrawnStudents = students.filter((s) => s.status === 'INACTIVE' || s.status === 'WITHDRAWN' || s.status === 'TRANSFERRED');
       if (filterClassId) withdrawnStudents = withdrawnStudents.filter((s) => s.classId === filterClassId);
-      if (filterSection) withdrawnStudents = withdrawnStudents.filter((s) => s.section === filterSection);
+      if (filterSection) withdrawnStudents = withdrawnStudents.filter((s) => inSection(s));
 
       // Total students summary
       const totalActiveStudents = filteredStudents.length;
@@ -7749,17 +7822,16 @@ async function startServer() {
       const totalHostelStudents = filteredStudents.filter((s) => Boolean(s.hostelRequired || s.hostelId || s.hostelRoomId || s.hostelStatus === 'ACTIVE')).length;
       const totalDayScholars = totalActiveStudents - totalHostelStudents;
 
-      const newAdmissions = filteredStudents.filter((s) => {
-        if (s.admissionDate && s.admissionDate.startsWith('2026')) return true;
-        if (s.academicSession && matchSession(s.academicSession)) return true;
-        return false;
-      }).length;
+      // New admission = admission date inside the reporting period (students without a date are not counted as new).
+      const isNewAdmission = (s: any) => reportRules.inPeriod(s.admissionDate || s.enrollmentDate, period);
+      const newAdmissions = filteredStudents.filter(isNewAdmission).length;
       const totalWithdrawn = withdrawnStudents.length;
 
       // 3. STAFF SUMMARY
-      const activeStaff = staff.filter((st) => st.accountStatus !== 'INACTIVE' && st.accountStatus !== 'RESIGNED');
-      const teachingStaff = activeStaff.filter((st) => st.department === 'ACADEMICS' || st.role === 'TEACHER');
-      const nonTeachingStaff = activeStaff.filter((st) => st.department !== 'ACADEMICS' && st.role !== 'TEACHER');
+      const activeStaff = staff.filter((st) => !isStaffInactive(st));
+      const isTeaching = (st: any) => String(st.role || '').toUpperCase() === 'TEACHER' || String(st.staffType || st.category || '').toUpperCase() === 'TEACHING' || !!st.teachingProfile?.isTeaching;
+      const teachingStaff = activeStaff.filter(isTeaching);
+      const nonTeachingStaff = activeStaff.filter((st) => !isTeaching(st));
 
       // 4. CLASS-WISE STUDENT STRENGTH & DEMOGRAPHICS
       const classWiseStrength: any[] = [];
@@ -7773,19 +7845,17 @@ async function startServer() {
 
       for (const cls of activeClasses) {
         if (filterClassId && cls.id !== filterClassId) continue;
-        const sectionsToEvaluate = (cls.sections && cls.sections.length > 0) ? cls.sections : ['A'];
-
+        const sectionsToEvaluate = reportRules.activeSectionsOf(cls);
         for (const sec of sectionsToEvaluate) {
-          if (filterSection && sec !== filterSection) continue;
-
-          const classSecStudents = filteredStudents.filter((s) => s.classId === cls.id && s.section === sec);
-          const classSecWithdrawn = withdrawnStudents.filter((s) => s.classId === cls.id && s.section === sec);
+          if (filterSection && sec !== filterSection.toUpperCase()) continue;
+          const classSecStudents = filteredStudents.filter((s) => s.classId === cls.id && String(s.section || 'A').toUpperCase() === sec);
+          const classSecWithdrawn = withdrawnStudents.filter((s) => s.classId === cls.id && String(s.section || 'A').toUpperCase() === sec);
 
           const b = classSecStudents.filter((s) => s.gender === 'MALE').length;
           const g = classSecStudents.filter((s) => s.gender === 'FEMALE').length;
           const h = classSecStudents.filter((s) => Boolean(s.hostelRequired || s.hostelId || s.hostelRoomId || s.hostelStatus === 'ACTIVE')).length;
           const d = classSecStudents.length - h;
-          const nw = classSecStudents.filter((s) => (s.admissionDate && s.admissionDate.startsWith('2026')) || (s.academicSession && matchSession(s.academicSession))).length;
+          const nw = classSecStudents.filter(isNewAdmission).length;
           const w = classSecWithdrawn.length;
 
           grandTotalStudents += classSecStudents.length;
@@ -7812,6 +7882,39 @@ async function startServer() {
         }
       }
 
+      // Active students whose class or section is not an active class-section (data to fix).
+      // They stay in the totals and get their own row so the table adds up.
+      const placedIds = new Set<string>();
+      for (const cls of activeClasses) {
+        const secs = reportRules.activeSectionsOf(cls);
+        filteredStudents.forEach((s) => { if (s.classId === cls.id && secs.includes(String(s.section || 'A').toUpperCase())) placedIds.add(s.id); });
+      }
+      const unplacedStudents = filterClassId ? [] : filteredStudents.filter((s) => !placedIds.has(s.id));
+      if (unplacedStudents.length) {
+        const h = unplacedStudents.filter((s) => Boolean(s.hostelRequired || s.hostelId || s.hostelRoomId || s.hostelStatus === 'ACTIVE')).length;
+        const row = {
+          classId: '',
+          className: 'Class not set up',
+          section: '—',
+          totalStudents: unplacedStudents.length,
+          boys: unplacedStudents.filter((s) => s.gender === 'MALE').length,
+          girls: unplacedStudents.filter((s) => s.gender === 'FEMALE').length,
+          hostel: h,
+          dayScholars: unplacedStudents.length - h,
+          newAdmissions: unplacedStudents.filter(isNewAdmission).length,
+          withdrawn: 0,
+          activeStrength: unplacedStudents.length,
+          needsAttention: true,
+        };
+        classWiseStrength.push(row);
+        grandTotalStudents += row.totalStudents;
+        grandTotalBoys += row.boys;
+        grandTotalGirls += row.girls;
+        grandTotalHostel += row.hostel;
+        grandTotalDayScholars += row.dayScholars;
+        grandTotalNew += row.newAdmissions;
+      }
+
       // Age distribution
       const ageGroups = {
         under5: 0,
@@ -7821,18 +7924,12 @@ async function startServer() {
         age17plus: 0,
         notSpecified: 0,
       };
-      const nowYear = 2026;
       filteredStudents.forEach((s) => {
-        if (!s.dob) {
+        const age = reportRules.ageOn(s.dob, todayIst);
+        if (age === null) {
           ageGroups.notSpecified++;
           return;
         }
-        const dobYear = parseInt(s.dob.substring(0, 4), 10);
-        if (isNaN(dobYear)) {
-          ageGroups.notSpecified++;
-          return;
-        }
-        const age = Math.max(0, nowYear - dobYear);
         if (age < 5) ageGroups.under5++;
         else if (age <= 8) ageGroups.age5to8++;
         else if (age <= 12) ageGroups.age9to12++;
@@ -7841,39 +7938,35 @@ async function startServer() {
       });
 
       // 5. FEES AUDIT & COLLECTION
-      let relevantLedgers = feeLedgers.filter((l) => matchSession(l.academicSession));
-      if (filterClassId) {
-        const clsName = activeClasses.find((c) => c.id === filterClassId)?.name;
-        relevantLedgers = relevantLedgers.filter((l) => l.classId === filterClassId || (clsName && l.className === clsName));
-      }
-      if (filterSection) {
-        relevantLedgers = relevantLedgers.filter((l) => l.section === filterSection);
-      }
-
-      let relevantPayments = feePayments.filter((p) => !p.academicSession || matchSession(p.academicSession));
-      if (dateFrom) relevantPayments = relevantPayments.filter((p) => p.paymentDate >= dateFrom);
-      if (dateTo) relevantPayments = relevantPayments.filter((p) => p.paymentDate <= dateTo);
-      if (filterClassId) {
-        const clsName = activeClasses.find((c) => c.id === filterClassId)?.name;
-        relevantPayments = relevantPayments.filter((p) => clsName && p.className === clsName);
-      }
-      if (filterSection) {
-        relevantPayments = relevantPayments.filter((p) => p.section === filterSection);
-      }
-
-      const totalFeeBilled = relevantLedgers.reduce((sum, l) => sum + (Number(l.amount || l.total) || 0), 0);
-      const totalFeeCollected = relevantPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-      const totalOutstanding = Math.max(0, totalFeeBilled - totalFeeCollected);
-      const collectionPercentage = totalFeeBilled > 0 ? Math.round((totalFeeCollected / totalFeeBilled) * 1000) / 10 : 0;
+      // Bills of the session (and class/section). Billed / paid / pending come from the bills themselves,
+      // so billed = collected + outstanding always holds. Receipts are listed for the reporting period.
+      const relevantLedgers = feeLedgers.filter((l) => sameSessionOrUndated(l.academicSession) && inClass(l) && inSection(l));
+      const relevantPayments = feePayments.filter((p) => sameSessionOrUndated(p.academicSession) && reportRules.inPeriod(p.paymentDate, period) && inClass(p) && inSection(p));
+      const ledgerTotals = relevantLedgers.reduce((acc, l) => {
+        const f = reportRules.ledgerFigures(l);
+        acc.billed += f.billed;
+        acc.paid += f.paid;
+        acc.pending += f.pending;
+        acc.excess += f.excess;
+        return acc;
+      }, { billed: 0, paid: 0, pending: 0, excess: 0 });
+      const totalFeeBilled = Math.round(ledgerTotals.billed);
+      const totalFeeCollected = Math.round(ledgerTotals.paid);
+      const totalOutstanding = Math.round(ledgerTotals.pending);
+      // Received over the bill amount (e.g. a late fee paid after the bill total was revised). billed + excess = collected + outstanding.
+      const excessReceived = Math.round(ledgerTotals.excess);
+      const collectionPercentage = reportRules.pct(totalFeeCollected, totalFeeBilled);
+      const collectedInPeriod = relevantPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
       // Student accounts mapping
       const studentLedgerMap = new Map<string, { totalDue: number; paid: number; pending: number; count: number; oldestDue?: string }>();
       relevantLedgers.forEach((l) => {
         const sid = l.studentId;
         const curr = studentLedgerMap.get(sid) || { totalDue: 0, paid: 0, pending: 0, count: 0 };
-        curr.totalDue += (Number(l.total || l.amount) || 0);
-        curr.paid += (Number(l.paidAmount) || 0);
-        curr.pending += (Number(l.pendingAmount) || 0);
+        const f = reportRules.ledgerFigures(l);
+        curr.totalDue += f.billed;
+        curr.paid += f.paid;
+        curr.pending += f.pending;
         curr.count++;
         if (l.dueDate && (!curr.oldestDue || l.dueDate < curr.oldestDue)) {
           curr.oldestDue = l.dueDate;
@@ -7924,13 +8017,18 @@ async function startServer() {
       for (const cls of activeClasses) {
         if (filterClassId && cls.id !== filterClassId) continue;
         const clsLedgers = relevantLedgers.filter((l) => l.classId === cls.id || l.className === cls.name);
-        const clsPayments = relevantPayments.filter((p) => p.className === cls.name);
         const clsStudents = filteredStudents.filter((s) => s.classId === cls.id);
-
-        const billed = clsLedgers.reduce((sum, l) => sum + (Number(l.amount || l.total) || 0), 0);
-        const collected = clsPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-        const outstanding = Math.max(0, billed - collected);
-        const collPct = billed > 0 ? Math.round((collected / billed) * 1000) / 10 : 0;
+        const t = clsLedgers.reduce((acc, l) => {
+          const f = reportRules.ledgerFigures(l);
+          acc.b += f.billed;
+          acc.p += f.paid;
+          acc.o += f.pending;
+          return acc;
+        }, { b: 0, p: 0, o: 0 });
+        const billed = Math.round(t.b);
+        const collected = Math.round(t.p);
+        const outstanding = Math.round(t.o);
+        const collPct = reportRules.pct(collected, billed);
 
         classWiseFeeCollection.push({
           classId: cls.id,
@@ -7957,8 +8055,8 @@ async function startServer() {
             admissionNumber: st.admissionNumber,
             className: st.className,
             section: st.section,
-            parentName: st.parentName || st.fatherName || 'Parent / Guardian',
-            parentPhone: st.parentPhone || st.mobile || 'N/A',
+            parentName: st.parentName || st.fatherName || '',
+            parentPhone: st.parentPhone || st.mobile || '',
             totalDue: acc.totalDue,
             amountPaid: acc.paid,
             pendingAmount: acc.pending,
@@ -7971,6 +8069,18 @@ async function startServer() {
 
       // Fee audit verification
       const feeAuditIssues: any[] = [];
+      relevantLedgers.forEach((l) => {
+        const f = reportRules.ledgerFigures(l);
+        if (f.excess >= 1) {
+          feeAuditIssues.push({
+            type: 'PAID_MORE_THAN_BILL',
+            severity: 'MEDIUM',
+            receiptNumber: l.receiptNumber || l.invoiceNumber || '',
+            description: `${l.studentName || 'A student'} (${l.feeType || l.feeMonth || 'bill'}): received ₹${Math.round(f.paid + f.pending).toLocaleString('en-IN')} against a bill of ₹${Math.round(f.billed).toLocaleString('en-IN')}.`,
+            recordId: l.id,
+          });
+        }
+      });
       const seenReceipts = new Set<string>();
       relevantPayments.forEach((p) => {
         if (p.receiptNumber) {
@@ -7997,11 +8107,8 @@ async function startServer() {
       });
 
       // 6. ATTENDANCE & DEFAULTERS
-      let relevantAttendance = attendance.slice();
-      if (dateFrom) relevantAttendance = relevantAttendance.filter((a) => a.date >= dateFrom);
-      if (dateTo) relevantAttendance = relevantAttendance.filter((a) => a.date <= dateTo);
-      if (filterClassId) relevantAttendance = relevantAttendance.filter((a) => a.classId === filterClassId);
-      if (filterSection) relevantAttendance = relevantAttendance.filter((a) => a.section === filterSection);
+      const activeStudentIds = new Set(filteredStudents.map((s) => s.id));
+      const relevantAttendance = attendance.filter((a) => reportRules.inPeriod(a.date, period) && activeStudentIds.has(a.studentId));
 
       const totalAttendanceMarked = relevantAttendance.length;
       const totalPresent = relevantAttendance.filter((a) => a.status === 'PRESENT').length;
@@ -8031,10 +8138,12 @@ async function startServer() {
       const attendanceDefaultersList: any[] = [];
       filteredStudents.forEach((st) => {
         const att = studentAttendanceMap.get(st.id) || { workingDays: 0, present: 0, absent: 0, leave: 0 };
-        const pct = att.workingDays > 0 ? Math.round((att.present / att.workingDays) * 1000) / 10 : 100;
-
-        let status: 'Good' | 'Warning' | 'Critical' | 'Severe' = 'Good';
-        if (pct < 50) {
+        const pctOrNull = reportRules.attendancePct(att.present, att.workingDays);
+        const pct = pctOrNull ?? 0;
+        let status: 'Good' | 'Warning' | 'Critical' | 'Severe' | 'No records' = pctOrNull === null ? 'No records' : 'Good';
+        if (pctOrNull === null) {
+          // Nothing marked for this student in the period: not counted in any band.
+        } else if (pct < 50) {
           status = 'Severe';
           countLt50++;
           countLt60++;
@@ -8061,22 +8170,23 @@ async function startServer() {
           present: att.present,
           absent: att.absent,
           leave: att.leave,
-          attendancePercentage: pct,
+          attendancePercentage: pctOrNull,
           status,
         });
       });
 
-      attendanceDefaultersList.sort((a, b) => a.attendancePercentage - b.attendancePercentage);
+      attendanceDefaultersList.sort((a, b) => (a.attendancePercentage ?? 101) - (b.attendancePercentage ?? 101));
 
       // Class-wise attendance table
       const classWiseAttendance: any[] = [];
       for (const cls of activeClasses) {
         if (filterClassId && cls.id !== filterClassId) continue;
-        const sectionsToEvaluate = (cls.sections && cls.sections.length > 0) ? cls.sections : ['A'];
+        const sectionsToEvaluate = reportRules.activeSectionsOf(cls);
         for (const sec of sectionsToEvaluate) {
-          if (filterSection && sec !== filterSection) continue;
-          const clsSecStudents = filteredStudents.filter((s) => s.classId === cls.id && s.section === sec);
-          const clsSecAtt = relevantAttendance.filter((a) => a.classId === cls.id && a.section === sec);
+          if (filterSection && sec !== filterSection.toUpperCase()) continue;
+          const clsSecStudents = filteredStudents.filter((s) => s.classId === cls.id && String(s.section || 'A').toUpperCase() === sec);
+          const secIds = new Set(clsSecStudents.map((s) => s.id));
+          const clsSecAtt = relevantAttendance.filter((a) => secIds.has(a.studentId));
           const pres = clsSecAtt.filter((a) => a.status === 'PRESENT').length;
           const abs = clsSecAtt.filter((a) => a.status === 'ABSENT').length;
           const lev = clsSecAtt.filter((a) => a.status === 'LEAVE' || a.status === 'HALF_DAY').length;
@@ -8110,7 +8220,11 @@ async function startServer() {
       }
 
       // 7. FACULTY & PAYROLL
-      const staffPayrollRecords = staffPayroll.slice();
+      // Payroll records whose month falls in the reporting period.
+      const staffPayrollRecords = staffPayroll.filter((p: any) => {
+        const ym = String(p.payrollMonth || '').slice(0, 7);
+        return /^\d{4}-\d{2}$/.test(ym) && (!period.from || `${ym}-31` >= period.from) && (!period.to || `${ym}-01` <= period.to);
+      });
       const grossSum = staffPayrollRecords.reduce((sum, p) => sum + (p.basicSalary + p.totalAllowances), 0);
       const netSum = staffPayrollRecords.reduce((sum, p) => sum + p.netSalary, 0);
       const dedSum = staffPayrollRecords.reduce((sum, p) => sum + p.totalDeductions, 0);
@@ -8130,37 +8244,40 @@ async function startServer() {
       };
 
       const staffWiseList = activeStaff.map((st) => {
-        const rec = staffPayrollRecords.find((p) => p.staffId === st.id || p.employeeId === st.employeeId);
-        const basic = rec ? rec.basicSalary : (typeof st.salary === 'number' ? st.salary : (st.salary?.basic || 0));
-        const allowances = rec ? rec.totalAllowances : 0;
-        const deductions = rec ? rec.totalDeductions : 0;
-        const gross = basic + allowances;
-        const net = rec ? rec.netSalary : (typeof st.salary === 'number' ? st.salary : (st.salary?.net || basic));
+        // Latest payroll record in the period; without one, salary columns stay empty (not guessed).
+        const recs = staffPayrollRecords.filter((p) => p.staffId === st.id || p.employeeId === st.employeeId).sort((a: any, b: any) => String(b.payrollMonth).localeCompare(String(a.payrollMonth)));
+        const rec = recs[0];
+        const basic = rec ? rec.basicSalary : null;
+        const allowances = rec ? rec.totalAllowances : null;
+        const deductions = rec ? rec.totalDeductions : null;
+        const gross = rec ? rec.basicSalary + rec.totalAllowances : null;
+        const net = rec ? rec.netSalary : null;
 
         return {
           employeeId: st.employeeId,
           employeeName: st.name,
           designation: st.designation,
           department: st.department,
-          employmentStatus: st.accountStatus || 'ACTIVE',
+          employmentStatus: st.status || st.accountStatus || 'ACTIVE',
+          payrollMonth: rec ? (rec as any).month || (rec as any).payrollMonth : null,
           basicSalary: isPrivileged ? basic : 'CONFIDENTIAL',
           allowances: isPrivileged ? allowances : 'CONFIDENTIAL',
           deductions: isPrivileged ? deductions : 'CONFIDENTIAL',
           grossSalary: isPrivileged ? gross : 'CONFIDENTIAL',
           netSalary: isPrivileged ? net : 'CONFIDENTIAL',
-          paymentStatus: rec ? rec.paymentStatus : 'PAID',
+          paymentStatus: rec ? rec.paymentStatus : 'NOT_GENERATED',
         };
       });
 
       // 8. EXAMINATION ANALYSIS
       let relevantExams = exams.filter((e) => matchSession(e.academicSession));
       if (filterExamId) relevantExams = relevantExams.filter((e) => e.id === filterExamId);
-      if (filterClassId) relevantExams = relevantExams.filter((e) => e.classIds && e.classIds.includes(filterClassId));
+      if (filterClassId) relevantExams = relevantExams.filter((e) => !e.classIds || e.classIds.length === 0 || e.classIds.includes(filterClassId));
 
       const examIds = new Set(relevantExams.map((e) => e.id));
       let relevantMarks = examMarks.filter((m) => examIds.has(m.examId));
       if (filterClassId) relevantMarks = relevantMarks.filter((m) => m.classId === filterClassId);
-      if (filterSection) relevantMarks = relevantMarks.filter((m) => m.section === filterSection);
+      if (filterSection) relevantMarks = relevantMarks.filter((m) => inSection(m));
       if (filterSubjectId) relevantMarks = relevantMarks.filter((m) => m.subjectId === filterSubjectId);
 
       const passedMarks = relevantMarks.filter((m) => m.status === 'PASS' || (!m.isAbsent && m.marksObtained >= (m.maxMarks * 0.33)));
@@ -8181,9 +8298,9 @@ async function startServer() {
       const studentExamScoreMap = new Map<string, { name: string; admissionNo: string; className: string; section: string; totalObtained: number; totalMax: number }>();
 
       relevantMarks.forEach((m) => {
-        const g = m.grade || 'C1';
-        if (gradeDistribution[g] !== undefined) gradeDistribution[g]++;
-        else gradeDistribution['E/F']++;
+        const g = m.grade || '';
+        if (g && gradeDistribution[g] !== undefined) gradeDistribution[g]++;
+        else if (g) gradeDistribution['E/F']++;
 
         const pct = m.maxMarks > 0 ? (m.marksObtained / m.maxMarks) * 100 : 0;
         totalPercentageSum += pct;
@@ -8285,7 +8402,8 @@ async function startServer() {
       // Monthly fee collection trend
       const monthlyFeeMap = new Map<string, { collected: number; count: number }>();
       relevantPayments.forEach((p) => {
-        const mKey = p.paymentDate ? p.paymentDate.substring(0, 7) : '2026-09';
+        if (!p.paymentDate) return;
+        const mKey = p.paymentDate.substring(0, 7);
         const curr = monthlyFeeMap.get(mKey) || { collected: 0, count: 0 };
         curr.collected += Number(p.amount) || 0;
         curr.count++;
@@ -8298,7 +8416,9 @@ async function startServer() {
       // Monthly admissions trend
       const monthlyAdmissionMap = new Map<string, number>();
       filteredStudents.forEach((st) => {
-        const admMonth = st.admissionDate ? st.admissionDate.substring(0, 7) : (st.enrollmentDate ? st.enrollmentDate.substring(0, 7) : '2026-04');
+        const admDate = st.admissionDate || st.enrollmentDate;
+        if (!admDate || !reportRules.inPeriod(admDate, period)) return;
+        const admMonth = String(admDate).substring(0, 7);
         monthlyAdmissionMap.set(admMonth, (monthlyAdmissionMap.get(admMonth) || 0) + 1);
       });
       const monthlyAdmissionTrends = Array.from(monthlyAdmissionMap.entries())
@@ -8308,7 +8428,8 @@ async function startServer() {
       // Monthly attendance trend
       const monthlyAttendanceMap = new Map<string, { present: number; total: number }>();
       relevantAttendance.forEach((a) => {
-        const attMonth = a.date ? a.date.substring(0, 7) : '2026-09';
+        if (!a.date) return;
+        const attMonth = a.date.substring(0, 7);
         const curr = monthlyAttendanceMap.get(attMonth) || { present: 0, total: 0 };
         curr.total++;
         if (a.status === 'PRESENT') curr.present++;
@@ -8318,19 +8439,22 @@ async function startServer() {
         .sort((a, b) => a[0].localeCompare(b[0]))
         .map(([month, d]) => ({
           month,
+          present: d.present,
+          total: d.total,
           percentage: d.total > 0 ? Math.round((d.present / d.total) * 1000) / 10 : 0,
         }));
 
       // Monthly payroll trend
       const monthlyPayrollMap = new Map<string, { gross: number; net: number }>();
       staffPayrollRecords.forEach((p) => {
-        const pKey = p.month || 'August 2026';
+        const pKey = (p as any).payrollMonth || p.month;
+        if (!pKey) return;
         const curr = monthlyPayrollMap.get(pKey) || { gross: 0, net: 0 };
         curr.gross += (p.basicSalary + p.totalAllowances);
         curr.net += p.netSalary;
         monthlyPayrollMap.set(pKey, curr);
       });
-      const monthlyPayrollTrends = Array.from(monthlyPayrollMap.entries()).map(([month, d]) => ({
+      const monthlyPayrollTrends = Array.from(monthlyPayrollMap.entries()).sort((a, b) => String(a[0]).localeCompare(String(b[0]))).map(([month, d]) => ({
         month,
         gross: isPrivileged ? d.gross : 0,
         net: isPrivileged ? d.net : 0,
@@ -8349,19 +8473,24 @@ async function startServer() {
         };
       });
 
-      return res.json({
+      const reportPayload: any = {
         success: true,
         meta: {
-          schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-          schoolAddress: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
-          affiliationCode: schoolSettings.affiliationCode || '10030206405',
+          schoolName: schoolSettings.schoolName || '',
+          schoolAddress: schoolSettings.schoolAddress || '',
+          affiliationCode: schoolSettings.affiliationCode || schoolSettings.affiliationNumber || '',
+          affiliatedBoard: schoolSettings.affiliatedBoard || '',
+          schoolCode: schoolSettings.schoolCode || '',
+          logoFileKey: schoolSettings.logoFileKey || schoolSettings.schoolLogo || '',
           academicSession: requestedSession,
+          period,
+          access: { payroll: isPrivileged, fees: canSeeFees },
           generatedAt: new Date().toISOString(),
           generatedBy: currentUser ? `${currentUser.name} (${currentUser.role})` : 'Administrator',
           appliedFilters: {
             academicSession: requestedSession,
-            dateFrom: dateFrom || 'All Dates',
-            dateTo: dateTo || 'Present',
+            dateFrom: period.from || 'Session start',
+            dateTo: period.to || 'Session end',
             classId: filterClassId || 'All Classes',
             section: filterSection || 'All Sections',
             examId: filterExamId || 'All Exams',
@@ -8388,12 +8517,14 @@ async function startServer() {
             totalFeeBilled,
             totalFeeCollected,
             outstandingFees: totalOutstanding,
+            excessReceived,
             collectionPercentage,
             totalReceipts: relevantPayments.length,
+            collectedInPeriod,
             pendingAccounts,
             paidAccounts,
             partialAccounts,
-            averageReceiptAmount: relevantPayments.length > 0 ? Math.round(totalFeeCollected / relevantPayments.length) : 0,
+            averageReceiptAmount: relevantPayments.length > 0 ? Math.round(collectedInPeriod / relevantPayments.length) : 0,
           },
           attendance: {
             overallAttendancePercentage,
@@ -8430,6 +8561,7 @@ async function startServer() {
             newAdmissions: grandTotalNew,
             withdrawn: grandTotalWithdrawn,
           },
+          studentsWithoutActiveClass: unplacedStudents.length,
           demographics: {
             gender: { boys: totalBoys, girls: totalGirls, other: totalOtherGender },
             ageGroups,
@@ -8442,12 +8574,14 @@ async function startServer() {
             totalFeeBilled,
             totalFeeCollected,
             outstandingFees: totalOutstanding,
+            excessReceived,
             collectionPercentage,
+            collectedInPeriod,
             paidAccounts,
             partialAccounts,
             pendingAccounts,
             totalReceipts: relevantPayments.length,
-            averageReceiptAmount: relevantPayments.length > 0 ? Math.round(totalFeeCollected / relevantPayments.length) : 0,
+            averageReceiptAmount: relevantPayments.length > 0 ? Math.round(collectedInPeriod / relevantPayments.length) : 0,
             paymentModes: paymentModesBreakdown,
           },
           classWise: classWiseFeeCollection,
@@ -8522,15 +8656,33 @@ async function startServer() {
           monthlyPayroll: monthlyPayrollTrends,
           examWisePassPercentage: examWiseTrends,
         },
-      });
+      };
+      // Fee figures and the dues list (with parent phone numbers) only for fee roles.
+      if (!canSeeFees) {
+        reportPayload.executiveSummary.fees = null;
+        reportPayload.feeCollectionAndAudit = null;
+        reportPayload.trends.monthlyFee = [];
+      }
+      // Lists are capped; totals above are computed on everything.
+      const cap = (arr: any[], n: number) => ({ rows: arr.slice(0, n), total: arr.length });
+      if (reportPayload.feeCollectionAndAudit) {
+        const od = cap(reportPayload.feeCollectionAndAudit.outstandingDues, 500);
+        reportPayload.feeCollectionAndAudit.outstandingDues = od.rows;
+        reportPayload.feeCollectionAndAudit.outstandingDuesTotal = od.total;
+      }
+      const df = cap(reportPayload.attendanceAndDefaulters.defaulters, 1000);
+      reportPayload.attendanceAndDefaulters.defaulters = df.rows;
+      reportPayload.attendanceAndDefaulters.defaultersTotal = df.total;
+      logAudit(currentUser.name, reportRole, 'REPORT_VIEWED', 'Reports', requestedSession, `Viewed reports (${period.from} to ${period.to}${filterClassId ? `, class ${classNameById.get(filterClassId)}` : ''}${filterSection ? `-${filterSection}` : ''})`);
+      return res.json(reportPayload);
     } catch (err: any) {
       console.error('[OfficialReports] Analytics aggregation failed:', err);
-      res.status(500).json({ success: false, error: 'Failed to generate institutional analytics report: ' + (err.message || 'Server error') });
+      res.status(500).json({ success: false, error: 'The report could not be generated. Please try again.' });
     }
   });
 
   // Database connection and health diagnostic endpoint
-  app.get('/api/db/status', async (req: Request, res: Response) => {
+  app.get('/api/db/status', requireRole(filePolicy.SETTINGS_ROLES), async (req: Request, res: Response) => {
     const status = mongoService.getStatus();
     res.json({
       ...status,
@@ -15628,7 +15780,7 @@ async function startServer() {
     res.json(config);
   });
 
-  app.put('/api/fee-configurations/:id', (req: Request, res: Response) => {
+  app.put('/api/fee-configurations/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const { id } = req.params;
     const updates = req.body;
     
@@ -15681,7 +15833,7 @@ async function startServer() {
     res.status(201).json(newConfig);
   });
 
-  app.post('/api/fee-configurations', (req: Request, res: Response) => {
+  app.post('/api/fee-configurations', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const payload = req.body;
     const targetSection = payload.section || 'ALL';
     const targetSession = payload.academicSession || '2026-2027';
@@ -15725,7 +15877,7 @@ async function startServer() {
     res.status(201).json(newConfig);
   });
 
-  app.delete('/api/fee-configurations/:id', (req: Request, res: Response) => {
+  app.delete('/api/fee-configurations/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = feeConfigurations.findIndex((c) => c.id === id);
     if (idx === -1) {
@@ -15747,7 +15899,7 @@ async function startServer() {
     res.json(transportSlabs);
   });
 
-  app.put('/api/transport-slabs', (req: Request, res: Response) => {
+  app.put('/api/transport-slabs', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const body = req.body;
     const updatedSlabs = Array.isArray(body) ? body : Array.isArray(body?.slabs) ? body.slabs : null;
     if (updatedSlabs) {
@@ -15765,7 +15917,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/transport-slabs', (req: Request, res: Response) => {
+  app.post('/api/transport-slabs', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const slab: TransportSlab = {
       ...req.body,
       id: req.body.id || `ts-${Date.now()}`,
@@ -15779,7 +15931,7 @@ async function startServer() {
     res.status(201).json(slab);
   });
 
-  app.delete('/api/transport-slabs/:id', (req: Request, res: Response) => {
+  app.delete('/api/transport-slabs/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = transportSlabs.findIndex((s) => s.id === id);
     if (idx !== -1) {
@@ -19882,22 +20034,35 @@ async function startServer() {
     res.json(result);
   });
 
-  app.post('/api/study-materials', (req: Request, res: Response) => {
+  app.post('/api/study-materials', requireAuth, (req: Request, res: Response) => {
+    const me = (req as any).currentUser as User;
+    if (!filePolicy.isStaffRole(me?.role)) return res.status(403).json({ success: false, error: 'Only staff can add study material.' });
+    const { id: askedId, uploadedById: _u, ...body } = req.body || {};
+    // Keep the client's id (so its cache matches) only when it is well-formed and unused.
+    const safeId = typeof askedId === 'string' && /^sm-[\w-]{1,40}$/.test(askedId) && !studyMaterials.some((m) => m.id === askedId) ? askedId : `sm-${Date.now()}`;
     const material: StudyMaterial = {
-      ...req.body,
-      id: req.body.id || `sm-${Date.now()}`,
-      uploadedAt: req.body.uploadedAt || new Date().toISOString().substring(0, 10),
-    };
+      ...body,
+      id: safeId,
+      uploadedAt: new Date().toISOString().substring(0, 10),
+      uploadedById: me.id,
+    } as any;
     studyMaterials.unshift(material);
     persistentStorage.saveStudyMaterialsToDisk(studyMaterials);
-    logAudit('Academics', 'TEACHER', 'STUDY_MATERIAL_ADDED', 'StudyMaterial', material.id, `Uploaded ${material.title}`);
+    logAudit(me.name || me.id, me.role, 'STUDY_MATERIAL_ADDED', 'StudyMaterial', material.id, `Uploaded ${material.title}`);
     broadcastRealtimeEvent('STUDY_MATERIAL', 'CREATE', material, { description: `Uploaded study material: ${material.title}` });
     res.status(201).json(material);
   });
 
-  app.delete('/api/study-materials/:id', (req: Request, res: Response) => {
+  app.delete('/api/study-materials/:id', requireAuth, (req: Request, res: Response) => {
+    const me = (req as any).currentUser as User;
     const { id } = req.params;
-    const targetMat = studyMaterials.find((m) => m.id === id);
+    const targetMat: any = studyMaterials.find((m) => m.id === id);
+    if (!targetMat) return res.status(404).json({ success: false, error: 'Study material not found.' });
+    const mine = targetMat.uploadedById && targetMat.uploadedById === me?.id;
+    if (!filePolicy.RECORDS_ROLES.includes(String(me?.role || '').toUpperCase()) && !(mine && filePolicy.isStaffRole(me?.role))) {
+      return res.status(403).json({ success: false, error: 'You cannot delete this study material.' });
+    }
+    logAudit(me.name || me.id, me.role, 'STUDY_MATERIAL_DELETED', 'StudyMaterial', id, `Deleted ${targetMat.title || id}`);
     studyMaterials = studyMaterials.filter((m) => m.id !== id);
     persistentStorage.saveStudyMaterialsToDisk(studyMaterials);
     broadcastRealtimeEvent('STUDY_MATERIAL', 'DELETE', { id }, { description: `Deleted study material ${targetMat?.title || id}` });
@@ -23538,7 +23703,8 @@ async function startServer() {
     }
   });
 
-  app.post('/api/audit-logs', (req: Request, res: Response) => {
+  app.post('/api/audit-logs', requireAuth, (req: Request, res: Response) => {
+    const me = (req as any).currentUser as User;
     const logData = req.body;
     if (!logData || !logData.action || !logData.entity) {
       return res.status(400).json({ success: false, error: 'action and entity are required' });
@@ -23553,18 +23719,16 @@ async function startServer() {
     const clientIp = rawIp === '::1' || rawIp === '::ffff:127.0.0.1' ? '127.0.0.1' : rawIp;
 
     const newLog: AuditLog = {
-      id: logData.id || `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      timestamp: logData.timestamp || new Date().toISOString().replace('T', ' ').substring(0, 19),
-      userName: logData.userName || logData.performedByName || 'System User',
-      role: logData.role || logData.userRole || 'SUPER_ADMIN',
-      action: logData.action,
-      entity: logData.entity,
-      entityId: logData.entityId || 'general',
-      ipAddress:
-        logData.ipAddress && logData.ipAddress !== '192.168.1.15' && logData.ipAddress !== '127.0.0.1'
-          ? logData.ipAddress
-          : clientIp,
-      details: logData.details || '',
+      id: `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
+      // Who did it is taken from the session; the request body cannot name another user or role.
+      userName: me.name || me.id,
+      role: me.role,
+      action: String(logData.action).slice(0, 80),
+      entity: String(logData.entity).slice(0, 80),
+      entityId: String(logData.entityId || 'general').slice(0, 120),
+      ipAddress: clientIp,
+      details: String(logData.details || '').slice(0, 1000),
     };
     auditLogs.unshift(newLog);
     // Preserving immutable historical audit trail without truncation
@@ -23705,8 +23869,24 @@ async function startServer() {
   });
 
   // --- Admission Enquiries (Public & Portal) ---
+  const enquiryIpLimiter = new AttemptLimiter(10, 60 * 60 * 1000);
   app.post('/api/public/enquiry', async (req: Request, res: Response) => {
-    const { parentName, studentName, mobile, email, classApplying, currentSchool, message } = req.body;
+    // Public form: plain text with length limits, and a per-connection limit against spam.
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    if (enquiryIpLimiter.blockedFor(ip) > 0) {
+      return res.status(429).json({ error: 'Too many enquiries from this connection. Please try again later or call the school office.' });
+    }
+    const text = (v: unknown, max: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
+    const parentName = text(req.body?.parentName, 120);
+    const studentName = text(req.body?.studentName, 120);
+    const mobile = text(req.body?.mobile, 20);
+    const email = text(req.body?.email, 160);
+    const classApplying = text(req.body?.classApplying, 40);
+    const currentSchool = text(req.body?.currentSchool, 160);
+    const message = text(req.body?.message, 1500);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
     if (!parentName || !studentName || !mobile || !classApplying) {
       return res.status(400).json({ error: 'Parent Name, Student Name, Mobile Number, and Class are required.' });
     }
@@ -23733,6 +23913,7 @@ async function startServer() {
       submittedAt: new Date().toISOString(),
     };
 
+    enquiryIpLimiter.hit(ip);
     admissionEnquiries.unshift(enquiry);
     await persistentStorage.saveAdmissionEnquiries(admissionEnquiries);
 
@@ -23745,9 +23926,8 @@ async function startServer() {
       `New admission enquiry for ${studentName} (${classApplying})`
     );
 
-    broadcastRealtimeEvent('WEBSITE', 'CREATE', enquiry, {
-      description: `New admission enquiry ${referenceNumber} submitted for ${studentName}`,
-    });
+    // Applicants' details never go on the public event stream; the office screen refetches.
+    broadcastRealtimeEvent('WEBSITE', 'CREATE', { id: enquiry.id, subType: 'enquiry' }, { description: 'New admission enquiry' });
 
     res.status(201).json({
       success: true,
@@ -23804,7 +23984,7 @@ async function startServer() {
         updatedAt: new Date().toISOString(),
       };
       await persistentStorage.saveAdmissionEnquiries(admissionEnquiries);
-      broadcastRealtimeEvent('WEBSITE', 'UPDATE', admissionEnquiries[idx], { description: `Updated enquiry for ${admissionEnquiries[idx].studentName}` });
+      broadcastRealtimeEvent('WEBSITE', 'UPDATE', { id: admissionEnquiries[idx].id, subType: 'enquiry' }, { description: 'Admission enquiry updated' });
       return res.json(admissionEnquiries[idx]);
     }
     res.status(404).json({ error: 'Enquiry not found' });
@@ -24168,9 +24348,14 @@ async function startServer() {
   });
 
   // --- Centralized Public Website Media Library ---
-  app.get('/api/public/media-library', async (req: Request, res: Response) => {
+  // Website media library: website managers only, and only website media (never student or staff documents).
+  app.get('/api/public/media-library', requireRole(filePolicy.WEBSITE_ROLES), async (req: Request, res: Response) => {
     try {
-      const allMetadata = await persistentStorage.loadAllFileMetadata();
+      const allMetadata = (await persistentStorage.loadAllFileMetadata()).filter((m: any) => {
+        const f = String(m?.folder || '');
+        const k = String(m?.fileKey || '').replace(/^school\//, '');
+        return filePolicy.isWebsiteFolder(f) || filePolicy.isWebsiteFolder(k.split('/').slice(0, 2).join('/'));
+      });
 
       // Map files into categorized media items with usages
       const mediaItems = (allMetadata || []).map((meta) => {
@@ -24255,7 +24440,16 @@ async function startServer() {
   // 1. Generate short-lived presigned upload URL for direct browser-to-R2 upload
   app.post('/api/files/presign-upload', async (req: Request, res: Response) => {
     try {
+      const auth = getAuthContext(req);
+      if (!auth.user) {
+        res.status(401).json({ error: 'Please sign in again to upload files.' });
+        return;
+      }
       const { fileName, contentType, fileSize, folder } = req.body;
+      if (typeof folder !== 'string' || !filePolicy.canUploadToFolder(auth.user.role, folder)) {
+        res.status(403).json({ error: 'You cannot upload files here.' });
+        return;
+      }
 
       if (!fileName || !contentType || fileSize === undefined || !folder) {
         res.status(400).json({
@@ -24281,35 +24475,43 @@ async function startServer() {
         uploadedAt: new Date().toISOString(),
         folder,
         isTemporary: true,
+        uploadedBy: auth.user.id,
       };
       await persistentStorage.saveFileMetadata(metadataRecord);
 
       logAudit(
-        'Storage Gateway',
-        'SCHOOL_ADMIN',
-        'R2_PRESIGN_UPLOAD',
+        auth.user.name || auth.user.id,
+        auth.user.role,
+        'FILE_UPLOAD_STARTED',
         'FileStorage',
         presignedResult.fileKey,
-        `Generated Cloudflare R2 presigned PUT URL for ${fileName} (${(Number(fileSize) / 1024).toFixed(1)} KB)`
+        `Upload slot for ${String(fileName).slice(0, 120)} (${(Number(fileSize) / 1024).toFixed(1)} KB) in ${folder}`
       );
 
       res.json(presignedResult);
     } catch (err: any) {
-      console.warn('[R2 Presign Upload Warning]:', err);
-      res.status(400).json({ error: err.message || 'Failed to generate presigned upload URL' });
+      console.warn('[Upload] Upload slot refused:', err?.message || err);
+      // Validation messages are meant for the user; anything else (storage, database) is not shown.
+      const msg = String(err?.message || '');
+      res.status(400).json({ error: /^(Invalid|File exceeds|Path manipulation)/.test(msg) ? msg : 'The upload could not be started. Please try again.' });
     }
   });
 
   // 2. Generate presigned download URL for private files
   app.get('/api/files/presign-download', async (req: Request, res: Response) => {
     try {
+      if (!getAuthContext(req).user) {
+        res.status(401).json({ error: 'Please sign in again.' });
+        return;
+      }
       const { key, expiresIn } = req.query;
       if (!key || typeof key !== 'string') {
         res.status(400).json({ error: 'Query parameter "key" is required.' });
         return;
       }
 
-      const expirySeconds = expiresIn ? parseInt(expiresIn as string, 10) : 300;
+      const asked = expiresIn ? parseInt(expiresIn as string, 10) : 300;
+      const expirySeconds = Number.isFinite(asked) ? Math.min(Math.max(asked, 30), 900) : 300;
       const downloadResult = await r2StorageService.generatePresignedDownloadUrl(key, expirySeconds);
 
       res.json(downloadResult);
@@ -24328,22 +24530,26 @@ async function startServer() {
       }
 
       const cleanKey = fileKey.replace(/^\/+/, '');
+      const auth = getAuthContext(req);
+      if (!auth.user) {
+        res.status(401).json({ error: 'Please sign in again.' });
+        return;
+      }
+      const existing = persistentStorage.getFileMetadata(cleanKey);
+      if (!filePolicy.canDeleteFile({ userId: auth.user.id, role: auth.user.role }, existing)) {
+        res.status(403).json({ error: 'You cannot delete this file.' });
+        return;
+      }
       await persistentStorage.deleteFile(cleanKey);
       mockR2StorageBucket.delete(cleanKey);
 
-      logAudit(
-        'Storage Gateway',
-        'SCHOOL_ADMIN',
-        'R2_OBJECT_DELETED',
-        'FileStorage',
-        cleanKey,
-        `Deleted object ${cleanKey} from Cloudflare R2 & persistent storage`
-      );
+      logAudit(auth.user.name || auth.user.id, auth.user.role, 'FILE_DELETED', 'FileStorage', cleanKey, `Deleted stored file ${cleanKey}`);
 
       broadcastRealtimeEvent('DOCUMENT', 'DELETE', { fileKey: cleanKey }, { description: `Deleted file ${cleanKey}` });
       res.json({ success: true, message: 'File deleted from storage' });
     } catch (err: any) {
-      res.status(500).json({ error: err.message || 'Failed to delete file from storage' });
+      console.error('[Upload] Delete failed:', err?.message || err);
+      res.status(500).json({ error: 'The file could not be deleted.' });
     }
   });
 
@@ -24353,8 +24559,14 @@ async function startServer() {
     if (!fileKey || typeof fileKey !== 'string') {
       return res.status(400).json({ error: 'fileKey is required' });
     }
+    const auth = getAuthContext(req);
+    if (!auth.user) return res.status(401).json({ error: 'Please sign in again.' });
     const cleanKey = fileKey.replace(/^\/+/, '');
     let record = persistentStorage.getFileMetadata(cleanKey) || persistentStorage.getFileMetadata(fileKey);
+    const actor = { userId: auth.user.id, role: auth.user.role, staffId: findStaffForUser(auth.user, auth.session)?.id };
+    if (!filePolicy.canAttach(actor, associatedEntity, record)) {
+      return res.status(403).json({ error: 'You cannot attach this file here.' });
+    }
     if (!record) {
       const parts = cleanKey.split('/');
       record = {
@@ -24511,7 +24723,7 @@ async function startServer() {
   });
 
   // 5. File Metadata Query
-  app.get('/api/files/metadata', (req: Request, res: Response) => {
+  app.get('/api/files/metadata', requireRole(filePolicy.RECORDS_ROLES), (req: Request, res: Response) => {
     const { key, folder } = req.query;
     if (key) {
       const cleanKey = (key as string).replace(/^\/+/, '');
@@ -24523,7 +24735,7 @@ async function startServer() {
   });
 
   // 6. Check Storage Configuration Status
-  app.get('/api/files/storage-status', async (req: Request, res: Response) => {
+  app.get('/api/files/storage-status', requireRole(filePolicy.SETTINGS_ROLES), async (req: Request, res: Response) => {
     const corsOk = await r2StorageService.isCorsConfigured();
     res.json({
       ...r2StorageService.getConfigurationStatus(),
@@ -24549,9 +24761,28 @@ async function startServer() {
         return;
       }
 
-      const contentType =
-        (req.query.contentType as string) || req.headers['content-type'] || 'application/octet-stream';
+      // Only the user who was issued this upload slot may fill it, once, with the type and size requested.
+      const auth = getAuthContext(req);
+      if (!auth.user) {
+        res.status(401).json({ error: 'Please sign in again to upload files.' });
+        return;
+      }
+      const slot = persistentStorage.getFileMetadata(cleanKey);
+      if (!filePolicy.canWriteSlot(auth.user.id, slot)) {
+        res.status(403).json({ error: 'This upload is not allowed.' });
+        return;
+      }
+      const contentType = String(slot!.contentType || 'application/octet-stream');
       const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
+      const sentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (sentType && sentType !== contentType.toLowerCase() && sentType !== 'application/octet-stream') {
+        res.status(400).json({ error: 'The file type does not match the upload request.' });
+        return;
+      }
+      if (buffer.length === 0 || buffer.length > (Number(slot!.fileSize) || 0)) {
+        res.status(400).json({ error: 'The file size does not match the upload request.' });
+        return;
+      }
 
       // Store in persistent storage (disk, mongo, and R2)
       await persistentStorage.saveFile(cleanKey, buffer, contentType);
@@ -24586,8 +24817,8 @@ async function startServer() {
         contentUrl: `/api/files/content?key=${encodeURIComponent(cleanKey)}`,
       });
     } catch (err: any) {
-      console.error('[Server Stream Upload Gateway Error]:', err);
-      res.status(500).json({ error: err.message || 'Stream upload to storage failed' });
+      console.error('[Upload] Stream upload failed:', err?.message || err);
+      res.status(500).json({ error: 'The upload failed. Please try again.' });
     }
   };
 
@@ -24619,9 +24850,15 @@ async function startServer() {
         const fileName = cleanKey.split('/').pop() || (isPdf ? 'document.pdf' : 'file');
         const safeFilename = fileName.replace(/["\r\n\\]/g, '_');
         const contentType = isPdf ? 'application/pdf' : (file.contentType || 'application/octet-stream');
+        const active = !isPdf && filePolicy.isActiveContentType(contentType);
 
         res.setHeader('Content-Type', contentType);
-        res.setHeader('Content-Disposition', `inline; filename="${safeFilename}"`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (active) {
+          // HTML / SVG / XML could run script on this site if opened directly: never render it inline.
+          res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
+        }
+        res.setHeader('Content-Disposition', `${active ? 'attachment' : 'inline'}; filename="${safeFilename}"`);
         res.setHeader('Cache-Control', 'public, max-age=86400');
         res.setHeader('ETag', `"${Buffer.from(cleanKey).toString('hex').slice(0, 16)}"`);
 
@@ -24665,38 +24902,47 @@ async function startServer() {
   });
 
   // Dedicated CORS-safe proxy for remote student photos and document assets
-  app.get('/api/files/image-proxy', async (req: Request, res: Response) => {
+  // Fetches a remote image for PDF exports: signed-in users only, public hosts only, images only, 5 MB cap.
+  app.get('/api/files/image-proxy', requireAuth, async (req: Request, res: Response) => {
     try {
       const targetUrl = req.query.url as string;
-      if (!targetUrl || (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://'))) {
-        res.status(400).send('Valid remote HTTP/HTTPS image URL required');
+      if (!(await isSafePublicUrl(targetUrl))) {
+        res.status(400).send('This image address cannot be used.');
         return;
       }
 
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 10000);
       const response = await fetch(targetUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-        },
-      });
+        redirect: 'manual',
+        signal: ctrl.signal,
+        headers: { Accept: 'image/jpeg,image/png,image/webp,image/gif' },
+      }).finally(() => clearTimeout(timer));
 
-      if (!response.ok) {
-        res.status(response.status).send(`Failed to fetch remote image: ${response.statusText}`);
+      const contentType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (!response.ok || !IMAGE_TYPES.includes(contentType)) {
+        res.status(502).send('The image could not be loaded.');
         return;
       }
-
-      const arrayBuffer = await response.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
-      const contentType = response.headers.get('content-type') || 'image/jpeg';
+      const declared = Number(response.headers.get('content-length') || 0);
+      if (declared > 5 * 1024 * 1024) {
+        res.status(413).send('The image is too large.');
+        return;
+      }
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.length > 5 * 1024 * 1024) {
+        res.status(413).send('The image is too large.');
+        return;
+      }
 
       res.setHeader('Content-Type', contentType);
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('Cache-Control', 'public, max-age=86400');
       res.send(buffer);
     } catch (err: any) {
-      console.warn('[Image Proxy Error]:', err?.message || err);
-      res.status(500).send('Error proxying remote image');
+      console.warn('[Image Proxy] Failed:', err?.message || err);
+      res.status(502).send('The image could not be loaded.');
     }
   });
 
@@ -24705,9 +24951,18 @@ async function startServer() {
     try {
       const rawKey = req.params.fileKey;
       const cleanKey = rawKey.replace(/^\/+/, '');
-      const contentType =
-        (req.query.contentType as string) || req.headers['content-type'] || 'application/octet-stream';
+      const auth = getAuthContext(req);
+      const slot = persistentStorage.getFileMetadata(cleanKey);
+      if (!auth.user || cleanKey.includes('..') || !filePolicy.canWriteSlot(auth.user.id, slot)) {
+        res.status(403).json({ error: 'This upload is not allowed.' });
+        return;
+      }
+      const contentType = String(slot!.contentType || 'application/octet-stream');
       const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
+      if (buffer.length === 0 || buffer.length > (Number(slot!.fileSize) || 0)) {
+        res.status(400).json({ error: 'The file size does not match the upload request.' });
+        return;
+      }
 
       await persistentStorage.saveFile(cleanKey, buffer, contentType);
       mockR2StorageBucket.set(cleanKey, { data: buffer, contentType });
@@ -24721,8 +24976,9 @@ async function startServer() {
         fileSize: buffer.length,
         storageProvider: r2StorageService.isConfigured ? 'CLOUDFLARE_R2' : 'LOCAL_DISK',
         uploadedAt: new Date().toISOString(),
-        folder: parts.slice(1, -1).join('/') || 'documents',
+        folder: slot!.folder || parts.slice(1, -1).join('/') || 'documents',
         isTemporary: false,
+        uploadedBy: slot!.uploadedBy,
       };
       await persistentStorage.saveFileMetadata(record);
 

@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { CertificateType, SchoolSettings, Student } from '../types';
 import { getDocumentImageBase64Async, resolveStudentPhotoBase64 } from './documentImageHelper';
+import { NOT_CONFIGURED } from './schoolIdentity';
 
 export interface CertificatePdfOptions {
   student: Student;
@@ -101,11 +102,12 @@ function renderCertificateHeader(
 ): number {
   let currentY = startY;
 
-  const schoolName = (settings.schoolName || 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR').toUpperCase();
-  const address = settings.schoolAddress || 'Sheohar, Bihar - 843329';
-  const affCode = settings.affiliationCode || settings.affiliationNumber || '10030206405';
-  const schCode = settings.schoolCode || 'PDS-7821';
-  const board = settings.affiliatedBoard || 'CBSE, New Delhi';
+  // Saved School Settings only; missing values print as "Not configured".
+  const schoolName = (settings.schoolName || NOT_CONFIGURED).toUpperCase();
+  const address = settings.schoolAddress || NOT_CONFIGURED;
+  const affCode = settings.affiliationCode || settings.affiliationNumber || NOT_CONFIGURED;
+  const schCode = settings.schoolCode || NOT_CONFIGURED;
+  const board = settings.affiliatedBoard || NOT_CONFIGURED;
   const affLine = `Affiliated to ${board} • Affiliation No: ${affCode} • School Code: ${schCode}`;
 
   // Measure text dimensions to align logo directly to the left of the school name block
@@ -378,8 +380,8 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
     const studentMother = student.motherName || 'Verified Mother';
     const regNo = student.registrationNumber || `PDS${student.admissionNumber}`;
     const studentAddress = `${student.address || ''}, ${student.city || ''}, ${student.state || 'Bihar'} - ${student.pincode || '843329'}`.trim();
-    const affCode = settings.affiliationCode || settings.affiliationNumber || '10030206405';
-    const schCode = settings.schoolCode || 'PDS-7821';
+    const affCode = settings.affiliationCode || settings.affiliationNumber || NOT_CONFIGURED;
+    const schCode = settings.schoolCode || NOT_CONFIGURED;
 
     if (certType === 'TC') {
       // Transfer Certificate: Exactly 17 distinct numbered items matching portal preview
@@ -540,7 +542,7 @@ export async function exportCertificateToPdf(options: CertificatePdfOptions): Pr
       doc.text('• Affiliated Board: ', colLeftX, rowY2);
       doc.setFont('helvetica', 'bold');
       doc.setTextColor(15, 23, 42);
-      doc.text(`CBSE, New Delhi (Code: ${affCode})`, colLeftX + doc.getTextWidth('• Affiliated Board: '), rowY2);
+      doc.text(`${settings.affiliatedBoard || NOT_CONFIGURED} (Code: ${affCode})`, colLeftX + doc.getTextWidth('• Affiliated Board: '), rowY2);
 
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(71, 85, 105);

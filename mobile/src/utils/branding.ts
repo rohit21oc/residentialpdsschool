@@ -23,16 +23,14 @@ export const BRAND_COLORS = {
   infoLight: '#EFF8FF',
 };
 
+/**
+ * Built-in fallbacks only for what the app needs before School Settings load:
+ * the logo key and the default session. All other institute details (name, board,
+ * affiliation, code, address, phones, email) come from School Settings via
+ * useSchoolIdentity() in services/schoolIdentity.ts.
+ */
 export const SCHOOL_INFO = {
-  name: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
   shortName: 'PDS PUBLIC SCHOOL',
-  affiliationNumber: '10030206405',
-  schoolCode: 'PDS-7821',
-  board: 'CBSE Pattern',
-  address: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
-  phone: '+91 9507595491',
-  altPhone: '+91 8271676713',
-  email: 'residentialpdspublicschool@gmail.com',
   currentSession: '2026-2027',
   canonicalLogoKey: 'school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png',
 };

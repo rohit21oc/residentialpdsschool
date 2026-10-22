@@ -141,7 +141,7 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
 
       setUploadProgress(100);
       await onRefresh();
-      showToast('success', `"${file.name}" uploaded successfully to Cloudflare R2 / Atlas!`);
+      showToast('success', `"${file.name}" uploaded.`);
     } catch (err: any) {
       console.error('[MediaLibrary] Upload failed:', err);
       showToast('error', `Upload failed: ${err?.message || 'Network error'}`);
@@ -155,7 +155,7 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
     try {
       setIsRefreshingLocal(true);
       await onRefresh();
-      showToast('success', 'Media library refreshed from MongoDB Atlas.');
+      showToast('success', 'Media library refreshed.');
     } catch (err: any) {
       showToast('error', 'Failed to refresh media library.');
     } finally {
@@ -228,10 +228,10 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
         <div>
           <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
             <HardDrive className="w-5 h-5 text-cyan-600" />
-            <span>Cloudflare R2 Central Media Library</span>
+            <span>Media library</span>
           </h3>
           <p className="text-xs text-slate-500">
-            Unified object storage browser for school banners, gallery images, documents, and circulars.
+            Banners, gallery photos and attachments used on the public website.
           </p>
         </div>
 
@@ -240,7 +240,7 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
             onClick={handleRefreshClick}
             disabled={isRefreshingLocal || isLoading}
             className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 transition cursor-pointer disabled:opacity-50"
-            title="Refresh from MongoDB Atlas"
+            title="Refresh"
           >
             <RefreshCw className={`w-4 h-4 ${isRefreshingLocal || isLoading ? 'animate-spin text-cyan-600' : ''}`} />
           </button>
@@ -269,7 +269,7 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
           <div className="flex items-center justify-between text-xs font-bold text-amber-900">
             <span className="flex items-center gap-2">
               <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-700" />
-              <span>Uploading asset to Cloudflare R2...</span>
+              <span>Uploading…</span>
             </span>
             <span>{uploadProgress || 15}%</span>
           </div>
@@ -286,23 +286,13 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
       <div className="p-4 rounded-2xl bg-cyan-50/50 border border-cyan-200/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
         <div className="space-y-0.5">
           <div className="font-black text-cyan-950 flex items-center gap-1.5">
-            <span>Connected R2 Storage:</span>
-            <span className="font-mono text-cyan-800 bg-cyan-100 px-2 py-0.5 rounded">
-              pds-school-storage
-            </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.2 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              MongoDB Atlas Synced
-            </span>
+            <span>Media storage</span>
           </div>
           <p className="text-cyan-800 text-[11px]">
-            Total Objects: <strong>{safeMediaItems.length} files</strong> | Consumed:{' '}
+            Files: <strong>{safeMediaItems.length} files</strong> | Space used:{' '}
             <strong>{formatSize(calculatedTotalBytes)}</strong>
           </p>
         </div>
-        <span className="text-[11px] font-bold text-cyan-900 bg-white px-3 py-1 rounded-full border border-cyan-200">
-          Endpoint: <code>/api/files/content</code>
-        </span>
       </div>
 
       {/* Filter Toolbar */}
@@ -519,7 +509,7 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
                 <p className="text-xs text-slate-500 max-w-sm mx-auto">
                   {searchTerm || selectedFolder !== 'ALL'
                     ? 'No media assets match your active search filter.'
-                    : 'There are currently no uploaded media files stored in Cloudflare R2 or MongoDB.'}
+                    : 'No media files uploaded yet.'}
                 </p>
               </div>
 
@@ -604,7 +594,7 @@ export const MediaLibraryTab: React.FC<MediaLibraryTabProps> = ({
               </div>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              This will permanently delete this asset from the Cloudflare R2 bucket and remove its metadata from MongoDB Atlas. If it is referenced in a hero banner or gallery, it will no longer display.
+              This permanently deletes the file. If it is referenced in a hero banner or gallery, it will no longer display.
             </p>
             <div className="flex items-center justify-end gap-3 pt-2">
               <button

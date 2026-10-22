@@ -16,8 +16,10 @@ import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { formatRoleLabel, getAuthorizedModulesForUser } from '../utils/rbac';
 import { AttendanceCalendar } from '../components/AttendanceCalendar';
 import { LeavePanel } from '../components/LeavePanel';
+import { ChangePasswordCard } from '../components/auth/ChangePasswordCard';
 import { Icon } from '../components/teacher-home/Icon';
 import { apiService } from '../services/apiService';
+import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 interface ProfileScreenProps {
   user: User;
@@ -34,6 +36,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onLogout,
   onNavigateModule,
 }) => {
+  const sid = useSchoolIdentity();
   const [syncing, setSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState<string | null>(null);
   const [calendarKey, setCalendarKey] = useState(0);
@@ -132,6 +135,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           employeeId={isStudent ? undefined : user.employeeId}
           onChanged={() => setCalendarKey((k) => k + 1)}
         />
+        <ChangePasswordCard />
 
         {/* Sync message */}
         {syncSuccess && (
@@ -198,22 +202,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>School Name</Text>
-            <Text style={styles.detailValue}>{SCHOOL_INFO.name}</Text>
+            <Text style={styles.detailValue}>{sid.name || NOT_CONFIGURED}</Text>
           </View>
 
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>Board & Affiliation</Text>
-            <Text style={styles.detailValue}>CBSE, New Delhi ({SCHOOL_INFO.affiliationNumber})</Text>
+            <Text style={styles.detailValue}>{sid.affiliationNo ? `${sid.board ? `${sid.board} ` : ''}(${sid.affiliationNo})` : NOT_CONFIGURED}</Text>
           </View>
 
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>School Code</Text>
-            <Text style={styles.detailValue}>{SCHOOL_INFO.schoolCode}</Text>
+            <Text style={styles.detailValue}>{sid.schoolCode || NOT_CONFIGURED}</Text>
           </View>
 
           <View style={styles.detailRow}>
             <Text style={styles.detailLabel}>Academic Session</Text>
-            <Text style={styles.detailValue}>{SCHOOL_INFO.currentSession}</Text>
+            <Text style={styles.detailValue}>{sid.session || SCHOOL_INFO.currentSession}</Text>
           </View>
 
           <View style={styles.detailRow}>
