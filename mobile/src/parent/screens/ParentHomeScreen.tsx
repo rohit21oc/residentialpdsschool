@@ -184,6 +184,18 @@ export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) =
         ))}
       </View>
 
+      {/* Chat with the school */}
+      <TouchableOpacity style={styles.chatCard} onPress={() => onNavigate('chat')} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="Message school">
+        <View style={styles.chatIcon}>
+          <Icon name="megaphone" size={20} color={TH.gold} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T style={styles.chatTitle}>Message school</T>
+          <T style={styles.chatSub} numberOfLines={1}>Ask about fees, leave or your child's progress</T>
+        </View>
+        <Icon name="chevron" size={16} color={TH.onNavyMuted} />
+      </TouchableOpacity>
+
       {/* Upcoming exams */}
       <View style={styles.section}>
         <SectionHeading title="Upcoming exams" />
@@ -259,6 +271,10 @@ const styles = StyleSheet.create({
   glanceSub: { fontFamily: FONT.regular, fontSize: 12, color: TH.muted },
   glanceMuted: { fontFamily: FONT.semibold, fontSize: 14, color: TH.muted, marginTop: 4 },
   quickRow: { flexDirection: 'row', gap: SPACE.sm },
+  chatCard: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md, backgroundColor: TH.navy, borderRadius: 16, padding: SPACE.md },
+  chatIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center' },
+  chatTitle: { fontFamily: FONT.semibold, fontSize: 15, color: '#FFFFFF' },
+  chatSub: { fontFamily: FONT.regular, fontSize: 12, color: TH.onNavyMuted },
   quick: { flex: 1, minHeight: 76, alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 14, backgroundColor: TH.surface, borderWidth: 1, borderColor: TH.border },
   quickIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: TH.tile, alignItems: 'center', justifyContent: 'center' },
   quickLabel: { fontFamily: FONT.medium, fontSize: 11, color: TH.ink },

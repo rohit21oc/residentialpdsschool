@@ -219,8 +219,8 @@ export const PrintableSalarySlipModal: React.FC<PrintableSalarySlipModalProps> =
               <strong className="text-rose-700 text-sm">{record.unpaidLeaveDays ?? 0}</strong>
             </div>
             <div>
-              <span className="text-[10px] text-slate-500 block uppercase font-bold">Paid Leave</span>
-              <strong className="text-blue-700 text-sm">{record.approvedPaidLeaveDays ?? 0}</strong>
+              <span className="text-[10px] text-slate-500 block uppercase font-bold">Leave Forgiven</span>
+              <strong className="text-blue-700 text-sm">{record.waivedLeaveDays ?? record.approvedPaidLeaveDays ?? 0}{typeof record.leaveDaysTaken === 'number' ? ` of ${record.leaveDaysTaken}` : ''}</strong>
             </div>
             <div>
               <span className="text-[10px] text-slate-500 block uppercase font-bold">Daily Rate</span>

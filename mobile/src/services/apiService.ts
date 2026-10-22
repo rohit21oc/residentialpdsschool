@@ -1192,7 +1192,7 @@ class ApiService {
       ok: res.ok,
       status: res.status,
       records: res.ok && Array.isArray(res.data?.records) ? res.data.records : [],
-      leaves: [],
+      leaves: res.ok && Array.isArray(res.data?.leaves) ? res.data.leaves : [],
       holidays: res.ok && Array.isArray(res.data?.holidays) ? res.data.holidays : [],
       error: res.error,
     };
@@ -1296,6 +1296,102 @@ class ApiService {
     const res = await this.request<any>('/api/payments/razorpay/verify', 'POST', params);
     if (!res.ok || !res.data?.success) return { ok: false, error: res.data?.error || res.error || 'Payment verification failed.' };
     return { ok: true, receiptNumber: res.data.receiptNumber };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Leave (staff + students), parent chat, fee dues, events
+  // ---------------------------------------------------------------------------
+
+  /** Apply for (or, as an approver, record) staff leave. status 'APPROVED' only works for approvers. */
+  public async applyStaffLeave(input: { staffId?: string; employeeId?: string; leaveType: string; startDate: string; endDate: string; reason: string; status?: 'APPROVED' }): Promise<{ ok: boolean; status: number; leave?: any; error?: string }> {
+    const res = await this.request<any>('/api/staff-leaves', 'POST', input);
+    this.clearCache('leave');
+    this.clearCache('calendar');
+    return { ok: res.ok && res.data?.success !== false, status: res.status, leave: res.data?.leave, error: res.data?.error || res.error };
+  }
+
+  public async decideStaffLeave(id: string, status: 'APPROVED' | 'REJECTED', remarks?: string): Promise<{ ok: boolean; status: number; error?: string }> {
+    const res = await this.request<any>(`/api/staff-leaves/${encodeURIComponent(id)}/status`, 'PUT', { status, remarks });
+    this.clearCache('leave');
+    this.clearCache('calendar');
+    return { ok: res.ok && res.data?.success !== false, status: res.status, error: res.data?.error || res.error };
+  }
+
+  public async getStudentLeaves(params: { studentId?: string; status?: string } = {}): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const q = new URLSearchParams();
+    if (params.studentId) q.set('studentId', params.studentId);
+    if (params.status) q.set('status', params.status);
+    const qs = q.toString();
+    const res = await this.request<any>(`/api/student-leaves${qs ? `?${qs}` : ''}`, 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
+  }
+
+  public async applyStudentLeave(input: { studentId: string; leaveType: string; startDate: string; endDate: string; reason: string; status?: 'APPROVED' }): Promise<{ ok: boolean; status: number; leave?: any; error?: string }> {
+    const res = await this.request<any>('/api/student-leaves', 'POST', input);
+    this.clearCache('calendar');
+    this.clearCache('attendance');
+    return { ok: res.ok && res.data?.success !== false, status: res.status, leave: res.data?.leave, error: res.data?.error || res.error };
+  }
+
+  public async decideStudentLeave(id: string, status: 'APPROVED' | 'REJECTED' | 'CANCELLED', remarks?: string): Promise<{ ok: boolean; status: number; error?: string }> {
+    const res = await this.request<any>(`/api/student-leaves/${encodeURIComponent(id)}/status`, 'PUT', { status, remarks });
+    this.clearCache('calendar');
+    this.clearCache('attendance');
+    return { ok: res.ok && res.data?.success !== false, status: res.status, error: res.data?.error || res.error };
+  }
+
+  public async getChatThreads(): Promise<{ ok: boolean; status: number; data: any[]; unreadTotal: number; error?: string }> {
+    const res = await this.request<any>('/api/parent-chat/threads', 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], unreadTotal: Number(res.data?.unreadTotal) || 0, error: res.data?.error || res.error };
+  }
+
+  public async getChatMessages(studentId: string): Promise<{ ok: boolean; status: number; data: any[]; student?: any; parentName?: string; error?: string }> {
+    const res = await this.request<any>(`/api/parent-chat/${encodeURIComponent(studentId)}/messages`, 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], student: res.data?.student, parentName: res.data?.parentName, error: res.data?.error || res.error };
+  }
+
+  public async sendChatMessage(studentId: string, text: string): Promise<{ ok: boolean; status: number; message?: any; error?: string }> {
+    const res = await this.request<any>(`/api/parent-chat/${encodeURIComponent(studentId)}/messages`, 'POST', { text }, { retries: 0 });
+    return { ok: res.ok && res.data?.success !== false, status: res.status, message: res.data?.message, error: res.data?.error || res.error };
+  }
+
+  public async getFeeDuesSummary(): Promise<{ ok: boolean; status: number; data: any[]; totalPending: number; error?: string }> {
+    const res = await this.request<any>('/api/fee-dues/summary', 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], totalPending: Number(res.data?.totalPending) || 0, error: res.data?.error || res.error };
+  }
+
+  public async sendFeeDueAlerts(studentIds: string[], options: { sendSms?: boolean; note?: string } = {}): Promise<{ ok: boolean; status: number; sent: number; skipped: number; sms?: { requested: boolean; configured: boolean; sent: number; failed: number }; error?: string }> {
+    const res = await this.request<any>('/api/fee-dues/notify', 'POST', { studentIds, ...options }, { retries: 0, timeoutMs: 60000 });
+    return { ok: res.ok && res.data?.success !== false, status: res.status, sent: Number(res.data?.sent) || 0, skipped: Number(res.data?.skipped) || 0, sms: res.data?.sms, error: res.data?.error || res.error };
+  }
+
+  public async getChildFeeDues(studentId: string): Promise<{ ok: boolean; status: number; totalPending: number; overdue: number; items: any[]; lastAlertAt?: string | null; lastAlertText?: string | null; error?: string }> {
+    const res = await this.request<any>(`/api/parent/fee-dues?studentId=${encodeURIComponent(studentId)}`, 'GET', undefined, { skipCache: true });
+    const d = res.data || {};
+    return { ok: res.ok, status: res.status, totalPending: Number(d.totalPending) || 0, overdue: Number(d.overdue) || 0, items: Array.isArray(d.items) ? d.items : [], lastAlertAt: d.lastAlertAt, lastAlertText: d.lastAlertText, error: d.error || res.error };
+  }
+
+  /** Signed-in event list with "interested" counts. */
+  public async getEventsForMe(all = false): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>(`/api/events${all ? '?all=1' : ''}`, 'GET', undefined, { skipCache: true });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.data?.error || res.error };
+  }
+
+  public async setEventInterest(id: string, interested: boolean): Promise<{ ok: boolean; status: number; event?: any; error?: string }> {
+    const res = await this.request<any>(`/api/events/${encodeURIComponent(id)}/interest`, 'POST', { interested }, { retries: 0 });
+    return { ok: res.ok && res.data?.success !== false, status: res.status, event: res.data?.event, error: res.data?.error || res.error };
+  }
+
+  public async saveEvent(input: Record<string, any>, id?: string): Promise<{ ok: boolean; status: number; data?: any; error?: string }> {
+    const res = await this.request<any>(id ? `/api/public/events/${encodeURIComponent(id)}` : '/api/public/events', id ? 'PUT' : 'POST', input, { retries: 0 });
+    this.clearCache('events');
+    return { ok: res.ok, status: res.status, data: res.data, error: res.data?.error || res.error };
+  }
+
+  public async deleteEvent(id: string): Promise<{ ok: boolean; status: number; error?: string }> {
+    const res = await this.request<any>(`/api/public/events/${encodeURIComponent(id)}`, 'DELETE', undefined, { retries: 0 });
+    this.clearCache('events');
+    return { ok: res.ok, status: res.status, error: res.data?.error || res.error };
   }
 }
 

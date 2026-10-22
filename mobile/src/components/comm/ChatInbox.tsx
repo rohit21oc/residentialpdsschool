@@ -1,0 +1,203 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { T } from '../teacher-home/T';
+import { Icon } from '../teacher-home/Icon';
+import { FONT, TH } from '../../theme/teacherHome';
+import { apiService } from '../../services/apiService';
+import { ChatThread } from '../ChatThread';
+
+/** Staff side of parent chat: conversations list, start a new chat, open a thread. */
+
+export function relTime(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const diff = Date.now() - d.getTime();
+  if (Number.isNaN(diff)) return '';
+  const m = Math.round(diff / 60000);
+  if (m < 1) return 'now';
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h`;
+  const days = Math.round(h / 24);
+  if (days < 7) return `${days}d`;
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+}
+
+const initials = (n?: string) => String(n || '?').split(' ').map((x) => x[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
+
+export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: number) => void; openStudent?: { id: string; name?: string } | null; onOpenedStudent?: () => void }> = ({ refreshKey, onUnreadChange, openStudent, onOpenedStudent }) => {
+  const [threads, setThreads] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [active, setActive] = useState<{ id: string; name: string; sub?: string } | null>(null);
+  const [picker, setPicker] = useState(false);
+  const [students, setStudents] = useState<any[]>([]);
+  const [studentsLoading, setStudentsLoading] = useState(false);
+  const [pq, setPq] = useState('');
+
+  const load = useCallback(async () => {
+    const r = await apiService.getChatThreads();
+    if (r.ok) {
+      setThreads(r.data);
+      setError(null);
+      onUnreadChange?.(r.unreadTotal);
+    } else setError(r.error || 'Chats could not be loaded.');
+    setLoading(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    void load();
+    const t = setInterval(load, 20000);
+    return () => clearInterval(t);
+  }, [load, refreshKey]);
+
+  // Opened from elsewhere (e.g. the Fee dues list).
+  useEffect(() => {
+    if (openStudent) {
+      setActive({ id: openStudent.id, name: openStudent.name || 'Student' });
+      onOpenedStudent?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openStudent]);
+
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    return threads.filter((t) => !s || [t.studentName, t.parentName, t.className, t.admissionNumber].some((x) => String(x || '').toLowerCase().includes(s)));
+  }, [threads, q]);
+
+  const openPicker = async () => {
+    setPicker(true);
+    setPq('');
+    if (students.length) return;
+    setStudentsLoading(true);
+    const r = await apiService.getAllStudents({ status: 'ACTIVE' });
+    setStudents(r.ok ? r.data : []);
+    setStudentsLoading(false);
+  };
+  const pickList = useMemo(() => {
+    const s = pq.trim().toLowerCase();
+    return students.filter((x) => !s || [x.name, x.admissionNumber, x.className, x.fatherName].some((v) => String(v || '').toLowerCase().includes(s))).slice(0, 60);
+  }, [students, pq]);
+
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={s.toolbar}>
+        <View style={s.search}>
+          <Icon name="users" size={16} color={TH.muted} />
+          <TextInput value={q} onChangeText={setQ} placeholder="Search student or parent" placeholderTextColor={TH.muted} style={s.searchInput} />
+        </View>
+        <Pressable onPress={openPicker} style={s.newBtn} accessibilityRole="button">
+          <T style={s.newText}>New chat</T>
+        </Pressable>
+      </View>
+
+      {loading ? (
+        <ActivityIndicator color={TH.royal} style={{ marginTop: 24 }} />
+      ) : error ? (
+        <Pressable onPress={load}><T style={s.error}>{error} Tap to retry.</T></Pressable>
+      ) : list.length === 0 ? (
+        <View style={s.empty}>
+          <Icon name="megaphone" size={30} color={TH.muted} />
+          <T style={s.emptyTitle}>{q ? 'No chat matches.' : 'No conversations yet'}</T>
+          <T style={s.emptySub}>Start a chat with any parent, or send fee-due reminders from the Fee dues tab.</T>
+        </View>
+      ) : (
+        <View style={s.listCard}>
+          {list.map((t, i) => (
+            <Pressable key={t.studentId} onPress={() => setActive({ id: t.studentId, name: t.studentName, sub: t.parentName })} style={[s.row, i > 0 && s.rowBorder]} accessibilityRole="button">
+              <View style={s.avatar}><T style={s.avatarText}>{initials(t.studentName)}</T></View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={s.rowTop}>
+                  <T style={[s.name, t.unread > 0 && { fontFamily: FONT.bold }]} numberOfLines={1}>{t.studentName}</T>
+                  <T style={[s.time, t.unread > 0 && { color: TH.royal }]}>{relTime(t.lastAt)}</T>
+                </View>
+                <T style={s.sub} numberOfLines={1}>{[t.parentName, t.className && `Class ${t.className}${t.section ? `-${t.section}` : ''}`].filter(Boolean).join(' · ')}</T>
+                <View style={s.rowTop}>
+                  <T style={[s.preview, t.unread > 0 && { color: TH.ink, fontFamily: FONT.medium }]} numberOfLines={1}>
+                    {t.lastKind === 'FEE_DUE' ? '💰 Fee due reminder' : `${t.lastSide === 'SCHOOL' ? 'You: ' : ''}${t.lastText}`}
+                  </T>
+                  {t.unread > 0 && <View style={s.badge}><T style={s.badgeText}>{t.unread}</T></View>}
+                </View>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
+      {/* Thread */}
+      <Modal visible={!!active} animationType="slide" onRequestClose={() => { setActive(null); load(); }}>
+        {active && (
+          <SafeAreaView style={s.safe}>
+            <View style={s.head}>
+              <Pressable onPress={() => { setActive(null); load(); }} style={s.back} accessibilityLabel="Back">
+                <Icon name="chevron-left" size={22} color={TH.navy} />
+              </Pressable>
+              <View style={s.avatarSm}><T style={s.avatarText}>{initials(active.name)}</T></View>
+              <View style={{ flex: 1 }}>
+                <T style={s.headTitle} numberOfLines={1}>{active.name}</T>
+                <T style={s.sub} numberOfLines={1}>{active.sub ? `Parent: ${active.sub}` : 'Parent chat'}</T>
+              </View>
+            </View>
+            <ChatThread studentId={active.id} side="SCHOOL" />
+          </SafeAreaView>
+        )}
+      </Modal>
+
+      {/* Start a chat */}
+      <Modal visible={picker} animationType="slide" onRequestClose={() => setPicker(false)}>
+        <SafeAreaView style={s.safe}>
+          <View style={s.head}>
+            <Pressable onPress={() => setPicker(false)} style={s.back} accessibilityLabel="Close">
+              <Icon name="x" size={20} color={TH.navy} />
+            </Pressable>
+            <T style={s.headTitle}>Message a parent</T>
+          </View>
+          <View style={{ padding: 16, paddingBottom: 0 }}>
+            <TextInput value={pq} onChangeText={setPq} placeholder="Search student name, admission no. or class" placeholderTextColor={TH.muted} style={s.input} />
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 16, gap: 8 }} keyboardShouldPersistTaps="handled">
+            {studentsLoading ? <ActivityIndicator color={TH.royal} /> : pickList.length === 0 ? <T style={s.emptySub}>No students found.</T> : pickList.map((st) => (
+              <Pressable key={st.id} style={s.person} onPress={() => { setPicker(false); setActive({ id: st.id, name: st.name, sub: (st as any).fatherName || (st as any).parentName }); }}>
+                <T style={s.name}>{st.name}</T>
+                <T style={s.sub}>{[st.admissionNumber, st.className && `Class ${st.className}${st.section ? `-${st.section}` : ''}`, (st as any).fatherName && `Father: ${(st as any).fatherName}`].filter(Boolean).join(' · ')}</T>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+    </View>
+  );
+};
+
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: TH.bg },
+  toolbar: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  search: { flex: 1, minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: TH.border, backgroundColor: '#FFFFFF', paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  searchInput: { flex: 1, fontFamily: FONT.regular, fontSize: 14, color: TH.ink, minHeight: 42 },
+  newBtn: { minHeight: 44, paddingHorizontal: 16, borderRadius: 12, backgroundColor: TH.royal, justifyContent: 'center' },
+  newText: { fontFamily: FONT.semibold, fontSize: 14, color: '#FFFFFF' },
+  error: { fontFamily: FONT.medium, fontSize: 13, color: '#B42318', textAlign: 'center', padding: 16 },
+  empty: { alignItems: 'center', gap: 8, paddingVertical: 36, paddingHorizontal: 16 },
+  emptyTitle: { fontFamily: FONT.semibold, fontSize: 15, color: TH.ink },
+  emptySub: { fontFamily: FONT.regular, fontSize: 13, color: TH.muted, textAlign: 'center' },
+  listCard: { backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: TH.border, overflow: 'hidden' },
+  row: { flexDirection: 'row', gap: 12, padding: 12, alignItems: 'center' },
+  rowBorder: { borderTopWidth: 1, borderTopColor: TH.border },
+  rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  avatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: TH.navy, alignItems: 'center', justifyContent: 'center' },
+  avatarSm: { width: 36, height: 36, borderRadius: 18, backgroundColor: TH.navy, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontFamily: FONT.heading, fontSize: 14, color: TH.gold },
+  name: { fontFamily: FONT.semibold, fontSize: 15, color: TH.ink, flexShrink: 1 },
+  time: { fontFamily: FONT.regular, fontSize: 11, color: TH.muted },
+  sub: { fontFamily: FONT.regular, fontSize: 12, color: TH.muted },
+  preview: { fontFamily: FONT.regular, fontSize: 13, color: TH.muted, flexShrink: 1, marginTop: 2 },
+  badge: { minWidth: 20, height: 20, borderRadius: 10, backgroundColor: TH.royal, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  badgeText: { fontFamily: FONT.bold, fontSize: 11, color: '#FFFFFF' },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 8, paddingVertical: 8, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: TH.border },
+  back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  headTitle: { fontFamily: FONT.bold, fontSize: 16, color: TH.navy },
+  input: { minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: TH.border, backgroundColor: '#FFFFFF', paddingHorizontal: 12, fontFamily: FONT.regular, fontSize: 14, color: TH.ink },
+  person: { backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: TH.border, padding: 12, gap: 2 },
+});

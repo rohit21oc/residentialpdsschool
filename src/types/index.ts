@@ -440,6 +440,9 @@ export interface StaffPayrollRecord {
   lateDays?: number;
   unpaidLeaveDays?: number;
   approvedPaidLeaveDays?: number;
+  leaveDaysTaken?: number;
+  waivedLeaveDays?: number;
+  chargeableLeaveDays?: number;
   holidayDays?: number;
   weeklyOffDays?: number;
   lateDeduction?: number;

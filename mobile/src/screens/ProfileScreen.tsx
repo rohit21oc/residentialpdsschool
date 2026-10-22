@@ -15,6 +15,7 @@ import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { formatRoleLabel, getAuthorizedModulesForUser } from '../utils/rbac';
 import { AttendanceCalendar } from '../components/AttendanceCalendar';
+import { LeavePanel } from '../components/LeavePanel';
 import { Icon } from '../components/teacher-home/Icon';
 import { apiService } from '../services/apiService';
 
@@ -35,6 +36,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const [syncing, setSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState<string | null>(null);
+  const [calendarKey, setCalendarKey] = useState(0);
 
   const roleName = formatRoleLabel(user.role);
   const isStudent = user.role === 'STUDENT';
@@ -123,7 +125,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </View>
         )}
 
-        <AttendanceCalendar title="My Attendance" load={loadCalendar} />
+        <AttendanceCalendar key={calendarKey} title="My Attendance" load={loadCalendar} />
+        <LeavePanel
+          kind={isStudent ? 'student' : 'staff'}
+          subjectId={isStudent ? user.studentId || user.id : user.id}
+          employeeId={isStudent ? undefined : user.employeeId}
+          onChanged={() => setCalendarKey((k) => k + 1)}
+        />
 
         {/* Sync message */}
         {syncSuccess && (

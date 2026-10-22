@@ -2,7 +2,8 @@
  * Offline unit checks for the salary calculation (server/services/payrollService.ts).
  * Expected values are worked out independently from the documented school rules:
  *   daily rate = monthly / 30; late = 25% of a day per late day; unpaid absence = 1 day per day;
- *   approved paid leave, holidays, Sundays and unmarked days are not deducted.
+ *   holidays, Sundays and unmarked days are not deducted; of the approved leave taken in a month only
+ *   1 day (SICK preferred) is forgiven, every further leave day is deducted at monthly / 30.
  *
  * Usage: npx tsx scripts/verify-payroll-calculations.ts
  */
@@ -65,7 +66,24 @@ const run = (opts: { staff?: any; attendance?: any[]; leaves?: any[]; holidays?:
 }
 {
   const r = run({ attendance: [att('2026-09-09', 'LEAVE')], leaves: [leave('2026-09-09', '2026-09-09', 'APPROVED', 'CASUAL')] });
-  check('Approved paid leave → not deducted', r?.totalDeductions === 0 && r?.approvedPaidLeaveDays === 1, `${r?.totalDeductions}`);
+  check('1 approved leave in the month → forgiven, not deducted', r?.totalDeductions === 0 && r?.approvedPaidLeaveDays === 1, `${r?.totalDeductions}`);
+}
+{
+  // The school's own example: ₹30,000, 3 leave days → 1 forgiven (sick), 2 × ₹1,000 = ₹2,000 cut.
+  const r = run({ leaves: [leave('2026-09-14', '2026-09-15', 'APPROVED', 'CASUAL'), leave('2026-09-16', '2026-09-16', 'APPROVED', 'SICK')] });
+  check('3 leave days → 1 forgiven, 2 deducted = 2,000', r?.unpaidLeaveDeduction === 2000 && r?.netSalary === 28000 && (r as any)?.waivedLeaveDays === 1 && (r as any)?.chargeableLeaveDays === 2, `${r?.unpaidLeaveDeduction}`);
+}
+{
+  const r = run({ leaves: [leave('2026-09-14', '2026-09-14', 'APPROVED', 'CASUAL'), leave('2026-09-16', '2026-09-16', 'APPROVED', 'SICK')] });
+  check('Sick leave is the one forgiven when both types are taken', r?.unpaidLeaveDeduction === 1000 && (r as any)?.leaveDaysTaken === 2, `${r?.unpaidLeaveDeduction}`);
+}
+{
+  const r = run({ leaves: [leave('2026-09-14', '2026-09-14', 'APPROVED', 'LWP'), leave('2026-09-16', '2026-09-16', 'APPROVED', 'SICK')] });
+  check('Unpaid (LWP) leave is never forgiven; the sick day still is', r?.unpaidLeaveDeduction === 1000, `${r?.unpaidLeaveDeduction}`);
+}
+{
+  const r = run({ leaves: [leave('2026-09-12', '2026-09-14', 'APPROVED', 'SICK')] });
+  check('Leave spanning a Sunday counts only working days (2) → 1 deducted', r?.unpaidLeaveDeduction === 1000, `${r?.unpaidLeaveDeduction}`);
 }
 {
   const r = run({ attendance: [att('2026-09-09', 'LEAVE')] });

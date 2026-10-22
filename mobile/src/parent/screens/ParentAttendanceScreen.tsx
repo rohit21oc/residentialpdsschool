@@ -5,6 +5,7 @@ import { T } from '../../components/teacher-home/T';
 import { Icon } from '../../components/teacher-home/Icon';
 import { Card, SectionHeading, CardMessage } from '../../components/teacher-home/ListParts';
 import { apiService } from '../../services/apiService';
+import { LeavePanel } from '../../components/LeavePanel';
 import { useChildData, useParentChildren, NoActiveChild } from '../ParentChildContext';
 import { Banner, Figure, ParentHeader, Pill, Screen, SkeletonList, SPACE, StateBlock, Tone } from '../ui';
 import { formatDisplayDate, formatMonthLabel, kolkataDate, shiftMonth, summarizeAttendance, DayStatus } from '../../utils/parentRules';
@@ -42,6 +43,9 @@ export const ParentAttendanceScreen: React.FC<{ onOpenChildren: () => void }> = 
       ) : (
         <>
           {records.state === 'error' && <Banner text="Could not refresh. Showing the last loaded records." onRetry={records.refresh} />}
+
+          {/* Apply leave for the child; the school approves it and the days show as Leave. */}
+          <LeavePanel key={activeChild.id} kind="student" subjectId={activeChild.id} subjectName={activeChild.name} onChanged={records.refresh} />
 
           {/* Month chooser */}
           <View style={styles.monthBar}>
