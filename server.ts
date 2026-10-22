@@ -81,6 +81,7 @@ import { emailService } from './server/services/emailService.ts';
 import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
 import { validateNewPassword, AttemptLimiter } from './server/services/passwordPolicy.ts';
+import * as reportRules from './server/services/reportRules.ts';
 import * as razorpayService from './server/services/razorpayService.ts';
 import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
 import {
@@ -7738,7 +7739,16 @@ async function startServer() {
   app.get(['/api/analytics/official-reports', '/api/analytics/official-reports/', '/api/reports/analytics', '/api/reports', '/api/reports/institutional'], requirePermission('reports.view'), async (req: Request, res: Response) => {
     try {
       const currentUser = (req as any).currentUser as User;
-      const isPrivileged = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL'].includes(currentUser.role);
+      const reportRole = String(currentUser.role || '').toUpperCase();
+      // School-wide reports: administration, accounts and HR only. Teachers, students and
+      // parents never receive school-wide data here, whatever permissions they were given.
+      const REPORT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'HR_STAFF'];
+      if (!REPORT_ROLES.includes(reportRole)) {
+        return res.status(403).json({ success: false, error: 'Reports are available to the school administration only.' });
+      }
+      // Salary figures: payroll roles and the principal. Fee figures and dues lists: fee roles.
+      const isPrivileged = isStaffPayrollTier(reportRole) || reportRole === 'PRINCIPAL';
+      const canSeeFees = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT'].includes(reportRole) || hasPermission(currentUser, 'fees.view');
 
       const currentSessionDefault = schoolSettings.currentAcademicSession || '2026-2027';
       const requestedSession = (req.query.academicSession as string) || currentSessionDefault;
@@ -7748,6 +7758,16 @@ async function startServer() {
       const filterSection = req.query.section ? String(req.query.section).trim() : '';
       const filterExamId = req.query.examId ? String(req.query.examId).trim() : '';
       const filterSubjectId = req.query.subjectId ? String(req.query.subjectId).trim() : '';
+      if ((dateFrom && !reportRules.isIsoDate(dateFrom)) || (dateTo && !reportRules.isIsoDate(dateTo))) {
+        return res.status(400).json({ success: false, error: 'Dates must be in YYYY-MM-DD format.' });
+      }
+      if (dateFrom && dateTo && dateFrom > dateTo) {
+        return res.status(400).json({ success: false, error: 'The start date is after the end date.' });
+      }
+      const sessionDates = reportRules.sessionRange(requestedSession, schoolSettings.academicSessions || []);
+      const period = reportRules.reportPeriod(sessionDates, dateFrom, dateTo);
+      const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      const sameSessionOrUndated = (sess?: string) => !sess || reportRules.sameSession(sess, requestedSession);
 
       // Helper for flexible session matching (e.g. "2026-2027" vs "2026-27")
       const matchSession = (sess?: string): boolean => {
@@ -7760,8 +7780,21 @@ async function startServer() {
         return y1 === y2;
       };
 
-      // 1. ACTIVE CLASSES ONLY (never show inactive classes)
-      const activeClasses = classes.filter((c) => c.status === 'ACTIVE' || (c as any).isActive !== false);
+      // 1. ACTIVE CLASSES ONLY (never show inactive classes or sections)
+      const activeClasses = classes.filter((c) => reportRules.isActiveClass(c));
+      if (filterClassId && !activeClasses.some((c) => c.id === filterClassId)) {
+        return res.status(400).json({ success: false, error: 'That class is not an active class.' });
+      }
+      if (filterSection) {
+        const cls = activeClasses.find((c) => c.id === filterClassId);
+        if (!cls) return res.status(400).json({ success: false, error: 'Choose a class before choosing a section.' });
+        if (!reportRules.activeSectionsOf(cls).includes(filterSection.toUpperCase())) {
+          return res.status(400).json({ success: false, error: 'That section is not active for the selected class.' });
+        }
+      }
+      const classNameById = new Map(activeClasses.map((c) => [c.id, c.name]));
+      const inClass = (rec: any) => !filterClassId || rec?.classId === filterClassId || (!!rec?.className && rec.className === classNameById.get(filterClassId));
+      const inSection = (rec: any) => !filterSection || String(rec?.section || '').toUpperCase() === filterSection.toUpperCase();
 
       // 2. ACTIVE STUDENTS ONLY
       let filteredStudents = students.filter((s) => s.status === 'ACTIVE');
@@ -7772,13 +7805,13 @@ async function startServer() {
         filteredStudents = filteredStudents.filter((s) => s.classId === filterClassId);
       }
       if (filterSection) {
-        filteredStudents = filteredStudents.filter((s) => s.section === filterSection);
+        filteredStudents = filteredStudents.filter((s) => inSection(s));
       }
 
       // Withdrawn / Inactive students for tracking
       let withdrawnStudents = students.filter((s) => s.status === 'INACTIVE' || s.status === 'WITHDRAWN' || s.status === 'TRANSFERRED');
       if (filterClassId) withdrawnStudents = withdrawnStudents.filter((s) => s.classId === filterClassId);
-      if (filterSection) withdrawnStudents = withdrawnStudents.filter((s) => s.section === filterSection);
+      if (filterSection) withdrawnStudents = withdrawnStudents.filter((s) => inSection(s));
 
       // Total students summary
       const totalActiveStudents = filteredStudents.length;
@@ -7789,17 +7822,16 @@ async function startServer() {
       const totalHostelStudents = filteredStudents.filter((s) => Boolean(s.hostelRequired || s.hostelId || s.hostelRoomId || s.hostelStatus === 'ACTIVE')).length;
       const totalDayScholars = totalActiveStudents - totalHostelStudents;
 
-      const newAdmissions = filteredStudents.filter((s) => {
-        if (s.admissionDate && s.admissionDate.startsWith('2026')) return true;
-        if (s.academicSession && matchSession(s.academicSession)) return true;
-        return false;
-      }).length;
+      // New admission = admission date inside the reporting period (students without a date are not counted as new).
+      const isNewAdmission = (s: any) => reportRules.inPeriod(s.admissionDate || s.enrollmentDate, period);
+      const newAdmissions = filteredStudents.filter(isNewAdmission).length;
       const totalWithdrawn = withdrawnStudents.length;
 
       // 3. STAFF SUMMARY
-      const activeStaff = staff.filter((st) => st.accountStatus !== 'INACTIVE' && st.accountStatus !== 'RESIGNED');
-      const teachingStaff = activeStaff.filter((st) => st.department === 'ACADEMICS' || st.role === 'TEACHER');
-      const nonTeachingStaff = activeStaff.filter((st) => st.department !== 'ACADEMICS' && st.role !== 'TEACHER');
+      const activeStaff = staff.filter((st) => !isStaffInactive(st));
+      const isTeaching = (st: any) => String(st.role || '').toUpperCase() === 'TEACHER' || String(st.staffType || st.category || '').toUpperCase() === 'TEACHING' || !!st.teachingProfile?.isTeaching;
+      const teachingStaff = activeStaff.filter(isTeaching);
+      const nonTeachingStaff = activeStaff.filter((st) => !isTeaching(st));
 
       // 4. CLASS-WISE STUDENT STRENGTH & DEMOGRAPHICS
       const classWiseStrength: any[] = [];
@@ -7813,19 +7845,17 @@ async function startServer() {
 
       for (const cls of activeClasses) {
         if (filterClassId && cls.id !== filterClassId) continue;
-        const sectionsToEvaluate = (cls.sections && cls.sections.length > 0) ? cls.sections : ['A'];
-
+        const sectionsToEvaluate = reportRules.activeSectionsOf(cls);
         for (const sec of sectionsToEvaluate) {
-          if (filterSection && sec !== filterSection) continue;
-
-          const classSecStudents = filteredStudents.filter((s) => s.classId === cls.id && s.section === sec);
-          const classSecWithdrawn = withdrawnStudents.filter((s) => s.classId === cls.id && s.section === sec);
+          if (filterSection && sec !== filterSection.toUpperCase()) continue;
+          const classSecStudents = filteredStudents.filter((s) => s.classId === cls.id && String(s.section || 'A').toUpperCase() === sec);
+          const classSecWithdrawn = withdrawnStudents.filter((s) => s.classId === cls.id && String(s.section || 'A').toUpperCase() === sec);
 
           const b = classSecStudents.filter((s) => s.gender === 'MALE').length;
           const g = classSecStudents.filter((s) => s.gender === 'FEMALE').length;
           const h = classSecStudents.filter((s) => Boolean(s.hostelRequired || s.hostelId || s.hostelRoomId || s.hostelStatus === 'ACTIVE')).length;
           const d = classSecStudents.length - h;
-          const nw = classSecStudents.filter((s) => (s.admissionDate && s.admissionDate.startsWith('2026')) || (s.academicSession && matchSession(s.academicSession))).length;
+          const nw = classSecStudents.filter(isNewAdmission).length;
           const w = classSecWithdrawn.length;
 
           grandTotalStudents += classSecStudents.length;
@@ -7852,6 +7882,39 @@ async function startServer() {
         }
       }
 
+      // Active students whose class or section is not an active class-section (data to fix).
+      // They stay in the totals and get their own row so the table adds up.
+      const placedIds = new Set<string>();
+      for (const cls of activeClasses) {
+        const secs = reportRules.activeSectionsOf(cls);
+        filteredStudents.forEach((s) => { if (s.classId === cls.id && secs.includes(String(s.section || 'A').toUpperCase())) placedIds.add(s.id); });
+      }
+      const unplacedStudents = filterClassId ? [] : filteredStudents.filter((s) => !placedIds.has(s.id));
+      if (unplacedStudents.length) {
+        const h = unplacedStudents.filter((s) => Boolean(s.hostelRequired || s.hostelId || s.hostelRoomId || s.hostelStatus === 'ACTIVE')).length;
+        const row = {
+          classId: '',
+          className: 'Class not set up',
+          section: '—',
+          totalStudents: unplacedStudents.length,
+          boys: unplacedStudents.filter((s) => s.gender === 'MALE').length,
+          girls: unplacedStudents.filter((s) => s.gender === 'FEMALE').length,
+          hostel: h,
+          dayScholars: unplacedStudents.length - h,
+          newAdmissions: unplacedStudents.filter(isNewAdmission).length,
+          withdrawn: 0,
+          activeStrength: unplacedStudents.length,
+          needsAttention: true,
+        };
+        classWiseStrength.push(row);
+        grandTotalStudents += row.totalStudents;
+        grandTotalBoys += row.boys;
+        grandTotalGirls += row.girls;
+        grandTotalHostel += row.hostel;
+        grandTotalDayScholars += row.dayScholars;
+        grandTotalNew += row.newAdmissions;
+      }
+
       // Age distribution
       const ageGroups = {
         under5: 0,
@@ -7861,18 +7924,12 @@ async function startServer() {
         age17plus: 0,
         notSpecified: 0,
       };
-      const nowYear = 2026;
       filteredStudents.forEach((s) => {
-        if (!s.dob) {
+        const age = reportRules.ageOn(s.dob, todayIst);
+        if (age === null) {
           ageGroups.notSpecified++;
           return;
         }
-        const dobYear = parseInt(s.dob.substring(0, 4), 10);
-        if (isNaN(dobYear)) {
-          ageGroups.notSpecified++;
-          return;
-        }
-        const age = Math.max(0, nowYear - dobYear);
         if (age < 5) ageGroups.under5++;
         else if (age <= 8) ageGroups.age5to8++;
         else if (age <= 12) ageGroups.age9to12++;
@@ -7881,39 +7938,35 @@ async function startServer() {
       });
 
       // 5. FEES AUDIT & COLLECTION
-      let relevantLedgers = feeLedgers.filter((l) => matchSession(l.academicSession));
-      if (filterClassId) {
-        const clsName = activeClasses.find((c) => c.id === filterClassId)?.name;
-        relevantLedgers = relevantLedgers.filter((l) => l.classId === filterClassId || (clsName && l.className === clsName));
-      }
-      if (filterSection) {
-        relevantLedgers = relevantLedgers.filter((l) => l.section === filterSection);
-      }
-
-      let relevantPayments = feePayments.filter((p) => !p.academicSession || matchSession(p.academicSession));
-      if (dateFrom) relevantPayments = relevantPayments.filter((p) => p.paymentDate >= dateFrom);
-      if (dateTo) relevantPayments = relevantPayments.filter((p) => p.paymentDate <= dateTo);
-      if (filterClassId) {
-        const clsName = activeClasses.find((c) => c.id === filterClassId)?.name;
-        relevantPayments = relevantPayments.filter((p) => clsName && p.className === clsName);
-      }
-      if (filterSection) {
-        relevantPayments = relevantPayments.filter((p) => p.section === filterSection);
-      }
-
-      const totalFeeBilled = relevantLedgers.reduce((sum, l) => sum + (Number(l.amount || l.total) || 0), 0);
-      const totalFeeCollected = relevantPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-      const totalOutstanding = Math.max(0, totalFeeBilled - totalFeeCollected);
-      const collectionPercentage = totalFeeBilled > 0 ? Math.round((totalFeeCollected / totalFeeBilled) * 1000) / 10 : 0;
+      // Bills of the session (and class/section). Billed / paid / pending come from the bills themselves,
+      // so billed = collected + outstanding always holds. Receipts are listed for the reporting period.
+      const relevantLedgers = feeLedgers.filter((l) => sameSessionOrUndated(l.academicSession) && inClass(l) && inSection(l));
+      const relevantPayments = feePayments.filter((p) => sameSessionOrUndated(p.academicSession) && reportRules.inPeriod(p.paymentDate, period) && inClass(p) && inSection(p));
+      const ledgerTotals = relevantLedgers.reduce((acc, l) => {
+        const f = reportRules.ledgerFigures(l);
+        acc.billed += f.billed;
+        acc.paid += f.paid;
+        acc.pending += f.pending;
+        acc.excess += f.excess;
+        return acc;
+      }, { billed: 0, paid: 0, pending: 0, excess: 0 });
+      const totalFeeBilled = Math.round(ledgerTotals.billed);
+      const totalFeeCollected = Math.round(ledgerTotals.paid);
+      const totalOutstanding = Math.round(ledgerTotals.pending);
+      // Received over the bill amount (e.g. a late fee paid after the bill total was revised). billed + excess = collected + outstanding.
+      const excessReceived = Math.round(ledgerTotals.excess);
+      const collectionPercentage = reportRules.pct(totalFeeCollected, totalFeeBilled);
+      const collectedInPeriod = relevantPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
       // Student accounts mapping
       const studentLedgerMap = new Map<string, { totalDue: number; paid: number; pending: number; count: number; oldestDue?: string }>();
       relevantLedgers.forEach((l) => {
         const sid = l.studentId;
         const curr = studentLedgerMap.get(sid) || { totalDue: 0, paid: 0, pending: 0, count: 0 };
-        curr.totalDue += (Number(l.total || l.amount) || 0);
-        curr.paid += (Number(l.paidAmount) || 0);
-        curr.pending += (Number(l.pendingAmount) || 0);
+        const f = reportRules.ledgerFigures(l);
+        curr.totalDue += f.billed;
+        curr.paid += f.paid;
+        curr.pending += f.pending;
         curr.count++;
         if (l.dueDate && (!curr.oldestDue || l.dueDate < curr.oldestDue)) {
           curr.oldestDue = l.dueDate;
@@ -7964,13 +8017,18 @@ async function startServer() {
       for (const cls of activeClasses) {
         if (filterClassId && cls.id !== filterClassId) continue;
         const clsLedgers = relevantLedgers.filter((l) => l.classId === cls.id || l.className === cls.name);
-        const clsPayments = relevantPayments.filter((p) => p.className === cls.name);
         const clsStudents = filteredStudents.filter((s) => s.classId === cls.id);
-
-        const billed = clsLedgers.reduce((sum, l) => sum + (Number(l.amount || l.total) || 0), 0);
-        const collected = clsPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-        const outstanding = Math.max(0, billed - collected);
-        const collPct = billed > 0 ? Math.round((collected / billed) * 1000) / 10 : 0;
+        const t = clsLedgers.reduce((acc, l) => {
+          const f = reportRules.ledgerFigures(l);
+          acc.b += f.billed;
+          acc.p += f.paid;
+          acc.o += f.pending;
+          return acc;
+        }, { b: 0, p: 0, o: 0 });
+        const billed = Math.round(t.b);
+        const collected = Math.round(t.p);
+        const outstanding = Math.round(t.o);
+        const collPct = reportRules.pct(collected, billed);
 
         classWiseFeeCollection.push({
           classId: cls.id,
@@ -7997,8 +8055,8 @@ async function startServer() {
             admissionNumber: st.admissionNumber,
             className: st.className,
             section: st.section,
-            parentName: st.parentName || st.fatherName || 'Parent / Guardian',
-            parentPhone: st.parentPhone || st.mobile || 'N/A',
+            parentName: st.parentName || st.fatherName || '',
+            parentPhone: st.parentPhone || st.mobile || '',
             totalDue: acc.totalDue,
             amountPaid: acc.paid,
             pendingAmount: acc.pending,
@@ -8011,6 +8069,18 @@ async function startServer() {
 
       // Fee audit verification
       const feeAuditIssues: any[] = [];
+      relevantLedgers.forEach((l) => {
+        const f = reportRules.ledgerFigures(l);
+        if (f.excess >= 1) {
+          feeAuditIssues.push({
+            type: 'PAID_MORE_THAN_BILL',
+            severity: 'MEDIUM',
+            receiptNumber: l.receiptNumber || l.invoiceNumber || '',
+            description: `${l.studentName || 'A student'} (${l.feeType || l.feeMonth || 'bill'}): received ₹${Math.round(f.paid + f.pending).toLocaleString('en-IN')} against a bill of ₹${Math.round(f.billed).toLocaleString('en-IN')}.`,
+            recordId: l.id,
+          });
+        }
+      });
       const seenReceipts = new Set<string>();
       relevantPayments.forEach((p) => {
         if (p.receiptNumber) {
@@ -8037,11 +8107,8 @@ async function startServer() {
       });
 
       // 6. ATTENDANCE & DEFAULTERS
-      let relevantAttendance = attendance.slice();
-      if (dateFrom) relevantAttendance = relevantAttendance.filter((a) => a.date >= dateFrom);
-      if (dateTo) relevantAttendance = relevantAttendance.filter((a) => a.date <= dateTo);
-      if (filterClassId) relevantAttendance = relevantAttendance.filter((a) => a.classId === filterClassId);
-      if (filterSection) relevantAttendance = relevantAttendance.filter((a) => a.section === filterSection);
+      const activeStudentIds = new Set(filteredStudents.map((s) => s.id));
+      const relevantAttendance = attendance.filter((a) => reportRules.inPeriod(a.date, period) && activeStudentIds.has(a.studentId));
 
       const totalAttendanceMarked = relevantAttendance.length;
       const totalPresent = relevantAttendance.filter((a) => a.status === 'PRESENT').length;
@@ -8071,10 +8138,12 @@ async function startServer() {
       const attendanceDefaultersList: any[] = [];
       filteredStudents.forEach((st) => {
         const att = studentAttendanceMap.get(st.id) || { workingDays: 0, present: 0, absent: 0, leave: 0 };
-        const pct = att.workingDays > 0 ? Math.round((att.present / att.workingDays) * 1000) / 10 : 100;
-
-        let status: 'Good' | 'Warning' | 'Critical' | 'Severe' = 'Good';
-        if (pct < 50) {
+        const pctOrNull = reportRules.attendancePct(att.present, att.workingDays);
+        const pct = pctOrNull ?? 0;
+        let status: 'Good' | 'Warning' | 'Critical' | 'Severe' | 'No records' = pctOrNull === null ? 'No records' : 'Good';
+        if (pctOrNull === null) {
+          // Nothing marked for this student in the period: not counted in any band.
+        } else if (pct < 50) {
           status = 'Severe';
           countLt50++;
           countLt60++;
@@ -8101,22 +8170,23 @@ async function startServer() {
           present: att.present,
           absent: att.absent,
           leave: att.leave,
-          attendancePercentage: pct,
+          attendancePercentage: pctOrNull,
           status,
         });
       });
 
-      attendanceDefaultersList.sort((a, b) => a.attendancePercentage - b.attendancePercentage);
+      attendanceDefaultersList.sort((a, b) => (a.attendancePercentage ?? 101) - (b.attendancePercentage ?? 101));
 
       // Class-wise attendance table
       const classWiseAttendance: any[] = [];
       for (const cls of activeClasses) {
         if (filterClassId && cls.id !== filterClassId) continue;
-        const sectionsToEvaluate = (cls.sections && cls.sections.length > 0) ? cls.sections : ['A'];
+        const sectionsToEvaluate = reportRules.activeSectionsOf(cls);
         for (const sec of sectionsToEvaluate) {
-          if (filterSection && sec !== filterSection) continue;
-          const clsSecStudents = filteredStudents.filter((s) => s.classId === cls.id && s.section === sec);
-          const clsSecAtt = relevantAttendance.filter((a) => a.classId === cls.id && a.section === sec);
+          if (filterSection && sec !== filterSection.toUpperCase()) continue;
+          const clsSecStudents = filteredStudents.filter((s) => s.classId === cls.id && String(s.section || 'A').toUpperCase() === sec);
+          const secIds = new Set(clsSecStudents.map((s) => s.id));
+          const clsSecAtt = relevantAttendance.filter((a) => secIds.has(a.studentId));
           const pres = clsSecAtt.filter((a) => a.status === 'PRESENT').length;
           const abs = clsSecAtt.filter((a) => a.status === 'ABSENT').length;
           const lev = clsSecAtt.filter((a) => a.status === 'LEAVE' || a.status === 'HALF_DAY').length;
@@ -8150,7 +8220,11 @@ async function startServer() {
       }
 
       // 7. FACULTY & PAYROLL
-      const staffPayrollRecords = staffPayroll.slice();
+      // Payroll records whose month falls in the reporting period.
+      const staffPayrollRecords = staffPayroll.filter((p: any) => {
+        const ym = String(p.payrollMonth || '').slice(0, 7);
+        return /^\d{4}-\d{2}$/.test(ym) && (!period.from || `${ym}-31` >= period.from) && (!period.to || `${ym}-01` <= period.to);
+      });
       const grossSum = staffPayrollRecords.reduce((sum, p) => sum + (p.basicSalary + p.totalAllowances), 0);
       const netSum = staffPayrollRecords.reduce((sum, p) => sum + p.netSalary, 0);
       const dedSum = staffPayrollRecords.reduce((sum, p) => sum + p.totalDeductions, 0);
@@ -8170,37 +8244,40 @@ async function startServer() {
       };
 
       const staffWiseList = activeStaff.map((st) => {
-        const rec = staffPayrollRecords.find((p) => p.staffId === st.id || p.employeeId === st.employeeId);
-        const basic = rec ? rec.basicSalary : (typeof st.salary === 'number' ? st.salary : (st.salary?.basic || 0));
-        const allowances = rec ? rec.totalAllowances : 0;
-        const deductions = rec ? rec.totalDeductions : 0;
-        const gross = basic + allowances;
-        const net = rec ? rec.netSalary : (typeof st.salary === 'number' ? st.salary : (st.salary?.net || basic));
+        // Latest payroll record in the period; without one, salary columns stay empty (not guessed).
+        const recs = staffPayrollRecords.filter((p) => p.staffId === st.id || p.employeeId === st.employeeId).sort((a: any, b: any) => String(b.payrollMonth).localeCompare(String(a.payrollMonth)));
+        const rec = recs[0];
+        const basic = rec ? rec.basicSalary : null;
+        const allowances = rec ? rec.totalAllowances : null;
+        const deductions = rec ? rec.totalDeductions : null;
+        const gross = rec ? rec.basicSalary + rec.totalAllowances : null;
+        const net = rec ? rec.netSalary : null;
 
         return {
           employeeId: st.employeeId,
           employeeName: st.name,
           designation: st.designation,
           department: st.department,
-          employmentStatus: st.accountStatus || 'ACTIVE',
+          employmentStatus: st.status || st.accountStatus || 'ACTIVE',
+          payrollMonth: rec ? (rec as any).month || (rec as any).payrollMonth : null,
           basicSalary: isPrivileged ? basic : 'CONFIDENTIAL',
           allowances: isPrivileged ? allowances : 'CONFIDENTIAL',
           deductions: isPrivileged ? deductions : 'CONFIDENTIAL',
           grossSalary: isPrivileged ? gross : 'CONFIDENTIAL',
           netSalary: isPrivileged ? net : 'CONFIDENTIAL',
-          paymentStatus: rec ? rec.paymentStatus : 'PAID',
+          paymentStatus: rec ? rec.paymentStatus : 'NOT_GENERATED',
         };
       });
 
       // 8. EXAMINATION ANALYSIS
       let relevantExams = exams.filter((e) => matchSession(e.academicSession));
       if (filterExamId) relevantExams = relevantExams.filter((e) => e.id === filterExamId);
-      if (filterClassId) relevantExams = relevantExams.filter((e) => e.classIds && e.classIds.includes(filterClassId));
+      if (filterClassId) relevantExams = relevantExams.filter((e) => !e.classIds || e.classIds.length === 0 || e.classIds.includes(filterClassId));
 
       const examIds = new Set(relevantExams.map((e) => e.id));
       let relevantMarks = examMarks.filter((m) => examIds.has(m.examId));
       if (filterClassId) relevantMarks = relevantMarks.filter((m) => m.classId === filterClassId);
-      if (filterSection) relevantMarks = relevantMarks.filter((m) => m.section === filterSection);
+      if (filterSection) relevantMarks = relevantMarks.filter((m) => inSection(m));
       if (filterSubjectId) relevantMarks = relevantMarks.filter((m) => m.subjectId === filterSubjectId);
 
       const passedMarks = relevantMarks.filter((m) => m.status === 'PASS' || (!m.isAbsent && m.marksObtained >= (m.maxMarks * 0.33)));
@@ -8221,9 +8298,9 @@ async function startServer() {
       const studentExamScoreMap = new Map<string, { name: string; admissionNo: string; className: string; section: string; totalObtained: number; totalMax: number }>();
 
       relevantMarks.forEach((m) => {
-        const g = m.grade || 'C1';
-        if (gradeDistribution[g] !== undefined) gradeDistribution[g]++;
-        else gradeDistribution['E/F']++;
+        const g = m.grade || '';
+        if (g && gradeDistribution[g] !== undefined) gradeDistribution[g]++;
+        else if (g) gradeDistribution['E/F']++;
 
         const pct = m.maxMarks > 0 ? (m.marksObtained / m.maxMarks) * 100 : 0;
         totalPercentageSum += pct;
@@ -8325,7 +8402,8 @@ async function startServer() {
       // Monthly fee collection trend
       const monthlyFeeMap = new Map<string, { collected: number; count: number }>();
       relevantPayments.forEach((p) => {
-        const mKey = p.paymentDate ? p.paymentDate.substring(0, 7) : '2026-09';
+        if (!p.paymentDate) return;
+        const mKey = p.paymentDate.substring(0, 7);
         const curr = monthlyFeeMap.get(mKey) || { collected: 0, count: 0 };
         curr.collected += Number(p.amount) || 0;
         curr.count++;
@@ -8338,7 +8416,9 @@ async function startServer() {
       // Monthly admissions trend
       const monthlyAdmissionMap = new Map<string, number>();
       filteredStudents.forEach((st) => {
-        const admMonth = st.admissionDate ? st.admissionDate.substring(0, 7) : (st.enrollmentDate ? st.enrollmentDate.substring(0, 7) : '2026-04');
+        const admDate = st.admissionDate || st.enrollmentDate;
+        if (!admDate || !reportRules.inPeriod(admDate, period)) return;
+        const admMonth = String(admDate).substring(0, 7);
         monthlyAdmissionMap.set(admMonth, (monthlyAdmissionMap.get(admMonth) || 0) + 1);
       });
       const monthlyAdmissionTrends = Array.from(monthlyAdmissionMap.entries())
@@ -8348,7 +8428,8 @@ async function startServer() {
       // Monthly attendance trend
       const monthlyAttendanceMap = new Map<string, { present: number; total: number }>();
       relevantAttendance.forEach((a) => {
-        const attMonth = a.date ? a.date.substring(0, 7) : '2026-09';
+        if (!a.date) return;
+        const attMonth = a.date.substring(0, 7);
         const curr = monthlyAttendanceMap.get(attMonth) || { present: 0, total: 0 };
         curr.total++;
         if (a.status === 'PRESENT') curr.present++;
@@ -8364,13 +8445,14 @@ async function startServer() {
       // Monthly payroll trend
       const monthlyPayrollMap = new Map<string, { gross: number; net: number }>();
       staffPayrollRecords.forEach((p) => {
-        const pKey = p.month || 'August 2026';
+        const pKey = (p as any).payrollMonth || p.month;
+        if (!pKey) return;
         const curr = monthlyPayrollMap.get(pKey) || { gross: 0, net: 0 };
         curr.gross += (p.basicSalary + p.totalAllowances);
         curr.net += p.netSalary;
         monthlyPayrollMap.set(pKey, curr);
       });
-      const monthlyPayrollTrends = Array.from(monthlyPayrollMap.entries()).map(([month, d]) => ({
+      const monthlyPayrollTrends = Array.from(monthlyPayrollMap.entries()).sort((a, b) => String(a[0]).localeCompare(String(b[0]))).map(([month, d]) => ({
         month,
         gross: isPrivileged ? d.gross : 0,
         net: isPrivileged ? d.net : 0,
@@ -8389,19 +8471,24 @@ async function startServer() {
         };
       });
 
-      return res.json({
+      const reportPayload: any = {
         success: true,
         meta: {
-          schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-          schoolAddress: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
-          affiliationCode: schoolSettings.affiliationCode || '10030206405',
+          schoolName: schoolSettings.schoolName || '',
+          schoolAddress: schoolSettings.schoolAddress || '',
+          affiliationCode: schoolSettings.affiliationCode || schoolSettings.affiliationNumber || '',
+          affiliatedBoard: schoolSettings.affiliatedBoard || '',
+          schoolCode: schoolSettings.schoolCode || '',
+          logoFileKey: schoolSettings.logoFileKey || schoolSettings.schoolLogo || '',
           academicSession: requestedSession,
+          period,
+          access: { payroll: isPrivileged, fees: canSeeFees },
           generatedAt: new Date().toISOString(),
           generatedBy: currentUser ? `${currentUser.name} (${currentUser.role})` : 'Administrator',
           appliedFilters: {
             academicSession: requestedSession,
-            dateFrom: dateFrom || 'All Dates',
-            dateTo: dateTo || 'Present',
+            dateFrom: period.from || 'Session start',
+            dateTo: period.to || 'Session end',
             classId: filterClassId || 'All Classes',
             section: filterSection || 'All Sections',
             examId: filterExamId || 'All Exams',
@@ -8428,12 +8515,14 @@ async function startServer() {
             totalFeeBilled,
             totalFeeCollected,
             outstandingFees: totalOutstanding,
+            excessReceived,
             collectionPercentage,
             totalReceipts: relevantPayments.length,
+            collectedInPeriod,
             pendingAccounts,
             paidAccounts,
             partialAccounts,
-            averageReceiptAmount: relevantPayments.length > 0 ? Math.round(totalFeeCollected / relevantPayments.length) : 0,
+            averageReceiptAmount: relevantPayments.length > 0 ? Math.round(collectedInPeriod / relevantPayments.length) : 0,
           },
           attendance: {
             overallAttendancePercentage,
@@ -8470,6 +8559,7 @@ async function startServer() {
             newAdmissions: grandTotalNew,
             withdrawn: grandTotalWithdrawn,
           },
+          studentsWithoutActiveClass: unplacedStudents.length,
           demographics: {
             gender: { boys: totalBoys, girls: totalGirls, other: totalOtherGender },
             ageGroups,
@@ -8482,12 +8572,14 @@ async function startServer() {
             totalFeeBilled,
             totalFeeCollected,
             outstandingFees: totalOutstanding,
+            excessReceived,
             collectionPercentage,
+            collectedInPeriod,
             paidAccounts,
             partialAccounts,
             pendingAccounts,
             totalReceipts: relevantPayments.length,
-            averageReceiptAmount: relevantPayments.length > 0 ? Math.round(totalFeeCollected / relevantPayments.length) : 0,
+            averageReceiptAmount: relevantPayments.length > 0 ? Math.round(collectedInPeriod / relevantPayments.length) : 0,
             paymentModes: paymentModesBreakdown,
           },
           classWise: classWiseFeeCollection,
@@ -8562,10 +8654,28 @@ async function startServer() {
           monthlyPayroll: monthlyPayrollTrends,
           examWisePassPercentage: examWiseTrends,
         },
-      });
+      };
+      // Fee figures and the dues list (with parent phone numbers) only for fee roles.
+      if (!canSeeFees) {
+        reportPayload.executiveSummary.fees = null;
+        reportPayload.feeCollectionAndAudit = null;
+        reportPayload.trends.monthlyFee = [];
+      }
+      // Lists are capped; totals above are computed on everything.
+      const cap = (arr: any[], n: number) => ({ rows: arr.slice(0, n), total: arr.length });
+      if (reportPayload.feeCollectionAndAudit) {
+        const od = cap(reportPayload.feeCollectionAndAudit.outstandingDues, 500);
+        reportPayload.feeCollectionAndAudit.outstandingDues = od.rows;
+        reportPayload.feeCollectionAndAudit.outstandingDuesTotal = od.total;
+      }
+      const df = cap(reportPayload.attendanceAndDefaulters.defaulters, 1000);
+      reportPayload.attendanceAndDefaulters.defaulters = df.rows;
+      reportPayload.attendanceAndDefaulters.defaultersTotal = df.total;
+      logAudit(currentUser.name, reportRole, 'REPORT_VIEWED', 'Reports', requestedSession, `Viewed reports (${period.from} to ${period.to}${filterClassId ? `, class ${classNameById.get(filterClassId)}` : ''}${filterSection ? `-${filterSection}` : ''})`);
+      return res.json(reportPayload);
     } catch (err: any) {
       console.error('[OfficialReports] Analytics aggregation failed:', err);
-      res.status(500).json({ success: false, error: 'Failed to generate institutional analytics report: ' + (err.message || 'Server error') });
+      res.status(500).json({ success: false, error: 'The report could not be generated. Please try again.' });
     }
   });
 
