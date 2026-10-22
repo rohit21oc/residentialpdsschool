@@ -1,3 +1,4 @@
+import { QualifiedClassesPicker } from './QualifiedClassesPicker';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   AlertCircle,
@@ -179,7 +180,6 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const [assignedClassId, setAssignedClassId] = useState('');
   const [assignedSection, setAssignedSection] = useState('');
   const [assignedPrimarySubject, setAssignedPrimarySubject] = useState('');
-  const [additionalSubjects, setAdditionalSubjects] = useState<string[]>([]);
   const [teachingWorkload, setTeachingWorkload] = useState<number>(24);
   const [isClassTeacher, setIsClassTeacher] = useState(false);
   const [inchargeValue, setInchargeValue] = useState('');
@@ -299,12 +299,6 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
   const toggleQualifiedClass = (className: string) => {
     setClassesQualified((prev) =>
       prev.includes(className) ? prev.filter((c) => c !== className) : [...prev, className]
-    );
-  };
-
-  const toggleAdditionalSubject = (subName: string) => {
-    setAdditionalSubjects((prev) =>
-      prev.includes(subName) ? prev.filter((s) => s !== subName) : [...prev, subName]
     );
   };
 
@@ -431,7 +425,8 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
 
       const assignedSubjectsList: string[] = [];
       if (assignedPrimarySubject) assignedSubjectsList.push(assignedPrimarySubject);
-      additionalSubjects.forEach((s) => {
+      // Every subject in Subject Expertise is a subject this teacher can handle.
+      selectedSubjectExpertise.forEach((s) => {
         if (!assignedSubjectsList.includes(s)) assignedSubjectsList.push(s);
       });
 
@@ -516,7 +511,6 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
         assignedClasses: assignedClassesList,
         assignedSubjects: assignedSubjectsList,
         assignedPrimarySubject: assignedPrimarySubject || undefined,
-        additionalSubjects: additionalSubjects.length > 0 ? additionalSubjects : undefined,
         teachingWorkload: isTeachingVisible ? Math.min(50, Math.max(0, Number(teachingWorkload) || 0)) : undefined,
         classTeacherOf: isTeachingVisible && isClassTeacher && inchargeValue ? inchargeValue : undefined,
         houseClubResponsibility: combinedHouseClubStr || undefined,
@@ -551,7 +545,6 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
               assignedClassName: selectedClassObj?.name || '',
               assignedSection,
               assignedPrimarySubject,
-              additionalSubjects,
               teachingWorkloadPeriods: Number(teachingWorkload) || 0,
               academicDepartment: finalDepartment,
               isClassTeacher: Boolean(isClassTeacher && inchargeValue && inchargeValue === `${selectedClassObj?.name}-${assignedSection}`),
@@ -1290,6 +1283,9 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
                   )}
                 </div>
               </div>
+
+              {/* Classes Qualified to Teach Multi-select */}
+              <QualifiedClassesPicker classes={academicClasses} value={classesQualified} onToggle={toggleQualifiedClass} />
             </>
           )}
         </div>
@@ -1402,32 +1398,6 @@ export const AddStaffPageView: React.FC<AddStaffPageViewProps> = ({
                   </span>
                 </div>
 
-              </div>
-
-              {/* Additional Subjects Pill Selection */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Additional Subjects Handled
-                </label>
-                <div className="flex flex-wrap gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                  {academicSubjects.map((sub) => {
-                    const isSelected = additionalSubjects.includes(sub.name);
-                    return (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => toggleAdditionalSubject(sub.name)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
-                          isSelected
-                            ? 'bg-emerald-700 text-white'
-                            : 'bg-white text-slate-700 border border-slate-200 hover:border-slate-300'
-                        }`}
-                      >
-                        {sub.name}
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
 
               {/* Class Incharge */}

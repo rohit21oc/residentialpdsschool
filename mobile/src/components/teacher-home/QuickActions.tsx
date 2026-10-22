@@ -34,8 +34,8 @@ export const QuickActions: React.FC<{ actions: QuickActionItem[] }> = ({ actions
 );
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 8 },
-  action: { flex: 1, alignItems: 'center', gap: 8 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 14 },
+  action: { width: '25%', alignItems: 'center', gap: 8 },
   tile: {
     width: 48,
     height: 48,

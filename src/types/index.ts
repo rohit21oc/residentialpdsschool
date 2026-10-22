@@ -554,6 +554,7 @@ export interface TeacherStaff {
   portalRole?: UserRole;
   alsoPerformsTeaching?: boolean;
   assignedPrimarySubject?: string;
+  /** @deprecated Folded into subjectExpertise. Read only to migrate old records. */
   additionalSubjects?: string[];
   teachingWorkload?: number;
   academicDepartment?: string;

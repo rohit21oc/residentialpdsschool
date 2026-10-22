@@ -150,6 +150,16 @@ export interface TeacherTeachingAssignmentDetail {
   subjects: TeacherSubjectRef[];
 }
 
+/** One class as listed on My Classes: its sections, the teacher's subjects there and student counts. */
+export interface TeacherClassGroup {
+  classId: string;
+  className: string;
+  isClassTeacher: boolean;
+  studentCount: number;
+  sections: Array<{ section: string; isClassTeacher: boolean; studentCount: number }>;
+  subjects: string[];
+}
+
 export interface TeacherAuthorizedAssignments {
   success?: boolean;
   allAccess: boolean;
@@ -160,5 +170,9 @@ export interface TeacherAuthorizedAssignments {
   classes: TeacherClassAssignment[];
   subjects: TeacherSubjectRef[];
   detailedAssignments?: TeacherTeachingAssignmentDetail[];
+  /** Classes the teacher is assigned to (class incharge, teaching profile, assigned classes, timetable). */
+  assignedClasses?: TeacherClassGroup[];
+  /** Classes the teacher is qualified for but not assigned to. */
+  qualifiedOnlyClasses?: TeacherClassGroup[];
 }
 

@@ -174,6 +174,15 @@ export const MOBILE_MODULES: MobileModule[] = [
     isImplementedInPhase1: true,
   },
   {
+    id: 'my-classes',
+    title: 'My Classes',
+    description: 'Classes you are assigned to and classes you are qualified to teach',
+    iconName: '🏫',
+    roles: ['TEACHER'],
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
     id: 'students',
     title: 'My Students',
     description: 'Classroom student rosters, details & enrollment status',

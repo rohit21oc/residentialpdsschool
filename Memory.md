@@ -1984,3 +1984,10 @@ Details: `Phases.md` → Phase 34. Invariants:
 * **Reports** (`/api/analytics/official-reports`): roles in `REPORT_ROLES`; fees only for fee roles; salary only for payroll roles; formulas in `server/services/reportRules.ts` (billed + excess = collected + outstanding; no-attendance = null, never 100%). The web client never recalculates reports locally. Web `ReportsView` exports (CSV/PDF/Print) are built from the same response; mobile `ReportsScreen` uses the same API and shares text.
 * **Files:** every upload starts with `/api/files/presign-upload` (signed in, folder rules in `server/services/filePolicy.ts`); bytes go only into the caller's own open slot with the declared type/size; attach/delete/list check role and `uploadedBy`. `/api/files/content` stays public (UUID keys) but HTML/SVG/XML are sandboxed downloads. The web client must send `getAuthHeaders()` on every file call.
 * **Mobile package.json scripts must not change** (OTA fingerprint). New mobile tests are run directly: `cd mobile && npx tsx test/verify-reports-model.ts`. Fingerprint after this session: `1ca7b976…` (same as the production build).
+
+
+### Teacher access model and staff form (October 2026)
+- Subject Expertise is the single subject list on a teacher. The old "Additional Subjects Handled" field no longer exists; existing values were merged into Subject Expertise on server start and are folded in on save.
+- Classes Qualified to Teach is a multi-select of active classes. Together with assigned classes (class incharge, teaching profile, assigned classes, timetable) it decides which classes a teacher may open; Subject Expertise plus the primary subject decides which subjects they may enter marks for.
+- `GET /api/teacher/authorized-assignments` also returns `assignedClasses` and `qualifiedOnlyClasses` (with sections, subjects and student counts) for the mobile My Classes screen.
+- Mobile teacher navigation: bottom tabs Home, My Students, Attendance, Profile; side menu lists every authorized module including My Classes.

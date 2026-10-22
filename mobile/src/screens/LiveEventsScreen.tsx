@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
+import { CommsTabs } from '../components/CommsTabs';
 import { T } from '../components/teacher-home/T';
 import { Icon } from '../components/teacher-home/Icon';
 import { DatePickerField } from '../components/ui/DatePickerField';
@@ -23,13 +24,15 @@ interface Props {
   onBack: () => void;
   onOpenMenu?: () => void;
   onOpenProfile?: () => void;
+  /** Switches between Notices, Messages and Live Events. */
+  onNavigateModule?: (moduleId: string) => void;
 }
 
 const MANAGER_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ADMIN'];
 type Draft = { title: string; category: string; eventDate: string; endDate: string; time: string; location: string; description: string; isFeatured: boolean };
 const emptyDraft = (): Draft => ({ title: '', category: 'Cultural', eventDate: indiaToday(), endDate: '', time: '', location: '', description: '', isFeatured: false });
 
-export const LiveEventsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile }) => {
+export const LiveEventsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile, onNavigateModule }) => {
   const canManage = MANAGER_ROLES.includes(user.role);
   const today = indiaToday();
   const [events, setEvents] = useState<any[]>([]);
@@ -232,6 +235,7 @@ export const LiveEventsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, on
   return (
     <SafeAreaView style={s.safe}>
       <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="Live Events" subtitle={`${live.length ? `${live.length} live · ` : ''}${upcoming.length} upcoming`} />
+      <CommsTabs user={user} active="live-events" onNavigateModule={onNavigateModule} />
       <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}>
         {toast && <T style={s.toast}>{toast}</T>}
 

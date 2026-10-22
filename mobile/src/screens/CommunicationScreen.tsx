@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
+import { CommsTabs } from '../components/CommsTabs';
 import { T } from '../components/teacher-home/T';
 import { FONT, TH } from '../theme/teacherHome';
 import { Icon } from '../components/teacher-home/Icon';
@@ -39,6 +40,8 @@ interface Props {
   onBack: () => void;
   onOpenMenu?: () => void;
   onOpenProfile?: () => void;
+  /** Switches between Notices, Messages and Live Events. */
+  onNavigateModule?: (moduleId: string) => void;
 }
 
 const PAGE = 20;
@@ -69,7 +72,7 @@ const Chip: React.FC<{ label: string; on: boolean; onPress: () => void }> = ({ l
   </Pressable>
 );
 
-export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile }) => {
+export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile, onNavigateModule }) => {
   const mayPublish = canPublishNotices(user.role);
   // Notices
   const [notices, setNotices] = useState<NoticeLike[]>([]);
@@ -261,6 +264,7 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
   return (
     <SafeAreaView style={s.safe}>
       <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="Notices" subtitle={`${notices.length} notice${notices.length === 1 ? '' : 's'}`} />
+      <CommsTabs user={user} active="communication" onNavigateModule={onNavigateModule} />
 
       {banner && (
         <View style={[s.banner, { backgroundColor: banner.tone === 'ok' ? '#ECFDF3' : '#FEF3F2' }]} accessibilityLiveRegion="polite">
