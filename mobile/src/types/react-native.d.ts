@@ -91,6 +91,7 @@ declare module 'react-native' {
   export const StyleSheet: {
     create<T extends NamedStyles<T> | NamedStyles<any>>(styles: T | NamedStyles<T>): T;
     absoluteFill: ViewStyle;
+    absoluteFillObject: ViewStyle;
   };
 
   export interface ViewProps {
@@ -266,10 +267,21 @@ declare module 'react-native' {
     ): { start(callback?: () => void): void };
     function parallel(anims: Array<{ start(callback?: () => void): void }>): { start(callback?: () => void): void };
     function sequence(anims: Array<{ start(callback?: () => void): void }>): { start(callback?: () => void): void };
+    type Anim = { start(callback?: () => void): void; stop(): void };
+    function loop(anim: { start(callback?: () => void): void }): Anim;
+    function delay(ms: number): Anim;
+    function multiply(a: any, b: any): any;
     const View: React.FC<any>;
   }
 
-  export const Easing: { out(fn: (t: number) => number): (t: number) => number; cubic: (t: number) => number; ease: (t: number) => number };
+  export const Easing: {
+    out(fn: (t: number) => number): (t: number) => number;
+    in(fn: (t: number) => number): (t: number) => number;
+    inOut(fn: (t: number) => number): (t: number) => number;
+    cubic: (t: number) => number;
+    quad: (t: number) => number;
+    ease: (t: number) => number;
+  };
 
   export const Dimensions: {
     get(dim: 'window' | 'screen'): { width: number; height: number; scale: number; fontScale: number };
