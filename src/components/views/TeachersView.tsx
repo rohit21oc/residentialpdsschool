@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
+  Download,
   AlertCircle,
   ArrowDown,
   ArrowUp,
@@ -39,6 +40,7 @@ import { SchoolSettings, TeacherStaff, UserRole } from '../../types';
 import { api } from '../../services/api';
 import { PrintableIdCardModal } from '../modals/PrintableIdCardModal';
 import { fileUploadService } from '../../services/fileUploadService';
+import { downloadBlankForm } from '../../utils/blankFormsPdf';
 import { StaffFullProfileView } from '../teachers/StaffFullProfileView';
 import { AddStaffPageView } from '../teachers/AddStaffPageView';
 import { EditStaffPageView } from '../teachers/EditStaffPageView';
@@ -545,6 +547,16 @@ export const TeachersView: React.FC<TeachersViewProps> = ({
           <div className="hidden lg:flex items-center gap-1.5 text-xs text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 font-mono font-semibold">
             ID: <span className="text-blue-900">PDS + 4 Digits</span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => { void downloadBlankForm('staff', settings); }}
+            className="inline-flex items-center gap-2 px-3 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-all active:scale-95 shrink-0"
+            title="Download a blank A4 staff onboarding form (PDF) to print and fill by hand"
+          >
+            <Download className="w-4 h-4 text-slate-500" />
+            <span>Onboarding Form (PDF)</span>
+          </button>
 
           <button
             type="button"
