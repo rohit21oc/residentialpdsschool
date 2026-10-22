@@ -13,7 +13,7 @@ import { User, UserRole, PermissionKey, MobileModule } from '../types';
  * 8. Profile
  *
  * Unrelated modules (fees, admissions, transport, hostel, library, inventory,
- * website, reports, settings, permissions, audit-logs) are hidden for this release.
+ * website, settings, permissions, audit-logs) are hidden for this release.
  */
 export const MOBILE_MODULES: MobileModule[] = [
   {
@@ -305,6 +305,16 @@ export const MOBILE_MODULES: MobileModule[] = [
     isImplementedInPhase1: true,
   },
   {
+    id: 'reports',
+    title: 'Reports',
+    description: 'Students, fees, attendance, staff and exam reports',
+    iconName: '📊',
+    // Same roles the server allows (server.ts REPORT_ROLES); fee and salary data are filtered there.
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'HR_STAFF'],
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
     id: 'leave-requests',
     title: 'Leave Requests',
     description: 'Approve staff & student leave, or add leave for anyone',
@@ -544,6 +554,7 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
       'marks-entry',
       'homework',
       'report-card',
+      'reports',
     ];
   } else if (isStudent) {
     targetIds = [
@@ -578,6 +589,7 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
       targetIds.push('staff-attendance');
       targetIds.push('staff');
     }
+    if (user.role === 'ACCOUNTANT' || user.role === 'HR_STAFF') targetIds.push('reports');
     targetIds.push('my-payroll');
     targetIds.push('my-id-card');
   }

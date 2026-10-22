@@ -1255,6 +1255,20 @@ class ApiService {
     return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
   }
 
+  /**
+   * Institutional reports (same endpoint and access rules as the website).
+   * The server checks the role, validates the filters and withholds fee / salary data as needed.
+   */
+  public async getOfficialReports(f: { academicSession?: string; dateFrom?: string; dateTo?: string; classId?: string; section?: string }): Promise<{ ok: boolean; status: number; data: any; error?: string }> {
+    const q = Object.entries(f)
+      .filter(([, v]) => v)
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+      .join('&');
+    const res = await this.request<any>(`/api/analytics/official-reports${q ? `?${q}` : ''}`, 'GET', undefined, { timeoutMs: 45000, skipCache: true });
+    const error = res.ok ? undefined : res.status === 403 ? 'You do not have access to reports.' : res.data?.error || res.error || 'The report could not be loaded.';
+    return { ok: res.ok && !!res.data?.success, status: res.status, data: res.ok ? res.data : null, error };
+  }
+
   /** Exams with published results for one class and session. */
   public async getPublishedExams(classId: string, academicSession?: string): Promise<{ ok: boolean; status: number; data: Exam[]; error?: string }> {
     const q = new URLSearchParams({ classId, resultsStatus: 'PUBLISHED' });

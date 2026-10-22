@@ -8439,6 +8439,8 @@ async function startServer() {
         .sort((a, b) => a[0].localeCompare(b[0]))
         .map(([month, d]) => ({
           month,
+          present: d.present,
+          total: d.total,
           percentage: d.total > 0 ? Math.round((d.present / d.total) * 1000) / 10 : 0,
         }));
 
