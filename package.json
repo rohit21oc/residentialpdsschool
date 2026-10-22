@@ -23,6 +23,7 @@
     "verify:file-policy": "tsx scripts/verify-file-policy.ts",
     "verify:file-api": "node scripts/verify-file-api.mjs",
     "verify:url-safety": "tsx scripts/verify-url-safety.ts",
+    "verify:marksheet": "tsx scripts/verify-marksheet-extras.ts",
     "verify:blank-forms": "tsx scripts/verify-blank-forms.ts",
     "verify:admission-letter": "tsx scripts/verify-admission-letter-pdf.ts",
     "verify:attendance-register": "tsx scripts/verify-attendance-register-pdf.ts",

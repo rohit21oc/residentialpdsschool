@@ -6,6 +6,7 @@ import { api } from '../../services/api';
 import { fileUploadService } from '../../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../../constants/schoolLogo';
 import { buildMarksheet } from '../../utils/marksheetModel';
+import { makeMarksheetQr } from '../../utils/marksheetExtras';
 import { exportReportCardToPdf, exportBulkReportCardsToPdf } from '../../utils/reportCardPdfExporter';
 import { getDocumentImageBase64Async, preloadDocumentAssets } from '../../utils/documentImageHelper';
 
@@ -37,6 +38,7 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
   const [photosMap, setPhotosMap] = useState<Map<string, string>>(new Map());
   const [logoBase64, setLogoBase64] = useState<string | null>(null);
   const [sigBase64, setSigBase64] = useState<string | null>(null);
+  const [qrMap, setQrMap] = useState<Map<string, string>>(new Map());
 
   // Deduplicated list of applicable students
   const studentList = useMemo(() => {
@@ -188,12 +190,6 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
     }
   }, [studentList]);
 
-  if (!isOpen || studentList.length === 0) return null;
-
-  // Print action
-  // Print the same A4 PDF that Download produces so the two always match.
-  const handlePrint = () => handleDownloadPdf('print');
-
   // Helper: Get strictly active subjects assigned to a student's class
   const getStudentClassSubjects = (st: Student): Subject[] => {
     if (!st.classId) return [];
@@ -236,21 +232,41 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
     return list;
   };
 
+  // QR code per student (plain-text student details + result), built from the same marksheet model
+  useEffect(() => {
+    let alive = true;
+    if (!isOpen) return;
+    Promise.all(
+      studentList.map(async (st) => {
+        const sheet = buildMarksheet(getStudentClassSubjects(st), allExamMarks.filter((m) => m.studentId === st.id));
+        return [st.id, await makeMarksheetQr(st, sheet)] as const;
+      })
+    ).then((pairs) => {
+      if (!alive) return;
+      const map = new Map<string, string>();
+      pairs.forEach(([id, url]) => { if (url) map.set(id, url); });
+      setQrMap(map);
+    });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, studentList, allExamMarks, subjects]);
+
+  if (!isOpen || studentList.length === 0) return null;
+
+  // Print action
+  // Print the same A4 PDF that Download produces so the two always match.
+  const handlePrint = () => handleDownloadPdf('print');
+
   // Helper: marks, totals and result for one student (shared with the PDF export)
   const getStudentEvaluationData = (st: Student) => {
     const sheet = buildMarksheet(
       getStudentClassSubjects(st),
       allExamMarks.filter((m) => m.studentId === st.id)
     );
-    return { sheet, attendance: api.getStudentAttendanceSummary(st.id) };
+    return { sheet };
   };
 
   // PDF Export Action
-  const recordedAttendance = (id: string): number | undefined => {
-    const a = api.getStudentAttendanceSummary(id);
-    return a.total > 0 ? a.percentage : undefined;
-  };
-
   const handleDownloadPdf = async (action: 'download' | 'print' = 'download') => {
     setIsExportingPdf(true);
     try {
@@ -261,7 +277,6 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
           students: studentList,
           marksList: allExamMarks,
           getStudentSubjects: getStudentClassSubjects,
-          getStudentAttendance: (id) => api.getStudentAttendanceSummary(id),
           photosMap,
           logoBase64,
           sigBase64,
@@ -274,7 +289,6 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
           student: currentStudent,
           subjects: getStudentClassSubjects(currentStudent),
           marksList: allExamMarks,
-          attendancePercentage: recordedAttendance(currentStudent.id),
           photoBase64: studentPhoto,
           logoBase64,
           sigBase64,
@@ -353,11 +367,11 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
             <img
               src={photoSrc}
               alt={st.name}
-              className="w-16 h-20 sm:w-18 sm:h-22 rounded-md object-cover border border-slate-300 shadow-2xs shrink-0 bg-white"
+              className="w-[84px] h-[105px] rounded-md object-cover object-top border border-slate-300 shadow-2xs shrink-0 bg-white"
               referrerPolicy="no-referrer"
             />
           ) : (
-            <div className="w-16 h-20 sm:w-18 sm:h-22 rounded-md bg-slate-200 text-slate-700 font-bold text-lg flex items-center justify-center border border-slate-300 shrink-0">
+            <div className="w-[84px] h-[105px] rounded-md bg-slate-200 text-slate-700 font-bold text-2xl flex items-center justify-center border border-slate-300 shrink-0">
               {st.name.charAt(0)}
             </div>
           )}
@@ -402,10 +416,6 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
                 <strong className="text-slate-950">{mother}</strong>
               </div>
             )}
-            <div>
-              <span className="text-slate-500">Attendance:</span>{' '}
-              <strong className="text-emerald-700 font-bold">{data.attendance && data.attendance.total > 0 ? `${data.attendance.percentage}%` : '—'}</strong>
-            </div>
           </div>
         </div>
 
@@ -483,9 +493,13 @@ export const PrintableReportCardModal: React.FC<PrintableReportCardModalProps> =
             <div className="h-7 border-b border-dashed border-slate-500 mx-3 sm:mx-6"></div>
             <span className="font-semibold block mt-1 text-slate-700 text-[11px]">Class Teacher</span>
           </div>
-          <div>
-            <div className="h-7 border-b border-dashed border-slate-500 mx-3 sm:mx-6"></div>
-            <span className="font-semibold block mt-1 text-slate-700 text-[11px]">Parent / Guardian</span>
+          <div className="flex flex-col items-center">
+            {qrMap.get(st.id) ? (
+              <img src={qrMap.get(st.id)} alt="Student details QR" className="w-24 h-24 -mt-3 border border-slate-300 bg-white" />
+            ) : (
+              <div className="w-24 h-24 -mt-3 border border-dashed border-slate-300" />
+            )}
+            <span className="text-[9.5px] text-slate-500 block mt-0.5">Scan to view student details</span>
           </div>
           <div>
             <div className="h-7 border-b border-dashed border-slate-500 mx-3 sm:mx-6 flex items-center justify-center">

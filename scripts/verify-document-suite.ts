@@ -111,7 +111,6 @@ async function runDocumentVerification() {
     settings,
     subjects,
     marksList,
-    attendancePercentage: 94,
     photoBase64,
     logoBase64,
     sigBase64,
@@ -127,7 +126,6 @@ async function runDocumentVerification() {
     settings,
     marksList,
     getStudentSubjects: () => subjects.slice(0, 6),
-    getStudentAttendance: () => ({ percentage: 95 }),
   });
   if (!bulkReportSuccess) throw new Error('Bulk report cards generation failed!');
   console.log('✓ Bulk Report Cards generated successfully (2 students -> exactly 2 pages)');

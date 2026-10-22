@@ -185,7 +185,6 @@ async function runTestSuite() {
     settings: realSchoolSettings,
     subjects: mockSubjects,
     marksList: mockMarks,
-    attendancePercentage: 96.5,
   });
   assert.strictEqual(reportCardSuccess, true, 'Report Card PDF should export successfully');
   console.log('✓ Report Card PDF generated successfully.');
@@ -204,7 +203,6 @@ async function runTestSuite() {
     settings: realSchoolSettings,
     marksList: mockMarks,
     getStudentSubjects: () => mockSubjects,
-    getStudentAttendance: () => ({ percentage: 95 }),
   });
   assert.strictEqual(bulkReportSuccess, true, 'Bulk Report Cards PDF should export successfully');
   console.log('✓ Bulk Report Cards PDF generated successfully (2 students, 2 A4 pages).');
