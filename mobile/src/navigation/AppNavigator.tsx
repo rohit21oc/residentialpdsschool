@@ -46,6 +46,8 @@ export const AppNavigator: React.FC = () => {
   useEffect(() => {
     const bootstrap = async () => {
       try {
+        // Load the saved sign-in from the phone's secure storage before choosing the first screen.
+        await authStorage.init();
         const storedUser = authStorage.getUser();
         const storedToken = authStorage.getToken();
 
