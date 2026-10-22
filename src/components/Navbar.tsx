@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Banknote,
@@ -20,7 +20,8 @@ import { SchoolSettings, User } from '../types';
 import { fileUploadService } from '../services/fileUploadService';
 import { getSchoolLogoSrc, handleLogoError } from '../constants/schoolLogo';
 import { api } from '../services/api';
-import { useRealtimeStatus } from '../hooks/useRealtime';
+import { useRealtimeListener, useRealtimeStatus } from '../hooks/useRealtime';
+import type { RealtimeEvent } from '../types/realtime';
 
 interface NavbarProps {
   user: User;
@@ -53,6 +54,70 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showNotifMenu, setShowNotifMenu] = useState(false);
   const { isConnected, isPollingFallback } = useRealtimeStatus();
+  const profileRef = useRef<HTMLDivElement>(null);
+  const notifRef = useRef<HTMLDivElement>(null);
+  const [toast, setToast] = useState<{ id: string; title: string; text: string; urgent: boolean } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastToastId = useRef('');
+
+  // A new notice pops up under the bell for 2 seconds, then hides itself.
+  // The live event is only a "changed" signal (it carries no notice text), so the notice itself is read from
+  // this user's own, already permission-filtered notice list once that list has refreshed.
+  const onNoticeEvent = useCallback((event: RealtimeEvent) => {
+    if (event.action !== 'CREATE') return;
+    const eventTime = Date.parse(event.timestamp) || Date.now();
+    let tries = 0;
+    const look = () => {
+      const fresh = api
+        .getNotices()
+        .find((n: any) => {
+          if (!n?.id || n.id === lastToastId.current || n.status === 'DRAFT') return false;
+          const created = Date.parse(n.createdAt || '');
+          return !Number.isNaN(created) && Math.abs(created - eventTime) < 30000;
+        }) as any;
+      if (fresh) {
+        lastToastId.current = fresh.id;
+        setShowNotifMenu(false);
+        setToast({
+          id: String(fresh.id),
+          title: String(fresh.title || 'New notice'),
+          text: String(fresh.content || ''),
+          urgent: !!fresh.isUrgent,
+        });
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        toastTimer.current = setTimeout(() => setToast(null), 2000);
+      } else if (++tries < 10) {
+        setTimeout(look, 400);
+      }
+    };
+    look();
+  }, []);
+  useRealtimeListener('NOTICE', onNoticeEvent);
+  useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
+
+  // Profile / notification menus close on a click or tap outside them, and on Esc.
+  useEffect(() => {
+    if (!showProfileMenu && !showNotifMenu) return;
+    const onPointerDown = (e: Event) => {
+      const target = e.target as Node | null;
+      if (showProfileMenu && profileRef.current && target && !profileRef.current.contains(target)) setShowProfileMenu(false);
+      if (showNotifMenu && notifRef.current && target && !notifRef.current.contains(target)) setShowNotifMenu(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowProfileMenu(false);
+        setShowNotifMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [showProfileMenu, showNotifMenu]);
 
   // Compute clean role-specific subtitle strictly for the logged-in user
   let identitySubtitle = user.role.replace(/_/g, ' ');
@@ -207,11 +272,15 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Quick Notifications */}
-          <div className="relative">
+          <div className="relative" ref={notifRef}>
             <button
               type="button"
               id="nav-notifications-btn"
-              onClick={() => setShowNotifMenu(!showNotifMenu)}
+              onClick={() => {
+                setShowProfileMenu(false);
+                setToast(null);
+                setShowNotifMenu((open) => !open);
+              }}
               className="p-2 rounded-xl text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors relative border border-transparent hover:border-slate-200"
               title="Notifications"
               aria-label="Notifications"
@@ -221,6 +290,27 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-blue-600 rounded-full ring-2 ring-white"></span>
               )}
             </button>
+
+            {toast && !showNotifMenu && (
+              <button
+                type="button"
+                id="nav-notice-toast"
+                role="status"
+                onClick={() => {
+                  setToast(null);
+                  onNavigate('communication');
+                }}
+                className="notif-toast fixed top-[4.25rem] left-3 right-3 sm:left-auto sm:right-4 sm:w-80 text-left bg-white rounded-2xl shadow-xl border border-blue-200 p-3 z-50"
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-900 line-clamp-1">{toast.title}</span>
+                  {toast.urgent && (
+                    <span className="px-1.5 rounded text-[9px] font-extrabold bg-rose-100 text-rose-800 shrink-0">URGENT</span>
+                  )}
+                </span>
+                {toast.text && <span className="block text-[11px] text-slate-500 mt-0.5 line-clamp-2">{toast.text}</span>}
+              </button>
+            )}
 
             {showNotifMenu && (
               <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in duration-150">
@@ -274,11 +364,16 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* ======================================================================= */}
           {/* LOGGED-IN USER PROFILE BUTTON & DROPDOWN (Strictly Current User Only)   */}
           {/* ======================================================================= */}
-          <div className="relative">
+          <div className="relative" ref={profileRef}>
             <button
               type="button"
               id="nav-profile-dropdown-btn"
-              onClick={() => setShowProfileMenu(!showProfileMenu)}
+              onClick={() => {
+                setShowNotifMenu(false);
+                setShowProfileMenu((open) => !open);
+              }}
+              aria-expanded={showProfileMenu}
+              aria-haspopup="menu"
               className="flex items-center gap-2 p-1 sm:p-1.5 sm:pr-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 hover:border-slate-300 transition-colors"
               title={`${user.name} (${identitySubtitle})`}
               aria-label="User Account Menu"
