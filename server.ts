@@ -32,6 +32,7 @@ mongoose.set('bufferTimeoutMS', 0);
 import { createServer as createViteServer } from 'vite';
 import { OFFICIAL_GRADING_SYSTEM } from './src/utils/grading.ts';
 import { validateExamSchedule } from './src/utils/examSchedule.ts';
+import { createStudentAdmissionFormPdf, createStaffOnboardingFormPdf, BLANK_FORM_FILE_NAMES } from './src/utils/blankFormsPdf.ts';
 import {
   AttendanceRecord,
   StaffAttendanceRecord,
@@ -156,14 +157,18 @@ let holidays: Holiday[] = [];
 // Default institutional configuration for Residential PDS Public School Sheohar
 const DEFAULT_SCHOOL_SETTINGS: SchoolSettings = {
   schoolName: 'RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR',
-  schoolCode: 'PDS-SHR-6405',
+  schoolCode: '6400',
   affiliationNumber: '10030206405',
   affiliationCode: '10030206405',
   affiliatedBoard: 'BSEB',
   principalName: 'Dr. Ramesh Chandra Sharma',
-  contactNumber: '+91 94312 87650',
-  email: 'principal@pdsresidential.edu.in',
-  schoolAddress: 'Campus-1, Vidya Vihar, Sheohar, Bihar - 843329',
+  contactNumber: '9507595491',
+  headerContacts: ['9507595491', '8271676713'],
+  footerContacts: ['9507595491', '8271676713', '9939115492'],
+  helplineNumber: '06222796505',
+  email: 'residentialpdspublicschool@gmail.com',
+  schoolAddress: 'BRC Near Shahpur Road, Sheohar, Bihar - 843329',
+  plusCode: 'G77Q+2J Sheohar, Bihar',
   currentAcademicSession: '2026-2027',
   schoolLogo: '',
   website: 'https://residentialpdspublicschool.com',
@@ -15051,6 +15056,53 @@ async function startServer() {
       return sendPayslipPdf(res, record);
     } catch {
       return res.status(401).json({ success: false, error: 'This download link has expired. Open the payslip again from the app.' });
+    }
+  });
+
+  // ---- Blank printable forms (student admission / staff onboarding) ----
+  // The mobile app cannot send an auth header from the phone's browser, so it asks for a short-lived link first.
+  const BLANK_FORM_ROLES: Record<'student' | 'staff', string[]> = {
+    student: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'HR_STAFF'],
+    staff: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF'],
+  };
+
+  app.post('/api/forms/:kind/link', requireAuth, (req: Request, res: Response) => {
+    const currentUser = (req as any).currentUser as User;
+    const kind = req.params.kind === 'staff' ? 'staff' : req.params.kind === 'student' ? 'student' : null;
+    if (!kind) return res.status(404).json({ success: false, error: 'Unknown form.' });
+    if (!BLANK_FORM_ROLES[kind].includes(currentUser.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: your role cannot download this form.' });
+    }
+    const token = jwt.sign({ typ: 'blank-form', kind, uid: currentUser.id }, JWT_SECRET, { expiresIn: '5m' });
+    res.json({ success: true, url: `/api/forms/download?token=${encodeURIComponent(token)}`, expiresInSeconds: 300, fileName: BLANK_FORM_FILE_NAMES[kind] });
+  });
+
+  app.get('/api/forms/download', async (req: Request, res: Response) => {
+    let kind: 'student' | 'staff';
+    try {
+      const decoded = jwt.verify(String(req.query.token || ''), JWT_SECRET) as { typ?: string; kind?: string };
+      if (decoded.typ !== 'blank-form' || (decoded.kind !== 'student' && decoded.kind !== 'staff')) throw new Error('bad token');
+      kind = decoded.kind;
+    } catch {
+      return res.status(401).json({ success: false, error: 'This download link has expired. Open the form again from the app.' });
+    }
+    try {
+      let logoBase64: string | null = null;
+      try {
+        const { getDocumentImageBase64Async, ensureRasterJpegOrPng } = await import('./src/utils/documentImageHelper.ts');
+        logoBase64 = await ensureRasterJpegOrPng(await getDocumentImageBase64Async(schoolSettings.schoolLogo, true));
+      } catch {
+        logoBase64 = null; // the form is still complete without the crest
+      }
+      const meta = { settings: schoolSettings, logoBase64 };
+      const doc = kind === 'student' ? createStudentAdmissionFormPdf(meta) : createStaffOnboardingFormPdf(meta);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${BLANK_FORM_FILE_NAMES[kind]}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(Buffer.from(doc.output('arraybuffer')));
+    } catch (err: any) {
+      console.error('[BlankForms] failed:', err?.message);
+      return res.status(500).json({ success: false, error: 'Could not prepare the form. Please try again.' });
     }
   });
 

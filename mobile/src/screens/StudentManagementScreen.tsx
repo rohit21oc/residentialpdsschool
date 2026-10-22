@@ -12,6 +12,7 @@ import { isHostelResident } from '../utils/profileSections';
 import { buildAdminDashboardModel, showCount } from '../utils/adminDashboardModel';
 import { sectionNames } from '../utils/marksEntryRules';
 import { StudentProfileView } from './StudentProfileView';
+import { FormDownloadButton } from '../components/ui/FormDownloadButton';
 
 interface Props {
   user: User;
@@ -114,6 +115,9 @@ export const StudentManagementScreen: React.FC<Props> = ({ user, onBack, onOpenM
 
   const header = (
     <View>
+      {['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'HR_STAFF'].includes(user.role) && (
+        <FormDownloadButton kind="student" label="Download Admission Form (PDF)" />
+      )}
       {stats && (
         <View style={styles.statsRow}>
           <Stat label="Total" value={showCount(stats.students.total)} />

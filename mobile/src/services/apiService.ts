@@ -963,6 +963,13 @@ class ApiService {
     return { ok: true, url: `${this.getBaseUrl()}${res.data.url}` };
   }
 
+  /** Short-lived link to the blank, printable A4 form (the phone's browser downloads it). */
+  public async getBlankFormUrl(kind: 'student' | 'staff'): Promise<{ ok: boolean; url?: string; error?: string }> {
+    const res = await this.request<any>(`/api/forms/${kind}/link`, 'POST', {});
+    if (!res.ok || !res.data?.url) return { ok: false, error: res.data?.error || res.error || 'Could not prepare the form.' };
+    return { ok: true, url: `${this.getBaseUrl()}${res.data.url}` };
+  }
+
   public async getStaffIdCard(staffId: string): Promise<{
     ok: boolean;
     staff?: Staff;
