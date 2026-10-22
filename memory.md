@@ -8,7 +8,7 @@
 ### 1. Current Project State
 
 * **System Status:** Production Ready & Operational
-* **Institutional Context:** Single-School Campus ERP for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR (CBSE Affiliation Code: 10030206405).
+* **Institutional Context:** Single-School Campus ERP for RESIDENTIAL PDS PUBLIC SCHOOL SHEOHAR (BSEB affiliation, Affiliation No. 10030206405 — read from School Settings).
 * **Current Core Frameworks:**
   - Frontend: React 19, TypeScript ~5.8.2, Vite 6, Tailwind CSS v4.
   - Backend: Node.js Express 4 bundled with esbuild into `dist/server.cjs`.
@@ -1959,3 +1959,12 @@ Full findings, fixes and results: `Phases.md` → Phase 26. Invariants establish
 * **Mobile:** `TabStrip` wrapper with `flexShrink: 0` fixes the clipped "Overview" tab. New screens: Leave Requests (drawer module `leave-requests`), Live Events, chat (staff Notices & SMS → Chats / Fee dues tabs; parent "Message school"). Leave apply card (`LeavePanel`) sits under the attendance calendar on staff/student profiles and on the parent Attendance tab. `DatePickerField` is pure JS (no native date picker added).
 * Checks: `npm run verify:engagement`, `npm run verify:payroll-calc`, `npm run lint`, `npm run mobile:lint`.
 * **Chat v2 (same day):** threads are per student AND staff member (`threadId = "<studentId>::<staffId>"`). Parents pick from `GET /api/parent-chat/contacts` (child's teachers, Principal, Super Admin, and staff whose designation contains Chairman/Director/Founder). Staff see only threads addressed to them (admin tier also sees legacy "School office" threads = old `threadId = studentId`). `GET /api/parent-chat/start?studentId=` opens a staff→parent thread (teachers: own students only). Fee-due alerts go into the sender's thread. Chat is its own module: mobile `messages` (MessagesScreen, Chats + Fee dues), website `/messages` (MessagesView). SMS tab removed from the mobile Notices screen (website Notice & SMS unchanged). Chat composer uses `KeyboardAvoidingView behavior="padding"` on Android too (Expo 54 edge-to-edge does not resize the window).
+
+### Session: Settings identity, passwords, reports, login, file security (2026-10-22)
+Details: `Phases.md` → Phase 34. Invariants:
+* **School identity comes only from School Settings.** Web `src/utils/schoolIdentity.ts` (`schoolIdentity(settings)`, `affiliationText`, `letterheadLine`), mobile `mobile/src/utils/schoolIdentityModel.ts` + `useSchoolIdentity()`. Missing values show `Not configured` (internal screens/PDFs) or are left out (public site). No demo phones/bank/principal in any default; the board is BSEB (CBSE wording only for "CBSE pattern" education). The server settings replace the web cache, they are never merged into defaults.
+* **Passwords:** self-chosen passwords use `server/services/passwordPolicy.ts` (8+ chars, letter + digit, not common, not the current one); change-password is rate limited and audit-logged; forgot-password always answers the same way. Reset links only use an allow-listed site origin (`server/services/originPolicy.ts`) and are never logged.
+* **CORS** allows only `BASE_ALLOWED_ORIGINS` + `CORS_ORIGINS`/`FRONTEND_URL`/`APP_URL`. Add a new domain there before pointing it at the API.
+* **Reports** (`/api/analytics/official-reports`): roles in `REPORT_ROLES`; fees only for fee roles; salary only for payroll roles; formulas in `server/services/reportRules.ts` (billed + excess = collected + outstanding; no-attendance = null, never 100%). The web client never recalculates reports locally. Web `ReportsView` exports (CSV/PDF/Print) are built from the same response; mobile `ReportsScreen` uses the same API and shares text.
+* **Files:** every upload starts with `/api/files/presign-upload` (signed in, folder rules in `server/services/filePolicy.ts`); bytes go only into the caller's own open slot with the declared type/size; attach/delete/list check role and `uploadedBy`. `/api/files/content` stays public (UUID keys) but HTML/SVG/XML are sandboxed downloads. The web client must send `getAuthHeaders()` on every file call.
+* **Mobile package.json scripts must not change** (OTA fingerprint). New mobile tests are run directly: `cd mobile && npx tsx test/verify-reports-model.ts`. Fingerprint after this session: `1ca7b976…` (same as the production build).
