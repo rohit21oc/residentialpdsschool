@@ -642,3 +642,9 @@
 - Saving marks now sends only the students shown for the chosen class/section, one row each. Before, the exam-wide list (other classes, older duplicate rows) was sent, which caused "Unknown class" and "A student appears more than once". Changing a mark, or switching Absent to Present, works any number of times (`src/utils/marksSubmission.ts`).
 - Marksheet (PDF download, print and on-screen): Attendance removed; Parent / Guardian signature replaced by a QR code holding the student's name, class and section, admission, roll and registration numbers, date of birth, gender, parents' names, result (PASS/FAIL), obtained marks and percentage. Photo is cropped to its frame instead of stretched; table rows are sized to the subject count so the page is filled evenly; a Result / Obtained / Percentage strip was added.
 - Verified with `npm run verify:marksheet`, a rendered PDF whose QR was scanned back, `tsc` (web and mobile) and `vite build`.
+
+## Phase 36 — Marks edit rules (admin vs teacher)
+- Saving marks no longer fails with "A student appears more than once": if a student arrives twice in one request the last row wins.
+- Admin (Super Admin, School Admin, Principal) can enter, correct and switch Absent/Present any number of times.
+- A teacher can enter marks and save drafts, but cannot change a mark or Absent status once submitted (403 with a clear message); re-sending unchanged marks is accepted.
+- Verified by `npm run verify:marks-edit` (12/12 against a local server).

@@ -19432,7 +19432,19 @@ async function startServer() {
     const subjectId = req.body.subjectId;
     const submissionStatus: 'DRAFT' | 'SUBMITTED' = req.body.submissionStatus === 'DRAFT' || req.body.status === 'DRAFT' ? 'DRAFT' : 'SUBMITTED';
 
-    const marksList = Array.isArray(rawList) ? rawList : [];
+    // One row per student per exam + subject. If the same student arrives twice (stale screen, retry),
+    // the last row wins, which is what the person saw last on screen.
+    const marksList: any[] = (() => {
+      const list = Array.isArray(rawList) ? rawList : [];
+      const latest = new Map<string, any>();
+      for (const item of list) {
+        if (!item || !item.studentId) { latest.set(`bad|${latest.size}`, item); continue; }
+        const key = [item.examId || examId, item.subjectId || subjectId, item.studentId].map((v) => String(v ?? '').trim().toLowerCase()).join('|');
+        latest.delete(key); // keep position of the latest row
+        latest.set(key, item);
+      }
+      return Array.from(latest.values());
+    })();
 
     // Teacher authorization: ensure teacher is assigned to this class and section
     if (session?.role === 'TEACHER') {
@@ -19467,18 +19479,33 @@ async function startServer() {
       }
     }
 
+    // Once marks are submitted, only an admin (Super Admin, School Admin, Principal) may change them.
+    // A teacher can enter marks and save drafts, but cannot alter a submitted mark or switch Absent/Present afterwards.
+    if (session?.role === 'TEACHER') {
+      for (const item of marksList) {
+        const eId = item.examId || examId;
+        const sId = item.subjectId || subjectId;
+        const existing = examMarks.find((m) => m.examId === eId && m.studentId === item.studentId && m.subjectId === sId);
+        if (!existing) continue;
+        const wasSubmitted = String((existing as any).submissionStatus || 'SUBMITTED').toUpperCase() !== 'DRAFT';
+        if (!wasSubmitted) continue;
+        const changed =
+          !!existing.isAbsent !== !!item.isAbsent ||
+          (!item.isAbsent && Number(existing.marksObtained) !== Number(item.marksObtained));
+        if (changed) {
+          return res.status(403).json({
+            success: false,
+            error: `Marks for ${item.studentName || existing.studentName || 'this student'} are already submitted. Only an admin can change submitted marks.`,
+          });
+        }
+      }
+    }
+
     // Selection integrity: class, subject, exam and every student must belong together.
     // A missing mark is never stored as zero; an absent student is stored explicitly as absent.
     {
       const norm = (v: any) => String(v ?? '').trim().toLowerCase();
       const bad = (error: string, status = 400) => res.status(status).json({ success: false, error });
-      // One row per student per exam + subject: a repeated student would silently overwrite their own mark.
-      const seenRows = new Set<string>();
-      for (const item of marksList) {
-        const rowKey = [item.examId || examId, item.subjectId || subjectId, item.classId || classId, item.studentId].map(norm).join('|');
-        if (seenRows.has(rowKey)) return bad('Validation error: A student appears more than once in this submission.');
-        seenRows.add(rowKey);
-      }
       for (const item of marksList) {
         const itemClassId = item.classId || classId;
         const itemSubjectId = item.subjectId || subjectId;
