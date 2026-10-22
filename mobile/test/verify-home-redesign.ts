@@ -67,23 +67,22 @@ console.log(`   Total Grid Modules: ${principalModules.length} (3x3 grid)`);
 principalModules.forEach((m, idx) => console.log(`     ${idx + 1}. [${m.id}] ${m.title}`));
 
 const requiredAdminModules = [
-  'profile',
   'timetable',
   'staff-attendance',
   'student-attendance',
   'marks-entry',
   // c34bdcc: admin grid shows Report Card in place of Exam Schedule (intentional).
   'report-card',
-  'my-payroll',
-  'my-id-card',
   'students',
+  // Admin upgrade: Profile / My Payroll / My ID Card moved into My Profile; Staff management added.
+  'staff',
 ];
 for (const req of requiredAdminModules) {
   if (!principalModules.some(m => m.id === req)) {
     throw new Error(`Admin missing required module: ${req}`);
   }
 }
-console.log('   ✅ PASS: Admin / Principal has all 9 requested modules in 3-column grid.\n');
+console.log('   ✅ PASS: Admin / Principal grid has the work modules (profile items live in My Profile).\n');
 
 // 4. Role: Non-teaching Staff (e.g. ACCOUNTANT)
 console.log('4. Staff Role Grid Modules Check:');

@@ -9,16 +9,15 @@ import {
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { User, StaffAttendanceRecord } from '../types';
+import { User } from '../types';
 import type { TeacherDashboardSummary } from '../types/teacher';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { SectionCard } from '../components/ui/SectionCard';
-import { StatTile } from '../components/ui/StatTile';
+import { AttendanceCalendar } from '../components/AttendanceCalendar';
 import { StateView } from '../components/ui/StateView';
 import { apiService } from '../services/apiService';
 import { BRAND_COLORS, resolveFileUrl } from '../utils/branding';
 import { getAuthorizedModulesForUser } from '../utils/rbac';
-import { summarizeOwnAttendance, OwnAttendanceSummary } from '../utils/teacherProfileRules';
 
 interface TeacherProfileScreenProps {
   user: User;
@@ -36,18 +35,10 @@ const shortDate = (iso: string) => {
 };
 const NOT_RECORDED = 'Not recorded';
 
-const STATUS_LABEL: Record<StaffAttendanceRecord['status'], string> = {
-  PRESENT: 'Present',
-  ABSENT: 'Absent',
-  LEAVE: 'Leave',
-  LATE: 'Late',
-  HALF_DAY: 'Half day',
-};
-
 /**
  * Teacher's own profile, loaded from the teacher-scoped dashboard summary.
- * Own attendance comes from /api/staff-attendance, which the server filters to the
- * caller's own records for teacher tokens. The screen is read-only.
+ * Own attendance calendar comes from /api/attendance/staff-calendar, which the server limits to
+ * the caller's own records. The screen is read-only.
  */
 export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
   user,
@@ -59,10 +50,6 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
   const [summary, setSummary] = useState<TeacherDashboardSummary | null>(null);
   const [profileState, setProfileState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [profileError, setProfileError] = useState('');
-
-  const [attendance, setAttendance] = useState<OwnAttendanceSummary | null>(null);
-  const [attState, setAttState] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [attError, setAttError] = useState('');
 
   const [refreshing, setRefreshing] = useState(false);
   const requestSeq = useRef(0);
@@ -80,19 +67,19 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
     [user]
   );
 
+  const loadOwnCalendar = useCallback(
+    () => apiService.getStaffCalendar(user.employeeId || user.id),
+    [user.employeeId, user.id]
+  );
+
   const load = useCallback(
     async (isRefresh = false) => {
       const seq = ++requestSeq.current;
       if (!isRefresh) {
         setProfileState('loading');
-        setAttState('loading');
       }
 
-      const now = new Date();
-      const [profileRes, attRes] = await Promise.all([
-        apiService.getTeacherDashboardSummary(),
-        apiService.getStaffAttendance({}),
-      ]);
+      const profileRes = await apiService.getTeacherDashboardSummary();
       if (!mounted.current || seq !== requestSeq.current) return;
 
       if (profileRes.ok && profileRes.data) {
@@ -107,14 +94,6 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
         setProfileState('error');
       }
 
-      if (attRes.ok) {
-        setAttendance(summarizeOwnAttendance(attRes.data, user, monthKey(now)));
-        setAttError('');
-        setAttState('ready');
-      } else {
-        setAttError(attRes.error || 'Attendance could not be loaded.');
-        setAttState('error');
-      }
       setRefreshing(false);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -234,44 +213,7 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
           )}
         </SectionCard>
 
-        <SectionCard
-          title="My attendance"
-          subtitle={`${monthLabel(now)} · your own records only`}
-        >
-          {attState === 'loading' && <StateView variant="loading" title="Loading attendance" />}
-          {attState === 'error' && (
-            <StateView
-              variant="error"
-              title="Attendance unavailable"
-              message={attError}
-              onRetry={() => load(false)}
-            />
-          )}
-          {attState === 'ready' && attendance && attendance.total === 0 && (
-            <StateView
-              variant="empty"
-              title="No attendance recorded"
-              message={`No attendance has been recorded for ${monthLabel(now)} yet.`}
-            />
-          )}
-          {attState === 'ready' && attendance && attendance.total > 0 && (
-            <>
-              <View style={styles.statsGrid}>
-                <StatTile label="Present" value={attendance.present} tone="success" />
-                <StatTile label="Absent" value={attendance.absent} tone={attendance.absent > 0 ? 'warning' : 'default'} />
-                <StatTile label="Leave" value={attendance.leave} />
-                <StatTile label="Late" value={attendance.late} />
-              </View>
-              {attendance.records.slice(0, 10).map((r, i) => (
-                <View key={`${r.date}-${i}`} style={styles.attRow}>
-                  <Text style={styles.attDate}>{shortDate(r.date)}</Text>
-                  <Text style={styles.attStatus}>{STATUS_LABEL[r.status] || r.status}</Text>
-                  {!!r.remarks && <Text style={styles.attRemarks} numberOfLines={1}>{r.remarks}</Text>}
-                </View>
-              ))}
-            </>
-          )}
-        </SectionCard>
+        <AttendanceCalendar title="My attendance" load={loadOwnCalendar} />
 
         <TouchableOpacity style={styles.logout} onPress={onLogout} accessibilityRole="button">
           <Text style={styles.logoutText}>Sign out from this device</Text>

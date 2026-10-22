@@ -191,6 +191,16 @@ export const MOBILE_MODULES: MobileModule[] = [
     isImplementedInPhase1: true,
   },
   {
+    id: 'staff',
+    title: 'Staff',
+    description: 'Staff directory, profiles, leave, payroll and ID cards',
+    iconName: '👥',
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'HR_STAFF'],
+    permission: 'staff.manage',
+    color: '#7C3AED',
+    isImplementedInPhase1: true,
+  },
+  {
     id: 'homework',
     title: 'Homework',
     description: 'Create, edit and view homework by class, section and subject',
@@ -365,13 +375,13 @@ export function hasUserPermission(user: User, permission: PermissionKey): boolea
 /**
  * Returns strictly the authorized modules for a given user role & permissions.
  */
-/** For teachers these live in the top-bar profile menu (Profile screen), not in the drawer or the home grid. */
+/** For staff these live in My Profile (top-bar profile menu), not in the drawer or the home grid. */
 export const TEACHER_PROFILE_MENU_MODULE_IDS = ['profile', 'my-payroll', 'my-id-card'];
 
 /** Modules shown in the navigation drawer. */
 export function getDrawerModulesForUser(user: User): MobileModule[] {
   const modules = getAuthorizedModulesForUser(user);
-  return user.role === 'TEACHER' ? modules.filter((m) => !TEACHER_PROFILE_MENU_MODULE_IDS.includes(m.id)) : modules;
+  return user.role !== 'STUDENT' && user.role !== 'PARENT' ? modules.filter((m) => !TEACHER_PROFILE_MENU_MODULE_IDS.includes(m.id)) : modules;
 }
 
 export function getAuthorizedModulesForUser(user: User): MobileModule[] {
@@ -431,6 +441,9 @@ export function getModuleTitleForUser(module: MobileModule, user: User): string 
       return 'Attendance Record';
     }
     return 'Student Attendance';
+  }
+  if (module.id === 'students' && user.role !== 'TEACHER') {
+    return 'Students';
   }
   if (module.id === 'report-card' || module.id === 'academic-performance') {
     return 'Report Card';
@@ -504,16 +517,15 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
   } else if (isAdmin) {
     // Exactly 9 modules: clean 3x3 grid
     targetIds = [
-      'profile',
+      // Profile, payroll and ID card live under My Profile, so the grid keeps the work modules only.
+      'students',
+      'staff',
       'timetable',
       'staff-attendance',
       'student-attendance',
       'marks-entry',
       'homework',
       'report-card',
-      'my-payroll',
-      'my-id-card',
-      'students',
     ];
   } else if (isStudent) {
     targetIds = [
@@ -546,6 +558,7 @@ export function getDoMoreGridModules(user: User): MobileModule[] {
     ];
     if (user.role === 'HR_STAFF' || hasUserPermission(user, 'staff.manage')) {
       targetIds.push('staff-attendance');
+      targetIds.push('staff');
     }
     targetIds.push('my-payroll');
     targetIds.push('my-id-card');

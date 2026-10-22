@@ -103,6 +103,7 @@ export interface SchoolSettings {
   academicYear: string;
   currentAcademicSession?: string;
   academicSession?: string;
+  workingDays?: string[];
   principalName?: string;
   principalSignature?: string;
   logoFileKey?: string;

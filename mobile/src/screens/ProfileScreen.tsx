@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
-import { formatRoleLabel } from '../utils/rbac';
+import { formatRoleLabel, getAuthorizedModulesForUser } from '../utils/rbac';
+import { AttendanceCalendar } from '../components/AttendanceCalendar';
+import { Icon } from '../components/teacher-home/Icon';
 import { apiService } from '../services/apiService';
 
 interface ProfileScreenProps {
@@ -21,6 +23,7 @@ interface ProfileScreenProps {
   onBack: () => void;
   onOpenMenu?: () => void;
   onLogout: () => void;
+  onNavigateModule?: (moduleId: string) => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -28,11 +31,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onBack,
   onOpenMenu,
   onLogout,
+  onNavigateModule,
 }) => {
   const [syncing, setSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState<string | null>(null);
 
   const roleName = formatRoleLabel(user.role);
+  const isStudent = user.role === 'STUDENT';
+  const allowed = useMemo(() => new Set(getAuthorizedModulesForUser(user).map((m) => m.id)), [user]);
+  const loadCalendar = useCallback(
+    () => (isStudent
+      ? apiService.getStudentCalendar(user.studentId || user.id)
+      : apiService.getStaffCalendar(user.employeeId || user.id)),
+    [isStudent, user.studentId, user.employeeId, user.id]
+  );
+  const recordTiles = [
+    { id: 'my-payroll', label: 'My Payroll', sub: 'Salary & payslips', icon: 'wallet' as const },
+    { id: 'my-id-card', label: 'My ID Card', sub: 'View & download', icon: 'id-card' as const },
+  ].filter((t) => allowed.has(t.id) && !!onNavigateModule);
   const avatarUri = user.avatar ? resolveFileUrl(user.avatar) : null;
   const initials = (user.name || 'User')
     .split(' ')
@@ -93,6 +109,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <Text style={styles.statusLiveText}>Active Session • Verified</Text>
           </View>
         </View>
+
+        {/* Personal records: payroll and ID card live here only (not in the drawer) */}
+        {recordTiles.length > 0 && (
+          <View style={styles.tilesRow}>
+            {recordTiles.map((t) => (
+              <TouchableOpacity key={t.id} style={styles.tile} onPress={() => onNavigateModule!(t.id)} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={t.label}>
+                <View style={styles.tileIcon}><Icon name={t.icon} size={22} color={BRAND_COLORS.primaryRoyal} /></View>
+                <Text style={styles.tileLabel}>{t.label}</Text>
+                <Text style={styles.tileSub}>{t.sub}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        <AttendanceCalendar title="My Attendance" load={loadCalendar} />
 
         {/* Sync message */}
         {syncSuccess && (
@@ -303,6 +334,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#16803C',
   },
+  tilesRow: { flexDirection: 'row', gap: 10, marginBottom: 14 },
+  tile: { flex: 1, backgroundColor: '#FFFFFF', borderRadius: 14, borderWidth: 1, borderColor: BRAND_COLORS.borderColor, padding: 14 },
+  tileIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: BRAND_COLORS.infoLight, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+  tileLabel: { fontSize: 14, fontWeight: '800', color: BRAND_COLORS.textPrimary },
+  tileSub: { fontSize: 12, color: BRAND_COLORS.textMuted, marginTop: 2 },
   sectionCard: {
     backgroundColor: '#FFFFFF',
     marginHorizontal: 14,

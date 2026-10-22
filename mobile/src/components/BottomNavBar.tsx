@@ -2,6 +2,8 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { BRAND_COLORS } from '../utils/branding';
 import { User } from '../types';
+import { Icon, IconName } from './teacher-home/Icon';
+import { getAuthorizedModulesForUser } from '../utils/rbac';
 
 import { TeacherBottomNav } from './teacher-home/TeacherBottomNav';
 
@@ -23,19 +25,16 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   if (user.role === 'TEACHER') {
     return <TeacherBottomNav currentScreenId={currentScreenId} onNavigate={onNavigate} />;
   }
-  // Determine role-relevant primary 3rd tab
-  let primaryTab = { id: 'student-attendance', label: 'Attendance', icon: '📋' };
-  if (['ACCOUNTANT', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF'].includes(user.role)) {
-    primaryTab = { id: 'my-payroll', label: 'Payroll', icon: '💵' };
-  } else if (user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'PRINCIPAL') {
-    primaryTab = { id: 'staff-attendance', label: 'Staff Att.', icon: '👥' };
-  }
+  // Dashboard / Timetable / Attendance / Profile / More for every staff role. The Attendance tab opens
+  // student attendance, or the staff register for roles that only have that one.
+  const allowed = new Set(getAuthorizedModulesForUser(user).map((m) => m.id));
+  const attendanceId = allowed.has('student-attendance') ? 'student-attendance' : allowed.has('staff-attendance') ? 'staff-attendance' : '';
 
-  const tabs = [
-    { id: 'dashboard', label: 'Dashboard', icon: '📊' },
-    { id: 'timetable', label: 'Timetable', icon: '📅' },
-    primaryTab,
-    { id: 'profile', label: 'Profile', icon: '👤' },
+  const tabs: Array<{ id: string; label: string; icon: IconName }> = [
+    { id: 'dashboard', label: 'Dashboard', icon: 'house' },
+    ...(allowed.has('timetable') ? [{ id: 'timetable', label: 'Timetable', icon: 'calendar' as IconName }] : []),
+    ...(attendanceId ? [{ id: attendanceId, label: 'Attendance', icon: 'clipboard' as IconName }] : []),
+    { id: 'profile', label: 'Profile', icon: 'user' },
   ];
 
   return (
@@ -48,10 +47,11 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             style={styles.tabButton}
             onPress={() => onNavigate(tab.id)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={tab.label}
+            accessibilityState={{ selected: isActive }}
           >
-            <Text style={[styles.tabIcon, isActive && styles.tabIconActive]}>
-              {tab.icon}
-            </Text>
+            <Icon name={tab.icon} size={22} color={isActive ? BRAND_COLORS.primaryRoyal : '#64748B'} />
             <Text style={[styles.tabLabel, isActive && styles.tabLabelActive]} numberOfLines={1}>
               {tab.label}
             </Text>
@@ -60,13 +60,8 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         );
       })}
 
-      {/* Menu / Drawer Tab */}
-      <TouchableOpacity
-        style={styles.tabButton}
-        onPress={onOpenDrawer}
-        activeOpacity={0.7}
-      >
-        <Text style={styles.tabIcon}>☰</Text>
+      <TouchableOpacity style={styles.tabButton} onPress={onOpenDrawer} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="More menu">
+        <Icon name="grid" size={22} color="#64748B" />
         <Text style={styles.tabLabel}>More</Text>
       </TouchableOpacity>
     </View>

@@ -7620,15 +7620,19 @@ async function startServer() {
         inactive: staff.length - activeStaff.length,
         teaching: teachingStaff.length,
         nonTeaching: nonTeachingStaff.length,
-        departments: Object.entries(
-          activeStaff.reduce((acc: Record<string, number>, s: any) => {
-            const d = String(s.department || 'Other').trim() || 'Other';
-            acc[d] = (acc[d] || 0) + 1;
-            return acc;
-          }, {})
-        )
-          .map(([name, count]) => ({ name, count }))
-          .sort((a, b) => b.count - a.count),
+        // Grouped case-insensitively ("ACADEMICS" and "Academics" are one department).
+        departments: Array.from(
+          activeStaff
+            .reduce((acc: Map<string, { name: string; count: number }>, s: any) => {
+              const d = String(s.department || 'Other').trim() || 'Other';
+              const key = d.toLowerCase();
+              const entry = acc.get(key) || { name: d, count: 0 };
+              entry.count += 1;
+              acc.set(key, entry);
+              return acc;
+            }, new Map<string, { name: string; count: number }>())
+            .values()
+        ).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
       },
       academics: {
         totalClasses: activeClasses.length,
@@ -16415,6 +16419,15 @@ async function startServer() {
   }, 60 * 60 * 1000);
 
   // --- Fee Ledgers (Dynamic Student Bills & History) ---
+  // Fee records of other people are visible only to roles with fee access (students and parents are
+  // limited to their own / linked children by the checks inside each route).
+  const staffMayViewFees = (user: User | null | undefined, role?: string): boolean => {
+    const r = String(role || user?.role || '').toUpperCase();
+    if (r === 'STUDENT' || r === 'PARENT') return true;
+    if (['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN'].includes(r)) return true;
+    return !!user && hasPermission(user, 'fees.view');
+  };
+
   app.get('/api/fee-ledgers', requireAuth, (req: Request, res: Response) => {
     // Run automated monthly fee & late fee generation engine and audit first to guarantee up-to-date ledgers
     try {
@@ -16425,6 +16438,9 @@ async function startServer() {
     }
 
     const { user, session } = getAuthContext(req);
+    if (!staffMayViewFees(user, session?.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You do not have access to fee records.' });
+    }
     const { studentId, admissionNumber, feeMonth, status, classId, receiptNumber } = req.query;
     let filtered = [...feeLedgers];
 
@@ -16511,6 +16527,9 @@ async function startServer() {
 
     const { user, session } = getAuthContext(req);
     const { studentId } = req.params;
+    if (!staffMayViewFees(user, session?.role)) {
+      return res.status(403).json({ success: false, error: 'Forbidden: You do not have access to fee records.' });
+    }
 
     if (session?.role === 'PARENT') {
       const linked = [
@@ -19171,6 +19190,13 @@ async function startServer() {
     {
       const norm = (v: any) => String(v ?? '').trim().toLowerCase();
       const bad = (error: string, status = 400) => res.status(status).json({ success: false, error });
+      // One row per student per exam + subject: a repeated student would silently overwrite their own mark.
+      const seenRows = new Set<string>();
+      for (const item of marksList) {
+        const rowKey = [item.examId || examId, item.subjectId || subjectId, item.classId || classId, item.studentId].map(norm).join('|');
+        if (seenRows.has(rowKey)) return bad('Validation error: A student appears more than once in this submission.');
+        seenRows.add(rowKey);
+      }
       for (const item of marksList) {
         const itemClassId = item.classId || classId;
         const itemSubjectId = item.subjectId || subjectId;

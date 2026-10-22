@@ -10,6 +10,8 @@ import { TimetableScreen } from '../screens/TimetableScreen';
 import { StudentAttendanceScreen } from '../screens/StudentAttendanceScreen';
 import { MarksEntryScreen } from '../screens/MarksEntryScreen';
 import { MyStudentsScreen } from '../screens/MyStudentsScreen';
+import { StudentManagementScreen } from '../screens/StudentManagementScreen';
+import { StaffManagementScreen } from '../screens/StaffManagementScreen';
 import { TeacherProfileScreen } from '../screens/TeacherProfileScreen';
 import { StaffAttendanceScreen } from '../screens/StaffAttendanceScreen';
 import { MyPayrollScreen } from '../screens/MyPayrollScreen';
@@ -240,6 +242,7 @@ export const AppNavigator: React.FC = () => {
             onBack={() => setCurrentScreenId('dashboard')}
             onOpenMenu={() => setIsDrawerOpen(true)}
             onLogout={handleLogout}
+            onNavigateModule={handleNavigate}
           />
         );
 
@@ -254,20 +257,23 @@ export const AppNavigator: React.FC = () => {
             />
           );
         }
-        // Non-teacher roles keep the generic module view below.
         return (
-          <ModuleDetailScreen
-            module={MOBILE_MODULES.find((m) => m.id === 'students') || {
-              id: 'students',
-              title: 'students',
-              description: '',
-              iconName: '📄',
-              roles: [authUser.role],
-              color: '#123B8C',
-              isImplementedInPhase1: true,
-            }}
+          <StudentManagementScreen
             user={authUser}
             onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+          />
+        );
+
+      case 'staff':
+        return (
+          <StaffManagementScreen
+            user={authUser}
+            onBack={() => setCurrentScreenId('dashboard')}
+            onOpenMenu={() => setIsDrawerOpen(true)}
+            onOpenProfile={() => setCurrentScreenId('profile')}
+            onNavigateModule={handleNavigate}
           />
         );
       case 'report-card':

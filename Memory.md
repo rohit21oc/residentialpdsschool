@@ -1963,3 +1963,12 @@ Details: `Phases.md` → Phase 28. Invariants:
 * **One register document.** Monthly register Download and Print both come from `buildAttendanceRegisterPdf` (`src/utils/attendanceRegisterPdf.ts`); change layout there only.
 * **Homework scope is decided on the server.** Use `/api/homework/options` for the class/section/subject pickers on every client; students/parents only get their child's class+section; edit/delete = owner or admin. Mobile never sends attachment fields, so editing there keeps web-added attachments.
 * **Self-hosting test suites** (`verify:parent-portal`, `staff-security`, `id-card-scan`) start their own server on port 3000 — stop any local dev server first or every call returns 401.
+
+### Session: Mobile Admin & Staff upgrade (2026-10-22)
+Details: `Phases.md` → Phase 33. Invariants:
+* **Marks Entry flow is Session → Exam → Class → Section → Subject → Students**, rules in `mobile/src/utils/marksEntryRules.ts` (subjects of that class only, ACTIVE students of that class+section+session only, max/pass marks from exam schedule → subject → exam). The server re-validates in `POST /api/marks` (exam/class/subject/student belong together, bounds, no duplicate student rows, missing mark ≠ 0, teachers only their assigned class/section).
+* **Admin dashboard** reads `/api/dashboard/summary` (`studentOverview`, `staffOverview` added additively; departments grouped case-insensitively). No mock data.
+* **My Profile** holds profile, My Payroll, My ID Card and the attendance calendar (`AttendanceCalendar` + `attendanceCalendarModel.ts`). Staff roles no longer see Profile/My Payroll/My ID Card in the drawer or the More grid; students/parents are unchanged. Students/parents never see payroll.
+* **Students and Staff management** (`StudentManagementScreen`/`StudentProfileView`, `StaffManagementScreen`/`StaffProfileView`) are read + status-change screens; payroll tab only for SUPER_ADMIN, SCHOOL_ADMIN, ADMIN, HR_STAFF, ACCOUNTANT. Sensitive fields are masked (Aadhaar, bank account) in `profileSections.ts`.
+* **Fee ledgers** (`/api/fee-ledgers`, `/api/fee-ledgers/student/:id`) are closed to staff roles without fee access. `/api/fees/student/:studentId` is still unguarded (open item).
+* **Login needs MongoDB** — with no `MONGODB_URI` the server runs but `/api/auth/login` answers "Database unavailable". For local endpoint checks sign a JWT with the dev secret (`{userId, role, employeeId}`) against an in-memory staff record, and `git checkout -- data/` afterwards because the server rewrites `data/*.json`.

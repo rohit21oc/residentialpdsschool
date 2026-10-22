@@ -92,6 +92,7 @@ declare module 'react-native' {
     create<T extends NamedStyles<T> | NamedStyles<any>>(styles: T | NamedStyles<T>): T;
     absoluteFill: ViewStyle;
     absoluteFillObject: ViewStyle;
+    hairlineWidth: number;
   };
 
   export interface ViewProps {
@@ -110,6 +111,7 @@ declare module 'react-native' {
   export const View: React.FC<ViewProps>;
 
   export interface TextProps {
+    adjustsFontSizeToFit?: boolean;
     style?: StyleProp<TextStyle>;
     numberOfLines?: number;
     ellipsizeMode?: 'head' | 'middle' | 'tail' | 'clip';
@@ -152,6 +154,9 @@ declare module 'react-native' {
     contentContainerStyle?: StyleProp<ViewStyle>;
     refreshControl?: React.ReactElement;
     ListEmptyComponent?: React.ReactElement | null;
+    ListHeaderComponent?: React.ReactElement | null;
+    ListFooterComponent?: React.ReactElement | null;
+    keyboardShouldPersistTaps?: "always" | "never" | "handled";
   }
   export const FlatList: <T>(props: FlatListProps<T>) => React.ReactElement;
 
