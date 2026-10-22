@@ -1,0 +1,76 @@
+import React, { useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { User } from '../types';
+import { SchoolHeader } from '../components/SchoolHeader';
+import { T } from '../components/teacher-home/T';
+import { FONT, TH } from '../theme/teacherHome';
+import { ChatInbox } from '../components/comm/ChatInbox';
+import { FeeDuesPanel } from '../components/comm/FeeDuesPanel';
+
+/**
+ * Messages module for staff: chats with parents (each staff member sees the
+ * conversations addressed to them) and, for fee roles, the Fee dues list to send
+ * fee reminders.
+ */
+interface Props {
+  user: User;
+  onBack: () => void;
+  onOpenMenu?: () => void;
+  onOpenProfile?: () => void;
+}
+
+export const FEE_ALERT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT'];
+
+export const MessagesScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile }) => {
+  const mayFees = FEE_ALERT_ROLES.includes(user.role);
+  const [tab, setTab] = useState<'CHATS' | 'FEES'>('CHATS');
+  const [unread, setUnread] = useState(0);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [openChat, setOpenChat] = useState<{ id: string; name?: string } | null>(null);
+
+  return (
+    <SafeAreaView style={s.safe}>
+      <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="Messages" subtitle={unread ? `${unread} unread` : 'Chat with parents'} />
+      {mayFees && (
+        <View style={s.tabs}>
+          {(['CHATS', 'FEES'] as const).map((t) => (
+            <Pressable key={t} onPress={() => setTab(t)} style={[s.tab, tab === t && s.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
+              <T style={[s.tabText, tab === t && s.tabTextOn]}>{t === 'CHATS' ? 'Chats' : 'Fee dues'}</T>
+              {t === 'CHATS' && unread > 0 && (
+                <View style={s.badge}>
+                  <T style={s.badgeText}>{unread > 99 ? '99+' : unread}</T>
+                </View>
+              )}
+            </Pressable>
+          ))}
+        </View>
+      )}
+      <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={false} onRefresh={() => setRefreshKey((k) => k + 1)} />}>
+        {tab === 'CHATS' ? (
+          <ChatInbox refreshKey={refreshKey} onUnreadChange={setUnread} openStudent={openChat} onOpenedStudent={() => setOpenChat(null)} />
+        ) : (
+          <FeeDuesPanel
+            key={refreshKey}
+            onOpenChat={(st) => {
+              setOpenChat(st);
+              setTab('CHATS');
+            }}
+          />
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+};
+
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: TH.bg },
+  tabs: { flexDirection: 'row', backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: TH.border },
+  tab: { flex: 1, minHeight: 48, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  tabOn: { borderBottomColor: TH.royal },
+  tabText: { fontFamily: FONT.semibold, fontSize: 14, color: TH.muted },
+  tabTextOn: { color: TH.royal },
+  badge: { minWidth: 18, height: 18, borderRadius: 9, backgroundColor: '#D92D20', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  badgeText: { fontFamily: FONT.bold, fontSize: 10, color: '#FFFFFF' },
+  content: { padding: 16, paddingBottom: 40, gap: 10 },
+});

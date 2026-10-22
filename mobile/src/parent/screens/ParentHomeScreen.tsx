@@ -185,13 +185,13 @@ export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) =
       </View>
 
       {/* Chat with the school */}
-      <TouchableOpacity style={styles.chatCard} onPress={() => onNavigate('chat')} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="Message school">
+      <TouchableOpacity style={styles.chatCard} onPress={() => onNavigate('chat')} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="Messages">
         <View style={styles.chatIcon}>
-          <Icon name="megaphone" size={20} color={TH.gold} />
+          <Icon name="message-circle" size={20} color={TH.gold} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <T style={styles.chatTitle}>Message school</T>
-          <T style={styles.chatSub} numberOfLines={1}>Ask about fees, leave or your child's progress</T>
+          <T style={styles.chatTitle}>Messages</T>
+          <T style={styles.chatSub} numberOfLines={1}>Chat with teachers, Principal or Chairman</T>
         </View>
         <Icon name="chevron" size={16} color={TH.onNavyMuted} />
       </TouchableOpacity>

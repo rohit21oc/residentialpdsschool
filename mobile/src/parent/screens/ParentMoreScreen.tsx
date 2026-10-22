@@ -53,7 +53,7 @@ export const ParentMoreScreen: React.FC<Props> = ({ user, onNavigate, onLogout }
       <View style={{ gap: SPACE.sm }}>
         <SectionHeading title="School" />
         <Card>
-          <InfoRow icon="megaphone" title="Message school" subtitle="Chat with the office and teachers" onPress={() => onNavigate('chat')} />
+          <InfoRow icon="message-circle" title="Messages" subtitle="Chat with teachers, Principal, Chairman" onPress={() => onNavigate('chat')} />
           <InfoRow icon="bell" title="Notices & Events" subtitle="Announcements, holidays and events" onPress={() => onNavigate('notices')} />
         </Card>
       </View>

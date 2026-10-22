@@ -7,7 +7,7 @@ import { FONT, TH } from '../../theme/teacherHome';
 import { apiService } from '../../services/apiService';
 import { ChatThread } from '../ChatThread';
 
-/** Staff side of parent chat: conversations list, start a new chat, open a thread. */
+/** Staff side of parent chat: my conversations, start a chat with a student's parents, open a thread. */
 
 export function relTime(iso?: string): string {
   if (!iso) return '';
@@ -31,7 +31,8 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const [active, setActive] = useState<{ id: string; name: string; sub?: string } | null>(null);
+  const [active, setActive] = useState<{ threadId: string; name: string; sub?: string } | null>(null);
+  const [starting, setStarting] = useState(false);
   const [picker, setPicker] = useState(false);
   const [students, setStudents] = useState<any[]>([]);
   const [studentsLoading, setStudentsLoading] = useState(false);
@@ -53,10 +54,22 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
     return () => clearInterval(t);
   }, [load, refreshKey]);
 
+  /** Opens my thread with this student's parents (the server checks I may). */
+  const startWith = async (st: { id: string; name?: string; sub?: string }) => {
+    setStarting(true);
+    const r = await apiService.startChatWithParent(st.id);
+    setStarting(false);
+    if (!r.ok || !r.threadId) {
+      setError(r.error || 'This chat could not be opened.');
+      return;
+    }
+    setActive({ threadId: r.threadId, name: st.name || 'Student', sub: st.sub });
+  };
+
   // Opened from elsewhere (e.g. the Fee dues list).
   useEffect(() => {
     if (openStudent) {
-      setActive({ id: openStudent.id, name: openStudent.name || 'Student' });
+      void startWith(openStudent);
       onOpenedStudent?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -93,27 +106,28 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
         </Pressable>
       </View>
 
+      {starting && <ActivityIndicator color={TH.royal} />}
       {loading ? (
         <ActivityIndicator color={TH.royal} style={{ marginTop: 24 }} />
       ) : error ? (
         <Pressable onPress={load}><T style={s.error}>{error} Tap to retry.</T></Pressable>
       ) : list.length === 0 ? (
         <View style={s.empty}>
-          <Icon name="megaphone" size={30} color={TH.muted} />
+          <Icon name="message-circle" size={30} color={TH.muted} />
           <T style={s.emptyTitle}>{q ? 'No chat matches.' : 'No conversations yet'}</T>
-          <T style={s.emptySub}>Start a chat with any parent, or send fee-due reminders from the Fee dues tab.</T>
+          <T style={s.emptySub}>Parents' messages to you appear here. Tap New chat to message the parents of a student.</T>
         </View>
       ) : (
         <View style={s.listCard}>
           {list.map((t, i) => (
-            <Pressable key={t.studentId} onPress={() => setActive({ id: t.studentId, name: t.studentName, sub: t.parentName })} style={[s.row, i > 0 && s.rowBorder]} accessibilityRole="button">
+            <Pressable key={t.threadId} onPress={() => setActive({ threadId: t.threadId, name: t.studentName, sub: t.parentName })} style={[s.row, i > 0 && s.rowBorder]} accessibilityRole="button">
               <View style={s.avatar}><T style={s.avatarText}>{initials(t.studentName)}</T></View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={s.rowTop}>
                   <T style={[s.name, t.unread > 0 && { fontFamily: FONT.bold }]} numberOfLines={1}>{t.studentName}</T>
                   <T style={[s.time, t.unread > 0 && { color: TH.royal }]}>{relTime(t.lastAt)}</T>
                 </View>
-                <T style={s.sub} numberOfLines={1}>{[t.parentName, t.className && `Class ${t.className}${t.section ? `-${t.section}` : ''}`].filter(Boolean).join(' · ')}</T>
+                <T style={s.sub} numberOfLines={1}>{[t.parentName, t.className && `Class ${t.className}${t.section ? `-${t.section}` : ''}`, t.staffId === 'SCHOOL' ? 'School office' : null].filter(Boolean).join(' · ')}</T>
                 <View style={s.rowTop}>
                   <T style={[s.preview, t.unread > 0 && { color: TH.ink, fontFamily: FONT.medium }]} numberOfLines={1}>
                     {t.lastKind === 'FEE_DUE' ? '💰 Fee due reminder' : `${t.lastSide === 'SCHOOL' ? 'You: ' : ''}${t.lastText}`}
@@ -140,7 +154,7 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
                 <T style={s.sub} numberOfLines={1}>{active.sub ? `Parent: ${active.sub}` : 'Parent chat'}</T>
               </View>
             </View>
-            <ChatThread studentId={active.id} side="SCHOOL" />
+            <ChatThread key={active.threadId} threadId={active.threadId} side="SCHOOL" />
           </SafeAreaView>
         )}
       </Modal>
@@ -159,7 +173,7 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
           </View>
           <ScrollView contentContainerStyle={{ padding: 16, gap: 8 }} keyboardShouldPersistTaps="handled">
             {studentsLoading ? <ActivityIndicator color={TH.royal} /> : pickList.length === 0 ? <T style={s.emptySub}>No students found.</T> : pickList.map((st) => (
-              <Pressable key={st.id} style={s.person} onPress={() => { setPicker(false); setActive({ id: st.id, name: st.name, sub: (st as any).fatherName || (st as any).parentName }); }}>
+              <Pressable key={st.id} style={s.person} onPress={() => { setPicker(false); void startWith({ id: st.id, name: st.name, sub: (st as any).fatherName || (st as any).parentName }); }}>
                 <T style={s.name}>{st.name}</T>
                 <T style={s.sub}>{[st.admissionNumber, st.className && `Class ${st.className}${st.section ? `-${st.section}` : ''}`, (st as any).fatherName && `Father: ${(st as any).fatherName}`].filter(Boolean).join(' · ')}</T>
               </Pressable>

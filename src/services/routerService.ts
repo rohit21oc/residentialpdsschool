@@ -162,6 +162,10 @@ export function pathToModuleInfo(pathname: string): { module: string; subTab?: s
     case 'notices':
     case 'sms':
       return { module: 'communication' };
+    case 'messages':
+    case 'chat':
+    case 'chats':
+      return { module: 'messages' };
     case 'reports':
       return { module: 'reports' };
     case 'audit-logs':
@@ -230,6 +234,8 @@ export function moduleToPath(moduleId: string, subTab?: string): string {
       return '/transport';
     case 'communication':
       return '/communication';
+    case 'messages':
+      return '/messages';
     case 'reports':
       return '/reports';
     case 'audit-logs':

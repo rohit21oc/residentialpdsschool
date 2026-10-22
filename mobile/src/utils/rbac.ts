@@ -296,6 +296,15 @@ export const MOBILE_MODULES: MobileModule[] = [
     isImplementedInPhase1: true,
   },
   {
+    id: 'messages',
+    title: 'Messages',
+    description: 'Chat with parents and send fee reminders',
+    iconName: '💬',
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'TEACHER'],
+    color: '#123B8C',
+    isImplementedInPhase1: true,
+  },
+  {
     id: 'leave-requests',
     title: 'Leave Requests',
     description: 'Approve staff & student leave, or add leave for anyone',

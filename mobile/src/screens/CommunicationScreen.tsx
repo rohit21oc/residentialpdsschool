@@ -6,8 +6,6 @@ import { SchoolHeader } from '../components/SchoolHeader';
 import { T } from '../components/teacher-home/T';
 import { FONT, TH } from '../theme/teacherHome';
 import { Icon } from '../components/teacher-home/Icon';
-import { ChatInbox } from '../components/comm/ChatInbox';
-import { FeeDuesPanel } from '../components/comm/FeeDuesPanel';
 import { apiService } from '../services/apiService';
 import {
   AUDIENCES,
@@ -15,11 +13,9 @@ import {
   NoticeDraft,
   NoticeFilter,
   NoticeLike,
-  SMS_STATUS_LABEL,
   audienceLabel,
   canManageNotice,
   canPublishNotices,
-  canViewSms,
   categoryLabel,
   countByStatus,
   draftFrom,
@@ -32,12 +28,10 @@ import {
 } from '../utils/noticeRules';
 
 /**
- * Notices & SMS for staff.
- * - Notices: status filters, full view, write / edit / publish / unpublish / delete.
- * - Chats: one conversation per student with that child's parents.
- * - Fee dues: students with pending fee; send a fee-due reminder (app + optional SMS).
- * - SMS: real send history and whether SMS is set up.
- * Every change is confirmed first and only shown as done after the server agrees.
+ * Notices for staff: status filters, full view, and write / edit / publish /
+ * unpublish / delete for permitted staff. Parent chat and fee reminders live in
+ * the separate Messages module. Every change is confirmed first and only shown
+ * as done after the server agrees.
  */
 
 interface Props {
@@ -56,10 +50,6 @@ const STATUS_STYLE: Record<string, { bg: string; fg: string; label: string }> = 
   DRAFT: { bg: '#F2F4F7', fg: '#344054', label: 'Draft' },
   EXPIRED: { bg: '#FFFAEB', fg: AMBER, label: 'Expired' },
 };
-
-const CHAT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT', 'ACADEMIC_COORDINATOR', 'TEACHER'];
-const FEE_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACCOUNTANT'];
-type CommTab = 'NOTICES' | 'CHATS' | 'FEES' | 'SMS';
 
 /** Accent per notice category, so the list is easy to scan. */
 const CATEGORY_ACCENT: Record<string, { bar: string; bg: string; fg: string; icon: 'graduation-cap' | 'calendar' | 'wallet' | 'circle-alert' | 'megaphone' | 'book-open' }> = {
@@ -81,15 +71,6 @@ const Chip: React.FC<{ label: string; on: boolean; onPress: () => void }> = ({ l
 
 export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile }) => {
   const mayPublish = canPublishNotices(user.role);
-  const mayViewSms = canViewSms(user.role);
-  const mayChat = CHAT_ROLES.includes(user.role);
-  const mayFees = FEE_ROLES.includes(user.role);
-  const tabs: CommTab[] = ['NOTICES', ...(mayChat ? (['CHATS'] as CommTab[]) : []), ...(mayFees ? (['FEES'] as CommTab[]) : []), ...(mayViewSms ? (['SMS'] as CommTab[]) : [])];
-  const [tab, setTab] = useState<CommTab>('NOTICES');
-  const [unread, setUnread] = useState(0);
-  const [chatKey, setChatKey] = useState(0);
-  const [openChat, setOpenChat] = useState<{ id: string; name?: string } | null>(null);
-
   // Notices
   const [notices, setNotices] = useState<NoticeLike[]>([]);
   const [loading, setLoading] = useState(true);
@@ -106,14 +87,6 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
   const [banner, setBanner] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [classes, setClasses] = useState<{ id: string; name: string; sections: string[] }[]>([]);
 
-  // SMS
-  const [sms, setSms] = useState<{ todaySent: number | null; todayFailed: number | null; totalSent: number | null; configured: boolean } | null>(null);
-  const [smsError, setSmsError] = useState<string | null>(null);
-  const [smsLogs, setSmsLogs] = useState<any[]>([]);
-  const [smsPage, setSmsPage] = useState(1);
-  const [smsPages, setSmsPages] = useState(1);
-  const [smsLoading, setSmsLoading] = useState(false);
-
   const loadNotices = useCallback(async (fresh = false) => {
     const res = await apiService.getStaffNotices({ fresh });
     if (res.ok) {
@@ -126,31 +99,9 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
     setRefreshing(false);
   }, []);
 
-  const loadSms = useCallback(async (page = 1) => {
-    setSmsLoading(true);
-    const [st, hist] = await Promise.all([page === 1 ? apiService.getSmsStats() : Promise.resolve(null), apiService.getSmsHistory(page)]);
-    if (st) {
-      if (st.ok && st.data) setSms(st.data);
-      else setSmsError(st.error || 'SMS figures could not be loaded.');
-    }
-    if (hist.ok) {
-      setSmsLogs((prev) => (page === 1 ? hist.data : [...prev, ...hist.data]));
-      setSmsPage(page);
-      setSmsPages(hist.totalPages);
-      if (page === 1 && st?.ok) setSmsError(null);
-    } else {
-      setSmsError(hist.error || 'SMS history could not be loaded.');
-    }
-    setSmsLoading(false);
-    setRefreshing(false);
-  }, []);
-
   useEffect(() => {
     loadNotices();
   }, [loadNotices]);
-  useEffect(() => {
-    if (tab === 'SMS' && !sms && !smsLoading) loadSms(1);
-  }, [tab]);
 
   const counts = useMemo(() => countByStatus(notices), [notices]);
   const list = useMemo(() => filterNotices(notices, filter, query), [notices, filter, query]);
@@ -263,15 +214,9 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
   };
 
   const refresh = () => {
-    if (tab === 'NOTICES') {
-      setRefreshing(true);
-      loadNotices(true);
-    } else if (tab === 'SMS') {
-      setRefreshing(true);
-      loadSms(1);
-    } else setChatKey((k) => k + 1);
+    setRefreshing(true);
+    loadNotices(true);
   };
-  const tabLabel = (t: CommTab) => (t === 'NOTICES' ? `Notices (${notices.length})` : t === 'CHATS' ? 'Chats' : t === 'FEES' ? 'Fee dues' : 'SMS');
 
   const renderNotice = (n: NoticeLike) => {
     const st = STATUS_STYLE[statusOf(n)];
@@ -315,22 +260,7 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
 
   return (
     <SafeAreaView style={s.safe}>
-      <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="Notices & SMS" />
-
-      {tabs.length > 1 && (
-        <View style={s.tabs}>
-          {tabs.map((t) => (
-            <Pressable key={t} onPress={() => setTab(t)} style={[s.tab, tab === t && s.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
-              <T style={[s.tabText, tab === t && s.tabTextOn]} numberOfLines={1}>{tabLabel(t)}</T>
-              {t === 'CHATS' && unread > 0 && (
-                <View style={s.tabBadge}>
-                  <T style={s.tabBadgeText}>{unread > 99 ? '99+' : unread}</T>
-                </View>
-              )}
-            </Pressable>
-          ))}
-        </View>
-      )}
+      <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="Notices" subtitle={`${notices.length} notice${notices.length === 1 ? '' : 's'}`} />
 
       {banner && (
         <View style={[s.banner, { backgroundColor: banner.tone === 'ok' ? '#ECFDF3' : '#FEF3F2' }]} accessibilityLiveRegion="polite">
@@ -339,17 +269,7 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
       )}
 
       <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
-        {tab === 'CHATS' ? (
-          <ChatInbox refreshKey={chatKey} onUnreadChange={setUnread} openStudent={openChat} onOpenedStudent={() => setOpenChat(null)} />
-        ) : tab === 'FEES' ? (
-          <FeeDuesPanel
-            key={chatKey}
-            onOpenChat={(st) => {
-              setOpenChat(st);
-              setTab('CHATS');
-            }}
-          />
-        ) : tab === 'NOTICES' ? (
+        {(
           <>
             <View style={s.statsRow}>
               {(['ALL', 'PUBLISHED', 'DRAFT', 'EXPIRED'] as NoticeFilter[]).map((f) => (
@@ -391,61 +311,6 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
                 )}
               </>
             )}
-          </>
-        ) : (
-          <>
-            {sms && !sms.configured && (
-              <View style={[s.banner, { backgroundColor: '#FFFAEB', marginHorizontal: 0 }]}>
-                <T style={{ fontFamily: FONT.semibold, fontSize: 13, color: AMBER }}>SMS is not set up yet</T>
-                <T style={{ fontFamily: FONT.regular, fontSize: 12, color: AMBER, marginTop: 2 }}>No SMS can be delivered until an SMS provider is added on the server.</T>
-              </View>
-            )}
-            <View style={s.statsRow}>
-              {[
-                { l: 'Sent today', v: sms?.todaySent },
-                { l: 'Failed today', v: sms?.todayFailed },
-                { l: 'Sent in total', v: sms?.totalSent },
-              ].map((c) => (
-                <View key={c.l} style={s.stat}>
-                  <T style={s.statLabel}>{c.l}</T>
-                  <T style={s.statValue}>{c.v ?? '—'}</T>
-                </View>
-              ))}
-            </View>
-            {smsError ? (
-              <View style={s.empty}>
-                <T style={[s.emptyTitle, { color: RED }]}>{smsError}</T>
-                <Pressable onPress={() => loadSms(1)} style={s.secondary}>
-                  <T style={s.secondaryText}>Try again</T>
-                </Pressable>
-              </View>
-            ) : smsLoading && smsLogs.length === 0 ? (
-              <ActivityIndicator color={TH.royal} style={{ marginTop: 24 }} />
-            ) : smsLogs.length === 0 ? (
-              <View style={s.empty}>
-                <T style={s.emptyTitle}>No SMS has been sent yet.</T>
-              </View>
-            ) : (
-              <>
-                {smsLogs.map((l) => (
-                  <View key={l.id} style={s.smsCard}>
-                    <View style={[s.row, { justifyContent: 'space-between' }]}>
-                      <T style={s.title} numberOfLines={1}>{l.recipientName || 'Recipient'}</T>
-                      <T style={[s.meta, { color: l.status === 'FAILED' ? RED : TH.muted }]}>{SMS_STATUS_LABEL[l.status] || l.status}</T>
-                    </View>
-                    <T style={s.meta}>{l.recipientPhone}</T>
-                    <T style={s.preview} numberOfLines={2}>{l.message}</T>
-                    {l.status === 'FAILED' && l.errorReason ? <T style={[s.meta, { color: RED }]} numberOfLines={2}>{l.errorReason}</T> : null}
-                  </View>
-                ))}
-                {smsPage < smsPages && (
-                  <Pressable onPress={() => loadSms(smsPage + 1)} style={s.secondary} disabled={smsLoading}>
-                    <T style={s.secondaryText}>{smsLoading ? 'Loading…' : 'Show more'}</T>
-                  </Pressable>
-                )}
-              </>
-            )}
-            <T style={[s.meta, { marginTop: 12 }]}>SMS are sent from the website (Notices & SMS). Nothing is sent automatically.</T>
           </>
         )}
       </ScrollView>

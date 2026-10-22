@@ -14149,6 +14149,21 @@ async function startServer() {
       sendBatchSms: (opts) => smsService.sendBatchSms(opts),
     },
     getParentContact: (stu) => getStudentParentContact(stu),
+    getStaff: () => staff,
+    teachersForStudent: (stu) => {
+      const sClass = String(stu?.classId || '').toLowerCase();
+      const sName = String(stu?.className || '').toLowerCase();
+      const sSec = String(stu?.section || 'A').trim().toUpperCase();
+      const out: Array<{ staff: any; isClassTeacher: boolean }> = [];
+      for (const t of staff) {
+        if (String((t as any).role || '').toUpperCase() !== 'TEACHER' && !(t as any).teachingProfile) continue;
+        const hit = getTeacherTeachingAssignmentsDetailed(t).find(
+          (x) => (x.classId.toLowerCase() === sClass || x.className.toLowerCase() === sName) && x.section.toUpperCase() === sSec
+        );
+        if (hit) out.push({ staff: t, isClassTeacher: !!(hit as any).isClassTeacher });
+      }
+      return out;
+    },
   });
 
   /**

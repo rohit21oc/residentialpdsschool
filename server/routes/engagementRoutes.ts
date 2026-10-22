@@ -49,6 +49,10 @@ export interface EngagementDeps {
     sendBatchSms: (opts: any[]) => Promise<{ sent: number; failed: number }>;
   };
   getParentContact: (student: any) => { phone: string; name: string };
+  /** All staff records (for chat recipients). */
+  getStaff: () => any[];
+  /** Teachers who teach this student's class & section, with class-teacher flag. */
+  teachersForStudent: (student: any) => Array<{ staff: any; isClassTeacher: boolean }>;
 }
 
 class Store<T extends { id: string }> {
@@ -327,7 +331,7 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
       .filter((s) => !section || section === 'ALL' || String(s.section || '').toUpperCase() === section.toUpperCase())
       .map((s) => {
         const sum = summarizeFeeDues(byStudent.get(s.id) || [], today);
-        const last = [...messages.items].reverse().find((m) => m.threadId === s.id && m.kind === 'FEE_DUE');
+        const last = [...messages.items].reverse().find((m) => m.studentId === s.id && m.kind === 'FEE_DUE');
         return {
           studentId: s.id,
           studentName: s.name,
@@ -362,9 +366,13 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
       if (!stu) { skipped++; continue; }
       const sum = duesFor(stu.id);
       if (sum.totalPending <= 0) { skipped++; continue; }
+      const sender = staffIdentity(a);
       const msg = {
         id: newId('pm'),
-        threadId: stu.id,
+        threadId: threadKey(stu.id, sender.id),
+        staffId: sender.id,
+        staffName: sender.name,
+        staffTitle: sender.title,
         studentId: stu.id,
         studentName: stu.name,
         className: stu.className,
@@ -428,16 +436,129 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     }
     await messages.ready();
     const sum = duesFor(stu.id);
-    const lastAlert = [...messages.items].reverse().find((m) => m.threadId === stu.id && m.kind === 'FEE_DUE');
+    const lastAlert = [...messages.items].reverse().find((m) => m.studentId === stu.id && m.kind === 'FEE_DUE');
     res.json({ success: true, studentId: stu.id, studentName: stu.name, ...sum, lastAlertAt: lastAlert?.createdAt || null, lastAlertText: lastAlert?.text || null });
   });
 
   // =====================================================================
-  // School ↔ parent chat (one thread per student)
+  // Parent ↔ staff chat
+  // One thread per (student, staff member): threadId = "<studentId>::<staffId>".
+  // A parent can write to their child's teachers, the Principal, the Super Admin
+  // and the Chairman. Staff see only threads addressed to them; teachers can start
+  // a thread with parents of students they teach; admin-tier staff with any parent.
+  // Messages from before per-staff threads (threadId = studentId) form a
+  // "School office" thread (staffId SCHOOL) that admin-tier staff can answer.
   // =====================================================================
 
-  const mayChatAsSchool = (a: Auth, stu: any) => PARENT_CHAT_STAFF_ROLES.includes(roleOf(a)) && canAccessStudent(a, stu);
+  const SCHOOL = 'SCHOOL';
+  const threadKey = (studentId: string, staffId: string) => `${studentId}::${staffId}`;
+  const parseThread = (threadId: string) => {
+    const [studentId, staffId] = String(threadId || '').split('::');
+    return { studentId, staffId: staffId || SCHOOL };
+  };
+  const msgStaffId = (m: any) => m.staffId || (String(m.threadId).includes('::') ? parseThread(m.threadId).staffId : SCHOOL);
+  const msgThread = (m: any) => (String(m.threadId).includes('::') ? m.threadId : threadKey(m.studentId || m.threadId, SCHOOL));
 
+  const titleOf = (st: any): string => {
+    const role = String(st?.role || '').toUpperCase();
+    const des = String(st?.designation || '');
+    if (/chairman|chairperson|founder|managing director|director/i.test(des)) return des || 'Chairman';
+    if (role === 'PRINCIPAL' || /^principal/i.test(des)) return 'Principal';
+    if (role === 'SUPER_ADMIN') return 'Super Admin';
+    return des || role.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) || 'Staff';
+  };
+  const isActiveStaff = (st: any) => !['INACTIVE', 'LEFT_SCHOOL', 'TERMINATED', 'RESIGNED', 'SUSPENDED'].includes(String(st?.status || 'ACTIVE').toUpperCase());
+
+  /** The signed-in staff member as a chat party. Admin accounts without a staff record use their user id. */
+  const staffIdentity = (a: Auth): { id: string; name: string; title: string } => {
+    const st = d.findStaffForUser(a.user, a.session);
+    if (st) return { id: st.id, name: st.name, title: titleOf(st) };
+    return { id: `user-${a.user.id}`, name: a.user.name || 'School office', title: titleOf({ role: a.session.role }) };
+  };
+
+  /** Who a parent may write to about this child. */
+  const contactsForStudent = (stu: any) => {
+    const out: Array<{ staffId: string; name: string; title: string; group: 'TEACHER' | 'LEADERSHIP'; photo?: string }> = [];
+    const seen = new Set<string>();
+    const add = (st: any, title: string, group: 'TEACHER' | 'LEADERSHIP') => {
+      if (!st?.id || seen.has(st.id) || !isActiveStaff(st)) return;
+      seen.add(st.id);
+      out.push({ staffId: st.id, name: st.name, title, group, photo: st.photoFileKey || st.photo });
+    };
+    const teachers = d.teachersForStudent(stu).sort((x, y) => Number(y.isClassTeacher) - Number(x.isClassTeacher));
+    for (const t of teachers) add(t.staff, t.isClassTeacher ? 'Class teacher' : `${t.staff.designation || 'Teacher'}`, 'TEACHER');
+    const staff = d.getStaff();
+    staff.filter((st) => /chairman|chairperson|founder|managing director|^director/i.test(String(st.designation || ''))).forEach((st) => add(st, titleOf(st), 'LEADERSHIP'));
+    staff.filter((st) => String(st.role || '').toUpperCase() === 'PRINCIPAL').forEach((st) => add(st, 'Principal', 'LEADERSHIP'));
+    staff.filter((st) => String(st.role || '').toUpperCase() === 'SUPER_ADMIN').forEach((st) => add(st, titleOf(st) === 'Super Admin' ? 'Super Admin' : titleOf(st), 'LEADERSHIP'));
+    return out;
+  };
+
+  /** Can this login read / write in this thread? */
+  const threadAccess = (a: Auth, threadId: string): { ok: boolean; side?: 'PARENT' | 'SCHOOL'; stu?: any; staffId?: string; reason?: string } => {
+    const { studentId, staffId } = parseThread(threadId);
+    const stu = findStudent(studentId);
+    if (!stu) return { ok: false, reason: 'Student not found.' };
+    const role = roleOf(a);
+    if (role === 'PARENT') {
+      if (!canAccessStudent(a, stu)) return { ok: false, reason: 'That student is not linked to your account.' };
+      const existing = messages.items.some((m) => msgThread(m) === threadId);
+      const allowed = staffId === SCHOOL || contactsForStudent(stu).some((c) => c.staffId === staffId);
+      if (!existing && !allowed) return { ok: false, reason: 'You cannot message this staff member.' };
+      return { ok: true, side: 'PARENT', stu, staffId };
+    }
+    if (!PARENT_CHAT_STAFF_ROLES.includes(role)) return { ok: false, reason: 'Chat is not available for your role.' };
+    const me = staffIdentity(a);
+    if (staffId === me.id) {
+      // Teachers only with parents of students they teach; admin tier with anyone.
+      if (!d.isStaffAdminTier(role) && !canAccessStudent(a, stu) && !messages.items.some((m) => msgThread(m) === threadId)) {
+        return { ok: false, reason: 'You can message parents of your own students only.' };
+      }
+      return { ok: true, side: 'SCHOOL', stu, staffId };
+    }
+    if (staffId === SCHOOL && d.isStaffAdminTier(role)) return { ok: true, side: 'SCHOOL', stu, staffId };
+    return { ok: false, reason: 'This conversation belongs to another staff member.' };
+  };
+
+  const staffNameFor = (staffId: string) => {
+    if (staffId === SCHOOL) return { name: 'School office', title: 'Office' };
+    const st = d.getStaff().find((x) => x.id === staffId);
+    return st ? { name: st.name, title: titleOf(st), photo: st.photoFileKey || st.photo } : { name: 'School', title: 'Staff' };
+  };
+
+  /** Parent: the people they can write to about one child, with unread counts and last message. */
+  app.get('/api/parent-chat/contacts', async (req, res) => {
+    const a = auth(req, res);
+    if (!a) return;
+    const stu = findStudent(String(req.query.studentId || ''));
+    if (!stu || roleOf(a) !== 'PARENT' || !canAccessStudent(a, stu)) return res.status(403).json({ success: false, error: 'That student is not linked to your account.' });
+    await messages.ready();
+    const contacts: any[] = contactsForStudent(stu);
+    // Threads that already exist (e.g. fee alerts from the accountant, old school-office chat) are listed too.
+    for (const m of messages.items) {
+      if (m.studentId !== stu.id) continue;
+      const sid = msgStaffId(m);
+      if (!contacts.some((c) => c.staffId === sid)) {
+        const n = staffNameFor(sid);
+        contacts.push({ staffId: sid, name: n.name, title: n.title, group: 'OTHER', photo: (n as any).photo });
+      }
+    }
+    const withStats = contacts.map((c) => {
+      const tid = threadKey(stu.id, c.staffId);
+      const list = messages.items.filter((m) => msgThread(m) === tid);
+      const last = list[list.length - 1];
+      return {
+        ...c,
+        threadId: tid,
+        unread: list.filter((m) => m.senderSide === 'SCHOOL' && !m.readByParentAt).length,
+        lastText: last ? (last.kind === 'FEE_DUE' ? 'Fee due reminder' : last.text) : null,
+        lastAt: last?.createdAt || null,
+      };
+    });
+    res.json({ success: true, student: { id: stu.id, name: stu.name, className: stu.className, section: stu.section }, data: withStats });
+  });
+
+  /** Thread list. Parent: all threads of linked children. Staff: threads addressed to them (+ school office for admin tier). */
   app.get('/api/parent-chat/threads', async (req, res) => {
     const a = auth(req, res);
     if (!a) return;
@@ -445,73 +566,104 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     await messages.ready();
     const isParent = role === 'PARENT';
     if (!isParent && !PARENT_CHAT_STAFF_ROLES.includes(role)) return res.status(403).json({ success: false, error: 'Chat is not available for your role.' });
-    const allowed = new Map(visibleStudents(a).map((s) => [s.id, s]));
+    const me = isParent ? null : staffIdentity(a);
+    const myStudents = isParent ? new Map(parentStudents(a).map((s) => [s.id, s])) : null;
     const threads = new Map<string, any>();
     for (const m of messages.items) {
-      if (!allowed.has(m.threadId)) continue;
-      const t = threads.get(m.threadId) || { studentId: m.threadId, unread: 0 };
+      const tid = msgThread(m);
+      const sid = msgStaffId(m);
+      if (isParent) {
+        if (!myStudents!.has(m.studentId)) continue;
+      } else if (!(sid === me!.id || (sid === SCHOOL && d.isStaffAdminTier(role)))) continue;
+      const t = threads.get(tid) || { threadId: tid, studentId: m.studentId, staffId: sid, unread: 0 };
       t.lastText = m.text;
       t.lastKind = m.kind;
       t.lastAt = m.createdAt;
       t.lastSide = m.senderSide;
       const unreadForMe = isParent ? m.senderSide === 'SCHOOL' && !m.readByParentAt : m.senderSide === 'PARENT' && !m.readBySchoolAt;
       if (unreadForMe) t.unread++;
-      threads.set(m.threadId, t);
+      threads.set(tid, t);
     }
     const out = [...threads.values()].map((t) => {
-      const s = allowed.get(t.studentId);
-      return { ...t, studentName: s?.name, className: s?.className, section: s?.section, admissionNumber: s?.admissionNumber, parentName: d.getParentContact(s).name };
+      const s = findStudent(t.studentId);
+      const who = staffNameFor(t.staffId);
+      return {
+        ...t,
+        studentName: s?.name,
+        className: s?.className,
+        section: s?.section,
+        admissionNumber: s?.admissionNumber,
+        parentName: s ? d.getParentContact(s).name : undefined,
+        staffName: who.name,
+        staffTitle: who.title,
+      };
     });
     out.sort((x, y) => String(y.lastAt).localeCompare(String(x.lastAt)));
-    res.json({ success: true, data: out, unreadTotal: out.reduce((n, t) => n + t.unread, 0) });
+    res.json({ success: true, me: me ? { staffId: me.id, name: me.name } : undefined, data: out, unreadTotal: out.reduce((n, t) => n + t.unread, 0) });
   });
 
-  app.get('/api/parent-chat/:studentId/messages', async (req, res) => {
+  /** Staff: open (or start) the thread with the parents of a student. */
+  app.get('/api/parent-chat/start', (req, res) => {
     const a = auth(req, res);
     if (!a) return;
-    const stu = findStudent(req.params.studentId);
-    const isParent = roleOf(a) === 'PARENT';
-    if (!stu || !(isParent ? canAccessStudent(a, stu) : mayChatAsSchool(a, stu))) {
-      return res.status(403).json({ success: false, error: 'You cannot open this conversation.' });
-    }
+    const stu = findStudent(String(req.query.studentId || ''));
+    if (!stu) return res.status(404).json({ success: false, error: 'Student not found.' });
+    if (roleOf(a) === 'PARENT') return res.status(400).json({ success: false, error: 'Use the contacts list.' });
+    const tid = threadKey(stu.id, staffIdentity(a).id);
+    const acc = threadAccess(a, tid);
+    if (!acc.ok) return res.status(403).json({ success: false, error: acc.reason });
+    res.json({ success: true, threadId: tid });
+  });
+
+  app.get('/api/parent-chat/threads/:threadId/messages', async (req, res) => {
+    const a = auth(req, res);
+    if (!a) return;
     await messages.ready();
-    const list = messages.items.filter((m) => m.threadId === stu.id);
-    // Opening the thread marks the other side's messages as read.
+    const tid = req.params.threadId;
+    const acc = threadAccess(a, tid);
+    if (!acc.ok) return res.status(403).json({ success: false, error: acc.reason || 'You cannot open this conversation.' });
+    const isParent = acc.side === 'PARENT';
+    const list = messages.items.filter((m) => msgThread(m) === tid);
     const stamp = nowIso();
     const toMark = list.filter((m) => (isParent ? m.senderSide === 'SCHOOL' && !m.readByParentAt : m.senderSide === 'PARENT' && !m.readBySchoolAt));
     toMark.forEach((m) => (isParent ? (m.readByParentAt = stamp) : (m.readBySchoolAt = stamp)));
     if (toMark.length) messages.upsertMany(toMark).catch(() => {});
+    const stu = acc.stu;
     res.json({
       success: true,
+      threadId: tid,
       student: { id: stu.id, name: stu.name, className: stu.className, section: stu.section, admissionNumber: stu.admissionNumber },
       parentName: d.getParentContact(stu).name,
+      staff: { staffId: acc.staffId, ...staffNameFor(acc.staffId!) },
       data: list.slice(-300),
     });
   });
 
-  app.post('/api/parent-chat/:studentId/messages', async (req, res) => {
+  app.post('/api/parent-chat/threads/:threadId/messages', async (req, res) => {
     const a = auth(req, res);
     if (!a) return;
-    const stu = findStudent(req.params.studentId);
-    const role = roleOf(a);
-    const isParent = role === 'PARENT';
-    if (!stu || !(isParent ? canAccessStudent(a, stu) : mayChatAsSchool(a, stu))) {
-      return res.status(403).json({ success: false, error: 'You cannot write in this conversation.' });
-    }
+    await messages.ready();
+    const tid = req.params.threadId;
+    const acc = threadAccess(a, tid);
+    if (!acc.ok) return res.status(403).json({ success: false, error: acc.reason || 'You cannot write in this conversation.' });
     const text = cleanMessageText(req.body?.text);
     if (!text) return res.status(400).json({ success: false, error: 'Type a message first.' });
-    await messages.ready();
+    const stu = acc.stu;
+    const who = staffNameFor(acc.staffId!);
     const msg = {
       id: newId('pm'),
-      threadId: stu.id,
+      threadId: tid,
+      staffId: acc.staffId,
+      staffName: who.name,
+      staffTitle: who.title,
       studentId: stu.id,
       studentName: stu.name,
       className: stu.className,
       section: stu.section,
-      senderSide: isParent ? 'PARENT' : 'SCHOOL',
+      senderSide: acc.side,
       senderId: a.user.id,
       senderName: a.user.name,
-      senderRole: role,
+      senderRole: roleOf(a),
       kind: 'TEXT',
       text,
       createdAt: nowIso(),

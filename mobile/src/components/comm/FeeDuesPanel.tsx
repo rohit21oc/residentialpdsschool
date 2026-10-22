@@ -147,7 +147,7 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
                   {r.overdue > 0 && <T style={s.overdue}>{inr(r.overdue)} overdue</T>}
                 </View>
                 <Pressable onPress={() => onOpenChat({ id: r.studentId, name: r.studentName })} style={s.chatBtn} accessibilityLabel={`Chat with parent of ${r.studentName}`}>
-                  <Icon name="megaphone" size={16} color={TH.royal} />
+                  <Icon name="message-circle" size={16} color={TH.royal} />
                 </Pressable>
               </View>
             );

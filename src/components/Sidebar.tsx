@@ -16,6 +16,7 @@ import {
   History,
   LayoutDashboard,
   MessageSquareText,
+  MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -201,6 +202,13 @@ export const NAV_ITEMS: NavItem[] = [
       'STUDENT',
     ],
     permission: 'communication.view',
+  },
+  {
+    // Parent ↔ staff chat (and fee-due reminders for fee roles). Same conversations as the app.
+    id: 'messages',
+    label: 'Messages',
+    icon: MessageCircle,
+    roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR', 'ACCOUNTANT', 'TEACHER', 'PARENT'],
   },
   {
     id: 'reports',

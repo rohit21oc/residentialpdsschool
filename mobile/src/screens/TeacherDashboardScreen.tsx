@@ -41,6 +41,7 @@ const QUICK_ACTIONS: { id: string; label: string; icon: QuickActionItem['icon'] 
   { id: 'marks-entry', label: 'Enter\nMarks', icon: 'notebook' },
   { id: 'students', label: 'My\nStudents', icon: 'users' },
   { id: 'timetable', label: 'View\nTimetable', icon: 'calendar' },
+  { id: 'messages', label: 'Parent\nChat', icon: 'message-circle' },
 ];
 
 /** Most recent notices shown on Home; the full list lives in the communication module. */
