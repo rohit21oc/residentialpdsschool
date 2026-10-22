@@ -83,6 +83,7 @@ import { leaveWorkingDates, validateLeaveInput } from './server/services/engagem
 import { validateNewPassword, AttemptLimiter } from './server/services/passwordPolicy.ts';
 import { isAllowedOrigin, resetLinkBase } from './server/services/originPolicy';
 import * as filePolicy from './server/services/filePolicy';
+import { isSafePublicUrl, IMAGE_TYPES } from './server/services/urlSafety';
 import * as reportRules from './server/services/reportRules.ts';
 import * as razorpayService from './server/services/razorpayService.ts';
 import { buildPayslipPdf, payslipFileName } from './server/services/payslipPdf.ts';
@@ -7052,14 +7053,14 @@ async function startServer() {
   });
 
   // --- EMAIL DELIVERY STATUS & TEST TRANSMISSION ---
-  app.get('/api/email/status', (req: Request, res: Response) => {
+  app.get('/api/email/status', requireRole(filePolicy.SETTINGS_ROLES), (req: Request, res: Response) => {
     res.json({
       success: true,
       ...emailService.getStatus(),
     });
   });
 
-  app.post('/api/email/test', async (req: Request, res: Response) => {
+  app.post('/api/email/test', requireRole(filePolicy.SETTINGS_ROLES), async (req: Request, res: Response) => {
     const { to } = req.body;
     if (!to) {
       return res.status(400).json({ success: false, error: 'Recipient email address is required' });
@@ -7112,14 +7113,37 @@ async function startServer() {
 
   // Settings
   app.get(['/api/settings', '/api/school-settings'], (req: Request, res: Response) => {
-    res.json(schoolSettings);
+    // Public visitors get the school profile; the principal's signature image is for signed-in staff only.
+    if (getAuthContext(req).user) return res.json(schoolSettings);
+    const { principalSignature, principalSignatureFileKey, ...publicSettings } = schoolSettings as any;
+    res.json(publicSettings);
   });
 
   const handleUpdateSettings = async (req: Request, res: Response) => {
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
       return res.status(400).json({ success: false, error: 'Invalid settings payload.' });
     }
-    const { _id, ...cleanBody } = req.body || {};
+    // Only plain settings fields are accepted: no prototype keys, no secret-like keys, bounded text.
+    const BLOCKED = new Set(['_id', '__proto__', 'constructor', 'prototype', 'singleSchool', 'updatedAt', 'createdAt', 'id']);
+    const cleanBody: Record<string, any> = {};
+    const bounded = (v: any, depth = 0): any => {
+      if (typeof v === 'string') return v.slice(0, 5000);
+      if (typeof v === 'number' || typeof v === 'boolean' || v === null) return v;
+      if (depth > 4) return undefined;
+      if (Array.isArray(v)) return v.slice(0, 200).map((x) => bounded(x, depth + 1));
+      if (v && typeof v === 'object') {
+        const o: Record<string, any> = {};
+        for (const [k, x] of Object.entries(v)) if (!BLOCKED.has(k)) o[k] = bounded(x, depth + 1);
+        return o;
+      }
+      return undefined;
+    };
+    for (const [k, v] of Object.entries(req.body || {})) {
+      if (BLOCKED.has(k) || /secret|password|token|apikey|api_key|privatekey/i.test(k)) continue;
+      const b = bounded(v);
+      if (b !== undefined) cleanBody[k] = b;
+    }
+    const changedKeys = Object.keys(cleanBody).filter((k) => JSON.stringify((schoolSettings as any)[k]) !== JSON.stringify(cleanBody[k]));
     if (Array.isArray(cleanBody.gradingSystem)) {
       cleanBody.gradingSystem = cleanBody.gradingSystem.map((g: any) => {
         const isFail = Number(g.minPercentage) < 33 || g.grade === 'E/F' || g.grade === 'E' || g.grade === 'F';
@@ -7135,7 +7159,7 @@ async function startServer() {
         };
       });
     }
-    schoolSettings = { ...schoolSettings, ...cleanBody, singleSchool: true };
+    schoolSettings = { ...schoolSettings, ...cleanBody, singleSchool: true } as SchoolSettings;
     persistentStorage.saveSchoolSettingsToDisk(schoolSettings);
     if (mongoService.isConnected()) {
       try {
@@ -7147,7 +7171,7 @@ async function startServer() {
     const currentUser = (req as any).currentUser;
     const actorName = currentUser?.name || 'Administrator';
     const actorRole = currentUser?.role || 'SUPER_ADMIN';
-    logAudit(actorName, actorRole, 'SETTINGS_UPDATED', 'SchoolSettings', 'config', 'Updated school profile and academic configurations');
+    logAudit(actorName, actorRole, 'SETTINGS_UPDATED', 'SchoolSettings', 'config', changedKeys.length ? `Changed: ${changedKeys.slice(0, 30).join(', ')}` : 'Saved school settings (no changes)');
     broadcastRealtimeEvent('SETTINGS', 'UPDATE', schoolSettings, { description: 'Updated school configurations' });
     res.json(schoolSettings);
   };
@@ -8658,7 +8682,7 @@ async function startServer() {
   });
 
   // Database connection and health diagnostic endpoint
-  app.get('/api/db/status', async (req: Request, res: Response) => {
+  app.get('/api/db/status', requireRole(filePolicy.SETTINGS_ROLES), async (req: Request, res: Response) => {
     const status = mongoService.getStatus();
     res.json({
       ...status,
@@ -15756,7 +15780,7 @@ async function startServer() {
     res.json(config);
   });
 
-  app.put('/api/fee-configurations/:id', (req: Request, res: Response) => {
+  app.put('/api/fee-configurations/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const { id } = req.params;
     const updates = req.body;
     
@@ -15809,7 +15833,7 @@ async function startServer() {
     res.status(201).json(newConfig);
   });
 
-  app.post('/api/fee-configurations', (req: Request, res: Response) => {
+  app.post('/api/fee-configurations', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const payload = req.body;
     const targetSection = payload.section || 'ALL';
     const targetSession = payload.academicSession || '2026-2027';
@@ -15853,7 +15877,7 @@ async function startServer() {
     res.status(201).json(newConfig);
   });
 
-  app.delete('/api/fee-configurations/:id', (req: Request, res: Response) => {
+  app.delete('/api/fee-configurations/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = feeConfigurations.findIndex((c) => c.id === id);
     if (idx === -1) {
@@ -15875,7 +15899,7 @@ async function startServer() {
     res.json(transportSlabs);
   });
 
-  app.put('/api/transport-slabs', (req: Request, res: Response) => {
+  app.put('/api/transport-slabs', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const body = req.body;
     const updatedSlabs = Array.isArray(body) ? body : Array.isArray(body?.slabs) ? body.slabs : null;
     if (updatedSlabs) {
@@ -15893,7 +15917,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/transport-slabs', (req: Request, res: Response) => {
+  app.post('/api/transport-slabs', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const slab: TransportSlab = {
       ...req.body,
       id: req.body.id || `ts-${Date.now()}`,
@@ -15907,7 +15931,7 @@ async function startServer() {
     res.status(201).json(slab);
   });
 
-  app.delete('/api/transport-slabs/:id', (req: Request, res: Response) => {
+  app.delete('/api/transport-slabs/:id', requireRole(['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'ACCOUNTANT']), (req: Request, res: Response) => {
     const { id } = req.params;
     const idx = transportSlabs.findIndex((s) => s.id === id);
     if (idx !== -1) {
@@ -20010,22 +20034,35 @@ async function startServer() {
     res.json(result);
   });
 
-  app.post('/api/study-materials', (req: Request, res: Response) => {
+  app.post('/api/study-materials', requireAuth, (req: Request, res: Response) => {
+    const me = (req as any).currentUser as User;
+    if (!filePolicy.isStaffRole(me?.role)) return res.status(403).json({ success: false, error: 'Only staff can add study material.' });
+    const { id: askedId, uploadedById: _u, ...body } = req.body || {};
+    // Keep the client's id (so its cache matches) only when it is well-formed and unused.
+    const safeId = typeof askedId === 'string' && /^sm-[\w-]{1,40}$/.test(askedId) && !studyMaterials.some((m) => m.id === askedId) ? askedId : `sm-${Date.now()}`;
     const material: StudyMaterial = {
-      ...req.body,
-      id: req.body.id || `sm-${Date.now()}`,
-      uploadedAt: req.body.uploadedAt || new Date().toISOString().substring(0, 10),
-    };
+      ...body,
+      id: safeId,
+      uploadedAt: new Date().toISOString().substring(0, 10),
+      uploadedById: me.id,
+    } as any;
     studyMaterials.unshift(material);
     persistentStorage.saveStudyMaterialsToDisk(studyMaterials);
-    logAudit('Academics', 'TEACHER', 'STUDY_MATERIAL_ADDED', 'StudyMaterial', material.id, `Uploaded ${material.title}`);
+    logAudit(me.name || me.id, me.role, 'STUDY_MATERIAL_ADDED', 'StudyMaterial', material.id, `Uploaded ${material.title}`);
     broadcastRealtimeEvent('STUDY_MATERIAL', 'CREATE', material, { description: `Uploaded study material: ${material.title}` });
     res.status(201).json(material);
   });
 
-  app.delete('/api/study-materials/:id', (req: Request, res: Response) => {
+  app.delete('/api/study-materials/:id', requireAuth, (req: Request, res: Response) => {
+    const me = (req as any).currentUser as User;
     const { id } = req.params;
-    const targetMat = studyMaterials.find((m) => m.id === id);
+    const targetMat: any = studyMaterials.find((m) => m.id === id);
+    if (!targetMat) return res.status(404).json({ success: false, error: 'Study material not found.' });
+    const mine = targetMat.uploadedById && targetMat.uploadedById === me?.id;
+    if (!filePolicy.RECORDS_ROLES.includes(String(me?.role || '').toUpperCase()) && !(mine && filePolicy.isStaffRole(me?.role))) {
+      return res.status(403).json({ success: false, error: 'You cannot delete this study material.' });
+    }
+    logAudit(me.name || me.id, me.role, 'STUDY_MATERIAL_DELETED', 'StudyMaterial', id, `Deleted ${targetMat.title || id}`);
     studyMaterials = studyMaterials.filter((m) => m.id !== id);
     persistentStorage.saveStudyMaterialsToDisk(studyMaterials);
     broadcastRealtimeEvent('STUDY_MATERIAL', 'DELETE', { id }, { description: `Deleted study material ${targetMat?.title || id}` });
@@ -23666,7 +23703,8 @@ async function startServer() {
     }
   });
 
-  app.post('/api/audit-logs', (req: Request, res: Response) => {
+  app.post('/api/audit-logs', requireAuth, (req: Request, res: Response) => {
+    const me = (req as any).currentUser as User;
     const logData = req.body;
     if (!logData || !logData.action || !logData.entity) {
       return res.status(400).json({ success: false, error: 'action and entity are required' });
@@ -23681,18 +23719,16 @@ async function startServer() {
     const clientIp = rawIp === '::1' || rawIp === '::ffff:127.0.0.1' ? '127.0.0.1' : rawIp;
 
     const newLog: AuditLog = {
-      id: logData.id || `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      timestamp: logData.timestamp || new Date().toISOString().replace('T', ' ').substring(0, 19),
-      userName: logData.userName || logData.performedByName || 'System User',
-      role: logData.role || logData.userRole || 'SUPER_ADMIN',
-      action: logData.action,
-      entity: logData.entity,
-      entityId: logData.entityId || 'general',
-      ipAddress:
-        logData.ipAddress && logData.ipAddress !== '192.168.1.15' && logData.ipAddress !== '127.0.0.1'
-          ? logData.ipAddress
-          : clientIp,
-      details: logData.details || '',
+      id: `log-${Date.now()}-${Math.random().toString(36).substring(7)}`,
+      timestamp: new Date().toISOString().replace('T', ' ').substring(0, 19),
+      // Who did it is taken from the session; the request body cannot name another user or role.
+      userName: me.name || me.id,
+      role: me.role,
+      action: String(logData.action).slice(0, 80),
+      entity: String(logData.entity).slice(0, 80),
+      entityId: String(logData.entityId || 'general').slice(0, 120),
+      ipAddress: clientIp,
+      details: String(logData.details || '').slice(0, 1000),
     };
     auditLogs.unshift(newLog);
     // Preserving immutable historical audit trail without truncation
@@ -23890,9 +23926,8 @@ async function startServer() {
       `New admission enquiry for ${studentName} (${classApplying})`
     );
 
-    broadcastRealtimeEvent('WEBSITE', 'CREATE', enquiry, {
-      description: `New admission enquiry ${referenceNumber} submitted for ${studentName}`,
-    });
+    // Applicants' details never go on the public event stream; the office screen refetches.
+    broadcastRealtimeEvent('WEBSITE', 'CREATE', { id: enquiry.id, subType: 'enquiry' }, { description: 'New admission enquiry' });
 
     res.status(201).json({
       success: true,
@@ -23949,7 +23984,7 @@ async function startServer() {
         updatedAt: new Date().toISOString(),
       };
       await persistentStorage.saveAdmissionEnquiries(admissionEnquiries);
-      broadcastRealtimeEvent('WEBSITE', 'UPDATE', admissionEnquiries[idx], { description: `Updated enquiry for ${admissionEnquiries[idx].studentName}` });
+      broadcastRealtimeEvent('WEBSITE', 'UPDATE', { id: admissionEnquiries[idx].id, subType: 'enquiry' }, { description: 'Admission enquiry updated' });
       return res.json(admissionEnquiries[idx]);
     }
     res.status(404).json({ error: 'Enquiry not found' });
@@ -24867,38 +24902,47 @@ async function startServer() {
   });
 
   // Dedicated CORS-safe proxy for remote student photos and document assets
-  app.get('/api/files/image-proxy', async (req: Request, res: Response) => {
+  // Fetches a remote image for PDF exports: signed-in users only, public hosts only, images only, 5 MB cap.
+  app.get('/api/files/image-proxy', requireAuth, async (req: Request, res: Response) => {
     try {
       const targetUrl = req.query.url as string;
-      if (!targetUrl || (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://'))) {
-        res.status(400).send('Valid remote HTTP/HTTPS image URL required');
+      if (!(await isSafePublicUrl(targetUrl))) {
+        res.status(400).send('This image address cannot be used.');
         return;
       }
 
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 10000);
       const response = await fetch(targetUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-        },
-      });
+        redirect: 'manual',
+        signal: ctrl.signal,
+        headers: { Accept: 'image/jpeg,image/png,image/webp,image/gif' },
+      }).finally(() => clearTimeout(timer));
 
-      if (!response.ok) {
-        res.status(response.status).send(`Failed to fetch remote image: ${response.statusText}`);
+      const contentType = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (!response.ok || !IMAGE_TYPES.includes(contentType)) {
+        res.status(502).send('The image could not be loaded.');
         return;
       }
-
-      const arrayBuffer = await response.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
-      const contentType = response.headers.get('content-type') || 'image/jpeg';
+      const declared = Number(response.headers.get('content-length') || 0);
+      if (declared > 5 * 1024 * 1024) {
+        res.status(413).send('The image is too large.');
+        return;
+      }
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.length > 5 * 1024 * 1024) {
+        res.status(413).send('The image is too large.');
+        return;
+      }
 
       res.setHeader('Content-Type', contentType);
-      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('Cache-Control', 'public, max-age=86400');
       res.send(buffer);
     } catch (err: any) {
-      console.warn('[Image Proxy Error]:', err?.message || err);
-      res.status(500).send('Error proxying remote image');
+      console.warn('[Image Proxy] Failed:', err?.message || err);
+      res.status(502).send('The image could not be loaded.');
     }
   });
 

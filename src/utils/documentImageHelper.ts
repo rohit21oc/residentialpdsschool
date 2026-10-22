@@ -1,6 +1,18 @@
+import { getApiUrl, getAuthHeaders } from '../services/apiConfig';
 import { DEFAULT_CANONICAL_LOGO_KEY } from '../constants/schoolLogo';
 import { getFileContentUrl } from '../services/apiConfig';
 import { SchoolSettings, Student } from '../types';
+
+/** Loads an image through the signed-in image proxy (an <img> tag cannot send the session). */
+function loadViaProxy(img: HTMLImageElement, proxyPath: string, onFail: () => void): void {
+  fetch(getApiUrl(proxyPath), { headers: getAuthHeaders() })
+    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+    .then((blob) => {
+      img.src = URL.createObjectURL(blob);
+    })
+    .catch(onFail);
+}
+
 
 // High-speed in-memory cache for resolved base64 image assets to prevent redundant network/disk round-trips
 const imageBase64Cache = new Map<string, string>();
@@ -176,7 +188,7 @@ export async function getDocumentImageBase64Async(
   if (resolvedUrl.startsWith('http://') || resolvedUrl.startsWith('https://')) {
     try {
       const proxyUrl = `/api/files/image-proxy?url=${encodeURIComponent(resolvedUrl)}`;
-      const res = await fetch(proxyUrl);
+      const res = await fetch(getApiUrl(proxyUrl), { headers: getAuthHeaders() });
       if (res.ok) {
         const blob = await res.blob();
         if (blob.size > 0) {
@@ -280,7 +292,7 @@ export async function ensureRasterJpegOrPng(
           }
         };
         fallbackImg.onerror = () => resolve(null);
-        fallbackImg.src = proxyUrl;
+        loadViaProxy(fallbackImg, proxyUrl, () => resolve(null));
       } else {
         resolve(null);
       }
@@ -325,7 +337,7 @@ export async function ensureRasterJpegOrPng(
           }
         };
         fallbackImg.onerror = () => resolve(null);
-        fallbackImg.src = proxyUrl;
+        loadViaProxy(fallbackImg, proxyUrl, () => resolve(null));
       } else {
         resolve(null);
       }

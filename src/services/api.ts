@@ -6209,7 +6209,7 @@ class SchoolApiService {
     try {
       const res = await fetch(getApiUrl(`/api/fee-configurations/${encodeURIComponent(id)}`), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(merged),
       });
       if (res.ok) {
@@ -6241,6 +6241,7 @@ class SchoolApiService {
       try {
         await fetch(getApiUrl(`/api/fee-configurations/${encodeURIComponent(id)}`), {
           method: 'DELETE',
+          headers: getAuthHeaders(),
         });
       } catch (e) {
         console.warn('Failed to delete fee configuration from server:', e);
@@ -6298,7 +6299,7 @@ class SchoolApiService {
     try {
       await fetch(getApiUrl('/api/transport-slabs'), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(),
         body: JSON.stringify(slabs),
       });
     } catch (e) {
@@ -7778,7 +7779,7 @@ class SchoolApiService {
 
     fetch(getApiUrl('/api/study-materials'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders(),
       body: JSON.stringify(material),
     }).catch(() => {});
 
@@ -7795,6 +7796,7 @@ class SchoolApiService {
 
     fetch(getApiUrl(`/api/study-materials/${id}`), {
       method: 'DELETE',
+      headers: getAuthHeaders(),
     }).catch(() => {});
 
     return true;
