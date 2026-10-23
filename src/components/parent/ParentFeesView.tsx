@@ -88,9 +88,21 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
   // Razorpay online payment
   const razorpay = useRazorpay();
   const [payingLedgerId, setPayingLedgerId] = useState<string | null>(null);
+  const [payingFull, setPayingFull] = useState<boolean>(false);
+
+  // Pays everything this child owes in one payment; the server adds up the bills and issues one receipt.
+  const handlePayFull = async () => {
+    if (payingLedgerId || payingFull || !activeChildId) return;
+    setPayingFull(true);
+    const result = await razorpay.payFull(activeChildId);
+    setPayingFull(false);
+    if (result.success) {
+      loadChildFinancials(activeChildId, true);
+    }
+  };
 
   const handlePayOnline = async (ledger: FeeLedgerEntry) => {
-    if (payingLedgerId) return;
+    if (payingLedgerId || payingFull) return;
     setPayingLedgerId(ledger.id);
     const result = await razorpay.payLedger(ledger.id, activeChildId);
     setPayingLedgerId(null);
@@ -662,7 +674,18 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {razorpay.enabled && (
+                  <button
+                    onClick={handlePayFull}
+                    disabled={payingFull || razorpay.paying || Boolean(payingLedgerId)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:bg-blue-400 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:cursor-wait"
+                    title="Pay every unpaid bill in one payment and get one receipt"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>{payingFull ? 'Processing…' : `Pay Full ₹${financialSummary.totalPending.toLocaleString('en-IN')}`}</span>
+                  </button>
+                )}
                 <button
                   onClick={() => setActiveTab('LEDGER')}
                   className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
@@ -692,12 +715,24 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                   {razorpay.paymentResult.message}
                 </span>
               </div>
-              <button
-                onClick={razorpay.clearResult}
-                className="text-xs font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
-              >
-                Dismiss
-              </button>
+              <div className="flex items-center gap-3 shrink-0">
+                {razorpay.paymentResult.success && razorpay.paymentResult.payment && (
+                  <button
+                    onClick={() => handleDownloadReceiptPdf(razorpay.paymentResult!.payment as FeePayment)}
+                    disabled={isExportingPdf === (razorpay.paymentResult.payment.id || razorpay.paymentResult.payment.receiptNumber)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:bg-emerald-400 text-white text-xs font-bold transition-colors cursor-pointer disabled:cursor-wait"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download Receipt</span>
+                  </button>
+                )}
+                <button
+                  onClick={razorpay.clearResult}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-700 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
             </div>
           )}
 
@@ -1084,7 +1119,7 @@ export const ParentFeesView: React.FC<ParentFeesViewProps> = ({
                                   {razorpay.enabled && pendingAmt > 0 && (
                                     <button
                                       onClick={() => handlePayOnline(l)}
-                                      disabled={payingLedgerId === l.id || razorpay.paying}
+                                      disabled={payingLedgerId === l.id || razorpay.paying || payingFull}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-xs font-semibold transition-colors cursor-pointer disabled:cursor-wait"
                                     >
                                       <CreditCard className="w-3 h-3" />

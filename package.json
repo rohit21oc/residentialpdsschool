@@ -41,7 +41,9 @@
     "verify:email-payload": "tsx scripts/verify-email-attachment-payload.ts",
     "verify:erp-core": "tsx scripts/verify-erp-core-audit.ts",
     "verify:responsive-ui": "tsx scripts/verify-responsive-ui.ts",
-    "verify:operations": "tsx scripts/verify-operations-modules.ts"
+    "verify:operations": "tsx scripts/verify-operations-modules.ts",
+    "verify:fee-settlement": "tsx scripts/verify-fee-settlement.ts",
+    "verify:pay-full-api": "node scripts/verify-pay-full-online-api.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1131.0",

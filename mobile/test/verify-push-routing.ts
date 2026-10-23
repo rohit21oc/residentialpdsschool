@@ -1,5 +1,6 @@
 import { isPushType, moduleForPush, parentRouteForPush } from '../src/utils/pushRouting';
 import fs from 'node:fs';
+import { join } from 'node:path';
 
 let fail = 0;
 const check = (n: string, ok: boolean) => { if (!ok) fail++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}`); };
@@ -13,18 +14,18 @@ check('Staff: message, notice and homework map to real modules', moduleForPush('
 check('Staff: unknown data opens nothing', moduleForPush('x') === null && moduleForPush(undefined) === null);
 
 // The channel id the app creates must be the one the server sends on, or Android would use a silent default.
-const server = fs.readFileSync(new URL('../../server/services/pushService.ts', import.meta.url), 'utf8');
-const app = fs.readFileSync(new URL('../src/services/pushNotifications.ts', import.meta.url), 'utf8');
+const server = fs.readFileSync(join(__dirname, '..', '..', 'server', 'services', 'pushService.ts'), 'utf8');
+const app = fs.readFileSync(join(__dirname, '..', 'src', 'services', 'pushNotifications.ts'), 'utf8');
 const idServer = /ANDROID_CHANNEL_ID = '([^']+)'/.exec(server)?.[1];
 const idApp = /ALERT_CHANNEL_ID = '([^']+)'/.exec(app)?.[1];
 check(`Server and app use the same Android channel (${idServer})`, !!idServer && idServer === idApp);
-const cfg = JSON.parse(fs.readFileSync(new URL('../app.json', import.meta.url), 'utf8'));
+const cfg = JSON.parse(fs.readFileSync(join(__dirname, '..', 'app.json'), 'utf8'));
 const plugin = (cfg.expo.plugins as any[]).find((p) => Array.isArray(p) && p[0] === 'expo-notifications');
 check('app.json declares expo-notifications with the same default channel', plugin?.[1]?.defaultChannel === idServer);
-check('The notification icon file exists', fs.existsSync(new URL('../assets/notification-icon.png', import.meta.url)));
+check('The notification icon file exists', fs.existsSync(join(__dirname, '..', 'assets', 'notification-icon.png')));
 
 // Server routing urls must be real web paths
-const eng = fs.readFileSync(new URL('../../server/routes/engagementRoutes.ts', import.meta.url), 'utf8');
+const eng = fs.readFileSync(join(__dirname, '..', '..', 'server', 'routes', 'engagementRoutes.ts'), 'utf8');
 check('Chat pushes open /messages on the web', (eng.match(/url: '\/messages'/g) || []).length === 3);
 
 console.log(fail ? `\n${fail} check(s) FAILED` : '\nAll push routing checks passed.');

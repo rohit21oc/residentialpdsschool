@@ -3,8 +3,8 @@
  *
  * 1. Loads the Razorpay Checkout.js script once.
  * 2. Fetches the Razorpay config (key, school name) from backend.
- * 3. Provides `payLedger(ledgerId, studentId)` — creates an order on the server,
- *    opens Checkout, and verifies the payment server-side on success.
+ * 3. Provides `payLedger(ledgerId, studentId)` and `payFull(studentId)` — creates an order on the
+ *    server, opens Checkout, and verifies the payment server-side on success.
  *
  * Usage:
  *   const { enabled, loading, payLedger, paymentResult } = useRazorpay();
@@ -31,6 +31,7 @@ export interface PaymentResult {
   receiptNumber?: string;
   message?: string;
   ledger?: any;
+  ledgers?: any[];
   payment?: any;
 }
 
@@ -87,8 +88,10 @@ export function useRazorpay() {
     if (config.enabled) loadRazorpayScript();
   }, [config.enabled]);
 
-  const payLedger = useCallback(
-    async (ledgerId: string, studentId: string): Promise<PaymentResult> => {
+  /** Pays one bill (ledgerId) or, with payAll, everything the child owes in one payment with one receipt. */
+  const runPayment = useCallback(
+    async (target: { ledgerId?: string; studentId: string; payAll?: boolean }): Promise<PaymentResult> => {
+      const { ledgerId, studentId, payAll } = target;
       const cfg = configRef.current;
       if (!cfg.enabled || !cfg.keyId) {
         const r: PaymentResult = { success: false, message: 'Online payment is not enabled.' };
@@ -110,7 +113,7 @@ export function useRazorpay() {
         const orderRes = await fetch(getApiUrl('/api/payments/razorpay/create-order'), {
           method: 'POST',
           headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ledgerId, studentId }),
+          body: JSON.stringify(payAll ? { studentId, payAll: true } : { ledgerId, studentId }),
         });
         const orderData = await orderRes.json();
         if (!orderRes.ok || !orderData.success) {
@@ -124,7 +127,9 @@ export function useRazorpay() {
             amount: orderData.amountPaise,
             currency: orderData.currency || 'INR',
             name: cfg.schoolName || 'School Fee Payment',
-            description: `Fee: ${orderData.feeMonth || 'School Fee'} — ₹${orderData.amount}`,
+            description: payAll
+              ? `Full fee payment — ₹${orderData.amount}${orderData.billCount ? ` (${orderData.billCount} bill${orderData.billCount === 1 ? '' : 's'})` : ''}`
+              : `Fee: ${orderData.feeMonth || 'School Fee'} — ₹${orderData.amount}`,
             image: cfg.schoolLogo || undefined,
             order_id: orderData.orderId,
             prefill: {
@@ -132,10 +137,7 @@ export function useRazorpay() {
               email: orderData.studentEmail || '',
               contact: orderData.studentPhone || '',
             },
-            notes: {
-              ledgerId,
-              studentId,
-            },
+            notes: payAll ? { payAll: '1', studentId } : { ledgerId: ledgerId || '', studentId },
             theme: { color: '#1e40af' },
             handler: async (response: any) => {
               // 4. Verify on server
@@ -149,6 +151,7 @@ export function useRazorpay() {
                     razorpay_signature: response.razorpay_signature,
                     ledgerId,
                     studentId,
+                    ...(payAll ? { payAll: true } : {}),
                   }),
                 });
                 const verifyData = await verifyRes.json();
@@ -157,6 +160,7 @@ export function useRazorpay() {
                     success: true,
                     receiptNumber: verifyData.receiptNumber,
                     ledger: verifyData.ledger,
+                    ledgers: verifyData.ledgers,
                     payment: verifyData.payment,
                     message: `Payment successful! Receipt: ${verifyData.receiptNumber}`,
                   });
@@ -210,6 +214,9 @@ export function useRazorpay() {
     []
   );
 
+  const payLedger = useCallback((ledgerId: string, studentId: string) => runPayment({ ledgerId, studentId }), [runPayment]);
+  const payFull = useCallback((studentId: string) => runPayment({ studentId, payAll: true }), [runPayment]);
+
   return {
     /** Whether Razorpay is configured and available */
     enabled: config.enabled,
@@ -223,6 +230,8 @@ export function useRazorpay() {
     clearResult: () => setPaymentResult(null),
     /** Start payment for a specific ledger bill */
     payLedger,
+    /** Pay everything the child owes in one payment (the server adds up the bills and issues one receipt) */
+    payFull,
     /** Razorpay public key */
     keyId: config.keyId,
   };

@@ -25,87 +25,6 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void }> = ({ onO
   const [openLedger, setOpenLedger] = useState<any | null>(null);
   const [openPayment, setOpenPayment] = useState<any | null>(null);
 
-  // Razorpay state
-  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
-  const [razorpayKey, setRazorpayKey] = useState('');
-  const [razorpaySchoolName, setRazorpaySchoolName] = useState('');
-  const [payingLedgerId, setPayingLedgerId] = useState<string | null>(null);
-  const [payResult, setPayResult] = useState<{ success: boolean; message: string } | null>(null);
-  const pendingOrderRef = useRef<{ orderId: string; ledgerId: string } | null>(null);
-
-  // Fetch Razorpay config
-  useEffect(() => {
-    apiService.getRazorpayConfig().then((cfg) => {
-      setRazorpayEnabled(cfg.enabled);
-      if (cfg.keyId) setRazorpayKey(cfg.keyId);
-      if (cfg.schoolName) setRazorpaySchoolName(cfg.schoolName);
-    });
-  }, []);
-
-  // When app comes back to foreground after checkout, poll order status
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', async (state) => {
-      if (state === 'active' && pendingOrderRef.current) {
-        const { orderId, ledgerId } = pendingOrderRef.current;
-        pendingOrderRef.current = null;
-        setPayingLedgerId(null);
-        try {
-          // Give webhook a moment to process
-          await new Promise((r) => setTimeout(r, 2000));
-          const statusRes = await apiService.request<any>(`/api/payments/razorpay/status/${encodeURIComponent(orderId)}`);
-          if (statusRes.ok && statusRes.data?.status === 'paid') {
-            setPayResult({ success: true, message: 'Payment successful! Receipt will appear in your payment history.' });
-            fees.refresh();
-          } else if (statusRes.ok && statusRes.data?.status === 'attempted') {
-            setPayResult({ success: false, message: 'Payment may still be processing. Please check back in a few minutes.' });
-          } else {
-            // Order still 'created' — user likely cancelled
-            setPayResult({ success: false, message: 'Payment was not completed. You can try again.' });
-          }
-        } catch {
-          setPayResult({ success: false, message: 'Could not check payment status. Please pull to refresh.' });
-        }
-      }
-    });
-    return () => sub.remove();
-  }, []);
-
-  const handlePayOnline = useCallback(async (ledger: any) => {
-    if (!activeChild || payingLedgerId) return;
-    setPayingLedgerId(ledger.id);
-    setPayResult(null);
-    try {
-      const orderRes = await apiService.createRazorpayOrder(ledger.id, activeChild.id);
-      if (!orderRes.ok || !orderRes.orderId) {
-        setPayingLedgerId(null);
-        Alert.alert('Error', orderRes.error || 'Could not create payment order.');
-        return;
-      }
-      // Build checkout URL
-      const baseUrl = apiService.getBaseUrl();
-      const token = authStorage.getToken() || '';
-      const params = new URLSearchParams({
-        orderId: orderRes.orderId,
-        key: razorpayKey,
-        amount: String(orderRes.amountPaise || 0),
-        name: razorpaySchoolName || 'School Fee Payment',
-        description: `Fee: ${orderRes.feeMonth || 'School Fee'} — ₹${orderRes.amount || 0}`,
-        prefillName: orderRes.studentName || '',
-        prefillEmail: orderRes.studentEmail || '',
-        prefillContact: orderRes.studentPhone || '',
-        ledgerId: ledger.id,
-        studentId: activeChild.id,
-        token,
-      });
-      const checkoutUrl = `${baseUrl}/api/payments/razorpay/checkout-page?${params.toString()}`;
-      pendingOrderRef.current = { orderId: orderRes.orderId, ledgerId: ledger.id };
-      await Linking.openURL(checkoutUrl);
-    } catch (err: any) {
-      setPayingLedgerId(null);
-      Alert.alert('Error', err.message || 'An error occurred.');
-    }
-  }, [activeChild, payingLedgerId, razorpayKey, razorpaySchoolName]);
-
   const fees = useChildData(async (c, o) => {
     const [l, p] = await Promise.all([apiService.getChildFeeLedgers(c.id, o), apiService.getChildPayments(c.id, o)]);
     if (!l.ok) return { ok: false, status: l.status, error: l.error };
@@ -121,6 +40,159 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void }> = ({ onO
     [fees.data]
   );
   const summary = useMemo(() => (fees.data ? summarizeFees(fees.data.ledgers, fees.data.payments) : null), [fees.data]);
+  const openBillCount = useMemo(() => ledgers.filter((l: any) => ledgerPending(l) > 0).length, [ledgers]);
+
+  // Razorpay state
+  const [razorpayEnabled, setRazorpayEnabled] = useState(false);
+  const [razorpayKey, setRazorpayKey] = useState('');
+  const [razorpaySchoolName, setRazorpaySchoolName] = useState('');
+  // 'ALL' while the full balance is being paid, else the id of the one bill being paid.
+  const [payingKey, setPayingKey] = useState<string | null>(null);
+  const [payResult, setPayResult] = useState<{ success: boolean; message: string } | null>(null);
+  const [paidOrderId, setPaidOrderId] = useState<string | null>(null);
+  const [receiptBusy, setReceiptBusy] = useState(false);
+  const pendingOrderRef = useRef<{ orderId: string } | null>(null);
+  // The foreground listener below is set up once; these refs keep it looking at the latest screen state.
+  const refreshRef = useRef<() => void>(() => undefined);
+  refreshRef.current = fees.refresh;
+  const paymentsRef = useRef<any[]>([]);
+  paymentsRef.current = payments;
+
+  // Fetch Razorpay config
+  useEffect(() => {
+    apiService.getRazorpayConfig().then((cfg) => {
+      setRazorpayEnabled(cfg.enabled);
+      if (cfg.keyId) setRazorpayKey(cfg.keyId);
+      if (cfg.schoolName) setRazorpaySchoolName(cfg.schoolName);
+    });
+  }, []);
+
+  // When the app comes back to the foreground after checkout, check the order and fetch the receipt
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', async (state) => {
+      if (state === 'active' && pendingOrderRef.current) {
+        const { orderId } = pendingOrderRef.current;
+        pendingOrderRef.current = null;
+        setPayingKey(null);
+        try {
+          // Give the school server a moment to book the payment
+          await new Promise((r) => setTimeout(r, 2000));
+          const statusRes = await apiService.request<any>(`/api/payments/razorpay/status/${encodeURIComponent(orderId)}`);
+          if (statusRes.ok && statusRes.data?.status === 'paid') {
+            setPayResult({ success: true, message: 'Payment successful!' });
+            setPaidOrderId(orderId);
+            // Reload until the receipt shows up (a few seconds at most)
+            for (let i = 0; i < 4; i++) {
+              refreshRef.current();
+              await new Promise((r) => setTimeout(r, 2500));
+              if (paymentsRef.current.some((p: any) => p.razorpayOrderId === orderId)) break;
+            }
+          } else if (statusRes.ok && statusRes.data?.status === 'attempted') {
+            setPayResult({ success: false, message: 'Payment may still be processing. Please check back in a few minutes.' });
+          } else {
+            // Order still 'created' — user likely cancelled
+            setPayResult({ success: false, message: 'Payment was not completed. You can try again.' });
+          }
+        } catch {
+          setPayResult({ success: false, message: 'Could not check payment status. Please pull to refresh.' });
+        }
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  /** Hands the order to Razorpay's checkout page in the phone's browser. */
+  const openCheckout = useCallback(
+    async (
+      order: { orderId?: string; amountPaise?: number; studentName?: string; studentEmail?: string; studentPhone?: string },
+      description: string,
+      extra: Record<string, string>
+    ) => {
+      if (!activeChild || !order.orderId) return;
+      const params = new URLSearchParams({
+        orderId: order.orderId,
+        key: razorpayKey,
+        amount: String(order.amountPaise || 0),
+        name: razorpaySchoolName || 'School Fee Payment',
+        description,
+        prefillName: order.studentName || '',
+        prefillEmail: order.studentEmail || '',
+        prefillContact: order.studentPhone || '',
+        studentId: activeChild.id,
+        token: authStorage.getToken() || '',
+        ...extra,
+      });
+      pendingOrderRef.current = { orderId: order.orderId };
+      await Linking.openURL(`${apiService.getBaseUrl()}/api/payments/razorpay/checkout-page?${params.toString()}`);
+    },
+    [activeChild, razorpayKey, razorpaySchoolName]
+  );
+
+  const handlePayOnline = useCallback(async (ledger: any) => {
+    if (!activeChild || payingKey) return;
+    setPayingKey(ledger.id);
+    setPayResult(null);
+    setPaidOrderId(null);
+    try {
+      const orderRes = await apiService.createRazorpayOrder(ledger.id, activeChild.id);
+      if (!orderRes.ok || !orderRes.orderId) {
+        setPayingKey(null);
+        Alert.alert('Error', orderRes.error || 'Could not create payment order.');
+        return;
+      }
+      await openCheckout(orderRes, `Fee: ${orderRes.feeMonth || 'School Fee'} — ₹${orderRes.amount || 0}`, { ledgerId: ledger.id });
+    } catch (err: any) {
+      setPayingKey(null);
+      Alert.alert('Error', err.message || 'An error occurred.');
+    }
+  }, [activeChild, payingKey, openCheckout]);
+
+  /** Pays everything this child owes in one go; the server works out the amount and issues one receipt. */
+  const handlePayFull = useCallback(async () => {
+    if (!activeChild || payingKey) return;
+    setPayingKey('ALL');
+    setPayResult(null);
+    setPaidOrderId(null);
+    try {
+      const orderRes = await apiService.createFullPaymentOrder(activeChild.id);
+      if (!orderRes.ok || !orderRes.orderId) {
+        setPayingKey(null);
+        Alert.alert('Error', orderRes.error || 'Could not start the payment.');
+        return;
+      }
+      const bills = orderRes.billCount || 0;
+      await openCheckout(orderRes, `Full fee payment — ₹${orderRes.amount || 0}${bills ? ` (${bills} ${bills === 1 ? 'bill' : 'bills'})` : ''}`, { payAll: '1' });
+    } catch (err: any) {
+      setPayingKey(null);
+      Alert.alert('Error', err.message || 'An error occurred.');
+    }
+  }, [activeChild, payingKey, openCheckout]);
+
+  /** The phone's browser downloads the server-made receipt PDF from a short-lived link. */
+  const downloadReceipt = useCallback(
+    async (receiptNumber?: string) => {
+      if (!receiptNumber || receiptBusy) return;
+      setReceiptBusy(true);
+      try {
+        const res = await apiService.getReceiptDownloadUrl(receiptNumber);
+        if (!res.ok || !res.url) {
+          Alert.alert('Receipt', res.error || 'Could not prepare the receipt.');
+          return;
+        }
+        await Linking.openURL(res.url);
+      } catch {
+        Alert.alert('Receipt', 'Could not open the receipt. Please try again.');
+      } finally {
+        setReceiptBusy(false);
+      }
+    },
+    [receiptBusy]
+  );
+
+  const paidReceipt = useMemo(
+    () => (paidOrderId ? payments.find((p: any) => p.razorpayOrderId === paidOrderId) || null : null),
+    [paidOrderId, payments]
+  );
 
   return (
     <Screen header={<ParentHeader title="Fees" child={activeChild} onPressChild={onOpenChildren} />} refreshing={fees.refreshing} onRefresh={fees.refresh}>
@@ -154,12 +226,26 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void }> = ({ onO
                 <Figure label="Total billed" value={formatRupees(summary.totalBilled)} />
                 <Figure label="Paid" value={formatRupees(summary.totalPaid)} tone="success" />
               </View>
-              {summary.totalPending > 0 && (
-                <T style={styles.payNote}>
-                  {razorpayEnabled
-                    ? 'Pay online below or visit the school accounts office.'
-                    : 'Please pay at the school accounts office or by official school bank transfer.'}
-                </T>
+              {summary.totalPending > 0 && razorpayEnabled && (
+                <View style={{ gap: SPACE.xs }}>
+                  <TouchableOpacity
+                    style={[styles.payFullBtn, !!payingKey && styles.payFullBtnBusy]}
+                    onPress={handlePayFull}
+                    disabled={!!payingKey}
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Pay the full outstanding ${formatRupees(summary.totalPending)} online`}
+                  >
+                    <Icon name="wallet" size={18} color="#fff" />
+                    <T style={styles.payFullText}>{payingKey === 'ALL' ? 'Opening payment...' : `Pay full ${formatRupees(summary.totalPending)}`}</T>
+                  </TouchableOpacity>
+                  <T style={styles.payNote}>
+                    {openBillCount > 1 ? `Clears all ${openBillCount} unpaid bills in one payment, with one receipt.` : 'Pay online now and get your receipt here.'}
+                  </T>
+                </View>
+              )}
+              {summary.totalPending > 0 && !razorpayEnabled && (
+                <T style={styles.payNote}>Please pay at the school accounts office or by official school bank transfer.</T>
               )}
             </Card>
           )}
@@ -170,10 +256,31 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void }> = ({ onO
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: SPACE.sm }}>
                 <Icon name={payResult.success ? 'check' : 'circle-alert'} size={20} color={payResult.success ? '#16803C' : '#B42318'} />
                 <T style={[styles.payNote, { color: payResult.success ? '#065F46' : '#991B1B', flex: 1 }]}>{payResult.message}</T>
-                <TouchableOpacity onPress={() => setPayResult(null)} style={{ padding: 8 }}>
+                <TouchableOpacity onPress={() => { setPayResult(null); setPaidOrderId(null); }} style={{ padding: 8 }} accessibilityRole="button" accessibilityLabel="Dismiss">
                   <Icon name="x" size={16} color={TH.muted} />
                 </TouchableOpacity>
               </View>
+              {payResult.success && (
+                paidReceipt ? (
+                  <>
+                    <Line label="Receipt no." value={paidReceipt.receiptNumber} />
+                    <Line label="Amount paid" value={formatRupees(Number(paidReceipt.amount))} strong />
+                    <TouchableOpacity
+                      style={[styles.payFullBtn, receiptBusy && styles.payFullBtnBusy]}
+                      onPress={() => downloadReceipt(paidReceipt.receiptNumber)}
+                      disabled={receiptBusy}
+                      activeOpacity={0.8}
+                      accessibilityRole="button"
+                      accessibilityLabel="Download your payment receipt"
+                    >
+                      <Icon name="receipt" size={18} color="#fff" />
+                      <T style={styles.payFullText}>{receiptBusy ? 'Preparing receipt...' : 'Download receipt'}</T>
+                    </TouchableOpacity>
+                  </>
+                ) : (
+                  <T style={styles.payNote}>Your receipt is being prepared. It will appear under Payments in a moment.</T>
+                )
+              )}
             </Card>
           )}
 
@@ -217,14 +324,14 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void }> = ({ onO
                         <TouchableOpacity
                           style={styles.payBtn}
                           onPress={() => handlePayOnline(l)}
-                          disabled={payingLedgerId === l.id}
+                          disabled={!!payingKey}
                           activeOpacity={0.7}
                           accessibilityRole="button"
                           accessibilityLabel={`Pay ${formatRupees(ledgerPending(l))} online`}
                         >
                           <Icon name="wallet" size={14} color="#fff" />
                           <T style={styles.payBtnText}>
-                            {payingLedgerId === l.id ? 'Opening payment...' : `Pay ₹${ledgerPending(l).toLocaleString('en-IN')} Online`}
+                            {payingKey === l.id ? 'Opening payment...' : `Pay ₹${ledgerPending(l).toLocaleString('en-IN')} Online`}
                           </T>
                         </TouchableOpacity>
                       )}
@@ -296,7 +403,28 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void }> = ({ onO
             {Number(openPayment.fine) > 0 && <Line label="Late fee" value={formatRupees(Number(openPayment.fine))} />}
             {Number(openPayment.discount) > 0 && <Line label="Concession" value={formatRupees(Number(openPayment.discount))} />}
             {typeof openPayment.balanceDue === 'number' && <Line label="Balance after payment" value={formatRupees(openPayment.balanceDue)} />}
-            <T style={styles.sheetNote}>A printable PDF of this receipt can be downloaded from the school website parent portal.</T>
+            {Array.isArray(openPayment.breakdown) && openPayment.breakdown.length > 1 && (
+              <>
+                <View style={styles.sheetDivider} />
+                <T style={styles.sheetNote}>Bills paid with this receipt</T>
+                {openPayment.breakdown.map((b: any, i: number) => (
+                  <Line key={i} label={b.head || 'Fee'} value={formatRupees(Number(b.amount))} />
+                ))}
+              </>
+            )}
+            {!!openPayment.receiptNumber && (
+              <TouchableOpacity
+                style={[styles.payFullBtn, { marginTop: SPACE.md }, receiptBusy && styles.payFullBtnBusy]}
+                onPress={() => downloadReceipt(openPayment.receiptNumber)}
+                disabled={receiptBusy}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Download this receipt as a PDF"
+              >
+                <Icon name="receipt" size={18} color="#fff" />
+                <T style={styles.payFullText}>{receiptBusy ? 'Preparing receipt...' : 'Download receipt (PDF)'}</T>
+              </TouchableOpacity>
+            )}
           </>
         )}
       </DetailSheet>
@@ -365,4 +493,10 @@ const styles = StyleSheet.create({
     backgroundColor: '#1e40af', borderRadius: 10,
   },
   payBtnText: { fontFamily: FONT.semibold, fontSize: 13, color: '#fff' },
+  payFullBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    minHeight: 48, paddingHorizontal: 18, borderRadius: 12, backgroundColor: '#1e40af',
+  },
+  payFullBtnBusy: { opacity: 0.6 },
+  payFullText: { fontFamily: FONT.bold, fontSize: 15, color: '#fff' },
 });
