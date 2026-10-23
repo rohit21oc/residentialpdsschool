@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { FONT, TH } from '../../theme/teacherHome';
 import { T } from '../../components/teacher-home/T';
 import { Icon } from '../../components/teacher-home/Icon';
 import { ChatThread } from '../../components/ChatThread';
 import { apiService } from '../../services/apiService';
-import { resolveFileUrl } from '../../utils/branding';
+import { ChatMeta, PersonPhoto, ProfileSheet } from '../../components/comm/PersonPhoto';
 import { useParentChildren, NoActiveChild } from '../ParentChildContext';
 import { ParentHeader, SPACE } from '../ui';
 
@@ -14,8 +14,6 @@ import { ParentHeader, SPACE } from '../ui';
  * teachers, the Principal, the Super Admin, the Chairman), then chat. Each
  * person is a separate conversation.
  */
-const initials = (n?: string) => String(n || '?').split(' ').map((x) => x[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
-
 function relTime(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
@@ -27,16 +25,7 @@ function relTime(iso?: string | null): string {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 }
 
-const Photo: React.FC<{ name: string; photo?: string; size: number }> = ({ name, photo, size }) => {
-  const [bad, setBad] = useState(false);
-  return photo && !bad ? (
-    <Image source={{ uri: resolveFileUrl(photo) }} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: TH.tile }} onError={() => setBad(true)} />
-  ) : (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: TH.navy, alignItems: 'center', justifyContent: 'center' }}>
-      <T style={{ fontFamily: FONT.heading, fontSize: Math.round(size * 0.36), color: TH.gold }}>{initials(name)}</T>
-    </View>
-  );
-};
+const Photo = PersonPhoto;
 
 export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: () => void; onOpenFees: () => void }> = ({ onBack, onOpenChildren, onOpenFees }) => {
   const { activeChild } = useParentChildren();
@@ -45,6 +34,8 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<any | null>(null);
+  const [meta, setMeta] = useState<ChatMeta>({});
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!activeChild) return;
@@ -81,13 +72,14 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
           <Pressable onPress={() => { setOpen(null); load(); }} style={styles.back} accessibilityRole="button" accessibilityLabel="Back to contacts">
             <Icon name="chevron-left" size={22} color={TH.navy} />
           </Pressable>
-          <Photo name={open.name} photo={open.photo} size={38} />
-          <View style={{ flex: 1, minWidth: 0 }}>
+          <Photo name={open.name} photo={open.photo || meta.staff?.photo} size={38} onPress={() => setProfileOpen(true)} label={`View ${open.name}'s profile`} />
+          <Pressable style={{ flex: 1, minWidth: 0 }} onPress={() => setProfileOpen(true)} accessibilityRole="button" accessibilityLabel={`View ${open.name}'s profile`}>
             <T style={styles.threadName} numberOfLines={1}>{open.name}</T>
             <T style={styles.threadSub} numberOfLines={1}>{open.title}{activeChild ? ` · about ${activeChild.name}` : ''}</T>
-          </View>
+          </Pressable>
         </View>
-        <ChatThread key={open.threadId} threadId={open.threadId} side="PARENT" onOpenFees={onOpenFees} />
+        <ChatThread key={open.threadId} threadId={open.threadId} side="PARENT" onOpenFees={onOpenFees} onMeta={setMeta} />
+        <ProfileSheet visible={profileOpen} meta={{ ...meta, staff: { name: open.name, title: open.title, ...(meta.staff || {}), photo: meta.staff?.photo || open.photo } }} side="PARENT" onClose={() => setProfileOpen(false)} />
       </View>
     );
   }
@@ -96,7 +88,7 @@ export const ParentChatScreen: React.FC<{ onBack: () => void; onOpenChildren: ()
   const leaders = contacts.filter((c) => c.group !== 'TEACHER');
 
   const renderRow = (c: any, i: number) => (
-    <Pressable key={c.threadId} onPress={() => setOpen(c)} style={[styles.row, i > 0 && styles.rowBorder]} accessibilityRole="button" accessibilityLabel={`Message ${c.name}, ${c.title}`}>
+    <Pressable key={c.threadId} onPress={() => { setMeta({}); setOpen(c); }} style={[styles.row, i > 0 && styles.rowBorder]} accessibilityRole="button" accessibilityLabel={`Message ${c.name}, ${c.title}`}>
       <Photo name={c.name} photo={c.photo} size={46} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={styles.rowTop}>

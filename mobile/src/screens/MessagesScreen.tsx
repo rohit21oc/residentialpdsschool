@@ -8,11 +8,12 @@ import { T } from '../components/teacher-home/T';
 import { FONT, TH } from '../theme/teacherHome';
 import { ChatInbox } from '../components/comm/ChatInbox';
 import { FeeDuesPanel } from '../components/comm/FeeDuesPanel';
+import { EMERGENCY_ROLES, EmergencyPanel } from '../components/comm/EmergencyPanel';
 
 /**
  * Messages module for staff: chats with parents (each staff member sees the
- * conversations addressed to them) and, for fee roles, the Fee dues list to send
- * fee reminders.
+ * conversations addressed to them), for fee roles the Fee reminders list, and for
+ * the Principal / admins an Emergency message to all parents, classes or students.
  */
 interface Props {
   user: User;
@@ -27,20 +28,22 @@ export const FEE_ALERT_ROLES = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIP
 
 export const MessagesScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile, onNavigateModule }) => {
   const mayFees = FEE_ALERT_ROLES.includes(user.role);
-  const [tab, setTab] = useState<'CHATS' | 'FEES'>('CHATS');
+  const mayEmergency = EMERGENCY_ROLES.includes(user.role);
+  const tabs = (['CHATS', ...(mayFees ? ['FEES'] : []), ...(mayEmergency ? ['EMERGENCY'] : [])] as Array<'CHATS' | 'FEES' | 'EMERGENCY'>);
+  const [tab, setTab] = useState<'CHATS' | 'FEES' | 'EMERGENCY'>('CHATS');
   const [unread, setUnread] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [openChat, setOpenChat] = useState<{ id: string; name?: string } | null>(null);
+  const [openChat, setOpenChat] = useState<{ id: string; name?: string; photo?: string } | null>(null);
 
   return (
     <SafeAreaView style={s.safe}>
       <SchoolHeader user={user} showBack onBack={onBack} onOpenMenu={onOpenMenu} onOpenProfile={onOpenProfile} title="Messages" subtitle={unread ? `${unread} unread` : 'Chat with parents'} />
       <CommsTabs user={user} active="messages" onNavigateModule={onNavigateModule} />
-      {mayFees && (
+      {tabs.length > 1 && (
         <View style={s.tabs}>
-          {(['CHATS', 'FEES'] as const).map((t) => (
-            <Pressable key={t} onPress={() => setTab(t)} style={[s.tab, tab === t && s.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
-              <T style={[s.tabText, tab === t && s.tabTextOn]}>{t === 'CHATS' ? 'Chats' : 'Fee dues'}</T>
+          {tabs.map((t) => (
+            <Pressable key={t} onPress={() => setTab(t)} style={[s.tab, tab === t && s.tabOn, tab === t && t === 'EMERGENCY' && { borderBottomColor: '#B42318' }]} accessibilityRole="tab" accessibilityState={{ selected: tab === t }}>
+              <T style={[s.tabText, tab === t && s.tabTextOn, t === 'EMERGENCY' && { color: '#B42318' }]}>{t === 'CHATS' ? 'Chats' : t === 'FEES' ? 'Fee reminders' : '🚨 Emergency'}</T>
               {t === 'CHATS' && unread > 0 && (
                 <View style={s.badge}>
                   <T style={s.badgeText}>{unread > 99 ? '99+' : unread}</T>
@@ -51,7 +54,9 @@ export const MessagesScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
         </View>
       )}
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={false} onRefresh={() => setRefreshKey((k) => k + 1)} />}>
-        {tab === 'CHATS' ? (
+        {tab === 'EMERGENCY' ? (
+          <EmergencyPanel />
+        ) : tab === 'CHATS' ? (
           <ChatInbox refreshKey={refreshKey} onUnreadChange={setUnread} openStudent={openChat} onOpenedStudent={() => setOpenChat(null)} />
         ) : (
           <FeeDuesPanel

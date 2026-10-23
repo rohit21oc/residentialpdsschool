@@ -67,6 +67,14 @@
           "color": "#0B1F4B",
           "defaultChannel": "school-alerts"
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a photo from your gallery to use as your profile picture.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
       ]
     ],
     "runtimeVersion": {

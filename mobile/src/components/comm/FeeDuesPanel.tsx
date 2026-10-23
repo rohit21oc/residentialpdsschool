@@ -5,6 +5,7 @@ import { Icon } from '../teacher-home/Icon';
 import { FONT, TH } from '../../theme/teacherHome';
 import { apiService } from '../../services/apiService';
 import { relTime } from './ChatInbox';
+import { PersonPhoto, classLabel } from './PersonPhoto';
 
 /**
  * Students with pending fee, and a one-tap "fee due" alert to their parents.
@@ -13,7 +14,7 @@ import { relTime } from './ChatInbox';
  */
 const inr = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
 
-export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string }) => void }> = ({ onOpenChat }) => {
+export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string; photo?: string }) => void }> = ({ onOpenChat }) => {
   const [rows, setRows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +25,7 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [q, setQ] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -39,7 +41,15 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
   }, [load]);
 
   const classes = useMemo(() => ['All', ...Array.from(new Set(rows.map((r) => r.className).filter(Boolean))).sort((a: any, b: any) => String(a).localeCompare(String(b), 'en', { numeric: true }))], [rows]);
-  const list = useMemo(() => rows.filter((r) => (cls === 'All' || r.className === cls) && (!onlyOverdue || r.overdue > 0)), [rows, cls, onlyOverdue]);
+  const list = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return rows.filter(
+      (r) =>
+        (cls === 'All' || r.className === cls) &&
+        (!onlyOverdue || r.overdue > 0) &&
+        (!words.length || words.every((w) => [r.studentName, r.admissionNumber, r.fatherName, classLabel(r)].some((x) => String(x || '').toLowerCase().includes(w))))
+    );
+  }, [rows, cls, onlyOverdue, q]);
   const total = useMemo(() => list.reduce((s, r) => s + r.totalPending, 0), [list]);
   const overdueTotal = useMemo(() => list.reduce((s, r) => s + r.overdue, 0), [list]);
   const allOn = list.length > 0 && list.every((r) => selected.has(r.studentId));
@@ -51,10 +61,16 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
       else n.add(id);
       return n;
     });
-  const toggleAll = () => setSelected(allOn ? new Set() : new Set(list.map((r) => r.studentId)));
+  // Select all acts on the students shown; ticks on hidden students (other search / class) stay.
+  const toggleAll = () =>
+    setSelected((cur) => {
+      const n = new Set(cur);
+      list.forEach((r) => (allOn ? n.delete(r.studentId) : n.add(r.studentId)));
+      return n;
+    });
 
   const send = () => {
-    const ids = list.filter((r) => selected.has(r.studentId)).map((r) => r.studentId);
+    const ids = rows.filter((r) => selected.has(r.studentId)).map((r) => r.studentId);
     if (!ids.length) return;
     Alert.alert(
       `Send fee reminder to ${ids.length} parent${ids.length > 1 ? 's' : ''}?`,
@@ -107,10 +123,20 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
 
       {result && <T style={s.ok}>{result}</T>}
 
+      <View style={s.search}>
+        <Icon name="users" size={16} color={TH.muted} />
+        <TextInput value={q} onChangeText={setQ} placeholder="Search student, admission no. or father’s name" placeholderTextColor={TH.muted} style={s.searchInput} accessibilityLabel="Search students with fee due" />
+        {!!q && (
+          <Pressable onPress={() => setQ('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
+            <Icon name="x" size={16} color={TH.muted} />
+          </Pressable>
+        )}
+      </View>
+
       <View style={s.wrap}>
         {classes.slice(0, 16).map((c) => (
           <Pressable key={c} onPress={() => setCls(c)} style={[s.chip, cls === c && s.chipOn]}>
-            <T style={[s.chipText, cls === c && s.chipTextOn]}>{c === 'All' ? 'All classes' : `Class ${c}`}</T>
+            <T style={[s.chipText, cls === c && s.chipTextOn]}>{c === 'All' ? 'All classes' : classLabel({ className: c })}</T>
           </Pressable>
         ))}
         <Pressable onPress={() => setOnlyOverdue((x) => !x)} style={[s.chip, onlyOverdue && { backgroundColor: '#B42318', borderColor: '#B42318' }]}>
@@ -121,7 +147,7 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
       {list.length === 0 ? (
         <View style={s.empty}>
           <Icon name="check" size={30} color="#067647" />
-          <T style={s.emptyText}>No pending fee here. 🎉</T>
+          <T style={s.emptyText}>{q.trim() ? `No student with fee due matches “${q.trim()}”.` : 'No pending fee here. 🎉'}</T>
         </View>
       ) : (
         <View style={s.card}>
@@ -136,17 +162,19 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
                 <Pressable onPress={() => toggle(r.studentId)} hitSlop={8} accessibilityRole="button" accessibilityState={{ selected: on }}>
                   <View style={[s.check, on && s.checkOn]}>{on && <Icon name="check" size={14} color="#FFFFFF" />}</View>
                 </Pressable>
+                <PersonPhoto name={r.studentName} photo={r.studentPhoto} size={38} />
                 <Pressable style={{ flex: 1, minWidth: 0 }} onPress={() => toggle(r.studentId)}>
                   <T style={s.name} numberOfLines={1}>{r.studentName}</T>
                   <T style={s.meta} numberOfLines={1}>
-                    {[r.className && `Class ${r.className}${r.section ? `-${r.section}` : ''}`, r.admissionNumber, r.lastAlertAt && `reminded ${relTime(r.lastAlertAt)} ago`].filter(Boolean).join(' · ')}
+                    {[classLabel(r), r.admissionNumber, r.fatherName && `Father: ${r.fatherName}`].filter(Boolean).join(' · ')}
                   </T>
+                  {!!r.lastAlertAt && <T style={s.meta} numberOfLines={1}>{`Reminded ${relTime(r.lastAlertAt)} ago`}</T>}
                 </Pressable>
                 <View style={{ alignItems: 'flex-end' }}>
                   <T style={s.amt}>{inr(r.totalPending)}</T>
                   {r.overdue > 0 && <T style={s.overdue}>{inr(r.overdue)} overdue</T>}
                 </View>
-                <Pressable onPress={() => onOpenChat({ id: r.studentId, name: r.studentName })} style={s.chatBtn} accessibilityLabel={`Chat with parent of ${r.studentName}`}>
+                <Pressable onPress={() => onOpenChat({ id: r.studentId, name: r.studentName, photo: r.studentPhoto })} style={s.chatBtn} accessibilityLabel={`Chat with parent of ${r.studentName}`}>
                   <Icon name="message-circle" size={16} color={TH.royal} />
                 </Pressable>
               </View>
@@ -183,6 +211,8 @@ const s = StyleSheet.create({
   ok: { fontFamily: FONT.medium, fontSize: 13, color: '#067647', backgroundColor: '#ECFDF3', padding: 10, borderRadius: 10 },
   error: { fontFamily: FONT.medium, fontSize: 13, color: '#B42318', textAlign: 'center', padding: 16 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  search: { minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: TH.border, backgroundColor: '#FFFFFF', paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  searchInput: { flex: 1, fontFamily: FONT.regular, fontSize: 14, color: TH.ink, minHeight: 44 },
   chip: { minHeight: 34, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: TH.border, backgroundColor: '#FFFFFF', justifyContent: 'center' },
   chipOn: { backgroundColor: TH.royal, borderColor: TH.royal },
   chipText: { fontFamily: FONT.medium, fontSize: 12, color: TH.ink },

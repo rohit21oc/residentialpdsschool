@@ -26,7 +26,9 @@ check('The notification icon file exists', fs.existsSync(join(__dirname, '..', '
 
 // Server routing urls must be real web paths
 const eng = fs.readFileSync(join(__dirname, '..', '..', 'server', 'routes', 'engagementRoutes.ts'), 'utf8');
-check('Chat pushes open /messages on the web', (eng.match(/url: '\/messages'/g) || []).length === 3);
+// Every push sent from the chat routes (messages, fee reminders, emergency) opens the Messages page.
+const urls = eng.match(/url: '[^']*'/g) || [];
+check('Chat pushes open /messages on the web', urls.length >= 3 && urls.every((u) => u === "url: '/messages'"));
 
 console.log(fail ? `\n${fail} check(s) FAILED` : '\nAll push routing checks passed.');
 process.exit(fail ? 1 : 0);

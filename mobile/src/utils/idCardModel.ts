@@ -23,6 +23,8 @@ export interface IdCardModel {
   schoolName: string;
   schoolAddress: string;
   affiliationCode: string;
+  /** Board the school is affiliated to (BSEB, CBSE …), from school settings; empty when not set. */
+  board?: string;
   logoKey?: string;
 
   name: string;
@@ -78,6 +80,7 @@ function school(settings: any) {
     schoolName: clean(settings?.schoolName) || getSchoolIdentity().name || NOT_CONFIGURED,
     schoolAddress: clean(settings?.schoolAddress) || clean(settings?.address) || getSchoolIdentity().address || NOT_CONFIGURED,
     affiliationCode: clean(settings?.affiliationCode) || clean(settings?.affiliationNumber) || getSchoolIdentity().affiliationNo || NOT_CONFIGURED,
+    board: clean(settings?.affiliatedBoard).toUpperCase() || undefined,
     logoKey: clean(settings?.schoolLogo) || clean(settings?.logoFileKey) || undefined,
     signatureKey: clean(settings?.principalSignature) || clean(settings?.principalSignatureFileKey) || clean(settings?.signatureFileKey) || undefined,
   };

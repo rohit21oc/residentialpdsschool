@@ -148,7 +148,7 @@ export const ParentResultsScreen: React.FC<Props> = ({ onOpenChildren, schoolSes
                       </View>
                     ))}
                   </Card>
-                  <CardMessage text="Grades follow the CBSE 8-point scale used on the school report card." />
+                  <CardMessage text="Grades follow the 8-point grading scale used on the school marksheet." />
                 </>
               )}
             </>

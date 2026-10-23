@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Alert, View, TouchableOpacity, StyleSheet } from 'react-native';
 import { TH, FONT } from '../../theme/teacherHome';
 import { T } from '../../components/teacher-home/T';
 import { Icon } from '../../components/teacher-home/Icon';
@@ -13,6 +13,11 @@ import type { ParentRoute } from '../routes';
 import { ChangePasswordCard } from '../../components/auth/ChangePasswordCard';
 import { NotificationsCard } from '../../components/NotificationsCard';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../../services/schoolIdentity';
+import { apiService } from '../../services/apiService';
+import { authStorage } from '../../services/authStorage';
+
+/** The parent's own photo: the one saved this session (authStorage) wins over the login copy. */
+const ownPhotoOf = (user: User) => authStorage.getUser()?.avatar || user.avatar || undefined;
 
 interface Props {
   user: User;
@@ -27,7 +32,7 @@ export const ParentMoreScreen: React.FC<Props> = ({ user, onNavigate, onLogout }
   return (
     <Screen header={<ParentHeader title="More" />}>
       <TouchableOpacity style={styles.account} onPress={() => onNavigate('profile')} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Open profile">
-        <Avatar name={user.name} size={48} />
+        <Avatar name={user.name} photoKey={ownPhotoOf(user)} size={48} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <T style={styles.accountName} numberOfLines={1}>
             {user.name || 'Parent'}
@@ -74,14 +79,50 @@ export const ParentMoreScreen: React.FC<Props> = ({ user, onNavigate, onLogout }
 /** Parent account details; children are managed from My Children. */
 export const ParentProfileScreen: React.FC<Props & { onBack: () => void }> = ({ user, onNavigate, onLogout, onBack }) => {
   const { children } = useParentChildren();
+  const [photo, setPhoto] = useState<string | undefined>(() => ownPhotoOf(user));
+  const [uploading, setUploading] = useState(false);
+
+  /** Pick a square photo from the gallery and save it as this parent's profile photo (seen by staff in chat). */
+  const changePhoto = async () => {
+    if (uploading) return;
+    let picker: any;
+    try {
+      // Loaded on demand: an app build without the photo picker shows a message instead of crashing.
+      picker = require('expo-image-picker');
+    } catch {
+      Alert.alert('Update the app', 'Please install the latest version of the app to change your photo.');
+      return;
+    }
+    try {
+      const res = await picker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.7 });
+      if (res.canceled || !res.assets?.[0]) return;
+      setUploading(true);
+      const r = await apiService.uploadOwnProfilePhoto(res.assets[0]);
+      setUploading(false);
+      if (!r.ok) return Alert.alert('Photo not saved', r.error || 'Please try again.');
+      setPhoto(r.fileKey);
+    } catch {
+      setUploading(false);
+      Alert.alert('Photo not saved', 'The photo could not be opened. Please try again.');
+    }
+  };
+
   return (
     <Screen header={<ParentHeader title="Profile" onBack={onBack} />}>
       <Card gap={SPACE.md}>
         <View style={styles.profileTop}>
-          <Avatar name={user.name} size={64} />
+          <TouchableOpacity onPress={changePhoto} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="Change profile photo">
+            <Avatar name={user.name} photoKey={photo} size={72} />
+            <View style={styles.camBadge}>
+              {uploading ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Icon name="refresh-cw" size={13} color="#FFFFFF" />}
+            </View>
+          </TouchableOpacity>
           <View style={{ flex: 1, minWidth: 0 }}>
             <T style={styles.profileName}>{user.name || 'Parent'}</T>
             <T style={styles.accountMeta}>Parent / guardian</T>
+            <TouchableOpacity onPress={changePhoto} disabled={uploading} accessibilityRole="button">
+              <T style={styles.photoLink}>{uploading ? 'Saving photo…' : photo ? 'Change photo' : 'Add your photo'}</T>
+            </TouchableOpacity>
           </View>
         </View>
         <View style={styles.lines}>
@@ -137,6 +178,8 @@ const styles = StyleSheet.create({
   signOutText: { fontFamily: FONT.semibold, fontSize: 14, color: '#B42318' },
   footer: { fontFamily: FONT.regular, fontSize: 12, lineHeight: 17, color: TH.muted, textAlign: 'center' },
   profileTop: { flexDirection: 'row', alignItems: 'center', gap: SPACE.md },
+  camBadge: { position: 'absolute', right: -2, bottom: -2, width: 28, height: 28, borderRadius: 14, backgroundColor: TH.royal, borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  photoLink: { fontFamily: FONT.semibold, fontSize: 13, color: TH.royal, marginTop: 4 },
   profileName: { fontFamily: FONT.heading, fontSize: 20, color: TH.navy },
   lines: { gap: SPACE.sm, paddingTop: SPACE.md, borderTopWidth: 1, borderTopColor: TH.border },
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: SPACE.md },

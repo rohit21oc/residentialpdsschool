@@ -104,7 +104,7 @@ export const IdCard: React.FC<Props> = ({ model, side, onToggle, maxWidth = 380 
             </View>
             <View style={{ flex: 1 }}>
               <T style={st.schoolName} numberOfLines={2}>{model.schoolName}</T>
-              <T style={st.affiliation} numberOfLines={1}>CBSE AFFILIATION CODE: {model.affiliationCode}</T>
+              <T style={st.affiliation} numberOfLines={1}>{model.board ? `${model.board} ` : ''}AFFILIATION CODE: {model.affiliationCode}</T>
               <T style={st.address} numberOfLines={1}>{model.schoolAddress}</T>
             </View>
           </View>

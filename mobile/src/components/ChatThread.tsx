@@ -4,6 +4,7 @@ import { T } from './teacher-home/T';
 import { Icon } from './teacher-home/Icon';
 import { FONT, TH } from '../theme/teacherHome';
 import { apiService } from '../services/apiService';
+import type { ChatMeta } from './comm/PersonPhoto';
 
 /**
  * One parent ↔ staff conversation (thread = student + staff member). Used by staff
@@ -17,6 +18,8 @@ interface Props {
   onOpenFees?: () => void;
   /** Called after messages load (e.g. to refresh unread counts). */
   onRead?: () => void;
+  /** Who the conversation is with (student, parent card for staff, staff member). */
+  onMeta?: (meta: ChatMeta) => void;
 }
 
 const POLL_MS = 8000;
@@ -40,7 +43,7 @@ function dayLabel(iso: string): string {
 
 const inr = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
 
-export const ChatThread: React.FC<Props> = ({ threadId, side, onOpenFees, onRead }) => {
+export const ChatThread: React.FC<Props> = ({ threadId, side, onOpenFees, onRead, onMeta }) => {
   const [msgs, setMsgs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +53,8 @@ export const ChatThread: React.FC<Props> = ({ threadId, side, onOpenFees, onRead
   // Kept in a ref so a new callback from the parent does not restart polling.
   const onReadRef = useRef(onRead);
   onReadRef.current = onRead;
+  const onMetaRef = useRef(onMeta);
+  onMetaRef.current = onMeta;
 
   const load = useCallback(
     async (quiet = false) => {
@@ -58,6 +63,7 @@ export const ChatThread: React.FC<Props> = ({ threadId, side, onOpenFees, onRead
       if (r.ok) {
         setMsgs(r.data);
         setError(null);
+        onMetaRef.current?.({ student: r.student, parent: r.parent, staff: r.staff });
         onReadRef.current?.();
       } else if (!quiet) setError(r.error || 'Messages could not be loaded.');
       setLoading(false);
@@ -113,6 +119,18 @@ export const ChatThread: React.FC<Props> = ({ threadId, side, onOpenFees, onRead
       );
     }
     const mine = item.senderSide === side;
+    if (item.kind === 'EMERGENCY') {
+      return (
+        <View style={[s.emCard, mine ? { alignSelf: 'flex-end' } : { alignSelf: 'flex-start' }]}>
+          <View style={s.feeHead}>
+            <Icon name="circle-alert" size={18} color="#B42318" />
+            <T style={s.feeTitle}>Emergency message</T>
+          </View>
+          <T style={s.emText}>{item.text}</T>
+          <T style={s.time}>{timeLabel(item.createdAt)}{item.senderName ? ` · ${item.senderName}` : ''}</T>
+        </View>
+      );
+    }
     if (item.kind === 'FEE_DUE') {
       const f = item.feeDue || {};
       return (
@@ -208,6 +226,8 @@ const s = StyleSheet.create({
   sender: { fontFamily: FONT.semibold, fontSize: 11, color: TH.royal, marginBottom: 2 },
   msg: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20, color: TH.ink },
   time: { fontFamily: FONT.regular, fontSize: 10, color: TH.muted, marginTop: 3, alignSelf: 'flex-end' },
+  emCard: { maxWidth: '88%', backgroundColor: '#FEF3F2', borderRadius: 16, borderWidth: 1.5, borderColor: '#F97066', padding: 12, gap: 6 },
+  emText: { fontFamily: FONT.medium, fontSize: 14, lineHeight: 20, color: TH.ink },
   feeCard: { maxWidth: '88%', backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1.5, borderColor: '#FDA29B', padding: 12, gap: 6 },
   feeHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   feeTitle: { fontFamily: FONT.bold, fontSize: 13, color: '#B42318' },

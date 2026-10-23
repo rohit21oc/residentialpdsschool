@@ -1408,9 +1408,50 @@ class ApiService {
     return { ok: res.ok && !!res.data?.threadId, status: res.status, threadId: res.data?.threadId, error: res.data?.error || res.error };
   }
 
-  public async getChatMessages(threadId: string): Promise<{ ok: boolean; status: number; data: any[]; student?: any; parentName?: string; staff?: any; error?: string }> {
+  /** Messages of one thread. Staff also get `parent` (name, mobile, own photo, all their children here). */
+  public async getChatMessages(threadId: string): Promise<{ ok: boolean; status: number; data: any[]; student?: any; parentName?: string; parent?: any; staff?: any; error?: string }> {
     const res = await this.request<any>(`/api/parent-chat/threads/${encodeURIComponent(threadId)}/messages`, 'GET', undefined, { skipCache: true });
-    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], student: res.data?.student, parentName: res.data?.parentName, staff: res.data?.staff, error: res.data?.error || res.error };
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], student: res.data?.student, parentName: res.data?.parentName, parent: res.data?.parent, staff: res.data?.staff, error: res.data?.error || res.error };
+  }
+
+  /** Principal / admins: one emergency message to all parents, chosen classes or chosen students. */
+  public async sendEmergencyMessage(input: { scope: 'ALL' | 'CLASS' | 'STUDENTS'; text: string; classIds?: string[]; studentIds?: string[]; alsoStaff?: boolean }): Promise<{ ok: boolean; status: number; sent: number; error?: string }> {
+    const res = await this.request<any>('/api/parent-chat/emergency', 'POST', input, { retries: 0, timeoutMs: 60000 });
+    return { ok: res.ok && res.data?.success !== false, status: res.status, sent: Number(res.data?.sent) || 0, error: res.data?.error || res.error };
+  }
+
+  /**
+   * Uploads a picked photo and saves it as the signed-in user's own profile photo.
+   * The bytes go through the school server (same route the website falls back to), then the profile is updated.
+   */
+  public async uploadOwnProfilePhoto(asset: { uri: string; mimeType?: string | null; fileName?: string | null; fileSize?: number | null }): Promise<{ ok: boolean; fileKey?: string; error?: string }> {
+    const contentType = asset.mimeType || 'image/jpeg';
+    let blob: Blob;
+    try {
+      blob = await (await fetch(asset.uri)).blob();
+    } catch {
+      return { ok: false, error: 'The photo could not be read. Please pick it again.' };
+    }
+    if (blob.size > 5 * 1024 * 1024) return { ok: false, error: 'This photo is larger than 5 MB. Please pick a smaller one.' };
+    const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
+    const presign = await this.request<any>('/api/files/presign-upload', 'POST', { fileName: asset.fileName || `profile-photo.${ext}`, contentType, fileSize: blob.size, folder: 'parents/photos' }, { retries: 0 });
+    const fileKey = presign.data?.fileKey;
+    if (!presign.ok || !fileKey) return { ok: false, error: presign.data?.error || presign.error || 'The upload could not be started.' };
+    const token = authStorage.getToken();
+    const upUrl =
+      presign.data?.uploadUrl && !String(presign.data.uploadUrl).startsWith('http')
+        ? `${this.baseUrl}${presign.data.uploadUrl}`
+        : `${this.baseUrl}/api/files/stream-upload/${encodeURIComponent(fileKey)}?contentType=${encodeURIComponent(contentType)}`;
+    try {
+      const put = await fetch(upUrl, { method: 'PUT', headers: { 'Content-Type': contentType, ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: blob });
+      if (!put.ok) return { ok: false, error: 'The photo could not be uploaded. Please try again.' };
+    } catch {
+      return { ok: false, error: 'No connection. Please try again.' };
+    }
+    const saved = await this.request<any>('/api/auth/profile', 'PUT', { avatar: fileKey, photo: fileKey, photoFileKey: fileKey }, { retries: 0 });
+    if (!saved.ok || saved.data?.success === false) return { ok: false, error: saved.data?.error || saved.error || 'The photo was uploaded but could not be saved.' };
+    authStorage.updateUser({ avatar: fileKey });
+    return { ok: true, fileKey };
   }
 
   public async sendChatMessage(threadId: string, text: string): Promise<{ ok: boolean; status: number; message?: any; error?: string }> {

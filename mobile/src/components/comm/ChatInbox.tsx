@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { T } from '../teacher-home/T';
 import { Icon } from '../teacher-home/Icon';
 import { FONT, TH } from '../../theme/teacherHome';
 import { apiService } from '../../services/apiService';
 import { ChatThread } from '../ChatThread';
+import { ChatMeta, PersonPhoto, ProfileSheet, classLabel } from './PersonPhoto';
 
 /** Staff side of parent chat: my conversations, start a chat with a student's parents, open a thread. */
 
@@ -24,14 +25,14 @@ export function relTime(iso?: string): string {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
 }
 
-const initials = (n?: string) => String(n || '?').split(' ').map((x) => x[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
-
-export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: number) => void; openStudent?: { id: string; name?: string } | null; onOpenedStudent?: () => void }> = ({ refreshKey, onUnreadChange, openStudent, onOpenedStudent }) => {
+export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: number) => void; openStudent?: { id: string; name?: string; photo?: string } | null; onOpenedStudent?: () => void }> = ({ refreshKey, onUnreadChange, openStudent, onOpenedStudent }) => {
   const [threads, setThreads] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const [active, setActive] = useState<{ threadId: string; name: string; sub?: string } | null>(null);
+  const [active, setActive] = useState<{ threadId: string; name: string; sub?: string; photo?: string } | null>(null);
+  const [meta, setMeta] = useState<ChatMeta>({});
+  const [profileOpen, setProfileOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const [picker, setPicker] = useState(false);
   const [students, setStudents] = useState<any[]>([]);
@@ -55,7 +56,7 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
   }, [load, refreshKey]);
 
   /** Opens my thread with this student's parents (the server checks I may). */
-  const startWith = async (st: { id: string; name?: string; sub?: string }) => {
+  const startWith = async (st: { id: string; name?: string; sub?: string; photo?: string }) => {
     setStarting(true);
     const r = await apiService.startChatWithParent(st.id);
     setStarting(false);
@@ -63,7 +64,8 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
       setError(r.error || 'This chat could not be opened.');
       return;
     }
-    setActive({ threadId: r.threadId, name: st.name || 'Student', sub: st.sub });
+    setMeta({});
+    setActive({ threadId: r.threadId, name: st.name || 'Student', sub: st.sub, photo: st.photo });
   };
 
   // Opened from elsewhere (e.g. the Fee dues list).
@@ -91,7 +93,8 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
   };
   const pickList = useMemo(() => {
     const s = pq.trim().toLowerCase();
-    return students.filter((x) => !s || [x.name, x.admissionNumber, x.className, x.fatherName].some((v) => String(v || '').toLowerCase().includes(s))).slice(0, 60);
+    const words = s.split(/\s+/).filter(Boolean);
+    return students.filter((x) => !words.length || words.every((w) => [x.name, x.admissionNumber, classLabel(x), (x as any).fatherName].some((v) => String(v || '').toLowerCase().includes(w)))).slice(0, 60);
   }, [students, pq]);
 
   return (
@@ -120,17 +123,17 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
       ) : (
         <View style={s.listCard}>
           {list.map((t, i) => (
-            <Pressable key={t.threadId} onPress={() => setActive({ threadId: t.threadId, name: t.studentName, sub: t.parentName })} style={[s.row, i > 0 && s.rowBorder]} accessibilityRole="button">
-              <View style={s.avatar}><T style={s.avatarText}>{initials(t.studentName)}</T></View>
+            <Pressable key={t.threadId} onPress={() => { setMeta({}); setActive({ threadId: t.threadId, name: t.studentName, sub: t.parentName, photo: t.studentPhoto }); }} style={[s.row, i > 0 && s.rowBorder]} accessibilityRole="button">
+              <PersonPhoto name={t.studentName} photo={t.studentPhoto} size={46} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={s.rowTop}>
                   <T style={[s.name, t.unread > 0 && { fontFamily: FONT.bold }]} numberOfLines={1}>{t.studentName}</T>
                   <T style={[s.time, t.unread > 0 && { color: TH.royal }]}>{relTime(t.lastAt)}</T>
                 </View>
-                <T style={s.sub} numberOfLines={1}>{[t.parentName, t.className && `Class ${t.className}${t.section ? `-${t.section}` : ''}`, t.staffId === 'SCHOOL' ? 'School office' : null].filter(Boolean).join(' · ')}</T>
+                <T style={s.sub} numberOfLines={1}>{[t.parentName, classLabel(t), t.staffId === 'SCHOOL' ? 'School office' : null].filter(Boolean).join(' · ')}</T>
                 <View style={s.rowTop}>
                   <T style={[s.preview, t.unread > 0 && { color: TH.ink, fontFamily: FONT.medium }]} numberOfLines={1}>
-                    {t.lastKind === 'FEE_DUE' ? '💰 Fee due reminder' : `${t.lastSide === 'SCHOOL' ? 'You: ' : ''}${t.lastText}`}
+                    {t.lastKind === 'FEE_DUE' ? '💰 Fee due reminder' : t.lastKind === 'EMERGENCY' ? `🚨 Emergency: ${t.lastText}` : `${t.lastSide === 'SCHOOL' ? 'You: ' : ''}${t.lastText}`}
                   </T>
                   {t.unread > 0 && <View style={s.badge}><T style={s.badgeText}>{t.unread}</T></View>}
                 </View>
@@ -148,13 +151,19 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
               <Pressable onPress={() => { setActive(null); load(); }} style={s.back} accessibilityLabel="Back">
                 <Icon name="chevron-left" size={22} color={TH.navy} />
               </Pressable>
-              <View style={s.avatarSm}><T style={s.avatarText}>{initials(active.name)}</T></View>
-              <View style={{ flex: 1 }}>
+              <PersonPhoto name={active.name} photo={active.photo || meta.student?.photo} size={38} onPress={() => setProfileOpen(true)} label="View parent profile" />
+              <Pressable style={{ flex: 1 }} onPress={() => setProfileOpen(true)} accessibilityRole="button" accessibilityLabel="View parent profile">
                 <T style={s.headTitle} numberOfLines={1}>{active.name}</T>
-                <T style={s.sub} numberOfLines={1}>{active.sub ? `Parent: ${active.sub}` : 'Parent chat'}</T>
-              </View>
+                <T style={s.sub} numberOfLines={1}>{meta.parent?.name || active.sub ? `Parent: ${meta.parent?.name || active.sub}` : 'Parent chat'}</T>
+              </Pressable>
+              {!!meta.parent?.phone && (
+                <Pressable onPress={() => Linking.openURL(`tel:${meta.parent!.phone}`)} style={s.callBtn} accessibilityRole="button" accessibilityLabel={`Call parent ${meta.parent.phone}`}>
+                  <T style={s.callText}>📞 Call</T>
+                </Pressable>
+              )}
             </View>
-            <ChatThread key={active.threadId} threadId={active.threadId} side="SCHOOL" />
+            <ChatThread key={active.threadId} threadId={active.threadId} side="SCHOOL" onMeta={setMeta} />
+            <ProfileSheet visible={profileOpen} meta={meta} side="SCHOOL" onClose={() => setProfileOpen(false)} />
           </SafeAreaView>
         )}
       </Modal>
@@ -169,13 +178,16 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
             <T style={s.headTitle}>Message a parent</T>
           </View>
           <View style={{ padding: 16, paddingBottom: 0 }}>
-            <TextInput value={pq} onChangeText={setPq} placeholder="Search student name, admission no. or class" placeholderTextColor={TH.muted} style={s.input} />
+            <TextInput value={pq} onChangeText={setPq} autoFocus placeholder="Student name, admission no., class or father’s name" placeholderTextColor={TH.muted} style={s.input} />
           </View>
           <ScrollView contentContainerStyle={{ padding: 16, gap: 8 }} keyboardShouldPersistTaps="handled">
             {studentsLoading ? <ActivityIndicator color={TH.royal} /> : pickList.length === 0 ? <T style={s.emptySub}>No students found.</T> : pickList.map((st) => (
-              <Pressable key={st.id} style={s.person} onPress={() => { setPicker(false); void startWith({ id: st.id, name: st.name, sub: (st as any).fatherName || (st as any).parentName }); }}>
-                <T style={s.name}>{st.name}</T>
-                <T style={s.sub}>{[st.admissionNumber, st.className && `Class ${st.className}${st.section ? `-${st.section}` : ''}`, (st as any).fatherName && `Father: ${(st as any).fatherName}`].filter(Boolean).join(' · ')}</T>
+              <Pressable key={st.id} style={s.person} onPress={() => { setPicker(false); void startWith({ id: st.id, name: st.name, sub: (st as any).fatherName || (st as any).parentName, photo: (st as any).photoFileKey || (st as any).photo }); }}>
+                <PersonPhoto name={st.name} photo={(st as any).photoFileKey || (st as any).photo} size={42} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <T style={s.name} numberOfLines={1}>{st.name}</T>
+                  <T style={s.sub} numberOfLines={1}>{[classLabel(st), st.admissionNumber, (st as any).fatherName && `Father: ${(st as any).fatherName}`].filter(Boolean).join(' · ')}</T>
+                </View>
               </Pressable>
             ))}
           </ScrollView>
@@ -213,5 +225,7 @@ const s = StyleSheet.create({
   back: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   headTitle: { fontFamily: FONT.bold, fontSize: 16, color: TH.navy },
   input: { minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: TH.border, backgroundColor: '#FFFFFF', paddingHorizontal: 12, fontFamily: FONT.regular, fontSize: 14, color: TH.ink },
-  person: { backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: TH.border, padding: 12, gap: 2 },
+  person: { backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: TH.border, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  callBtn: { minHeight: 40, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: TH.border, justifyContent: 'center', marginRight: 6 },
+  callText: { fontFamily: FONT.semibold, fontSize: 13, color: TH.royal },
 });
