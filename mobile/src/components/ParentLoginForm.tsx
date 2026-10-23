@@ -37,8 +37,8 @@ export const ParentLoginForm: React.FC<Props> = ({ onLoginSuccess, isWakingUp = 
 
   return (
     <View>
-      <LoginField label="Mobile Number" value={mobile} onChangeText={(t) => { setMobile(t); setError(null); }} placeholder="10-digit mobile number" keyboardType="phone-pad" maxLength={10} editable={!loading} returnKeyType="next" />
-      <LoginField label="Password (Child's Date of Birth)" value={dob} onChangeText={(t) => { setDob(formatDobInput(t)); setError(null); }} placeholder="DD-MM-YYYY" keyboardType="number-pad" maxLength={20} editable={!loading} returnKeyType="go" onSubmitEditing={submit} />
+      <LoginField icon="user" label="Mobile Number" value={mobile} onChangeText={(t) => { setMobile(t); setError(null); }} placeholder="10-digit mobile number" keyboardType="phone-pad" maxLength={10} editable={!loading} returnKeyType="next" />
+      <LoginField icon="calendar" label="Password (Child's Date of Birth)" value={dob} onChangeText={(t) => { setDob(formatDobInput(t)); setError(null); }} placeholder="DD-MM-YYYY" keyboardType="number-pad" maxLength={20} editable={!loading} returnKeyType="go" onSubmitEditing={submit} />
       <WakingNotice show={isWakingUp} />
       <LoginError message={error} />
       <SignInButton loading={loading} onPress={submit} />

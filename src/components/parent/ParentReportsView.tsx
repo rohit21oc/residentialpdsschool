@@ -509,7 +509,7 @@ export const ParentReportsView: React.FC<ParentReportsViewProps> = ({
                   Session {academicSession}
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  Parent Portal
+                  {user?.role === 'STUDENT' ? 'Student Portal' : 'Parent Portal'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium mt-0.5">

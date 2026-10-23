@@ -311,7 +311,7 @@ class ApiService {
     const cleanDob = dob.trim();
 
     if (!cleanAdmission) {
-      return { success: false, error: 'Please enter your Admission Number or Registration Number.' };
+      return { success: false, error: 'Please enter your Roll Number or Admission Number.' };
     }
     if (!cleanDob) {
       return { success: false, error: 'Please enter your Date of Birth in DD-MM-YYYY format (e.g. 14-05-2015).' };
@@ -1170,6 +1170,21 @@ class ApiService {
   public async getParentNotices(o: { fresh?: boolean } = {}): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
     const res = await this.request<any>('/api/parent/notices', 'GET', undefined, { cacheTtlMs: 60000, skipCache: o.fresh });
     return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data) : [], error: res.error };
+  }
+
+  /** The signed-in student's own notices (the server filters by class, section and audience). */
+  public async getMyNotices(o: { fresh?: boolean } = {}): Promise<{ ok: boolean; status: number; data: any[]; error?: string }> {
+    const res = await this.request<any>('/api/notices', 'GET', undefined, { cacheTtlMs: 60000, skipCache: o.fresh });
+    return { ok: res.ok, status: res.status, data: res.ok ? this.listFrom(res.data, ['data', 'notices']) : [], error: res.error };
+  }
+
+  /** The school's website hero photo (public), used as the sign-in background. */
+  public async getLoginHeroImage(): Promise<string | null> {
+    const res = await this.request<any>('/api/public/hero-slides', 'GET', undefined, { timeoutMs: 8000, retries: 0, cacheTtlMs: 600000 });
+    const list = res.ok ? this.listFrom(res.data) : [];
+    const first = list.find((s: any) => s && s.isActive !== false && (s.mobileImage || s.imageUrl || s.desktopImage));
+    const url = first ? String(first.mobileImage || first.imageUrl || first.desktopImage || '') : '';
+    return /^https?:\/\//.test(url) ? url : null;
   }
 
   /** Staff attendance calendar data. The server allows only the staff member themself or an admin-tier role. */

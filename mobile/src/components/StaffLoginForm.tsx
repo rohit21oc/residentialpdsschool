@@ -35,7 +35,7 @@ export const StaffLoginForm: React.FC<Props> = ({ onLoginSuccess, isWakingUp = f
 
   return (
     <View>
-      <LoginField label="Login ID" value={identifier} onChangeText={(t) => { setIdentifier(t); setError(null); }} placeholder="Employee ID or username" editable={!loading} returnKeyType="next" />
+      <LoginField icon="user" label="Login ID" value={identifier} onChangeText={(t) => { setIdentifier(t); setError(null); }} placeholder="Employee ID or username" editable={!loading} returnKeyType="next" />
       <LoginField label="Password" value={password} onChangeText={(t) => { setPassword(t); setError(null); }} placeholder="Password" secure editable={!loading} returnKeyType="go" onSubmitEditing={submit} />
       <WakingNotice show={isWakingUp} />
       <LoginError message={error} />

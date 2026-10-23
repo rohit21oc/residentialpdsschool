@@ -466,8 +466,8 @@ export default function App() {
             )}
 
             {isModuleAuthorized && activeModule === 'timetable' && (
-              effectiveUser.role === 'PARENT' ? (
-                // Parents get their child's read-only timetable, not the admin editor.
+              effectiveUser.role === 'PARENT' || effectiveUser.role === 'STUDENT' ? (
+                // Parents get their child's read-only timetable and students their own, not the admin editor.
                 <ParentTimetableView currentUser={effectiveUser} settings={settings} />
               ) : (
                 <TimetableView

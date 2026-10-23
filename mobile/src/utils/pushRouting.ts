@@ -42,3 +42,20 @@ export function moduleForPush(type: unknown): string | null {
       return null;
   }
 }
+
+export type StudentPushRoute = 'notices' | 'homework' | 'fees';
+
+/** Student portal screen for a notification, or null to stay where they are (students have no chat). */
+export function studentRouteForPush(type: unknown): StudentPushRoute | null {
+  if (!isPushType(type)) return null;
+  switch (type) {
+    case 'NOTICE':
+      return 'notices';
+    case 'HOMEWORK':
+      return 'homework';
+    case 'FEE_DUE':
+      return 'fees';
+    default:
+      return null;
+  }
+}

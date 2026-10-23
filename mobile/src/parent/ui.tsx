@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   View,
   Image,
@@ -59,7 +59,38 @@ interface HeaderProps {
  * Screen header: optional back, title, and the active child as a compact chip.
  * The chip opens My Children, the one place where the child is changed.
  */
-export const ParentHeader: React.FC<HeaderProps> = ({ title, child, onBack, onPressChild, right }) => (
+/**
+ * The student portal reuses the parent screens. It sets this so their headers become the navy
+ * app bar of the student design (menu or back on the left, no child chip).
+ */
+export const PortalChromeContext = createContext<{ variant: 'parent' | 'student'; onMenu?: () => void }>({ variant: 'parent' });
+
+export const ParentHeader: React.FC<HeaderProps> = ({ title, child, onBack, onPressChild, right }) => {
+  const chrome = useContext(PortalChromeContext);
+  if (chrome.variant === 'student') {
+    return (
+      <View style={styles.sHeader}>
+        {onBack ? (
+          <TouchableOpacity style={styles.sBtn} onPress={onBack} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Go back">
+            <Icon name="chevron-left" size={22} color="#FFFFFF" />
+          </TouchableOpacity>
+        ) : chrome.onMenu ? (
+          <TouchableOpacity style={styles.sBtn} onPress={chrome.onMenu} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Open menu">
+            <View style={styles.burger}>
+              <View style={styles.burgerBar} />
+              <View style={styles.burgerBar} />
+              <View style={styles.burgerBar} />
+            </View>
+          </TouchableOpacity>
+        ) : null}
+        <T style={styles.sTitle} numberOfLines={1}>
+          {title}
+        </T>
+        {right}
+      </View>
+    );
+  }
+  return (
   <View style={styles.header}>
     {onBack ? (
       <TouchableOpacity style={styles.headerBtn} onPress={onBack} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Go back">
@@ -91,7 +122,8 @@ export const ParentHeader: React.FC<HeaderProps> = ({ title, child, onBack, onPr
       </TouchableOpacity>
     ) : null}
   </View>
-);
+  );
+};
 
 // ---------------------------------------------------------------------------
 
@@ -285,6 +317,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: TH.border,
   },
+  sHeader: { minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: SPACE.sm, paddingHorizontal: SPACE.md, paddingVertical: SPACE.sm, backgroundColor: BRAND_COLORS.primaryRoyal },
+  sBtn: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  sTitle: { flex: 1, fontFamily: FONT.heading, fontSize: 19, color: '#FFFFFF' },
+  burger: { width: 20, gap: 4 },
+  burgerBar: { height: 2.5, borderRadius: 2, backgroundColor: '#FFFFFF' },
   headerBtn: { width: 44, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { flex: 1, fontFamily: FONT.heading, fontSize: 20, color: TH.navy },
   childChip: {

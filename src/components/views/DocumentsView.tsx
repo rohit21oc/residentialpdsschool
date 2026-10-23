@@ -130,7 +130,8 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   const activeUser = currentUser || api.getCurrentUser();
   const effectiveRole = userRole || activeUser?.role || 'SUPER_ADMIN';
   const isTeacher = effectiveRole === 'TEACHER';
-  const isParent = effectiveRole === 'PARENT';
+  // Students get the same read-only report cards and ID card as a parent, for themselves.
+  const isParent = effectiveRole === 'PARENT' || effectiveRole === 'STUDENT';
 
   if (isParent) {
     return <ParentReportsView currentUser={activeUser} settings={settings} />;

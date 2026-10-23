@@ -27,7 +27,9 @@ interface ParentChildState {
   selectChild: (id: string) => Promise<boolean>;
 }
 
-const Ctx = createContext<ParentChildState | null>(null);
+export type { ParentChildState };
+export const ParentChildCtx = createContext<ParentChildState | null>(null);
+const Ctx = ParentChildCtx;
 
 export const ParentChildProvider: React.FC<{ user: User; children: React.ReactNode }> = ({ user, children: tree }) => {
   const [list, setList] = useState<Student[]>([]);

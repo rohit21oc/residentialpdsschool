@@ -19,7 +19,7 @@ const LEDGER_UI: Record<LedgerState, { label: string; tone: Tone }> = {
 
 const methodLabel = (m?: string) => (m ? m.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) : '');
 
-export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void }> = ({ onOpenChildren }) => {
+export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void; onBack?: () => void }> = ({ onOpenChildren, onBack }) => {
   const { activeChild } = useParentChildren();
   const [tab, setTab] = useState<'invoices' | 'payments'>('invoices');
   const [openLedger, setOpenLedger] = useState<any | null>(null);
@@ -195,7 +195,7 @@ export const ParentFeesScreen: React.FC<{ onOpenChildren: () => void }> = ({ onO
   );
 
   return (
-    <Screen header={<ParentHeader title="Fees" child={activeChild} onPressChild={onOpenChildren} />} refreshing={fees.refreshing} onRefresh={fees.refresh}>
+    <Screen header={<ParentHeader title="Fees" onBack={onBack} child={activeChild} onPressChild={onOpenChildren} />} refreshing={fees.refreshing} onRefresh={fees.refresh}>
       {!activeChild ? (
         <NoActiveChild />
       ) : fees.state === 'error' && !fees.data ? (

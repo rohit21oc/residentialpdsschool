@@ -28,6 +28,8 @@ import { MessagesScreen } from '../screens/MessagesScreen';
 import { LiveEventsScreen } from '../screens/LiveEventsScreen';
 import { AppDrawer } from '../components/AppDrawer';
 import { ParentPortal } from '../parent/ParentPortal';
+import { StudentPortal } from '../student/StudentPortal';
+import type { StudentRoute } from '../student/routes';
 import { BottomNavBar } from '../components/BottomNavBar';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { getAuthorizedModulesForUser, MOBILE_MODULES } from '../utils/rbac';
@@ -41,7 +43,7 @@ import {
   takeLaunchNotificationData,
   unregisterDeviceForPush,
 } from '../services/pushNotifications';
-import { moduleForPush, parentRouteForPush, type ParentPushRoute } from '../utils/pushRouting';
+import { moduleForPush, parentRouteForPush, studentRouteForPush, type ParentPushRoute } from '../utils/pushRouting';
 
 export const AppNavigator: React.FC = () => {
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -51,6 +53,7 @@ export const AppNavigator: React.FC = () => {
   const markAppReady = useAppReady();
   // A tapped notification asks the parent portal to open a screen (nonce makes the same tap work twice).
   const [parentPushRoute, setParentPushRoute] = useState<{ route: ParentPushRoute; nonce: number } | null>(null);
+  const [studentPushRoute, setStudentPushRoute] = useState<{ route: StudentRoute; nonce: number } | null>(null);
   const authUserRef = useRef<User | null>(null);
   const launchHandled = useRef(false);
 
@@ -121,6 +124,9 @@ export const AppNavigator: React.FC = () => {
       if (me.role === 'PARENT') {
         const route = parentRouteForPush(data?.type);
         if (route) setParentPushRoute({ route, nonce: Date.now() });
+      } else if (me.role === 'STUDENT') {
+        const route = studentRouteForPush(data?.type);
+        if (route) setStudentPushRoute({ route, nonce: Date.now() });
       } else {
         const moduleId = moduleForPush(data?.type);
         if (moduleId) handleNavigate(moduleId);
@@ -200,9 +206,14 @@ export const AppNavigator: React.FC = () => {
   }
 
   // Parents get the dedicated parent portal (its own tabs, child selector and back handling).
-  // Other roles keep the existing screens below unchanged.
+  // Staff keep the existing screens below.
   if (authUser.role === 'PARENT') {
     return <ParentPortal user={authUser} onLogout={handleLogout} pushRoute={parentPushRoute} />;
+  }
+
+  // Students get their own portal (bottom bar, side menu, calendar, marks, fees …).
+  if (authUser.role === 'STUDENT') {
+    return <StudentPortal user={authUser} onLogout={handleLogout} pushRoute={studentPushRoute} />;
   }
 
   // Render the current screen with RBAC enforcement
