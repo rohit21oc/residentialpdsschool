@@ -20,6 +20,7 @@ import {
 import { validateExamSchedule } from '../../utils/examSchedule';
 import { AcademicClass, Exam, ExamScheduleItem, SchoolSettings, Subject } from '../../types';
 import { api } from '../../services/api';
+import { getApiUrl } from '../../services/apiConfig';
 
 interface ExamCreateEditModalProps {
   isOpen: boolean;
@@ -93,7 +94,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
       return classAssignedSubjects[classId];
     }
     try {
-      const res = await fetch(`/api/classes/${classId}/subjects`);
+      const res = await fetch(getApiUrl(`/api/classes/${classId}/subjects`));
       if (res.ok) {
         const subs = await res.json();
         if (Array.isArray(subs)) {
@@ -166,7 +167,7 @@ export const ExamCreateEditModal: React.FC<ExamCreateEditModalProps> = ({
     if (!isOpen) return;
 
     // Dynamically fetch ALL currently active classes from server / database
-    fetch('/api/classes?status=ACTIVE')
+    fetch(getApiUrl('/api/classes?status=ACTIVE'))
       .then((r) => (r.ok ? r.json() : null))
       .then((freshClasses) => {
         if (Array.isArray(freshClasses)) {

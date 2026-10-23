@@ -46,7 +46,9 @@
     "verify:operations": "tsx scripts/verify-operations-modules.ts",
     "verify:fee-settlement": "tsx scripts/verify-fee-settlement.ts",
     "verify:pay-full-api": "node scripts/verify-pay-full-online-api.mjs",
-    "verify:no-dev-seed": "tsx scripts/verify-no-dev-seed.ts"
+    "verify:no-dev-seed": "tsx scripts/verify-no-dev-seed.ts",
+    "verify:exam-push": "node scripts/verify-exam-push-api.mjs",
+    "verify:chat-extras": "node scripts/verify-chat-extras-api.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1131.0",

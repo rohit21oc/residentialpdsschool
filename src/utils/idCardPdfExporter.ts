@@ -76,12 +76,14 @@ export async function exportIdCardToPdf(
       orientation: imgWidth > imgHeight ? 'landscape' : 'portrait',
       unit: 'mm',
       format: [imgWidth * 0.264583 / 3, imgHeight * 0.264583 / 3],
+      compress: true,
     });
 
     const pdfWidth = pdf.internal.pageSize.getWidth();
     const pdfHeight = pdf.internal.pageSize.getHeight();
 
-    pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+    // 'FAST' = lossless deflate of the image; without it jsPDF embeds raw pixels (tens of MB per card).
+    pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight, undefined, 'FAST');
     pdf.save(fileName);
     return true;
   } catch (error) {
@@ -113,7 +115,8 @@ export async function exportMultipleCardsToPdf(
         scale: 2.5,
         useCORS: true,
         allowTaint: true,
-        backgroundColor: null,
+        // White, not transparent: the pages are stored as JPEG (a lossless PNG page is ~7 MB per card).
+        backgroundColor: '#ffffff',
         logging: false,
         imageTimeout: 5000,
         onclone: (clonedDoc) => {
@@ -129,7 +132,7 @@ export async function exportMultipleCardsToPdf(
         },
       });
 
-      const imgData = canvas.toDataURL('image/png', 1.0);
+      const imgData = canvas.toDataURL('image/jpeg', 0.92);
       const imgWidth = canvas.width;
       const imgHeight = canvas.height;
       const mmWidth = (imgWidth * 0.264583) / 2.5;
@@ -140,11 +143,12 @@ export async function exportMultipleCardsToPdf(
           orientation: imgWidth > imgHeight ? 'landscape' : 'portrait',
           unit: 'mm',
           format: [mmWidth, mmHeight],
+          compress: true,
         });
-        pdf.addImage(imgData, 'PNG', 0, 0, mmWidth, mmHeight);
+        pdf.addImage(imgData, 'JPEG', 0, 0, mmWidth, mmHeight);
       } else {
         pdf.addPage([mmWidth, mmHeight], imgWidth > imgHeight ? 'landscape' : 'portrait');
-        pdf.addImage(imgData, 'PNG', 0, 0, mmWidth, mmHeight);
+        pdf.addImage(imgData, 'JPEG', 0, 0, mmWidth, mmHeight);
       }
     }
 

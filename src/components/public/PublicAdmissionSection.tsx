@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AdmissionEnquiry } from '../../types';
 import { api } from '../../services/api';
+import { getApiUrl } from '../../services/apiConfig';
 import { navigate } from '../../services/routerService';
 import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
 
@@ -55,7 +56,7 @@ export const PublicAdmissionSection: React.FC = () => {
       setClassesList(active.map((c) => c.name));
       if (!classApplying) setClassApplying(active[0]?.name || '');
     } else {
-      fetch('/api/classes')
+      fetch(getApiUrl('/api/classes'))
         .then((res) => res.json())
         .then((data) => {
           if (isMounted && Array.isArray(data)) {

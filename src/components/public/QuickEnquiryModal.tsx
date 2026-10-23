@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Sparkles, CheckCircle2, AlertCircle, Copy, Phone, ShieldCheck } from 'lucide-react';
 import { api } from '../../services/api';
+import { getApiUrl } from '../../services/apiConfig';
 import { AdmissionEnquiry } from '../../types';
 import { navigate } from '../../services/routerService';
 
@@ -30,7 +31,7 @@ export const QuickEnquiryModal: React.FC<QuickEnquiryModalProps> = ({ isOpen, on
       setClassesList(active.map((c) => c.name));
       if (!classApplying) setClassApplying(active[0]?.name || '');
     } else {
-      fetch('/api/classes')
+      fetch(getApiUrl('/api/classes'))
         .then((res) => res.json())
         .then((data) => {
           if (isMounted && Array.isArray(data)) {

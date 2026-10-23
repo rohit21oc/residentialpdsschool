@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { PublicFacility } from '../../types';
 import { api } from '../../services/api';
+import { getApiUrl } from '../../services/apiConfig';
 
 interface PublicFacilitiesSectionProps {
   onOpenEnquiry: () => void;
@@ -56,7 +57,7 @@ export const PublicFacilitiesSection: React.FC<PublicFacilitiesSectionProps> = (
     const raw = fac.imageUrl || fac.image || '';
     if (!raw) return '';
     if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw;
-    return `/api/files/content?key=${encodeURIComponent(raw)}`;
+    return getApiUrl(`/api/files/content?key=${encodeURIComponent(raw)}`);
   };
 
   const categories = ['ALL', 'RESIDENTIAL', 'LABORATORY', 'ACADEMIC', 'SPORTS', 'TRANSPORT'];

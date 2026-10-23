@@ -186,6 +186,9 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
   // Bulk selection states
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [selectedStaffIds, setSelectedStaffIds] = useState<string[]>([]);
+  const [bulkStaffForId, setBulkStaffForId] = useState<TeacherStaff[] | null>(null);
+  const [isPreparingBulkStaff, setIsPreparingBulkStaff] = useState(false);
   const [isBulkIdCardOpen, setIsBulkIdCardOpen] = useState(false);
   const [isBulkReportCardOpen, setIsBulkReportCardOpen] = useState(false);
 
@@ -528,6 +531,37 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
     return teacherScopedStudents.filter((s) => selectedStudentIds.includes(s.id));
   }, [teacherScopedStudents, selectedStudentIds]);
 
+  // Bulk staff ID cards: tick staff (or Select All) and download every card in one PDF
+  const allStaffShownSelected = filteredStaff.length > 0 && filteredStaff.every((st) => selectedStaffIds.includes(st.id));
+  const handleToggleStaffSelect = (id: string) => {
+    setSelectedStaffIds((prev) => (prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]));
+  };
+  const handleSelectAllStaff = () => {
+    const shown = filteredStaff.map((st) => st.id);
+    setSelectedStaffIds((prev) => (allStaffShownSelected ? prev.filter((id) => !shown.includes(id)) : Array.from(new Set([...prev, ...shown]))));
+  };
+  const handleOpenBulkStaffCards = async () => {
+    if (isPreparingBulkStaff || selectedStaffIds.length === 0) return;
+    if (!hasPermission({ role: effectiveRole as any }, 'documents.generate')) {
+      setActionFeedback({ type: 'error', message: 'Access Denied: You do not have authorization to print faculty ID cards.' });
+      setTimeout(() => setActionFeedback(null), 4000);
+      return;
+    }
+    setIsPreparingBulkStaff(true);
+    try {
+      const chosen = staff.filter((st) => selectedStaffIds.includes(st.id));
+      // Latest details (photo, designation) for each card, a few at a time.
+      const fresh: TeacherStaff[] = [];
+      for (let i = 0; i < chosen.length; i += 6) {
+        const part = await Promise.all(chosen.slice(i, i + 6).map((st) => api.fetchStaffDirect(st.id).then((f) => f || st).catch(() => st)));
+        fresh.push(...part);
+      }
+      setBulkStaffForId(fresh);
+    } finally {
+      setIsPreparingBulkStaff(false);
+    }
+  };
+
   // Student marks statistics for selected exam
   const studentExamStats = useMemo(() => {
     const statsMap = new Map<
@@ -761,7 +795,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
               }`}
             >
               <GraduationCap className="w-4 h-4" />
-              <span>CBSE Report Cards & Marksheets</span>
+              <span>Marksheets</span>
             </button>
 
             <button
@@ -779,20 +813,6 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
               <span>TC & Bonafide Certificates</span>
             </button>
 
-            <button
-              onClick={() => {
-                setActiveDocType('R2_REPOSITORY');
-                setSearchTerm('');
-              }}
-              className={`py-3.5 px-4 border-b-2 whitespace-nowrap transition-colors flex items-center gap-2 ${
-                activeDocType === 'R2_REPOSITORY'
-                  ? 'border-indigo-700 text-indigo-900 font-bold'
-                  : 'border-transparent hover:text-slate-900'
-              }`}
-            >
-              <Cloud className="w-4 h-4 text-blue-600" />
-              <span>Document library</span>
-            </button>
           </>
         )}
       </div>
@@ -1102,11 +1122,38 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-              <span>
-                Showing <strong className="text-slate-900">{filteredStaff.length}</strong> of{' '}
-                <strong className="text-slate-900">{staff.length}</strong> registered faculty members
-              </span>
+            <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-3 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleSelectAllStaff}
+                  disabled={filteredStaff.length === 0}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 font-semibold text-slate-700 transition-colors disabled:opacity-50"
+                >
+                  {allStaffShownSelected ? <CheckSquare className="w-4 h-4 text-purple-700" /> : <Square className="w-4 h-4 text-slate-400" />}
+                  <span>{allStaffShownSelected ? 'Deselect All' : 'Select All'}</span>
+                </button>
+                <span className="text-slate-500">
+                  Showing <strong className="text-slate-900">{filteredStaff.length}</strong> of{' '}
+                  <strong className="text-slate-900">{staff.length}</strong> registered faculty members
+                  {selectedStaffIds.length > 0 && (
+                    <span className="ml-2 px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 font-bold text-[10px]">
+                      {selectedStaffIds.length} selected
+                    </span>
+                  )}
+                </span>
+              </div>
+              {selectedStaffIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenBulkStaffCards}
+                  disabled={isPreparingBulkStaff}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-800 disabled:opacity-60 text-white font-semibold text-xs shadow-xs transition-colors cursor-pointer self-start sm:self-auto"
+                >
+                  {isPreparingBulkStaff ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Printer className="w-3.5 h-3.5" />}
+                  <span>{isPreparingBulkStaff ? 'Preparing cards…' : `Download / Print ${selectedStaffIds.length} Staff ID Cards`}</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1125,10 +1172,22 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                 {filteredStaff.map((st) => (
                   <div
                     key={st.id}
-                    className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors"
+                    className={`p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/80 transition-colors ${
+                      selectedStaffIds.includes(st.id) ? 'bg-purple-50/40' : ''
+                    }`}
                   >
-                    {/* Left: Photo + Information */}
+                    {/* Left: Checkbox + Photo + Information */}
                     <div className="flex items-center gap-3.5 flex-1 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStaffSelect(st.id)}
+                        className="text-slate-400 hover:text-purple-700 shrink-0"
+                        title={selectedStaffIds.includes(st.id) ? 'Deselect' : 'Select for bulk ID cards'}
+                        aria-pressed={selectedStaffIds.includes(st.id)}
+                        aria-label={`Select ${st.name}`}
+                      >
+                        {selectedStaffIds.includes(st.id) ? <CheckSquare className="w-4 h-4 text-purple-700" /> : <Square className="w-4 h-4 text-slate-300" />}
+                      </button>
                       {/* Real Staff Profile Photo with Fallback */}
                       <AvatarPhoto
                         photo={st.photo || st.photoFileKey}
@@ -1538,161 +1597,6 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
         </div>
       )}
 
-      {/* TAB 5: CLOUDFLARE R2 REPOSITORY */}
-      {!isTeacher && activeDocType === 'R2_REPOSITORY' && (
-        <div className="space-y-4">
-          <div className="p-4 bg-orange-50/70 border border-orange-200 rounded-xl flex items-start gap-3">
-            <div className="p-2 rounded-lg bg-orange-100 text-orange-700 mt-0.5">
-              <Cloud className="w-4 h-4" />
-            </div>
-            <div className="text-xs">
-              <h4 className="font-bold text-slate-900">
-                Secure Cloud Document Vault & Digital Library
-              </h4>
-              <p className="text-slate-600 mt-0.5 leading-relaxed">
-                All study materials, syllabus files, circulars, and student documents are stored in a secure cloud repository with high availability, encrypted transfers, and instant access across all devices.
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-3 w-full sm:w-auto flex-1">
-              <Search className="w-4 h-4 text-slate-400 shrink-0" />
-              <input
-                type="text"
-                placeholder="Search documents by title, subject, or class..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full focus:outline-hidden text-slate-800"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <span className="text-slate-500 font-medium">Category:</span>
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-medium focus:ring-1 focus:ring-blue-600"
-              >
-                <option value="ALL">All Categories</option>
-                <option value="STUDY_MATERIAL">Study Materials</option>
-                <option value="SYLLABUS">Syllabus</option>
-                <option value="CIRCULAR">Circulars & Notices</option>
-                <option value="HOMEWORK">Homework Sheets</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-            {filteredMaterials.length === 0 ? (
-              <div className="p-12 text-center">
-                <FolderOpen className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                <h4 className="text-sm font-bold text-slate-700">No documents found</h4>
-                <p className="text-xs text-slate-500 mt-1">
-                  Upload PDF guides, assignments, or circulars to the digital library.
-                </p>
-                <button
-                  onClick={() => setIsUploadModalOpen(true)}
-                  className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Upload First Document</span>
-                </button>
-              </div>
-            ) : (
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <tr>
-                    <th className="p-3">Document Title & Details</th>
-                    <th className="p-3">Category</th>
-                    <th className="p-3">Class & Subject</th>
-                    <th className="p-3">File size</th>
-                    <th className="p-3">Uploaded By</th>
-                    <th className="p-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredMaterials.map((m) => (
-                    <tr key={m.id} className="hover:bg-slate-50">
-                      <td className="p-3">
-                        <div className="flex items-start gap-2.5">
-                          <div className="p-2 rounded-lg bg-blue-50 text-blue-700 border border-blue-100 shrink-0">
-                            <FileText className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <span className="font-bold text-slate-900 block">{m.title}</span>
-                            {m.description && (
-                              <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">
-                                {m.description}
-                              </p>
-                            )}
-                            <span className="text-[10px] text-slate-400 block font-mono mt-0.5">
-                              {m.originalFileName}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            m.category === 'STUDY_MATERIAL'
-                              ? 'bg-blue-100 text-blue-800'
-                              : m.category === 'SYLLABUS'
-                              ? 'bg-purple-100 text-purple-800'
-                              : m.category === 'CIRCULAR'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-emerald-100 text-emerald-800'
-                          }`}
-                        >
-                          {m.category.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="p-3 text-slate-700">
-                        <span className="font-semibold block">{m.className}</span>
-                        <span className="text-[11px] text-slate-500">{m.subject}</span>
-                      </td>
-                      <td className="p-3">
-                        <span
-                          className="font-mono text-[10px] text-slate-600 block truncate max-w-[180px]"
-                          title={m.fileKey}
-                        >
-                          {m.fileKey}
-                        </span>
-                        <span className="text-[10px] text-slate-400">
-                          {(m.fileSize / 1024).toFixed(1)} KB
-                        </span>
-                      </td>
-                      <td className="p-3 text-slate-600">
-                        <span className="block font-medium">{m.uploadedBy}</span>
-                        <span className="text-[10px] text-slate-400">{m.uploadedAt}</span>
-                      </td>
-                      <td className="p-3 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => handleDownloadFile(m.fileKey, m.originalFileName)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50/60 hover:bg-blue-100 text-blue-800 font-semibold text-xs transition-colors"
-                            title="Download"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Download</span>
-                          </button>
-                          <button
-                            onClick={() => handleDeleteMaterial(m)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                            title="Delete file"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* Upload Modal for Study Materials */}
       {isUploadModalOpen && (
@@ -1858,6 +1762,16 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
           staff={selectedStaffForId}
           isOpen={true}
           onClose={handleCloseStaffIdModal}
+          settings={settings}
+        />
+      )}
+
+      {/* BULK STAFF ID CARDS */}
+      {bulkStaffForId && bulkStaffForId.length > 0 && (
+        <PrintableIdCardModal
+          staffList={bulkStaffForId}
+          isOpen={true}
+          onClose={() => setBulkStaffForId(null)}
           settings={settings}
         />
       )}

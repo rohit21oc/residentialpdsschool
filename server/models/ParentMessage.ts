@@ -20,7 +20,7 @@ const ParentMessageSchema = new Schema(
     senderId: { type: String },
     senderName: { type: String, trim: true },
     senderRole: { type: String },
-    kind: { type: String, enum: ['TEXT', 'FEE_DUE'], default: 'TEXT' },
+    kind: { type: String, enum: ['TEXT', 'FEE_DUE', 'EMERGENCY'], default: 'TEXT' },
     text: { type: String, required: true },
     feeDue: {
       totalPending: { type: Number },

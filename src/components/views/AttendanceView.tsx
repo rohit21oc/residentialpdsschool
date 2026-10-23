@@ -941,7 +941,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ currentUser: pro
                 activeTab === 'STAFF' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Staff & Biometrics
+              Staff Attendance
             </button>
           )}
 
