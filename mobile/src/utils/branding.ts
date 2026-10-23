@@ -38,7 +38,15 @@ export const SCHOOL_INFO = {
 /**
  * Resolves a cloud storage file key or URL to a full image URL
  */
-export function resolveFileUrl(fileKeyOrUrl?: string, baseUrl = 'https://residentialpdsschool.onrender.com'): string {
+let fileBaseUrl = 'https://residentialpdsschool.onrender.com';
+
+/** Keeps photo and logo links on the same server the app talks to (set by apiService). */
+export function setFileBaseUrl(url: string): void {
+  const clean = (url || '').trim().replace(/\/+$/, '');
+  if (clean) fileBaseUrl = clean;
+}
+
+export function resolveFileUrl(fileKeyOrUrl?: string, baseUrl = fileBaseUrl): string {
   if (!fileKeyOrUrl) {
     return `${baseUrl}/api/files/content?key=${encodeURIComponent(SCHOOL_INFO.canonicalLogoKey)}`;
   }

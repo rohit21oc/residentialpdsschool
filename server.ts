@@ -711,6 +711,10 @@ export type AuthEntityMatch =
   | { type: 'PARENT'; entity: InternalParentAccount & { passwordResetToken?: string; passwordResetLinkToken?: string; passwordResetExpires?: number }; role: UserRole };
 
 const JWT_SECRET = process.env.JWT_SECRET || 'residential_pds_sheohar_jwt_production_secret_key_2026';
+if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
+  // The fallback above is public (it is in the repository), so anyone could sign a valid admin token with it.
+  console.error('[SECURITY] JWT_SECRET is not set in production. Sign-in tokens can be forged until you set a long random JWT_SECRET in the server environment.');
+}
 configureIdCardQrSecret({ qrSecret: process.env.ID_CARD_QR_SECRET, jwtSecret: JWT_SECRET });
 if (!process.env.ID_CARD_QR_SECRET && !process.env.JWT_SECRET) {
   console.warn('[IdCardQr] Neither ID_CARD_QR_SECRET nor JWT_SECRET is set. Set ID_CARD_QR_SECRET in production so ID card QR codes cannot be forged.');
