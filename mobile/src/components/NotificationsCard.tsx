@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BRAND_COLORS } from '../utils/branding';
-import { getPushPermission, registerDeviceForPush, sendTestPush, type PushPermission } from '../services/pushNotifications';
+import { getPushPermission, registerDeviceForPush, type PushPermission } from '../services/pushNotifications';
 
-/** Profile card: shows whether this phone gets school notifications, turns them on, and sends a test. */
+/** Profile card: shows whether this phone gets school notifications, and turns them on. */
 export const NotificationsCard: React.FC = () => {
   const [perm, setPerm] = useState<PushPermission>('undetermined');
   const [busy, setBusy] = useState(false);
@@ -28,14 +28,6 @@ export const NotificationsCard: React.FC = () => {
     setNote('message' in r ? r.message : 'Notifications are on for this phone.');
   };
 
-  const test = async () => {
-    setBusy(true);
-    setNote(null);
-    const r = await sendTestPush();
-    setBusy(false);
-    setNote(r.message);
-  };
-
   const on = perm === 'granted';
   return (
     <View style={s.card}>
@@ -53,11 +45,7 @@ export const NotificationsCard: React.FC = () => {
           <Pressable style={s.btn} onPress={turnOn} disabled={busy} accessibilityRole="button">
             <Text style={s.btnText}>{perm === 'denied' ? 'Open settings' : 'Turn on'}</Text>
           </Pressable>
-        ) : (
-          <Pressable style={s.btn} onPress={test} disabled={busy} accessibilityRole="button">
-            <Text style={s.btnText}>Send a test</Text>
-          </Pressable>
-        )}
+        ) : null}
       </View>
       {note ? <Text style={s.note}>{note}</Text> : null}
     </View>

@@ -100,12 +100,6 @@ export async function unregisterDeviceForPush(): Promise<void> {
   }
 }
 
-export async function sendTestPush(): Promise<{ ok: boolean; message: string }> {
-  const r = await apiService.request<any>('/api/push/test', 'POST', {}, { retries: 0 });
-  if (r.ok) return { ok: true, message: 'Test sent. It should appear in a few seconds.' };
-  return { ok: false, message: r.error || r.data?.error || 'The test could not be sent.' };
-}
-
 /** Calls back with the data of every notification the person taps (app open or in the background). */
 export function onNotificationTapped(handler: (data: Record<string, any>) => void): () => void {
   const sub = Notifications.addNotificationResponseReceivedListener((response) => {
