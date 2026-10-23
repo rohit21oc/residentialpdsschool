@@ -146,7 +146,7 @@ export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
           </TouchableOpacity>
         )}
 
-        {!onLogout && !onOpenNotifications && onOpenProfile && (
+        {!onLogout && onOpenProfile && (
           <TouchableOpacity
             style={styles.avatarButton}
             onPress={onOpenProfile}

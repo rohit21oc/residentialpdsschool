@@ -18,10 +18,11 @@ export interface ActivityState {
   notices: ActivityNotice[];
   clearedAt: string;
   seenNoticesAt: string;
+  dismissed: Record<string, string>;
   bell: BellItem[];
 }
 
-const EMPTY: ActivityState = { ready: false, messages: 0, noticesNew: 0, threads: [], notices: [], clearedAt: '', seenNoticesAt: '', bell: [] };
+const EMPTY: ActivityState = { ready: false, messages: 0, noticesNew: 0, threads: [], notices: [], clearedAt: '', seenNoticesAt: '', dismissed: {}, bell: [] };
 
 let state: ActivityState = EMPTY;
 let user: User | null = null;
@@ -35,7 +36,7 @@ const set = (patch: Partial<ActivityState>) => {
   const next = { ...state, ...patch };
   next.messages = next.threads.reduce((n, t) => n + t.unread, 0);
   next.noticesNew = countNewNotices(next.notices, next.seenNoticesAt);
-  next.bell = buildBellItems(next.threads, next.notices, next.clearedAt);
+  next.bell = buildBellItems(next.threads, next.notices, next.clearedAt, Date.now(), next.dismissed);
   state = next;
   emit();
 };
@@ -43,7 +44,7 @@ const set = (patch: Partial<ActivityState>) => {
 // --- small per-login memory on the phone (secure store; plain memory if it is not there) -----------
 const mem = new Map<string, string>();
 const key = (u: User) => `pds.activity.${String(u.id).replace(/[^A-Za-z0-9._-]/g, '_')}`;
-async function readSaved(u: User): Promise<{ clearedAt: string; seenNoticesAt: string } | null> {
+async function readSaved(u: User): Promise<{ clearedAt: string; seenNoticesAt: string; dismissed?: Record<string, string> } | null> {
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const S = require('expo-secure-store');
@@ -53,7 +54,7 @@ async function readSaved(u: User): Promise<{ clearedAt: string; seenNoticesAt: s
     return null;
   }
 }
-async function writeSaved(u: User, v: { clearedAt: string; seenNoticesAt: string }) {
+async function writeSaved(u: User, v: { clearedAt: string; seenNoticesAt: string; dismissed?: Record<string, string> }) {
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const S = require('expo-secure-store');
@@ -63,7 +64,7 @@ async function writeSaved(u: User, v: { clearedAt: string; seenNoticesAt: string
     mem.set(key(u), JSON.stringify(v));
   }
 }
-const persist = () => user && void writeSaved(user, { clearedAt: state.clearedAt, seenNoticesAt: state.seenNoticesAt });
+const persist = () => user && void writeSaved(user, { clearedAt: state.clearedAt, seenNoticesAt: state.seenNoticesAt, dismissed: state.dismissed });
 
 // --- loading -------------------------------------------------------------------------------------
 const toThreads = (rows: any[], role: string): ActivityThread[] =>
@@ -109,7 +110,7 @@ export async function startActivity(u: User): Promise<void> {
   user = u;
   const saved = await readSaved(u);
   if (user !== u) return;
-  state = { ...EMPTY, clearedAt: saved?.clearedAt || '', seenNoticesAt: saved?.seenNoticesAt || '' };
+  state = { ...EMPTY, clearedAt: saved?.clearedAt || '', seenNoticesAt: saved?.seenNoticesAt || '', dismissed: saved?.dismissed || {} };
   emit();
   void refreshActivity();
   timer = setInterval(() => void refreshActivity(), 45000);
@@ -140,6 +141,19 @@ export function stopActivity() {
 export function markNoticesSeen() {
   if (!user) return;
   set({ seenNoticesAt: new Date().toISOString() });
+  persist();
+}
+
+/** Tapping a bell item reads it: it leaves the list (a newer message in that chat brings it back). */
+export function dismissBellItem(id: string) {
+  if (!user) return;
+  const item = state.bell.find((b) => b.id === id);
+  if (!item) return;
+  const dismissed = { ...state.dismissed, [id]: item.at };
+  // keep the saved list small: drop entries older than the notice window
+  const cutoff = Date.now() - 15 * 86400000;
+  for (const k of Object.keys(dismissed)) if (new Date(dismissed[k]).getTime() < cutoff) delete dismissed[k];
+  set({ dismissed });
   persist();
 }
 

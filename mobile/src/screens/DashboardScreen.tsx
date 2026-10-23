@@ -148,9 +148,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         user={user}
         onOpenMenu={onOpenMenu}
         onOpenProfile={onOpenProfile}
-        onLogout={onLogout}
-        onOpenNotifications={() => onNavigateModule('communication')}
-        unreadCount={unreadNoticesCount}
       />
 
       <ScrollView
