@@ -1464,6 +1464,46 @@ export async function reconcileStaffWithUserModel(): Promise<void> {
   }
 }
 
+/**
+ * RESET_ADMIN_PASSWORD_ON_START=true: set the main admin's password (and phone/email/name if given) from
+ * INITIAL_ADMIN_* once. Runs on its own after the reconcile, so a clash there cannot block it.
+ */
+async function forceResetAdminFromEnv(): Promise<void> {
+  if (process.env.RESET_ADMIN_PASSWORD_ON_START !== 'true') return;
+  if (!INITIAL_ADMIN_PASSWORD) {
+    console.warn('[Auth] RESET_ADMIN_PASSWORD_ON_START is set but INITIAL_ADMIN_PASSWORD is empty; nothing changed.');
+    return;
+  }
+  if (mongoose.connection.readyState !== 1) return;
+  try {
+    const target: any =
+      (await UserModel.findOne({ userType: 'ADMIN', username: INITIAL_ADMIN_USERNAME }).lean()) ||
+      (await UserModel.findOne({ userType: 'ADMIN', id: 'admin-1' }).lean());
+    if (!target) {
+      console.warn('[Auth] RESET_ADMIN_PASSWORD_ON_START: no admin account found to reset.');
+      return;
+    }
+    const set: any = {
+      passwordHash: INITIAL_ADMIN_PASSWORD_HASH,
+      failedLoginAttempts: 0,
+      lockoutUntil: null,
+      loginEnabled: true,
+      status: 'ACTIVE',
+      accountStatus: 'ACTIVE',
+      ...(INITIAL_ADMIN_PHONE ? { phone: INITIAL_ADMIN_PHONE } : {}),
+      ...(INITIAL_ADMIN_EMAIL ? { email: INITIAL_ADMIN_EMAIL } : {}),
+      ...(process.env.INITIAL_ADMIN_NAME ? { name: INITIAL_ADMIN_NAME } : {}),
+    };
+    await UserModel.updateOne({ _id: target._id }, { $set: set });
+    // Keep the in-memory copy in step, so a later save of the admin list cannot write the old password back.
+    const mem = adminAccounts.find((a) => a.id === target.id);
+    if (mem) Object.assign(mem, set, { lockoutUntil: undefined });
+    console.warn(`[Auth] RESET_ADMIN_PASSWORD_ON_START: password of admin "${target.username}" set from INITIAL_ADMIN_PASSWORD. Remove this variable now.`);
+  } catch (err: any) {
+    console.error('[Auth] RESET_ADMIN_PASSWORD_ON_START failed:', err?.message);
+  }
+}
+
 export async function reconcileAdminWithUserModel(): Promise<void> {
   if (!mongoService.isConnected() && (!mongoose.connection || mongoose.connection.readyState !== 1)) {
     return;
@@ -1493,15 +1533,11 @@ export async function reconcileAdminWithUserModel(): Promise<void> {
       const isOldAdmin123 = hasValidHash && bcrypt.compareSync('admin123', existingMigratedAdmin.passwordHash);
 
       // Only rehash if hash is missing or still legacy admin123; NEVER reset an existing production password on server restart
-      // unless RESET_ADMIN_PASSWORD_ON_START=true is set on purpose (one restart, then remove it).
-      const forceReset = process.env.RESET_ADMIN_PASSWORD_ON_START === 'true' && !!INITIAL_ADMIN_PASSWORD;
-      if (!hasValidHash || isOldAdmin123 || forceReset) {
+      // (RESET_ADMIN_PASSWORD_ON_START is handled separately by forceResetAdminFromEnv()).
+      if (!hasValidHash || isOldAdmin123) {
         authoritativeHash = INITIAL_ADMIN_PASSWORD_HASH;
       } else {
         authoritativeHash = existingMigratedAdmin.passwordHash;
-      }
-      if (forceReset) {
-        console.warn('[Auth] RESET_ADMIN_PASSWORD_ON_START: main admin password set from INITIAL_ADMIN_PASSWORD. Remove this variable now, or every restart will reset it again.');
       }
 
       await UserModel.updateOne(
@@ -1518,13 +1554,6 @@ export async function reconcileAdminWithUserModel(): Promise<void> {
             passwordHash: authoritativeHash,
             failedLoginAttempts: 0,
             lockoutUntil: null,
-            ...(forceReset
-              ? {
-                  ...(INITIAL_ADMIN_PHONE ? { phone: INITIAL_ADMIN_PHONE } : {}),
-                  ...(INITIAL_ADMIN_EMAIL ? { email: INITIAL_ADMIN_EMAIL } : {}),
-                  ...(process.env.INITIAL_ADMIN_NAME ? { name: INITIAL_ADMIN_NAME } : {}),
-                }
-              : {}),
           },
         }
       );
@@ -1896,6 +1925,8 @@ async function startServer() {
         } as any,
       ];
     }
+    // After the admin list is final in memory, so the reset is not undone by an older snapshot.
+    await forceResetAdminFromEnv();
     if (savedParents && savedParents.length > 0) {
       savedParents.forEach((p: any) => {
         if (!Array.isArray(p.studentIds)) {
