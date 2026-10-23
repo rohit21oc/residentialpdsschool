@@ -27,6 +27,8 @@ interface PrintableIdCardModalProps {
   student?: Student | null;
   students?: Student[];
   staff?: TeacherStaff | null;
+  /** Several staff cards at once (bulk view, print and one combined PDF). */
+  staffList?: TeacherStaff[];
   isOpen: boolean;
   onClose: () => void;
   settings: SchoolSettings;
@@ -36,7 +38,8 @@ interface PrintableIdCardModalProps {
 export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   student: initialStudent,
   students: passedStudents,
-  staff,
+  staff: singleStaff,
+  staffList: passedStaffList,
   isOpen,
   onClose,
   settings: initialSettings,
@@ -53,6 +56,12 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   const [zoom, setZoom] = useState<number>(1);
   const [activeSettings, setActiveSettings] = useState<SchoolSettings>(() => initialSettings || api.getSettings());
   const [freshStudentsMap, setFreshStudentsMap] = useState<Map<string, Student>>(new Map());
+  const staffMembers = useMemo<TeacherStaff[]>(
+    () => (singleStaff ? [singleStaff] : Array.isArray(passedStaffList) ? passedStaffList.filter(Boolean) : []),
+    [singleStaff, passedStaffList]
+  );
+  const isStaffMode = staffMembers.length > 0;
+  const staff: TeacherStaff | null = isStaffMode ? staffMembers[Math.min(currentIndex, staffMembers.length - 1)] : null;
   const [freshStaff, setFreshStaff] = useState<TeacherStaff | null>(staff || null);
   const [isLoadingFresh, setIsLoadingFresh] = useState(false);
 
@@ -83,7 +92,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   }, [isOpen, staff?.id]);
 
   // Determine if student mode is active
-  const isStudent = !staff && (Boolean(initialStudent) || (Array.isArray(passedStudents) && passedStudents.length > 0));
+  const isStudent = !isStaffMode && (Boolean(initialStudent) || (Array.isArray(passedStudents) && passedStudents.length > 0));
 
   // Memoized raw list of students
   const rawList = useMemo(() => {
@@ -176,9 +185,11 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
     return rawList.map((s) => freshStudentsMap.get(s.id) || freshStudentsMap.get(s.admissionNumber) || s);
   }, [rawList, freshStudentsMap]);
 
-  const isBulk = isStudent && studentList.length > 1;
+  const bulkCount = isStudent ? studentList.length : staffMembers.length;
+  const isBulk = bulkCount > 1;
   const currentStudent = isStudent ? (studentList[currentIndex] || studentList[0]) : null;
-  const effectiveStaff = freshStaff || staff;
+  // freshStaff can briefly belong to the previous card while paging; only trust it for the current one.
+  const effectiveStaff = freshStaff && staff && freshStaff.id === staff.id ? freshStaff : staff;
   const currentTarget = isStudent ? currentStudent : effectiveStaff;
 
   // Print and PDF need both faces laid out side by side, not the flip view.
@@ -278,11 +289,11 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
   };
 
   const handleDownloadAllPdf = async () => {
-    if (studentList.length === 0) return;
+    if (bulkCount === 0) return;
     setIsGeneratingPdf(true);
-    setPdfProgress(`0 / ${studentList.length}`);
+    setPdfProgress(`0 / ${bulkCount}`);
 
-    const ids = studentList.map((_, i) => `bulk-card-${i}`);
+    const ids = Array.from({ length: bulkCount }, (_, i) => `bulk-card-${i}`);
     
     // Ensure all cards are visible in DOM during bulk capture
     setIsBulkViewAll(true);
@@ -290,7 +301,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
 
     const success = await exportMultipleCardsToPdf(
       ids,
-      `Batch_Student_ID_Cards_${studentList.length}_Students.pdf`,
+      isStudent ? `Batch_Student_ID_Cards_${bulkCount}_Students.pdf` : `Batch_Staff_ID_Cards_${bulkCount}_Staff.pdf`,
       (current, total) => {
         setPdfProgress(`${current} / ${total}`);
       }
@@ -300,7 +311,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
     setPdfProgress(null);
 
     if (success) {
-      setFeedback(`Successfully generated PDF for ${studentList.length} students!`);
+      setFeedback(`Successfully generated PDF for ${bulkCount} ${isStudent ? 'students' : 'staff members'}!`);
       setTimeout(() => setFeedback(null), 3500);
     } else {
       setFeedback('Failed to generate batch PDF. You can print individual cards.');
@@ -348,7 +359,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-white leading-tight truncate">
                   {isBulk
-                    ? `Bulk Student ID Cards (${studentList.length} Selected)`
+                    ? `Bulk ${isStudent ? 'Student' : 'Staff'} ID Cards (${bulkCount} Selected)`
                     : isStudent
                     ? `Student ID Card: ${currentTarget?.name}`
                     : `Staff / Faculty ID Card: ${staff?.name} (${staff?.employeeId})`}
@@ -685,7 +696,7 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
             {!isBulkViewAll && (
               <div className="flex items-center gap-3">
                 <span className="text-slate-400 text-xs">
-                  Card <strong className="text-white">{currentIndex + 1}</strong> of <strong className="text-white">{studentList.length}</strong>
+                  Card <strong className="text-white">{currentIndex + 1}</strong> of <strong className="text-white">{bulkCount}</strong>
                 </span>
                 <div className="flex items-center gap-1">
                   <button
@@ -698,8 +709,8 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setCurrentIndex((prev) => Math.min(studentList.length - 1, prev + 1))}
-                    disabled={currentIndex === studentList.length - 1}
+                    onClick={() => setCurrentIndex((prev) => Math.min(bulkCount - 1, prev + 1))}
+                    disabled={currentIndex === bulkCount - 1}
                     className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30"
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -721,23 +732,41 @@ export const PrintableIdCardModal: React.FC<PrintableIdCardModalProps> = ({
                 id="bulk-cards-print-stage"
                 className="grid grid-cols-1 md:grid-cols-2 gap-8 w-full max-w-5xl justify-items-center print:block print:w-full"
               >
-                {studentList.map((stu, idx) => (
-                  <div
-                    key={stu.id}
-                    id={`bulk-card-${idx}`}
-                    className="flex flex-col items-center gap-2 p-3 sm:p-4 bg-slate-900/60 rounded-2xl border border-slate-800 print:border-none print:p-0 print:break-after-page"
-                  >
-                    <span className="text-[11px] font-bold text-slate-400 print:hidden">
-                      #{idx + 1} • {stu.name} ({stu.className}-{stu.section})
-                    </span>
-                    <StudentIdCard
-                      student={stu}
-                      settings={activeSettings}
-                      side={activeSide === 'flip' ? 'both' : activeSide}
-                      idPrefix={`bulk-card-${idx}`}
-                    />
-                  </div>
-                ))}
+                {isStudent
+                  ? studentList.map((stu, idx) => (
+                      <div
+                        key={stu.id}
+                        id={`bulk-card-${idx}`}
+                        className="flex flex-col items-center gap-2 p-3 sm:p-4 bg-slate-900/60 rounded-2xl border border-slate-800 print:border-none print:p-0 print:break-after-page"
+                      >
+                        <span className="text-[11px] font-bold text-slate-400 print:hidden">
+                          #{idx + 1} • {stu.name} ({stu.className}-{stu.section})
+                        </span>
+                        <StudentIdCard
+                          student={stu}
+                          settings={activeSettings}
+                          side={activeSide === 'flip' ? 'both' : activeSide}
+                          idPrefix={`bulk-card-${idx}`}
+                        />
+                      </div>
+                    ))
+                  : staffMembers.map((st, idx) => (
+                      <div
+                        key={st.id}
+                        id={`bulk-card-${idx}`}
+                        className="flex flex-col items-center gap-2 p-3 sm:p-4 bg-slate-900/60 rounded-2xl border border-slate-800 print:border-none print:p-0 print:break-after-page"
+                      >
+                        <span className="text-[11px] font-bold text-slate-400 print:hidden">
+                          #{idx + 1} • {st.name} ({st.employeeId || st.designation})
+                        </span>
+                        <TeacherIdCard
+                          staff={st}
+                          settings={activeSettings}
+                          side={activeSide === 'flip' ? 'both' : activeSide}
+                          idPrefix={`bulk-card-${idx}`}
+                        />
+                      </div>
+                    ))}
               </div>
             ) : (
               <div

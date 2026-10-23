@@ -22,6 +22,8 @@ import {
   Search,
   UserPlus,
 } from 'lucide-react';
+import { PersonAvatar } from '../common/PersonAvatar';
+import { StudentSearchPicker, classLabel, toPickable, type PickableStudent } from '../common/StudentSearchPicker';
 import { RouteStop, TransportDashboardStats, TransportRoute, TransportVehicle } from '../../types';
 import { api } from '../../services/api';
 
@@ -80,7 +82,6 @@ export const TransportView: React.FC = () => {
   const [isAllocateModalOpen, setIsAllocateModalOpen] = useState<boolean>(false);
   const [allocStudentId, setAllocStudentId] = useState<string>('');
   const [allocStopId, setAllocStopId] = useState<string>('');
-  const [allocSearchQuery, setAllocSearchQuery] = useState<string>('');
   const [isAllocating, setIsAllocating] = useState<boolean>(false);
   const [deallocConfirm, setDeallocConfirm] = useState<{ studentId: string; studentName: string } | null>(null);
 
@@ -532,7 +533,6 @@ export const TransportView: React.FC = () => {
     setAllocStudentId('');
     const firstStop = sortedStops.find((s) => s.status !== 'INACTIVE' && s.active !== false);
     setAllocStopId(firstStop?.id || '');
-    setAllocSearchQuery('');
     setIsAllocateModalOpen(true);
   };
 
@@ -808,6 +808,7 @@ export const TransportView: React.FC = () => {
                         const stopKnown = Boolean(st.transportStopId && stopIdsOnRoute.has(st.transportStopId)) || sortedStops.some((x) => (x.stopName || x.name) === st.transportStopName);
                         return (
                           <li key={st.id} className="flex items-center gap-3 px-3 py-2.5">
+                            <PersonAvatar name={st.name} photo={st.photoFileKey || st.photo} size={36} />
                             <div className="min-w-0 flex-1">
                               <p className="text-sm font-medium text-slate-900 truncate">
                                 {st.name} <span className="font-normal text-slate-500">· {[st.className, st.section].filter(Boolean).join(' ')}</span>
@@ -1437,17 +1438,11 @@ export const TransportView: React.FC = () => {
         const selectedStop = availableStops.find((s) => s.id === allocStopId) || availableStops[0];
         const fare = Number(selectedStop?.monthlyFare ?? selectedStop?.fare ?? selectedStop?.fee ?? 0);
 
-        // Filter active students for selection
-        const candidateStudents = students.filter((s) => {
-          if (s.status !== 'ACTIVE') return false;
-          if (!allocSearchQuery.trim()) return true;
-          const q = allocSearchQuery.toLowerCase();
-          return (
-            s.name.toLowerCase().includes(q) ||
-            s.admissionNumber.toLowerCase().includes(q) ||
-            (s.className && s.className.toLowerCase().includes(q))
-          );
-        });
+        // Active students, with their photo, for the search picker
+        const candidateStudents: PickableStudent[] = students
+          .filter((s) => s.status === 'ACTIVE')
+          .map((s) => ({ ...toPickable(s), note: s.transportRequired ? 'Currently on a bus route' : undefined }));
+        const chosenStudent = candidateStudents.find((s) => s.id === allocStudentId);
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
@@ -1482,29 +1477,28 @@ export const TransportView: React.FC = () => {
                 {/* Student Selection with Search */}
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Search & Select Student</label>
-                  <div className="relative mb-2">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-                    <input
-                      type="text"
-                      placeholder="Filter by name, admission no, or class..."
-                      value={allocSearchQuery}
-                      onChange={(e) => setAllocSearchQuery(e.target.value)}
-                      className="w-full pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs"
+                  {chosenStudent ? (
+                    <div className="flex items-center gap-3 p-2.5 rounded-lg border border-purple-200 bg-purple-50/60">
+                      <PersonAvatar name={chosenStudent.name} photo={chosenStudent.photo} size={44} />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-slate-900 truncate">{chosenStudent.name}</div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          {[classLabel(chosenStudent), chosenStudent.admissionNumber, chosenStudent.fatherName && `Father: ${chosenStudent.fatherName}`].filter(Boolean).join(' · ')}
+                        </div>
+                        {chosenStudent.note && <div className="text-[11px] font-semibold text-amber-700">{chosenStudent.note}</div>}
+                      </div>
+                      <button type="button" onClick={() => setAllocStudentId('')} className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
+                        Change
+                      </button>
+                    </div>
+                  ) : (
+                    <StudentSearchPicker
+                      autoFocus
+                      students={candidateStudents}
+                      onSelect={(st) => setAllocStudentId(st.id)}
+                      placeholder="Type student name, admission no., class or father’s name"
                     />
-                  </div>
-                  <select
-                    value={allocStudentId}
-                    onChange={(e) => setAllocStudentId(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-medium"
-                    required
-                  >
-                    <option value="">-- Choose active student --</option>
-                    {candidateStudents.slice(0, 50).map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.name} ({st.admissionNumber} • {st.className}-{st.section}) {st.transportRequired ? '• Currently on bus' : ''}
-                      </option>
-                    ))}
-                  </select>
+                  )}
                 </div>
 
                 {/* Designated Stop */}

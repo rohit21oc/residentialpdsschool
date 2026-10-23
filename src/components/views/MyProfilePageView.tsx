@@ -709,8 +709,8 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
             <span className="hidden sm:inline">Print Profile</span>
           </button>
 
-          {/* Staff ID Card Button */}
-          {user.role !== 'STUDENT' && (
+          {/* Staff ID Card Button (staff only) */}
+          {user.role !== 'STUDENT' && !isParentRole && (
             <button
               type="button"
               onClick={handleOpenMyIdCard}
@@ -727,15 +727,17 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
             </button>
           )}
 
-          {/* View Documents Shortcut */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('DOCUMENTS')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-semibold transition-colors cursor-pointer"
-          >
-            <FileCheck className="w-4 h-4 text-blue-700" />
-            <span>Documents ({profileData?.documents?.length || 0})</span>
-          </button>
+          {/* View Documents Shortcut (staff only; parents have no Documents tab) */}
+          {!isParentRole && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('DOCUMENTS')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <FileCheck className="w-4 h-4 text-blue-700" />
+              <span>Documents ({profileData?.documents?.length || 0})</span>
+            </button>
+          )}
 
           {/* Change Password Button */}
           <button
@@ -820,9 +822,15 @@ export const MyProfilePageView: React.FC<MyProfilePageViewProps> = ({
                   {profileData?.employeeId || user.employeeId || (profileData?.admissionNumber ? `ADM: ${profileData.admissionNumber}` : user.username)}
                 </span>
                 {' • '}
-                {profileData?.designation || (user.role === 'SUPER_ADMIN' ? 'Super Administrator' : user.role === 'SCHOOL_ADMIN' ? 'School Administrator' : user.role === 'PRINCIPAL' ? 'Principal' : 'Faculty Member')}
-                {' • '}
-                {profileData?.department || (isAdminRole ? 'Administration' : 'Academics')} Wing
+                {isParentRole ? (
+                  'Parent / Guardian'
+                ) : (
+                  <>
+                    {profileData?.designation || (user.role === 'SUPER_ADMIN' ? 'Super Administrator' : user.role === 'SCHOOL_ADMIN' ? 'School Administrator' : user.role === 'PRINCIPAL' ? 'Principal' : 'Faculty Member')}
+                    {' • '}
+                    {profileData?.department || (isAdminRole ? 'Administration' : 'Academics')} Wing
+                  </>
+                )}
               </p>
 
               <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300 pt-1">

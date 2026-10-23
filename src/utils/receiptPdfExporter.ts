@@ -4,6 +4,7 @@ import { FeePayment, SchoolSettings, Student, FeeLedgerEntry } from '../types';
 import { numberToIndianWords } from './numberToWords';
 import { getSchoolLogoSrc } from '../constants/schoolLogo';
 import { NOT_CONFIGURED, letterheadLine, schoolIdentity } from './schoolIdentity';
+import { getApiUrl } from '../services/apiConfig';
 
 export interface ReceiptPdfParams {
   payment: FeePayment;
@@ -84,7 +85,7 @@ export async function getLogoBase64Async(settings?: SchoolSettings): Promise<str
     const logoUrl =
       getSchoolLogoSrc(logoCandidate) ||
       '/api/files/content?key=school/school-logo/30a46bbd-e5b6-454b-9e47-cb3637a5f2ff.png';
-    const res = await fetch(logoUrl);
+    const res = await fetch(getApiUrl(logoUrl));
     if (res.ok) {
       const blob = await res.blob();
       return new Promise<string | null>((resolve) => {

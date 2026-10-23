@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { StudentLeaveModel } from '../models/StudentLeave.ts';
 import { ParentMessageModel } from '../models/ParentMessage.ts';
 import {
+  EMERGENCY_MESSAGE_ROLES,
   FEE_ALERT_ROLES,
   LEAVE_APPROVAL_ROLES,
   PARENT_CHAT_STAFF_ROLES,
@@ -50,6 +51,8 @@ export interface EngagementDeps {
     sendBatchSms: (opts: any[]) => Promise<{ sent: number; failed: number }>;
   };
   getParentContact: (student: any) => { phone: string; name: string };
+  /** Profile photo the parent set on their own account (file key or URL), if any. */
+  getParentPhoto?: (phone: string) => string | undefined;
   /** All staff records (for chat recipients). */
   getStaff: () => any[];
   /** Teachers who teach this student's class & section, with class-teacher flag. */
@@ -156,6 +159,26 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     if (role === 'PARENT') return parentStudents(a);
     if (d.isStaffAdminTier(role)) return d.getStudents();
     return d.getStudents().filter((s) => canAccessStudent(a, s));
+  };
+
+  const photoOf = (x: any): string | undefined => x?.photoFileKey || x?.photo || x?.avatar || undefined;
+  /** The parent of a student as shown to staff in chat: name, mobile, own photo and all their children here. */
+  const parentCardFor = (stu: any) => {
+    const c = d.getParentContact(stu);
+    const phone = d.normalizePhone(c.phone);
+    const children = phone
+      ? d
+          .getStudents()
+          .filter((s) => String(s.status || 'ACTIVE').toUpperCase() === 'ACTIVE')
+          .filter((s) => [s.parentPhone, s.fatherMobile, s.motherMobile, s.guardianMobile, s.mobile].some((p) => d.normalizePhone(p) === phone))
+      : [stu];
+    if (!children.some((s) => s.id === stu.id)) children.unshift(stu);
+    return {
+      name: c.name,
+      phone: c.phone || '',
+      photo: phone ? d.getParentPhoto?.(phone) : undefined,
+      children: children.map((s) => ({ id: s.id, name: s.name, className: s.className, section: s.section, admissionNumber: s.admissionNumber, photo: photoOf(s) })),
+    };
   };
 
   // =====================================================================
@@ -338,6 +361,8 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
         return {
           studentId: s.id,
           studentName: s.name,
+          studentPhoto: photoOf(s),
+          fatherName: s.fatherName || d.getParentContact(s).name,
           admissionNumber: s.admissionNumber,
           className: s.className,
           section: s.section,
@@ -603,15 +628,19 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     const out = [...threads.values()].map((t) => {
       const s = findStudent(t.studentId);
       const who = staffNameFor(t.staffId);
+      const parentPhone = s ? d.normalizePhone(d.getParentContact(s).phone) : '';
       return {
         ...t,
         studentName: s?.name,
+        studentPhoto: photoOf(s),
         className: s?.className,
         section: s?.section,
         admissionNumber: s?.admissionNumber,
         parentName: s ? d.getParentContact(s).name : undefined,
+        parentPhoto: parentPhone ? d.getParentPhoto?.(parentPhone) : undefined,
         staffName: who.name,
         staffTitle: who.title,
+        staffPhoto: (who as any).photo,
       };
     });
     out.sort((x, y) => String(y.lastAt).localeCompare(String(x.lastAt)));
@@ -648,8 +677,10 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     res.json({
       success: true,
       threadId: tid,
-      student: { id: stu.id, name: stu.name, className: stu.className, section: stu.section, admissionNumber: stu.admissionNumber },
+      student: { id: stu.id, name: stu.name, className: stu.className, section: stu.section, admissionNumber: stu.admissionNumber, photo: photoOf(stu) },
       parentName: d.getParentContact(stu).name,
+      // Staff see the parent's card (mobile, photo, children); parents don't need it about themselves.
+      parent: isParent ? undefined : parentCardFor(stu),
       staff: { staffId: acc.staffId, ...staffNameFor(acc.staffId!) },
       data: list.slice(-300),
     });
@@ -714,6 +745,72 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
           a.user.id
         );
       }
+    }
+  });
+
+  // =====================================================================
+  // Emergency message: one message to every parent, chosen classes, or chosen students
+  // =====================================================================
+
+  app.post('/api/parent-chat/emergency', async (req, res) => {
+    const a = auth(req, res);
+    if (!a) return;
+    const role = roleOf(a);
+    if (!EMERGENCY_MESSAGE_ROLES.includes(role)) return res.status(403).json({ success: false, error: 'Only the Principal or school admins can send emergency messages.' });
+    const text = cleanMessageText(req.body?.text);
+    if (!text) return res.status(400).json({ success: false, error: 'Type the emergency message first.' });
+    const scope = String(req.body?.scope || '').toUpperCase();
+    if (!['ALL', 'CLASS', 'STUDENTS'].includes(scope)) return res.status(400).json({ success: false, error: 'Choose who should get the message.' });
+    const active = d.getStudents().filter((s) => String(s.status || 'ACTIVE').toUpperCase() === 'ACTIVE');
+    let targets: any[] = [];
+    if (scope === 'ALL') targets = active;
+    else if (scope === 'CLASS') {
+      const cls = new Set<string>((Array.isArray(req.body?.classIds) ? req.body.classIds : []).map(String));
+      targets = active.filter((s) => cls.has(s.classId) || cls.has(s.className));
+    } else {
+      const ids = new Set<string>((Array.isArray(req.body?.studentIds) ? req.body.studentIds : []).map(String));
+      targets = active.filter((s) => ids.has(s.id));
+    }
+    if (targets.length === 0) return res.status(400).json({ success: false, error: 'No students match. Choose at least one class or student.' });
+    await messages.ready();
+    const stamp = nowIso();
+    const office = staffNameFor(SCHOOL);
+    const created = targets.slice(0, 5000).map((stu) => ({
+      id: newId('pm'),
+      threadId: threadKey(stu.id, SCHOOL),
+      staffId: SCHOOL,
+      staffName: office.name,
+      staffTitle: office.title,
+      studentId: stu.id,
+      studentName: stu.name,
+      className: stu.className,
+      section: stu.section,
+      senderSide: 'SCHOOL',
+      senderId: a.user.id,
+      senderName: a.user.name,
+      senderRole: role,
+      kind: 'EMERGENCY',
+      text,
+      createdAt: stamp,
+    }));
+    try {
+      await messages.upsertMany(created);
+    } catch {
+      return res.status(500).json({ success: false, error: 'The emergency message could not be saved. Please try again.' });
+    }
+    d.logAudit(a.user.name, role, 'EMERGENCY_MESSAGE_SENT', 'ParentMessage', scope, `Emergency message to the parents of ${created.length} student(s)`);
+    res.json({ success: true, sent: created.length });
+    if (d.push) {
+      // One alert per phone, even when a parent has several children in the list.
+      const ids = new Set(created.map((m) => m.studentId));
+      const alsoStaff = !!req.body?.alsoStaff;
+      void d.push.notify(
+        (dev) =>
+          ((dev.role === 'PARENT' || dev.role === 'STUDENT') && dev.studentIds.some((sid) => ids.has(sid))) ||
+          (alsoStaff && dev.role !== 'PARENT' && dev.role !== 'STUDENT'),
+        { type: 'MESSAGE', title: `Emergency · ${d.getSchoolName()}`, body: text, data: { kind: 'EMERGENCY' }, url: '/messages' },
+        a.user.id
+      );
     }
   });
 

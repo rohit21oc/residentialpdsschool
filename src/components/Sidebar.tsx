@@ -189,7 +189,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     id: 'communication',
-    label: 'Notice & SMS',
+    label: 'Notices',
     icon: MessageSquareText,
     roles: [
       'SUPER_ADMIN',

@@ -4161,6 +4161,7 @@ async function startServer() {
         if (currentParent) {
           currentParent.email = newEmail;
           currentParent.phone = newPhone;
+          if (newAvatar) (currentParent as any).avatar = newAvatar;
           persistentStorage.saveParentAccountsToDisk(Array.from(parentAccounts.values()));
         }
 
@@ -14446,6 +14447,11 @@ async function startServer() {
       sendBatchSms: (opts) => smsService.sendBatchSms(opts),
     },
     getParentContact: (stu) => getStudentParentContact(stu),
+    getParentPhoto: (phone) => {
+      const clean = normalizePhone(phone);
+      const acc: any = parentAccounts.get(clean) || Array.from(parentAccounts.values()).find((p) => normalizePhone(p.phone) === clean);
+      return acc?.avatar || acc?.photoFileKey || acc?.photo || undefined;
+    },
     getStaff: () => staff,
     teachersForStudent: (stu) => {
       const sClass = String(stu?.classId || '').toLowerCase();
@@ -19355,6 +19361,11 @@ async function startServer() {
         notices[existingIdx] = { ...notices[existingIdx], ...noticeObj };
       } else {
         notices.unshift(noticeObj);
+        // First time the schedule goes out: tell parents and students on their phones / browsers.
+        pushNoticePublished(noticeObj, undefined, {
+          title: `Exam schedule published: ${exam.name || exam.title}`,
+          body: `${exam.startDate ? `Starts ${exam.startDate}. ` : ''}Open the app to see the date sheet.`,
+        });
       }
       persistentStorage.saveNoticesToDisk(notices);
       await persistentStorage.saveNotices([noticeObj]).catch(() => {});
@@ -19396,6 +19407,10 @@ async function startServer() {
         notices[existingAdmitIdx] = { ...notices[existingAdmitIdx], ...admitNoticeObj };
       } else {
         notices.unshift(admitNoticeObj);
+        pushNoticePublished(admitNoticeObj, undefined, {
+          title: `Admit cards released: ${exam.name || exam.title}`,
+          body: 'Download the admit card from the app before the exam.',
+        });
       }
       persistentStorage.saveNoticesToDisk(notices);
       await persistentStorage.saveNotices([admitNoticeObj]).catch(() => {});
@@ -19437,6 +19452,10 @@ async function startServer() {
         notices[existingResIdx] = { ...notices[existingResIdx], ...resultNoticeObj };
       } else {
         notices.unshift(resultNoticeObj);
+        pushNoticePublished(resultNoticeObj, undefined, {
+          title: `Result declared: ${exam.name || exam.title}`,
+          body: 'Open the app to see the marksheet.',
+        });
       }
       persistentStorage.saveNoticesToDisk(notices);
       await persistentStorage.saveNotices([resultNoticeObj]).catch(() => {});
@@ -22752,7 +22771,7 @@ async function startServer() {
    * Phone / browser push for a notice that has just become visible. Each device is checked with the same rules the
    * notice list uses for that login, so nobody is alerted to a notice they could not open.
    */
-  function pushNoticePublished(n: any, authorUserId?: string) {
+  function pushNoticePublished(n: any, authorUserId?: string, text?: { title?: string; body?: string }) {
     if (!n || n.status !== 'PUBLISHED') return;
     const adminTier = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR'];
     const staffRoles = ['TEACHER', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACCOUNTANT'];
@@ -22773,8 +22792,8 @@ async function startServer() {
     };
     void push.service.notify(accept, {
       type: 'NOTICE',
-      title: `${n.isUrgent ? 'Urgent: ' : ''}${n.title || 'New notice'}`,
-      body: String(n.content || ''),
+      title: text?.title || `${n.isUrgent ? 'Urgent: ' : ''}${n.title || 'New notice'}`,
+      body: text?.body || String(n.content || ''),
       data: { noticeId: String(n.id || '') },
       url: '/communication',
     }, authorUserId);

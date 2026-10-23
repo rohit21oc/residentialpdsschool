@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { PublicGalleryItem } from '../../types';
 import { api } from '../../services/api';
+import { getApiUrl } from '../../services/apiConfig';
 import { affiliationText, schoolIdentity } from '../../utils/schoolIdentity';
 
 /** School identity from saved School Settings (hidden when a value is not saved). */
@@ -40,7 +41,7 @@ export const PublicGallerySection: React.FC = () => {
     const raw = item.imageUrl || item.image || '';
     if (!raw) return '';
     if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw;
-    return `/api/files/content?key=${encodeURIComponent(raw)}`;
+    return getApiUrl(`/api/files/content?key=${encodeURIComponent(raw)}`);
   };
 
   const categories = ['All', 'Campus', 'Classrooms', 'Labs', 'Sports', 'Events', 'Cultural Activities', 'Hostel'];
