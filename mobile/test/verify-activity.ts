@@ -1,3 +1,4 @@
+import { resolveBackAction, nextHistory, stepBack } from '../src/utils/backNavigation';
 import { buildBellItems, countNewNotices, toActivityNotices, noticeTime } from '../src/utils/activityModel';
 
 let failed = 0;
@@ -34,6 +35,24 @@ check('Clear: everything that arrived before the clear time disappears from the 
 const later = buildBellItems([...threads, { threadId: 't5', from: 'Principal', unread: 1, lastText: 'Hi', lastKind: 'TEXT', lastAt: '2026-10-23T11:50:00Z' }], notices, '2026-10-23T11:45:00Z', now);
 check('Clear: a message after the clear shows again', later.length === 1 && later[0].id === 'm-t5');
 check('Clear: the chats keep their unread counts (the bell only hides them)', threads.filter((t) => t.unread > 0).length === 3);
+
+const tapped = buildBellItems(threads, notices, '', now, { 'm-t1': threads.find((t) => t.threadId === 't1')!.lastAt! });
+check('Tap: a tapped item leaves the bell', !tapped.some((i) => i.id === 'm-t1') && tapped.length === items.length - 1);
+const t1 = threads.find((t) => t.threadId === 't1')!;
+const again = buildBellItems(threads.map((t) => (t.threadId === 't1' ? { ...t, lastAt: '2026-10-23T11:59:00Z' } : t)), notices, '', now, { 'm-t1': t1.lastAt! });
+check('Tap: a newer message in that chat shows again', again.some((i) => i.id === 'm-t1'));
+
+// one step back
+const h1 = nextHistory([], 'dashboard', 'communication');
+const h2 = nextHistory(h1, 'communication', 'messages');
+const h3 = nextHistory(h2, 'messages', 'profile');
+check('Back: dashboard is the implicit base', h1.length === 0 && h2.join() === 'communication' && h3.join() === 'communication,messages');
+const b1 = stepBack(h3);
+check('Back: one step goes to the previous screen', b1.screen === 'messages' && b1.history.join() === 'communication');
+check('Back: then the one before', stepBack(b1.history).screen === 'communication');
+check('Back: finally the dashboard', stepBack([]).screen === 'dashboard');
+check('Back: opening the dashboard clears the trail', nextHistory(h3, 'profile', 'dashboard').length === 0);
+check('Back: hardware back uses history', resolveBackAction({ isAuthenticated: true, isDrawerOpen: false, currentScreenId: 'profile', historyLength: 2 }) === 'go-back');
 
 if (failed) {
   console.error(`\n${failed} check(s) failed.`);

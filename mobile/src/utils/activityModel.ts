@@ -66,11 +66,13 @@ export function countNewNotices(notices: ActivityNotice[], seenAt: string): numb
  * The bell lists unread chats and new notices that arrived after the last Clear. Clearing only hides them
  * here; chats keep their unread count and the notices stay in Notices.
  */
-export function buildBellItems(threads: ActivityThread[], notices: ActivityNotice[], clearedAt: string, now: number = Date.now()): BellItem[] {
+export function buildBellItems(threads: ActivityThread[], notices: ActivityNotice[], clearedAt: string, now: number = Date.now(), dismissed: Record<string, string> = {}): BellItem[] {
   const cleared = ts(clearedAt);
+  // A tapped item stays gone until something newer arrives under the same id.
+  const hidden = (id: string, at?: string) => !!dismissed[id] && ts(at) <= ts(dismissed[id]);
   const items: BellItem[] = [];
   for (const t of threads) {
-    if (t.unread <= 0 || ts(t.lastAt) <= cleared) continue;
+    if (t.unread <= 0 || ts(t.lastAt) <= cleared || hidden(`m-${t.threadId}`, t.lastAt)) continue;
     const fee = t.lastKind === 'FEE_DUE';
     const emergency = t.lastKind === 'EMERGENCY';
     items.push({
@@ -85,7 +87,7 @@ export function buildBellItems(threads: ActivityThread[], notices: ActivityNotic
     });
   }
   for (const n of notices) {
-    if (ts(n.at) <= cleared || now - ts(n.at) > MAX_NOTICE_AGE_DAYS * 86400000) continue;
+    if (ts(n.at) <= cleared || hidden(`n-${n.id}`, n.at) || now - ts(n.at) > MAX_NOTICE_AGE_DAYS * 86400000) continue;
     items.push({ id: `n-${n.id}`, kind: 'NOTICE', title: n.title, sub: 'New notice', at: n.at, target: 'notices' });
   }
   return items.sort((a, b) => ts(b.at) - ts(a.at));

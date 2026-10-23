@@ -6,7 +6,7 @@ import { T } from './teacher-home/T';
 import { Icon, IconName } from './teacher-home/Icon';
 import { FONT, TH } from '../theme/teacherHome';
 import { PersonPhoto } from './comm/PersonPhoto';
-import { clearBell, refreshActivity, useActivity } from '../services/activityStore';
+import { clearBell, dismissBellItem, refreshActivity, useActivity } from '../services/activityStore';
 import { openActivityTarget } from '../services/activityNav';
 import { BellItem, badgeText } from '../utils/activityModel';
 
@@ -40,6 +40,7 @@ export const NotificationBell: React.FC<{ tone?: 'light' | 'dark'; size?: number
   const color = tone === 'light' ? '#FFFFFF' : TH.royal;
   const go = (it: BellItem) => {
     setOpen(false);
+    dismissBellItem(it.id); // read: it leaves the list
     openActivityTarget(it.target);
   };
 

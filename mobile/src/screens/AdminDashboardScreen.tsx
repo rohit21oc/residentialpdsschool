@@ -109,9 +109,6 @@ export const AdminDashboardScreen: React.FC<Props> = ({ user, onLogout, onOpenMe
         user={user}
         onOpenMenu={onOpenMenu}
         onOpenProfile={onOpenProfile}
-        onLogout={onLogout}
-        onOpenNotifications={() => onNavigateModule('communication')}
-        unreadCount={notices.length}
       />
       <ScrollView
         contentContainerStyle={styles.content}

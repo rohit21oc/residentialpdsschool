@@ -33,7 +33,7 @@ import type { StudentRoute } from '../student/routes';
 import { BottomNavBar } from '../components/BottomNavBar';
 import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { getAuthorizedModulesForUser, MOBILE_MODULES } from '../utils/rbac';
-import { resolveBackAction } from '../utils/backNavigation';
+import { resolveBackAction, nextHistory, stepBack } from '../utils/backNavigation';
 import { SystemBars } from '../components/SystemBars';
 import { ScreenTransition } from '../components/ui/ScreenTransition';
 import { useAppReady } from '../components/AnimatedSplash';
@@ -51,6 +51,8 @@ import { moduleForPush, parentRouteForPush, studentRouteForPush, type ParentPush
 export const AppNavigator: React.FC = () => {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [currentScreenId, setCurrentScreenId] = useState<string>('dashboard');
+  // Screens the person came through, so Back goes one step back instead of straight to the dashboard.
+  const [history, setHistory] = useState<string[]>([]);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
   const markAppReady = useAppReady();
@@ -104,6 +106,7 @@ export const AppNavigator: React.FC = () => {
     setIsDrawerOpen(false);
     setAuthUser(null);
     setCurrentScreenId('dashboard');
+    setHistory([]);
   }), []);
 
   authUserRef.current = authUser;
@@ -165,6 +168,7 @@ export const AppNavigator: React.FC = () => {
   const handleLoginSuccess = (user: User) => {
     setAuthUser(user);
     setCurrentScreenId('dashboard');
+    setHistory([]);
   };
 
   const handleLogout = async () => {
@@ -173,6 +177,19 @@ export const AppNavigator: React.FC = () => {
     await apiService.logout();
     setAuthUser(null);
     setCurrentScreenId('dashboard');
+    setHistory([]);
+  };
+
+  const openScreen = (id: string) => {
+    if (id === currentScreenId) return;
+    setHistory((h) => nextHistory(h, currentScreenId, id));
+    setCurrentScreenId(id);
+  };
+
+  const goBack = () => {
+    const step = stepBack(history);
+    setHistory(step.history);
+    setCurrentScreenId(step.screen);
   };
 
   const handleNavigate = (moduleId: string) => {
@@ -192,7 +209,7 @@ export const AppNavigator: React.FC = () => {
       }
     }
 
-    setCurrentScreenId(moduleId);
+    openScreen(moduleId);
   };
 
   // Android hardware back: close the drawer, then return to the dashboard, and only
@@ -203,19 +220,21 @@ export const AppNavigator: React.FC = () => {
         isAuthenticated: !!authUser,
         isDrawerOpen,
         currentScreenId,
+        historyLength: history.length,
       });
       if (action === 'close-drawer') {
         setIsDrawerOpen(false);
         return true;
       }
-      if (action === 'go-dashboard') {
-        setCurrentScreenId('dashboard');
+      if (action === 'go-back' || action === 'go-dashboard') {
+        goBack();
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [authUser, isDrawerOpen, currentScreenId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser, isDrawerOpen, currentScreenId, history]);
 
   if (isInitializing) {
     // The animated splash overlay is covering the screen while the session is restored.
@@ -245,9 +264,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <TimetableScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
           />
         );
 
@@ -255,9 +274,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <HomeworkScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
           />
         );
 
@@ -265,9 +284,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <StudentAttendanceScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
           />
         );
 
@@ -275,9 +294,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <MarksEntryScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
           />
         );
 
@@ -285,9 +304,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <StaffAttendanceScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
           />
         );
 
@@ -295,9 +314,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <MyPayrollScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
           />
         );
 
@@ -305,9 +324,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <MyIdCardScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
           />
         );
 
@@ -316,7 +335,7 @@ export const AppNavigator: React.FC = () => {
           return (
             <TeacherProfileScreen
               user={authUser}
-              onBack={() => setCurrentScreenId('dashboard')}
+              onBack={goBack}
               onOpenMenu={() => setIsDrawerOpen(true)}
               onLogout={handleLogout}
               onNavigateModule={handleNavigate}
@@ -326,7 +345,7 @@ export const AppNavigator: React.FC = () => {
         return (
           <ProfileScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
             onLogout={handleLogout}
             onNavigateModule={handleNavigate}
@@ -338,18 +357,18 @@ export const AppNavigator: React.FC = () => {
           return (
             <MyStudentsScreen
               user={authUser}
-              onBack={() => setCurrentScreenId('dashboard')}
+              onBack={goBack}
               onOpenMenu={() => setIsDrawerOpen(true)}
-              onOpenProfile={() => setCurrentScreenId('profile')}
+              onOpenProfile={() => openScreen('profile')}
             />
           );
         }
         return (
           <StudentManagementScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
           />
         );
 
@@ -357,9 +376,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <MyClassesScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
             onOpenStudents={() => handleNavigate('students')}
           />
         );
@@ -368,9 +387,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <StaffManagementScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
             onNavigateModule={handleNavigate}
           />
         );
@@ -379,9 +398,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <ReportCardScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
           />
         );
 
@@ -389,9 +408,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <MessagesScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
             onNavigateModule={handleNavigate}
           />
         );
@@ -400,9 +419,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <ReportsScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
           />
         );
 
@@ -410,9 +429,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <LeaveRequestsScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
           />
         );
 
@@ -420,9 +439,9 @@ export const AppNavigator: React.FC = () => {
         return (
           <LiveEventsScreen
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
             onNavigateModule={handleNavigate}
           />
         );
@@ -433,9 +452,9 @@ export const AppNavigator: React.FC = () => {
           return (
             <CommunicationScreen
               user={authUser}
-              onBack={() => setCurrentScreenId('dashboard')}
+              onBack={goBack}
               onOpenMenu={() => setIsDrawerOpen(true)}
-              onOpenProfile={() => setCurrentScreenId('profile')}
+              onOpenProfile={() => openScreen('profile')}
               onNavigateModule={handleNavigate}
             />
           );
@@ -455,7 +474,7 @@ export const AppNavigator: React.FC = () => {
           <ModuleDetailScreen
             module={mod}
             user={authUser}
-            onBack={() => setCurrentScreenId('dashboard')}
+            onBack={goBack}
           />
         );
       }
@@ -467,7 +486,7 @@ export const AppNavigator: React.FC = () => {
             user={authUser}
             onLogout={handleLogout}
             onOpenMenu={() => setIsDrawerOpen(true)}
-            onOpenProfile={() => setCurrentScreenId('profile')}
+            onOpenProfile={() => openScreen('profile')}
             onNavigateModule={handleNavigate}
           />
         );
