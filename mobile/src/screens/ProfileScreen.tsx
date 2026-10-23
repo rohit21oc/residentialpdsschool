@@ -17,6 +17,7 @@ import { formatRoleLabel, getAuthorizedModulesForUser } from '../utils/rbac';
 import { AttendanceCalendar } from '../components/AttendanceCalendar';
 import { LeavePanel } from '../components/LeavePanel';
 import { ChangePasswordCard } from '../components/auth/ChangePasswordCard';
+import { NotificationsCard } from '../components/NotificationsCard';
 import { Icon } from '../components/teacher-home/Icon';
 import { apiService } from '../services/apiService';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
@@ -135,6 +136,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           employeeId={isStudent ? undefined : user.employeeId}
           onChanged={() => setCalendarKey((k) => k + 1)}
         />
+        <NotificationsCard />
         <ChangePasswordCard />
 
         {/* Sync message */}

@@ -22,6 +22,14 @@ import { getSchoolLogoSrc, handleLogoError } from '../constants/schoolLogo';
 import { api } from '../services/api';
 import { useRealtimeListener, useRealtimeStatus } from '../hooks/useRealtime';
 import type { RealtimeEvent } from '../types/realtime';
+import {
+  disableWebPush,
+  enableWebPush,
+  getWebPushState,
+  refreshWebPushRegistration,
+  sendWebPushTest,
+  type WebPushState,
+} from '../services/webPush';
 
 interface NavbarProps {
   user: User;
@@ -56,7 +64,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { isConnected, isPollingFallback } = useRealtimeStatus();
   const profileRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
-  const [toast, setToast] = useState<{ id: string; title: string; text: string; urgent: boolean } | null>(null);
+  const [toast, setToast] = useState<{ id: string; title: string; text: string; urgent: boolean; url?: string } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastToastId = useRef('');
 
@@ -93,6 +101,35 @@ export const Navbar: React.FC<NavbarProps> = ({
     look();
   }, []);
   useRealtimeListener('NOTICE', onNoticeEvent);
+
+  // Browser notifications: state of this browser, and the popup for a push that arrives while the site is open.
+  const [webPush, setWebPush] = useState<WebPushState>('unsupported');
+  const [webPushNote, setWebPushNote] = useState<string | null>(null);
+  const [webPushBusy, setWebPushBusy] = useState(false);
+  useEffect(() => {
+    refreshWebPushRegistration();
+    getWebPushState().then(setWebPush);
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onMessage = (e: MessageEvent) => {
+      const m: any = e.data;
+      if (m?.type !== 'SCHOOL_PUSH' || !m.payload) return;
+      if (m.payload.kind === 'NOTICE') return; // notices already pop up from the live connection
+      setShowNotifMenu(false);
+      setToast({ id: `push-${Date.now()}`, title: String(m.payload.title || 'New message'), text: String(m.payload.body || ''), urgent: false, url: String(m.payload.url || '') });
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => setToast(null), 2000);
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, []);
+  const runWebPush = async (action: () => Promise<{ ok: boolean; message: string } | void>) => {
+    setWebPushBusy(true);
+    setWebPushNote(null);
+    const r = await action();
+    if (r) setWebPushNote(r.message);
+    setWebPush(await getWebPushState());
+    setWebPushBusy(false);
+  };
   useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
 
   // Profile / notification menus close on a click or tap outside them, and on Esc.
@@ -297,8 +334,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                 id="nav-notice-toast"
                 role="status"
                 onClick={() => {
+                  const url = toast.url;
                   setToast(null);
-                  onNavigate('communication');
+                  if (url && url.startsWith('/')) window.location.assign(url);
+                  else onNavigate('communication');
                 }}
                 className="notif-toast fixed top-[4.25rem] left-3 right-3 sm:left-auto sm:right-4 sm:w-80 text-left bg-white rounded-2xl shadow-xl border border-blue-200 p-3 z-50"
               >
@@ -357,6 +396,50 @@ export const Navbar: React.FC<NavbarProps> = ({
                     ))
                   )}
                 </div>
+                {(webPush === 'off' || webPush === 'on' || webPush === 'blocked') && (
+                  <div className="px-4 py-3 border-t border-slate-100 text-xs space-y-2">
+                    {webPush === 'off' && (
+                      <>
+                        <p className="text-slate-600">Get messages and notices on this device, even when the site is closed.</p>
+                        <button
+                          type="button"
+                          disabled={webPushBusy}
+                          onClick={() => runWebPush(enableWebPush)}
+                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold"
+                        >
+                          {webPushBusy ? 'Turning on...' : 'Turn on alerts'}
+                        </button>
+                      </>
+                    )}
+                    {webPush === 'on' && (
+                      <>
+                        <p className="text-emerald-700 font-semibold">Alerts are on for this browser.</p>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={webPushBusy}
+                            onClick={() => runWebPush(sendWebPushTest)}
+                            className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 disabled:opacity-60 font-semibold text-slate-700"
+                          >
+                            Send a test
+                          </button>
+                          <button
+                            type="button"
+                            disabled={webPushBusy}
+                            onClick={() => runWebPush(async () => { await disableWebPush(); return { ok: true, message: 'Alerts are off for this browser.' }; })}
+                            className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 disabled:opacity-60 font-semibold text-slate-700"
+                          >
+                            Turn off
+                          </button>
+                        </div>
+                      </>
+                    )}
+                    {webPush === 'blocked' && (
+                      <p className="text-amber-700">Alerts are blocked for this site. Allow notifications in the browser's site settings to turn them on.</p>
+                    )}
+                    {webPushNote && <p className="text-slate-500">{webPushNote}</p>}
+                  </div>
+                )}
               </div>
             )}
           </div>

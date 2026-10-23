@@ -33,16 +33,18 @@ const TABS: Array<{ id: ParentTab; label: string; icon: IconName }> = [
 interface Props {
   user: User;
   onLogout: () => void;
+  /** A tapped notification asks for this screen. */
+  pushRoute?: { route: ParentRoute; nonce: number } | null;
 }
 
 /** Parent portal: bottom tabs for daily items, a small stack for the rest. */
-export const ParentPortal: React.FC<Props> = ({ user, onLogout }) => (
+export const ParentPortal: React.FC<Props> = ({ user, onLogout, pushRoute }) => (
   <ParentChildProvider user={user}>
-    <PortalBody user={user} onLogout={onLogout} />
+    <PortalBody user={user} onLogout={onLogout} pushRoute={pushRoute} />
   </ParentChildProvider>
 );
 
-const PortalBody: React.FC<Props> = ({ user, onLogout }) => {
+const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
   const [tab, setTab] = useState<ParentTab>('home');
   const [stack, setStack] = useState<ParentStackRoute[]>([]);
   const [schoolSession, setSchoolSession] = useState<string | undefined>(undefined);
@@ -78,6 +80,12 @@ const PortalBody: React.FC<Props> = ({ user, onLogout }) => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Opening the app from a notification: go straight to the screen it is about.
+  useEffect(() => {
+    if (pushRoute) navigate(pushRoute.route);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pushRoute?.nonce]);
 
   const back = useCallback(() => {
     crossfade();

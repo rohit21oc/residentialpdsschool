@@ -79,6 +79,8 @@ import { mongoService } from './server/db/mongo.ts';
 import { persistentStorage } from './server/storage/persistentStorage.ts';
 import { emailService } from './server/services/emailService.ts';
 import { registerEngagementRoutes } from './server/routes/engagementRoutes.ts';
+import { createPush, registerPushRoutes } from './server/routes/pushRoutes.ts';
+import type { PushDevice } from './server/services/pushService.ts';
 import { leaveWorkingDates, validateLeaveInput } from './server/services/engagementRules.ts';
 import { validateNewPassword, AttemptLimiter } from './server/services/passwordPolicy.ts';
 import { isAllowedOrigin, resetLinkBase } from './server/services/originPolicy';
@@ -14330,7 +14332,9 @@ async function startServer() {
   });
 
   // Student leave, parent chat, fee-due alerts, event interest (server/routes/engagementRoutes.ts)
+  const push = createPush();
   const engagement = registerEngagementRoutes(app, {
+    push: push.service,
     getAuthContext: (req) => getAuthContext(req) as any,
     isStaffAdminTier,
     findStaffForUser: (u, sess) => findStaffForUser(u, sess),
@@ -14368,6 +14372,10 @@ async function startServer() {
       }
       return out;
     },
+  });
+  registerPushRoutes(app, push, {
+    getAuthContext: (req) => getAuthContext(req) as any,
+    identityFor: (a) => engagement.pushIdentity(a),
   });
 
   /**
@@ -20052,6 +20060,26 @@ async function startServer() {
       description: `Assigned homework for ${hw.className} ${hw.section}: ${hw.title}`,
     });
     res.status(201).json({ ...homeworkItem(hw), canManage: true });
+    // Parents and students of that class (and section) get a push on their phone / browser.
+    const hwSection = String(hw.section || '').trim().toUpperCase();
+    const classKids = new Set<string>(
+      students
+        .filter((s) => (s.classId === hw.classId) && (!hwSection || hwSection === 'ALL' || String(s.section || 'A').trim().toUpperCase() === hwSection))
+        .map((s) => s.id)
+    );
+    if (classKids.size) {
+      void push.service.notify(
+        (dev) => (dev.role === 'PARENT' || dev.role === 'STUDENT') && dev.studentIds.some((id) => classKids.has(id)),
+        {
+          type: 'HOMEWORK',
+          title: `New homework · ${hw.subjectName || 'Subject'}`,
+          body: `${hw.title || 'Homework'}${hw.dueDate ? ` (due ${hw.dueDate})` : ''}`,
+          data: { homeworkId: String(hw.id) },
+          url: '/homework',
+        },
+        user?.id
+      );
+    }
   });
 
   app.put('/api/homework/:id', requireAuth, (req: Request, res: Response) => {
@@ -22253,6 +22281,38 @@ async function startServer() {
   }
 
   // Helper to match notices targeted to a parent via their linked students
+  /**
+   * Phone / browser push for a notice that has just become visible. Each device is checked with the same rules the
+   * notice list uses for that login, so nobody is alerted to a notice they could not open.
+   */
+  function pushNoticePublished(n: any, authorUserId?: string) {
+    if (!n || n.status !== 'PUBLISHED') return;
+    const adminTier = ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'ADMIN', 'PRINCIPAL', 'VICE_PRINCIPAL', 'ACADEMIC_COORDINATOR'];
+    const staffRoles = ['TEACHER', 'HOSTEL_WARDEN', 'TRANSPORT_MANAGER', 'HR_STAFF', 'ACCOUNTANT'];
+    const aud = String(n.targetAudience || 'ALL').toUpperCase();
+    const accept = (dev: PushDevice): boolean => {
+      if (dev.role === 'STUDENT') {
+        const stu = students.find((s) => dev.studentIds.includes(s.id));
+        return !!stu && isNoticeMatchingStudent(n, stu, stu.id);
+      }
+      if (dev.role === 'PARENT') {
+        const kids = students.filter((s) => dev.studentIds.includes(s.id));
+        if (!kids.length) return false;
+        const ids = new Set<string>(kids.flatMap((s) => [s.id, s.admissionNumber].filter(Boolean) as string[]));
+        return isNoticeMatchingParent(n, kids, ids);
+      }
+      if (staffRoles.includes(dev.role)) return aud === 'ALL' || aud === 'STAFF' || aud === 'PUBLIC';
+      return adminTier.includes(dev.role);
+    };
+    void push.service.notify(accept, {
+      type: 'NOTICE',
+      title: `${n.isUrgent ? 'Urgent: ' : ''}${n.title || 'New notice'}`,
+      body: String(n.content || ''),
+      data: { noticeId: String(n.id || '') },
+      url: '/communication',
+    }, authorUserId);
+  }
+
   function isNoticeMatchingParent(n: any, linkedStudentsList: any[], studentIdSet: Set<string>): boolean {
     if (n.status !== 'PUBLISHED') return false;
     const aud = String(n.targetAudience || 'ALL').toUpperCase();
@@ -22752,6 +22812,7 @@ async function startServer() {
         broadcastRealtimeEvent('NOTICE', 'CREATE', newNotice, {
           description: `Published circular: ${newNotice.title}`,
         });
+        pushNoticePublished(newNotice, currentUser?.id);
 
         // Optional Automatic SMS Broadcast to applicable audience
         let smsDispatchSummary: any = null;
@@ -22905,6 +22966,7 @@ async function startServer() {
         broadcastRealtimeEvent('NOTICE', 'UPDATE', notices[idx], {
           description: `Updated notice: ${notices[idx].title}`,
         });
+        if (previousStatus !== 'PUBLISHED' && notices[idx].status === 'PUBLISHED') pushNoticePublished(notices[idx], currentUser?.id);
 
         res.json(notices[idx]);
       } catch (err: any) {

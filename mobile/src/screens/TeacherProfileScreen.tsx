@@ -16,6 +16,7 @@ import { SectionCard } from '../components/ui/SectionCard';
 import { AttendanceCalendar } from '../components/AttendanceCalendar';
 import { LeavePanel } from '../components/LeavePanel';
 import { ChangePasswordCard } from '../components/auth/ChangePasswordCard';
+import { NotificationsCard } from '../components/NotificationsCard';
 import { TeachingAssignmentsCard } from '../components/profile/TeachingAssignmentsCard';
 import { EditContactCard } from '../components/profile/EditContactCard';
 import { StateView } from '../components/ui/StateView';
@@ -225,6 +226,7 @@ export const TeacherProfileScreen: React.FC<TeacherProfileScreenProps> = ({
         <AttendanceCalendar key={calendarKey} title="My attendance" load={loadOwnCalendar} />
         <LeavePanel kind="staff" subjectId={user.id} employeeId={user.employeeId} onChanged={() => setCalendarKey((k) => k + 1)} />
 
+        <NotificationsCard />
         <ChangePasswordCard />
 
         <TouchableOpacity style={styles.logout} onPress={onLogout} accessibilityRole="button">
