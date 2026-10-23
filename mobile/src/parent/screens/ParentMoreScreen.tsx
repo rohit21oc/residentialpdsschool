@@ -11,6 +11,7 @@ import { Avatar, ParentHeader, Screen, SPACE } from '../ui';
 import { classSectionLabel, NOT_RECORDED } from '../../utils/parentRules';
 import type { ParentRoute } from '../routes';
 import { ChangePasswordCard } from '../../components/auth/ChangePasswordCard';
+import { NotificationsCard } from '../../components/NotificationsCard';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../../services/schoolIdentity';
 
 interface Props {
@@ -109,7 +110,8 @@ export const ParentProfileScreen: React.FC<Props & { onBack: () => void }> = ({ 
         <T style={styles.footer}>To change your mobile number or link another child, please contact the school office.</T>
       </View>
 
-      <ChangePasswordCard />
+      <NotificationsCard />
+        <ChangePasswordCard />
       <TouchableOpacity style={styles.signOut} onPress={onLogout} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Sign out">
         <Icon name="log-out" size={18} color="#B42318" />
         <T style={styles.signOutText}>Sign out</T>

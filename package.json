@@ -25,6 +25,9 @@
     "verify:url-safety": "tsx scripts/verify-url-safety.ts",
     "verify:marksheet": "tsx scripts/verify-marksheet-extras.ts",
     "verify:marks-edit": "node scripts/verify-marks-edit-api.mjs",
+    "verify:push-service": "tsx scripts/verify-push-service.ts",
+    "verify:push-web": "tsx scripts/verify-push-web.ts",
+    "verify:push-api": "node scripts/verify-push-api.mjs",
     "verify:teacher-subjects": "tsx scripts/verify-teacher-subjects.ts",
     "verify:teacher-access": "node scripts/verify-teacher-access-api.mjs",
     "verify:blank-forms": "tsx scripts/verify-blank-forms.ts",
@@ -66,12 +69,14 @@
     "qrcode": "^1.5.4",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
-    "vite": "^6.2.3"
+    "vite": "^6.2.3",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/nodemailer": "^8.0.2",
+    "@types/web-push": "^3.6.4",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.1.14",

@@ -1,0 +1,44 @@
+/**
+ * Where a tapped notification opens. Pure, so it can be tested without a phone.
+ * The server sends only a type and ids; the screen is chosen here, per role.
+ */
+export type PushType = 'MESSAGE' | 'NOTICE' | 'FEE_DUE' | 'HOMEWORK' | 'TEST';
+
+export type ParentPushRoute = 'chat' | 'notices' | 'homework' | 'fees';
+
+export function isPushType(value: unknown): value is PushType {
+  return value === 'MESSAGE' || value === 'NOTICE' || value === 'FEE_DUE' || value === 'HOMEWORK' || value === 'TEST';
+}
+
+/** Parent portal screen for a notification, or null to just stay where they are. */
+export function parentRouteForPush(type: unknown): ParentPushRoute | null {
+  if (!isPushType(type)) return null;
+  switch (type) {
+    case 'MESSAGE':
+      return 'chat';
+    case 'FEE_DUE':
+      return 'chat'; // fee reminders arrive as a message in the chat, with the dues
+    case 'NOTICE':
+      return 'notices';
+    case 'HOMEWORK':
+      return 'homework';
+    default:
+      return null;
+  }
+}
+
+/** Staff / student app module for a notification (the app still checks the role's permission). */
+export function moduleForPush(type: unknown): string | null {
+  if (!isPushType(type)) return null;
+  switch (type) {
+    case 'MESSAGE':
+    case 'FEE_DUE':
+      return 'messages';
+    case 'NOTICE':
+      return 'communication';
+    case 'HOMEWORK':
+      return 'homework';
+    default:
+      return null;
+  }
+}

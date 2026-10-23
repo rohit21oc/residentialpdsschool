@@ -15,6 +15,7 @@ import {
   summarizeFeeDues,
   validateLeaveInput,
 } from '../services/engagementRules.ts';
+import { audience, type PushService } from '../services/pushService.ts';
 
 /**
  * Student leave, school ↔ parent chat, fee-due alerts and event interest.
@@ -53,6 +54,8 @@ export interface EngagementDeps {
   getStaff: () => any[];
   /** Teachers who teach this student's class & section, with class-teacher flag. */
   teachersForStudent: (student: any) => Array<{ staff: any; isClassTeacher: boolean }>;
+  /** Phone / browser notifications. Optional so tests can run without it. */
+  push?: PushService;
 }
 
 class Store<T extends { id: string }> {
@@ -424,6 +427,19 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     }
     d.logAudit(a.user.name, role, 'FEE_DUE_ALERT_SENT', 'ParentMessage', created.map((m) => m.studentId).join(',').slice(0, 200), `Fee due alert sent for ${created.length} student(s)`);
     res.json({ success: true, sent: created.length, skipped, sms });
+    if (d.push) {
+      for (const m of created) {
+        const total = Number(m.feeDue?.totalPending || 0);
+        const overdue = Number(m.feeDue?.overdue || 0);
+        void d.push.notify(audience.familyOf(m.studentId), {
+          type: 'FEE_DUE',
+          title: `Fee reminder · ${m.studentName || 'your child'}`,
+          body: `Rs.${total} pending${overdue > 0 ? ` (Rs.${overdue} overdue)` : ''}. Tap to see the details.`,
+          data: { studentId: m.studentId },
+          url: '/messages',
+        }, a.user.id);
+      }
+    }
   });
 
   /** Parent app: pending dues of one linked child, for the "fee pending" popup. */
@@ -674,6 +690,31 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
       return res.status(500).json({ success: false, error: 'The message could not be sent. Please try again.' });
     }
     res.status(201).json({ success: true, message: msg });
+    // Tell the other side on their phone / browser. Fire and forget: never delays or fails the message.
+    if (d.push) {
+      if (acc.side === 'SCHOOL') {
+        void d.push.notify(audience.familyOf(stu.id), {
+          type: 'MESSAGE',
+          title: `${who.name} · ${stu.name}`,
+          body: text,
+          data: { threadId: tid, studentId: stu.id },
+          url: '/messages',
+        }, a.user.id);
+      } else {
+        const toOffice = acc.staffId === SCHOOL;
+        void d.push.notify(
+          toOffice ? audience.withRole((role) => d.isStaffAdminTier(role)) : audience.staffMember(acc.staffId!),
+          {
+            type: 'MESSAGE',
+            title: `${a.user.name || 'Parent'} · parent of ${stu.name}`,
+            body: text,
+            data: { threadId: tid, studentId: stu.id },
+            url: '/messages',
+          },
+          a.user.id
+        );
+      }
+    }
   });
 
   // =====================================================================
@@ -711,5 +752,17 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
     res.json({ success: true, event: eventView(e, a.user.id) });
   });
 
-  return { leavesForStudent, stripEventPrivateFields: (e: any) => { const { interestedUserIds, ...rest } = e || {}; return { ...rest, interestedCount: Array.isArray(interestedUserIds) ? interestedUserIds.length : 0 }; } };
+  /** Which children / chat identity a login stands for, saved with its notification devices. */
+  const pushIdentity = (a: Auth): { studentIds: string[]; staffId?: string } => {
+    const role = roleOf(a);
+    if (role === 'PARENT') return { studentIds: parentStudents(a).map((s) => s.id) };
+    if (role === 'STUDENT') {
+      const me = d.getStudents().find((s) => s.id === a.session.studentId || s.admissionNumber === a.session.studentId || s.id === a.user?.id);
+      return { studentIds: me ? [me.id] : [] };
+    }
+    if (PARENT_CHAT_STAFF_ROLES.includes(role)) return { studentIds: [], staffId: staffIdentity(a).id };
+    return { studentIds: [] };
+  };
+
+  return { pushIdentity, leavesForStudent, stripEventPrivateFields: (e: any) => { const { interestedUserIds, ...rest } = e || {}; return { ...rest, interestedCount: Array.isArray(interestedUserIds) ? interestedUserIds.length : 0 }; } };
 }

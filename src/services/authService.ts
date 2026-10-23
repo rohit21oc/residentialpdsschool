@@ -1,3 +1,4 @@
+import { unregisterWebPush } from './webPush';
 import {
   User,
   UserRole,
@@ -223,6 +224,8 @@ class AuthService {
 
   public async logout(): Promise<void> {
     const token = this.getToken();
+    // While the session is still valid: this browser stops receiving this person's notifications.
+    await unregisterWebPush();
     try {
       if (token) {
         await fetch(getApiUrl('/api/auth/logout'), {

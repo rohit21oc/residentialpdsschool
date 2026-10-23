@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, ActivityIndicator, StyleSheet, Text, Alert, BackHandler } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, MobileModule } from '../types';
@@ -34,6 +34,14 @@ import { getAuthorizedModulesForUser, MOBILE_MODULES } from '../utils/rbac';
 import { resolveBackAction } from '../utils/backNavigation';
 import { SystemBars } from '../components/SystemBars';
 import { useAppReady } from '../components/AnimatedSplash';
+import {
+  configureNotifications,
+  onNotificationTapped,
+  registerDeviceForPush,
+  takeLaunchNotificationData,
+  unregisterDeviceForPush,
+} from '../services/pushNotifications';
+import { moduleForPush, parentRouteForPush, type ParentPushRoute } from '../utils/pushRouting';
 
 export const AppNavigator: React.FC = () => {
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -41,6 +49,10 @@ export const AppNavigator: React.FC = () => {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isInitializing, setIsInitializing] = useState(true);
   const markAppReady = useAppReady();
+  // A tapped notification asks the parent portal to open a screen (nonce makes the same tap work twice).
+  const [parentPushRoute, setParentPushRoute] = useState<{ route: ParentPushRoute; nonce: number } | null>(null);
+  const authUserRef = useRef<User | null>(null);
+  const launchHandled = useRef(false);
 
   // Tell the animated launch splash (App.tsx) that the saved sign-in has been restored.
   useEffect(() => {
@@ -88,6 +100,40 @@ export const AppNavigator: React.FC = () => {
     setCurrentScreenId('dashboard');
   }), []);
 
+  authUserRef.current = authUser;
+
+  // Notifications: set up the Android channel once; after sign-in register this phone with the server
+  // (asks the system for permission the first time); a tap opens the matching screen.
+  useEffect(() => {
+    configureNotifications().catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (!authUser) return;
+    registerDeviceForPush().catch(() => undefined);
+  }, [authUser?.id]);
+
+  useEffect(() => {
+    if (!authUser) return;
+    const open = (data: Record<string, any>) => {
+      const me = authUserRef.current;
+      if (!me) return;
+      if (me.role === 'PARENT') {
+        const route = parentRouteForPush(data?.type);
+        if (route) setParentPushRoute({ route, nonce: Date.now() });
+      } else {
+        const moduleId = moduleForPush(data?.type);
+        if (moduleId) handleNavigate(moduleId);
+      }
+    };
+    if (!launchHandled.current) {
+      launchHandled.current = true;
+      takeLaunchNotificationData().then((d) => { if (d) open(d); }).catch(() => undefined);
+    }
+    return onNotificationTapped(open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser?.id]);
+
   const handleLoginSuccess = (user: User) => {
     setAuthUser(user);
     setCurrentScreenId('dashboard');
@@ -95,6 +141,7 @@ export const AppNavigator: React.FC = () => {
 
   const handleLogout = async () => {
     setIsDrawerOpen(false);
+    await unregisterDeviceForPush(); // while the session is still valid, so this phone stops getting this login's alerts
     await apiService.logout();
     setAuthUser(null);
     setCurrentScreenId('dashboard');
@@ -155,7 +202,7 @@ export const AppNavigator: React.FC = () => {
   // Parents get the dedicated parent portal (its own tabs, child selector and back handling).
   // Other roles keep the existing screens below unchanged.
   if (authUser.role === 'PARENT') {
-    return <ParentPortal user={authUser} onLogout={handleLogout} />;
+    return <ParentPortal user={authUser} onLogout={handleLogout} pushRoute={parentPushRoute} />;
   }
 
   // Render the current screen with RBAC enforcement
