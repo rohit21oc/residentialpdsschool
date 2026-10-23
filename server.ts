@@ -299,9 +299,24 @@ setInterval(() => {
 
 // Authoritative Initial Admin & Staff Credentials (configurable via backend env)
 const INITIAL_ADMIN_USERNAME = (process.env.INITIAL_ADMIN_USERNAME || 'residentialpdsschool').trim().toLowerCase();
-const INITIAL_ADMIN_PASSWORD = process.env.INITIAL_ADMIN_PASSWORD || 'Pdsschool@321';
-const INITIAL_ADMIN_PASSWORD_HASH = bcrypt.hashSync(INITIAL_ADMIN_PASSWORD, 10);
-const DEFAULT_STAFF_PASSWORD_HASH = INITIAL_ADMIN_PASSWORD_HASH;
+// Starting passwords come only from the environment, never from code.
+// INITIAL_ADMIN_PASSWORD: used once, when the database has no admin account yet (existing passwords are never reset).
+// DEFAULT_USER_PASSWORD: given to new staff / parent accounts created without their own password.
+// When a value is missing, accounts get a random password nobody knows, so they need a reset before first sign-in.
+const unusablePasswordHash = () => bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 10);
+const INITIAL_ADMIN_PASSWORD = (process.env.INITIAL_ADMIN_PASSWORD || '').trim();
+const DEFAULT_USER_PASSWORD = (process.env.DEFAULT_USER_PASSWORD || '').trim();
+if (!INITIAL_ADMIN_PASSWORD) {
+  console.warn('[Auth] INITIAL_ADMIN_PASSWORD is not set. A brand-new database will get an admin account with an unknown password; set it in .env before first start.');
+}
+if (!DEFAULT_USER_PASSWORD) {
+  console.warn('[Auth] DEFAULT_USER_PASSWORD is not set. New staff / parent accounts without their own password will need a password reset to sign in.');
+}
+const INITIAL_ADMIN_NAME = (process.env.INITIAL_ADMIN_NAME || '').trim() || 'Super Administrator';
+const INITIAL_ADMIN_EMAIL = (process.env.INITIAL_ADMIN_EMAIL || process.env.BREVO_SENDER_EMAIL || '').trim();
+const INITIAL_ADMIN_PHONE = (process.env.INITIAL_ADMIN_PHONE || '').trim();
+const INITIAL_ADMIN_PASSWORD_HASH = INITIAL_ADMIN_PASSWORD ? bcrypt.hashSync(INITIAL_ADMIN_PASSWORD, 10) : unusablePasswordHash();
+const DEFAULT_STAFF_PASSWORD_HASH = DEFAULT_USER_PASSWORD ? bcrypt.hashSync(DEFAULT_USER_PASSWORD, 10) : unusablePasswordHash();
 
 // In-Memory Rate Limiting for Authentication Endpoints
 interface RateLimitRecord {
@@ -1518,7 +1533,7 @@ export async function reconcileAdminWithUserModel(): Promise<void> {
           $set: {
             id: 'admin-1',
             username: INITIAL_ADMIN_USERNAME,
-            name: legacyAdminDoc.name || 'Shri Ramakant Saxena',
+            name: legacyAdminDoc.name || INITIAL_ADMIN_NAME,
             userType: 'ADMIN',
             role: 'SUPER_ADMIN',
             status: 'ACTIVE',
@@ -1534,10 +1549,10 @@ export async function reconcileAdminWithUserModel(): Promise<void> {
     } else {
       await UserModel.create({
         id: 'admin-1',
-        name: 'Shri Ramakant Saxena',
+        name: INITIAL_ADMIN_NAME,
         username: INITIAL_ADMIN_USERNAME,
-        email: process.env.BREVO_SENDER_EMAIL || 'residentialpdspublicschool@gmail.com',
-        phone: '9507595491',
+        email: INITIAL_ADMIN_EMAIL || undefined,
+        phone: INITIAL_ADMIN_PHONE || undefined,
         role: 'SUPER_ADMIN',
         userType: 'ADMIN',
         status: 'ACTIVE',
@@ -1851,10 +1866,10 @@ async function startServer() {
       adminAccounts = [
         {
           id: 'admin-1',
-          name: 'Shri Ramakant Saxena',
+          name: INITIAL_ADMIN_NAME,
           username: INITIAL_ADMIN_USERNAME,
-          email: process.env.BREVO_SENDER_EMAIL || 'residentialpdspublicschool@gmail.com',
-          phone: '9507595491',
+          email: INITIAL_ADMIN_EMAIL || undefined,
+          phone: INITIAL_ADMIN_PHONE || undefined,
           role: 'SUPER_ADMIN',
           status: 'ACTIVE',
           accountStatus: 'ACTIVE',
@@ -5959,7 +5974,7 @@ async function startServer() {
         email: schoolSettings.email || 'contact@residentialpdssheohar.edu.in',
         website: schoolSettings.website || 'https://residentialpdssheohar.edu.in',
         principalSignature: schoolSettings.principalSignature || '',
-        principalName: schoolSettings.principalName || 'Shri Ramakant Saxena',
+        principalName: schoolSettings.principalName || '',
         schoolLogo: schoolSettings.schoolLogo || '',
       },
     });
