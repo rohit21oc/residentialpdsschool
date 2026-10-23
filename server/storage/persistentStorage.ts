@@ -95,7 +95,20 @@ class PersistentStorageManager {
     return !this.mongoFailedPermanently && mongoose.connection.readyState === 1;
   }
 
+  /**
+   * The JSON files in data/ are development sample data (sample students, staff, and admin accounts with a
+   * password that is public in the repository). In production with MongoDB connected, an empty collection
+   * must stay empty: falling back to these files would copy the sample data into the real database.
+   * Set ALLOW_JSON_SEED=true only to deliberately import data/ into a database.
+   */
+  private jsonSeedBlocked(): boolean {
+    const isProduction =
+      process.env.NODE_ENV === 'production' || (typeof __filename !== 'undefined' && __filename.endsWith('.cjs'));
+    return isProduction && mongoose.connection.readyState === 1 && process.env.ALLOW_JSON_SEED !== 'true';
+  }
+
   public loadJsonData<T>(fileName: string, defaultValue: T): T {
+    if (this.jsonSeedBlocked()) return defaultValue;
     try {
       const filePath = path.resolve(process.cwd(), 'data', fileName);
       if (fs.existsSync(filePath)) {

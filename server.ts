@@ -1493,10 +1493,15 @@ export async function reconcileAdminWithUserModel(): Promise<void> {
       const isOldAdmin123 = hasValidHash && bcrypt.compareSync('admin123', existingMigratedAdmin.passwordHash);
 
       // Only rehash if hash is missing or still legacy admin123; NEVER reset an existing production password on server restart
-      if (!hasValidHash || isOldAdmin123) {
+      // unless RESET_ADMIN_PASSWORD_ON_START=true is set on purpose (one restart, then remove it).
+      const forceReset = process.env.RESET_ADMIN_PASSWORD_ON_START === 'true' && !!INITIAL_ADMIN_PASSWORD;
+      if (!hasValidHash || isOldAdmin123 || forceReset) {
         authoritativeHash = INITIAL_ADMIN_PASSWORD_HASH;
       } else {
         authoritativeHash = existingMigratedAdmin.passwordHash;
+      }
+      if (forceReset) {
+        console.warn('[Auth] RESET_ADMIN_PASSWORD_ON_START: main admin password set from INITIAL_ADMIN_PASSWORD. Remove this variable now, or every restart will reset it again.');
       }
 
       await UserModel.updateOne(
@@ -1513,6 +1518,13 @@ export async function reconcileAdminWithUserModel(): Promise<void> {
             passwordHash: authoritativeHash,
             failedLoginAttempts: 0,
             lockoutUntil: null,
+            ...(forceReset
+              ? {
+                  ...(INITIAL_ADMIN_PHONE ? { phone: INITIAL_ADMIN_PHONE } : {}),
+                  ...(INITIAL_ADMIN_EMAIL ? { email: INITIAL_ADMIN_EMAIL } : {}),
+                  ...(process.env.INITIAL_ADMIN_NAME ? { name: INITIAL_ADMIN_NAME } : {}),
+                }
+              : {}),
           },
         }
       );
@@ -1855,7 +1867,11 @@ async function startServer() {
     persistentStorage.saveStudentsToDisk(students);
     persistentStorage.saveHostelAllocationsToDisk(hostelAllocations);
 
-    if (savedAdmins && savedAdmins.length > 0) {
+    // reconcileAdminWithUserModel() above already loaded the admins fresh from MongoDB (after any fix-ups);
+    // the earlier snapshot in savedAdmins is only used when that did not happen (no database).
+    if (adminAccounts.length > 0 && mongoose.connection.readyState === 1) {
+      // keep the reconciled accounts
+    } else if (savedAdmins && savedAdmins.length > 0) {
       adminAccounts = savedAdmins.map((a: any) => ({
         ...a,
         username: (a.username === 'admin' || !a.username) ? INITIAL_ADMIN_USERNAME : a.username,

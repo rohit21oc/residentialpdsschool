@@ -47,6 +47,13 @@ if (admins.length === 0) {
   admins.forEach((u) => console.log(fmt(u)));
 }
 
+// Older builds copied the repository's sample admins (e.g. "schooladmin") into a new, empty database.
+const others = await users.find({ userType: 'ADMIN', id: { $nin: admins.map((a) => a.id) } }).toArray();
+if (others.length) {
+  console.log('\nOther admin accounts (check you know each one; sample accounts like "schooladmin" should be disabled or removed):');
+  others.forEach((u) => console.log(`  id=${u.id} username=${u.username} role=${u.role} phone=${u.phone || '-'} loginEnabled=${u.loginEnabled !== false}`));
+}
+
 // The login matches username OR phone OR email; another account with the same phone/email can win the match.
 if (phone || email) {
   const clash = await users.find({
