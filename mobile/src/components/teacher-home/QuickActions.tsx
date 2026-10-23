@@ -3,12 +3,15 @@ import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { TH, FONT } from '../../theme/teacherHome';
 import { T } from './T';
 import { Icon, IconName } from './Icon';
+import { CountBadge } from '../ui/CountBadge';
 
 export interface QuickActionItem {
   id: string;
   /** Two-line label as designed, e.g. "Mark\nAttendance". */
   label: string;
   icon: IconName;
+  /** New / unread count on the tile. */
+  badge?: number;
   onPress: () => void;
 }
 
@@ -26,6 +29,7 @@ export const QuickActions: React.FC<{ actions: QuickActionItem[] }> = ({ actions
       >
         <View style={styles.tile}>
           <Icon name={a.icon} size={22} color={TH.royal} />
+          <CountBadge count={a.badge || 0} style={{ position: 'absolute', top: -5, right: -5 }} />
         </View>
         <T style={styles.label}>{a.label}</T>
       </TouchableOpacity>

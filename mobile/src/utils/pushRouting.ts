@@ -17,7 +17,7 @@ export function parentRouteForPush(type: unknown): ParentPushRoute | null {
     case 'MESSAGE':
       return 'chat';
     case 'FEE_DUE':
-      return 'chat'; // fee reminders arrive as a message in the chat, with the dues
+      return 'fees'; // straight to the payment screen; the reminder is also in the chat
     case 'NOTICE':
       return 'notices';
     case 'HOMEWORK':

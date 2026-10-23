@@ -11,7 +11,8 @@ import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { apiService } from '../services/apiService';
 import { SystemBars } from '../components/SystemBars';
 import { ForgotPasswordModal } from '../components/auth/ForgotPasswordModal';
-import { useKeyboardInset } from '../hooks/useKeyboardInset';
+import { useKeyboardVisible } from '../hooks/useKeyboardInset';
+import { KScrollView } from '../components/ui/KScrollView';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 interface LoginScreenProps {
@@ -20,7 +21,7 @@ interface LoginScreenProps {
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   const sid = useSchoolIdentity();
-  const { ref: kbRef, inset: kbInset, keyboardShown } = useKeyboardInset();
+  const keyboardShown = useKeyboardVisible();
   const scrollRef = useRef<ScrollView>(null);
   const formY = useRef({ card: 0, form: 0 });
   const [activeTab, setActiveTab] = useState<LoginTabType>('staff');
@@ -60,7 +61,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
     if (!keyboardShown) return;
     const t = setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, formY.current.card + formY.current.form - 12), animated: true }), 150);
     return () => clearTimeout(t);
-  }, [keyboardShown, kbInset]);
+  }, [keyboardShown]);
 
   const selectTab = (tab: LoginTabType) => {
     if (tab === activeTab) return;
@@ -79,8 +80,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
   return (
     <SafeAreaView style={styles.safeArea}>
       <SystemBars bottomColor={BRAND_COLORS.primary} />
-      <View ref={kbRef} style={[styles.flex, { paddingBottom: kbInset }]} collapsable={false}>
-        <ScrollView ref={scrollRef} keyboardDismissMode="on-drag" contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <View style={styles.flex}>
+        <KScrollView ref={scrollRef} keyboardDismissMode="on-drag" contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.hero}>
             {heroUri && !heroFailed ? <Image source={{ uri: heroUri }} style={styles.heroImg} resizeMode="cover" onError={() => setHeroFailed(true)} /> : null}
             <View style={styles.heroShade} />
@@ -123,7 +124,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
               <View style={styles.swooshNavy} />
             </View>
           </Animated.View>
-        </ScrollView>
+        </KScrollView>
       </View>
       <ForgotPasswordModal
         visible={forgotOpen}

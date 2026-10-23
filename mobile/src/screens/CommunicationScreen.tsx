@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { markNoticesSeen } from '../services/activityStore';
+import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardFrame } from '../components/ui/KeyboardFrame';
+import { KScrollView as ScrollView } from '../components/ui/KScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
@@ -74,6 +77,10 @@ const Chip: React.FC<{ label: string; on: boolean; onPress: () => void }> = ({ l
 
 export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOpenProfile, onNavigateModule }) => {
   const mayPublish = canPublishNotices(user.role);
+  // Opening Notices clears the "new" badge.
+  useEffect(() => {
+    markNoticesSeen();
+  }, []);
   // Notices
   const [notices, setNotices] = useState<NoticeLike[]>([]);
   const [loading, setLoading] = useState(true);
@@ -368,9 +375,10 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
       </Modal>
 
       {/* New / edit notice */}
-      <Modal visible={Boolean(form)} animationType="slide" onRequestClose={() => !saving && setForm(null)}>
+      <Modal visible={Boolean(form)} animationType="slide" onRequestClose={() => !saving && setForm(null)} statusBarTranslucent navigationBarTranslucent>
         {form && (
           <SafeAreaView style={s.safe}>
+            <KeyboardFrame own>
             <View style={s.modalHead}>
               <T style={s.modalTitle}>{form.id ? 'Edit notice' : 'New notice'}</T>
               <Pressable onPress={() => setForm(null)} style={s.closeBtn} disabled={saving} accessibilityRole="button">
@@ -447,6 +455,7 @@ export const CommunicationScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
                 {saving ? <ActivityIndicator color="#FFFFFF" /> : <T style={s.primaryText}>{form.id ? 'Save changes' : form.draft.status === 'DRAFT' ? 'Save draft' : 'Publish'}</T>}
               </Pressable>
             </View>
+            </KeyboardFrame>
           </SafeAreaView>
         )}
       </Modal>

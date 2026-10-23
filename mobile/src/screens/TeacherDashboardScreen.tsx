@@ -27,6 +27,7 @@ import { QuickActions, QuickActionItem } from '../components/teacher-home/QuickA
 import { SummaryRow } from '../components/teacher-home/SummaryRow';
 import { SectionHeading, Card, InfoRow, CardMessage } from '../components/teacher-home/ListParts';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
+import { useActivity } from '../services/activityStore';
 
 interface TeacherDashboardScreenProps {
   user: User;
@@ -58,6 +59,7 @@ export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
   onLogout,
   onNavigateModule,
 }) => {
+  const activity = useActivity();
   const sid = useSchoolIdentity();
   const [summary, setSummary] = useState<TeacherDashboardSummary | null>(null);
   const [assignments, setAssignments] = useState<TeacherAuthorizedAssignments | null>(null);
@@ -214,6 +216,7 @@ export const TeacherDashboardScreen: React.FC<TeacherDashboardScreenProps> = ({
     id: a.id,
     label: a.label,
     icon: a.icon,
+    badge: a.id === 'messages' ? activity.messages : a.id === 'communication' ? activity.noticesNew : 0,
     onPress: () => openModule(a.id),
   }));
 

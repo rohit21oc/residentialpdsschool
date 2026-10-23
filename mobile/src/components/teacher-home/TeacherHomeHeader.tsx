@@ -4,6 +4,7 @@ import { TH, FONT } from '../../theme/teacherHome';
 import { T } from './T';
 import { Icon } from './Icon';
 import { SchoolLogo } from '../SchoolLogo';
+import { NotificationBell } from '../NotificationBell';
 
 interface TeacherHomeHeaderProps {
   schoolName: string;
@@ -47,16 +48,7 @@ export const TeacherHomeHeader: React.FC<TeacherHomeHeaderProps> = ({
         <T style={styles.schoolName} numberOfLines={2}>
           {schoolName}
         </T>
-        <TouchableOpacity
-          style={styles.iconButton}
-          onPress={onOpenNotifications}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel={noticeCount > 0 ? `Notices, ${noticeCount} recent` : 'Notices'}
-        >
-          <Icon name="bell" size={22} color={TH.royal} />
-          {noticeCount > 0 && <View style={styles.dot} />}
-        </TouchableOpacity>
+        <NotificationBell tone="dark" />
         <TouchableOpacity
           style={styles.avatar}
           onPress={onOpenProfile}

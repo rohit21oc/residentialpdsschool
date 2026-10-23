@@ -17,6 +17,7 @@ import { apiService, AttendanceScanResult } from '../services/apiService';
 import { ScanAttendanceModal } from '../components/ScanAttendanceModal';
 import { loadScopedPickers } from '../utils/teacherScope';
 import { createSubmitGuard } from '../utils/submitGuard';
+import { istTime } from '../utils/attendanceCalendarModel';
 import {
   AttendanceMap,
   AttendanceStatus,
@@ -55,6 +56,18 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
   const [attendanceMap, setAttendanceMap] = useState<AttendanceMap>({});
   const [scanOpen, setScanOpen] = useState(false);
   const [savedIds, setSavedIds] = useState<string[]>([]);
+  // When each Present / Late student was marked (scan or manual), from the saved records.
+  const [inTimes, setInTimes] = useState<Record<string, string>>({});
+  const timesFrom = (list: any[]) => {
+    const m: Record<string, string> = {};
+    for (const r of list || []) {
+      if (r?.studentId && (r.status === 'PRESENT' || r.status === 'LATE')) {
+        const t = r.checkInTime || istTime(r.markedAt);
+        if (t) m[r.studentId] = t;
+      }
+    }
+    return m;
+  };
   const [savedLoadFailed, setSavedLoadFailed] = useState(false);
   const loadSeq = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -134,6 +147,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
         const seeded = buildInitialAttendance(enrolled, attRes.data || []);
         setAttendanceMap(seeded.map);
         setSavedIds(seeded.savedIds);
+        setInTimes(timesFrom(attRes.data || []));
       }
     } catch {
       setFeedback({ type: 'error', message: 'Network error loading student attendance.' });
@@ -224,6 +238,9 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
         });
       } else {
         setSavedIds(records.map((r) => r.studentId));
+        void apiService.getAttendance({ classId: selectedClassId, section: selectedSection, date: selectedDate }).then((a) => {
+          if (a.ok) setInTimes(timesFrom(a.data || []));
+        });
         setFeedback({
           type: 'success',
           message: `Attendance saved successfully for ${records.length} students on ${selectedDate}.`,
@@ -422,7 +439,7 @@ export const StudentAttendanceScreen: React.FC<StudentAttendanceScreenProps> = (
                       </Text>
                       {!isStudentOrParent && (
                         <Text style={{ fontSize: 11, fontWeight: '700', marginTop: 2, color: !currentStatus ? '#B54708' : '#64748B' }}>
-                          {!currentStatus ? 'Not marked' : isSaved ? 'Saved' : 'Not saved yet'}
+                          {!currentStatus ? 'Not marked' : isSaved ? `Saved${inTimes[student.id] && (currentStatus === 'PRESENT' || currentStatus === 'LATE') ? ` • In ${inTimes[student.id]}` : ''}` : 'Not saved yet'}
                         </Text>
                       )}
                     </View>

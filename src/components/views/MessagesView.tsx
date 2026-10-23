@@ -435,7 +435,6 @@ const FeeDues: React.FC<{ onOpenChat: (s: { id: string; name: string; photo?: st
   const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [note, setNote] = useState('');
-  const [sms, setSms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [q, setQ] = useState('');
@@ -468,14 +467,13 @@ const FeeDues: React.FC<{ onOpenChat: (s: { id: string; name: string; photo?: st
   const send = async () => {
     // Everyone ticked, even if the current search or class filter hides some of them.
     const ids = rows.filter((r) => sel.has(r.studentId)).map((r) => r.studentId);
-    if (!ids.length || !window.confirm(`Send a fee reminder to the parents of ${ids.length} student(s)?${sms ? ' An SMS will also be sent.' : ''}`)) return;
+    if (!ids.length || !window.confirm(`Send a fee reminder to the parents of ${ids.length} student(s)?`)) return;
     setBusy(true);
-    const r = await getJson('/api/fee-dues/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ studentIds: ids, sendSms: sms, note: note.trim() || undefined }) });
+    const r = await getJson('/api/fee-dues/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ studentIds: ids, note: note.trim() || undefined }) });
     setBusy(false);
     if (!r.ok) return setResult(r.data?.error || 'Not sent.');
     let msg = `Reminder sent to ${r.data.sent} parent(s).`;
     if (r.data.skipped) msg += ` ${r.data.skipped} skipped (no dues).`;
-    if (r.data.sms?.requested) msg += r.data.sms.configured ? ` SMS: ${r.data.sms.sent} sent, ${r.data.sms.failed} failed.` : ' SMS is not set up on the server, so only app alerts went out.';
     setResult(msg);
     setSel(new Set());
     setNote('');
@@ -574,9 +572,6 @@ const FeeDues: React.FC<{ onOpenChat: (s: { id: string; name: string; photo?: st
       {sel.size > 0 && (
         <div className="sticky bottom-0 bg-white rounded-2xl border border-slate-200 shadow-lg p-4 flex flex-col sm:flex-row gap-3 sm:items-center">
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="Add a note (optional), e.g. Last date 30 Oct" className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm" />
-          <label className="flex items-center gap-2 text-sm text-slate-700">
-            <input type="checkbox" checked={sms} onChange={(e) => setSms(e.target.checked)} /> Also send SMS
-          </label>
           <button type="button" onClick={send} disabled={busy} className="px-4 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-semibold text-sm flex items-center gap-2 disabled:opacity-60">
             <IndianRupee className="w-4 h-4" /> {busy ? 'Sending…' : `Send reminder to ${sel.size}`}
           </button>

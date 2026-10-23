@@ -6,6 +6,8 @@ import { apiService } from './apiService';
 
 /** Must match ANDROID_CHANNEL_ID in server/services/pushService.ts. */
 export const ALERT_CHANNEL_ID = 'school-alerts';
+/** Must match the 'fee_due' category the server sends with fee reminders. */
+export const FEE_CATEGORY = 'fee_due';
 
 export type PushSetupResult =
   | { ok: true }
@@ -25,6 +27,15 @@ export async function configureNotifications(): Promise<void> {
       shouldSetBadge: false,
     }),
   });
+  // Fee reminders carry a "Pay now" button right in the notification.
+  try {
+    await Notifications.setNotificationCategoryAsync(FEE_CATEGORY, [
+      { identifier: 'PAY', buttonTitle: 'Pay now', options: { opensAppToForeground: true } },
+      { identifier: 'MESSAGE', buttonTitle: 'Message school', options: { opensAppToForeground: true } },
+    ]);
+  } catch {
+    // Buttons are a nicety; the notification still works without them.
+  }
   if (Platform.OS === 'android') {
     try {
       await Notifications.setNotificationChannelAsync(ALERT_CHANNEL_ID, {
@@ -103,7 +114,9 @@ export async function unregisterDeviceForPush(): Promise<void> {
 /** Calls back with the data of every notification the person taps (app open or in the background). */
 export function onNotificationTapped(handler: (data: Record<string, any>) => void): () => void {
   const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-    handler((response.notification.request.content.data || {}) as Record<string, any>);
+    const data = (response.notification.request.content.data || {}) as Record<string, any>;
+    // The "Message school" button opens the chat instead of the payment screen.
+    handler(response.actionIdentifier === 'MESSAGE' ? { ...data, type: 'MESSAGE' } : data);
   });
   return () => sub.remove();
 }

@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { setActivityNavigator } from '../services/activityNav';
+import { useKeyboardVisible } from '../hooks/useKeyboardInset';
 import { View, TouchableOpacity, StyleSheet, BackHandler, Animated } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SystemBars } from '../components/SystemBars';
@@ -47,6 +49,7 @@ export const StudentPortal: React.FC<Props> = ({ user, onLogout, pushRoute }) =>
 );
 
 const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
+  const typing = useKeyboardVisible();
   const { activeChild } = useParentChildren();
   const [tab, setTab] = useState<StudentTab>('home');
   const [stack, setStack] = useState<StudentStackRoute[]>([]);
@@ -81,6 +84,12 @@ const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
     } else {
       setStack((s) => (s[s.length - 1] === r ? s : [...s, r]));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    setActivityNavigator((t) => navigate(t === 'fees' ? 'fees' : 'notices'));
+    return () => setActivityNavigator(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -163,7 +172,7 @@ const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
         <SafeAreaView style={styles.safe}>
           <SystemBars color={BRAND_COLORS.primaryRoyal} style="light" bottomColor={TH.surface} />
           <Animated.View style={[styles.body, { opacity: fade }]}>{top ? renderTop() : renderTab()}</Animated.View>
-          <View style={styles.tabBar} accessibilityRole="tablist">
+          {!typing && <View style={styles.tabBar} accessibilityRole="tablist">
             {NAV.map((t) => {
               const active = t.id === 'more' ? drawer : !top && tab === t.id;
               return (
@@ -185,7 +194,7 @@ const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
                 </TouchableOpacity>
               );
             })}
-          </View>
+          </View>}
           <StudentDrawer visible={drawer} user={user} student={activeChild} current={current} onClose={() => setDrawer(false)} onNavigate={navigate} onLogout={onLogout} />
         </SafeAreaView>
       </PortalChromeContext.Provider>

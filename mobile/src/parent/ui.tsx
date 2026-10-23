@@ -14,6 +14,7 @@ import { BRAND_COLORS, resolveFileUrl } from '../utils/branding';
 import { T } from '../components/teacher-home/T';
 import { Icon, IconName } from '../components/teacher-home/Icon';
 import { Student } from '../types';
+import { NotificationBell } from '../components/NotificationBell';
 import { classSectionLabel, firstNameOf, initialsOf } from '../utils/parentRules';
 
 /**
@@ -87,6 +88,7 @@ export const ParentHeader: React.FC<HeaderProps> = ({ title, child, onBack, onPr
           {title}
         </T>
         {right}
+        <NotificationBell tone="light" size={20} />
       </View>
     );
   }
@@ -101,6 +103,7 @@ export const ParentHeader: React.FC<HeaderProps> = ({ title, child, onBack, onPr
       {title}
     </T>
     {right}
+    <NotificationBell tone="dark" size={20} />
     {child ? (
       <TouchableOpacity
         style={styles.childChip}

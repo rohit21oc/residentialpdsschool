@@ -13890,6 +13890,18 @@ async function startServer() {
 
   // Attendance is only ever recorded for an explicit status. Entries without one
   // (unmarked / NOT_MARKED / blank) are dropped here and never defaulted to Present.
+  /**
+   * Check-in time for a manually marked Present / Late: what the app sent, else the time of the earlier record when the
+   * status is unchanged (so saving a class again does not move a scan's time), else now. Other statuses have none.
+   */
+  const attendanceTimeFor = (r: any, prev?: { status?: string; checkInTime?: string }): string => {
+    const status = String(r?.status || '').toUpperCase();
+    if (status !== 'PRESENT' && status !== 'LATE') return '';
+    const given = String(r?.checkInTime || '').trim();
+    if (given) return given;
+    if (prev && String(prev.status || '').toUpperCase() === status && prev.checkInTime) return prev.checkInTime;
+    return indiaNow().time;
+  };
   const ATTENDANCE_MARK_STATUSES = new Set(['PRESENT', 'ABSENT', 'LEAVE', 'LATE', 'HALF_DAY', 'HOLIDAY']);
   const keepMarkedAttendance = (list: any): any[] =>
     (Array.isArray(list) ? list : [])
@@ -14059,6 +14071,8 @@ async function startServer() {
         rollNumber: stu ? stu.rollNumber : r.rollNumber,
         status: r.status,
         remarks: r.remarks || '',
+        // Present / Late always carry the time it was marked (kept as is when the same status is saved again).
+        checkInTime: attendanceTimeFor(r, existingForDay.find((ex) => ex.studentId === r.studentId)),
         markedBy: user?.name || (session as any).name || session.role || 'Teacher',
         markedAt: new Date().toISOString(),
         academicSession: schoolSettings.currentAcademicSession || '2026-2027',
@@ -14153,6 +14167,7 @@ async function startServer() {
       return res.status(400).json({ success: false, error: 'Mark at least one staff member as Present, Absent, Leave or Late before saving.' });
     }
 
+    const prevStaffForDay = staffAttendance.filter((a) => a.date === date);
     staffAttendance = staffAttendance.filter((a) => a.date !== date);
     try {
       await StaffAttendanceModel.deleteMany({ date });
@@ -14171,7 +14186,7 @@ async function startServer() {
         department: st?.department || r.department || 'ACADEMICS',
         status: r.status,
         remarks: r.remarks || '',
-        checkInTime: r.checkInTime,
+        checkInTime: attendanceTimeFor(r, prevStaffForDay.find((ex) => ex.staffId === r.staffId)),
         checkOutTime: r.checkOutTime,
         markedBy: user?.name || session.role,
         academicSession: schoolSettings.currentAcademicSession || '2026-2027',
@@ -14337,7 +14352,7 @@ async function startServer() {
       }
 
       const record: AttendanceRecord = existing
-        ? { ...existing, status: markStatus, remarks: remark, markedBy, markedAt: new Date().toISOString() }
+        ? { ...existing, status: markStatus, remarks: remark, checkInTime: markStatus === 'PRESENT' || markStatus === 'LATE' ? time : '', markedBy, markedAt: new Date().toISOString() }
         : {
             id: `att-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
             date,
@@ -14348,6 +14363,7 @@ async function startServer() {
             rollNumber: student.rollNumber,
             status: markStatus,
             remarks: remark,
+            checkInTime: markStatus === 'PRESENT' || markStatus === 'LATE' ? time : '',
             markedBy,
             markedAt: new Date().toISOString(),
             academicSession: schoolSettings.currentAcademicSession || '2026-2027',

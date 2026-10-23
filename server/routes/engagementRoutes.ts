@@ -456,11 +456,15 @@ export function registerEngagementRoutes(app: Express, d: EngagementDeps) {
       for (const m of created) {
         const total = Number(m.feeDue?.totalPending || 0);
         const overdue = Number(m.feeDue?.overdue || 0);
+        const amount = `₹${total.toLocaleString('en-IN')}`;
         void d.push.notify(audience.familyOf(m.studentId), {
           type: 'FEE_DUE',
-          title: `Fee reminder · ${m.studentName || 'your child'}`,
-          body: `Rs.${total} pending${overdue > 0 ? ` (Rs.${overdue} overdue)` : ''}. Tap to see the details.`,
+          title: `💳 Fee payment due · ${m.studentName || 'your child'}`,
+          body: overdue > 0
+            ? `${amount} pending, ${`₹${overdue.toLocaleString('en-IN')}`} is overdue. Tap Pay now to pay securely.`
+            : `${amount} fee pending. Tap Pay now to pay securely in the app.`,
           data: { studentId: m.studentId },
+          category: 'fee_due',
           url: '/messages',
         }, a.user.id);
       }

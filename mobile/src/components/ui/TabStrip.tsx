@@ -1,8 +1,9 @@
 import React from 'react';
 import { View, ScrollView, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { BRAND_COLORS } from '../../utils/branding';
+import { CountBadge } from './CountBadge';
 
-interface Props { tabs: Array<{ id: string; label: string }>; active: string; onChange: (id: string) => void }
+interface Props { tabs: Array<{ id: string; label: string; badge?: number }>; active: string; onChange: (id: string) => void }
 
 /**
  * Horizontal tab strip.
@@ -18,7 +19,10 @@ export const TabStrip: React.FC<Props> = ({ tabs, active, onChange }) => (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.content}>
       {tabs.map((t) => (
         <TouchableOpacity key={t.id} style={[styles.tab, active === t.id && styles.tabActive]} onPress={() => onChange(t.id)} activeOpacity={0.7} accessibilityRole="tab" accessibilityState={{ selected: active === t.id }}>
-          <Text style={[styles.text, active === t.id && styles.textActive]} numberOfLines={1}>{t.label}</Text>
+          <View style={styles.tabRow}>
+            <Text style={[styles.text, active === t.id && styles.textActive]} numberOfLines={1}>{t.label}</Text>
+            <CountBadge count={t.badge || 0} />
+          </View>
         </TouchableOpacity>
       ))}
     </ScrollView>
@@ -31,6 +35,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 12, alignItems: 'stretch' },
   tab: { minHeight: 47, justifyContent: 'center', paddingHorizontal: 14, borderBottomWidth: 3, borderBottomColor: 'transparent' },
   tabActive: { borderBottomColor: BRAND_COLORS.accentGold },
+  tabRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   text: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: BRAND_COLORS.textMuted },
   textActive: { color: BRAND_COLORS.primary, fontWeight: '800' },
 });

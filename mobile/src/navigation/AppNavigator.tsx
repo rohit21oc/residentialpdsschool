@@ -35,6 +35,7 @@ import { BRAND_COLORS, SCHOOL_INFO } from '../utils/branding';
 import { getAuthorizedModulesForUser, MOBILE_MODULES } from '../utils/rbac';
 import { resolveBackAction } from '../utils/backNavigation';
 import { SystemBars } from '../components/SystemBars';
+import { ScreenTransition } from '../components/ui/ScreenTransition';
 import { useAppReady } from '../components/AnimatedSplash';
 import {
   configureNotifications,
@@ -43,6 +44,8 @@ import {
   takeLaunchNotificationData,
   unregisterDeviceForPush,
 } from '../services/pushNotifications';
+import { startActivity, stopActivity } from '../services/activityStore';
+import { setActivityNavigator } from '../services/activityNav';
 import { moduleForPush, parentRouteForPush, studentRouteForPush, type ParentPushRoute } from '../utils/pushRouting';
 
 export const AppNavigator: React.FC = () => {
@@ -52,7 +55,7 @@ export const AppNavigator: React.FC = () => {
   const [isInitializing, setIsInitializing] = useState(true);
   const markAppReady = useAppReady();
   // A tapped notification asks the parent portal to open a screen (nonce makes the same tap work twice).
-  const [parentPushRoute, setParentPushRoute] = useState<{ route: ParentPushRoute; nonce: number } | null>(null);
+  const [parentPushRoute, setParentPushRoute] = useState<{ route: ParentPushRoute; nonce: number; studentId?: string } | null>(null);
   const [studentPushRoute, setStudentPushRoute] = useState<{ route: StudentRoute; nonce: number } | null>(null);
   const authUserRef = useRef<User | null>(null);
   const launchHandled = useRef(false);
@@ -116,6 +119,25 @@ export const AppNavigator: React.FC = () => {
     registerDeviceForPush().catch(() => undefined);
   }, [authUser?.id]);
 
+  // Unread counts for the badges and the bell follow the signed-in person.
+  useEffect(() => {
+    if (!authUser) {
+      stopActivity();
+      return;
+    }
+    void startActivity(authUser);
+    return () => stopActivity();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser?.id]);
+
+  // The bell opens Messages / Notices in the staff app (parents and students register their own).
+  useEffect(() => {
+    if (!authUser || authUser.role === 'PARENT' || authUser.role === 'STUDENT') return;
+    setActivityNavigator((t) => handleNavigate(t === 'notices' ? 'communication' : 'messages'));
+    return () => setActivityNavigator(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser?.id]);
+
   useEffect(() => {
     if (!authUser) return;
     const open = (data: Record<string, any>) => {
@@ -123,7 +145,7 @@ export const AppNavigator: React.FC = () => {
       if (!me) return;
       if (me.role === 'PARENT') {
         const route = parentRouteForPush(data?.type);
-        if (route) setParentPushRoute({ route, nonce: Date.now() });
+        if (route) setParentPushRoute({ route, nonce: Date.now(), studentId: typeof data?.studentId === 'string' ? data.studentId : undefined });
       } else if (me.role === 'STUDENT') {
         const route = studentRouteForPush(data?.type);
         if (route) setStudentPushRoute({ route, nonce: Date.now() });
@@ -456,7 +478,7 @@ export const AppNavigator: React.FC = () => {
     <View style={styles.appContainer}>
       {/* Active Screen */}
       <View style={styles.screenWrapper}>
-        {renderCurrentScreen()}
+        <ScreenTransition id={currentScreenId}>{renderCurrentScreen()}</ScreenTransition>
       </View>
 
       {/* Bottom Quick Navigation Bar */}

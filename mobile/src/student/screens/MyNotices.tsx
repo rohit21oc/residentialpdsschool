@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { markNoticesSeen } from '../../services/activityStore';
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { TH, FONT } from '../../theme/teacherHome';
 import { BRAND_COLORS } from '../../utils/branding';
@@ -18,6 +19,9 @@ export const MyNotices: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const { activeChild } = useParentChildren();
   const [tab, setTab] = useState<NoticeTab>('ALL');
   const [open, setOpen] = useState<string | null>(null);
+  useEffect(() => {
+    markNoticesSeen();
+  }, []);
   const today = kolkataDate();
 
   const notices = useChildData(async (_c, o) => {

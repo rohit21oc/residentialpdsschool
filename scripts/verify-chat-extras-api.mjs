@@ -69,6 +69,23 @@ if (T.accountant) {
   check('Fee reminder rows have photo and father’s name for search', r.s === 200 && !!any && 'studentPhoto' in any && 'fatherName' in any, JSON.stringify(any || {}).slice(0, 200));
 }
 
+// ---------- fee reminder: notification text + Pay now button ----------
+if (T.accountant) {
+  await call('POST', '/api/push/register', T.parent, { kind: 'EXPO', expoToken: 'ExponentPushToken[emergencyparent00001]', platform: 'android' });
+  const dues = await call('GET', '/api/fee-dues/summary', T.accountant);
+  const mine = (dues.j?.data || []).find((d) => d.studentId === kid.id) || (dues.j?.data || [])[0];
+  if (mine) {
+    const before = recorded().length;
+    r = await call('POST', '/api/fee-dues/notify', T.accountant, { studentIds: [mine.studentId] });
+    check('Fee reminder is sent', r.s === 200 && r.j?.sent === 1, `${r.s} ${JSON.stringify(r.j)}`);
+    await sleep(500);
+    const fee = recorded().slice(before).map((l) => l.payload).find((p) => p.type === 'FEE_DUE');
+    check('Fee notification names the child and the amount', !!fee && /Fee payment due/.test(fee.title) && /₹[\d,]+/.test(fee.body), JSON.stringify(fee));
+    check('Fee notification carries the Pay now category and the child id', fee?.category === 'fee_due' && fee?.data?.studentId === mine.studentId, JSON.stringify(fee));
+    check('Fee notification text has no SMS wording', !/sms/i.test(`${fee?.title} ${fee?.body}`));
+  }
+}
+
 // ---------- emergency ----------
 r = await call('POST', '/api/push/register', T.parent, { kind: 'EXPO', expoToken: 'ExponentPushToken[emergencyparent00001]', platform: 'android' });
 check('Parent registers a phone', r.s === 200, r.s);

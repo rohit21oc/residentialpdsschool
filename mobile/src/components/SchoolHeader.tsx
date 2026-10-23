@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, Image, TouchableOpacity, Alert } from 'react-na
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { User } from '../types';
 import { SchoolLogo } from './SchoolLogo';
+import { NotificationBell } from './NotificationBell';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
 
 interface SchoolHeaderProps {
@@ -117,6 +118,7 @@ export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
 
       {/* Right: Notification, Logout, or Profile Avatar */}
       <View style={styles.rightAction}>
+        {!!user && !onOpenNotifications && <NotificationBell tone="light" size={20} />}
         {onOpenNotifications && (
           <TouchableOpacity
             style={styles.headerIconButton}

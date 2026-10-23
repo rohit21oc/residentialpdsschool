@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { KeyboardFrame } from './ui/KeyboardFrame';
+import { KScrollView as ScrollView } from './ui/KScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { T } from './teacher-home/T';
 import { FONT, TH } from '../theme/teacherHome';
@@ -63,8 +65,9 @@ export const LeaveForm: React.FC<Props> = ({ visible, kind, forLabel, allowAppro
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={close}>
+    <Modal visible={visible} animationType="slide" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
       <SafeAreaView style={s.safe}>
+        <KeyboardFrame own>
         <View style={s.head}>
           <View style={{ flex: 1 }}>
             <T style={s.title}>{allowApproveNow ? 'Add leave' : 'Apply for leave'}</T>
@@ -74,7 +77,7 @@ export const LeaveForm: React.FC<Props> = ({ visible, kind, forLabel, allowAppro
             <T style={s.headBtnText}>Cancel</T>
           </Pressable>
         </View>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={{ flex: 1 }}>
           <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
             <T style={s.label}>Type of leave</T>
             <View style={s.wrap}>
@@ -125,12 +128,13 @@ export const LeaveForm: React.FC<Props> = ({ visible, kind, forLabel, allowAppro
             )}
             {err ? <T style={s.err}>{err}</T> : null}
           </ScrollView>
-        </KeyboardAvoidingView>
+        </View>
         <View style={s.footer}>
           <Pressable onPress={submit} style={[s.primary, busy && { opacity: 0.7 }]} disabled={busy} accessibilityRole="button">
             {busy ? <ActivityIndicator color="#FFFFFF" /> : <T style={s.primaryText}>{allowApproveNow ? (v.approveNow ? 'Add & approve' : 'Add as pending') : 'Send request'}</T>}
           </Pressable>
         </View>
+        </KeyboardFrame>
       </SafeAreaView>
     </Modal>
   );

@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { MobileModule } from '../types';
 import { BRAND_COLORS } from '../utils/branding';
+import { CountBadge } from './ui/CountBadge';
 
 interface ModuleCardProps {
   module: MobileModule;
@@ -9,6 +10,8 @@ interface ModuleCardProps {
   onPress: (module: MobileModule) => void;
   disabled?: boolean;
   variant?: 'list' | 'square' | 'grid';
+  /** Unread / new count shown on the card (Messages, Notices). */
+  badge?: number;
 }
 
 export const ModuleCard: React.FC<ModuleCardProps> = ({
@@ -17,6 +20,7 @@ export const ModuleCard: React.FC<ModuleCardProps> = ({
   onPress,
   disabled = false,
   variant = 'list',
+  badge = 0,
 }) => {
   const displayTitle = titleOverride || module.title;
 
@@ -31,6 +35,7 @@ export const ModuleCard: React.FC<ModuleCardProps> = ({
         {/* Blue Icon inside soft light-blue badge */}
         <View style={styles.squareIconBox}>
           <Text style={styles.squareIconEmoji}>{module.iconName || '📄'}</Text>
+          <CountBadge count={badge} style={{ position: 'absolute', top: -6, right: -8 }} />
         </View>
 
         {/* Clean, readable module label */}
@@ -52,6 +57,7 @@ export const ModuleCard: React.FC<ModuleCardProps> = ({
         {/* Color Accent Indicator with Icon */}
         <View style={[styles.iconBox, { backgroundColor: module.color }]}>
           <Text style={styles.iconEmoji}>{module.iconName || '📄'}</Text>
+          <CountBadge count={badge} style={{ position: 'absolute', top: -6, right: -8 }} />
         </View>
 
         {/* Action Indicator */}

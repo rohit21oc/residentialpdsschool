@@ -805,6 +805,8 @@ export interface AttendanceRecord {
   rollNumber: string;
   status: 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE' | 'HOLIDAY' | 'HALF_DAY' | 'EXCUSED';
   remarks?: string;
+  /** Time it was marked Present / Late (scan or manual), e.g. "09:12 AM". */
+  checkInTime?: string;
   markedBy?: string;
   markedAt?: string;
   academicSession?: string;

@@ -7,7 +7,7 @@ const check = (n: string, ok: boolean) => { if (!ok) fail++; console.log(`${ok ?
 
 check('Known types are accepted, anything else is not', isPushType('MESSAGE') && isPushType('TEST') && !isPushType('message') && !isPushType(undefined) && !isPushType({}));
 check('Parent: a message opens the chat', parentRouteForPush('MESSAGE') === 'chat');
-check('Parent: a fee reminder opens the chat, where the dues are shown', parentRouteForPush('FEE_DUE') === 'chat');
+check('Parent: a fee reminder opens the payment screen', parentRouteForPush('FEE_DUE') === 'fees');
 check('Parent: a notice opens Notices, homework opens Homework', parentRouteForPush('NOTICE') === 'notices' && parentRouteForPush('HOMEWORK') === 'homework');
 check('Parent: the test notification and unknown data open nothing', parentRouteForPush('TEST') === null && parentRouteForPush('hack') === null && parentRouteForPush(null) === null);
 check('Staff: message, notice and homework map to real modules', moduleForPush('MESSAGE') === 'messages' && moduleForPush('NOTICE') === 'communication' && moduleForPush('HOMEWORK') === 'homework');

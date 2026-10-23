@@ -48,6 +48,14 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  // Time each saved Present / Late staff member was marked (scan or manual).
+  const [inTimes, setInTimes] = useState<Record<string, { status: string; time: string }>>({});
+  const timesFrom = (list: any[]) => {
+    const m: Record<string, { status: string; time: string }> = {};
+    for (const r of list || []) if (r?.staffId && r.checkInTime) m[r.staffId] = { status: r.status, time: r.checkInTime };
+    return m;
+  };
+
   const loadData = async () => {
     if (!isAuthorized) {
       setLoading(false);
@@ -68,6 +76,7 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
 
         // Only saved records are shown. Staff without one stay Unmarked: nothing is ever preselected.
         setAttendanceMap(buildStaffAttendanceMap(attRes.ok && attRes.data ? attRes.data : []));
+        setInTimes(timesFrom(attRes.ok && attRes.data ? attRes.data : []));
       } else {
         setFeedback({ type: 'error', message: staffRes.error || 'Failed to load staff roster.' });
       }
@@ -140,6 +149,9 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
           message: res.error || 'Failed to record staff attendance.',
         });
       } else {
+        void apiService.getStaffAttendance({ date: selectedDate }).then((a) => {
+          if (a.ok) setInTimes(timesFrom(a.data || []));
+        });
         setFeedback({
           type: 'success',
           message: `Staff attendance saved successfully for ${records.length} members on ${selectedDate}.`,
@@ -314,6 +326,9 @@ export const StaffAttendanceScreen: React.FC<StaffAttendanceScreenProps> = ({
                         {st.designation || st.role} • {st.department || 'Academic'}
                       </Text>
                       <Text style={styles.staffId}>Emp ID: {st.employeeId}</Text>
+                      {!!inTimes[st.id] && inTimes[st.id].status === currentStatus && (currentStatus === 'PRESENT' || currentStatus === 'LATE') && (
+                        <Text style={styles.staffId}>In: {inTimes[st.id].time}</Text>
+                      )}
                     </View>
                   </View>
 
