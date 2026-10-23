@@ -7,7 +7,7 @@ import { T } from '../components/teacher-home/T';
 import { Icon, IconName } from '../components/teacher-home/Icon';
 import { User } from '../types';
 import { apiService } from '../services/apiService';
-import { ParentChildProvider } from './ParentChildContext';
+import { ParentChildProvider, useParentChildren } from './ParentChildContext';
 import { ParentRoute, ParentStackRoute, ParentTab, isParentTab, parentBackAction } from './routes';
 import { ParentHomeScreen } from './screens/ParentHomeScreen';
 import { ParentChildrenScreen } from './screens/ParentChildrenScreen';
@@ -21,6 +21,10 @@ import { ParentDocumentsScreen } from './screens/ParentDocumentsScreen';
 import { ParentMoreScreen, ParentProfileScreen } from './screens/ParentMoreScreen';
 import { ParentChatScreen } from './screens/ParentChatScreen';
 import { FeeDuePopup } from './FeeDuePopup';
+import { setActivityNavigator } from '../services/activityNav';
+import { useActivity } from '../services/activityStore';
+import { CountBadge } from '../components/ui/CountBadge';
+import { useKeyboardVisible } from '../hooks/useKeyboardInset';
 
 const TABS: Array<{ id: ParentTab; label: string; icon: IconName }> = [
   { id: 'home', label: 'Home', icon: 'house' },
@@ -34,7 +38,7 @@ interface Props {
   user: User;
   onLogout: () => void;
   /** A tapped notification asks for this screen. */
-  pushRoute?: { route: ParentRoute; nonce: number } | null;
+  pushRoute?: { route: ParentRoute; nonce: number; studentId?: string } | null;
 }
 
 /** Parent portal: bottom tabs for daily items, a small stack for the rest. */
@@ -45,6 +49,9 @@ export const ParentPortal: React.FC<Props> = ({ user, onLogout, pushRoute }) => 
 );
 
 const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
+  const typing = useKeyboardVisible();
+  const activity = useActivity();
+  const { selectChild } = useParentChildren();
   const [tab, setTab] = useState<ParentTab>('home');
   const [stack, setStack] = useState<ParentStackRoute[]>([]);
   const [schoolSession, setSchoolSession] = useState<string | undefined>(undefined);
@@ -83,9 +90,20 @@ const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
 
   // Opening the app from a notification: go straight to the screen it is about.
   useEffect(() => {
-    if (pushRoute) navigate(pushRoute.route);
+    if (pushRoute) {
+      // A reminder for a second child opens with that child selected.
+      if (pushRoute.studentId) void selectChild(pushRoute.studentId);
+      navigate(pushRoute.route);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pushRoute?.nonce]);
+
+  // The bell and badges open these screens.
+  useEffect(() => {
+    setActivityNavigator((t) => navigate(t === 'messages' ? 'chat' : t === 'notices' ? 'notices' : 'fees'));
+    return () => setActivityNavigator(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const back = useCallback(() => {
     crossfade();
@@ -155,7 +173,7 @@ const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
       <SystemBars color={TH.surface} style="dark" bottomColor={TH.surface} />
       <Animated.View style={[styles.body, { opacity: fade }]}>{top ? renderTop() : renderTab()}</Animated.View>
       <FeeDuePopup onPay={() => navigate('fees')} onMessage={() => navigate('chat')} />
-      {!top && (
+      {!top && !typing && (
         <View style={styles.tabBar} accessibilityRole="tablist">
           {TABS.map((t) => {
             const active = tab === t.id;
@@ -171,6 +189,7 @@ const PortalBody: React.FC<Props> = ({ user, onLogout, pushRoute }) => {
               >
                 <View style={[styles.tabIcon, active && styles.tabIconActive]}>
                   <Icon name={t.icon} size={20} color={active ? TH.royal : TH.muted} />
+                  {t.id === 'more' && <CountBadge count={activity.messages + activity.noticesNew} style={{ position: 'absolute', top: -4, right: -6 }} />}
                 </View>
                 <T style={[styles.tabLabel, active && styles.tabLabelActive]} numberOfLines={1}>
                   {t.label}

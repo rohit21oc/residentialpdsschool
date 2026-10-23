@@ -5,7 +5,8 @@ import { Icon } from './teacher-home/Icon';
 import { FONT, TH } from '../theme/teacherHome';
 import { apiService } from '../services/apiService';
 import type { ChatMeta } from './comm/PersonPhoto';
-import { useKeyboardInset } from '../hooks/useKeyboardInset';
+import { refreshActivity } from '../services/activityStore';
+import { KeyboardFrame } from './ui/KeyboardFrame';
 
 /**
  * One parent ↔ staff conversation (thread = student + staff member). Used by staff
@@ -48,7 +49,6 @@ export const ChatThread: React.FC<Props> = ({ threadId, side, onOpenFees, onRead
   const [msgs, setMsgs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { ref: kbRef, inset: kbInset } = useKeyboardInset();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const alive = useRef(true);
@@ -67,6 +67,7 @@ export const ChatThread: React.FC<Props> = ({ threadId, side, onOpenFees, onRead
         setError(null);
         onMetaRef.current?.({ student: r.student, parent: r.parent, staff: r.staff });
         onReadRef.current?.();
+        if (!quiet) void refreshActivity(); // opening a chat marks it read: badges update
       } else if (!quiet) setError(r.error || 'Messages could not be loaded.');
       setLoading(false);
     },
@@ -178,7 +179,7 @@ export const ChatThread: React.FC<Props> = ({ threadId, side, onOpenFees, onRead
     // Android (Expo SDK 54) draws edge-to-edge, so the window no longer shrinks for the
     // keyboard; 'padding' lifts the message box above it on both platforms. If a device
     // does resize the window, the overlap is 0 and nothing extra is added.
-    <View ref={kbRef} style={{ flex: 1, paddingBottom: kbInset }} collapsable={false}>
+    <KeyboardFrame>
       {loading ? (
         <ActivityIndicator color={TH.royal} style={{ marginTop: 40 }} />
       ) : (
@@ -211,7 +212,7 @@ export const ChatThread: React.FC<Props> = ({ threadId, side, onOpenFees, onRead
           {sending ? <ActivityIndicator color="#FFFFFF" /> : <View style={{ transform: [{ rotate: '180deg' }] }}><Icon name="chevron-left" size={20} color="#FFFFFF" /></View>}
         </Pressable>
       </View>
-    </View>
+    </KeyboardFrame>
   );
 };
 

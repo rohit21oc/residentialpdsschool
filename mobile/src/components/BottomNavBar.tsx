@@ -6,6 +6,7 @@ import { Icon, IconName } from './teacher-home/Icon';
 import { getAuthorizedModulesForUser } from '../utils/rbac';
 
 import { TeacherBottomNav } from './teacher-home/TeacherBottomNav';
+import { useKeyboardVisible } from '../hooks/useKeyboardInset';
 
 
 interface BottomNavBarProps {
@@ -21,6 +22,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   onNavigate,
   onOpenDrawer,
 }) => {
+  // While typing, the bar steps aside so the form gets the room above the keyboard.
+  const typing = useKeyboardVisible();
+  if (typing) return null;
   // Teachers use the four-tab bar from the Figma design (Home, My Students, Attendance, Profile).
   if (user.role === 'TEACHER') {
     return <TeacherBottomNav currentScreenId={currentScreenId} onNavigate={onNavigate} />;

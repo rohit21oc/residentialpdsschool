@@ -197,7 +197,8 @@ console.log('\n-- UI hygiene (static checks over src/parent)');
   const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
   check('no emoji used as icons', src.every(({ s }) => !emoji.test(s)), src.filter(({ s }) => emoji.test(s)).map(({ f }) => f.split('/').pop()).join(','));
   const switchers = src.filter(({ f, s }) => !f.endsWith('ParentChildContext.tsx') && /selectChild\(/.test(s)).map(({ f }) => f.split('/').pop());
-  check('child switching is called only from My Children', switchers.join() === 'ParentChildrenScreen.tsx', switchers.join(','));
+  // My Children, and the portal itself when a fee notification for a second child is tapped.
+  check('child switching is called only from My Children and from a tapped notification', [...switchers].sort().join() === 'ParentChildrenScreen.tsx,ParentPortal.tsx', switchers.join(','));
   check('no screen calls switchChild directly', src.every(({ f, s }) => f.endsWith('ParentChildContext.tsx') || !/switchChild\(/.test(s)));
   const tech = /(MongoDB|Atlas|Render server|Production Server|v1\.0|Lorem|dummy|sample data)/i;
   check('no technical or placeholder text', src.every(({ s }) => !tech.test(s)), src.filter(({ s }) => tech.test(s)).map(({ f }) => f.split('/').pop()).join(','));

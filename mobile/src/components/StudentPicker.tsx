@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, Modal, TextInput, FlatList, StyleSheet } from 'react-native';
+import { KeyboardFrame } from './ui/KeyboardFrame';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Student } from '../types';
 import { filterStudentsByQuery } from '../utils/reportCardRules';
@@ -40,8 +41,9 @@ export const StudentPicker: React.FC<StudentPickerProps> = ({ students, selected
         <Text style={styles.caret}>▾</Text>
       </TouchableOpacity>
 
-      <Modal visible={open} animationType="slide" onRequestClose={close}>
+      <Modal visible={open} animationType="slide" onRequestClose={close} statusBarTranslucent navigationBarTranslucent>
         <SafeAreaView style={styles.sheet}>
+          <KeyboardFrame own>
           <View style={styles.sheetHeader}>
             <Text style={styles.sheetTitle}>Select student ({students.length})</Text>
             <TouchableOpacity onPress={close} accessibilityRole="button" accessibilityLabel="Close student list">
@@ -84,6 +86,7 @@ export const StudentPicker: React.FC<StudentPickerProps> = ({ students, selected
               );
             }}
           />
+          </KeyboardFrame>
         </SafeAreaView>
       </Modal>
     </View>

@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { markNoticesSeen } from '../../services/activityStore';
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { TH, FONT } from '../../theme/teacherHome';
 import { T } from '../../components/teacher-home/T';
@@ -16,6 +17,9 @@ const noticeDate = (n: any) => String(n.publishedDate || n.publishDate || n.date
 
 export const ParentNoticesScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const [tab, setTab] = useState<'notices' | 'calendar'>('notices');
+  useEffect(() => {
+    markNoticesSeen();
+  }, []);
   const [open, setOpen] = useState<string | null>(null);
 
   const notices = useChildData(async (_c, o) => {

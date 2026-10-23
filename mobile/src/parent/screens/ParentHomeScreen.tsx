@@ -5,6 +5,8 @@ import { T } from '../../components/teacher-home/T';
 import { Icon, IconName } from '../../components/teacher-home/Icon';
 import { Card, SectionHeading, InfoRow, CardMessage } from '../../components/teacher-home/ListParts';
 import { apiService } from '../../services/apiService';
+import { CountBadge } from '../../components/ui/CountBadge';
+import { useActivity } from '../../services/activityStore';
 import { useChildData, useParentChildren } from '../ParentChildContext';
 import { Avatar, Figure, ParentHeader, Screen, Skeleton, SPACE, StateBlock } from '../ui';
 import {
@@ -33,6 +35,7 @@ const QUICK: Array<{ route: ParentRoute; label: string; icon: IconName }> = [
 
 export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) => {
   const { activeChild, children, status, error, reload } = useParentChildren();
+  const activity = useActivity();
   const month = kolkataDate().substring(0, 7);
 
   const attendance = useChildData(async (c, o) => {
@@ -191,8 +194,9 @@ export const ParentHomeScreen: React.FC<Props> = ({ onNavigate, sessionName }) =
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <T style={styles.chatTitle}>Messages</T>
-          <T style={styles.chatSub} numberOfLines={1}>Chat with teachers, Principal or Chairman</T>
+          <T style={styles.chatSub} numberOfLines={1}>{activity.messages > 0 ? `${activity.messages} new message${activity.messages === 1 ? '' : 's'}` : 'Chat with teachers, Principal or Chairman'}</T>
         </View>
+        <CountBadge count={activity.messages} />
         <Icon name="chevron" size={16} color={TH.onNavyMuted} />
       </TouchableOpacity>
 

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardFrame } from '../components/ui/KeyboardFrame';
+import { KScrollView as ScrollView } from '../components/ui/KScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
@@ -219,7 +221,8 @@ export const LeaveRequestsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
       </ScrollView>
 
       {/* Approve / reject with an optional note */}
-      <Modal visible={!!decide} transparent animationType="fade" onRequestClose={() => !busy && setDecide(null)}>
+      <Modal visible={!!decide} transparent animationType="fade" onRequestClose={() => !busy && setDecide(null)} statusBarTranslucent navigationBarTranslucent>
+        <KeyboardFrame own>
         <View style={s.backdrop}>
           <View style={s.sheet}>
             <T style={s.sheetTitle}>{decide?.next === 'APPROVED' ? 'Approve leave?' : 'Reject leave?'}</T>
@@ -242,11 +245,13 @@ export const LeaveRequestsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
             </View>
           </View>
         </View>
+        </KeyboardFrame>
       </Modal>
 
       {/* Choose the person */}
-      <Modal visible={picker} animationType="slide" onRequestClose={() => setPicker(false)}>
+      <Modal visible={picker} animationType="slide" onRequestClose={() => setPicker(false)} statusBarTranslucent navigationBarTranslucent>
         <SafeAreaView style={s.safe}>
+          <KeyboardFrame own>
           <View style={s.pickHead}>
             <T style={s.sheetTitle}>{who === 'STAFF' ? 'Choose staff member' : 'Choose student'}</T>
             <Pressable onPress={() => setPicker(false)} style={{ minHeight: 44, justifyContent: 'center' }}>
@@ -277,6 +282,7 @@ export const LeaveRequestsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu,
               ))
             )}
           </ScrollView>
+          </KeyboardFrame>
         </SafeAreaView>
       </Modal>
 

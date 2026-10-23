@@ -8,6 +8,7 @@ import { AppNavigator } from './src/navigation/AppNavigator';
 import { AnimatedSplash, AppReadyContext } from './src/components/AnimatedSplash';
 import { SystemBarsProvider, useSystemBarsState } from './src/components/SystemBars';
 import { FONT_ASSETS } from './src/theme/teacherHome';
+import { KeyboardFrame } from './src/components/ui/KeyboardFrame';
 
 // Keep the native splash up until the animated splash (AnimatedSplash) has drawn its first frame.
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -26,7 +27,7 @@ function RootFrame({ children }: { children: React.ReactNode }) {
     return (
       <View style={styles.container}>
         <StatusBar style="light" />
-        {children}
+        <KeyboardFrame own>{children}</KeyboardFrame>
       </View>
     );
   }
@@ -35,7 +36,9 @@ function RootFrame({ children }: { children: React.ReactNode }) {
     <View style={styles.container}>
       <StatusBar style={bars.style} />
       <View style={{ height: insets.top, backgroundColor: bars.color }} />
-      <View style={styles.content}>{children}</View>
+      <View style={styles.content}>
+        <KeyboardFrame own>{children}</KeyboardFrame>
+      </View>
       <View style={{ height: insets.bottom, backgroundColor: bars.bottomColor }} />
     </View>
   );

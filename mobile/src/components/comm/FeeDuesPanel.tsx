@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { T } from '../teacher-home/T';
 import { Icon } from '../teacher-home/Icon';
 import { FONT, TH } from '../../theme/teacherHome';
@@ -10,7 +10,7 @@ import { PersonPhoto, classLabel } from './PersonPhoto';
 /**
  * Students with pending fee, and a one-tap "fee due" alert to their parents.
  * The alert lands in the parent's chat, and the parent app shows a popup while
- * any fee is pending. SMS can be sent too when an SMS provider is set up.
+ * any fee is pending, with a Pay now button.
  */
 const inr = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
 
@@ -21,7 +21,6 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
   const [cls, setCls] = useState('All');
   const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [sms, setSms] = useState(false);
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<string | null>(null);
@@ -74,19 +73,18 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
     if (!ids.length) return;
     Alert.alert(
       `Send fee reminder to ${ids.length} parent${ids.length > 1 ? 's' : ''}?`,
-      `They will get it in the app chat and see a popup${sms ? ', plus an SMS' : ''}.`,
+      'They will get a phone notification with a Pay now button, a message in their chat, and a popup in the app.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Send',
           onPress: async () => {
             setSending(true);
-            const r = await apiService.sendFeeDueAlerts(ids, { sendSms: sms, note: note.trim() || undefined });
+            const r = await apiService.sendFeeDueAlerts(ids, { note: note.trim() || undefined });
             setSending(false);
             if (!r.ok) return Alert.alert('Not sent', r.error || 'Please try again.');
             let msg = `Reminder sent to ${r.sent} parent${r.sent === 1 ? '' : 's'}.`;
             if (r.skipped) msg += ` ${r.skipped} skipped (no dues).`;
-            if (r.sms?.requested) msg += r.sms.configured ? ` SMS: ${r.sms.sent} sent, ${r.sms.failed} failed.` : ' SMS is not set up on the server, so only app alerts went out.';
             setResult(msg);
             setSelected(new Set());
             setNote('');
@@ -120,6 +118,15 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
           <T style={s.sumSub}>past due date</T>
         </View>
       </View>
+
+      {selected.size > 0 && (
+        <View style={s.topBar}>
+          <T style={s.topBarText}>{selected.size} selected</T>
+          <Pressable onPress={send} disabled={sending} style={s.topSend} accessibilityRole="button" accessibilityLabel={`Send fee reminder to ${selected.size} parents`}>
+            {sending ? <ActivityIndicator color="#FFFFFF" /> : <T style={s.topSendText}>Send reminder</T>}
+          </Pressable>
+        </View>
+      )}
 
       {result && <T style={s.ok}>{result}</T>}
 
@@ -186,13 +193,6 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
       {selected.size > 0 && (
         <View style={s.sendBox}>
           <TextInput value={note} onChangeText={setNote} placeholder="Add a note (optional), e.g. Last date 30 Oct" placeholderTextColor={TH.muted} style={s.input} maxLength={300} />
-          <View style={s.smsRow}>
-            <View style={{ flex: 1 }}>
-              <T style={s.name}>Also send SMS</T>
-              <T style={s.meta}>Uses SMS credits. App alert is always sent.</T>
-            </View>
-            <Switch value={sms} onValueChange={setSms} trackColor={{ true: TH.royal, false: TH.border }} />
-          </View>
           <Pressable onPress={send} disabled={sending} style={s.sendBtn} accessibilityRole="button">
             {sending ? <ActivityIndicator color="#FFFFFF" /> : <T style={s.sendText}>Send fee reminder to {selected.size} parent{selected.size > 1 ? 's' : ''}</T>}
           </Pressable>
@@ -203,6 +203,10 @@ export const FeeDuesPanel: React.FC<{ onOpenChat: (s: { id: string; name: string
 };
 
 const s = StyleSheet.create({
+  topBar: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, paddingLeft: 14, borderRadius: 14, backgroundColor: '#FEF3F2', borderWidth: 1, borderColor: '#FECDCA' },
+  topBarText: { flex: 1, fontFamily: FONT.semibold, fontSize: 14, color: '#7A271A' },
+  topSend: { minHeight: 44, paddingHorizontal: 16, borderRadius: 12, backgroundColor: '#B42318', alignItems: 'center', justifyContent: 'center' },
+  topSendText: { fontFamily: FONT.semibold, fontSize: 14, color: '#FFFFFF' },
   summary: { flexDirection: 'row', backgroundColor: TH.navy, borderRadius: 18, padding: 16, gap: 12 },
   sumLabel: { fontFamily: FONT.medium, fontSize: 12, color: TH.onNavyMuted },
   sumValue: { fontFamily: FONT.heading, fontSize: 24, color: '#FFFFFF', marginTop: 2 },
@@ -231,7 +235,6 @@ const s = StyleSheet.create({
   chatBtn: { width: 36, height: 36, borderRadius: 10, backgroundColor: TH.tile, alignItems: 'center', justifyContent: 'center' },
   sendBox: { backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: TH.border, padding: 12, gap: 10 },
   input: { minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: TH.border, backgroundColor: TH.bg, paddingHorizontal: 12, fontFamily: FONT.regular, fontSize: 14, color: TH.ink },
-  smsRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   sendBtn: { minHeight: 50, borderRadius: 14, backgroundColor: '#B42318', alignItems: 'center', justifyContent: 'center' },
   sendText: { fontFamily: FONT.semibold, fontSize: 15, color: '#FFFFFF' },
 });

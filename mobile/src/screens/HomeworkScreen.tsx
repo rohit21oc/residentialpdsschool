@@ -1,19 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  StyleSheet,
-  TouchableOpacity,
-  TextInput,
-  ActivityIndicator,
-  RefreshControl,
-  Modal,
-  Alert,
-  Linking,
-  KeyboardAvoidingView,
-  Platform,
-} from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, RefreshControl, Modal, Alert, Linking } from 'react-native';
+import { KeyboardFrame } from '../components/ui/KeyboardFrame';
+import { KScrollView as ScrollView } from '../components/ui/KScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
@@ -364,9 +352,9 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
         )}
       </ScrollView>
 
-      <Modal visible={formOpen} animationType="slide" onRequestClose={closeForm}>
+      <Modal visible={formOpen} animationType="slide" onRequestClose={closeForm} statusBarTranslucent navigationBarTranslucent>
         <SafeAreaView style={styles.safeArea}>
-          <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <KeyboardFrame own>
             <View style={styles.formHeader}>
               <Text style={styles.formTitle}>{editing ? 'Edit Homework' : 'Assign Homework'}</Text>
               <TouchableOpacity onPress={closeForm} accessibilityRole="button" accessibilityLabel="Close form" style={styles.closeBtn}>
@@ -469,7 +457,7 @@ export const HomeworkScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, onOp
                 {saving ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Text style={styles.primaryBtnText}>{editing ? 'Save Changes' : 'Assign Homework'}</Text>}
               </TouchableOpacity>
             </View>
-          </KeyboardAvoidingView>
+          </KeyboardFrame>
         </SafeAreaView>
       </Modal>
     </SafeAreaView>

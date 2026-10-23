@@ -14,7 +14,15 @@ export type DayKind =
   | 'NO_RECORD'
   | 'FUTURE';
 
-export interface CalendarRecord { date: string; status?: string; checkInTime?: string; remarks?: string }
+export interface CalendarRecord { date: string; status?: string; checkInTime?: string; markedAt?: string; remarks?: string }
+
+/** "09:12 AM" in India time from an ISO timestamp (older records only have when they were saved). */
+export const istTime = (iso?: string): string | undefined => {
+  if (!iso) return undefined;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return undefined;
+  return d.toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true }).toUpperCase();
+};
 export interface CalendarHoliday { name?: string; date: string; endDate?: string }
 export interface CalendarLeave { startDate: string; endDate: string; status?: string; leaveType?: string }
 
@@ -146,7 +154,7 @@ export function buildMonthModel(input: {
       case 'WEEK_OFF': totals.weekOff++; break;
       case 'NO_RECORD': totals.noRecord++; break;
     }
-    cells.push({ iso, day: d, kind, detail, checkInTime: rec?.checkInTime, remarks: rec?.remarks });
+    cells.push({ iso, day: d, kind, detail, checkInTime: rec?.checkInTime || (kind === 'PRESENT' || kind === 'LATE' ? istTime(rec?.markedAt) : undefined), remarks: rec?.remarks });
   }
   while (cells.length % 7 !== 0) cells.push(null);
   const weeks: MonthModel['weeks'] = [];

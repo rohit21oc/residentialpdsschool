@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { User, MobileModule, TimetableSlot } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
 import { ModuleCard } from '../components/ModuleCard';
+import { useActivity } from '../services/activityStore';
 import {
   getDoMoreGridModules,
   getModuleTitleForUser,
@@ -41,6 +42,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onNavigateModule,
 }) => {
   const sid = useSchoolIdentity();
+  const activity = useActivity();
   const [refreshing, setRefreshing] = useState(false);
   const [todaySlots, setTodaySlots] = useState<TimetableSlot[]>([]);
   const [unreadNoticesCount, setUnreadNoticesCount] = useState<number>(0);
@@ -284,6 +286,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     module={module}
                     titleOverride={displayTitle}
                     variant="square"
+                    badge={module.id === 'messages' ? activity.messages : module.id === 'communication' ? activity.noticesNew : 0}
                     onPress={handleModuleClick}
                   />
                 </View>

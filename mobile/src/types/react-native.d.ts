@@ -148,7 +148,11 @@ declare module 'react-native' {
     accessibilityLabel?: string;
     autoFocus?: boolean;
   }
-  export const TextInput: React.FC<TextInputProps>;
+  export interface TextInputRef {
+    measureLayout(relativeTo: any, onSuccess: (x: number, y: number, w: number, h: number) => void, onFail?: () => void): void;
+  }
+  export const TextInput: React.FC<TextInputProps> & { State: { currentlyFocusedInput(): TextInputRef | null | undefined } };
+  export function findNodeHandle(ref: any): number | null;
 
   export interface FlatListProps<T> {
     data: ArrayLike<T> | null | undefined;
@@ -203,6 +207,9 @@ declare module 'react-native' {
     horizontal?: boolean;
     refreshControl?: React.ReactElement;
     keyboardDismissMode?: 'none' | 'on-drag' | 'interactive';
+    scrollEventThrottle?: number;
+    onScroll?: (e: { nativeEvent: { contentOffset: { x: number; y: number } } }) => void;
+    onLayout?: (e: { nativeEvent: { layout: { x: number; y: number; width: number; height: number } } }) => void;
   }
   export interface ScrollView { scrollTo(o: { x?: number; y?: number; animated?: boolean }): void }
   export const ScrollView: React.ForwardRefExoticComponent<ScrollViewProps & React.RefAttributes<ScrollView>>;
@@ -245,6 +252,8 @@ declare module 'react-native' {
     transparent?: boolean;
     animationType?: 'none' | 'slide' | 'fade';
     onRequestClose?: () => void;
+    statusBarTranslucent?: boolean;
+    navigationBarTranslucent?: boolean;
     children?: React.ReactNode;
   }
   export const Modal: React.FC<ModalProps>;

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Modal, Pressable, RefreshControl, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { KeyboardFrame } from '../components/ui/KeyboardFrame';
+import { KScrollView as ScrollView } from '../components/ui/KScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { User } from '../types';
 import { SchoolHeader } from '../components/SchoolHeader';
@@ -339,16 +341,17 @@ export const LiveEventsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, on
       </Modal>
 
       {/* Add / edit event */}
-      <Modal visible={!!form} animationType="slide" onRequestClose={() => !saving && setForm(null)}>
+      <Modal visible={!!form} animationType="slide" onRequestClose={() => !saving && setForm(null)} statusBarTranslucent navigationBarTranslucent>
         {form && (
           <SafeAreaView style={s.safe}>
+            <KeyboardFrame own>
             <View style={s.modalHead}>
               <T style={s.modalTitle}>{form.id ? 'Edit event' : 'New event'}</T>
               <Pressable onPress={() => setForm(null)} style={s.headBtn} disabled={saving}>
                 <T style={s.headBtnText}>Cancel</T>
               </Pressable>
             </View>
-            <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+            <View style={{ flex: 1 }}>
               <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
                 <T style={s.label}>Title</T>
                 <TextInput value={form.d.title} onChangeText={(v) => setD({ title: v })} style={s.input} placeholder="e.g. Annual Sports Day" placeholderTextColor={TH.muted} maxLength={150} />
@@ -379,12 +382,13 @@ export const LiveEventsScreen: React.FC<Props> = ({ user, onBack, onOpenMenu, on
                 </View>
                 {formErr && <T style={{ fontFamily: FONT.medium, fontSize: 13, color: '#B42318' }}>{formErr}</T>}
               </ScrollView>
-            </KeyboardAvoidingView>
+            </View>
             <View style={s.footer}>
               <Pressable onPress={save} style={s.primary} disabled={saving}>
                 {saving ? <ActivityIndicator color="#FFFFFF" /> : <T style={s.primaryText}>{form.id ? 'Save changes' : 'Add event'}</T>}
               </Pressable>
             </View>
+            </KeyboardFrame>
           </SafeAreaView>
         )}
       </Modal>

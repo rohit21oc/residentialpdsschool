@@ -1,4 +1,6 @@
 import React from 'react';
+import { useActivity } from '../../services/activityStore';
+import { CountBadge } from '../../components/ui/CountBadge';
 import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { TH, FONT } from '../../theme/teacherHome';
 import { BRAND_COLORS } from '../../utils/branding';
@@ -24,6 +26,7 @@ const TILES: Array<{ route: StudentRoute; label: string; icon: IconName; tint: s
 ];
 
 export const MyHome: React.FC = () => {
+  const activity = useActivity();
   const { navigate } = useStudentPortal();
   const { activeChild, status, error, reload } = useParentChildren();
   const month = kolkataDate().substring(0, 7);
@@ -97,6 +100,7 @@ export const MyHome: React.FC = () => {
           <TouchableOpacity key={t.route} style={styles.tile} onPress={() => navigate(t.route)} activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={t.label}>
             <View style={[styles.tileIcon, { backgroundColor: t.tint }]}>
               <Icon name={t.icon} size={24} color={TH.royal} />
+              {t.route === 'notices' && <CountBadge count={activity.noticesNew} style={{ position: 'absolute', top: -6, right: -6 }} />}
             </View>
             <T style={styles.tileLabel} numberOfLines={2}>
               {t.label}

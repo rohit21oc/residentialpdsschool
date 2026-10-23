@@ -43,6 +43,8 @@ export interface PushPayload {
   data?: Record<string, string>;
   /** Web page to open when a browser notification is clicked. */
   url?: string;
+  /** Notification category on the phone: shows action buttons (e.g. 'fee_due' has "Pay now"). */
+  category?: string;
 }
 
 export interface PushTransport {
@@ -107,6 +109,7 @@ export function tidyPayload(p: PushPayload): PushPayload {
     title: clean(p.title, 70) || 'School update',
     body: body.length === 160 ? `${body.slice(0, 157)}...` : body,
     data,
+    category: p.category && /^[a-z_]{1,30}$/.test(p.category) ? p.category : undefined,
     url: p.url && p.url.startsWith('/') && !p.url.startsWith('//') ? clean(p.url, 200) : undefined,
   };
 }
@@ -251,6 +254,7 @@ export function createRealTransport(cfg: TransportConfig, log: (m: string) => vo
           sound: 'default',
           priority: 'high',
           channelId: ANDROID_CHANNEL_ID,
+          ...(payload.category ? { categoryId: payload.category } : {}),
           ttl: 86400,
         }));
         const res = await doFetch('https://exp.host/--/api/v2/push/send', {

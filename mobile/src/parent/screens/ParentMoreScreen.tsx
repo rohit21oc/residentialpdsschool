@@ -15,6 +15,7 @@ import { NotificationsCard } from '../../components/NotificationsCard';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../../services/schoolIdentity';
 import { apiService } from '../../services/apiService';
 import { authStorage } from '../../services/authStorage';
+import { useActivity } from '../../services/activityStore';
 
 /** The parent's own photo: the one saved this session (authStorage) wins over the login copy. */
 const ownPhotoOf = (user: User) => authStorage.getUser()?.avatar || user.avatar || undefined;
@@ -29,6 +30,7 @@ interface Props {
 export const ParentMoreScreen: React.FC<Props> = ({ user, onNavigate, onLogout }) => {
   const sid = useSchoolIdentity();
   const { children, activeChild } = useParentChildren();
+  const activity = useActivity();
   return (
     <Screen header={<ParentHeader title="More" />}>
       <TouchableOpacity style={styles.account} onPress={() => onNavigate('profile')} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Open profile">
@@ -62,8 +64,8 @@ export const ParentMoreScreen: React.FC<Props> = ({ user, onNavigate, onLogout }
       <View style={{ gap: SPACE.sm }}>
         <SectionHeading title="School" />
         <Card>
-          <InfoRow icon="message-circle" title="Messages" subtitle="Chat with teachers, Principal, Chairman" onPress={() => onNavigate('chat')} />
-          <InfoRow icon="bell" title="Notices & Events" subtitle="Announcements, holidays and events" onPress={() => onNavigate('notices')} />
+          <InfoRow icon="message-circle" title="Messages" subtitle="Chat with teachers, Principal, Chairman" badge={activity.messages > 0 ? `${activity.messages} new` : undefined} onPress={() => onNavigate('chat')} />
+          <InfoRow icon="bell" title="Notices & Events" subtitle="Announcements, holidays and events" badge={activity.noticesNew > 0 ? `${activity.noticesNew} new` : undefined} onPress={() => onNavigate('notices')} />
         </Card>
       </View>
 

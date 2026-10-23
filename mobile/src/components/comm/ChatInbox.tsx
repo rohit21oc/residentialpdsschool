@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Linking, Modal, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { KeyboardFrame } from '../ui/KeyboardFrame';
+import { KScrollView as ScrollView } from '../ui/KScrollView';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { T } from '../teacher-home/T';
 import { Icon } from '../teacher-home/Icon';
@@ -144,9 +146,10 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
       )}
 
       {/* Thread */}
-      <Modal visible={!!active} animationType="slide" onRequestClose={() => { setActive(null); load(); }}>
+      <Modal visible={!!active} animationType="slide" onRequestClose={() => { setActive(null); load(); }} statusBarTranslucent navigationBarTranslucent>
         {active && (
           <SafeAreaView style={s.safe}>
+            <KeyboardFrame own>
             <View style={s.head}>
               <Pressable onPress={() => { setActive(null); load(); }} style={s.back} accessibilityLabel="Back">
                 <Icon name="chevron-left" size={22} color={TH.navy} />
@@ -164,13 +167,15 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
             </View>
             <ChatThread key={active.threadId} threadId={active.threadId} side="SCHOOL" onMeta={setMeta} />
             <ProfileSheet visible={profileOpen} meta={meta} side="SCHOOL" onClose={() => setProfileOpen(false)} />
+            </KeyboardFrame>
           </SafeAreaView>
         )}
       </Modal>
 
       {/* Start a chat */}
-      <Modal visible={picker} animationType="slide" onRequestClose={() => setPicker(false)}>
+      <Modal visible={picker} animationType="slide" onRequestClose={() => setPicker(false)} statusBarTranslucent navigationBarTranslucent>
         <SafeAreaView style={s.safe}>
+          <KeyboardFrame own>
           <View style={s.head}>
             <Pressable onPress={() => setPicker(false)} style={s.back} accessibilityLabel="Close">
               <Icon name="x" size={20} color={TH.navy} />
@@ -191,6 +196,7 @@ export const ChatInbox: React.FC<{ refreshKey?: number; onUnreadChange?: (n: num
               </Pressable>
             ))}
           </ScrollView>
+          </KeyboardFrame>
         </SafeAreaView>
       </Modal>
     </View>

@@ -13,6 +13,8 @@ import { User, MobileModule } from '../types';
 import { BRAND_COLORS, SCHOOL_INFO, resolveFileUrl } from '../utils/branding';
 import { getDrawerModulesForUser, getModuleTitleForUser, formatRoleLabel } from '../utils/rbac';
 import { NOT_CONFIGURED, affiliationLine, useSchoolIdentity } from '../services/schoolIdentity';
+import { CountBadge } from './ui/CountBadge';
+import { useActivity } from '../services/activityStore';
 
 interface AppDrawerProps {
   visible: boolean;
@@ -32,6 +34,7 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
   onLogout,
 }) => {
   const sid = useSchoolIdentity();
+  const activity = useActivity();
   const avatarUri = user.avatar ? resolveFileUrl(user.avatar) : null;
   const roleName = formatRoleLabel(user.role);
   const authorizedModules = getDrawerModulesForUser(user);
@@ -145,6 +148,7 @@ export const AppDrawer: React.FC<AppDrawerProps> = ({
                         {title}
                       </Text>
                     </View>
+                    <CountBadge count={module.id === 'messages' ? activity.messages : module.id === 'communication' ? activity.noticesNew : 0} />
                     {isActive && (
                       <View style={styles.activeDot} />
                     )}
